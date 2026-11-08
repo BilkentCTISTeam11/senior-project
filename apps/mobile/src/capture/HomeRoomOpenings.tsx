@@ -260,7 +260,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID); against the
   // draft structures, so a removed wall no longer conflicts (P3-2g-f §7).
   const issues = [...validateCapturedOpenings(loaded.polygon, draft, loaded.ceilingHeight),
-    ...validateOpeningsAgainstStructures(loaded.polygon, draft, interior.structures)];
+    ...validateOpeningsAgainstStructures(loaded.polygon, draft, interior.structures, loaded.ceilingHeight)];
   // P3-2g-f §12 item 7: when the interior walls are sent, the API's structure checks run here first.
   const interiorIssues = interiorDirty
     ? interiorDraftIssues({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures, interior.structureOpenings)

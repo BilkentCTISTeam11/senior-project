@@ -90,7 +90,7 @@ describe('P3-2g-f part C: candidates and the wall on an object', () => {
     if (!near.ok) return;
     expect(near.shifted).toBeGreaterThan(0);
     expect(near.shifted).toBeLessThanOrEqual(0.05);
-    expect(validateStructures({ floorPolygon: room43, openings: [], structures: [near.structure] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [near.structure] })).toEqual([]);
     const far = wallFromObject(r, [], [], [], object({ width: 1, depth: 0.2, position: { x: 2, y: 0, z: 0 } }), 'w');
     expect(far).toEqual({ ok: false, reasons: ['OUTSIDE'] });
     // The part B checks decide after the shift: through an interior wall's middle is refused.

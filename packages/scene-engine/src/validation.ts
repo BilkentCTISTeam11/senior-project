@@ -45,7 +45,7 @@ import { effectiveCapturedObjects } from './capturedEdits';
 import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
-import { structureCorners } from './structures';
+import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
@@ -271,7 +271,13 @@ export function validateScene(
     }));
 
   // Columns and interior walls (task 40) are solid from floor to ceiling.
-  const structures = (room.structures ?? []).map((s) => ({ id: s.id, corners: structureCorners(s) }));
+  // A hanging wall (P3-2g-i) stops short of the floor: `bottom` is its underside, 0 for the rest.
+  const structures = (room.structures ?? []).map((s) => ({
+    id: s.id,
+    corners: structureCorners(s),
+    bottom: structureBottom(s, room.ceilingHeight),
+    hanging: isHangingWall(s),
+  }));
 
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR')
@@ -595,7 +601,11 @@ export function validateScene(
     // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
     // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
     if (productKind(p.dims, p.anchor) !== 'rug') {
-      const hit = structures.find((s) => convexPolygonsOverlap(p.corners, s.corners));
+      // P3-2g-i R10: an item passes under a hanging wall when its top (absolute) is not above the underside.
+      const itemTop = p.item.position.y + p.dims.height;
+      const hit = structures.find(
+        (s) => !(s.hanging && itemTop <= s.bottom + 1e-6) && convexPolygonsOverlap(p.corners, s.corners),
+      );
       if (hit) {
         issues.push({
           code: 'STRUCTURE_COLLISION',
@@ -751,7 +761,8 @@ export function validateScene(
     const obstacles = [
       ...floorItems.filter((p) => productKind(p.dims, p.anchor) !== 'rug').map((p) => p.corners),
       ...captured.map((c) => c.corners),
-      ...structures.map((s) => s.corners),
+      // A hanging wall leaves the passage below it open (P3-2g-i).
+      ...structures.filter((s) => !s.hanging).map((s) => s.corners),
     ];
     const blocked = walkwayClearance(polygon, room.openings, obstacles, opt.walkwayWidth);
     if (blocked.length > 0) {

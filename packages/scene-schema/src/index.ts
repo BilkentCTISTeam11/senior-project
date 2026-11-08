@@ -253,6 +253,12 @@ export const RoomStructureSchema = z.object({
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   rotationY: z.number().finite().default(0),
+  /**
+   * P3-2g-i: a WALL only. Present = the wall hangs from the ceiling: it spans `ceilingHeight − drop` to
+   * `ceilingHeight` (metres down from the flat ceiling, like `CeilingArea.elevation`) instead of
+   * floor to ceiling. The range (0.10–0.90 m) and headroom rules are checked by `validateStructures`.
+   */
+  drop: z.number().finite().positive().optional(),
 });
 export type RoomStructure = z.infer<typeof RoomStructureSchema>;
 

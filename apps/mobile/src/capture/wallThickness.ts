@@ -3,7 +3,7 @@ import {
   type StructureIssue, type StructureOpeningIssue,
 } from '@keyif/scene-engine';
 import type { RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
-import { lyingOn } from './interiorWallEdits';
+import { lyingOn, structureCheckRoom, type StructureCheckRoom } from './interiorWallEdits';
 import type { CapturedOpening } from './openingEdits';
 
 /**
@@ -148,7 +148,7 @@ export type ThicknessResult =
  * already had one can still be edited; the first new one is the reason, and the draft keeps its previous value.
  */
 export function wallThicknessStep(
-  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  room: StructureCheckRoom, openings: readonly OuterOpening[],
   structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], id: string, stepCm: number, face: WallFace,
   stored?: { structures: readonly RoomStructure[]; structureOpenings: readonly StructureOpening[] },
 ): ThicknessResult | null {
@@ -170,8 +170,8 @@ export function wallThicknessStep(
   const outer = engineOpenings(openings);
   const structureKey = (issue: StructureIssue) => `${issue.structureId ?? ''}:${issue.code}`;
   const openingKey = (issue: StructureOpeningIssue) => `${issue.openingId}:${issue.code}`;
-  const known = new Set(validateStructures({ floorPolygon: room.floorPolygon, openings: outer, structures: [...structures] }).map(structureKey));
-  const added = validateStructures({ floorPolygon: room.floorPolygon, openings: outer, structures: tees.structures })
+  const known = new Set(validateStructures({ floorPolygon: room.floorPolygon, ...structureCheckRoom(room), openings: outer, structures: [...structures] }).map(structureKey));
+  const added = validateStructures({ floorPolygon: room.floorPolygon, ...structureCheckRoom(room), openings: outer, structures: tees.structures })
     .find((issue) => !known.has(structureKey(issue)));
   if (added) return { ok: false, reason: { group: 'structureReasons', code: added.code } };
   const knownOpenings = new Set(validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: [...structures], structureOpenings: [...structureOpenings] }).map(openingKey));

@@ -21,7 +21,7 @@ import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
 import { raisedRiserSegments } from './floorProfile';
-import { structureCorners } from './structures';
+import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { clipConvex } from './structureOpenings';
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
@@ -696,6 +696,8 @@ export function extrudeRoom(
 /**
  * A column / interior wall body from the floor to height `h`. A rectangle gets one flat quad per
  * side; a round column gets smooth (radial) normals so the cylinder shades round, not faceted.
+ * P3-2g-i: a hanging wall (`drop`) spans `h − drop` to `h` and has no openings; its downward-facing
+ * underside is merged into `sides`, so it takes the wall finish.
  */
 export function structureMesh(
   structure: RoomStructure,
@@ -705,11 +707,13 @@ export function structureMesh(
   const outline = structureCorners(structure);
   const n = outline.length;
   const parts: MeshData[] = [];
+  const hanging = isHangingWall(structure);
+  const y0 = structureBottom(structure, h);
   // Task 50-E: an interior wall's doors/windows are cut through both long faces (outline edges 0
   // and 2, at local z = ∓depth/2). Each hole is lined with jamb faces across the wall's thickness,
   // as in extrudeRoom. Columns never carry openings.
   const holes =
-    structure.kind === 'WALL' && structure.shape === 'RECT'
+    structure.kind === 'WALL' && structure.shape === 'RECT' && !hanging
       ? openings
           .map((o) => ({
             u0: Math.max(0, o.offset),
@@ -764,15 +768,15 @@ export function structureMesh(
     }
     const quad = facingQuad(
       [
-        [a[0], 0, a[1]],
-        [b[0], 0, b[1]],
+        [a[0], y0, a[1]],
+        [b[0], y0, b[1]],
         [b[0], h, b[1]],
         [a[0], h, a[1]],
       ],
       outward,
       [
-        [u, 0],
-        [u + length, 0],
+        [u, y0],
+        [u + length, y0],
         [u + length, h],
         [u, h],
       ],
@@ -784,6 +788,7 @@ export function structureMesh(
     u += length;
   }
   if (holes.length > 0) parts.push(...structureOpeningReveals(structure, holes, h));
+  if (hanging) parts.push(planeMesh(outline, y0, false));
   return { id: structure.id, sides: mergeMeshData(parts), top: planeMesh(outline, h, true) };
 }
 
@@ -1067,6 +1072,8 @@ export function structureBaseboards(
   const structures = room.structures ?? [];
   const poly = ensureCounterClockwise(room.floorPolygon);
   return structures.flatMap((s) => {
+    // A hanging wall does not reach the floor (P3-2g-i), so it has no baseboard.
+    if (isHangingWall(s)) return [];
     const inner = structureCorners(s);
     const outer = offsetPolygon(inner, thickness);
     const n = inner.length;
@@ -1096,7 +1103,7 @@ export function structureBaseboards(
       // Counter-clockwise, as clipConvex needs: `out` lies to the right of `dir`.
       const band = [a, at(0, thickness), at(length, thickness), b];
       for (const other of structures) {
-        if (other.id === s.id) continue;
+        if (other.id === s.id || isHangingWall(other)) continue;
         const shared = clipConvex(structureCorners(other), band);
         if (shared.length < 3) continue;
         const along = shared.map(([x, z]) => (x - a[0]) * dir[0] + (z - a[1]) * dir[1]);

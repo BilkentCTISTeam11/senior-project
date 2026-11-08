@@ -229,3 +229,14 @@ Turning the switch off deletes `drop` explicitly.
   `convexPolygonsOverlap` / point-in-polygon instead of assuming rectangles. A diagonal (split) ceiling area is handled by its
   outline the same way.
 - `ceilingElevationAt` is outline-based now; R1's `h − drop` rule stays against the flat `ceilingHeight`.
+
+## 10. i1 done — carried into i2/i3 (review 2026-11-08)
+- `validateStructures` takes `ceilingHeight`, `raisedAreas`, `ceilingAreas` (required) and `ceilingFrame?`. New codes
+  STRUCTURE_DROP_KIND / _RANGE / _HEADROOM and STRUCTURE_OPENING_HOST; non-blocking `structureWarnings(room)` gives
+  STRUCTURE_HIDDEN_BY_CEILING (no consumer yet: i2 web, i3 mobile show it).
+- **i3:** mobile `StructureCheckRoom` must get the loaded room's `raisedAreas`/`ceilingAreas` (today defaulted to `[]`, so
+  the phone would pass a beam the server refuses over a raised floor); `retrimmedTees` skip when exactly one wall hangs;
+  adder reasons (R7); `structuresPatchBody` / `interiorWallEdits.ts:256` spread; pass `{top, ceilingHeight}` to
+  `interiorWallJunctions` (`interiorWalls.ts:922`).
+- **i2:** web `editor.store.ts:3037` passes `{top, ceilingHeight}` to `interiorWallJunctions`; `draggedStructure` and form
+  spread; WalkthroughRig and SurfaceTransitionOverlay skips; RoomShell underside click; dashed plan; DTO, capability, e2e.

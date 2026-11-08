@@ -162,7 +162,7 @@ export function deriveRoomStructure(
         structure.x = centre[0]; structure.z = centre[1];
         const others = [...hosts, ...(candidate.enabled ? result.structures : [])];
         // Issues are filtered to this candidate (P3-2g §6.1); a hosts' own issue is not the object's.
-        const issues = validateStructures({ floorPolygon: roundedInput.floorPolygon, openings, structures: [...others, structure] })
+        const issues = validateStructures({ floorPolygon: roundedInput.floorPolygon, ceilingHeight: input.ceilingHeight, raisedAreas: raisedArea ? [raisedArea] : [], ceilingAreas: [], openings, structures: [...others, structure] })
           .filter((issue) => !issue.structureId || issue.structureId === structure.id);
         const before = failingHostOpenings(others);
         if (structure.kind === 'WALL' && hosts.some((host) => coveredShare(structure, host) >= 0.5 - 1e-9)) reason = 'duplicate';

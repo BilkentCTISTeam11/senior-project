@@ -249,6 +249,7 @@ const issueOf = (code: StructureIssue['code'] | StructureOpeningIssue['code']): 
   STRUCTURE_OUTSIDE: 'OUTSIDE', STRUCTURE_BLOCKS_OPENING: 'BLOCKS_OPENING', STRUCTURE_DOOR_SWING: 'DOOR_SWING',
   STRUCTURE_SIZE_RANGE: 'SIZE', STRUCTURE_SHAPE: 'SIZE', TOO_MANY_STRUCTURES: 'SIZE',
   STRUCTURE_OPENING_JUNCTION: 'JUNCTION', STRUCTURE_OPENING_FIT: 'FIT', STRUCTURE_OPENING_OVERLAP: 'OVERLAP', STRUCTURE_OPENING_HOST: 'FIT',
+  STRUCTURE_DROP_KIND: 'HEIGHT', STRUCTURE_DROP_RANGE: 'HEIGHT', STRUCTURE_DROP_HEADROOM: 'HEIGHT',
 } as const)[code];
 
 const outerWithIds = (openings: CaptureRoomInput['openings']) => openings.map((opening, i) => ({
@@ -898,7 +899,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
   ordered.forEach((host, k) => {
     if (accepted.length >= MAX_STRUCTURES) { host.placed.forEach(({ candidate }) => drop(candidate, 'LIMIT')); return; }
     const structure = structureOf(host.start, host.dir, host.length, host.depth, `host-${k}`);
-    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures: [...accepted.map((entry) => entry.structure), structure] })
+    const issue = validateStructures({ floorPolygon: polygon, ceilingHeight, raisedAreas: [], ceilingAreas: [], openings: outer, structures: [...accepted.map((entry) => entry.structure), structure] })
       .find((candidate) => candidate.structureId === structure.id);
     if (issue) { host.placed.forEach(({ candidate }) => drop(candidate, issueOf(issue.code))); return; }
     // The candidate's openings, and those of accepted hosts it now meets (a T into their door), are checked together.
@@ -962,7 +963,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     if (accepted.length + plainAccepted.length >= MAX_STRUCTURES) { refused.push([...host.sources]); return; }
     const structure = structureOf(host.start, host.dir, host.length, host.depth, `plain-${k}`);
     const structures = [...accepted, ...plainAccepted].map((entry) => entry.structure).concat(structure);
-    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures })
+    const issue = validateStructures({ floorPolygon: polygon, ceilingHeight, raisedAreas: [], ceilingAreas: [], openings: outer, structures })
       .some((candidate) => candidate.structureId === structure.id);
     if (issue || validateStructureOpenings({ ceilingHeight, structures, structureOpenings: hostOpenings() }).length) {
       if (host.thickeners.size) thinned.push(...host.thickeners);
@@ -1042,7 +1043,7 @@ export function recheckInteriorWalls(room: {
   let wallsRemoved = 0;
   for (const structure of [...room.structures.filter(isHost), ...room.structures.filter((structure) => !isHost(structure))]) {
     const own = clamped.filter((opening) => opening.structureId === structure.id);
-    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures: [...kept, structure] as RoomStructure[] })
+    const issue = validateStructures({ floorPolygon: polygon, ceilingHeight: room.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings: outer, structures: [...kept, structure] as RoomStructure[] })
       .find((candidate) => candidate.structureId === structure.id || (!candidate.structureId && kept.length >= MAX_STRUCTURES));
     if (!issue) kept.push(structure);
     else if (isHost(structure)) dropAll(own, issueOf(issue.code));

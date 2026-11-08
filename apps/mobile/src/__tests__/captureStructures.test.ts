@@ -175,7 +175,7 @@ test('rounded room geometry and 2 mm door-swing/opening clearance reject near-ta
   input.floorPolygon = [[-0.0004, -0.0004], [8.0004, -0.0004], [8.0004, 8.0004], [-0.0004, 8.0004]];
   input.openings = [{ type: 'DOOR', wallIndex: 0, offset: 0.5, width: 1, height: 2.1, sillHeight: 0, swing: 'INWARD_LEFT' }];
   const s = { id: 's', kind: 'COLUMN' as const, shape: 'RECT' as const, x: input.capturedObjects[0]!.position.x, z: input.capturedObjects[0]!.position.z, width: 0.4, depth: 0.4, rotationY: 0 };
-  expect(validateStructures({ ...input, openings: [{ ...input.openings[0]!, id: 'o' }], structures: [s] })).toEqual([]);
+  expect(validateStructures({ ...input, raisedAreas: [], ceilingAreas: [], openings: [{ ...input.openings[0]!, id: 'o' }], structures: [s] })).toEqual([]);
   expect(derive(input, null, [true]).candidates[0]?.reason).toBe('opening');
   input.capturedObjects[0]!.position.x += 0.004;
   input.capturedObjects[0]!.position.z += 0.004;
@@ -216,7 +216,7 @@ describe('P3-2g §6.1: scanned interior walls (hosts) in deriveRoomStructure', (
   test('issues are filtered by id: an invalid host does not block a valid object', () => {
     const outside = { ...host, x: 9 };
     const derived = deriveRoomStructure({ ...room([column({ position: { x: 6, y: 0, z: 6 } })]), structures: [outside] }, null);
-    expect(validateStructures({ floorPolygon: room().floorPolygon, openings: [], structures: [outside] })).not.toEqual([]);
+    expect(validateStructures({ floorPolygon: room().floorPolygon, ceilingHeight: 2.5, raisedAreas: [], ceilingAreas: [], openings: [], structures: [outside] })).not.toEqual([]);
     expect(derived.convertedIds).toEqual([0]);
   });
 });

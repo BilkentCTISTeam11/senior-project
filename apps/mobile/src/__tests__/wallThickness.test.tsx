@@ -190,7 +190,7 @@ describe('P3-2g-h B4: thickness helpers', () => {
     expect(s1.z).toBeCloseTo(S1.z + 0.005, 9);
     expect(s2.width).toBeCloseTo(S2.width - 0.01, 3);
     expect(result.structureOpenings).toEqual(fixture.structureOpenings);
-    const document = { floorPolygon: room.floorPolygon, ceilingHeight: room.ceilingHeight, openings: outer as never, structures: result.structures, structureOpenings: result.structureOpenings };
+    const document = { floorPolygon: room.floorPolygon, ceilingHeight: room.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings: outer as never, structures: result.structures, structureOpenings: result.structureOpenings };
     expect(validateStructures(document)).toEqual([]);
     expect(validateStructureOpenings(document)).toEqual([]);
   });

@@ -6,7 +6,7 @@ import {
 } from '@keyif/scene-schema';
 import { openingsOverlap } from './openings';
 import { type WallSegment } from './polygon';
-import { structureCorners } from './structures';
+import { isHangingWall, structureBottom, structureCorners } from './structures';
 
 /**
  * Task 50-E: an interior wall's centre line, the frame its doors/windows are measured in. `start` is
@@ -98,15 +98,27 @@ export function clipConvex(subject: readonly Vec2[], clip: readonly Vec2[]): Vec
  * Where along an interior wall other structures meet it: an interior wall joining it in an L, T
  * or cross, or a column built into it. A door/window may not reach into such a junction; there
  * is no wall face there to cut. Spans are metres along the axis, sorted, and may overlap.
+ *
+ * P3-2g-i R7: a hanging wall meeting a full-height wall is a junction only for an opening whose `top`
+ * reaches above the hanging wall's underside (`ceilingHeight − drop`). Without `opening` every hanging
+ * wall counts, which is the conservative reading for a span listing.
  */
 export function interiorWallJunctions(
   wall: RoomStructure,
   others: readonly RoomStructure[],
+  opening?: { top: number; ceilingHeight: number },
 ): { from: number; to: number }[] {
   const axis = interiorWallAxis(wall);
   const own = structureCorners(wall);
   return others
     .filter((o) => o.id !== wall.id)
+    .filter(
+      (o) =>
+        !opening ||
+        !isHangingWall(o) ||
+        isHangingWall(wall) ||
+        opening.top > structureBottom(o, opening.ceilingHeight) + 1e-6,
+    )
     .flatMap((o) => {
       const shared = clipConvex(structureCorners(o), own);
       if (shared.length < 3) return [];
@@ -153,6 +165,14 @@ export function validateStructureOpenings(
       });
       continue;
     }
+    if (isHangingWall(host)) {
+      issues.push({
+        code: 'STRUCTURE_OPENING_HOST',
+        message: 'A door or window cannot go in a wall hanging from the ceiling.',
+        openingId: o.id,
+      });
+      continue;
+    }
     if (o.offset + o.width > host.width + 1e-6 || o.sillHeight + o.height > room.ceilingHeight + 1e-6) {
       issues.push({
         code: 'STRUCTURE_OPENING_FIT',
@@ -161,7 +181,10 @@ export function validateStructureOpenings(
       });
       continue;
     }
-    const blocked = interiorWallJunctions(host, structures).some(
+    const blocked = interiorWallJunctions(host, structures, {
+      top: o.sillHeight + o.height,
+      ceilingHeight: room.ceilingHeight,
+    }).some(
       (j) => o.offset < j.to - 1e-6 && j.from < o.offset + o.width - 1e-6,
     );
     if (blocked)

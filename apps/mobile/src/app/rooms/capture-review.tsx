@@ -54,7 +54,7 @@ export default function CaptureReview() {
   const hosts: RoomStructure[] = input?.structures ?? [];
   const openingHosts = hosts.filter((structure) => input?.structureOpenings?.some((opening) => opening.structureId === structure.id));
   const openingIssues = input ? [...validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight),
-    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, openingHosts)] : [];
+    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, openingHosts, input.ceilingHeight)] : [];
   // The plain walls the save will leave out (`recheckInteriorWalls` counts them in `wallsRemoved`): marked in the list,
   // numbered after the saved ones, and the notice is spoken once.
   const removedWallIds = useMemo(() => {

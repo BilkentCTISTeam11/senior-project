@@ -3,7 +3,7 @@ import {
   structureCorners, validateStructureOpenings, validateStructures, wallsOf, type StructureIssue, type StructureOpeningIssue, type WallSegment,
 } from '@keyif/scene-engine';
 import {
-  effectiveOpeningKind, kindAllowed, type CapturedObject, type OpeningCaptureConfidence, type OpeningKind, type RoomStructure, type StructureOpening, type Vec2,
+  effectiveOpeningKind, kindAllowed, type CapturedObject, type OpeningCaptureConfidence, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2,
 } from '@keyif/scene-schema';
 import { foldingPositionOf, kindType, type CapturedOpening, type FoldingPosition } from './openingEdits';
 import { structureOf, trimOf } from './interiorWalls';
@@ -85,6 +85,17 @@ export function interiorOpeningsToCheck(
 
 type OuterOpening = Pick<CapturedOpening, 'type' | 'wallIndex' | 'width' | 'height' | 'offset' | 'sillHeight' | 'swing' | 'kind'> & { id?: string };
 
+/** P3-2g-i R8: the room fields `validateStructures` needs; the floor and ceiling areas default to none. */
+export interface StructureCheckRoom {
+  floorPolygon: Vec2[]; ceilingHeight: number;
+  raisedAreas?: RoomDocument['raisedAreas']; ceilingAreas?: RoomDocument['ceilingAreas']; ceilingFrame?: RoomDocument['ceilingFrame'];
+}
+// TODO(P3-2g-i i3): raisedAreas and ceilingAreas default to none here; they must come from the loaded room once
+// hanging walls can be added on mobile (headroom and hidden-by-ceiling depend on them).
+export const structureCheckRoom = (room: StructureCheckRoom) => ({
+  ceilingHeight: room.ceilingHeight, raisedAreas: room.raisedAreas ?? [], ceilingAreas: room.ceilingAreas ?? [], ceilingFrame: room.ceilingFrame,
+});
+
 const engineOpenings = (openings: readonly OuterOpening[]) => openings.map((opening, i) => ({
   ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE',
 })) as Parameters<typeof validateStructures>[0]['openings'];
@@ -94,11 +105,11 @@ const engineOpenings = (openings: readonly OuterOpening[]) => openings.map((open
  * the sheet's draft (outer openings included, for the doors and windows a wall may cover).
  */
 export function interiorDraftIssues(
-  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  room: StructureCheckRoom, openings: readonly OuterOpening[],
   structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[],
 ): { structures: StructureIssue[]; openings: StructureOpeningIssue[] } {
   return {
-    structures: validateStructures({ floorPolygon: room.floorPolygon, openings: engineOpenings(openings), structures: [...structures] }),
+    structures: validateStructures({ floorPolygon: room.floorPolygon, ...structureCheckRoom(room), openings: engineOpenings(openings), structures: [...structures] }),
     openings: validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: [...structures], structureOpenings: [...structureOpenings] }),
   };
 }
@@ -354,14 +365,14 @@ function crossesThrough(a: RoomStructure, b: RoomStructure): boolean {
  * the draft with the new wall, counting only the structure-opening issues the new wall causes.
  */
 export function newInteriorWallReasons(
-  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  room: StructureCheckRoom, openings: readonly OuterOpening[],
   structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], wall: RoomStructure,
 ): NewWallReason[] {
   const reasons = new Set<NewWallReason>();
   if (structures.length + 1 > MAX_STRUCTURES) reasons.add('COUNT');
   if (wall.width < MIN_NEW_WALL - 1e-9) reasons.add('LENGTH');
   const next = [...structures, wall];
-  for (const issue of validateStructures({ floorPolygon: room.floorPolygon, openings: engineOpenings(openings), structures: next })) {
+  for (const issue of validateStructures({ floorPolygon: room.floorPolygon, ...structureCheckRoom(room), openings: engineOpenings(openings), structures: next })) {
     if (issue.code === 'TOO_MANY_STRUCTURES') reasons.add('COUNT');
     else if (issue.structureId !== wall.id) continue;
     else if (issue.code === 'STRUCTURE_OUTSIDE') reasons.add('OUTSIDE');

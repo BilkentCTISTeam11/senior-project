@@ -18,7 +18,7 @@ function run(raw: CaptureResultV2 | CaptureResultV1) {
   const items: DroppedOpening[] = dropped?.code === 'OPENINGS_DROPPED' ? dropped.params.items ?? [] : [];
   // The final document always validates: hosts inside, no blocked opening, no structure-opening issue.
   const openings = result.input.openings.map((o, i) => ({ ...o, id: `o-${i}`, sillHeight: o.sillHeight ?? 0, swing: o.swing ?? 'NONE' }));
-  expect(validateStructures({ floorPolygon: result.input.floorPolygon, openings, structures })).toEqual([]);
+  expect(validateStructures({ floorPolygon: result.input.floorPolygon, ceilingHeight: result.input.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings, structures })).toEqual([]);
   expect(validateStructureOpenings({ ceilingHeight: result.input.ceilingHeight, structures, structureOpenings })).toEqual([]);
   expect(RoomDocumentSchema.safeParse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ...result.input, openings,
     capturedObjects: result.input.capturedObjects.map((o, i) => ({ ...o, id: `c-${i}` })) }).success).toBe(true);

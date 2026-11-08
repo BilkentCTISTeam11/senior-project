@@ -14,6 +14,9 @@ import {
   type Footprint,
 } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
+import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
+import { areaOutline } from './raisedAreas';
+import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
 
 /** Facets used for a round column's outline (collision) and its drawn cylinder. */
 export const ROUND_STRUCTURE_SEGMENTS = 24;
@@ -33,6 +36,19 @@ export const DEFAULT_INTERIOR_WALL_LENGTH = 1.2;
  * to a room wall (or a column in a corner) is not rejected over sub-millimetre rounding.
  */
 const INSIDE_TOLERANCE = 0.001;
+
+/** P3-2g-i: a hanging wall's `drop` (metres down from the flat ceiling), in metres. */
+export const HANGING_DROP_LIMITS = { min: 0.1, max: 0.9 } as const;
+
+/** True for an interior wall that hangs from the ceiling (a WALL with a `drop`). */
+export function isHangingWall(s: Pick<RoomStructure, 'kind' | 'drop'>): boolean {
+  return s.kind === 'WALL' && s.drop !== undefined;
+}
+
+/** Height of the structure's underside above the floor: 0 for a full-height one, `h − drop` for a hanging wall. */
+export function structureBottom(s: Pick<RoomStructure, 'kind' | 'drop'>, ceilingHeight: number): number {
+  return isHangingWall(s) ? Math.max(0, ceilingHeight - s.drop!) : 0;
+}
 
 export function structureFootprint(s: RoomStructure): Footprint {
   const depth = s.shape === 'ROUND' ? s.width : s.depth;
@@ -59,12 +75,14 @@ export function structureCorners(s: RoomStructure, inset = 0): Vec2[] {
 /**
  * A rectangular structure's four side faces as wall segments whose `inwardNormal` points away from
  * the structure, into the open room — the shape `snapFootprintToWalls` expects. Their indices are
- * negative so they never match a room wall's door/window. Round columns have no flat face to snap to.
+ * negative so they never match a room wall's door/window. Round columns have no flat face to snap to,
+ * and hanging walls (P3-2g-i) are left out: floor items can stand under them.
  */
 export function structureFaces(structures: readonly RoomStructure[]): WallSegment[] {
   const faces: WallSegment[] = [];
   structures.forEach((s, k) => {
-    if (s.shape === 'ROUND') return;
+    // A hanging wall is no floor obstacle (P3-2g-i R9): items are not snapped against it.
+    if (s.shape === 'ROUND' || isHangingWall(s)) return;
     const corners = structureCorners(s);
     corners.forEach((start, e) => {
       const end = corners[(e + 1) % corners.length]!;
@@ -91,7 +109,10 @@ export type StructureIssueCode =
   | 'STRUCTURE_SIZE_RANGE'
   | 'STRUCTURE_OUTSIDE'
   | 'STRUCTURE_BLOCKS_OPENING'
-  | 'STRUCTURE_DOOR_SWING';
+  | 'STRUCTURE_DOOR_SWING'
+  | 'STRUCTURE_DROP_KIND'
+  | 'STRUCTURE_DROP_RANGE'
+  | 'STRUCTURE_DROP_HEADROOM';
 
 export interface StructureIssue {
   code: StructureIssueCode;
@@ -99,14 +120,42 @@ export interface StructureIssue {
   structureId?: string;
 }
 
+/** Non-blocking notes from `structureWarnings` (P3-2g-i R2). */
+export type StructureWarningCode = 'STRUCTURE_HIDDEN_BY_CEILING';
+export interface StructureWarning {
+  code: StructureWarningCode;
+  message: string;
+  structureId: string;
+}
+
+/** The room fields `validateStructures` reads (P3-2g-i R8: the heights and the floor/ceiling areas). */
+export type StructureValidationRoom = Pick<
+  RoomDocument,
+  'floorPolygon' | 'openings' | 'ceilingHeight' | 'raisedAreas' | 'ceilingAreas'
+> &
+  Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame'>>;
+
+/** The highest raised floor under the structure's footprint (0 when none): areas overlapping it, not a sampled point. */
+function maxFloorElevationUnder(
+  corners: readonly Vec2[],
+  raisedAreas: readonly RoomDocument['raisedAreas'][number][],
+): number {
+  let max = 0;
+  for (const area of raisedAreas)
+    if (area.elevation > max && convexPolygonsOverlap(corners, areaOutline(area))) max = area.elevation;
+  return max;
+}
+
 /**
  * The rules a room's structures must satisfy; the editor shows them inline and the API rejects a
  * room that breaks any of them. Structures may overlap each other — two interior walls meeting in an
  * L or a T, or a column built into a wall, are ordinary.
+ *
+ * P3-2g-i: a hanging wall (`drop`) must have a drop of 0.10–0.90 m and `h − drop − highest raised floor
+ * under it ≥ 1.80 m`. It blocks an outer opening only when the opening's top is above its underside,
+ * and its door-swing check applies only when the underside is lower than the door.
  */
-export function validateStructures(
-  room: Pick<RoomDocument, 'floorPolygon' | 'openings'> & Partial<Pick<RoomDocument, 'structures'>>,
-): StructureIssue[] {
+export function validateStructures(room: StructureValidationRoom): StructureIssue[] {
   const structures = room.structures ?? [];
   const issues: StructureIssue[] = [];
   if (structures.length > MAX_STRUCTURES) {
@@ -115,16 +164,21 @@ export function validateStructures(
       message: `A room can have at most ${MAX_STRUCTURES} columns and interior walls.`,
     });
   }
+  const h = room.ceilingHeight;
   const polygon = ensureCounterClockwise(room.floorPolygon);
   const walls = wallsOf(polygon);
   const openingVolumes = room.openings.flatMap((o) => {
     const wall = walls[o.wallIndex];
-    return wall ? openingCollisionVolumes(wall, o).map((v) => v.corners) : [];
+    return wall
+      ? openingCollisionVolumes(wall, o).map((v) => ({ corners: v.corners, top: o.sillHeight + o.height }))
+      : [];
   });
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR')
-    .map((o) => doorSwingPolygon(polygon, o))
-    .filter((arc): arc is Vec2[] => arc !== null);
+    .flatMap((o) => {
+      const arc = doorSwingPolygon(polygon, o);
+      return arc ? [{ corners: arc, top: o.sillHeight + o.height }] : [];
+    });
   for (const s of structures) {
     if (s.kind === 'WALL' && s.shape !== 'RECT') {
       issues.push({
@@ -158,14 +212,50 @@ export function validateStructures(
       });
     }
     const corners = structureCorners(s);
-    if (openingVolumes.some((volume) => convexPolygonsOverlap(corners, volume))) {
+    const hanging = isHangingWall(s);
+    if (s.drop !== undefined) {
+      if (s.kind !== 'WALL') {
+        issues.push({
+          code: 'STRUCTURE_DROP_KIND',
+          message: 'Only an interior wall can hang from the ceiling.',
+          structureId: s.id,
+        });
+      } else {
+        if (s.drop < HANGING_DROP_LIMITS.min - 1e-9 || s.drop > HANGING_DROP_LIMITS.max + 1e-9) {
+          issues.push({
+            code: 'STRUCTURE_DROP_RANGE',
+            message: 'A wall hanging from the ceiling must hang 0.10–0.90 m.',
+            structureId: s.id,
+          });
+        }
+        const floor = maxFloorElevationUnder(corners, room.raisedAreas);
+        if (h - s.drop - floor < MIN_HEADROOM - HEADROOM_EPSILON) {
+          issues.push({
+            code: 'STRUCTURE_DROP_HEADROOM',
+            message: 'At least 1.80 m of headroom is required under a wall hanging from the ceiling.',
+            structureId: s.id,
+          });
+        }
+      }
+    }
+    // A hanging wall's underside is `h − drop`: it only meets an opening reaching above that.
+    const bottom = structureBottom(s, h);
+    if (
+      openingVolumes.some(
+        (volume) => (!hanging || volume.top > bottom + 1e-6) && convexPolygonsOverlap(corners, volume.corners),
+      )
+    ) {
       issues.push({
         code: 'STRUCTURE_BLOCKS_OPENING',
         message: 'The column or wall covers a door or window.',
         structureId: s.id,
       });
     }
-    if (doorArcs.some((arc) => convexPolygonsOverlap(corners, arc))) {
+    if (
+      doorArcs.some(
+        (arc) => (!hanging || bottom < arc.top - 1e-6) && convexPolygonsOverlap(corners, arc.corners),
+      )
+    ) {
       issues.push({
         code: 'STRUCTURE_DOOR_SWING',
         message: 'The column or wall is in the way of a door opening.',
@@ -174,6 +264,62 @@ export function validateStructures(
     }
   }
   return issues;
+}
+
+/**
+ * Non-blocking notes on structures (P3-2g-i R2): `STRUCTURE_HIDDEN_BY_CEILING` for a hanging wall whose whole
+ * footprint lies under a dropped ceiling at least as deep as its `drop`, so the wall sits inside the soffit and
+ * is not visible. Kept apart from `validateStructures`, whose issues all block.
+ */
+export function structureWarnings(
+  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> &
+    Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame'>>,
+): StructureWarning[] {
+  const warnings: StructureWarning[] = [];
+  for (const s of room.structures ?? []) {
+    if (!isHangingWall(s) || s.drop === undefined) continue;
+    const corners = structureCorners(s);
+    const covered =
+      room.ceilingAreas.some(
+        (area) => area.elevation >= s.drop! - 1e-9 && footprintInsidePolygon(corners, ceilingAreaOutline(area)),
+      ) || coveredBySamples(room, s, corners);
+    if (covered)
+      warnings.push({
+        code: 'STRUCTURE_HIDDEN_BY_CEILING',
+        message: 'This wall hangs less than the dropped ceiling above it, so it is not visible.',
+        structureId: s.id,
+      });
+  }
+  return warnings;
+}
+
+/** Every sample over the footprint (corners, edge midpoints, an inner grid) has a ceiling dropped by at least `drop`. */
+function coveredBySamples(
+  room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> & Partial<Pick<RoomDocument, 'ceilingFrame'>>,
+  s: RoomStructure,
+  corners: readonly Vec2[],
+): boolean {
+  const n = corners.length;
+  const points: Vec2[] = [...corners];
+  for (let i = 0; i < n; i++) {
+    const a = corners[i]!;
+    const b = corners[(i + 1) % n]!;
+    points.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  }
+  if (n === 4) {
+    const [c0, c1, , c3] = corners as [Vec2, Vec2, Vec2, Vec2];
+    const steps = 6;
+    for (let i = 1; i < steps; i++)
+      for (let j = 1; j < 3; j++) {
+        const u = i / steps;
+        const v = j / 3;
+        points.push([
+          c0[0] + (c1[0] - c0[0]) * u + (c3[0] - c0[0]) * v,
+          c0[1] + (c1[1] - c0[1]) * u + (c3[1] - c0[1]) * v,
+        ]);
+      }
+  }
+  return points.every(([x, z]) => room.ceilingHeight - ceilingElevationAt(room, x, z) >= s.drop! - 1e-9);
 }
 
 /** Where an interior wall starts: a room wall, and the distance along it to the wall's centre line. */
@@ -205,21 +351,24 @@ export function interiorWallFromAttachment(
   attachment: WallAttachment,
   size: { length: number; thickness: number },
   id: string,
+  /** P3-2g-i R3: the stored structure being rebuilt; its other fields (e.g. `drop`) are kept. */
+  base?: RoomStructure,
 ): RoomStructure | null {
   const wall = wallsOf(ensureCounterClockwise(polygon))[attachment.wallIndex];
   if (!wall) return null;
   const [nx, nz] = wall.inwardNormal;
-  const base: Vec2 = [
+  const origin: Vec2 = [
     wall.start[0] + wall.dir[0] * attachment.offset,
     wall.start[1] + wall.dir[1] * attachment.offset,
   ];
   const rotationY = Math.atan2(-nz, nx);
   return {
+    ...base,
     id,
     kind: 'WALL',
     shape: 'RECT',
-    x: base[0] + nx * (size.length / 2),
-    z: base[1] + nz * (size.length / 2),
+    x: origin[0] + nx * (size.length / 2),
+    z: origin[1] + nz * (size.length / 2),
     width: size.length,
     depth: size.thickness,
     rotationY: attachment.flipped ? (rotationY > 0 ? rotationY - Math.PI : rotationY + Math.PI) : rotationY,
@@ -289,6 +438,7 @@ export function reanchorStructures(
         { ...attachment, offset },
         { length, thickness: s.depth },
         s.id,
+        s,
       );
       if (moved) return moved;
     }

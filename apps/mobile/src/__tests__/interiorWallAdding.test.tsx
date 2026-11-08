@@ -89,7 +89,7 @@ describe('P3-2g-f part B: the wall from two marks', () => {
     const [moved] = reanchorStructures([wall], room43, rectangle(5, 4));
     expect(wallAttachmentOf(moved!, rectangle(5, 4))).toMatchObject({ wallIndex: bottom.index });
     expect(moved!.x).toBeCloseTo(1, 6);
-    expect(validateStructures({ floorPolygon: room43, openings: [], structures: [wall] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [wall] })).toEqual([]);
   });
   it('a square far end is a flipped attachment; both ends square spans the room', () => {
     const wall = newInteriorWall(room43, [1, 1.5], [1, 0], 'n')!;
@@ -101,7 +101,7 @@ describe('P3-2g-f part B: the wall from two marks', () => {
   it('at a corner the square end is kept half the thickness clear, flush with the side wall', () => {
     const wall = newInteriorWall(room43, [0, 0], [0, 1.5], 'n')!;
     expect(wall.x).toBeCloseTo(0.05, 9);
-    expect(validateStructures({ floorPolygon: room43, openings: [], structures: [wall] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [wall] })).toEqual([]);
   });
   it('an end met at an angle gets the capture\'s corner trim (trimOf with END_INSET)', () => {
     const start: Vec2 = [2, 1.5], end: Vec2 = [1, 0];
@@ -112,7 +112,7 @@ describe('P3-2g-f part B: the wall from two marks', () => {
     expect(trim).toBeGreaterThan(END_INSET);
     expect(wall.width).toBeCloseTo(Math.hypot(1, 1.5) - trim, 9);
     close(interiorWallAxis(wall).start, start);
-    expect(validateStructures({ floorPolygon: room43, openings: [], structures: [wall] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [wall] })).toEqual([]);
   });
   it('rotation convention: a free wall\'s corners are its marks ± half the thickness across it (structureCorners)', () => {
     const wall = newInteriorWall(room43, [1, 1], [3, 2], 'n')!;
@@ -143,7 +143,7 @@ describe('P3-2g-f part B review fixes', () => {
       .map((w) => trimOf(dir, { kind: 'edge', wall: w }, NEW_WALL_THICKNESS).total);
     expect(trims).toHaveLength(2);
     expect(wall.width).toBeCloseTo(marked - Math.max(...trims), 9);
-    expect(validateStructures({ floorPolygon: room43, openings: [], structures: [wall] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [wall] })).toEqual([]);
   });
   it('a square end 0.8° off the marks is measured along the wall normal: no overshoot on a 12 m run, no sideways drift', () => {
     const room = rectangle(4, 12);
@@ -153,7 +153,7 @@ describe('P3-2g-f part B review fixes', () => {
     expect(wall.x).toBeCloseTo(1, 9);
     const axis = interiorWallAxis(wall);
     expect(axis.start[1] + axis.dir[1] * axis.length).toBeCloseTo(12, 9);
-    expect(validateStructures({ floorPolygon: room, openings: [], structures: [wall] })).toEqual([]);
+    expect(validateStructures({ floorPolygon: room, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [wall] })).toEqual([]);
     expect(wallAttachmentOf(wall, room)).toHaveProperty('farWallIndex');
   });
   it('the side shift keeps an angled end on its room wall (snapped or lying on it) and the direction', () => {
@@ -167,7 +167,7 @@ describe('P3-2g-f part B review fixes', () => {
       const before: Vec2 = [end.point[0] - 2, end.point[1] - 1.5], after: Vec2 = [b.point[0] - a.point[0], b.point[1] - a.point[1]];
       expect(before[0] * after[1] - before[1] * after[0]).toBeCloseTo(0, 9);
       // The wall built from the shifted ends is still trimmed onto the room wall, inside.
-      expect(validateStructures({ floorPolygon: room43, openings: [], structures: [newInteriorWall(room43, a.point, b.point, 'n')!] })).toEqual([]);
+      expect(validateStructures({ floorPolygon: room43, ceilingHeight: 2.7, raisedAreas: [], ceilingAreas: [], openings: [], structures: [newInteriorWall(room43, a.point, b.point, 'n')!] })).toEqual([]);
     }
     // A free end just moves across.
     const [, free2] = nudgedEnds(room43, [], [start, { point: [3, 2.5], snap: null }], 0.05);

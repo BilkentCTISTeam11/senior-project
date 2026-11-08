@@ -81,7 +81,7 @@ it.each(scans)('P3-2g §4.9: keeps the $name field scan\'s interior-wall opening
   expect(input.structureOpenings).toEqual(structureOpenings.map((opening) => expect.objectContaining({ ...opening, swing: 'NONE', sillHeight: 0 })));
   // No validator issue: the API would accept both arrays as they are.
   const openings = input.openings.map((opening, i) => ({ ...opening, id: `o-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }));
-  expect(validateStructures({ floorPolygon: input.floorPolygon, openings, structures })).toEqual([]);
+  expect(validateStructures({ floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings, structures })).toEqual([]);
   expect(validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures, structureOpenings: input.structureOpenings as StructureOpening[] })).toEqual([]);
   for (const opening of input.structureOpenings ?? []) {
     const host = structures.find((structure) => structure.id === opening.structureId)!;
@@ -130,7 +130,7 @@ describe('P3-2g-g: the 2026-11-03 salon scan keeps its interior walls', () => {
     ]);
     expect(input.structureOpenings!.map((opening) => [opening.structureId, opening.type])).toEqual([['w-0', 'OPENING'], ['w-0', 'DOOR'], ['w-1', 'OPENING']]);
     const openings = input.openings.map((opening, i) => ({ ...opening, id: `o-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }));
-    expect(validateStructures({ floorPolygon: input.floorPolygon, openings, structures })).toEqual([]);
+    expect(validateStructures({ floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings, structures })).toEqual([]);
     expect(validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures, structureOpenings: input.structureOpenings as StructureOpening[] })).toEqual([]);
   });
 

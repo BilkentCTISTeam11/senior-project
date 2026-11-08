@@ -105,11 +105,11 @@ export function validateCapturedOpenings(
  * wall; the API would refuse the room (`STRUCTURE_INVALID`).
  */
 export function validateOpeningsAgainstStructures(
-  polygon: Vec2[], openings: CaptureRoomInput['openings'], structures: readonly RoomStructure[],
+  polygon: Vec2[], openings: CaptureRoomInput['openings'], structures: readonly RoomStructure[], ceilingHeight: number,
 ): CapturedOpeningIssue[] {
   if (!structures.length) return [];
   return openings.flatMap((opening, index): CapturedOpeningIssue[] => validateStructures({
-    floorPolygon: polygon,
+    floorPolygon: polygon, ceilingHeight, raisedAreas: [], ceilingAreas: [],
     openings: [{ ...opening, id: 'check', sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }],
     structures: [...structures],
   }).some((issue) => issue.code === 'STRUCTURE_BLOCKS_OPENING' || issue.code === 'STRUCTURE_DOOR_SWING')

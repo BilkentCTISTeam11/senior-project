@@ -272,7 +272,7 @@ describe('P3-2g-g part C: interior wall rows and selection', () => {
     };
 
     it('a plain wall in a door\'s way blocks Save at the opening; nothing is left out silently', async () => {
-      expect(validateOpeningsAgainstStructures(room43, [bottomDoor as never], [footAt(1.95)])).not.toEqual([]);
+      expect(validateOpeningsAgainstStructures(room43, [bottomDoor as never], [footAt(1.95)], 2.5)).not.toEqual([]);
       const screen = await open([footAt(1.95)]);
       expect(screen.getAllByText(i18n.t('capture.openings.reasons.STRUCTURE')).length).toBeGreaterThan(0);
       expect(screen.queryByTestId('home-openings-interior-walls-removed')).toBeNull();
@@ -283,7 +283,7 @@ describe('P3-2g-g part C: interior wall rows and selection', () => {
     });
 
     it('a plain wall clear of the door stays in the PATCH next to a new wall', async () => {
-      expect(validateOpeningsAgainstStructures(room43, [bottomDoor as never], [footAt(3.2)])).toEqual([]);
+      expect(validateOpeningsAgainstStructures(room43, [bottomDoor as never], [footAt(3.2)], 2.5)).toEqual([]);
       const screen = await open([footAt(3.2)]);
       expect(screen.queryByText(i18n.t('capture.openings.reasons.STRUCTURE'))).toBeNull();
       expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);
