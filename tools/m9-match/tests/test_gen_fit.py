@@ -143,3 +143,16 @@ def test_quarter_turn_picks_footprint_closer_to_box():
     _, rep = fit_meshes([m], category="storage.cabinet", box={"w": 1.6, "h": 1.0, "d": 0.4}, azimuth_bin=7, up="+Y")
     assert rep["quarter_turn"] is True
     assert abs(rep["aspect_error"]["d"]) < 0.05 and abs(rep["aspect_error"]["w"]) < 0.05
+
+
+def test_exported_glb_is_dielectric():
+    import json, struct, trimesh
+    from m9_match.gen.fit import export_glb
+    m = trimesh.creation.box(extents=[1, 1, 1])
+    m.visual = trimesh.visual.TextureVisuals(uv=m.vertices[:, :2], material=trimesh.visual.material.PBRMaterial(metallicFactor=1.0))
+    glb = export_glb([m])
+    n = struct.unpack_from("<I", glb, 12)[0]
+    doc = json.loads(glb[20:20 + n])
+    assert all(x["pbrMetallicRoughness"]["metallicFactor"] == 0.0 for x in doc["materials"])
+    assert struct.unpack_from("<I", glb, 8)[0] == len(glb)
+    trimesh.load(trimesh.util.wrap_as_stream(glb), file_type="glb")  # still a valid GLB

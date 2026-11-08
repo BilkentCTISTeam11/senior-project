@@ -105,3 +105,15 @@ def test_dot_segments_and_unknown_endpoint_are_rejected(srv):
 def test_gen_csp_scripts_only_from_the_pinned_three_path(srv):
     csp = req(srv, f"/gen/{ROOM}")[2]["Content-Security-Policy"]
     assert "https://cdn.jsdelivr.net/npm/three@0.170.0/" in csp and "https://cdn.jsdelivr.net " not in csp
+
+
+def test_yaw_store_latest_and_validation(tmp_path, monkeypatch):
+    import pytest
+    from m9_match.gen import web
+    monkeypatch.setattr(web, "room_dir", lambda room: tmp_path)
+    web.append_yaw("r", "o1", 90)
+    web.append_yaw("r", "o1", 180)
+    web.append_yaw("r", "o2", 0)
+    assert web.read_yaws("r") == {"o1": 180, "o2": 0}
+    with pytest.raises(ValueError):
+        web.append_yaw("r", "o1", 45)

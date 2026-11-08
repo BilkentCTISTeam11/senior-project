@@ -34,9 +34,12 @@ for (const el of document.querySelectorAll('[data-glb]')) {
   const cam = new THREE.PerspectiveCamera(40, w / h, 0.05, 100);
   const ctl = new OrbitControls(cam, r.domElement);
   new GLTFLoader().load(el.dataset.glb, (g) => {
+    g.scene.rotation.y = (Number(el.dataset.yaw) || 0) * Math.PI / 180;
     s.add(g.scene);
     const b = new THREE.Box3().setFromObject(g.scene), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), m = Math.max(sz.x, sz.y, sz.z);
-    cam.position.set(c.x + m * 1.3, c.y + m * 0.9, c.z + m * 1.6); ctl.target.copy(c); ctl.update();
+    // Camera from the photo's azimuth in the object frame (angle from +Z toward +X), slightly above.
+    const phi = (Number(el.dataset.phi) || 0) * Math.PI / 180, dist = m * 2.0;
+    cam.position.set(c.x + Math.sin(phi) * dist, c.y + m * 0.6, c.z + Math.cos(phi) * dist); ctl.target.copy(c); ctl.update();
     const grid = new THREE.GridHelper(Math.max(2, m * 2), 10); s.add(grid);
     const bx = new THREE.Box3Helper(b, 0x2e7d32); s.add(bx);
   }, undefined, () => { el.textContent = 'model yüklenemedi'; });
@@ -80,10 +83,40 @@ def append_pick(room_id: str, object_id: str, endpoint: str | None, now=time.tim
     return rec
 
 
+YAWS = (0, 90, 180, 270)
+
+
+def read_yaws(room_id: str) -> dict:
+    """Latest owner yaw (degrees, 90 steps) per object from gen/<room>/yaws.jsonl (append-only)."""
+    p = room_dir(room_id) / "yaws.jsonl"
+    out: dict = {}
+    if p.is_file():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("deg") in YAWS:
+                out[r["object_id"]] = r["deg"]
+    return out
+
+
+def append_yaw(room_id: str, object_id: str, deg: int, now=time.time) -> dict:
+    if deg not in YAWS:
+        raise ValueError("bad yaw")
+    rec = {"ts": now(), "room_id": room_id, "object_id": object_id, "deg": deg}
+    with open(room_dir(room_id) / "yaws.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+        f.flush()
+    return rec
+
+
 def render_page(room_id: str, plan: dict) -> str:
     cur = latest_pick(read_picks(room_id))
+    yaws = read_yaws(room_id)
     root = room_dir(room_id)
-    parts = [f"<h1>Üretilen modeller · oda {_e(room_id)}</h1><p class='muted'>Kırpma solda; her çıktı oda kutusuna oturtulmuş (fitted.glb). Birini seçin ya da “Hiçbiri”.</p>"]
+    parts = [f"<h1>Üretilen modeller · oda {_e(room_id)}</h1><p class='muted'>Kırpma solda. Model, fotoğrafın çekildiği açıdan gösterilir: yönü doğruysa fotoğraftakiyle aynı tarafı görürsün. "
+             "Değilse “Yön” düğmeleriyle 90°'lik adımlarla çevir (modelin bu nesne için tüm çıktılarına uygulanır). Sonra en iyi çıktıyı seç ya da “Hiçbiri”.</p>"]
     for o in plan["objects"]:
         oid = o["object_id"]
         parts.append(f'<div class="obj" id="o-{_e(oid)}"><h3>{_e(o["category"])} <span class="muted">{_e(oid[:8])} · {o["box"]["w"]:.2f}×{o["box"]["h"]:.2f}×{o["box"]["d"]:.2f} m</span></h3><div class="row">')
@@ -97,12 +130,16 @@ def render_page(room_id: str, plan: dict) -> str:
             call = read_json(d / "call.json", {})
             mark = ' class="mark"' if cur.get(oid) == ep else ""
             parts.append(
-                f'<div class="card"><div data-glb="/gen/{_e(room_id)}/model/{_e(oid)}/{_e(slug)}"></div><b>{_e(ENDPOINT_SOURCE[ep])}</b> · ${call.get("price", 0):.3f}'
+                f'<div class="card"><div data-glb="/gen/{_e(room_id)}/model/{_e(oid)}/{_e(slug)}" data-phi="{float(fit.get("phi_deg") or 0):.1f}" data-yaw="{(int(yaws.get(oid, 0)) - int(fit.get("yaw_override_deg") or 0)) % 360}"></div><b>{_e(ENDPOINT_SOURCE[ep])}</b> · ${call.get("price", 0):.3f}'
                 f'<div class="muted">{fit.get("fitted_tris")} üçgen · {(fit.get("fitted_bytes") or 0) / 1e6:.1f} MB · {_e(fit.get("texture_kind"))}<br>'
                 f'oran hatası w {100 * fit["aspect_error"]["w"]:+.0f}% h {100 * fit["aspect_error"]["h"]:+.0f}% d {100 * fit["aspect_error"]["d"]:+.0f}% · {_e(fit.get("fit"))}</div>'
                 f'<form method="post" action="/gen/pick"><input type="hidden" name="room" value="{_e(room_id)}"><input type="hidden" name="object" value="{_e(oid)}">'
                 f'<input type="hidden" name="endpoint" value="{_e(ep)}"><button{mark}>Bunu seç</button></form></div>' if fit.get("aspect_error") else
                 f'<div class="card"><b>{_e(ENDPOINT_SOURCE[ep])}</b><div class="muted">henüz fit edilmedi</div></div>')
+        yaw_buttons = "".join(
+            f'<form method="post" action="/gen/yaw"><input type="hidden" name="room" value="{_e(room_id)}"><input type="hidden" name="object" value="{_e(oid)}">'
+            f'<input type="hidden" name="deg" value="{d}"><button{" class=mark" if yaws.get(oid, 0) == d else ""}>{d}°</button></form>' for d in YAWS)
+        parts.append(f'</div><div>Yön: {yaw_buttons}</div><div class="row">')
         none_mark = ' class="mark"' if oid in cur and cur[oid] is None else ""
         parts.append(f'</div><form method="post" action="/gen/pick"><input type="hidden" name="room" value="{_e(room_id)}"><input type="hidden" name="object" value="{_e(oid)}">'
                      f'<input type="hidden" name="endpoint" value=""><button{none_mark}>Hiçbiri</button></form></div>')
@@ -136,7 +173,7 @@ def handle_get(h, path: str) -> None:
 
 def handle_post(h, path: str) -> None:
     send = h._send
-    if path != "/gen/pick":
+    if path not in ("/gen/pick", "/gen/yaw"):
         return send(404, b"yok", "text/plain")
     n = int(h.headers.get("Content-Length") or 0)
     if n <= 0 or n > 4096:
@@ -146,6 +183,12 @@ def handle_post(h, path: str) -> None:
     plan = load_plan(room)
     if not plan or oid not in {o["object_id"] for o in plan["objects"]}:
         return send(400, b"bad", "text/plain")
+    if path == "/gen/yaw":
+        try:
+            append_yaw(room, oid, int(q.get("deg", "")))
+        except ValueError:
+            return send(400, b"bad", "text/plain")
+        return send(303, b"", "text/plain", {"Location": f"/gen/{room}#o-{oid}"})
     if ep is not None and ep not in ENDPOINT_SOURCE:
         return send(400, b"bad", "text/plain")
     if ep is not None and not (gen_root() / room / oid / endpoint_slug(ep) / "fitted.glb").is_file():

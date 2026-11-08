@@ -105,7 +105,11 @@ def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, s3=None, write_
         picks = {resolve_object(plan, k): resolve_endpoint(v) for k, v in parse_pairs(a.pick, "--pick").items()}
         if not picks:  # default: SAM 3D for every planned object that has a fitted model
             picks = {o["object_id"]: "fal-ai/sam-3/3d-objects" for o in plan["objects"] if (room_dir(a.room) / o["object_id"] / endpoint_slug("fal-ai/sam-3/3d-objects") / "fitted.glb").is_file()}
-        yaw = {resolve_object(plan, k): float(v) for k, v in parse_pairs(a.yaw, "--yaw").items()}
+        from .web import read_yaws
+
+        # Owner's yaw from the comparison page, overridden by --yaw; 0 means no override.
+        yaw = {o: float(d) for o, d in read_yaws(a.room).items() if d and o in picks}
+        yaw.update({resolve_object(plan, k): float(v) for k, v in parse_pairs(a.yaw, "--yaw").items()})
         roomdata.check_room_dsn(a.room_dsn)  # loopback keyif_m9 only, before anything else
         conn = write_conn or connect_room_write(a.room_dsn)
         s3 = s3 or asset_writer_from_env()

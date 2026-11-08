@@ -287,7 +287,7 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     want = np.log(max(box["w"], 1e-6) / max(box["d"], 1e-6))
     as_is = abs(np.log(max(ex[0], 1e-6) / max(ex[2], 1e-6)) - want)
     turned = abs(np.log(max(ex[2], 1e-6) / max(ex[0], 1e-6)) - want)
-    quarter = bool(turned + 1e-9 < as_is)
+    quarter = bool(turned + 1e-9 < as_is) and not yaw_override_deg  # an owner's yaw choice is final
     if quarter:
         for m in meshes:
             m.apply_transform(_rot(90.0, [0, 1, 0]))
@@ -311,10 +311,38 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     return meshes, rep
 
 
+# Generated furniture is dielectric. The fal GLBs leave metallicFactor unset (glTF default 1.0 = fully metal) or set it
+# to 1.0, which renders near-black without an environment map (owner, 2026-11-08: "çok karanlık").
+METALLIC = 0.0
+ROUGHNESS = 0.85
+
+
 def export_glb(meshes: list) -> bytes:
     import trimesh
 
-    return trimesh.Scene(geometry=meshes).export(file_type="glb")
+    data = trimesh.Scene(geometry=meshes).export(file_type="glb")
+    return set_dielectric(data)
+
+
+def set_dielectric(glb: bytes, metallic: float = METALLIC, roughness: float = ROUGHNESS) -> bytes:
+    """Rewrite every material's metallic/roughness factors in the GLB JSON chunk (textures untouched)."""
+    import json
+    import struct
+
+    magic, version, _ = struct.unpack_from("<III", glb, 0)
+    clen, ctype = struct.unpack_from("<II", glb, 12)
+    if magic != 0x46546C67 or ctype != 0x4E4F534A:
+        raise ValueError("not a GLB")
+    doc = json.loads(glb[20:20 + clen])
+    for m in doc.get("materials", []):
+        pbr = m.setdefault("pbrMetallicRoughness", {})
+        pbr.pop("metallicRoughnessTexture", None)
+        pbr["metallicFactor"], pbr["roughnessFactor"] = metallic, roughness
+    js = json.dumps(doc, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    rest = glb[20 + clen:]
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + rest
+    return struct.pack("<III", magic, version, 12 + len(body)) + body
 
 
 def find_model(d: Path) -> Path | None:
