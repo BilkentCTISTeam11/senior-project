@@ -32,7 +32,11 @@ generation-grade set; keep the matching crops unchanged.
   `kind`; storage key `…/crops/<objectRef>/gen-<index>.jpg`. The bearer/flag/owner checks, purge, sweep and account
   deletion paths cover GEN exactly like MATCH. `objectRef` = saved object id (5ec8fc6c pairing); detector-mark objects
   pair the same way (they are in `capturedObjects` with `source: DETECTOR`).
-- Raw scan / share / home path stay image-free (CON-12 guard tests extended to the GEN files).
+- Raw scan / share / home path stay image-free (CON-12 guard tests extended to the GEN files). Single-room capture
+  only (never Home*/MultiRoomProbe*); the sidecar stays outside raw scans and the ledger (roomplan, 2026-11-08).
+- Re-check the sidecar size budget (was < 10 MB per scan; GEN raises it — set a new cap, e.g. 60 MB, and drop the
+  lowest-score views beyond it) and keep the encoder queue bounded so GEN encodes add no thermal load.
+- Migration on a unique timestamp (roomplan's branch has its own; order checked when the branches meet).
 
 ### 1c2-b — Mac: automatic pipeline + multi-view texture
 - `m9_match gen watch --room-owner m9-detector@keyif.local`: polls keyif_m9 (read-only) for rooms of that account whose
@@ -65,6 +69,8 @@ tests in scene-engine.
   lamps → point at lamp head), position from the captured box (pendant: bottom centre of the box; spot: ceiling
   centre). Same light budget and quality tiers as product fixtures. A design switch `scene.lighting.capturedLightsOn`
   (default on) and per-object on/off reuse the existing fixture override map.
+- Roomplan's branch adds hanging walls (WALL with `drop`): a ceiling light under a beam is valid only when its top
+  ≤ h − drop (validation R10); never emit a light from inside a beam. Guard for it so the merge is clean.
 - Generated models of lights are still placed (the chandelier's look) and the light sits at its emitter point.
 - Chandelier placement check: in the new scan, the owner confirms each detected chandelier/pendant position in the
   editor; misplacements go back to the detector placement work (C5).
