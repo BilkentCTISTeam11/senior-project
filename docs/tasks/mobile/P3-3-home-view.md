@@ -1,0 +1,182 @@
+# P3-3 — Home view: plan, dollhouse, placement
+
+Status: spec rev 2, 2026-11-09 (§6 architect review applied; it overrides §3–§5). Branch `feature/p3-0-home-model`. Overview for all of P3-3, with full detail for **P3-3a** only.
+
+**Origin.**
+- P3-00 §8: "P3-3 Home view: 2D plan and 3D dollhouse on phone and web; plan-based onboarding and My Rooms".
+- P3-2e (E16 passed 2026-11-09) delivered the list half: My Rooms by home and the home screen `homes/[id].tsx`.
+  The mini plan was moved here (P3-2e §2 E2).
+- P3-2 §5 table: rooms the capture could not place are saved with `placed: false`. "Manual placement is P3-3."
+
+## 1. Today (verified 2026-11-09)
+- **Data is enough for a plan.** `GET /homes/:id` (`apps/api/src/homes/dto/home.response.ts:47-80`) gives:
+  - each space's level, `x`, `z` and `rotationY` (room frame → home frame, metres, radians about +Y), and `elevation`;
+  - the room slice: `floorPolygon`, `ceilingHeight`, `openings`, `structureOpenings`, `structures` and `invalid`;
+  - connections with `spaceAId`, `spaceBId` (null = to outside), `openingAId`, `openingBId` and `stale`;
+  - levels with `sortOrder` and `elevation`.
+- **The transform exists on mobile.** `homeDoors.ts:50-54` has `toHome` / `toLocal` (`rotateY(local, rotationY)` then
+  `+ (x, z)`). The plan must use the same convention, so the server, the capture and the plan agree.
+- **There is no home plan anywhere.**
+  - `FloorPlanCanvas` (`rooms/FloorPlanCanvas.tsx`, react-native-svg + reanimated) draws one room in its own frame.
+  - The web has no `/homes` route or home page at all (`apps/web/src/router.tsx`).
+  - The web editor has a dollhouse camera preset for one room (`editor/three/CameraRig.tsx:38`).
+- **Unplaced rooms cannot be told apart.**
+  - `placed: false` is stored at the home origin (x = z = rotationY = 0) on its level
+    (`home-capture.service.ts:112-125`).
+  - The response has no flag for it. `captureManaged` is not exposed, and a user edit clears it anyway.
+  - So an unplaced room is drawn on top of the room at the origin.
+
+## 2. Parts
+| Part | Content | Where |
+|---|---|---|
+| **P3-3a** | 2D home plan on the phone's home screen, per level; tap a room; mini plan in the My Rooms section; shared geometry | scene-engine + mobile |
+| P3-3b | Web home page `/homes/:id`: the same 2D plan, levels, room actions, link from the web rooms list | web |
+| P3-3c | 3D dollhouse from saved data: three.js on web; on the phone through the existing editor WebView | web + mobile |
+| P3-3d | Manual placement: move or rotate an unplaced (or misplaced) room on the plan, snapping a door to a door | mobile + API |
+| P3-3e | Plan-based onboarding (P3-00 §9 Q7 is still open: introduction screens, create-a-room routes, or both) | owner decision first |
+
+Each part is spec → architect review → implement → review → phone test. Only P3-3a is specified below.
+
+## 3. P3-3a design
+### A1 Shared geometry (`packages/scene-engine/src/homePlan.ts`, new)
+- A pure `homePlan(home, levelId)` returns, in the **home frame** (metres, x right, z down on screen):
+  - `rooms[]`: `spaceId`, `roomId`, `name`, `kind`, `roomType`, `polygon` (home-frame corners), `centroid`, `area`,
+    `invalid`, `placement: 'placed' | 'unplaced'`;
+  - `walls[]`: the interior walls (`structures` of kind WALL), as home-frame segments with thickness and `hanging`;
+  - `doors[]`: the door, passage and window openings, as home-frame segments with kind (from `openings` +
+    `structureOpenings`);
+  - `links[]`: the non-stale connections on this level, each as a segment between the two opening centres (or a
+    marker at one opening for `spaceBId = null`, the entrance);
+  - `bounds` of everything placed.
+- **The transform** is `rotateY(local, rotationY) + (x, z)`, the same as `homeDoors.ts:50-54`. One helper is exported
+  and `homeDoors.ts` is switched to it (no behaviour change; its tests must stay green).
+- **Invalid rooms** (`room.invalid`) have no polygon. They are listed with `invalid: true` and are not drawn.
+- **Unplaced detection (no schema change).** A room is `unplaced` when its placement is exactly the origin
+  (x = z = rotationY = 0) **and** another room on the same level is also at the origin or overlaps it by more than 30 %
+  of the smaller room's area. A home's first room legitimately sits at the origin; only a clash marks it.
+  The room that keeps the origin is the earliest created space (the response order), and the others are `unplaced`.
+  - Unplaced rooms are drawn in a strip to the right of the bounds, each in its own frame, with a "Yerleşmedi" /
+    "Not placed" tag. They are not part of `bounds`.
+- **Overlap note.** Two placed rooms overlapping by more than 30 % are still drawn where they are; `homePlan` marks
+  both `overlaps: true`. That is a capture error, and P3-3d is the fix.
+- Vitest coverage beside the file.
+
+### A2 Home plan on the home screen (`HomeFloorPlan.tsx`, new, in `apps/mobile/src/rooms/`)
+- **Placement:** at the top of `homes/[id].tsx`, above the level list, in a card.
+- **Levels:** with more than one level, a segmented control of level names (in `sortOrder`) above the plan. The
+  default is the lowest level that has rooms. One level: no control.
+- **Drawing** (react-native-svg, same tokens as `FloorPlanCanvas`):
+  - rooms filled with a light tint by `kind`/`roomType` and outlined; the name and area at the centroid when it fits,
+    otherwise the name alone, otherwise nothing (the row list below still has it);
+  - interior walls as thick lines, hanging walls dashed (as in `FloorPlanCanvas`);
+  - doors and passages as gaps with a short tick, windows as a thin double line;
+  - connections as a small dot at the shared door; the entrance as an arrow pointing outside;
+  - unplaced rooms in the side strip with their tag; overlapping rooms with an orange outline.
+- **Size:** width of the card; height `min(width × 0.8, 0.4 × window height)` in portrait, the plan fitted with
+  10 % padding. Pinch zoom and pan as in `FloorPlanCanvas` (reuse `canvasTransform.ts`: `pinchScale`, `panOffset`,
+  `canvasMatrix`, `screenToPlan`). Double tap resets.
+- **Tap a room:** hit test with `screenToPlan` against the room polygons (smallest area wins). It opens the same
+  action list as tapping the room's row (`roomActions` in `homes/[id].tsx`). Invalid rooms cannot be tapped.
+  A tapped room is highlighted until the sheet closes.
+- **Accessibility:**
+  - The plan is one accessible element: "Kat planı: {level}, {n} oda" / "Floor plan: {level}, {n} rooms", with
+    `accessibilityHint` pointing to the list below. The row list stays the accessible way to act on a room.
+  - The level control has `accessibilityRole="tab"` items with the selected state.
+  - Reduced motion: no animated reset.
+- **Selected level and the list.** Choosing a level scrolls the list to that level's header. The list keeps showing
+  all levels.
+
+### A3 Mini plan in My Rooms (`(tabs)/rooms.tsx`)
+- The section header of a multi-room home gets a 64 × 48 pt thumbnail of its lowest level (outlines only, no labels,
+  no gestures, `accessible={false}`).
+- The thumbnail needs the home detail. To avoid one `GET /homes/:id` per section on every list load:
+  - the thumbnail uses `useHome(id)` with `staleTime` 60 s, as `useHomes`, and only for sections on screen
+    (`FlatList`/`SectionList` viewability or simply the first 5 sections);
+  - while loading or on error it shows a plain house icon. No error text.
+
+### A4 Out of scope
+- Moving, rotating or re-levelling rooms (P3-3d). The plan is read-only apart from opening the room actions.
+- 3D (P3-3c), web (P3-3b), stairs between levels (P3-6), furniture on the plan.
+- Editing openings on the home plan. The room sheet ("Açıklıklar ve duvarlar") stays the place for that.
+
+## 4. Tests
+- **Vitest (`homePlan.test.ts`):**
+  - transform round trip, and the same result as `homeDoors` `toHome` for a rotated, translated room;
+  - a two-level home: only the chosen level's rooms and links;
+  - unplaced: one room at the origin alone is placed; two at the origin give the later one `unplaced`; an origin room
+    overlapping a placed room by > 30 % is unplaced;
+  - overlap flag on two placed rooms;
+  - invalid room listed but with no polygon, not in bounds;
+  - entrance link (`spaceBId = null`) and a stale link (not drawn);
+  - hanging wall flag; window vs door kinds;
+  - an empty level returns empty lists and null bounds.
+- **Jest (mobile):**
+  - the home screen renders `home-floor-plan` with one room path per placed room (`home-plan-room-{spaceId}`);
+  - the level control appears only with two or more levels and switches the drawn rooms;
+  - a room tap (simulated through the exported hit test) opens the same action list as the row;
+  - an invalid room has no path and cannot be tapped;
+  - unplaced rooms show the tag;
+  - the My Rooms thumbnail shows the icon while loading and the outlines after;
+  - accessibility label and tab roles.
+- `homeDoors` tests stay green after the shared transform.
+
+## 5. Phone test (E17)
+1. Odalarım: the 8–9 November home has a small plan thumbnail in its section header.
+2. The home screen: the plan at the top shows the rooms where they are in the flat, with their names; the doors
+   between rooms line up.
+3. Pinch, pan and double-tap work. Tapping a room opens its action list; "Açıklıklar ve duvarlar" opens the room
+   sheet.
+4. A home with two floors: the floor switch shows each floor.
+
+## 6. Rev 2 (architect review, Sonnet) — overrides §3–§5 where they differ
+- **R1 Server `placed` flag instead of the heuristic.**
+  - Why: `capturePlacement` (`home-capture.rules.ts`) adds `R_y(rotationY)·originShift`, so a placed room is almost
+    never at exactly the origin. The origin heuristic misses lone unplaced rooms and can demote real ones.
+  - Migration (additive, new unique timestamp): `home_spaces.placed BOOLEAN NOT NULL DEFAULT true`.
+    Backfill: `placed = false` where `capture_managed AND x = 0 AND z = 0 AND rotation_y = 0 AND elevation = 0` and
+    another live space of the same home exists (best effort for rows saved before the flag).
+  - `writeRoom` stores `placed = false` when `dto.placed === false`.
+  - Every write of x, z or rotationY sets `placed = true`: the capture-layout PUT for a placed entry, space PATCH and
+    move.
+  - Exposed as `placed: boolean` in `HomeSpaceView` / `HomeSpaceResponse`; api-client regenerated.
+  - API e2e: a `placed:false` capture reads `placed:false`; the layout PUT that places it reads `placed:true`; a
+    PATCH of x/z reads `placed:true`.
+  - A1 drops its heuristic. `homePlan` takes `placed` from the input; only the overlap flag is computed.
+- **R2 Transform.** `homePlan` uses `spaceToHome` / `rotateY` from `@keyif/scene-schema` (`home.ts:58-75`), which
+  `homeDoors.ts` already uses. No new transform helper and no change to `homeDoors.ts`. Home (x, z) maps straight to
+  SVG (x, y) with no flip. Test an L-shaped, rotated, translated room against a hand-computed vertex.
+- **R3 Thumbnails (A3).**
+  - `rooms.tsx` is a `ScrollView` with `sections.map`: thumbnails only for the first 5 sections.
+  - Query key `[...homeKey(id), summary.updatedAt]`, so a write that bumps the home refetches it; otherwise cached.
+    At most 5 `GET /homes/:id` per list load. Detail reads do not run `sweepUser` (verify; note it in the test).
+  - Single-room homes have no section and no thumbnail. The thumbnail skips unplaced rooms, walls and doors.
+- **R4 Geometry.**
+  - `homePlan(input: HomePlanInput, levelId)` takes a structural input interface, not mobile or api-client types.
+  - Reuse `polygonArea`, `signedArea`, `pointInPolygon` from `scene-engine/src/polygon.ts` (check for an existing
+    centroid first). The label point is the area centroid when `pointInPolygon` holds, otherwise the interior point
+    found by a coarse grid sample.
+  - Overlap: grid-sample estimate (32 × 32 over the intersection of the two bounding boxes), tolerance ± 5 %.
+  - Outer openings: `openings[].wallIndex` is edge i → i+1, `offset` from its start (as `homeDoors.openingFrame`).
+    Interior openings: `structureOpenings[].structureId` → `structures[]` footprint (x, z, rotationY, length);
+    `offset` from the footprint's local −X end (`scene-schema/src/index.ts` structure-opening section). Skip an
+    out-of-range `wallIndex` or a missing host.
+  - Levels by `sortOrder`. Walls with `drop` are `hanging` (dashed).
+- **R5 Hit test and accessibility.**
+  - Pure `planHitTest(plan, point)` in `homePlan.ts`: smallest containing placed polygon wins; unplaced rooms in the
+    strip are hit-testable too (they get the tag). Invalid rooms never.
+  - The mobile view reuses `canvasTransform.ts` (`pinchScale` 0.5–4, `panOffset`, `canvasMatrix`, `screenToPlan`) with
+    its own projection. Taps are ignored during a pinch.
+  - The plan's accessible count is placed rooms only. Level items: 44 pt targets, `accessibilityRole="tab"`,
+    `accessibilityState={{ selected }}`, TR/EN labels.
+  - Default level: the lowest by `sortOrder` that has a placed or unplaced room; an empty lowest level is skipped.
+  - The "scroll the list to the level" behaviour is dropped.
+- **R6 Tests added:** the flag e2e above; the numeric transform; out-of-range `wallIndex`; missing structure host;
+  all rooms invalid (no plan, the list still shows); bounds exclude unplaced and invalid; thumbnail refetch when
+  `updatedAt` changes; empty lowest level; `planHitTest` units; a simulated pan/zoom in Jest.
+
+## 7. Implementation split (rev 2)
+| Part | Owner files | Depends on |
+|---|---|---|
+| a1 | API: prisma schema + migration, `home-capture.service.ts`, `homes.service.ts`, DTOs, e2e, api-client | — |
+| a2 | `packages/scene-engine/src/homePlan.ts` + tests, exported from `index.ts` | — (input interface carries `placed`) |
+| a3 | mobile: `rooms/HomeFloorPlan.tsx`, `homes/[id].tsx`, `(tabs)/rooms.tsx` thumbnail, i18n, Jest | a1, a2 |
