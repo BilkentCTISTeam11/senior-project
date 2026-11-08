@@ -1,6 +1,6 @@
 # P3-2g-i — Walls hanging from the ceiling
 
-Status: spec **rev 2**, 2026-11-04. The architect approved option 1 with changes; §8 applies them and overrides §3–§6 where they differ.
+Status: spec **rev 3**, 2026-11-08 (§9; rev 2 2026-11-04). The architect approved option 1 with changes; §8 applies them and overrides §3–§6 where they differ.
 - **Origin.** The owner asked on 2026-11-03: "interior wall'u sadece yerden mi başlatabiliyorum, örneğin tavandan çıkan
   bir duvar olması…".
 - **Split.** P3-2g-h §10 R9 moved this here, and the owner asked on 2026-11-04 for the spec to be written.
@@ -222,3 +222,10 @@ Turning the switch off deletes `drop` explicitly.
 - Thickening a full wall does not retrim a beam.
 - Lowering the ceiling below the headroom limit is refused with a STRUCTURE code.
 - `/health` lists `structure-drop@1`.
+
+## 9. Rev 3 (2026-11-08, after LV-5c m1 a1b2a246)
+- Footprints of raised and ceiling areas come from scene-engine `areaOutline(area)` / `ceilingAreaOutline(area)` (polygon, else
+  rect corners). R1 (max floor elevation under the wall) and R2 (beam hidden by a dropped ceiling) use these outlines with
+  `convexPolygonsOverlap` / point-in-polygon instead of assuming rectangles. A diagonal (split) ceiling area is handled by its
+  outline the same way.
+- `ceilingElevationAt` is outline-based now; R1's `h − drop` rule stays against the flat `ceilingHeight`.
