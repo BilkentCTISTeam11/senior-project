@@ -1,3 +1,4 @@
+import { G1A_ASSET_IDS, G1A_LEAF_DIMS, G1A_LOOK_FACTS, g1aAssetParts } from './opening-g1a-core';
 /** Generator image named in the CV2-03 handoff (shared by the 05a3 converter and the A-09 adapter). */
 export const FIXTURE_GENERATOR = 'gen_fixture.py (renoda/blender:4.2.3)';
 /** CV2-05a3 §5: reviewed kind taxonomy; exact names remain bound to source artifacts. */
@@ -91,16 +92,15 @@ export function validateFixtureSelection(
 }
 
 /**
- * CV2-16d1-lite (CV2-16d0 §4.1): the eight CC0 doors and windows that `opening_cv2_04` excludes from the pinned 36-row set
- * are admitted by a NEW pinned source file instead of editing that set (`fixture-sources.json` and its pins stay byte-identical,
- * so `FIXTURE_SELECTION_EXPECTED` and the r3 freeze are untouched). The balcony model is reclassified from kind `window` to
- * `door` (owner question 3: balcony doors sit under Kapı). Sizes stay OUTER (the 50-A fit); `nominal` is the clear opening
- * the public name advertises ("90x210"). `operation` feeds `product_opening_specs.operation`.
+ * CV2-16g1a (spec rev 2 section 7.3): the opening delta is the 15 G1a doors (5 looks x leaf 76/86/96, hand L; the right-hand swing is the
+ * same model mirrored at render). The legacy eight-row file is gone; the pinned `opening-sources-g1a.json` is GENERATED from the generator
+ * receipts (`scripts/generate-opening-sources-g1a.mjs`) and `g1aSourcesDrift` recomputes it. Sizes stay OUTER (the 50-A fit); `nominal` is the
+ * clear opening between the stops. `operation` feeds `product_opening_specs.operation`.
  */
-export const OPENING_FIXTURE_SOURCES_FILE = 'fixture-sources-openings.json';
-/** Raw-bytes sha256 of `data/selection-r2-sources/fixture-sources-openings.json` (prettier-stable; a test recomputes it). */
+export const OPENING_FIXTURE_SOURCES_FILE = 'opening-sources-g1a.json';
+/** Raw-bytes sha256 of `data/selection-r2-sources/opening-sources-g1a.json` (a test recomputes it; it equals the sha of `g1aExpectedSourcesBytes()`). */
 export const OPENING_FIXTURE_SOURCES_SHA256 =
-  '769b6a3a82a6708827db2fc8a9e599ca19548352c49f86323c8b294084afb72e';
+  'd76738031fffb232fc933ce0d56ff727245adc9b6b179756bcb6cdb5aec72420';
 export interface OpeningFixtureExpectation {
   kind: 'door' | 'window';
   category: 'kapi' | 'pencere';
@@ -108,45 +108,31 @@ export interface OpeningFixtureExpectation {
   nominal: { width: number; height: number };
   /**
    * CV2-16d1: whether the measured GLB must carry a glass primitive (material name starting `Glass`); a mismatch is
-   * `opening_glass_expectation`. The four glazed models are the ones the architect measured (spec section 1).
+   * `opening_glass_expectation`. Only the `yarimcam` look is glazed.
    */
   glazed: boolean;
-  /** `product_opening_specs.sill_height`: 0 for doors and the balcony door, 0.90 for windows (CV2-16d0 section 2.1). */
+  /** `product_opening_specs.sill_height`: 0 for doors, 0.90 for windows (CV2-16d0 section 2.1). */
   sillHeight: number;
 }
-const door = (width: number, height: number, glazed = false): OpeningFixtureExpectation => ({
-  kind: 'door',
-  category: 'kapi',
-  operation: 'SINGLE_LEAF',
-  nominal: { width, height },
-  glazed,
-  sillHeight: 0,
-});
 export const OPENING_FIXTURE_SET: Readonly<Record<string, OpeningFixtureExpectation>> =
-  Object.freeze({
-    'door-flat-anthracite-900x2100': door(0.9, 2.1),
-    'door-flat-oak-900x2100': door(0.9, 2.1),
-    'door-glazed-white-900x2100': door(0.9, 2.1, true),
-    'door-panel2-white-900x2100': door(0.9, 2.1),
-    'door-panel6-white-900x2100': door(0.9, 2.1),
-    'window-pvc-balcony-900x2200': door(0.9, 2.2, true),
-    'window-pvc-double-1200x1300': {
-      kind: 'window',
-      category: 'pencere',
-      operation: 'DOUBLE_LEAF',
-      nominal: { width: 1.2, height: 1.3 },
-      glazed: true,
-      sillHeight: 0.9,
-    },
-    'window-pvc-single-600x1300': {
-      kind: 'window',
-      category: 'pencere',
-      operation: 'SINGLE_LEAF',
-      nominal: { width: 0.6, height: 1.3 },
-      glazed: true,
-      sillHeight: 0.9,
-    },
-  });
+  Object.freeze(
+    Object.fromEntries(
+      G1A_ASSET_IDS.map((id): [string, OpeningFixtureExpectation] => {
+        const { look, leaf } = g1aAssetParts(id)!;
+        return [
+          id,
+          {
+            kind: 'door',
+            category: 'kapi',
+            operation: 'SINGLE_LEAF',
+            nominal: { ...G1A_LEAF_DIMS[leaf].nominal },
+            glazed: G1A_LOOK_FACTS[look]!.glazed,
+            sillHeight: 0,
+          },
+        ];
+      }),
+    ),
+  );
 
 /**
  * CV2-16d1: the opening kinds the loader accepts and the leaf each one lands in. The balcony arrives as `kind: door` (its
@@ -157,11 +143,10 @@ export const OPENING_KIND_CATEGORY: Readonly<Record<string, string>> = Object.fr
   window: 'pencere',
 });
 
-/** True for a name whose legacy `opening_cv2_04` exclusion is lifted by the openings file. */
-export const isLiftedOpeningFixture = (name: string): boolean =>
-  Object.hasOwn(OPENING_FIXTURE_SET, name);
-
-/** The openings file must hold exactly the eight reviewed rows, none excluded; anything else fails closed. */
+/**
+ * The openings file must hold exactly the 15 reviewed rows, none excluded, each with the reviewed look, finish, leaf and hand `L`,
+ * kind/category/operation/nominal and its glazed flag; anything else fails closed. (The byte-level drift check is `g1aSourcesDrift`.)
+ */
 export function validateOpeningFixtureRows(
   rows: {
     name: string;
@@ -170,6 +155,8 @@ export function validateOpeningFixtureRows(
     operation?: string;
     nominal?: { width: number; height: number };
     exclusion?: string;
+    glazed?: unknown;
+    params?: unknown;
   }[],
 ): void {
   const names = new Set(rows.map((row) => row.name));
@@ -180,14 +167,22 @@ export function validateOpeningFixtureRows(
       const expected = Object.hasOwn(OPENING_FIXTURE_SET, row.name)
         ? OPENING_FIXTURE_SET[row.name]
         : undefined;
+      const parts = g1aAssetParts(row.name);
+      const params = (row.params ?? {}) as Record<string, unknown>;
       return (
         !expected ||
+        !parts ||
         row.exclusion !== undefined ||
         row.kind !== expected.kind ||
         row.category !== expected.category ||
         row.operation !== expected.operation ||
         row.nominal?.width !== expected.nominal.width ||
-        row.nominal?.height !== expected.nominal.height
+        row.nominal?.height !== expected.nominal.height ||
+        row.glazed !== expected.glazed ||
+        params.look !== parts.look ||
+        params.leaf !== parts.leaf ||
+        params.hand !== 'L' ||
+        params.finish !== G1A_LOOK_FACTS[parts.look]!.finish
       );
     })
   )

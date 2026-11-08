@@ -1,7 +1,7 @@
 /**
  * CV2-16d1 (spec docs/tasks/catalog/CV2-16d1-adapter.md section 2.2): the opening SEED DELTA and its own verifier.
  *
- * The eight door/window products reach the importer as a small "delta" over the live seed. `verifyOpeningDelta` composes the
+ * The 15 G1a door products (CV2-16g1a) reach the importer as a small "delta" over the live seed. `verifyOpeningDelta` composes the
  * reusable pure parts (strict parse, `evaluateGate` over the delta records with the pinned role table, `planIdentity`, licence and
  * image checks, `openingSpecOf` through the metadata derivation) and returns a `VerifiedSeedInputs`, so the EXISTING
  * `planSeedImport`, `apply`, `upload`, `report` and `rollback` run unchanged on it. It does not call `verifySeedInputs`, edits no
@@ -14,6 +14,15 @@
 import { z } from 'zod';
 import { DEFAULT_LIMITS, evaluateGate } from './gate';
 import { byteCompare, planIdentity, sha256, stableJson } from './identity';
+import {
+  g1aAssetParts,
+  g1aDescriptionTr,
+  g1aFamilies,
+  g1aNameTr,
+  g1aPriceViolations,
+  g1aSourcesDrift,
+  openingFamilyIds,
+} from './opening-g1a';
 import {
   OPENING_FIXTURE_SET,
   OPENING_KIND_CATEGORY,
@@ -46,17 +55,18 @@ import {
   type OpeningReceipt,
 } from './opening-schemas';
 export * from './opening-schemas';
+export * from './opening-g1a';
 
 /* ------------------------------------------------------------------- pins */
 
 export interface OpeningDeltaPins {
-  /** Raw sha256 of the re-pinned `fixture-sources-openings.json` (measured `declaredDimensions`). */
+  /** Raw sha256 of `opening-sources-g1a.json` (generated from the generator receipts; equals `OPENING_FIXTURE_SOURCES_SHA256`). */
   openingsSourcesSha256: string | null;
   /** Raw sha256 of `data/seed-import-defaults-openings.json` (the price overlay, pinned now). */
   defaultsSha256: string | null;
-  /** Raw sha256 of the delta selection file (`records` = the eight models). */
+  /** Raw sha256 of the delta selection file (`records` = the 15 models). */
   selectionSha256: string | null;
-  /** Raw sha256 of the delta manifest (`openings-manifest.json`: one `renoda-fixture` manifest with the eight records). */
+  /** Raw sha256 of the delta manifest (`openings-manifest.json`: one `renoda-fixture` manifest with the 15 records). */
   manifestSha256: string | null;
   /** Raw sha256 of `openings-freeze-report.json` (gate report, image formats, height maps, measured z extents, object table). */
   freezeReportSha256: string | null;
@@ -64,7 +74,7 @@ export interface OpeningDeltaPins {
   fixReceiptsSha256: string | null;
   /** sha256 of the CV2-03 handoff bytes the record attestations reference (`gate.handoffSha256`). */
   handoffSha256: string | null;
-  /** `planSeedImport(...).uploadPlanSha256` = the 8 primary + 8 mobile GLBs + 16 images, each by key, sha256 and byte size. */
+  /** `planSeedImport(...).uploadPlanSha256` = the 15 primary + 15 mobile GLBs + 30 images, each by key, sha256 and byte size. */
   uploadPlanSha256: string | null;
 }
 /**
@@ -75,7 +85,7 @@ export interface OpeningDeltaPins {
 export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
   // TODO(16d1-freeze): re-pin after `fix_openings.py` measured the regenerated GLBs (declaredDimensions rewritten; equals OPENING_FIXTURE_SOURCES_SHA256 then).
   openingsSourcesSha256: null,
-  defaultsSha256: '533509f89b0c0fb8a7e570924392f9e39492e50b9775e3de17d26c49fc489bd3',
+  defaultsSha256: 'b393b6012198c537f1226e843c4624b512e6777e6ba2decacabbc9ba72ceb63b',
   // TODO(16d1-freeze): raw sha256 of the frozen selection file.
   selectionSha256: null,
   // TODO(16d1-freeze): raw sha256 of the frozen openings-manifest.json.
@@ -89,13 +99,10 @@ export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
   // TODO(16d1-freeze): uploadPlanSha256 of the 32 objects.
   uploadPlanSha256: null,
 });
-/** 8 primary GLBs + 8 mobile GLBs + 16 images. */
-export const OPENING_DELTA_OBJECT_COUNT = 32;
-/** The two products applied first, hidden (spec section 5): one door and one window. */
-export const OPENING_CANARY_MODEL_IDS: readonly string[] = Object.freeze([
-  'door-flat-oak-900x2100',
-  'window-pvc-double-1200x1300',
-]);
+/** 15 primary GLBs + 15 mobile GLBs + 30 images. */
+export const OPENING_DELTA_OBJECT_COUNT = 60;
+/** The product applied first, hidden (spec rev 2 section 7.3): the flat oak door, leaf 86. */
+export const OPENING_CANARY_MODEL_IDS: readonly string[] = Object.freeze(['kapi-duz-mese-86']);
 export const OPENING_DELTA_VENDOR = 'renoda-studyo';
 
 /* --------------------------------------------------------------- defaults */
@@ -134,8 +141,9 @@ export const OpeningDefaultsSchema = z.strictObject({
 export type OpeningDefaults = z.infer<typeof OpeningDefaultsSchema>;
 
 /**
- * Parses the overlay and checks the band rule against the eight reviewed models: every price inside its leaf band and a multiple
- * of 50, one price per model (`opening_price_missing`), no price for a model that is not in the set (`opening_price_unknown`).
+ * Parses the overlay and checks the price rules against the 15 reviewed models: every price inside its leaf band and a multiple
+ * of 50, one price per model (`opening_price_missing`), no price for a model that is not in the set (`opening_price_unknown`), and
+ * strictly increasing with the leaf width inside a look (`opening_price_not_increasing`, `g1aPriceViolations`).
  */
 export function loadOpeningDefaults(
   bytes: Uint8Array | string = OPENING_DEFAULTS_BYTES,
@@ -154,6 +162,11 @@ export function loadOpeningDefaults(
     if (price % defaults.priceRoundingTry !== 0) throw new Error('opening_price_invalid');
     if (price < leaf.priceTry.min || price > leaf.priceTry.max)
       throw new Error('opening_price_invalid');
+  }
+  // The g1a-specific rules apply when the expected set is the g1a set (tests may inject another id list).
+  if ([...expected].every((id) => g1aAssetParts(id))) {
+    const violation = g1aPriceViolations(defaults.productPrices)[0];
+    if (violation) throw new Error(violation);
   }
   return defaults;
 }
@@ -177,6 +190,27 @@ export interface VerifiedOpeningDelta {
   >;
   hashes: { openingsSources: string; fixReceipts: string; handoff: string; uploadPlan: string };
   report: OpeningFreezeReport;
+  /** `modelKey -> product description` (the seed path writes none; the delta supplies the reviewed copy). */
+  descriptions: Readonly<Record<string, string>>;
+  /** The SIZE families (look x finish, three leaf widths) the apply writes after the products (spec rev 2 section 7.4). */
+  families: readonly OpeningDeltaFamily[];
+}
+export interface OpeningDeltaFamily {
+  familyKey: string;
+  familyId: string;
+  sourceFamilyId: string;
+  axis: 'SIZE';
+  anchorProductKey: string;
+  anchorProductId: string;
+  /** Ordered by width. */
+  members: {
+    modelKey: string;
+    productKey: string;
+    productId: string;
+    label: string;
+    sortOrder: number;
+    isDefault: boolean;
+  }[];
 }
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString('utf8');
@@ -244,6 +278,9 @@ export function verifyOpeningDelta(
   // 2. strict parses.
   const rows = OpeningSourceRows.parse(parseStrictJson(text(input.openingsSources)));
   validateOpeningFixtureRows(rows);
+  // The sources file is GENERATED: recompute it from the reviewed tables and refuse any drift.
+  const drift = g1aSourcesDrift(input.openingsSources);
+  if (drift) throw new Error(drift);
   const manifests = z.array(ManifestSchema).parse(parseStrictJson(text(input.manifest)));
   need(
     manifests.length === 1 && manifests[0]!.sourceSet === 'renoda-fixture',
@@ -283,7 +320,7 @@ export function verifyOpeningDelta(
     'opening_vendor_invalid',
   );
 
-  // 3. the selection is exactly the eight models; the records are the eight models.
+  // 3. the selection is exactly the 15 models; the records are the 15 models.
   const modelIds = Object.keys(OPENING_FIXTURE_SET);
   const selectedIds = selection.records.map((r) => `${r.source}:${r.modelId}`).sort(byteCompare);
   need(
@@ -338,10 +375,14 @@ export function verifyOpeningDelta(
     need(!!expected && !!row, 'opening_selection_mismatch');
     assertOpeningRecordMatchesSet(record, expected!);
     const identity = planIdentity(record);
+    // `familyKey` is the PRODUCT identity key (one per asset: it is the `catalog_source_products` key); the size family that groups
+    // the three leaf widths is `g1aFamilyKey(look, finish)` and is written by `apply` from `families` below.
     need(
       record.familyKey === `renoda-fixture:family:${sha256(record.modelId).slice(0, 32)}`,
       'family_key_formula_mismatch',
     );
+    const parts = g1aAssetParts(record.modelId);
+    need(!!parts && record.nameTr === g1aNameTr(parts.look, parts.leaf), 'opening_name_mismatch');
     const gateRow = gateRows.get(`${record.source}:${record.modelId}`);
     need(
       !!gateRow &&
@@ -427,6 +468,42 @@ export function verifyOpeningDelta(
     'multi_model_family_unsupported',
   );
 
+  // 5b. the size families: look x finish, exactly the declared leaf widths (the tables are pinned by the sources file's recompute).
+  const byModelId = new Map(selected.map((s) => [s.record.modelId, s]));
+  const families: OpeningDeltaFamily[] = g1aFamilies().map((family) => {
+    const members = family.members.map((m) => {
+      const s = byModelId.get(m.modelId);
+      need(!!s, 'opening_family_member_missing');
+      return {
+        modelKey: s!.modelKey,
+        productKey: s!.productKey,
+        productId: s!.ids.productId,
+        label: m.label,
+        sortOrder: m.sortOrder,
+        isDefault: m.isDefault,
+      };
+    });
+    const anchor = members.find((m) => m.isDefault)!;
+    return {
+      familyKey: family.familyKey,
+      ...openingFamilyIds(family.familyKey),
+      axis: 'SIZE' as const,
+      anchorProductKey: anchor.productKey,
+      anchorProductId: anchor.productId,
+      members,
+    };
+  });
+  need(
+    new Set(families.flatMap((f) => f.members.map((m) => m.modelKey))).size === selected.length,
+    'opening_family_member_missing',
+  );
+  const descriptions = Object.fromEntries(
+    selected.map((s) => {
+      const parts = g1aAssetParts(s.record.modelId)!;
+      return [s.modelKey, g1aDescriptionTr(parts.look, parts.leaf)];
+    }),
+  );
+
   // 6. the verified input: `hashes` map onto the delta's own pins (no registry/report of the seed exist here).
   const verified: VerifiedSeedInputs = {
     hashes: {
@@ -446,7 +523,7 @@ export function verifyOpeningDelta(
     priceByModelId,
   };
   const imageFormats = report.imageFormats;
-  // 7. the 32 objects, each by key, sha256 and byte size.
+  // 7. the 60 objects, each by key, sha256 and byte size.
   const uploadPlan = planSeedImport({ verified, imageFormats }).uploadPlan;
   need(uploadPlan.length === OPENING_DELTA_OBJECT_COUNT, 'opening_object_count_mismatch');
   const uploadPlanSha256 = sha256(stableJson(uploadPlan));
@@ -478,6 +555,8 @@ export function verifyOpeningDelta(
       uploadPlan: uploadPlanSha256,
     },
     report,
+    descriptions,
+    families,
   };
 }
 

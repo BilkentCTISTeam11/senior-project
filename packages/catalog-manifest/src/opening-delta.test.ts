@@ -21,7 +21,7 @@ describe('CV2-16d1 opening delta (package level)', () => {
     );
     expect(sha(OPENING_DEFAULTS_BYTES)).toBe(OPENING_DELTA_PINS.defaultsSha256);
   });
-  it('the overlay prices every reviewed model once, inside its band and in multiples of 50', () => {
+  it('the overlay prices every reviewed model once (the 15 g1a ids), inside its band and in multiples of 50', () => {
     const defaults = loadOpeningDefaults();
     expect(Object.keys(defaults.productPrices).sort()).toEqual(
       Object.keys(OPENING_FIXTURE_SET).sort(),
@@ -41,7 +41,7 @@ describe('CV2-16d1 opening delta (package level)', () => {
   });
   it('the default pins are an unfilled TODO list, so the verifier fails closed', () => {
     expect(openingDeltaPinned(OPENING_DELTA_PINS)).toBe(false);
-    expect(OPENING_DELTA_OBJECT_COUNT).toBe(32);
+    expect(OPENING_DELTA_OBJECT_COUNT).toBe(60);
     const empty = new Uint8Array();
     expect(() =>
       verifyOpeningDelta({

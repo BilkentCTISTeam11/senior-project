@@ -12,7 +12,6 @@ import {
   createSelection,
   evaluateGate,
   fixtureExclusion,
-  isLiftedOpeningFixture,
   openingSpecOf,
   sha256,
   validateFixtureSelection,
@@ -238,8 +237,8 @@ describe('CV2-16d1-lite gate: the opening block', () => {
     expect(gate(r).reasons).toContain('opening_block_unexpected');
   });
 
-  it('admits all 8 declared rows at their declared depth and refuses an over-deep model', () => {
-    const rows = JSON.parse(data('selection-r2-sources/fixture-sources-openings.json').toString());
+  it('admits all 15 declared rows at their declared depth and refuses an over-deep model', () => {
+    const rows = JSON.parse(data('selection-r2-sources/opening-sources-g1a.json').toString());
     const build = (row: (typeof rows)[number], depth: number) =>
       edit((r) => {
         const { width, height } = row.declaredDimensions;
@@ -252,14 +251,13 @@ describe('CV2-16d1-lite gate: the opening block', () => {
           glazed: true,
           glassMeshes: ['Glass'],
           materialNames: ['Frame', 'Glass'],
-          ...(row.kind === 'window' && row.category === 'pencere' ? { sillHeight: 0.9 } : {}),
         };
         r.dimensions = { width, height, depth };
         r.scaleBasis!.values = { width, height, depth };
         // flush against the room-side limit: z in [0.17 - depth, 0.17]
         r.primary!.bounds = { min: [-width / 2, 0, 0.17 - depth], max: [width / 2, height, 0.17] };
       });
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(15);
     for (const row of rows) {
       expect(gate(build(row, row.declaredDimensions.depth)).reasons, row.name).toEqual([]);
       expect(gate(build(row, 0.4)).reasons, row.name).toContain('opening_z_extent');
@@ -381,41 +379,42 @@ describe('CV2-16d1 opening spec writer rule', () => {
   });
 });
 
-describe('CV2-16d1-lite admitted opening set (pinned, the 36-row set untouched)', () => {
-  const rows = JSON.parse(data('selection-r2-sources/fixture-sources-openings.json').toString());
-  it('pins the new file by its raw bytes', () => {
+describe('CV2-16g1a admitted opening set (pinned, the 36-row set untouched)', () => {
+  const rows = JSON.parse(data('selection-r2-sources/opening-sources-g1a.json').toString());
+  it('pins the generated file by its raw bytes', () => {
     expect(
       createHash('sha256')
-        .update(data('selection-r2-sources/fixture-sources-openings.json'))
+        .update(data('selection-r2-sources/opening-sources-g1a.json'))
         .digest('hex'),
     ).toBe(OPENING_FIXTURE_SOURCES_SHA256);
   });
-  it('holds exactly the eight reviewed rows, none excluded, the balcony as a door under kapi', () => {
+  it('holds exactly the 15 reviewed rows (5 looks x 3 leaves, hand L), none excluded, all kapi doors', () => {
     expect(() => validateOpeningFixtureRows(rows)).not.toThrow();
-    const balcony = rows.find((r: { name: string }) => r.name === 'window-pvc-balcony-900x2200');
-    expect(balcony).toMatchObject({ kind: 'door', category: 'kapi', originalKind: 'window' });
-    expect(rows.filter((r: { category: string }) => r.category === 'kapi')).toHaveLength(6);
-    expect(rows.filter((r: { category: string }) => r.category === 'pencere')).toHaveLength(2);
-    for (const row of rows) expect(isLiftedOpeningFixture(row.name)).toBe(true);
-    expect(Object.keys(OPENING_FIXTURE_SET)).toHaveLength(8);
+    expect(rows.every((r: { category: string }) => r.category === 'kapi')).toBe(true);
+    expect(rows.filter((r: { glazed: boolean }) => r.glazed)).toHaveLength(3);
+    expect(Object.keys(OPENING_FIXTURE_SET)).toHaveLength(15);
+    expect(Object.keys(OPENING_FIXTURE_SET).every((id) => !/-[lr]$/.test(id))).toBe(true);
   });
   it('fails closed on a missing, extra, excluded or altered row', () => {
+    const mutate = (change: (r: Record<string, unknown>) => Record<string, unknown>) =>
+      rows.map((r: Record<string, unknown>, i: number) => (i ? r : change(r)));
     expect(() => validateOpeningFixtureRows(rows.slice(1))).toThrow(
       'opening_fixture_selection_mismatch',
     );
     expect(() => validateOpeningFixtureRows([...rows, rows[0]])).toThrow(
       'opening_fixture_selection_mismatch',
     );
-    expect(() =>
-      validateOpeningFixtureRows(
-        rows.map((r: object, i: number) => (i ? r : { ...r, exclusion: 'opening_cv2_04' })),
-      ),
-    ).toThrow('opening_fixture_selection_mismatch');
-    expect(() =>
-      validateOpeningFixtureRows(
-        rows.map((r: object, i: number) => (i ? r : { ...r, operation: 'FIXED' })),
-      ),
-    ).toThrow('opening_fixture_selection_mismatch');
+    for (const change of [
+      (r: Record<string, unknown>) => ({ ...r, exclusion: 'opening_cv2_04' }),
+      (r: Record<string, unknown>) => ({ ...r, operation: 'FIXED' }),
+      (r: Record<string, unknown>) => ({ ...r, glazed: true }),
+      (r: Record<string, unknown>) => ({ ...r, params: { ...(r.params as object), hand: 'R' } }),
+      (r: Record<string, unknown>) => ({ ...r, params: { ...(r.params as object), leaf: 96 } }),
+      (r: Record<string, unknown>) => ({ ...r, params: { ...(r.params as object), finish: 'x' } }),
+    ])
+      expect(() => validateOpeningFixtureRows(mutate(change))).toThrow(
+        'opening_fixture_selection_mismatch',
+      );
   });
   it('keeps the pinned 36-row policy as it was (8 exclusions on the old file)', () => {
     const old = JSON.parse(data('selection-r2-sources/fixture-sources.json').toString());
@@ -423,13 +422,5 @@ describe('CV2-16d1-lite admitted opening set (pinned, the 36-row set untouched)'
     expect(() => validateFixtureSelection(old)).not.toThrow();
     expect(FIXTURE_SELECTION_EXPECTED.openings).toBe(8);
     expect(fixtureExclusion('door', 'door-flat-oak-900x2100')).toBe('opening_cv2_04');
-  });
-  it('the sizes in the file are the declared outer sizes of the old rows', () => {
-    const old = JSON.parse(data('selection-r2-sources/fixture-sources.json').toString());
-    for (const row of rows) {
-      const was = old.find((o: { name: string }) => o.name === row.name);
-      expect(was.declaredDimensions).toEqual(row.declaredDimensions);
-      expect(was.exclusion).toBe('opening_cv2_04');
-    }
   });
 });

@@ -7,6 +7,7 @@ export * from './names';
 export * from './selection-policy';
 export * from './fixture-policy';
 export * from './opening';
+export * from './opening-g1a-core';
 export * from './reference-dimensions';
 export * from './a09-final';
 export * from './a09-adapter';
