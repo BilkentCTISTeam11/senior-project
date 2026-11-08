@@ -28,8 +28,8 @@ const MOBILE = { maxTriangles: 25_000, maxTexturePx: 1024 } as const;
 const dirs = OUT && existsSync(OUT) ? readdirSync(OUT).filter((d) => d.startsWith('kapi-')).sort() : [];
 
 describe.skipIf(!OUT)('CV2-16g G1a doors through the worker and gate', () => {
-  it('has the 30 assets', () => {
-    expect(dirs.length).toBe(30);
+  it('has the 15 assets (L hand only)', () => {
+    expect(dirs.length).toBe(15);
   });
   for (const id of dirs) {
     it(

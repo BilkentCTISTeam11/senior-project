@@ -14,10 +14,10 @@
     "webpQuality": 88
   },
   "bake": {
-    "densityPxPerM": 800,
+    "densityPxPerM": 700,
     "baseColorPx": 2048,
     "ormPx": 1024,
-    "jpegQuality": 90,
+    "jpegQuality": 85,
     "reliefM": 0.0006
   },
   "glassVolume": {
@@ -104,13 +104,13 @@
       "kind": "wood",
       "materialName": "Oak",
       "light": [
-        0.5,
-        0.3,
-        0.13
+        0.53,
+        0.29,
+        0.105
       ],
       "dark": [
-        0.24,
-        0.115,
+        0.25,
+        0.11,
         0.035
       ],
       "across": 26,
@@ -120,33 +120,31 @@
         0.52
       ],
       "pore": 0.35,
-      "ringContrast": 0.85,
+      "ringContrast": 0.9,
       "arches": [
         [
-          0.8,
-          2.5,
+          0.55,
+          4.5,
           0.55
         ],
         [
-          1.7,
-          -2.2,
+          1.2,
+          -4.0,
           0.5
+        ],
+        [
+          1.75,
+          3.5,
+          0.45
         ]
       ],
       "knots": [
         [
-          -0.18,
-          1.35,
-          0.03,
-          0.06,
-          1.2
-        ],
-        [
-          0.2,
-          0.55,
-          0.025,
-          0.05,
-          1.0
+          -0.2,
+          1.6,
+          0.012,
+          0.07,
+          0.6
         ]
       ]
     },
@@ -215,213 +213,108 @@
   },
   "assets": [
     {
-      "assetId": "kapi-amerikan6-beyaz-76-l",
+      "assetId": "kapi-amerikan6-beyaz-76",
       "look": "amerikan6-beyaz",
       "leafWidth": 0.76,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-amerikan6-beyaz-76-r",
-      "look": "amerikan6-beyaz",
-      "leafWidth": 0.76,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-amerikan6-beyaz-86-l",
+      "assetId": "kapi-amerikan6-beyaz-86",
       "look": "amerikan6-beyaz",
       "leafWidth": 0.86,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-amerikan6-beyaz-86-r",
-      "look": "amerikan6-beyaz",
-      "leafWidth": 0.86,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-amerikan6-beyaz-96-l",
+      "assetId": "kapi-amerikan6-beyaz-96",
       "look": "amerikan6-beyaz",
       "leafWidth": 0.96,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-amerikan6-beyaz-96-r",
-      "look": "amerikan6-beyaz",
-      "leafWidth": 0.96,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-duz-mese-76-l",
+      "assetId": "kapi-duz-mese-76",
       "look": "duz-mese",
       "leafWidth": 0.76,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-duz-mese-76-r",
-      "look": "duz-mese",
-      "leafWidth": 0.76,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-duz-mese-86-l",
+      "assetId": "kapi-duz-mese-86",
       "look": "duz-mese",
       "leafWidth": 0.86,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-duz-mese-86-r",
-      "look": "duz-mese",
-      "leafWidth": 0.86,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-duz-mese-96-l",
+      "assetId": "kapi-duz-mese-96",
       "look": "duz-mese",
       "leafWidth": 0.96,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-duz-mese-96-r",
-      "look": "duz-mese",
-      "leafWidth": 0.96,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-fugali3-antrasit-76-l",
+      "assetId": "kapi-fugali3-antrasit-76",
       "look": "fugali3-antrasit",
       "leafWidth": 0.76,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-fugali3-antrasit-76-r",
-      "look": "fugali3-antrasit",
-      "leafWidth": 0.76,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-fugali3-antrasit-86-l",
+      "assetId": "kapi-fugali3-antrasit-86",
       "look": "fugali3-antrasit",
       "leafWidth": 0.86,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-fugali3-antrasit-86-r",
-      "look": "fugali3-antrasit",
-      "leafWidth": 0.86,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-fugali3-antrasit-96-l",
+      "assetId": "kapi-fugali3-antrasit-96",
       "look": "fugali3-antrasit",
       "leafWidth": 0.96,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-fugali3-antrasit-96-r",
-      "look": "fugali3-antrasit",
-      "leafWidth": 0.96,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-lake-shaker-beyaz-76-l",
+      "assetId": "kapi-lake-shaker-beyaz-76",
       "look": "lake-shaker-beyaz",
       "leafWidth": 0.76,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-lake-shaker-beyaz-76-r",
-      "look": "lake-shaker-beyaz",
-      "leafWidth": 0.76,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-lake-shaker-beyaz-86-l",
+      "assetId": "kapi-lake-shaker-beyaz-86",
       "look": "lake-shaker-beyaz",
       "leafWidth": 0.86,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-lake-shaker-beyaz-86-r",
-      "look": "lake-shaker-beyaz",
-      "leafWidth": 0.86,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-lake-shaker-beyaz-96-l",
+      "assetId": "kapi-lake-shaker-beyaz-96",
       "look": "lake-shaker-beyaz",
       "leafWidth": 0.96,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-lake-shaker-beyaz-96-r",
-      "look": "lake-shaker-beyaz",
-      "leafWidth": 0.96,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-yarimcam-beyaz-76-l",
+      "assetId": "kapi-yarimcam-beyaz-76",
       "look": "yarimcam-beyaz",
       "leafWidth": 0.76,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-yarimcam-beyaz-76-r",
-      "look": "yarimcam-beyaz",
-      "leafWidth": 0.76,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-yarimcam-beyaz-86-l",
+      "assetId": "kapi-yarimcam-beyaz-86",
       "look": "yarimcam-beyaz",
       "leafWidth": 0.86,
       "hand": "L",
       "kasaBand": "10-13"
     },
     {
-      "assetId": "kapi-yarimcam-beyaz-86-r",
-      "look": "yarimcam-beyaz",
-      "leafWidth": 0.86,
-      "hand": "R",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-yarimcam-beyaz-96-l",
+      "assetId": "kapi-yarimcam-beyaz-96",
       "look": "yarimcam-beyaz",
       "leafWidth": 0.96,
       "hand": "L",
-      "kasaBand": "10-13"
-    },
-    {
-      "assetId": "kapi-yarimcam-beyaz-96-r",
-      "look": "yarimcam-beyaz",
-      "leafWidth": 0.96,
-      "hand": "R",
       "kasaBand": "10-13"
     }
   ]
