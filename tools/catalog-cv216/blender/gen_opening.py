@@ -529,43 +529,11 @@ def build_room(g, d, params):
 
 
 def _plaster():
-    m, nt, out = C.newmat("plaster_r")
-    oc = C.obj_coord(nt)
-    n1 = C.noise(nt, C.mapping(nt, oc, (1, 1, 1)), 2.0, 4, 0.6)
-    n2 = C.noise(nt, C.mapping(nt, oc, (1, 1, 1)), 350.0, 3, 0.6)
-    color = (0.66, 0.62, 0.56, 1)
-    col = C.mixc(nt, C.math_(nt, "MULTIPLY", n1, 0.25), color, (color[0] * 0.88, color[1] * 0.88, color[2] * 0.87, 1))
-    pr = C.principled(nt, Base_Color=col, Roughness=0.88, Normal=C.bump(nt, n2, 0.35, 0.0006))
-    C.finish(nt, out, pr.outputs[0])
-    return m
+    return C.plaster_mat()
 
 
 def _parquet():
-    m, nt, out = C.newmat("parquet_r")
-    oc = C.obj_coord(nt)
-    pm = C.mapping(nt, oc, (1, 1, 1), (0, 0, 0), (0, 0, math.pi / 2))
-    br = C.N(nt, "ShaderNodeTexBrick", offset=0.0, offset_frequency=2, squash=1.0, squash_frequency=2)
-    br.inputs["Color1"].default_value = (0.23, 0.125, 0.055, 1)
-    br.inputs["Color2"].default_value = (0.34, 0.205, 0.10, 1)
-    br.inputs["Mortar"].default_value = (0.01, 0.007, 0.005, 1)
-    br.inputs["Scale"].default_value = 1.0
-    br.inputs["Mortar Size"].default_value = 0.0015
-    br.inputs["Mortar Smooth"].default_value = 0.25
-    br.inputs["Bias"].default_value = 0.0
-    br.inputs["Brick Width"].default_value = 1.2
-    br.inputs["Row Height"].default_value = 0.19
-    nt.links.new(pm, br.inputs["Vector"])
-    gp = C.mapping(nt, oc, (3.0, 140.0, 1.0), (0, 0, 0), (0, 0, math.pi / 2))
-    wv = C.N(nt, "ShaderNodeTexWave", wave_type="BANDS", bands_direction="Y", wave_profile="SIN")
-    wv.inputs["Scale"].default_value = 1.0
-    wv.inputs["Distortion"].default_value = 6.0
-    wv.inputs["Detail"].default_value = 2.0
-    nt.links.new(gp, wv.inputs["Vector"])
-    col = C.mixc(nt, C.math_(nt, "MULTIPLY", wv.outputs["Fac"], 0.35), br.outputs["Color"], (0.2, 0.11, 0.05, 1))
-    pr = C.principled(nt, Base_Color=col, Roughness=0.38, Normal=C.bump(nt, br.outputs["Fac"], 0.5, 0.0015))
-    pr.inputs["Coat Weight"].default_value = 0.15
-    C.finish(nt, out, pr.outputs[0])
-    return m
+    return C.parquet_mat()
 
 
 def render_room(params, asset, d, seed, samples, path, glass):
