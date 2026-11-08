@@ -174,14 +174,18 @@ class FoldExportTests(unittest.TestCase):
 
     def test_changed_labels_and_registry_fail_closed(self):
         record = self.private.read_json(data.home(self.private, 'M02') / 'labels.json')
-        record['revision'] += 1
+        original = copy.deepcopy(record)
+        record['revision'] += 1  # a review-service restart bumps revision/saved_at only
+        self.save_owner('M02', record)
+        folds.verify(self.private, self.path)
+        frame = next(f for f in record['labels']['frames'].values() if f['boxes'])
+        frame['boxes'][0]['box'] = [v + 1 for v in frame['boxes'][0]['box']]
         self.save_owner('M02', record)
         with self.assertRaises(folds.FoldLabelsChanged):
             self.run_export('x')
         with self.assertRaises(folds.FoldLabelsChanged):
             folds.verify(self.private, self.path)
-        record['revision'] -= 1
-        self.save_owner('M02', record)
+        self.save_owner('M02', original)
         registry = self.private.read_json('class-eras', 'era4-homes.json')
         registry['homes']['M05'] = '0' * 64
         self.private.write_json(self.private.path('class-eras', 'era4-homes.json'), registry)

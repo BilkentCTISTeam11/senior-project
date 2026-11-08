@@ -343,6 +343,16 @@ def read_code(private, code):
     return json.loads(raw), raw, {f['id']: f for f in manifest['frames']}
 
 
+def labels_digest(record):
+    """sha256 of the canonical label content only.
+
+    A review service rewrites labels.json at startup (revision and saved_at bump, labels unchanged);
+    such a restart must not invalidate a fold manifest, while any label edit still must.
+    """
+    return hashlib.sha256(json.dumps(record['labels'], sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
 def code_entry(private, code, record, raw, frame_meta, classes, rules):
     """Counts with the snapshot_owner filters: reviewed frames, accepted non-ignored boxes."""
     from . import export
@@ -366,7 +376,7 @@ def code_entry(private, code, record, raw, frame_meta, classes, rules):
             boxes[box['class']] += 1
     tag, pin = era_pin(private, code)
     return dict(frames=frames, boxes=sum(boxes.values()), class_boxes=dict(sorted(boxes.items())),
-                labels_sha256=hashlib.sha256(raw).hexdigest(), era_tag=tag, era_registry_sha256=pin)
+                labels_sha256=labels_digest(record), era_tag=tag, era_registry_sha256=pin)
 
 
 def check_code(private, manifest, meta, record, raw, frame_meta, classes):

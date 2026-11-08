@@ -142,3 +142,12 @@ def test_tampered_manifests_fail_static_invariants(manifest):
     mutated(manifest, lambda m: m['rng'].update(python=[3, 11]))
     mutated(manifest, lambda m: m['folds'][0]['counts']['frames'].update(train=1))
     mutated(manifest, lambda m: m.update(algorithm='folds-algo-v0'))
+
+
+def test_labels_digest_ignores_revision_and_saved_at_but_not_labels():
+    from renoda_data.folds import labels_digest
+    base = {'revision': 3, 'saved_at': 'x', 'labels': {'frames': {'f': {'boxes': [1]}}, 'finished': True}}
+    bumped = dict(base, revision=4, saved_at='y')
+    edited = dict(base, labels={'frames': {'f': {'boxes': [2]}}, 'finished': True})
+    assert labels_digest(base) == labels_digest(bumped)
+    assert labels_digest(base) != labels_digest(edited)
