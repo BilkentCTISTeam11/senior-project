@@ -197,7 +197,8 @@ Constraints from the RoomPlan window so the later merge with `feature/p3-0-home-
   - `RoomDetector.swift`: no change is needed in v1 (the recorder is its own consumer). If a later part needs detector clusters,
     that code goes into its own new methods and the region around line ~212 (`roomMarks` / `roomStats`) stays untouched.
   - `CapabilitiesModule.swift`: all new `AsyncFunction`s (list, stat, delete, upload) in one separate block.
-  - `RoomScanStore.swift` may change freely. Everything else is new files (`RoomCropRecorder.swift`, `RoomCropSelection.swift`,
+  - `RoomScanStore.swift` may change freely, except `RoomScanStore.validateOwner(_:)`: keep its signature and throwing behaviour
+    (`HomeCaptureStore.swift:61` calls it on `feature/p3-0-home-model`). Everything else is new files (`RoomCropRecorder.swift`, `RoomCropSelection.swift`,
     `RoomCropStore.swift`).
 - **Single-room capture only.** No crops on the home path (`HomeCaptureHost`, `HomeCaptureStore`, `MultiRoomProbe*`, "Evi tara");
   `HomeCaptureReleaseGuardTests.py` enforces CON-12 there. Home crops are a later joint spec.
@@ -209,7 +210,8 @@ Constraints from the RoomPlan window so the later merge with `feature/p3-0-home-
   2. Excluded from the raw-scan upload: no raw-scan upload payload builder can include a crop path or byte (`apps/mobile/src/__tests__`);
      the crop upload is a separate function that returns early without the flag.
   3. Excluded from the home-capture ledger: a source-scan guard next to `DetectorReleaseGuardTests.py` asserting that
-     `RoomCropRecorder`, `RoomCropStore` and `object-crops` appear in no `Home*` file; re-run at the merge with
+     `RoomCropRecorder`, `RoomCropStore` and `object-crops` appear in no `Home*` or `MultiRoomProbe*` file (`MultiRoomProbeHost.swift`
+     has its own RoomFrameTap and registers RoomDetector on that branch, so a copied `installDetector` must not pick up the recorder); re-run at the merge with
      `feature/p3-0-home-model`, where `HomeCaptureReleaseGuardTests.py` must still pass.
   4. Flag off: the recorder is never constructed (`installDetector` mode `.off`) and no directory is created.
 - **No change to RoomDocument, opening ids or shared registry keys.** Reading openings is fine. Match output lives outside
