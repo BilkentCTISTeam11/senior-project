@@ -598,6 +598,8 @@ export interface EditorState {
   flushDesignSave: (() => Promise<string | null>) | undefined;
   /** Task 61-H review 5: a room save (design flush + room PATCH) is running; design autosave waits for it. */
   roomSavePending: boolean;
+  /** CV2-19 C: true while the default-door sequence of a new room runs; autosave waits (a save would race the door POSTs' `baseVersion`). */
+  autosaveHold: boolean;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -665,6 +667,11 @@ export interface EditorState {
    */
   setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
   /**
+   * CV2-19 C: the same change outside history (no undo step, no dirty): applied to the scene AND to every undo/redo entry, so an undo of an
+   * earlier step keeps the product the (room-level, server-side) default door fit already made.
+   */
+  setOpeningProductQuiet: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
+  /**
    * AI-07 E6f: after an approved opening resize (the room PATCH already went through `setRoom`), fits the suggested product and
    * widens the curtain rails over the old opening span in ONE commit, so one undo takes both back (the room change stays, as
    * in task 50-A). Locked like every editing action while a proposal is pending or in review.
@@ -710,9 +717,10 @@ export interface EditorState {
   }) => { wall: boolean; floor: boolean; spots: number };
   /**
    * CV2-19 C: the autosave fallback. Puts the built-in keys back for every wall/floor ref that still names a new-room default product
-   * (the server refused it), outside history, keeping the scene dirty so the retry saves it. False when nothing was stale.
+   * (the server refused it) AND whose target the refusal names (`target`), outside history, keeping the scene dirty so the retry saves it.
+   * False when nothing of that target was stale.
    */
-  restoreBuiltinSurfaces: () => boolean;
+  restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL') => boolean;
   /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
   setDefaultSpotsOn: (on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
@@ -2975,6 +2983,7 @@ const state: EditorState = {
   placementLimit: undefined,
   flushDesignSave: undefined,
   roomSavePending: false,
+  autosaveHold: false,
   customFurnitureBaseline: emptyFurnitureBaseline(),
   templates: new Map(),
   customFurnitureEnabled: false,
@@ -4651,6 +4660,11 @@ const state: EditorState = {
       };
     }),
   setOpeningProduct: (openingId, product) => get().commit((s) => withOpeningProduct(s, openingId, product)),
+  setOpeningProductQuiet: (openingId, product) =>
+    set((s) => {
+      const apply = (scene: SceneDocument) => withOpeningProduct(scene, openingId, product);
+      return { scene: s.scene ? apply(s.scene) : s.scene, past: s.past.map(apply), future: s.future.map(apply) };
+    }),
   fitOpeningProduct: (openingId, product, railPatch) => {
     const { room, products } = get();
     if (!room) return;
@@ -4855,11 +4869,13 @@ const state: EditorState = {
   applyNewRoomDefaults: ({ wall, floor, spots }) => {
     const { room, scene } = get();
     if (!room || !scene) return { wall: false, floor: false, spots: 0 };
-    // CV2-19 C: a ref that already carries a product (a template with one) is left alone.
+    // CV2-19 C: only the untouched built-ins are replaced: a ref with a product, another key or per-wall overrides is left alone.
     const wallRef: MaterialRef | null =
-      wall && !scene.defaultWall.productId ? { key: scene.defaultWall.key, productId: wall.id } : null;
+      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.key === BUILTIN_WALL_KEY
+        ? { key: BUILTIN_WALL_KEY, productId: wall.id }
+        : null;
     const floorRef: MaterialRef | null =
-      floor && !scene.floor.productId ? { key: scene.floor.key, productId: floor.id } : null;
+      floor && !scene.floor.productId && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
     const items = spots ? defaultSpotItems(room, scene, get().products, spots.product, spots.points) : [];
     if (!wallRef && !floorRef && items.length === 0) return { wall: false, floor: false, spots: 0 };
     get().addProducts([...(wallRef && wall ? [wall] : []), ...(floorRef && floor ? [floor] : []), ...(items.length > 0 && spots ? [spots.product] : [])]);
@@ -4872,16 +4888,18 @@ const state: EditorState = {
     });
     return { wall: !!wallRef, floor: !!floorRef, spots: items.length };
   },
-  restoreBuiltinSurfaces: () => {
+  restoreBuiltinSurfaces: (target) => {
     const { scene } = get();
     if (!scene) return false;
     const stale = (ref: MaterialRef | undefined) => !!ref?.productId && NEW_ROOM_SURFACE_PRODUCT_IDS.includes(ref.productId);
-    if (!stale(scene.floor) && !stale(scene.defaultWall) && !scene.walls.some((w) => stale(w.material))) return false;
+    const floor = target === 'FLOOR' && stale(scene.floor);
+    const wall = target === 'WALL' && (stale(scene.defaultWall) || scene.walls.some((w) => stale(w.material)));
+    if (!floor && !wall) return false;
     const next: SceneDocument = {
       ...scene,
-      floor: stale(scene.floor) ? { key: BUILTIN_FLOOR_KEY } : scene.floor,
-      defaultWall: stale(scene.defaultWall) ? { key: BUILTIN_WALL_KEY } : scene.defaultWall,
-      walls: scene.walls.map((w) => (stale(w.material) ? { ...w, material: { key: BUILTIN_WALL_KEY } } : w)),
+      floor: floor ? { key: BUILTIN_FLOOR_KEY } : scene.floor,
+      defaultWall: wall && stale(scene.defaultWall) ? { key: BUILTIN_WALL_KEY } : scene.defaultWall,
+      walls: wall ? scene.walls.map((w) => (stale(w.material) ? { ...w, material: { key: BUILTIN_WALL_KEY } } : w)) : scene.walls,
     };
     // Outside history: the stale refs are repaired in place and the scene stays dirty for the retry (a repair is not an edit to undo).
     set({ scene: next, dirty: true, lastChangeAt: Date.now() });

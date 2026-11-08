@@ -124,6 +124,12 @@
       ],
       "opening-g1a": [
         "./dist/opening-g1a.d.ts"
+      ],
+      "opening-delta": [
+        "./dist/opening-delta.d.ts"
+      ],
+      "seed-import": [
+        "./dist/seed-import.d.ts"
       ]
     }
   },

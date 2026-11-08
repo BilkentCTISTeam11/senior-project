@@ -1,8 +1,8 @@
 import {
+  DEFAULT_DOOR_FAMILY_PRODUCT_IDS,
   DEFAULT_DOOR_PRODUCT_ID,
-  DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
-  DEFAULT_WALL_SURFACE_PRODUCT_ID,
   effectiveFit,
+  type OpeningFit,
   wallsOf,
   type OpeningFitContext,
 } from '@keyif/scene-engine';
@@ -27,12 +27,12 @@ export const NEW_ROOM_DEFAULT_SOURCES: ReadonlySet<RoomSource> = new Set([
   'CAPTURE',
 ]);
 
-/** The ids the one batch fetch asks for (the spot is added by the caller when its own gate passes). */
-export const NEW_ROOM_DEFAULT_PRODUCT_IDS = [
-  DEFAULT_WALL_SURFACE_PRODUCT_ID,
-  DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
-  DEFAULT_DOOR_PRODUCT_ID,
-] as const;
+/** Scan (measured) rooms choose among the three leaf widths; every other room takes the 86 cm default and resizes the hole. */
+export const isScanSource = (source: RoomSource): boolean => source === 'CAPTURE';
+
+/** The door product ids the batch fetch asks for (the spot is added by the caller when its own gate passes). */
+export const doorProductIdsFor = (source: RoomSource): readonly string[] =>
+  isScanSource(source) ? DEFAULT_DOOR_FAMILY_PRODUCT_IDS : [DEFAULT_DOOR_PRODUCT_ID];
 
 /**
  * The ONE shared new-room-defaults gate, evaluated once before any step: the `?newRoom=1` intent is checked by the caller; here a
@@ -68,11 +68,11 @@ export function usableSurfaceDefault(
   );
 }
 
-/** The default door may be applied: the expected, available DOOR product with an opening spec. */
+/** A default door may be applied: a member of the default size family, available, a DOOR product with an opening spec. */
 export function usableDefaultDoor(product: EditorProduct | undefined): product is EditorProduct {
   return (
     !!product &&
-    product.id === DEFAULT_DOOR_PRODUCT_ID &&
+    DEFAULT_DOOR_FAMILY_PRODUCT_IDS.includes(product.id) &&
     product.available !== false &&
     product.opening?.openingType === 'DOOR'
   );
@@ -101,6 +101,7 @@ export type ApplyOpeningProduct = (input: {
   openingId: string;
   product: EditorProduct | null;
   patch?: OpeningProductPatch | null;
+  history?: boolean;
 }) => Promise<void>;
 
 export interface DoorDefaultsResult {
@@ -110,13 +111,45 @@ export interface DoorDefaultsResult {
   conflict: boolean;
 }
 
+/** How close (m) a scan's measured hole and a family member's outer size have to be for the member to be used without a free resize. */
+export const SCAN_DOOR_TOLERANCE = 0.05;
+
 /**
- * CV2-19 C step 3: fits the default door into each DOOR opening that has no product, one at a time, through the same server path as
- * "Ürünle değiştir" (`apply` = `useApplyOpeningProduct`). A door is skipped (and logged in dev) when `effectiveFit` refuses it
- * (which includes `validateOpeningResize`) or its own call fails; a 409 stops the rest. Structure (interior) doors are included.
+ * Which default door goes into `opening`, and how it fits. Templates and configurator rooms take the 86 cm default and resize the hole
+ * (`effectiveFit`, refused when it would not pass `validateOpeningResize`). A scan's hole is a measurement and is not resized
+ * arbitrarily: the family member (76/86/96) whose outer width is closest is used only when |outer - hole width| is within
+ * `SCAN_DOOR_TOLERANCE` and the fit is EXACT or FIT (so the height fits too, never RESIZE); otherwise the door is skipped.
+ */
+export function chooseDefaultDoor(
+  products: readonly EditorProduct[],
+  scan: boolean,
+  opening: AnyOpening,
+  context: OpeningFitContext,
+): { product: EditorProduct; fit: OpeningFit } | { skip: string } {
+  const candidates = scan ? products : products.filter((p) => p.id === DEFAULT_DOOR_PRODUCT_ID);
+  const fits = candidates.flatMap((product) =>
+    product.opening ? [{ product, fit: effectiveFit(product.opening, product, opening, context) }] : [],
+  );
+  if (fits.length === 0) return { skip: 'no door product' };
+  if (!scan) {
+    const only = fits[0]!;
+    return only.fit.state === 'TYPE_MISMATCH' || only.fit.blocked ? { skip: only.fit.blocked ?? only.fit.state } : only;
+  }
+  const near = fits
+    .filter(({ product, fit }) =>
+      (fit.state === 'EXACT' || fit.state === 'FIT') && !fit.blocked && Math.abs(product.width - opening.width) <= SCAN_DOOR_TOLERANCE + 1e-9)
+    .sort((a, b) => Math.abs(a.product.width - opening.width) - Math.abs(b.product.width - opening.width));
+  return near[0] ?? { skip: 'no leaf width within 5 cm of the measured hole' };
+}
+
+/**
+ * CV2-19 C step 3: fits a default door into each DOOR opening that has no product, one at a time, through the same server path as
+ * "Ürünle değiştir" (`apply` = `useApplyOpeningProduct`), outside undo history. A door is skipped (and logged in dev) when
+ * `chooseDefaultDoor` finds none or its own call fails; a 409 stops the rest. Structure (interior) doors are included.
  */
 export async function applyDefaultDoors(deps: {
-  product: EditorProduct;
+  products: readonly EditorProduct[];
+  scan: boolean;
   getState: () => Pick<EditorState, 'room' | 'scene' | 'draftOpeningId'>;
   apply: ApplyOpeningProduct;
   live: () => boolean;
@@ -124,8 +157,7 @@ export async function applyDefaultDoors(deps: {
 }): Promise<DoorDefaultsResult> {
   const log = deps.log ?? (() => undefined);
   const result: DoorDefaultsResult = { applied: 0, skipped: 0, conflict: false };
-  const start = deps.getState();
-  const ids = allOpeningsOf(start.room)
+  const ids = allOpeningsOf(deps.getState().room)
     .filter((o) => o.type === 'DOOR')
     .map((o) => o.id);
   for (const id of ids) {
@@ -135,14 +167,14 @@ export async function applyDefaultDoors(deps: {
     const opening = allOpeningsOf(room).find((o) => o.id === id);
     if (!room || !scene || !opening || opening.type !== 'DOOR') continue;
     if (id === draftOpeningId || (scene.openings ?? []).some((f) => f.openingId === id && f.productId)) continue;
-    const fit = effectiveFit(deps.product.opening!, deps.product, opening, openingFitContext(room, opening));
-    if (fit.state === 'TYPE_MISMATCH' || fit.blocked) {
+    const choice = chooseDefaultDoor(deps.products, deps.scan, opening, openingFitContext(room, opening));
+    if ('skip' in choice) {
       result.skipped += 1;
-      log(`default door skipped for ${id}: ${fit.blocked ?? fit.state}`);
+      log(`default door skipped for ${id}: ${choice.skip}`);
       continue;
     }
     try {
-      await deps.apply({ openingId: id, product: deps.product, patch: fit.patch });
+      await deps.apply({ openingId: id, product: choice.product, patch: choice.fit.patch, history: false });
       result.applied += 1;
     } catch (e) {
       if (isConflict(e)) {

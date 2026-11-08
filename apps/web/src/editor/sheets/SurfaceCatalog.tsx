@@ -17,6 +17,10 @@ import { useCatalogScrollMemory, useSheetScrollBox } from './useCatalogScrollMem
 /** Same cache policy as the product catalogue (60-D): a reopen restores its pages without a refetch burst. */
 const SURFACE_CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
 
+/** The catalogue listing query of a surface target; the hide-library probe and the Katalog tab share it, so one cache entry serves both. */
+const surfaceCatalogQuery = (target: SurfaceTarget, q?: string) =>
+  ({ kind: 'SURFACE', surfaceTarget: target, q: q || undefined, pageSize: 24 }) as const;
+
 interface Props {
   target: SurfaceTarget;
   current: MaterialRef;
@@ -50,12 +54,9 @@ export function SurfacePicker({
   children,
 }: Props & MemoryProps & { children: ReactNode }) {
   const { t } = useTranslation();
-  // CV2-19 C: the probe shares the catalogue tab's unfiltered query (same key), so it costs no extra request once the tab is open.
+  // CV2-19 C: the probe is the catalogue tab's unfiltered query (`surfaceCatalogQuery`, one definition), so it costs no extra request once the tab is open.
   const probeOn = hideLibrary && !SHOW_BUILTIN_FINISHES;
-  const probe = useInfiniteProducts(
-    { kind: 'SURFACE', surfaceTarget: target, pageSize: 24 },
-    { ...SURFACE_CATALOG_CACHE, enabled: probeOn },
-  );
+  const probe = useInfiniteProducts(surfaceCatalogQuery(target), { ...SURFACE_CATALOG_CACHE, enabled: probeOn });
   const libraryHidden = libraryTabHidden({
     hideLibrary,
     target,
@@ -165,7 +166,7 @@ function SurfaceCatalog({
     setQState(value);
     writeSurfaceNav(memoryKey, { q: value });
   };
-  const query = { kind: 'SURFACE', surfaceTarget: target, q: q || undefined, pageSize: 24 } as const;
+  const query = surfaceCatalogQuery(target, q);
   const listing = useInfiniteProducts(query, SURFACE_CATALOG_CACHE);
   const pages = listing.data?.pages ?? [];
   // 60-F B2: one batch query per listing page, so a new page never re-keys (and blanks) the cards already shown.

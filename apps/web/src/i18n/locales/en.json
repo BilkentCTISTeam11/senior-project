@@ -3374,6 +3374,7 @@
     "saveOpeningSize": "Save dimensions",
     "applyOpeningSize": "Apply dimensions",
     "openingSizeSaved": "Dimensions saved.",
+    "openingSizeMisfit": "The opening does not match the product size (product: {{w}}×{{h}} cm). Pick the product again, or remove it and change the size.",
     "openingSizeFitted": "The size follows the product. For another size pick another option of the same family or a different product, or remove the product.",
     "openingSizeApplied": "Dimensions applied. Confirm to place it.",
     "openingSizeTooWide": "That width doesn't fit the wall.",

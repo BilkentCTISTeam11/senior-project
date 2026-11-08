@@ -16,6 +16,8 @@ export interface ApiErrorBody {
   code: string;
   message: string;
   details?: unknown;
+  /** CV2-19 C: the field/target a validation refusal names (e.g. `SURFACE_PRODUCT_INVALID` carries `FLOOR` or `WALL`). */
+  field?: string;
 }
 
 const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED']);
@@ -32,12 +34,14 @@ export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly details?: unknown;
+  readonly field?: string;
   constructor(body: ApiErrorBody) {
     super(body.message);
     this.name = 'ApiError';
     this.statusCode = body.statusCode;
     this.code = body.code;
     this.details = body.details;
+    if (typeof body.field === 'string') this.field = body.field;
   }
 }
 
@@ -120,6 +124,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       code: b.code ?? 'ERROR',
       message: b.message ?? res.statusText,
       details: b.details,
+      field: b.field,
     });
   }
   return data as T;
@@ -153,6 +158,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
       code: b.code ?? 'ERROR',
       message: b.message ?? res.statusText,
       details: b.details,
+      field: b.field,
     });
   }
   return data as T;

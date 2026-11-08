@@ -222,6 +222,8 @@ export function useApplyOpeningProduct() {
     openingId: string;
     product: EditorProduct | null;
     patch?: OpeningProductPatch | null;
+    /** CV2-19 C: false applies the scene change outside undo history (the default doors of a new room). */
+    history?: boolean;
   }): Promise<void> => {
     const started = useEditorStore.getState();
     const { designId, roomId } = started;
@@ -241,11 +243,15 @@ export function useApplyOpeningProduct() {
     qc.setQueryData(['design', designId], (previous: object | undefined) => ({ ...previous, ...result.design }));
     void qc.invalidateQueries({ queryKey: ['rooms'] });
     const store = useEditorStore.getState();
+    // CV2-19 C: the editor moved to another design or room (unmount, switch) while the call ran: the cache above is updated, the store is not.
+    if (store.designId !== designId || store.roomId !== roomId) return;
     // The same room and product change, locally. A door/window still being placed stays a draft.
     const draft = allOpeningsOf(store.room).find((o) => o.id === store.draftOpeningId);
     store.setRoom(draft ? withLocalDraft(result.room.document, draft) : result.room.document);
     if (input.product) useEditorStore.getState().addProducts([input.product]);
-    useEditorStore.getState().setOpeningProduct(input.openingId, input.product ? { productId: input.product.id } : null);
+    const fitted = input.product ? { productId: input.product.id } : null;
+    if (input.history === false) useEditorStore.getState().setOpeningProductQuiet(input.openingId, fitted);
+    else useEditorStore.getState().setOpeningProduct(input.openingId, fitted);
     const now = useEditorStore.getState();
     const untouched = !started.dirty && now.designId === started.designId && now.version === started.version;
     if (untouched && now.scene)

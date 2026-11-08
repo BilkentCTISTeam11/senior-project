@@ -27,3 +27,5 @@ export function openingProductIdOf(modelId: string): string {
 export const DEFAULT_WALL_SURFACE_PRODUCT_ID = surfaceProductIdOf(NEW_ROOM_WALL_PRODUCT_KEY);
 export const DEFAULT_FLOOR_SURFACE_PRODUCT_ID = surfaceProductIdOf(NEW_ROOM_FLOOR_PRODUCT_KEY);
 export const DEFAULT_DOOR_PRODUCT_ID = openingProductIdOf(NEW_ROOM_DOOR_MODEL_ID);
+export const DEFAULT_DOOR_76_PRODUCT_ID = openingProductIdOf('kapi-amerikan6-beyaz-76');
+export const DEFAULT_DOOR_96_PRODUCT_ID = openingProductIdOf('kapi-amerikan6-beyaz-96');

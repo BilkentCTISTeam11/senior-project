@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   BUILTIN_FLOOR_KEY,
   BUILTIN_WALL_KEY,
+  DEFAULT_DOOR_76_PRODUCT_ID,
+  DEFAULT_DOOR_96_PRODUCT_ID,
   DEFAULT_DOOR_PRODUCT_ID,
   DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -10,7 +12,7 @@ import {
 } from '@keyif/scene-engine';
 import { emptyScene, type RoomDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
-import { NEW_ROOM_DEFAULT_SOURCES, newRoomDefaultsEligible, usableDefaultDoor, usableSurfaceDefault } from './newRoomDefaults';
+import { chooseDefaultDoor, NEW_ROOM_DEFAULT_SOURCES, newRoomDefaultsEligible, usableDefaultDoor, usableSurfaceDefault } from './newRoomDefaults';
 import { loadScene, product, room, sceneOf, state } from './recessTestKit';
 
 /** CV2-19 C: the new-room defaults in the editor store, and the gate and product checks around them. */
@@ -54,6 +56,13 @@ describe('applyNewRoomDefaults', () => {
     expect(state().past.length).toBe(steps);
   });
 
+  it('replaces only untouched built-ins: per-wall overrides or another key keep the wall, another floor key keeps the floor', () => {
+    loadScene({ ...sceneOf([]), walls: [{ wallIndex: 0, material: { key: 'wall/brick' } }], floor: { key: 'floor/tile-grey' } } as never, []);
+    expect(state().applyNewRoomDefaults({ wall, floor })).toEqual({ wall: false, floor: false, spots: 0 });
+    loadScene({ ...sceneOf([]), defaultWall: { key: 'wall/brick' } } as never, []);
+    expect(state().applyNewRoomDefaults({ wall }).wall).toBe(false);
+  });
+
   it('keeps a ref that already carries a product', () => {
     const own = { key: 'floor/oak-light', productId: '00000000-0000-4000-8000-0000000000aa' };
     loadScene({ ...sceneOf([]), floor: own }, []);
@@ -68,14 +77,25 @@ describe('restoreBuiltinSurfaces (the autosave fallback)', () => {
     state().applyNewRoomDefaults({ wall, floor });
     state().setWall(other, 1);
     const steps = state().past.length;
-    expect(state().restoreBuiltinSurfaces()).toBe(true);
+    expect(state().restoreBuiltinSurfaces('FLOOR')).toBe(true);
+    expect(state().restoreBuiltinSurfaces('WALL')).toBe(true);
     const scene = state().scene!;
     expect(scene.floor).toEqual({ key: BUILTIN_FLOOR_KEY });
     expect(scene.defaultWall).toEqual({ key: BUILTIN_WALL_KEY });
     expect(scene.walls.find((w) => w.wallIndex === 1)?.material).toEqual(other);
     expect(state().past.length).toBe(steps);
     expect(state().dirty).toBe(true);
-    expect(state().restoreBuiltinSurfaces()).toBe(false);
+    expect(state().restoreBuiltinSurfaces('FLOOR')).toBe(false);
+    expect(state().restoreBuiltinSurfaces('WALL')).toBe(false);
+  });
+
+  it('is cause-specific: a refusal about the wall leaves the floor default alone, and vice versa', () => {
+    state().applyNewRoomDefaults({ wall, floor });
+    expect(state().restoreBuiltinSurfaces('WALL')).toBe(true);
+    expect(state().scene!.defaultWall).toEqual({ key: BUILTIN_WALL_KEY });
+    expect(state().scene!.floor.productId).toBe(DEFAULT_FLOOR_SURFACE_PRODUCT_ID);
+    expect(state().restoreBuiltinSurfaces('FLOOR')).toBe(true);
+    expect(state().scene!.floor).toEqual({ key: BUILTIN_FLOOR_KEY });
   });
 });
 
@@ -104,5 +124,53 @@ describe('the shared gate and the product checks', () => {
     expect(usableDefaultDoor({ ...door, available: false })).toBe(false);
     expect(usableDefaultDoor({ ...door, opening: { openingType: 'WINDOW' } } as never)).toBe(false);
     expect(usableDefaultDoor(undefined)).toBe(false);
+  });
+});
+
+describe('default doors stay outside undo history (setOpeningProductQuiet)', () => {
+  it('adds no undo entry, keeps the product through an undo of the defaults step, and is not dirty', () => {
+    state().applyNewRoomDefaults({ wall, floor });
+    state().markSaved(2, state().scene!, { scene: state().scene!, name: state().name });
+    const steps = state().past.length;
+    state().setOpeningProductQuiet('o1', { productId: 'door-a' });
+    state().setOpeningProductQuiet('o2', { productId: 'door-b' });
+    expect(state().past).toHaveLength(steps);
+    expect(state().dirty).toBe(false);
+    expect(state().scene!.openings?.map((o) => o.productId)).toEqual(['door-a', 'door-b']);
+    // ONE undo reverts wall and floor only; the doors fitted on the server stay in the scene.
+    state().undo();
+    const scene = state().scene!;
+    expect(scene.defaultWall.productId).toBeUndefined();
+    expect(scene.floor.productId).toBeUndefined();
+    expect(scene.openings?.map((o) => o.productId)).toEqual(['door-a', 'door-b']);
+    state().redo();
+    expect(state().scene!.floor.productId).toBe(DEFAULT_FLOOR_SURFACE_PRODUCT_ID);
+    expect(state().scene!.openings?.map((o) => o.productId)).toEqual(['door-a', 'door-b']);
+  });
+});
+
+describe('chooseDefaultDoor', () => {
+  const doorProduct = (id: string, width: number, height = 2.106): EditorProduct =>
+    ({ ...product(id, {}), width, height, opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF' } }) as never as EditorProduct;
+  const family = [doorProduct(DEFAULT_DOOR_76_PRODUCT_ID, 0.916), doorProduct(DEFAULT_DOOR_PRODUCT_ID, 1.016), doorProduct(DEFAULT_DOOR_96_PRODUCT_ID, 1.116)];
+  const hole = (width: number, height = 2.1) => ({ id: 'o', wallIndex: 0, type: 'DOOR' as const, width, height, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' as const });
+  const context = { wallLength: 4, ceilingHeight: 2.7, siblings: [] };
+
+  it('a scan takes the member whose outer width is closest within 5 cm, never a free resize', () => {
+    const near = chooseDefaultDoor(family, true, hole(0.9), context);
+    expect('product' in near && near.product.id).toBe(DEFAULT_DOOR_76_PRODUCT_ID);
+    const wide = chooseDefaultDoor(family, true, hole(1.1), context);
+    expect('product' in wide && wide.product.id).toBe(DEFAULT_DOOR_96_PRODUCT_ID);
+  });
+
+  it('a scan skips a hole no leaf width is within 5 cm of (or whose height does not match)', () => {
+    expect(chooseDefaultDoor(family, true, hole(1.3), context)).toHaveProperty('skip');
+    expect(chooseDefaultDoor(family, true, hole(0.9, 2.4), context)).toHaveProperty('skip');
+  });
+
+  it('a template or configurator room takes the 86 default and resizes the hole', () => {
+    const choice = chooseDefaultDoor(family, false, hole(0.9), context);
+    expect('product' in choice && choice.product.id).toBe(DEFAULT_DOOR_PRODUCT_ID);
+    expect('fit' in choice && choice.fit.state).toBe('RESIZE');
   });
 });

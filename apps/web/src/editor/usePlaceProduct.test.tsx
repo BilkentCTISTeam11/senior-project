@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
 import {
+  DEFAULT_DOOR_76_PRODUCT_ID,
+  DEFAULT_DOOR_96_PRODUCT_ID,
   DEFAULT_DOOR_PRODUCT_ID,
   DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -59,7 +61,7 @@ it('decides no model, quota at/over the limit, zero, finite and unlimited placem
   expect(placeDecision(product, 500, null)).toBe('place');
   expect(placementSearch('abc')).toBe('');
 });
-const applyDoor = vi.fn(async (_input: { openingId: string; product: unknown; patch?: unknown }) => undefined);
+const applyDoor = vi.fn(async (_input: { openingId: string; product: unknown; patch?: unknown; history?: boolean }) => undefined);
 function Harness() { const { notice, spotsAdded } = useEditorIntents('design', true, applyDoor); return <div data-spots={spotsAdded}>{notice}</div>; }
 async function mount(search: string) {
   const router = createMemoryRouter([{ path: '/editor/design', element: <Harness /> }], { initialEntries: [`/editor/design${search}`] });
@@ -269,15 +271,21 @@ it('applies wall, floor and spots in ONE store step, then the doors after the sa
   view.unmount();
 });
 
-it('a scan room gets the surfaces and the doors but no spots (and the spot is not even fetched)', async () => {
-  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
-  arrangeDoors([door('d1')], async () => { useEditorStore.setState({ dirty: false }); return null; });
-  useEditorStore.setState({ room: { ...room('CAPTURE'), openings: [door('d1')] } as never });
+it('a scan room gets the surfaces and a measured-size door but no spots (and the spot is not even fetched)', async () => {
+  const door76 = { ...doorProduct, id: DEFAULT_DOOR_76_PRODUCT_ID, width: 0.916, height: 2.106 };
+  const door96 = { ...doorProduct, id: DEFAULT_DOOR_96_PRODUCT_ID, width: 1.116, height: 2.106 };
+  vi.mocked(fetchProductsBatch).mockResolvedValue([wallProduct, floorProduct, door76, doorProduct, door96] as never);
+  arrangeDoors([door('d1'), { ...door('far', 2.2), width: 1.5 }], async () => { useEditorStore.setState({ dirty: false }); return null; });
+  useEditorStore.setState({ room: { ...room('CAPTURE'), openings: [door('d1'), { ...door('far', 2.2), width: 1.5 }] } as never });
   const view = await mount('?newRoom=1');
   await act(async () => {});
-  expect(fetchProductsBatch).toHaveBeenCalledWith([DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID]);
+  expect(fetchProductsBatch).toHaveBeenCalledWith([
+    DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
+    DEFAULT_DOOR_76_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID, DEFAULT_DOOR_96_PRODUCT_ID,
+  ]);
   expect(applyNewRoomDefaults).toHaveBeenCalledWith({ wall: wallProduct, floor: floorProduct, spots: null });
-  expect(applyDoor).toHaveBeenCalledTimes(1);
+  // The 0.90 hole takes the 76 leaf (outer 0.916); the 1.50 hole is no leaf width within 5 cm and stays procedural.
+  expect(applyDoor.mock.calls.map((c) => [c[0].openingId, (c[0].product as { id: string }).id, c[0].history])).toEqual([['d1', DEFAULT_DOOR_76_PRODUCT_ID, false]]);
   view.unmount();
 });
 
@@ -344,5 +352,45 @@ it('starts no door when the save did not settle', async () => {
   await act(async () => {});
   expect(applyNewRoomDefaults).toHaveBeenCalledTimes(1);
   expect(applyDoor).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it('holds autosave during the door sequence and releases it after, also when a door fails', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  const seen: boolean[] = [];
+  arrangeDoors([door('d1')], async () => { seen.push(useEditorStore.getState().autosaveHold); useEditorStore.setState({ dirty: false }); return null; });
+  applyDoor.mockImplementation(async () => { seen.push(useEditorStore.getState().autosaveHold); throw new Error('boom'); });
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(seen).toEqual([true, true]);
+  expect(useEditorStore.getState().autosaveHold).toBe(false);
+  view.unmount();
+});
+
+it('retries a busy design save up to 3 times, then leaves the doors procedural', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+    const flush = vi.fn(async () => 'busy');
+    arrangeDoors([door('d1')], flush);
+    const view = await mount('?newRoom=1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(flush).toHaveBeenCalledTimes(4);
+    expect(applyDoor).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().autosaveHold).toBe(false);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a busy save that clears on the second try still lets the doors run', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  let calls = 0;
+  arrangeDoors([door('d1')], async () => (++calls < 2 ? 'busy' : (useEditorStore.setState({ dirty: false }), null)));
+  const view = await mount('?newRoom=1');
+  await act(async () => { await new Promise((done) => setTimeout(done, 400)); });
+  expect(calls).toBe(2);
+  expect(applyDoor).toHaveBeenCalledTimes(1);
   view.unmount();
 });

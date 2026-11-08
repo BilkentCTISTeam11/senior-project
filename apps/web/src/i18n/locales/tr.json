@@ -3374,6 +3374,7 @@
     "saveOpeningSize": "Ölçüleri kaydet",
     "applyOpeningSize": "Ölçüleri uygula",
     "openingSizeSaved": "Ölçüler kaydedildi.",
+    "openingSizeMisfit": "Açıklık ürünün ölçüsüne uymuyor (ürün: {{w}}×{{h}} cm). Ürünü yeniden seçin ya da ürünü kaldırıp ölçüyü değiştirin.",
     "openingSizeFitted": "Ölçü ürüne bağlı. Başka ölçü için aynı ailenin 76/86/96 seçeneğini ya da başka bir ürün seçin, veya ürünü kaldırın.",
     "openingSizeApplied": "Ölçüler uygulandı. Yerleştirmek için Onayla’ya basın.",
     "openingSizeTooWide": "Bu genişlik duvara sığmıyor.",

@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import {
   countedPlacements,
-  DEFAULT_DOOR_PRODUCT_ID,
   DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
   DEFAULT_SPOT_PRODUCT_ID,
   DEFAULT_WALL_SURFACE_PRODUCT_ID,
@@ -15,6 +14,8 @@ import { fetchProductsBatch, type EditorProduct } from './editor.api';
 import { type EditorState, useEditorStore } from './editor.store';
 import {
   applyDefaultDoors,
+  doorProductIdsFor,
+  isScanSource,
   newRoomDefaultsEligible,
   usableDefaultDoor,
   usableSurfaceDefault,
@@ -128,11 +129,12 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
     }
     const live = () => mounted.current && request.current === current;
     void (async () => {
-      let door: EditorProduct | null = null;
+      let doors: EditorProduct[] = [];
+      let scan = false;
       if (spots || defaults) {
         try {
           const fetched = await fetchProductsBatch([
-            ...(defaults ? [DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID] : []),
+            ...(defaults ? [DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, ...doorProductIdsFor(snapshot.room!.source)] : []),
             ...(spots ? [DEFAULT_SPOT_PRODUCT_ID] : []),
           ]);
           const byId = new Map(fetched.map((product) => [product.id, product]));
@@ -152,8 +154,13 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
               });
               if (applied.spots > 0) setSpotsAdded(applied.spots);
             }
-            const doorProduct = byId.get(DEFAULT_DOOR_PRODUCT_ID);
-            if (gate && usableDefaultDoor(doorProduct)) door = doorProduct;
+            if (gate) {
+              doors = doorProductIdsFor(store.room!.source).flatMap((doorId) => {
+                const candidate = byId.get(doorId);
+                return usableDefaultDoor(candidate) ? [candidate] : [];
+              });
+              scan = isScanSource(store.room!.source);
+            }
           }
         } catch {
           // No defaults and no error UI: the room simply opens as it is.
@@ -174,22 +181,38 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
         }
       }
       // Steps 2 and 3: the saved design first (the door POST checks `baseVersion`), then each door through the server path, one at a time.
-      if (door && live()) {
+      if (doors.length > 0 && live()) {
+        const log = import.meta.env.DEV ? (message: string) => console.info(`[CV2-19] ${message}`) : undefined;
+        // Autosave waits while the doors run (its save would race the door POSTs' `baseVersion`); released in finally.
+        useEditorStore.setState({ autosaveHold: true });
         try {
           const store = useEditorStore.getState();
           if (store.dirty) {
-            if (!store.flushDesignSave || (await store.flushDesignSave()) !== null) return;
+            const flush = store.flushDesignSave;
+            let settled = false;
+            // A busy save is retried up to 3 times with a growing pause; any other refusal ends the same way (the doors stay procedural).
+            for (let attempt = 0; flush && !settled && attempt <= 3 && live(); attempt++) {
+              if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 150 * 3 ** (attempt - 1)));
+              settled = (await flush()) === null;
+            }
+            if (!settled) {
+              log?.('default doors skipped: the design save did not settle');
+              return;
+            }
           }
           if (!live() || useEditorStore.getState().dirty || useEditorStore.getState().designId !== designId) return;
           await applyDefaultDoors({
-            product: door,
+            products: doors,
+            scan,
             getState: () => useEditorStore.getState(),
             apply: (input) => applyRef.current?.(input) ?? Promise.reject(new Error('no apply hook')),
             live,
-            log: import.meta.env.DEV ? (message) => console.info(`[CV2-19] ${message}`) : undefined,
+            log,
           });
         } catch {
           // The surfaces are applied and saved; the doors stay procedural.
+        } finally {
+          useEditorStore.setState({ autosaveHold: false });
         }
       }
     })();

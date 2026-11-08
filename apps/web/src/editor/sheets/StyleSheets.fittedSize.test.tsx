@@ -117,12 +117,15 @@ it('commitSize refuses a size change on a fitted opening and sends nothing', () 
   expect(api).not.toHaveBeenCalled();
 });
 
-it('the opening position (offset) stays editable in the plan state of a fitted opening', () => {
+it('shows the actual hole size and, when it differs from the product by more than 1 mm, the product size and the misfit hint', () => {
+  // The hole is 90 x 210 and the product 95 x 215: more than 1 mm apart, so the product size and the misfit hint appear.
+  useEditorStore.setState({ products: { [DOOR_ID]: { ...door, width: 0.95, height: 2.15 } } });
   fit();
-  expect(useEditorStore.getState().room!.openings[0]!.offset).toBe(1);
-  expect(() => useEditorStore.getState().setOpeningProduct('o1', { productId: DOOR_ID })).not.toThrow();
-  // The size form is the only thing locked: no offset input is disabled by the fitted state.
-  expect(container.querySelectorAll('input:not([type="number"]):disabled').length).toBe(0);
+  const [w, h] = inputs() as [HTMLInputElement, HTMLInputElement];
+  expect(w.value).toBe('90');
+  expect(h.value).toBe('210');
+  expect(container.textContent).toContain('ürün: 95×215 cm');
+  expect(container.textContent).toContain('Ürünü yeniden seçin');
 });
 
 it('fitting a product clears the stale size draft', async () => {

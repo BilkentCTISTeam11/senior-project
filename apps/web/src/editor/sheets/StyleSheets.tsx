@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
@@ -476,7 +476,16 @@ function OpeningLook({
   children: ReactNode;
 }) {
   const probe = !SHOW_BUILTIN_FINISHES && opening.type === 'DOOR' && !fitted && !isDraft;
-  const { classified } = useOpeningCandidates({ ...opening, type: 'DOOR' }, context, true, probe);
+  // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
+  const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, siblingsKey]);
+  const stableOpening = useMemo(
+    () => ({ ...opening, type: 'DOOR' as const }),
+    [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
+  );
+  /* eslint-enable react-hooks/exhaustive-deps */
+  const { classified } = useOpeningCandidates(stableOpening, stableContext, true, probe);
   if (fitted) return null;
   if (probe && hasFittableCandidate(classified)) return null;
   return <>{children}</>;
@@ -962,7 +971,7 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={fittedProduct ? cm(fittedProduct.width) : draftFor(o).width}
+                      value={fitted ? cm(o.width) : draftFor(o).width}
                       disabled={fitted}
                       onChange={(e) => setDraftField(o, 'width', e.target.value)}
                     />
@@ -973,7 +982,7 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={fittedProduct ? cm(fittedProduct.height) : draftFor(o).height}
+                      value={fitted ? cm(o.height) : draftFor(o).height}
                       disabled={fitted}
                       onChange={(e) => setDraftField(o, 'height', e.target.value)}
                     />
@@ -991,6 +1000,11 @@ function OpeningsTab() {
                     )}
                   </div>
                   {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
+                  {fittedProduct && (Math.abs(fittedProduct.width - o.width) > 0.001 || Math.abs(fittedProduct.height - o.height) > 0.001) && (
+                    <p role="status" className="mt-1 text-xs text-warning-600">
+                      {t('editor.openingSizeMisfit', { w: cm(fittedProduct.width), h: cm(fittedProduct.height) })}
+                    </p>
+                  )}
                   {sizeStatus?.id === o.id && (
                     <Alert tone={sizeStatus.tone} className="mt-2">
                       {sizeStatus.message}

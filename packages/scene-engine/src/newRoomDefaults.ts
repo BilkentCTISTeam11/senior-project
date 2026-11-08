@@ -22,6 +22,16 @@ export const DEFAULT_FLOOR_SURFACE_PRODUCT_ID = 'cf98bd48-181e-5328-85e8-e6d207f
 /** Amerikan Panel Kapı 6 Panel, Beyaz Saten, 86 cm (g1a model `kapi-amerikan6-beyaz-86`, 5500 TRY). */
 export const DEFAULT_DOOR_PRODUCT_ID = '96f4bae6-0b43-584c-a91e-ff899b3ddc14';
 
+/** The other two leaf widths of the default door's size family (g1a `amerikan6-beyaz`), for scan rooms (see `doorChoice`). */
+export const DEFAULT_DOOR_76_PRODUCT_ID = '81009dab-c850-51aa-b4e6-6437aa0ca740';
+export const DEFAULT_DOOR_96_PRODUCT_ID = '5aad5b21-5fb1-597c-bc7b-52adafacd20a';
+/** The three members by leaf width (cm); the 86 is the default. Ordered by width. */
+export const DEFAULT_DOOR_FAMILY_PRODUCT_IDS: readonly string[] = Object.freeze([
+  DEFAULT_DOOR_76_PRODUCT_ID,
+  DEFAULT_DOOR_PRODUCT_ID,
+  DEFAULT_DOOR_96_PRODUCT_ID,
+]);
+
 /** The scene's built-in keys (the `SceneDocumentSchema` defaults), restored when a default product is refused on save. */
 export const BUILTIN_FLOOR_KEY = 'floor/oak-light';
 export const BUILTIN_WALL_KEY = 'wall/paint-white';

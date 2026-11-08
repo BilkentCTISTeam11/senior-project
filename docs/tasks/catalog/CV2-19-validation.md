@@ -55,3 +55,16 @@ Not run: the rest of `apps/api` specs (they need the generated Prisma client / a
 
 - The ceiling default and windows are unchanged (G2a).
 - A design saved at version 1 with the surfaces applied but the flush failing keeps the defaults dirty in the editor; the doors are then not attempted.
+
+## Review round (FIX FIRST) changes
+
+- Default doors apply outside undo history (`history: false` -> `setOpeningProductQuiet`, also patched into every undo/redo entry); one Undo reverts wall, floor and spots only.
+- `useApplyOpeningProduct` writes nothing to the store when the design or room changed during the call (cache only).
+- `autosaveHold` store flag held during the door sequence (released in finally); a busy/failed `flushDesignSave` is retried up to 3 times with 150/450/1350 ms pauses, then the doors stay procedural.
+- Scans: the mobile capture-review screen opens the editor with `?newRoom=1` on the first open (web has no scan creation path). For CAPTURE rooms the 76/86/96 members are fetched and the closest outer width within 5 cm with EXACT/FIT is used, else the door is skipped (`chooseDefaultDoor`). Templates and configurator rooms keep the 86 with resize. Constants `DEFAULT_DOOR_76_PRODUCT_ID` = `81009dab-c850-51aa-b4e6-6437aa0ca740`, `DEFAULT_DOOR_96_PRODUCT_ID` = `5aad5b21-5fb1-597c-bc7b-52adafacd20a`.
+- 422 fallback is cause-specific: `ApiError.field` is now read from the response; only the named target (FLOOR or WALL) is reverted, once each.
+- Locked size fields show the hole size; a product differing by more than 1 mm adds "(ürün: W×H cm)" with the misfit hint.
+- API spec checks the three leaf doors with the importer's `seedIds` and the committed opening-delta price overlay (5250 / 5500 / 5900).
+- `applyNewRoomDefaults` replaces only untouched built-ins (no per-wall overrides, built-in keys).
+- Camera (owner): the lighting sheet (`lightingMode`) is no longer a reframe trigger in `CameraRig`, and the phone snap reframe is disabled while lighting is open unless the camera was untouched by it. Trade-off: the sun-handle framing is no longer applied on open, so a handle outside the current view is reached by orbiting; the zoom-out limit (`maxDistance`) is unchanged.
+- Counts: web 206 files / 2411 passed; scene-engine 1716; catalog-manifest 843; API new-room-defaults + default-spot specs 12; mobile captureFlow 123; root lint clean.
