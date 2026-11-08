@@ -25,7 +25,7 @@ import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
-import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
+import { CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import { RailCmField } from './RailCmField';
 import {
@@ -1395,6 +1395,7 @@ function LightingTab() {
             </button>
           </div>
           <DefaultSpotsControls />
+          <CapturedLightsControls />
           {/* CV2-16a: area lights for panel/linear fixtures, desktop only (never offered on touch). */}
           {tier === 'desktop' && (
             <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">

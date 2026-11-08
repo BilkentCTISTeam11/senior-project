@@ -1,7 +1,12 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
-import { estimateRoomIlluminance, isDefaultSpot, LOW_LIGHT_LUX } from '@keyif/scene-engine';
+import {
+  emittingCapturedLightIds,
+  estimateRoomIlluminance,
+  isDefaultSpot,
+  LOW_LIGHT_LUX,
+} from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
 import { fixtureDimsOf } from './three/fixtureLights';
@@ -130,6 +135,43 @@ export function DefaultSpotsControls() {
       >
         {t('editor.defaultSpotsRemove')}
       </button>
+    </div>
+  );
+}
+
+/** The scanned lights that really emit (visible, not replaced, past the beam guard and the cap), the ones `capturedLightsOn` switches. */
+export const useCapturedLightCount = () =>
+  useEditorStore((s) => (s.room && s.scene ? emittingCapturedLightIds({ room: s.room, scene: s.scene }).length : 0));
+
+/** M9-1c2-c: the switch of lights emitted by scanned lamps; independent of "Varsayılan spotlar". Hidden while the design has none. */
+export function CapturedLightsControls() {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const setCapturedLightsOn = useEditorStore((s) => s.setCapturedLightsOn);
+  const count = useCapturedLightCount();
+  if (!scene || count === 0) return null;
+  const on = scene.lighting.capturedLightsOn !== false;
+  return (
+    <div className="rounded-xl border border-ink-200 bg-white p-3" data-testid="captured-lights">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{t('editor.capturedLights')}</p>
+          <p className="text-xs text-ink-500">{t('editor.capturedLightsCount', { count })}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.capturedLightsOnOff')}
+          onClick={() => setCapturedLightsOn(!on)}
+          className={cn(
+            'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+            on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+          )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
     </div>
   );
 }

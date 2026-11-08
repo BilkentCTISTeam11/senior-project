@@ -664,6 +664,8 @@ export const SceneDocumentSchema = z.object({
       defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
       /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
       defaultSpotsOn: z.boolean().optional(),
+      /** M9-1c2-c: the design-wide switch of lights emitted by captured `lighting.*` objects; `false` = all dark. Absent = on (old designs unchanged). */
+      capturedLightsOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });

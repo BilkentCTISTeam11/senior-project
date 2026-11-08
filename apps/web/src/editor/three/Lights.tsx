@@ -26,7 +26,7 @@ import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { fittedOpeningIds } from '../openings';
-import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
+import { drawnAsArea, lightAtSlot, shadowSlotsOf, useResolvedLights } from './fixtureLights';
 import { glassShare, useOpeningGlass } from './glazedOpenings';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
@@ -111,7 +111,7 @@ function AreaLights({
   return (
     <>
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => {
-        const light = resolved[slot];
+        const light = lightAtSlot(resolved, slot);
         const area = light?.area;
         const size = area ? area.width * area.height : 0;
         return (
@@ -386,7 +386,7 @@ function InteriorLights({
           spotRef={(light) => {
             shadowLights.current[slot * 2 + 1] = light;
           }}
-          light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
+          light={drawnAsArea(lightAtSlot(resolved, slot), areaLights) ? undefined : lightAtSlot(resolved, slot)}
           park={park}
           budget={budget}
           castsShadow={shadowSlots.has(slot)}

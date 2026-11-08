@@ -121,6 +121,7 @@ import {
   countedPlacements,
   DEFAULT_SPOT_COLOR_TEMP,
   defaultSpotItemId,
+  capturedLightId,
   isDefaultSpot,
   applyCompositionLayout,
   chainOrder,
@@ -683,6 +684,10 @@ export interface EditorState {
   addDefaultSpots: (product: EditorProduct, points: readonly (readonly [number, number])[]) => number;
   /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
   setDefaultSpotsOn: (on: boolean) => void;
+  /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
+  setCapturedLightsOn: (on: boolean) => void;
+  /** M9-1c2-c: one captured light's own on/off, in the fixture override map under `cap:<objectId>`. One commit. */
+  setCapturedLightOn: (objectId: string, on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
   removeDefaultSpots: () => void;
   undo: () => void;
@@ -4722,6 +4727,21 @@ const state: EditorState = {
             : {}),
         },
       };
+    }),
+  setCapturedLightsOn: (on) =>
+    get().commit((s) => {
+      if ((s.lighting.capturedLightsOn ?? true) === on) return s;
+      const { capturedLightsOn: _flag, ...lighting } = s.lighting;
+      return { ...s, lighting: on ? lighting : { ...lighting, capturedLightsOn: false } };
+    }),
+  setCapturedLightOn: (objectId, on) =>
+    get().commit((s) => {
+      const id = capturedLightId(objectId);
+      const fixtures = s.lighting.fixtures ?? [];
+      const current = fixtures.find((f) => f.itemId === id);
+      if ((current?.on ?? true) === on) return s;
+      const next = { itemId: id, intensity: 1, ...current, on };
+      return { ...s, lighting: { ...s.lighting, fixtures: [...fixtures.filter((f) => f.itemId !== id), next] } };
     }),
   removeDefaultSpots: () => {
     const scene = get().scene;
