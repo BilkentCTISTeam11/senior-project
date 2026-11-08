@@ -39,8 +39,12 @@ def main(argv):
         bpy.data.images.remove(img)
     out = bpy.data.images.new("sheet", args.cols * t, rows * t, alpha=False, float_buffer=False, is_data=True)
     out.pixels.foreach_set(sheet.reshape(-1))
-    out.file_format = "WEBP"
-    out.save(filepath=args.out, quality=86)
+    scene = bpy.context.scene  # save_render with explicit scene settings works the same on 4.2 and 5.x
+    scene.render.image_settings.file_format = "WEBP"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.image_settings.quality = 86
+    scene.view_settings.view_transform = "Raw"
+    out.save_render(filepath=args.out, scene=scene)
     print("contact", args.out, len(ids))
 
 

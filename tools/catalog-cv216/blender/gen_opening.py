@@ -15,7 +15,9 @@ Server run (owner's SSH pane, no sudo, no network):
 
 `--check-params` validates the params file without Blender (no `bpy` import) and prints its sha256; `--only A,B` generates a subset;
 `--samples N` overrides the render samples; `--no-render` skips the two renders (tests); `--allow-other-blender` is a local dry run
-(the receipt says so and `freeze` refuses it).
+(the receipt carries `"dryRun": true` and the importer's `freeze` MUST refuse any receipt with `dryRun` true or an `imageDigest`
+of `local-dry-run`; without the flag the script itself refuses a Blender that is not the pinned 4.2.3). Renders use Cycles CPU with a
+fixed seed and thread count; a double render at the same samples is asserted equal in the tests, but only the GLB bytes are pinned.
 
 Model (hinged single leaf, interior): leaf 40 mm in a kasa (frame) of the wall's thickness with a 3 mm reveal, 12 mm stops on the back,
 mitred pervaz (architrave) on both faces, three butt hinges, lever on rozet + key rosette on both faces. Handing: the hinge is on the
@@ -30,6 +32,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 
 SCRIPT_NAME = "gen_opening.py"
@@ -131,6 +134,8 @@ def validate_params(p):
         _rgb(h["color"], f"hardware.{name}.color")
         _num(h["roughness"], f"hardware.{name}.roughness", 0, 1)
         _num(h["metallic"], f"hardware.{name}.metallic", 0, 1)
+        if h["materialName"].startswith("Glass"):
+            raise ParamsError("only glass panes may be named Glass*")
     for name, f in p["finishes"].items():
         if f.get("kind") == "paint":
             _keys(f, ["kind", "materialName", "color", "roughness"], f"finishes.{name}")
@@ -171,6 +176,14 @@ def validate_params(p):
         _str(f["materialName"], f"finishes.{name}.materialName")
         if f["materialName"].startswith("Glass"):
             raise ParamsError("only glass panes may be named Glass*")
+    names = ["Dark", "GlassFrosted"]
+    for f in p["finishes"].values():
+        names.append(f["materialName"])
+        if f["kind"] == "wood":
+            names.append(f["materialName"] + "H")  # the horizontal-grain twin
+    names += [h["materialName"] for h in p["hardware"].values()]
+    if len(set(names)) != len(names):
+        raise ParamsError("material names must be unique across finishes, hardware, Dark and GlassFrosted")
     for name, look in p["looks"].items():
         _keys(look, ["geometry", "finish", "hardware", "glass"], f"looks.{name}")
         if look["geometry"] not in GEOMETRIES:
@@ -197,8 +210,10 @@ def validate_params(p):
             raise ParamsError(f"assets[{i}].hand must be L or R")
         if a["kasaBand"] != "10-13":
             raise ParamsError(f"assets[{i}].kasaBand must be 10-13 (engine wall 0.10)")
-        if not a["assetId"].endswith(f"-{int(round(a['leafWidth'] * 100))}-{a['hand'].lower()}"):
-            raise ParamsError(f"assets[{i}].assetId must end with -<leaf cm>-<l|r>")
+        cm = int(round(a["leafWidth"] * 100))
+        # the catalogue ships the L hand only (the engine mirrors for right swings): L ids end -<cm>, an R variant ends -<cm>-r
+        if not a["assetId"].endswith(f"-{cm}" if a["hand"] == "L" else f"-{cm}-r"):
+            raise ParamsError(f"assets[{i}].assetId must end with -<leaf cm> (hand L) or -<leaf cm>-r (hand R)")
     return p
 
 
@@ -599,7 +614,7 @@ def render_studio(params, asset, d, seed, samples, path):
     C.clear_non_products()
 
 
-def generate_asset(params, asset, directory, image_digest, params_sha, script_sha, version, samples, do_render):
+def generate_asset(params, asset, directory, image_digest, params_sha, script_sha, version, samples, do_render, dry_run):
     bpy = _bpy()
     g = params["geometry"]
     look = params["looks"][asset["look"]]
@@ -632,7 +647,7 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
             textures[final] = tex
             bake_info[final] = info
             place = C.factor_mat(final, (1, 1, 1), 1.0)
-            holder = place.node_tree.nodes.new("ShaderNodeTexImage")  # keeps TEXCOORD_0 in the export
+            holder = place.node_tree.nodes.new("ShaderNodeTexImage")  # makes the exporter write TEXCOORD_0; patch_glb strips its image
             holder.image = bpy.data.images.new("holder", 4, 4)
             for n in place.node_tree.nodes:
                 if n.type == "BSDF_PRINCIPLED":
@@ -682,6 +697,7 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
         "scriptSha256": script_sha,
         "blender": version,
         "imageDigest": image_digest or "local-dry-run",
+        "dryRun": bool(dry_run),
         "seed": seed,
         "outputs": outputs,
         "measured": {
@@ -733,9 +749,15 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
 
     for asset in assets:
         t0 = time.time()
-        directory = os.path.join(out_dir, asset["assetId"])
-        os.makedirs(directory, exist_ok=False)
-        receipt, tris = generate_asset(params, asset, directory, image_digest, params_sha, sha, version, samples, do_render)
+        final = os.path.join(out_dir, asset["assetId"])
+        if os.path.exists(final):
+            raise SystemExit(f"gen_opening: {final} already exists (outputs are never overwritten)")
+        directory = os.path.join(out_dir, f".tmp-{asset['assetId']}")
+        if os.path.isdir(directory):  # left behind by a crashed run: it was never renamed, so it is incomplete
+            shutil.rmtree(directory)
+        os.makedirs(directory)
+        receipt, tris = generate_asset(params, asset, directory, image_digest, params_sha, sha, version, samples, do_render, allow_other_blender)
+        os.rename(directory, final)
         print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],
                           "outputs": receipt["outputs"]}, sort_keys=True))
 

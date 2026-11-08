@@ -41,16 +41,17 @@ def srgb_encode(linear):
     return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1.0 / 2.4) - 0.055)
 
 
-def normal_from_height(height, texel_m, gain):
+def normal_from_height(height, texel_u, texel_v, gain):
     """Tangent-space normal map (OpenGL / glTF convention, image rows bottom-up as Blender stores them) from a height field.
 
-    `height` is (h, w) in 'bump units'; `gain` converts bump units to metres of relief; `texel_m` is the texel edge in metres.
+    `height` is (h, w) in 'bump units'; `gain` converts bump units to metres of relief; `texel_u` / `texel_v` are the texel edges in
+    metres along the image columns / rows. Differences are central inside and one-sided at the border (no wrap-around).
     Returns a float32 (h, w, 3) array in [0, 1]."""
     import numpy as np  # noqa: PLC0415
 
-    h = height.astype(np.float64) * gain
-    dx = (np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)) / (2.0 * texel_m)
-    dy = (np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)) / (2.0 * texel_m)
+    h = np.pad(height.astype(np.float64) * gain, 1, mode="edge")
+    dx = (h[1:-1, 2:] - h[1:-1, :-2]) / (2.0 * texel_u)
+    dy = (h[2:, 1:-1] - h[:-2, 1:-1]) / (2.0 * texel_v)
     n = np.stack([-dx, -dy, np.ones_like(dx)], axis=-1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return (n * 0.5 + 0.5).astype(np.float32)
@@ -123,21 +124,51 @@ def glb_stats(data):
     }
 
 
+def _compact(doc, binary):
+    """Drop bufferViews nothing references (the exporter's placeholder images) and renumber; returns the new binary."""
+    used = set()
+    for acc in doc.get("accessors", []):
+        if "bufferView" in acc:
+            used.add(acc["bufferView"])
+    for im in doc.get("images", []):
+        used.add(im["bufferView"])
+    remap, views, out = {}, [], bytearray()
+    for i, view in enumerate(doc.get("bufferViews", [])):
+        if i not in used:
+            continue
+        out.extend(b"\x00" * (-len(out) % 4))
+        new = dict(view)
+        new["byteOffset"] = len(out)
+        out.extend(binary[view.get("byteOffset", 0) : view.get("byteOffset", 0) + view["byteLength"]])
+        remap[i] = len(views)
+        views.append(new)
+    for acc in doc.get("accessors", []):
+        if "bufferView" in acc:
+            acc["bufferView"] = remap[acc["bufferView"]]
+    for im in doc.get("images", []):
+        im["bufferView"] = remap[im["bufferView"]]
+    doc["bufferViews"] = views
+    return bytes(out)
+
+
 def patch_glb(data, material_textures, glass_volume, generator):
-    """Embed baked textures and glass volume into an exported GLB.
+    """Embed baked textures and glass volume into an exported GLB; the exporter's own images/textures are stripped first.
 
     `material_textures`: {materialName: {"baseColor": (bytes, mime), "orm": (bytes, mime), "normal": (bytes, mime)}}.
     `glass_volume`: {"thickness": m, "attenuationDistance": m, "attenuationColor": [r, g, b]} applied to every `Glass*` material.
+    Empty top-level arrays are never written (glTF requires minItems 1).
     """
     doc, binary = parse_glb(data)
     doc["asset"] = {"version": "2.0", "generator": generator}
     doc.pop("extras", None)
-    views = doc.setdefault("bufferViews", [])
-    images = doc.setdefault("images", [])
-    textures = doc.setdefault("textures", [])
-    samplers = doc.setdefault("samplers", [])
-    sampler_index = len(samplers)
-    samplers.append({"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497})
+    for key in ("images", "textures", "samplers"):
+        doc.pop(key, None)
+    for mat in doc.get("materials", []):
+        for k in ("baseColorTexture", "metallicRoughnessTexture"):
+            mat.get("pbrMetallicRoughness", {}).pop(k, None)
+        for k in ("normalTexture", "occlusionTexture", "emissiveTexture"):
+            mat.pop(k, None)
+    binary = _compact(doc, binary)
     materials = {m["name"]: m for m in doc.get("materials", [])}
     uv_ok = set()
     for mesh in doc.get("meshes", []):
@@ -147,12 +178,14 @@ def patch_glb(data, material_textures, glass_volume, generator):
     binary = bytearray(binary)
 
     def add_image(blob, mime, name):
+        if "samplers" not in doc:
+            doc["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
         binary.extend(b"\x00" * (-len(binary) % 4))
-        views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(blob)})
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(blob)})
         binary.extend(blob)
-        images.append({"bufferView": len(views) - 1, "mimeType": mime, "name": name})
-        textures.append({"sampler": sampler_index, "source": len(images) - 1})
-        return len(textures) - 1
+        doc.setdefault("images", []).append({"bufferView": len(doc["bufferViews"]) - 1, "mimeType": mime, "name": name})
+        doc.setdefault("textures", []).append({"sampler": 0, "source": len(doc["images"]) - 1})
+        return len(doc["textures"]) - 1
 
     for name in sorted(material_textures):
         if name not in materials:
@@ -182,7 +215,11 @@ def patch_glb(data, material_textures, glass_volume, generator):
                 "attenuationColor": glass_volume["attenuationColor"],
             }
             used.add("KHR_materials_volume")
-    doc["extensionsUsed"] = sorted(used)
+    if used:
+        doc["extensionsUsed"] = sorted(used)
+    else:
+        doc.pop("extensionsUsed", None)
+    doc.pop("extensionsRequired", None) if not doc.get("extensionsRequired") else None
     doc["buffers"] = [{"byteLength": len(binary) + (-len(binary) % 4)}]
     return pack_glb(doc, bytes(binary))
 
@@ -378,7 +415,7 @@ def wood_proc_mat(name, anchor, light, dark, grain, across, along, rough, seed, 
     col = mixc(nt, ringv, light, dark)
     col = mixc(nt, math_(nt, "MULTIPLY", maprange(nt, pores, 0.35, 0.7, 1.0, 0.0), pore * 0.6), col, (dark[0] * 0.7, dark[1] * 0.7, dark[2] * 0.7, 1))
     if knot_dark is not None:
-        col = mixc(nt, math_(nt, "MULTIPLY", knot_dark, 0.8), col, (dark[0] * 0.45, dark[1] * 0.45, dark[2] * 0.45, 1))
+        col = mixc(nt, math_(nt, "MULTIPLY", knot_dark, 0.35), col, (dark[0] * 0.7, dark[1] * 0.7, dark[2] * 0.7, 1))
     rough_v = maprange(nt, math_(nt, "ADD", math_(nt, "MULTIPLY", ringv, 0.5), math_(nt, "MULTIPLY", pores, 0.5)), 0.0, 1.0, rough[0], rough[1])
     height = math_(nt, "ADD", math_(nt, "MULTIPLY", pores, 0.6), math_(nt, "MULTIPLY", ringv, 0.4))
     pr = principled(nt, Base_Color=col, Roughness=rough_v, Normal=bump(nt, height, 0.25, 0.0006))
@@ -548,46 +585,43 @@ def shift_y(ob, dy):
 
 
 def make_uv_charts(ob, density, cap_px):
-    """Metric planar UV charts by dominant normal axis, laid out without overlap between charts.
-    Y-normal faces -> (x, z); X-normal -> (y, z); Z-normal -> (x, y). Returns (sheet_w_m, sheet_h_m, base_w_px, base_h_px)."""
+    """Metric planar UV charts by dominant normal axis; the front (-Y) and back (+Y) faces get separate charts, so no two charts overlap.
+    Y-normal faces -> (x, z); X-normal -> (y, z); Z-normal -> (x, y). Charts sit side by side (Y front, Y back, X), Z charts above.
+    Returns (sheet_w_m, sheet_h_m, base_w_px, base_h_px)."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
     layer = bm.loops.layers.uv.verify()
     bm.faces.ensure_lookup_table()
-    charts = {0: [], 1: [], 2: []}
+    charts = {"yf": [], "yb": [], "x": [], "z": []}
     for f in bm.faces:
         n = f.normal
         axis = max(range(3), key=lambda i: (abs(n[i]), -i))
-        charts[axis].append(f)
-    coord = {1: (0, 2), 0: (1, 2), 2: (0, 1)}  # axis -> (u coordinate, v coordinate)
+        charts["x" if axis == 0 else "z" if axis == 2 else ("yf" if n.y < 0 else "yb")].append(f)
+    coord = {"yf": (0, 2), "yb": (0, 2), "x": (1, 2), "z": (0, 1)}
     ext = {}
-    for axis, faces in charts.items():
-        if not faces:
-            continue
-        cu, cv = coord[axis]
-        us = [l.vert.co[cu] for f in faces for l in f.loops]
-        vs = [l.vert.co[cv] for f in faces for l in f.loops]
-        ext[axis] = (min(us), min(vs), max(us) - min(us), max(vs) - min(vs))
+    for key, faces in charts.items():
+        if faces:
+            cu, cv = coord[key]
+            us = [l.vert.co[cu] for f in faces for l in f.loops]
+            vs = [l.vert.co[cv] for f in faces for l in f.loops]
+            ext[key] = (min(us), min(vs), max(us) - min(us), max(vs) - min(vs))
     gap = 0.014
-    origin = {}
-    wy = ext[1][2] if 1 in ext else 0.0
-    hy = ext[1][3] if 1 in ext else 0.0
-    origin[1] = (0.0, 0.0)
-    origin[0] = (wy + (gap if wy else 0.0), 0.0)
-    wx = ext[0][2] if 0 in ext else 0.0
-    hx = ext[0][3] if 0 in ext else 0.0
-    top = max(hy, hx)
-    origin[2] = (0.0, top + (gap if top else 0.0))
-    wz = ext[2][2] if 2 in ext else 0.0
-    hz = ext[2][3] if 2 in ext else 0.0
-    sheet_w = max(wy + (gap if wy and wx else 0.0) + wx, wz) + gap
-    sheet_h = top + (gap if top and hz else 0.0) + hz + gap
-    for axis, faces in charts.items():
-        if axis not in ext:
+    origin, cursor, row_h = {}, 0.0, 0.0
+    for key in ("yf", "yb", "x"):
+        if key in ext:
+            origin[key] = (cursor, 0.0)
+            cursor += ext[key][2] + gap
+            row_h = max(row_h, ext[key][3])
+    if "z" in ext:
+        origin["z"] = (0.0, row_h + (gap if row_h else 0.0))
+    sheet_w = max(cursor, ext["z"][2] + gap if "z" in ext else 0.0)
+    sheet_h = row_h + (gap + ext["z"][3] if "z" in ext else 0.0) + gap
+    for key, faces in charts.items():
+        if key not in ext:
             continue
-        cu, cv = coord[axis]
-        u0, v0, _, _ = ext[axis]
-        ou, ov = origin[axis]
+        cu, cv = coord[key]
+        u0, v0, _, _ = ext[key]
+        ou, ov = origin[key]
         for f in faces:
             for l in f.loops:
                 l[layer].uv = ((l.vert.co[cu] - u0 + ou + gap / 2) / sheet_w, (l.vert.co[cv] - v0 + ov + gap / 2) / sheet_h)
@@ -653,7 +687,8 @@ def configure_cycles(render, seed, samples=None):
 
 
 def _save_image(arr_rgb, path, fmt, quality):
-    """Write an (h, w, 3) float array in [0, 1] as an 8-bit file exactly as given (no colour management)."""
+    """Write an (h, w, 3) float array in [0, 1] as an 8-bit file exactly as given: `save_render` with the scene's image settings
+    (quality / compression are set explicitly, which works the same on 4.2 and 5.x) and the Raw view transform (no colour management)."""
     import numpy as np  # noqa: PLC0415
 
     h, w, _ = arr_rgb.shape
@@ -661,12 +696,19 @@ def _save_image(arr_rgb, path, fmt, quality):
     rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[..., :3] = arr_rgb
     img.pixels.foreach_set(rgba.reshape(-1))
-    img.file_format = fmt
-    try:
-        img.save(filepath=path, quality=quality)
-    except TypeError:  # pragma: no cover - API without the quality argument
-        bpy.context.scene.render.image_settings.quality = quality
-        img.save(filepath=path)
+    scene = bpy.context.scene
+    st = scene.render.image_settings
+    old = (st.file_format, st.color_mode, st.quality, st.compression, scene.view_settings.view_transform, scene.view_settings.look)
+    st.file_format, st.color_mode = fmt, "RGB"
+    if fmt == "JPEG":
+        st.quality = quality
+    else:
+        st.compression = 15
+    scene.view_settings.view_transform = "Raw"
+    scene.view_settings.look = "None"
+    img.save_render(filepath=path, scene=scene)
+    st.file_format, st.color_mode, st.quality, st.compression = old[:4]
+    scene.view_settings.view_transform, scene.view_settings.look = old[4], old[5]
     bpy.data.images.remove(img)
     with open(path, "rb") as fh:
         return fh.read()
@@ -705,8 +747,7 @@ def bake_wood(ob, proc_mat, density, caps, quality, dirpath, relief):
     nt.links.new(old_from, out.inputs["Surface"])
     nt.nodes.remove(em)
     h_v = _read(height)[..., 0]
-    texel_m = sheet_w / ow
-    nrm = normal_from_height(h_v, texel_m, relief)
+    nrm = normal_from_height(h_v, sheet_w / ow, sheet_h / oh, relief)
     base_srgb = srgb_encode(base_lin).astype(np.float32)
     orm = np.zeros((oh, ow, 3), dtype=np.float32)
     orm[..., 0] = 1.0
@@ -761,7 +802,7 @@ def export_glb(objects, path):
         export_yup=True,
         export_apply=True,
         export_materials="EXPORT",
-        export_image_format="NONE",
+        export_image_format="AUTO",
         export_cameras=False,
         export_lights=False,
         export_extras=False,
