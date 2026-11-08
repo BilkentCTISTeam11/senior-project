@@ -495,6 +495,8 @@ export class ProductsService {
             contactPrefs: true,
             ...IMPORT_VENDOR_SELECT,
             locations: {
+              // Oldest store first, so "the vendor's first store" is stable across requests.
+              orderBy: { createdAt: 'asc' },
               select: {
                 id: true,
                 name: true,
