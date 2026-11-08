@@ -115,13 +115,17 @@ describe('interior-wall openings from a capture', () => {
     ]);
   });
 
+  it('a duplicate local structure id is refused first with STRUCTURE_ID_DUPLICATE (P3-2g-f) and writes no room and no consent', async () => {
+    const u = await user();
+    const res = (await post(u, '/rooms/capture', captureBody({ structures: [host, { ...host, x: 13 }], structureOpenings: [{ ...hostDoor }] })).expect(400)).body;
+    expect(res.code).toBe('STRUCTURE_ID_DUPLICATE');
+    expect(res.details).toEqual({ ids: [host.id] });
+    expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(0);
+    expect(await t.prisma.userConsent.count({ where: { userId: u.id, type: 'CAPTURE' } })).toBe(0);
+  });
+
   it.each([
     ['an unknown structureId', { structures: [host], structureOpenings: [{ ...hostDoor, structureId: 'w-9' }] }, 'STRUCTURE_OPENING_HOST'],
-    [
-      'a duplicate local structure id',
-      { structures: [host, { ...host, x: 13 }], structureOpenings: [{ ...hostDoor }] },
-      'STRUCTURE_OPENING_HOST',
-    ],
     [
       'a door in a junction',
       // A wall from x = 12 to the outer wall at x = 14 meets the host at 0.85–0.95 m along it, inside the door.
