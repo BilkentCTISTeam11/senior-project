@@ -238,6 +238,8 @@
       "more": "+{{count}}",
       "priceFrom": "{{price}}'{{suffix}}",
       "priceFromAny": "En düşük {{price}}",
+      "sizeInEditor": "Boyut, yerleştirdikten sonra editörde seçilir.",
+      "needsDrop": "asma tavan gerektirir",
       "openOption": "{{name}}: {{label}} seçeneği",
       "notMatching": "seçili filtrelere uymuyor",
       "unavailableOption": "Şu an yok",

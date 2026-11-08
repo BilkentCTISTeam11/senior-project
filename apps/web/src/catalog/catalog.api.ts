@@ -84,6 +84,9 @@ export interface ProductDetail {
   kind?: 'OBJECT' | 'SURFACE';
   /** CV2-18: leaf category slug; absent on an older API. */
   categorySlug?: string;
+  /** CV2-04g: the server-resolved recess depth (m; 0 or absent = ordinary) and the current VALIDATED asset's flange shape, for the "asma tavan gerektirir" line. */
+  resolvedRecessDepth?: number;
+  currentValidatedAsset?: { recessShape?: string | null } | null;
   /** A SURFACE's spec (CV2-03r); null for an object. */
   surface?: {
     priceUnit: SurfacePriceUnit;

@@ -12,7 +12,8 @@ import { IndicativeLabel } from '../../catalog/IndicativeLabel';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
 import { canInquire, detailPriceUnit, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
 import { FamilyPicker } from '../../catalog/FamilyPicker';
-import { familyIsEffective } from '../../catalog/family';
+import { familyIsEffective, familyPickerHidden } from '../../catalog/family';
+import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
 import { useProduct } from '../../catalog/queries';
 import { cardFromDetail, recordRecentlyViewed } from '../../catalog/searchState';
@@ -40,6 +41,9 @@ export default function ProductScreen() {
   const [seenSlug, setSeenSlug] = useState(shownSlug);
   if (shownSlug !== seenSlug) { setSeenSlug(shownSlug); setSelectedVariant(null); setPhotoIndex(0); }
   const family = p?.family && familyIsEffective(p.family) ? p.family : null;
+  // CV2-04g S4: a spot family's size is chosen in the editor, so the screen shows the product it was opened for and no picker.
+  const sizeInEditor = family !== null && familyPickerHidden(family);
+  const needsDrop = !!p && p.categorySlug === 'spot' && p.currentValidatedAsset?.recessShape === 'CIRCLE' && p.resolvedRecessDepth > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7;
   const variant = p?.variants.find((item) => item.id === selectedVariant);
   const price = p ? formatPrice(variantPrice(p.price, variant?.priceDelta), p.currency, i18n.language) + priceUnitSuffix(detailPriceUnit(p)) : '';
   const favorited = !!p && (favorites.data?.includes(p.id) ?? false);
@@ -67,8 +71,9 @@ export default function ProductScreen() {
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
-            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}</Text></View>
-            {family && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
+            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}{needsDrop ? ` · ${t('catalog.family.needsDrop')}` : ''}</Text></View>
+            {sizeInEditor && <Text testID="family-size-in-editor" style={{ color: colors.ink[700] }}>{t('catalog.family.sizeInEditor')}</Text>}
+            {family && !sizeInEditor && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
               // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.
               router.replace({ pathname: '/product/[slug]', params: { slug: member.slug, swap: '1', name: p.name } });
             }} />}

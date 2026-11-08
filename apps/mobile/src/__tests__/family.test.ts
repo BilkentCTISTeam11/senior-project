@@ -1,6 +1,6 @@
 import { formatPrice } from '../catalog/catalog';
 import {
-  cardFamilyFromDetail, familyAxisFlags, familyHeadingKeys, familyIsEffective, familyPriceFrom, isPickerMember, pickerMembers, priceDelta, swatchesThatFit, trAblativeSuffix,
+  cardFamilyFromDetail, familyAxisFlags, familyHeadingKeys, familyIsEffective, familyPickerHidden, familyPriceFrom, isPickerMember, pickerMembers, priceDelta, swatchesThatFit, trAblativeSuffix,
 } from '../catalog/family';
 import { FAMILY, FAMILY_MEMBERS, member } from './helpers/familyFixtures';
 
@@ -90,3 +90,20 @@ describe('family helpers (CV2-05v-4)', () => {
     });
   });
 });
+
+describe('familyPickerHidden (CV2-04g S4)', () => {
+  it('hides only for EDITOR; a missing pickerScope means the picker stays', () => {
+    expect(familyPickerHidden({ pickerScope: 'EDITOR' })).toBe(true);
+    expect(familyPickerHidden({ pickerScope: 'ALL' })).toBe(false);
+    expect(familyPickerHidden({})).toBe(false);
+    expect(familyPickerHidden(null)).toBe(false);
+    expect(familyPickerHidden(undefined)).toBe(false);
+  });
+
+  it('cardFamilyFromDetail carries the scope into the recently-viewed card', () => {
+    const detail = { id: FAMILY_MEMBERS[0]!.productId, family: { ...FAMILY, pickerScope: 'EDITOR' as const } };
+    expect(cardFamilyFromDetail(detail)!.pickerScope).toBe('EDITOR');
+    expect(cardFamilyFromDetail({ ...detail, family: FAMILY })!.pickerScope).toBeUndefined();
+  });
+});
+

@@ -214,6 +214,52 @@ export function swingArc(
   return pts;
 }
 
+/** What `effectiveDoorClearance` needs of a door product's opening spec (`ProductOpeningSpec`, CV2-16d0a). */
+export interface DoorClearanceSpec {
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  slideDepth?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
+}
+
+/**
+ * CV2-16d0c (spec §2.2): the floor areas a room-wall door keeps free, by its product's operation. Without a spec, or for a hinged
+ * single leaf, it is today's swing arc (`doorSwingPolygon`). `DOUBLE_LEAF` sweeps two quarter arcs of radius `width / 2`, one per
+ * leaf. `SLIDING` keeps a rectangle `slideDepth` deep over the half of the opening the panel stacks to (INWARD_LEFT/RIGHT stand for
+ * "stacks left/right", inward/outward ignored; with no side set, the product's `stackHint`, else the whole width). Outward and
+ * unset swings sweep nothing inside the room, as before.
+ */
+export function effectiveDoorClearance(
+  polygon: readonly Vec2[],
+  opening: { wallIndex: number; offset: number; width: number; swing: string },
+  spec?: DoorClearanceSpec | null,
+  segments = 8,
+): Vec2[][] {
+  if (!spec || spec.operation === 'SINGLE_LEAF' || spec.operation === 'TILT_TURN' || spec.operation === 'FIXED') {
+    const arc = doorSwingPolygon(polygon, opening, segments);
+    return arc ? [arc] : [];
+  }
+  const wall = wallsOf(polygon)[opening.wallIndex];
+  if (!wall) return [];
+  if (spec.operation === 'DOUBLE_LEAF') {
+    if (!opening.swing.startsWith('INWARD')) return [];
+    const half = opening.width / 2;
+    return [
+      swingArc(wall, { offset: opening.offset, width: half, swing: 'INWARD_LEFT' }, wall.inwardNormal, segments),
+      swingArc(wall, { offset: opening.offset + half, width: half, swing: 'INWARD_RIGHT' }, wall.inwardNormal, segments),
+    ];
+  }
+  const depth = spec.slideDepth ?? 0;
+  if (!(depth > 0)) return [];
+  const side = opening.swing.endsWith('RIGHT') ? 'RIGHT' : opening.swing.endsWith('LEFT') ? 'LEFT' : (spec.stackHint ?? null);
+  const half = opening.width / 2;
+  const from = side === 'RIGHT' ? opening.offset + half : opening.offset;
+  const length = side === null ? opening.width : half;
+  const a: Vec2 = [wall.start[0] + wall.dir[0] * from, wall.start[1] + wall.dir[1] * from];
+  const b: Vec2 = [a[0] + wall.dir[0] * length, a[1] + wall.dir[1] * length];
+  const n = wall.inwardNormal;
+  return [[a, b, [b[0] + n[0] * depth, b[1] + n[1] * depth], [a[0] + n[0] * depth, a[1] + n[1] * depth]]];
+}
+
 /** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors
  *  `OpeningMesh`'s frame depth constant `D` in the 3D scene. */
 export const OPENING_FRAME_DEPTH = 0.06;

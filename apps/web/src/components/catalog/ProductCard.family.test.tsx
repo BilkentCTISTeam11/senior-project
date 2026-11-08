@@ -187,3 +187,16 @@ it('MOD-4: the shop card shows the Modüler badge only for a modular product', a
   const off = await mount(card({ family: null, modular: null }));
   expect(off.querySelector('[data-testid="card-modular-badge"]')).toBeNull();
 });
+
+it('CV2-04g S4: pickerScope EDITOR hides the swatches but keeps the family "from" price', async () => {
+  const el = await mount(card({ family: cardFamily({ pickerScope: 'EDITOR' }) }));
+  expect(el.querySelector('[data-testid="card-swatches"]')).toBeNull();
+  expect(el.querySelector('[data-testid="card-price"]')!.textContent).toBe("₺58.900'den");
+});
+
+it('CV2-04g S4: pickerScope ALL, or none at all (older API), keeps the swatches', async () => {
+  const all = await mount(card({ family: cardFamily({ pickerScope: 'ALL' }) }));
+  expect(all.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
+  const none = await mount(card());
+  expect(none.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
+});

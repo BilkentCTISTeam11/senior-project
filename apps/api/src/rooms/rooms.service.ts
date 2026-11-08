@@ -28,6 +28,8 @@ import {
   newCeilingOffenders,
   openingsAboveCeiling,
   openingsChanged,
+  openingProductRuleIssues,
+  previousOpeningProductsOf,
   reconcileOpeningBindings,
   mintWallIds,
   openingsOverlap,
@@ -48,6 +50,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from './designs.service';
+import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
@@ -234,7 +237,17 @@ export class RoomsService {
     return result;
   }
 
-  async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateRoomDto,
+    /** CV2-16d0c: extra writes that must land with the room or not at all; runs in the transaction after the fan-out (a throw rolls everything back). */
+    inTransaction?: (
+      tx: Prisma.TransactionClient,
+      reconciled: { id: string; version: number; scene: SceneDocument }[],
+      document: RoomDocument,
+    ) => Promise<void>,
+  ): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
@@ -399,6 +412,7 @@ export class RoomsService {
             message: 'A design of this room was saved while the room was checked. Try again.',
           });
       }
+      await inTransaction?.(tx, reconciled, document);
       return tx.room.findUniqueOrThrow({
         where: { id },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
@@ -417,6 +431,113 @@ export class RoomsService {
       ...this.view(room, room._count.designs),
       designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
     };
+  }
+
+  /**
+   * CV2-16d0c (spec §2.5 item 4): the atomic pick. One transaction applies the room patch (with the fan-out to every design of the
+   * room, the same stamp and compare-and-set as `PATCH /rooms/:id`) and sets the opening's product on this design (compare-and-set
+   * on `baseVersion`). A failure anywhere (a refused patch, a stale version, a changed room, a product that is not valid) leaves the
+   * room and every design as they were.
+   */
+  async applyOpeningProduct(
+    userId: string,
+    designId: string,
+    dto: ApplyOpeningProductDto,
+  ): Promise<{ design: Awaited<ReturnType<DesignsService['get']>>; room: RoomView }> {
+    const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null } });
+    if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+    if (design.version !== dto.baseVersion)
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'This design was changed elsewhere. Reload to continue.',
+        details: { currentVersion: design.version },
+      });
+    const roomRow = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null } });
+    if (!roomRow) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const roomDoc = RoomDocumentSchema.parse(roomRow.document);
+    const outer = roomDoc.openings.find((o) => o.id === dto.openingId);
+    const inner = outer ? undefined : (roomDoc.structureOpenings ?? []).find((o) => o.id === dto.openingId);
+    const target = outer ?? inner;
+    if (!target || target.type === 'OPENING')
+      throw new UnprocessableEntityException({
+        code: 'OPENING_PRODUCT_INVALID',
+        field: dto.openingId,
+        message: 'Choose a door or window of this room.',
+      });
+    const storedScene = SceneDocumentSchema.parse(design.scene);
+    const stored = (storedScene.openings ?? []).find((f) => f.openingId === dto.openingId);
+    // Same rule as a save: only a new or changed reference is checked, so clearing always works.
+    if (dto.productId && (stored?.productId !== dto.productId || stored?.variantId !== dto.variantId))
+      await this.designs.assertOpeningProducts(
+        [{ openingId: dto.openingId, productId: dto.productId, ...(dto.variantId ? { variantId: dto.variantId } : {}) }],
+        roomDoc,
+      );
+    const patch = dto.productId ? dto.patch : undefined;
+    const merge = <T extends { id: string; swing: string }>(o: T): T => (o.id === dto.openingId && patch ? { ...o, ...patch, swing: patch.swing ?? o.swing } : o);
+    const roomDto: UpdateRoomDto = {
+      baseUpdatedAt: dto.baseUpdatedAt ?? roomRow.updatedAt.toISOString(),
+      ...(outer
+        ? { openings: roomDoc.openings.map((o) => merge(o)) as UpdateRoomDto['openings'] }
+        : { structureOpenings: (roomDoc.structureOpenings ?? []).map((o) => merge(o)) as UpdateRoomDto['structureOpenings'] }),
+    };
+    const room = await this.update(userId, design.roomId, roomDto, async (tx, reconciled, document) => {
+      // The fan-out may already have rewritten this design (a rail followed the window): build on that scene and version.
+      const fanned = reconciled.find((d) => d.id === designId);
+      // The fan-out loaded this design after the check at the top; if a save landed in between, its version is no longer the one the client based on.
+      if (fanned && fanned.version !== dto.baseVersion)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: fanned.version },
+        });
+      const row = await tx.design.findFirst({ where: { id: designId, deletedAt: null } });
+      const expected = fanned ? fanned.version + 1 : dto.baseVersion;
+      if (!row || row.version !== expected)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: row?.version ?? null },
+        });
+      const base = fanned ? fanned.scene : SceneDocumentSchema.parse(row.scene);
+      const existing = base.openings ?? [];
+      const { productId: _p, variantId: _v, ...rest } = existing.find((f) => f.openingId === dto.openingId) ?? { openingId: dto.openingId };
+      const next = {
+        ...rest,
+        openingId: dto.openingId,
+        ...(dto.productId ? { productId: dto.productId, ...(dto.variantId ? { variantId: dto.variantId } : {}) } : {}),
+      };
+      const others = existing.filter((f) => f.openingId !== dto.openingId);
+      // A finish left with nothing but its id is dropped, as the editor's `setOpeningProduct` does.
+      const openings = Object.keys(next).length > 1 ? [...others, next] : others;
+      if (JSON.stringify(openings) === JSON.stringify(existing)) return;
+      // Only the door/window product rules run here, not a full `validateScene` (the next save does that): a sliding door that is new
+      // or changed on this opening must not block an item. Rolled back with the room patch.
+      if (dto.productId) {
+        const scene = { ...base, openings };
+        const { dims } = await this.designs.catalogFor(scene, undefined, { templates: true });
+        const blocks = openingProductRuleIssues(document, scene, dims, previousOpeningProductsOf(storedScene)).filter((i) => i.severity === 'BLOCK');
+        if (blocks.length)
+          throw new UnprocessableEntityException({
+            code: 'OPENING_PRODUCT_BLOCKED',
+            message: blocks[0]!.message,
+            details: { issues: blocks },
+          });
+      }
+      const written = await tx.design.updateMany({
+        where: { id: designId, version: expected, deletedAt: null },
+        data: {
+          scene: { ...base, openings } as unknown as Prisma.InputJsonValue,
+          version: { increment: 1 },
+        },
+      });
+      if (written.count !== 1)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: null },
+        });
+    });
+    return { design: await this.designs.get(userId, designId), room };
   }
 
   /** The room's live designs, parsed; an unparsable scene is skipped and logged (the cap still counts it). */
@@ -503,7 +624,7 @@ export class RoomsService {
   /**
    * 61-H (owner Q1/Q2): refuses a room edit that puts an item or a visible scanned object of any live design of this room
    * above the ceiling, or further above it (`newCeilingOffenders`: the validator's predicate on the editor's load
-   * pipeline). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
+   * pipeline), and (CV2-04g S2b) one that leaves a recessed ceiling spot without its drop (`recessSpotIds`; nothing is clamped). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
    */
   private async assertDesignsFit(
     roomId: string,
@@ -516,7 +637,7 @@ export class RoomsService {
     const { dims, templates } = await loaded.catalog();
     const offenders = designs
       .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims, undefined, templates) }))
-      .filter((d) => d.items.length > 0 || d.captured.length > 0);
+      .filter((d) => d.items.length > 0 || d.captured.length > 0 || d.recessSpots.length > 0);
     if (offenders.length === 0) return;
     this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
     throw new BadRequestException({
@@ -526,7 +647,7 @@ export class RoomsService {
         count: offenders.length,
         designs: offenders
           .slice(0, MAX_LISTED_DESIGNS)
-          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured })),
+          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured, recessSpotIds: d.recessSpots })),
       },
     });
   }

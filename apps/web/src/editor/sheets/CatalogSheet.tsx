@@ -10,7 +10,7 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
-import { fetchProductsBatch } from '../editor.api';
+import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
@@ -210,6 +210,19 @@ export function CatalogSheet({
     if (window.matchMedia?.('(min-width: 768px)').matches === true) onClose();
     else collapseSheetAfterPick('catalog');
   };
+  /** The other members of a recessed circle spot's family as editor products (empty when it has none or the read fails). */
+  const recessSiblingsOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (product.currentValidatedAsset?.recessShape !== 'CIRCLE' || !product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && isPickerMember(m.axis))
+        .map((m) => m.productId);
+      return await fetchProductsBatch(ids);
+    } catch {
+      return [];
+    }
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
   const modularEnabled = useEditorStore((s) => s.modularEnabled);
@@ -262,9 +275,17 @@ export function CatalogSheet({
           else setNotice(t(result.reason));
         }
       } else if (full) {
-        const result = addItem(full);
-        if (result.ok) afterAdd();
-        else setNotice(t(result.reason));
+        // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
+        // family; the siblings are read only for a recessed circle product (any other product is placed as before).
+        const siblings = await recessSiblingsOf(full);
+        const result = siblings.length > 0 ? addItem(full, undefined, { fallbackMembers: siblings }) : addItem(full);
+        if (result.ok) {
+          // Closing the panel on a wide screen clears the placement notice; the "smaller size was placed" notice must outlive it.
+          const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+          afterAdd();
+          if (placementNotice === 'editor.recess.fallbackSize')
+            useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+        } else setNotice(t(result.reason, 'params' in result ? result.params : undefined));
       } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
     } catch {
       setNotice(t('common.error'));

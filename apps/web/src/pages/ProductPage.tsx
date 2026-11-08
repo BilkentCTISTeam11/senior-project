@@ -14,7 +14,8 @@ import { ProductGrid } from '../components/catalog/ProductCard';
 import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
-import { familyIsEffective } from '../catalog/family';
+import { familyIsEffective, familyPickerHidden } from '../catalog/family';
+import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 
 /**
@@ -63,6 +64,13 @@ export function ProductPage() {
   const canPlace = p.kind !== 'SURFACE';
   const configureHref = p.modular ? `/configure/${encodeURIComponent(p.modular.slug)}?from=${encodeURIComponent(p.id)}` : null;
   const family = p.family && familyIsEffective(p.family) ? p.family : null;
+  // CV2-04g S4: a spot family's size is chosen in the editor, so the page shows the product it was opened for, no picker.
+  const sizeInEditor = family !== null && familyPickerHidden(family);
+  // A recessed spot deeper than a flat ceiling allows (Family B) can only go under a dropped ceiling.
+  const needsDrop =
+    p.categorySlug === 'spot' &&
+    p.currentValidatedAsset?.recessShape === 'CIRCLE' &&
+    (p.resolvedRecessDepth ?? 0) > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7;
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
@@ -129,13 +137,25 @@ export function ProductPage() {
             </p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
+              {needsDrop && (
+                <span data-testid="needs-drop">
+                  {' · '}
+                  {t('catalog.family.needsDrop')}
+                </span>
+              )}
             </p>
             {p.kind === 'SURFACE' && p.surface?.priceUnit === 'M2' && (
               <ProductTextureLine slug={p.slug} />
             )}
           </div>
 
-          {family && (
+          {sizeInEditor && (
+            <p className="text-sm text-ink-600" data-testid="family-size-in-editor">
+              {t('catalog.family.sizeInEditor')}
+            </p>
+          )}
+
+          {family && !sizeInEditor && (
             <FamilyPicker
               family={family}
               selectedId={p.id}
