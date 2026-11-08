@@ -377,3 +377,14 @@ Each part is one spec-reviewed change with its own architect/code/web reviews, l
 - **O13** Do camera poses (the trajectory) require a new consent wording and version 4, and does the security-review text change need the owner's sign-off?
 - **O14** How many chandeliers does the living room really have (1, 2, 3)? Ground truth for the chandelier acceptance test and for judging the 5 marks in the old scan.
 - **O9** Is a Python `replay.py` acceptable, or should the replay reuse `normalizeCapture` in a TS runner (no `tsx` found in `apps/mobile/package.json`)?
+
+## Owner answers (2026-11-09)
+
+- **O14 — real fixtures in the scanned living room + kitchen:** 2 chandeliers, 1 wall sconce, 16–17 recessed ceiling
+  spots. The detector's 5 chandelier marks therefore include 3 false ones; recessed spots are an acceptance item for
+  Part B (ceiling, depth-confirmed, deduplicated), feeding captured lights (M9-1c2-c).
+- **O11 — detector-confident items:** the owner wants the detector, when confident, to produce a full RoomPlan-like
+  3D box (extent from depth, not a plane point), shown as a **low-confidence suggestion** on the review screen. This
+  also covers RoomPlan-class items RoomPlan missed (orphans): suggest them as low, never drop silently.
+- **Photos:** every object gets photos on the next scan (not only the crop-eligible categories); photo storage is fine
+  for test accounts (legal/KVKK work before customers).
