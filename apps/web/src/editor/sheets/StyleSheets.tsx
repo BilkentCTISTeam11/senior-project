@@ -734,11 +734,20 @@ function OpeningsTab() {
     TOO_TALL: 'editor.openingSizeTooTall',
     OVERLAP: 'editor.openingSizeOverlap',
   } as const;
+  /** CV2-19 A: a fitted product fixes the opening's width and height (the model is a fixed size); only the sill (windows) stays free. */
+  const isFitted = (o: AnyOpening): boolean => resolveOpeningProduct(scene, o, products) !== null;
   const commitSize = async (o: AnyOpening) => {
     const draft = sizeDrafts[o.id];
     if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
     setSizeStatus(null);
+    if (isFitted(o)) {
+      const saved = sizeDraftOf(o);
+      if (draft.width !== saved.width || draft.height !== saved.height) {
+        fail(t('editor.openingSizeFitted'));
+        return;
+      }
+    }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
     const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
@@ -870,7 +879,8 @@ function OpeningsTab() {
             const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
             const isDraft = o.id === draftOpeningId;
             // A fitted product brings its own look: the procedural shape/colour choices step aside.
-            const fitted = resolveOpeningProduct(scene, o, products) !== null;
+            const fitted = isFitted(o);
+            const fittedProduct = fitted ? resolveOpeningProduct(scene, o, products)!.product : null;
             return (
               <section
                 key={o.id}
@@ -925,7 +935,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).width}
+                      value={fittedProduct ? cm(fittedProduct.width) : draftFor(o).width}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'width', e.target.value)}
                     />
                     <Field
@@ -935,7 +946,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).height}
+                      value={fittedProduct ? cm(fittedProduct.height) : draftFor(o).height}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'height', e.target.value)}
                     />
                     {o.type === 'WINDOW' && (
@@ -951,6 +963,7 @@ function OpeningsTab() {
                       />
                     )}
                   </div>
+                  {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
                   {sizeStatus?.id === o.id && (
                     <Alert tone={sizeStatus.tone} className="mt-2">
                       {sizeStatus.message}

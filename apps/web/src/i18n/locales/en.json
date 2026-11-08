@@ -3374,6 +3374,7 @@
     "saveOpeningSize": "Save dimensions",
     "applyOpeningSize": "Apply dimensions",
     "openingSizeSaved": "Dimensions saved.",
+    "openingSizeFitted": "The size follows the product. For another size pick another option of the same family or a different product, or remove the product.",
     "openingSizeApplied": "Dimensions applied. Confirm to place it.",
     "openingSizeTooWide": "That width doesn't fit the wall.",
     "openingSizeTooTall": "That height plus sill height doesn't fit under the ceiling.",
@@ -3693,7 +3694,7 @@
       "COMPOSITION_OPEN_END": "This modular group has an open end.",
       "COMPOSITION_UNEVEN_FLOOR": "This modular group stands across a floor step.",
       "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items.",
-      "OPENING_PRODUCT_MISFIT": "This door or window no longer matches the size of the product fitted into it. Pick the product again or resize the opening to it.",
+      "OPENING_PRODUCT_MISFIT": "This door or window no longer matches the size of the product fitted into it. Pick the product again, or remove the product and change the size.",
       "OPENING_PRODUCT_TYPE_MISMATCH": "The product fitted into this opening is for another type (door/window), so it is not drawn or priced. Pick a product again.",
       "OPENING_PRODUCT_AS_ITEM": "Door and window products are fitted into an opening, not placed in the room as items. Use “Replace with product” on the opening's card.",
       "DOOR_SLIDE_CLEARANCE": "This item is in the way of the sliding door, which cannot open fully. Move it out of the door's track."
