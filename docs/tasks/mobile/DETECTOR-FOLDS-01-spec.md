@@ -236,3 +236,16 @@ None blocking in this spec. Resolved 2026-11-07: 65 classes with the class rollo
 9. Deploy from `git archive` into a clean dir with tree-sha comparison and `.deployed-commit`; offline `uv sync --frozen` preflight; review covers the whole `ml/` diff since b5b23791 (9).
 10. Work split into Parts A, B, C with their own tests and acceptance (12b).
 11. Canonical record order defined; byte-identical non-fold export test (6.4).
+
+## 16. Planned follow-up: pretrained-init A/B (owner added to plan 2026-11-08)
+
+Not part of the f1–f5 runs; starts only after `folds-report` and with owner approval of its spec.
+
+- **Question:** does COCO-pretrained YOLOX-S init beat from-scratch on store videos?
+- **Design:** retrain fold 1 with the identical manifest, 65 classes, `full` profile, seed and final EMA; only the init changes. Compare on **val only** (store-val and public-val, plus the shared-61 public-val figure) against `yolox-folds-2026-11-f1-full-v1`. Test is not used to choose (section 13 methodology). About 5 h on the 4070 Ti.
+- **Prerequisites:**
+  - Licence check of the official YOLOX-S weights (Apache-2.0) and of the COCO training data, recorded before download.
+  - The weight file is downloaded from the official release only, with a sha256 recorded.
+  - Trainer support for a pinned weight path (today: "no pretrained-weight path"). This needs its own spec, an architect review, tests and a deploy.
+- **Decision rule (proposal):** adopt pretrained for the final 60-video model if store-val ok-class mAP50 improves clearly beyond the fold-1 CI and public-val does not regress. Otherwise keep from-scratch.
+- **Further candidates, lower priority:** YOLOX-M or a larger input size (small objects; costs mobile latency); more diverse non-store data (E homes); class merging or more labels for rare classes.
