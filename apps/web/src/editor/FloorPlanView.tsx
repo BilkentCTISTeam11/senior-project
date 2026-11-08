@@ -6,6 +6,7 @@ import {
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
+  isHangingWall,
   placedItemRotationY,
   polygonArea,
   structureCorners,
@@ -207,19 +208,42 @@ export function FloorPlanView() {
           );
         })}
         {/* Columns and interior walls (task 40): solid, drawn like the room's wall line. */}
-        {(structureDrafts ?? room.structures ?? []).map((s) => (
-          <polygon
-            key={s.id}
-            data-testid="structure-plan"
-            data-kind={s.kind}
-            points={structureCorners(s)
-              .map((p) => p.join(','))
-              .join(' ')}
-            fill="#5f574d"
-            stroke="#1f1b16"
-            strokeWidth={0.02}
-          />
-        ))}
+        {(structureDrafts ?? room.structures ?? []).map((s) => {
+          // P3-2g-i: a wall hanging from the ceiling is drawn dashed, with how far it hangs.
+          const hanging = isHangingWall(s);
+          // The label sits above the rotated footprint, so a wall turned 90° never covers it with its own body.
+          const labelZ = hanging ? Math.min(...structureCorners(s).map((p) => p[1])) - 0.12 : 0;
+          return (
+            <g key={s.id}>
+              <polygon
+                data-testid="structure-plan"
+                data-kind={s.kind}
+                {...(hanging ? { 'data-hanging': 'true' } : {})}
+                points={structureCorners(s)
+                  .map((p) => p.join(','))
+                  .join(' ')}
+                fill={hanging ? 'rgba(95,87,77,0.35)' : '#5f574d'}
+                stroke="#1f1b16"
+                strokeWidth={0.02}
+                {...(hanging ? { strokeDasharray: '0.1 0.06' } : {})}
+              />
+              {hanging && (
+                <text
+                  data-testid="structure-plan-drop"
+                  data-cm={Math.round(s.drop! * 100)}
+                  x={s.x}
+                  y={labelZ}
+                  fontSize={0.18}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#4f4840"
+                >
+                  {t('editor.structures.planHangs', { cm: Math.round(s.drop! * 100) })}
+                </text>
+              )}
+            </g>
+          );
+        })}
         {/* Captured objects (proxies) */}
         {captured
           .filter((c) => c.visible)

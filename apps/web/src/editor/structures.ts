@@ -75,8 +75,16 @@ export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDr
   };
 }
 
-/** The structure a draft describes, or null while any field is not a usable number. */
-export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): RoomStructure | null {
+/**
+ * The structure a draft describes, or null while any field is not a usable number. P3-2g-i R3/I4: `base` is the stored
+ * structure being edited; its fields the form does not own (e.g. a hanging wall's `drop`) are kept, never rebuilt from a whitelist.
+ */
+export function structureOf(
+  draft: StructureDraft,
+  polygon: readonly Vec2[],
+  base?: RoomStructure,
+): RoomStructure | null {
+  const kept = base && base.id === draft.id ? base : undefined;
   const width = fromCm(draft.width);
   const depth = draft.shape === 'ROUND' ? width : fromCm(draft.depth);
   if (width === null || depth === null || width <= 0 || depth <= 0) return null;
@@ -88,6 +96,7 @@ export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): Ro
       { wallIndex: draft.wallIndex, offset, ...(draft.flipped ? { flipped: true as const } : {}) },
       { length: width, thickness: depth },
       draft.id,
+      kept,
     );
   }
   const x = fromCm(draft.x);
@@ -95,6 +104,7 @@ export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): Ro
   const angle = draft.angle.trim() === '' ? 0 : Number(draft.angle);
   if (x === null || z === null || !Number.isFinite(angle)) return null;
   return {
+    ...kept,
     id: draft.id,
     kind: draft.kind,
     shape: draft.kind === 'WALL' ? 'RECT' : draft.shape,
@@ -117,7 +127,7 @@ export function draftChanged(
   saved: RoomStructure,
   polygon: readonly Vec2[],
 ): boolean {
-  const next = structureOf(draft, polygon);
+  const next = structureOf(draft, polygon, saved);
   if (!next) return true;
   const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
   const turn = Math.abs(next.rotationY - saved.rotationY) % Math.PI; // a rectangle repeats every 180°
@@ -252,6 +262,7 @@ export function draggedStructure(
         { wallIndex: attachment.wallIndex, offset, ...(attachment.flipped ? { flipped: true as const } : {}) },
         { length: s.width, thickness: s.depth },
         s.id,
+        s,
       ) ?? s
     );
   }

@@ -218,7 +218,7 @@ export interface EditorState {
    * Why the last door/window pick did not add one: no room on that wall (shown in the openings
    * tab), or a column was clicked (shown in the pick prompt, which stays open).
    */
-  openingPickFailed: false | 'noRoom' | 'column';
+  openingPickFailed: false | 'noRoom' | 'column' | 'hanging';
   hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
@@ -1835,6 +1835,11 @@ const state: EditorState = {
       set({ openingPickFailed: 'column' });
       return;
     }
+    // P3-2g-i: a hanging wall takes no openings; say so and stay in pick mode, never a silent no-op.
+    if (room?.structures?.find((s) => s.id === structureId)?.drop !== undefined) {
+      set({ openingPickFailed: 'hanging' });
+      return;
+    }
     set({ wallPick: false, hoveredWall: null });
     const id = get().addStructureOpeningDraft(structureId, purpose.type, along);
     set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
@@ -3028,13 +3033,17 @@ const state: EditorState = {
   addStructureOpeningDraft: (structureId, type, along) => {
     const room = get().room;
     const wall = room?.structures?.find((s) => s.id === structureId && s.kind === 'WALL');
-    if (!room || !wall || wall.width < 0.3) return null;
+    if (!room || !wall || wall.width < 0.3 || wall.drop !== undefined) return null; // P3-2g-i: a hanging wall takes no openings
     const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
     const width = Math.min(size.width, Math.max(0.3, wall.width - 0.1));
     // Junctions with other walls and columns are as off-limits as the wall's other openings.
     const taken = [
       ...structureOpeningsOf(room, structureId),
-      ...interiorWallJunctions(wall, room.structures ?? []).map((j) => ({ offset: j.from, width: j.to - j.from })),
+      // P3-2g-i R7: a hanging wall blocks a full wall's opening only when the opening reaches its underside.
+      ...interiorWallJunctions(wall, room.structures ?? [], {
+        top: size.sillHeight + size.height,
+        ceilingHeight: room.ceilingHeight,
+      }).map((j) => ({ offset: j.from, width: j.to - j.from })),
     ];
     const offset =
       (along === undefined ? null : offsetAtPoint(taken, wall.width, width, along)) ??

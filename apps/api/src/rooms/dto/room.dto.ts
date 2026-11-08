@@ -173,6 +173,15 @@ const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
     },
     depth: { type: 'number', description: 'metres; the thickness of an interior wall' },
     rotationY: { type: 'number', default: 0 },
+    drop: {
+      type: 'number',
+      description:
+        'P3-2g-i: WALL only. Present = the wall hangs from the ceiling: metres down from the flat ceilingHeight, ' +
+        '0.10–0.90, and the underside must keep the minimum headroom over any raised floor below it (else 400 STRUCTURE_DROP_*). ' +
+        'A hanging wall takes no openings.',
+      minimum: 0.1,
+      maximum: 0.9,
+    },
   },
 };
 

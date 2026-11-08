@@ -3118,6 +3118,11 @@
       "invalidNumbers": "Ölçüler geçerli sayılar olmalı ve sıfırdan büyük olmalı.",
       "blocksOpening": "Bu konumda bir kolon veya iç duvar var; kapıyı veya pencereyi başka bir yere taşı.",
       "blocksResize": "Bu ölçüyle bir kolon veya iç duvar sorun çıkarıyor: {{reason}} Önce Kolon & duvar panelinden düzelt.",
+      "planHangs": "tavandan {{cm}} cm",
+      "hangsRow": "Tavandan {{cm}} cm sarkıyor",
+      "warnings": {
+        "STRUCTURE_HIDDEN_BY_CEILING": "Bu duvar üstündeki alçaltılmış tavandan daha az sarkıyor, bu yüzden görünmüyor."
+      },
       "errors": {
         "TOO_MANY_STRUCTURES": "Bir odaya en fazla {{max}} kolon veya iç duvar eklenebilir.",
         "STRUCTURE_SHAPE": "İç duvar köşeli olmalı.",
@@ -3126,6 +3131,9 @@
         "STRUCTURE_OUTSIDE": "Tamamen odanın içinde olmalı.",
         "STRUCTURE_BLOCKS_OPENING": "Bir kapıyı veya pencereyi kapatıyor.",
         "STRUCTURE_DOOR_SWING": "Bir kapının açılma alanında kalıyor.",
+        "STRUCTURE_DROP_KIND": "Yalnızca iç duvar tavandan sarkabilir.",
+        "STRUCTURE_DROP_RANGE": "Tavandan sarkan duvar tavandan 10–90 cm sarkmalı.",
+        "STRUCTURE_DROP_HEADROOM": "Duvarın altında 1,80 m’den az boşluk kalıyor (yükseltilmiş zemini ve tavan yüksekliğini kontrol edin).",
         "STRUCTURE_SCHEMA": "Ölçüler geçersiz."
       },
       "material": "Renk / malzeme",
@@ -3221,6 +3229,7 @@
       "empty": "Katalogda bu türde ürün yok."
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
+    "pickWallNotHanging": "Tavandan sarkan duvara açıklık eklenemez",
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
     "spotRecess": "Tavana gömme (cm)",
     "curtainRail": {

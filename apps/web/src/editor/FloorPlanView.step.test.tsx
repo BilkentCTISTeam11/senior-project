@@ -45,3 +45,26 @@ it('LV-5c: puts the label inside a concave outline, not at its vertex mean', () 
   const inside = (x >= 0 && x <= 6 && z >= 0 && z <= 1) || (x >= 0 && x <= 1 && z >= 0 && z <= 6);
   expect(inside).toBe(true);
 });
+
+it('P3-2g-i: draws a hanging wall dashed with its drop label, and a full wall solid', () => {
+  const wall = { shape: 'RECT' as const, kind: 'WALL' as const, x: 2, z: 1, width: 2, depth: 0.1, rotationY: 0 };
+  const container = render({ ...baseRoom, structures: [{ ...wall, id: 'full' }, { ...wall, id: 'beam', z: 2, drop: 0.4 }] });
+  const polys = container.querySelectorAll('polygon[data-testid="structure-plan"]');
+  expect(polys).toHaveLength(2);
+  expect(polys[0]!.getAttribute('stroke-dasharray')).toBeNull();
+  expect(polys[1]!.getAttribute('stroke-dasharray')).toBeTruthy();
+  const labels = container.querySelectorAll('[data-testid="structure-plan-drop"]');
+  expect(labels).toHaveLength(1);
+  expect(labels[0]!.getAttribute('data-cm')).toBe('40');
+});
+
+it('P3-2g-i: the drop label of a wall rotated 90 degrees sits above its footprint, not inside it', () => {
+  const container = render({
+    ...baseRoom,
+    structures: [{ id: 'beam', kind: 'WALL', shape: 'RECT', x: 2, z: 2, width: 2, depth: 0.1, rotationY: Math.PI / 2, drop: 0.4 }],
+  });
+  const label = container.querySelector('[data-testid="structure-plan-drop"]')!;
+  const pts = container.querySelector('polygon[data-testid="structure-plan"]')!.getAttribute('points')!
+    .split(' ').map((p) => Number(p.split(',')[1]));
+  expect(Number(label.getAttribute('y'))).toBeLessThan(Math.min(...pts));
+});

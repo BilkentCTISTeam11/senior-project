@@ -6,6 +6,7 @@ import {
   lookTurnDirection,
   resolveWalkInput,
   screenWalkInput,
+  walkObstacles,
   setScreenTurn,
   setLookTurn,
   setScreenWalkInput,
@@ -107,5 +108,20 @@ describe('look turn (mouse or finger), shown on the turn buttons', () => {
     clearWalkInput();
     expect(lookTurn.dir).toBe(0);
     unsubscribe();
+  });
+});
+
+describe('walkObstacles (P3-2g-i)', () => {
+  const base = { shape: 'RECT' as const, x: 2, z: 1, width: 2, depth: 0.1, rotationY: 0 };
+  it('skips a hanging wall and keeps columns and full-height walls', () => {
+    const obstacles = walkObstacles([
+      { ...base, id: 'full', kind: 'WALL' },
+      { ...base, id: 'beam', kind: 'WALL', drop: 0.4 },
+      { ...base, id: 'col', kind: 'COLUMN', width: 0.3, depth: 0.3 },
+    ]);
+    expect(obstacles).toHaveLength(2);
+  });
+  it('is empty without structures', () => {
+    expect(walkObstacles(undefined)).toEqual([]);
   });
 });

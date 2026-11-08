@@ -154,3 +154,39 @@ describe('draggedStructure (53-A)', () => {
     expect(clamped.z).toBeCloseTo(1.5);
   });
 });
+
+describe('hanging walls keep drop (P3-2g-i R3/I4)', () => {
+  const saved = { id: 'h', kind: 'WALL' as const, shape: 'RECT' as const, x: 1, z: 0.75, width: 1.5, depth: 0.1, rotationY: -Math.PI / 2, drop: 0.4 };
+  const free = { id: 'f', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.2, rotationY: 0, drop: 0.3 };
+
+  it('the form path keeps drop for an attached wall and a free one', () => {
+    const attached = draftOf(saved, polygon);
+    expect(attached.placement).toBe('attached');
+    expect(structureOf({ ...attached, width: '200' }, polygon, saved)).toMatchObject({ width: 2, drop: 0.4 });
+    expect(structureOf({ ...draftOf(free, polygon), placement: 'free', x: '250' }, polygon, free)).toMatchObject({ x: 2.5, drop: 0.3 });
+  });
+
+  it('does not take a base of another id, and drop does not count as a change', () => {
+    const draft = draftOf(saved, polygon);
+    expect(structureOf(draft, polygon, { ...free, id: 'other' })!.drop).toBeUndefined();
+    expect(draftChanged(draft, saved, polygon)).toBe(false);
+  });
+
+  it('a drag keeps drop', () => {
+    const moved = draggedStructure(saved, polygon, [3, 2]);
+    expect(moved.drop).toBe(0.4);
+    expect(draggedStructure(free, polygon, [2.5, 1.5]).drop).toBe(0.3);
+  });
+
+  it('draftChanged ignores drop: an untouched hanging wall is unchanged, and a size edit is a change', () => {
+    expect(draftChanged(draftOf(free, polygon), free, polygon)).toBe(false);
+    expect(draftChanged({ ...draftOf(free, polygon), width: '300' }, free, polygon)).toBe(true);
+  });
+
+  it('a form save through the attached branch keeps drop (the real save path rebuilds from the base)', () => {
+    const draft = { ...draftOf(saved, polygon), offset: '60' };
+    const next = structureOf(draft, polygon, saved)!;
+    expect(next.drop).toBe(0.4);
+    expect(next.kind).toBe('WALL');
+  });
+});
