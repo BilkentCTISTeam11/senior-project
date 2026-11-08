@@ -17,6 +17,9 @@ import { doorLinkCount, groupRoomsByHome, levelsWithSpaces, polygonArea } from '
 import { toast } from '../ui';
 import i18n from '../i18n';
 
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({
@@ -152,8 +155,8 @@ describe('home screen', () => {
   it('renders levels in order with rooms, area, door links, and no actions for an invalid room', async () => {
     const screen = await render(<HomeScreen />, { wrapper });
     await waitFor(() => expect(screen.getByTestId('home-level-l1')).toBeTruthy());
-    expect(screen.getByText('Ground')).toBeTruthy();
-    expect(screen.getByText('Upstairs')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Ground' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Upstairs' })).toBeTruthy();
     expect(screen.getByText('Living room · 12.0 m² · 1 door links')).toBeTruthy();
     expect(screen.getByText("This room can't be opened")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Bedroom/ })).toBeNull();

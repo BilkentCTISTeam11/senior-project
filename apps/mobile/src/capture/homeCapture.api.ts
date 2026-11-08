@@ -41,7 +41,7 @@ export function fetchHome(homeId: string): Promise<HomeDetail> {
   return unwrap<HomeDetail>(client.GET('/api/v1/homes/{id}', { params: { path: { id: homeId } } }));
 }
 export const useHome = (homeId: string | null | undefined) =>
-  useQuery({ queryKey: homeKey(homeId ?? ''), queryFn: () => fetchHome(homeId!), enabled: !!homeId });
+  useQuery({ queryKey: homeKey(homeId ?? ''), queryFn: () => fetchHome(homeId!), enabled: !!homeId, staleTime: 60_000 });
 
 async function afterHomeEdit(homeId: string) {
   // `refreshRooms` invalidates only the exact homes list, so the detail is refetched once, here.

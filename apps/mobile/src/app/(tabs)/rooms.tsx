@@ -1,16 +1,18 @@
 import { ApiError, type Design, type Room } from '@keyif/api-client';
 import { Redirect, router, useFocusEffect } from 'expo-router';
-import { ChevronRight, MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { ChevronRight, House, MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, Text, Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { pruneCaptureSummaries } from '../../capture/summaryStorage';
-import { useHomes } from '../../capture/homeCapture.api';
+import { fetchHome, homeKey, useHomes, type HomeSummary } from '../../capture/homeCapture.api';
 import { groupRoomsByHome } from '../../capture/savedHomes';
 import { SavedRoomOpenings } from '../../capture/SavedRoomOpenings';
 import { GuestGate } from '../../auth/GuestGate';
+import { HomePlanThumbnail } from '../../rooms/HomeFloorPlan';
 import { openRoom as openRoomDesign } from '../../rooms/openRoom';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { designCost, newRoomDestination, quotaLine, relativeTime, shouldShowRoomsOnboarding } from '../../rooms/model';
@@ -22,6 +24,25 @@ import { Button, Card, EmptyState, IconButton, Screen, Spinner, toast } from '..
 const HOMES_WAIT_MS = 3000;
 type Selected = { kind: 'room'; item: Room } | { kind: 'design'; item: Design };
 type Dialog = { type: 'rename' | 'delete'; selected: Selected } | null;
+/** Thumbnails are fetched for the first sections only (at most 5 detail reads per list load). */
+const THUMBNAIL_SECTIONS = 5;
+/** P3-3a A3: the home's default level as outlines; a house icon while loading, on error or when nothing is placed. */
+function HomeThumbnail({ home }: { home: HomeSummary }) {
+  // The plain home key is shared with the home screen, so opening it reuses this read. A summary newer than the cached
+  // detail refetches once per summary version (the ref stops a loop if the server's two timestamps ever disagree).
+  const detail = useQuery({ queryKey: homeKey(home.id), queryFn: () => fetchHome(home.id), staleTime: 60_000, retry: false });
+  const refetched = useRef<string | null>(null);
+  const { refetch } = detail;
+  useEffect(() => {
+    if (detail.data && detail.data.updatedAt !== home.updatedAt && refetched.current !== home.updatedAt && !detail.isFetching) {
+      refetched.current = home.updatedAt;
+      void refetch();
+    }
+  }, [detail.data, detail.isFetching, home.updatedAt, refetch]);
+  const icon = <View testID={`home-thumb-icon-${home.id}`} accessible={false} style={{ width: 64, height: 48, alignItems: 'center', justifyContent: 'center' }}><House size={24} color={colors.ink[300]} /></View>;
+  if (!detail.data) return icon;
+  return <HomePlanThumbnail home={detail.data} testID={`home-thumb-${home.id}`} fallback={icon} />;
+}
 const titleStyle = { color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold } as const;
 
 export default function RoomsScreen() {
@@ -111,9 +132,12 @@ export default function RoomsScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.newRoom')} onPress={() => router.push(quota ? newRoomDestination(quota.used, quota.limit) : '/rooms/new')} style={{ minHeight: 72, padding: spacing[4], borderRadius: radii.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.emerald[500], backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}><Plus size={24} color={colors.emerald[600]} /><Text style={titleStyle}>{t('rooms.newRoom')}</Text></Pressable>
       <Text style={titleStyle}>{t('rooms.yourRooms')}</Text>
       {roomRows.length === 0 ? <EmptyState icon={<Sofa size={32} color={colors.ink[300]} />} title={t('rooms.emptyRooms')} body={t('rooms.emptyRoomsBody')} /> : <>
-        {groups.sections.map(({ home, rooms: sectionRooms }) => <View key={home.id} testID={`home-section-${home.id}`} style={{ gap: spacing[3] }}>
+        {groups.sections.map(({ home, rooms: sectionRooms }, index) => <View key={home.id} testID={`home-section-${home.id}`} style={{ gap: spacing[3] }}>
           <View style={{ gap: spacing[1] }}>
-            <Text accessibilityRole="header" style={titleStyle}>{home.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
+              {index < THUMBNAIL_SECTIONS && <HomeThumbnail home={home} />}
+              <Text accessibilityRole="header" style={[titleStyle, { flex: 1 }]}>{home.name}</Text>
+            </View>
             <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.homeSections.openHome', { name: home.name, rooms: home.spaceCount, floors: home.levelCount })} onPress={() => router.push({ pathname: '/homes/[id]', params: { id: home.id } })} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
               <Text style={{ flex: 1, color: colors.ink[500] }}>{t('rooms.homeSections.summary', { rooms: home.spaceCount, floors: home.levelCount })}</Text>
               <ChevronRight size={22} color={colors.ink[700]} />

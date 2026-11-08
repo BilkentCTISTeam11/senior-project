@@ -477,6 +477,15 @@
     }
   },
   "homes": {
+    "plan": {
+      "label": "Kat planı: {{level}}, {{count}} oda",
+      "labelOne": "Kat planı: {{level}}, 1 oda",
+      "labelNotPlaced": ", {{count}} yerleşmedi",
+      "hint": "Bir odayı açmak için aşağıdaki oda listesini kullan.",
+      "levels": "Katlar",
+      "notPlaced": "Yerleşmedi",
+      "empty": "Bu katta çizilecek oda yok."
+    },
     "summary": "{{rooms}} oda · {{floors}} kat",
     "loadError": "Ev yüklenemedi.",
     "changed": "Ev başka bir yerde değişti. Yeniden yüklendi; tekrar dene.",

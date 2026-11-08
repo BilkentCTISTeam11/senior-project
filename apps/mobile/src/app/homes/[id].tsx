@@ -8,6 +8,8 @@ import { homeKey, renameHome, renameHomeLevel, renameHomeRoom, useHome, type Hom
 import { doorLinkCount, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { SavedRoomOpenings } from '../../capture/SavedRoomOpenings';
 import { queryClient } from '../../api/queryClient';
+import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
+import { usePlanScrollLock } from '../../rooms/planScrollLock';
 import { openRoom } from '../../rooms/openRoom';
 import { ActionSheet, NameDialog, type Action } from '../../rooms/RoomDialogs';
 import { colors, spacing, typography } from '../../theme';
@@ -26,6 +28,7 @@ export default function HomeScreen() {
   const [actions, setActions] = useState<HomeSpaceView | null>(null);
   const [openings, setOpenings] = useState<HomeSpaceView | null>(null);
   const data = home.data;
+  const planScroll = usePlanScrollLock();
 
   /** A 409 (HOME_CHANGED) reloads the home and asks to try again; any other failure is a generic error. */
   async function guarded(work: () => Promise<void>) {
@@ -54,8 +57,12 @@ export default function HomeScreen() {
 
   return <Screen padded={false}>
     {header}
-    <ScrollView contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
+    <ScrollView testID="home-scroll" scrollEnabled={planScroll.scrollEnabled} contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
       <Text style={{ color: colors.ink[500] }}>{t('homes.summary', { rooms: data.spaces.length, floors: data.levels.length })}</Text>
+      <Card testID="home-plan-card">
+        <HomeFloorPlan home={data} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={actions?.id ?? null}
+          onRoomPress={(spaceId) => { const space = data.spaces.find((s) => s.id === spaceId); if (space && !space.room.invalid) setActions(space); }} />
+      </Card>
       {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>

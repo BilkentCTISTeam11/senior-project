@@ -1,0 +1,261 @@
+import { defaultPlanLevel, homePlan, planHitTest, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
+import { RotateCcw } from 'lucide-react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedProps, useAnimatedReaction, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import Svg, { Circle, G, Line, Polygon, Text as SvgText } from 'react-native-svg';
+import { useTranslation } from 'react-i18next';
+import { colors, radii, spacing, typography } from '../theme';
+import { IconButton } from '../ui';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
+import type { HomeDetail } from '../capture/homeCapture.api';
+import { arrowHead, canvasMatrix, panOffset, pinchScale, screenToPlan, type PlanProjection } from './canvasTransform';
+
+/** P3-3a A2: the home plan of one level (read-only drawing; a tap on a room reports its space id). */
+const AnimatedGroup = Animated.createAnimatedComponent(G);
+const web = Platform.OS === 'web';
+const PADDING = 0.1;
+const FONT = 11;
+const DASH = '6 4';
+const RESET_CORNER = 48;
+
+/** The API shape has `number[][]` polygons where the plan input wants `Vec2` pairs; the server stores pairs. */
+const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
+
+/** Metres → points so the extent (min 1 m each way) fits the box with 10 % padding on each side, centred. */
+export function fitProjection(extent: PlanBounds, width: number, height: number, padding = PADDING): PlanProjection {
+  const w = Math.max(1, extent.maxX - extent.minX), h = Math.max(1, extent.maxZ - extent.minZ);
+  const pixelsPerMetre = Math.min(width * (1 - 2 * padding) / w, height * (1 - 2 * padding) / h);
+  const cx = (extent.minX + extent.maxX) / 2, cz = (extent.minZ + extent.maxZ) / 2;
+  return { origin: [width / 2 - cx * pixelsPerMetre, height / 2 - cz * pixelsPerMetre], pixelsPerMetre };
+}
+
+function tint(room: Pick<PlanRoom, 'kind' | 'roomType'>): string {
+  if (room.kind === 'OUTDOOR' || room.roomType === 'OUTDOOR') return colors.emerald[50];
+  if (room.kind === 'CORRIDOR' || room.kind === 'STAIR_HALL' || room.roomType === 'HALLWAY') return colors.ink[100];
+  if (room.kind === 'OTHER') return colors.ink[50];
+  if (['BATHROOM', 'WC', 'LAUNDRY', 'KITCHEN'].includes(room.roomType ?? '')) return colors.copper[100];
+  return colors.emerald[100];
+}
+
+const pointsOf = (polygon: readonly Vec2[], project: (p: Vec2) => Vec2) => polygon.map((p) => project(p).join(',')).join(' ');
+
+function boundsPx(polygon: readonly Vec2[], project: (p: Vec2) => Vec2) {
+  const pts = polygon.map(project);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+function DoorMarks({ door, project }: { door: PlanDoor; project: (p: Vec2) => Vec2 }) {
+  const a = project(door.a), b = project(door.b);
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy);
+  if (!(length > 0)) return null;
+  const nx = -dy / length, ny = dx / length;
+  if (door.type === 'WINDOW') {
+    const o = 2.5;
+    return <G>
+      <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={5} />
+      <Line x1={a[0] + nx * o} y1={a[1] + ny * o} x2={b[0] + nx * o} y2={b[1] + ny * o} stroke={colors.ink[700]} strokeWidth={1} />
+      <Line x1={a[0] - nx * o} y1={a[1] - ny * o} x2={b[0] - nx * o} y2={b[1] - ny * o} stroke={colors.ink[700]} strokeWidth={1} />
+    </G>;
+  }
+  const tick = 3;
+  return <G>
+    <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={6} />
+    {[a, b].map((p, i) => <Line key={i} x1={p[0] + nx * tick} y1={p[1] + ny * tick} x2={p[0] - nx * tick} y2={p[1] - ny * tick} stroke={colors.ink[700]} strokeWidth={1.5} />)}
+  </G>;
+}
+
+function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: boolean; t: (key: string, options?: Record<string, unknown>) => string }) {
+  if (!room.labelPoint) return null;
+  const size = boundsPx(room.polygon, project);
+  const nameWidth = room.name.length * FONT * 0.6 + 6;
+  const showName = size.width >= nameWidth && size.height >= FONT * 1.8;
+  const showArea = showName && size.height >= FONT * 3.2 && size.width >= 6 * FONT * 0.6 + 6;
+  const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
+  if (showName) lines.push({ key: 'label', text: room.name, size: FONT });
+  if (showArea) lines.push({ key: 'area', text: t('homes.area', { area: room.area.toFixed(1) }), size: FONT - 1, muted: true });
+  if (tag) lines.push({ key: 'tag', text: t('homes.plan.notPlaced'), size: FONT - 2, muted: true });
+  if (lines.length === 0) return null;
+  const [cx, cy] = project(room.labelPoint);
+  const lineHeight = FONT * 1.3;
+  const top = cy - (lines.length - 1) * lineHeight / 2;
+  return <G>{lines.map((line, i) => <SvgText key={line.key} testID={`home-plan-${line.key}-${room.spaceId}`} x={cx} y={top + i * lineHeight}
+    textAnchor="middle" alignmentBaseline="central" fontSize={line.size} fill={line.muted ? colors.ink[700] : colors.ink[950]}>{line.text}</SvgText>)}</G>;
+}
+
+export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch }: {
+  home: HomeDetail; selectedSpaceId?: string | null; onRoomPress?: (spaceId: string) => void;
+  /** True when a second finger lands on the plan, false when a finger lifts or the touch ends (see `usePlanScrollLock`). */
+  onMultiTouch?: (active: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const window = useWindowDimensions();
+  const [width, setWidth] = useState(340);
+  const height = Math.round(Math.min(width * 0.8, window.height * 0.4));
+  const [picked, setPicked] = useState<string | null>(null);
+  const input = planInput(home);
+  const levelId = picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
+  const level = home.levels.find((l) => l.id === levelId);
+  const plan: HomePlan | null = useMemo(() => (levelId ? homePlan(input, levelId) : null), [input, levelId]);
+  const levels = useMemo(() => [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder), [home.levels]);
+  const reducedMotion = useReducedMotion();
+  const zoom = useSharedValue(1);
+  const zoomStart = useSharedValue(1);
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const panX = useSharedValue(0);
+  const panY = useSharedValue(0);
+  const multiTouch = useSharedValue(false);
+  const pinching = useSharedValue(false);
+  const [cameraChanged, setCameraChanged] = useState(false);
+  const viewport = useMemo(() => ({ width, height, viewBoxWidth: width, viewBoxHeight: height }), [width, height]);
+  const projection = useMemo(() => (plan?.extent ? fitProjection(plan.extent, width, height) : { origin: [0, 0] as Vec2, pixelsPerMetre: 1 }), [plan, width, height]);
+  const project = ([x, z]: Vec2): Vec2 => [projection.origin[0] + x * projection.pixelsPerMetre, projection.origin[1] + z * projection.pixelsPerMetre];
+
+  const resetCamera = (animated: boolean) => {
+    const move = (value: number) => (animated && !reducedMotion ? withTiming(value, { duration: 250 }) : value);
+    zoom.set(move(1)); tx.set(move(0)); ty.set(move(0));
+  };
+  // A new level starts from a fresh camera.
+  useEffect(() => { resetCamera(false); }, [levelId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tap = Gesture.Tap().maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); })
+    .onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); })
+    .onEnd((event, success) => {
+      if (!success || multiTouch.get() || pinching.get() || !plan) return;
+      if (cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
+      const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
+      const spaceId = planHitTest(plan, point);
+      if (spaceId) onRoomPress?.(spaceId);
+    });
+  const doubleTap = Gesture.Tap().numberOfTaps(2).maxDelay(250).runOnJS(true).onEnd((_event, success) => { if (success) resetCamera(true); });
+  const pinch = Gesture.Pinch().onStart(() => { zoomStart.value = zoom.value; pinching.value = true; })
+    .onUpdate((event) => { zoom.value = pinchScale(zoomStart.value, event.scale); })
+    .onFinalize(() => { pinching.value = false; });
+  const pan = Gesture.Pan().minPointers(2).averageTouches(true).onStart(() => { panX.value = tx.value; panY.value = ty.value; })
+    .onUpdate((event) => { const offset = panOffset([panX.value, panY.value], [event.translationX, event.translationY]); tx.value = offset[0]; ty.value = offset[1]; });
+  // A watcher that never activates: it reports a second finger so a parent ScrollView stops scrolling before it takes the pinch.
+  const twoFingers = useSharedValue(false);
+  const releaseMultiTouch = () => {
+    if (!twoFingers.get()) return;
+    twoFingers.set(false);
+    onMultiTouch?.(false);
+  };
+  const touchWatch = Gesture.Manual().enabled(!!onMultiTouch).runOnJS(true)
+    .onTouchesDown((event) => {
+      if (event.numberOfTouches < 2 || twoFingers.get()) return;
+      twoFingers.set(true);
+      onMultiTouch?.(true);
+    })
+    .onTouchesUp((event) => { if (event.numberOfTouches - (event.changedTouches?.length ?? 1) < 2) releaseMultiTouch(); })
+    .onTouchesCancelled(releaseMultiTouch).onFinalize(releaseMultiTouch);
+  useEffect(() => () => {
+    if (!twoFingers.get()) return;
+    twoFingers.set(false);
+    onMultiTouch?.(false);
+  }, [onMultiTouch, twoFingers]);
+  useAnimatedReaction(() => zoom.value !== 1 || tx.value !== 0 || ty.value !== 0, (changed, previous) => {
+    if (changed !== previous) scheduleOnRN(setCameraChanged, changed);
+  });
+  const transform = useAnimatedProps<{ transform?: string; matrix?: number[] }>(() => {
+    const matrix = canvasMatrix({ scale: zoom.value, offset: [tx.value, ty.value] }, viewport);
+    return web ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
+  });
+
+  if (!plan || !level) return null;
+  const count = plan.rooms.filter((r) => r.placed && !r.invalid).length;
+  const notPlaced = plan.rooms.filter((r) => !r.placed && !r.invalid).length;
+  const label = (count === 1 ? t('homes.plan.labelOne', { level: level.name }) : t('homes.plan.label', { level: level.name, count }))
+    + (notPlaced > 0 ? t('homes.plan.labelNotPlaced', { count: notPlaced }) : '');
+  const drawn = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3);
+  const entranceOwner = (linkId: string) => {
+    const connection = home.connections.find((c) => c.id === linkId);
+    return plan.rooms.find((r) => r.spaceId === connection?.spaceAId);
+  };
+
+  return <View style={{ gap: spacing[3] }}>
+    {levels.length >= 2 && <View accessibilityRole="tablist" accessibilityLabel={t('homes.plan.levels')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+      {levels.map((l) => {
+        const selected = l.id === levelId;
+        return <Pressable key={l.id} testID={`home-plan-level-${l.id}`} accessibilityRole="tab" accessibilityLabel={l.name} accessibilityState={{ selected }} onPress={() => setPicked(l.id)}
+          style={{ minHeight: 44, minWidth: 44, paddingHorizontal: spacing[3], justifyContent: 'center', alignItems: 'center', borderRadius: radii.card, borderWidth: 1,
+            borderColor: selected ? colors.emerald[600] : colors.ink[200], backgroundColor: selected ? colors.emerald[600] : colors.white }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: selected ? colors.white : colors.ink[950], fontWeight: typography.weights.semibold }}>{l.name}</Text>
+        </Pressable>;
+      })}
+    </View>}
+    <View>
+      <GestureDetector gesture={Gesture.Simultaneous(Gesture.Exclusive(doubleTap, tap), pinch, pan, touchWatch)}>
+        <View testID="home-floor-plan" accessible accessibilityRole="image" accessibilityLabel={label} accessibilityHint={t('homes.plan.hint')}
+          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+          style={{ width: '100%', height, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
+          <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
+            <AnimatedGroup animatedProps={transform}>
+              {drawn.map((room) => {
+                const selected = room.spaceId === selectedSpaceId;
+                return <Polygon key={room.spaceId} testID={`home-plan-room-${room.spaceId}`} points={pointsOf(room.polygon, project)}
+                  fill={selected ? colors.copper[100] : tint(room)}
+                  stroke={selected ? colors.copper[600] : room.overlaps ? colors.warning : colors.ink[700]}
+                  strokeWidth={selected || room.overlaps ? 3 : 2} strokeDasharray={room.placed ? undefined : DASH} />;
+              })}
+              {plan.walls.map((wall) => {
+                const a = project(wall.a), b = project(wall.b);
+                return <Line key={`${wall.spaceId}-${wall.structureId}`} testID={`home-plan-wall-${wall.structureId}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
+                  stroke={colors.ink[950]} strokeOpacity={wall.hanging ? 0.5 : 1} strokeWidth={Math.max(3, wall.thickness * projection.pixelsPerMetre)}
+                  strokeDasharray={wall.hanging ? DASH : undefined} />;
+              })}
+              {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
+              {plan.links.map((link) => {
+                if (link.kind === 'link') {
+                  const a = project(link.a), b = project(link.b);
+                  return <Circle key={link.id} testID={`home-plan-link-${link.id}`} cx={(a[0] + b[0]) / 2} cy={(a[1] + b[1]) / 2} r={3.5} fill={colors.emerald[600]} stroke={colors.white} strokeWidth={1} />;
+                }
+                const tip = project(link.point);
+                const owner = entranceOwner(link.id);
+                const from = owner?.labelPoint ? project(owner.labelPoint) : [tip[0], tip[1] + 1] as Vec2;
+                const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+                const dir: Vec2 = [(tip[0] - from[0]) / length, (tip[1] - from[1]) / length];
+                const head = arrowHead([tip[0] + dir[0] * 14, tip[1] + dir[1] * 14], dir, 8, 5);
+                return <G key={link.id} testID={`home-plan-entrance-${link.id}`}>
+                  <Line x1={tip[0]} y1={tip[1]} x2={tip[0] + dir[0] * 6} y2={tip[1] + dir[1] * 6} stroke={colors.emerald[700]} strokeWidth={2} />
+                  <Polygon points={head.map((p) => p.join(',')).join(' ')} fill={colors.emerald[700]} />
+                </G>;
+              })}
+              {drawn.map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={!room.placed} t={t} />)}
+            </AnimatedGroup>
+          </Svg>
+          {!plan.extent && <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', padding: spacing[4] }}>
+            <Text style={{ color: colors.ink[500] }}>{t('homes.plan.empty')}</Text>
+          </View>}
+        </View>
+      </GestureDetector>
+      {cameraChanged && <View testID="home-plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>
+        <IconButton testID="home-plan-reset" accessibilityLabel={t('configurator.resetView')} onPress={() => resetCamera(true)} icon={<RotateCcw size={20} color={colors.ink[950]} />} />
+      </View>}
+    </View>
+  </View>;
+}
+
+/** P3-3a A3: a 64 × 48 pt outline-only thumbnail of the default level (placed, valid rooms); no labels or gestures. */
+export function HomePlanThumbnail({ home, testID, fallback = null }: { home: HomeDetail; testID?: string; fallback?: ReactNode }) {
+  const W = 64, H = 48;
+  const input = planInput(home);
+  const plan = useMemo(() => {
+    const levelId = defaultPlanLevel(input);
+    return levelId ? homePlan(input, levelId) : null;
+  }, [input]);
+  if (!plan?.bounds) return <>{fallback}</>;
+  const projection = fitProjection(plan.bounds, W, H, 0.08);
+  const project = ([x, z]: Vec2): Vec2 => [projection.origin[0] + x * projection.pixelsPerMetre, projection.origin[1] + z * projection.pixelsPerMetre];
+  return <View testID={testID} accessible={false} style={{ width: W, height: H, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.ink[200] }}>
+    <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+      {plan.rooms.filter((r) => r.placed && !r.invalid && r.polygon.length >= 3).map((r) =>
+        <Polygon key={r.spaceId} testID={`home-thumb-room-${r.spaceId}`} points={pointsOf(r.polygon, project)} fill="none" stroke={colors.ink[700]} strokeWidth={1.25} />)}
+    </Svg>
+  </View>;
+}

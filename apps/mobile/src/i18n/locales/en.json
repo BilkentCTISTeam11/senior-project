@@ -480,6 +480,15 @@
     }
   },
   "homes": {
+    "plan": {
+      "label": "Floor plan: {{level}}, {{count}} rooms",
+      "labelOne": "Floor plan: {{level}}, 1 room",
+      "labelNotPlaced": ", {{count}} not placed",
+      "hint": "Use the list of rooms below to open a room.",
+      "levels": "Floors",
+      "notPlaced": "Not placed",
+      "empty": "No rooms to draw on this floor."
+    },
     "summary": "{{rooms}} rooms · {{floors}} floors",
     "loadError": "The home could not be loaded.",
     "changed": "The home changed elsewhere. It was reloaded; try again.",
