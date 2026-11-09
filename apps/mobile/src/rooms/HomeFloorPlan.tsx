@@ -102,6 +102,7 @@ function StairMarks({ stair, project, t }: { stair: PlanStair; project: (p: Vec2
   }
   return <G testID={`home-plan-stair-${stair.connectionId}`}>
     <Polygon testID={`home-plan-stair-outline-${stair.connectionId}`} points={poly(stair.footprint)} fill={colors.white} fillOpacity={0.6} stroke={ink} strokeWidth={STAIR_STROKE} strokeDasharray={up ? undefined : DASH} />
+    {stair.role === 'down' && stair.stairwell.map((ring, i) => <Polygon key={`sw${i}`} testID={`home-plan-stairwell-${stair.connectionId}-${i}`} points={poly(ring)} fill={colors.white} fillOpacity={0.8} stroke={ink} strokeWidth={STAIR_STROKE} strokeLinejoin="round" />)}
     {stair.role === 'up' && stair.treadLines.map((line, i) => {
       const a = project(line.a), b = project(line.b);
       return <Line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={ink} strokeWidth={STAIR_STROKE} strokeDasharray={line.dashed ? '4 3' : undefined} />;

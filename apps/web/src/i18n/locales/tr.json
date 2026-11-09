@@ -4912,7 +4912,8 @@
         "WIDTH_NARROW": "Genişlik {{value}} cm; 80 cm altı dar kalır.",
         "RISER_UNEVEN": "Rıhtlar arasında {{value}} cm fark var.",
         "RISER_COUNT": "Rıhtların toplamı {{value}} cm, kat farkıyla uyuşmuyor.",
-        "RISE_INVALID": "Katlar arasındaki fark geçersiz ({{value}} cm)."
+        "RISE_INVALID": "Katlar arasındaki fark geçersiz ({{value}} cm).",
+        "STAIRWELL_UNDER_WALL": "Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir."
       }
     },
     "openNamed": "Evi aç: {{name}}",

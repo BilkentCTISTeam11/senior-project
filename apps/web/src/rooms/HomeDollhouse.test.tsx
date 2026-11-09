@@ -147,6 +147,17 @@ it('renders a stair mesh only when its lower level is visible, and disposes it o
   expect(stairs()).toHaveLength(1);
 });
 
+it('renders the floor hole sides of a cut floor and disposes them on unmount', async () => {
+  const dispose = vi.spyOn(BufferGeometry.prototype, 'dispose');
+  await render(withStair(), 'l2');
+  const sides = element.querySelectorAll('mesh[name^="floor-hole-"]');
+  expect(sides.length).toBeGreaterThan(0);
+  const before = dispose.mock.calls.length;
+  act(() => root!.unmount());
+  expect(dispose.mock.calls.length).toBeGreaterThanOrEqual(before + sides.length);
+  element.remove();
+});
+
 it('leaves the stair out when its lower level is above the shown one', async () => {
   const h = {
     ...home([space('s-a', 'l1'), space('s-c', 'l2'), space('s-d', 'l3', { elevation: 0 })]),

@@ -4914,7 +4914,8 @@
         "WIDTH_NARROW": "Width {{value}} cm; below 80 cm is narrow.",
         "RISER_UNEVEN": "Risers differ by {{value}} cm.",
         "RISER_COUNT": "The risers add up to {{value}} cm, which does not match the level difference.",
-        "RISE_INVALID": "The difference between the levels is invalid ({{value}} cm)."
+        "RISE_INVALID": "The difference between the levels is invalid ({{value}} cm).",
+        "STAIRWELL_UNDER_WALL": "The stairwell opening lies under an upper-floor wall; consult a structural engineer."
       }
     },
     "openNamed": "Open home: {{name}}",

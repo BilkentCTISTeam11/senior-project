@@ -573,7 +573,8 @@
           "WIDTH_NARROW": "Width is {{cm}} cm; below 80 cm is narrow.",
           "RISER_UNEVEN": "Risers differ by {{cm}} cm; even risers are safer.",
           "RISER_COUNT": "The risers add up to {{cm}} cm, which does not match the floor difference.",
-          "RISE_INVALID": "The two spaces need floor heights at least 10 cm apart."
+          "RISE_INVALID": "The two spaces need floor heights at least 10 cm apart.",
+          "STAIRWELL_UNDER_WALL": "The stairwell opening lies under an upper-floor wall; consult a structural engineer."
         },
         "issues": {
           "SPACES_MISSING": "Choose both spaces.",

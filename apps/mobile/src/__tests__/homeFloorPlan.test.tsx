@@ -16,6 +16,8 @@ import { homesKey, type HomeDetail } from '../capture/homeCapture.api';
 import { colors } from '../theme';
 import { animationLog, lastGesture, lastGestureWith, resetAnimationLog, resetGestures, resetSharedValues, setReducedMotion, sharedValues } from '../test-utils/gestureMocks';
 import i18n from '../i18n';
+import en from '../i18n/locales/en.json';
+import tr from '../i18n/locales/tr.json';
 
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
@@ -397,6 +399,18 @@ describe('HomeFloorPlan stairs (P3-6b)', () => {
     expect(screen.queryByTestId('home-plan-stair-break-st1')).toBeNull();
     expect(screen.getByTestId('home-floor-plan').props.accessibilityLabel).toContain('1 staircase');
     expect(screen.getByTestId('home-plan-stair-outline-st1').props.strokeDasharray).toBeTruthy();
+  });
+  it('upper level: draws the stairwell outline solid; lower level none', async () => {
+    const screen = await render(<HomeFloorPlan home={stairHome(stairParams)} />);
+    expect(screen.queryByTestId('home-plan-stairwell-st1-0')).toBeNull();
+    await act(() => { fireEvent.press(screen.getByTestId('home-plan-level-l2')); });
+    const ring = screen.getByTestId('home-plan-stairwell-st1-0');
+    expect(ring.props.strokeWidth).toBe(1.5);
+    expect(ring.props.strokeDasharray).toBeFalsy();
+  });
+  it('has the STAIRWELL_UNDER_WALL warning text in en and tr', () => {
+    expect(en.homes.stairs.editor.warn.STAIRWELL_UNDER_WALL).toBe('The stairwell opening lies under an upper-floor wall; consult a structural engineer.');
+    expect(tr.homes.stairs.editor.warn.STAIRWELL_UNDER_WALL).toBe('Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir.');
   });
   it('puts the break at the front of the first tread at or above 1.2 m (14 risers of 0.2 m)', async () => {
     const h = stairHome(stairParams);

@@ -26,6 +26,7 @@ interface RoomGeos {
   floor: BufferGeometry;
   floorEdge: BufferGeometry;
   floorBottom: BufferGeometry;
+  floorHoleSides: BufferGeometry | null;
   raisedTops: BufferGeometry[];
   raisedRisers: BufferGeometry[];
   structures: { id: string; sides: BufferGeometry; top: BufferGeometry }[];
@@ -69,6 +70,7 @@ function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
     floor: make(p.floor),
     floorEdge: make(p.floorEdge),
     floorBottom: make(p.floorBottom),
+    floorHoleSides: p.floorHoleSides && filled(p.floorHoleSides) ? make(p.floorHoleSides) : null,
     raisedTops: p.raisedTops.filter(filled).map(make),
     raisedRisers: p.raisedRisers.filter(filled).map(make),
     structures: p.structures.map((s) => ({ id: s.id, sides: make(s.sides), top: make(s.top) })),
@@ -116,6 +118,7 @@ const RoomMesh = memo(function RoomMesh({ room, geos, selected, onSelect, regist
       </mesh>
       <mesh geometry={geos.floorEdge}><Mat color={WALL} /></mesh>
       <mesh geometry={geos.floorBottom}><Mat color={WALL} /></mesh>
+      {geos.floorHoleSides && <mesh name={`floor-hole-${room.spaceId}`} geometry={geos.floorHoleSides}><Mat color={floorColor} offset /></mesh>}
       {geos.raisedTops.map((g, i) => <mesh key={`rt${i}`} geometry={g}><Mat color={floorColor} offset /></mesh>)}
       {geos.raisedRisers.map((g, i) => <mesh key={`rr${i}`} geometry={g}><Mat color={WALL} /></mesh>)}
       {geos.structures.map((s) => (

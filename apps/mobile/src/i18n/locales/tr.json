@@ -570,7 +570,8 @@
           "WIDTH_NARROW": "Genişlik {{cm}} cm; 80 cm altı dar.",
           "RISER_UNEVEN": "Rıhtlar arasında {{cm}} cm fark var; eşit rıht daha güvenli.",
           "RISER_COUNT": "Rıhtların toplamı {{cm}} cm; kat farkıyla uyuşmuyor.",
-          "RISE_INVALID": "İki alanın kat yüksekliği en az 10 cm farklı olmalı."
+          "RISE_INVALID": "İki alanın kat yüksekliği en az 10 cm farklı olmalı.",
+          "STAIRWELL_UNDER_WALL": "Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir."
         },
         "issues": {
           "SPACES_MISSING": "İki alanı da seç.",

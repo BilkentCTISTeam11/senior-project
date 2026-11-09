@@ -81,6 +81,23 @@ it('no link dot even when the stair draws', async () => {
   expect(el.querySelector('[data-testid^="home-plan-entrance-"]')).toBeNull();
 });
 
+it('draws the stairwell outline solid on the upper level and none on the lower', async () => {
+  await render(home([stair()]), 'l1');
+  const rings = el.querySelectorAll('[data-testid^="home-plan-stairwell-c1-"]');
+  expect(rings.length).toBeGreaterThan(0);
+  expect(rings[0]!.getAttribute('stroke-width')).toBe('1.5');
+  expect(rings[0]!.getAttribute('class')).toContain('stroke-ink-700');
+  expect(rings[0]!.getAttribute('stroke-dasharray')).toBeNull();
+  act(() => root?.unmount()); el.remove();
+  await render(home([stair()]), 'l0');
+  expect(el.querySelectorAll('[data-testid^="home-plan-stairwell-"]')).toHaveLength(0);
+});
+
+it('has the STAIRWELL_UNDER_WALL warning text in en and tr', () => {
+  expect(en.homes.stairs.warnings.STAIRWELL_UNDER_WALL).toBe('The stairwell opening lies under an upper-floor wall; consult a structural engineer.');
+  expect(tr.homes.stairs.warnings.STAIRWELL_UNDER_WALL).toBe('Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir.');
+});
+
 it('resolves the stair count label in en and tr', async () => {
   const make = async (lng: string, translation: Record<string, unknown>) => {
     const i18n = createInstance();
