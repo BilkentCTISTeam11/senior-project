@@ -357,3 +357,31 @@ Double-height spaces and galleries (`HomeVoid`), railings around the opening (wi
 ## d4. Phone test (E22)
 "Evim": in 3B with both levels shown, the upper floor has a hole over the stair; looking down through it shows the
 flight. The upper plan shows the opening outline. Editing the stair moves the hole.
+
+## d5. Rev 2 (building-architect review, Sonnet) — overrides d1–d4
+- **R1 Opening.** Treads and MID landings with y < upperY only; the TOP landing is floor (it sits at upperY) and is
+  never cut. The last tread (inside the slab) is cut.
+- **R2 Thickness.** One exported `STAIRWELL_SLAB = 0.20` for clearance (slab + screed, conservative); the drawn cut
+  edge uses the existing slab `WALL_THICKNESS` (0.10) like `floorEdge`. Documented together.
+- **R3 Clearance.** `STAIRWELL_HEADROOM = 2.10` (parameter, not a literal), measured vertically from the nosing line;
+  the opening edge is the leading edge of the first tread below the limit, plus 0.05 m along the walking direction; no
+  lateral margin; snap to room walls within 0.02 m.
+- **R4** Each upper room uses its own floor y (level + space elevation).
+- **R5 Warnings.** `HEADROOM` (per tread) only applies to a future user override. New non-blocking checks:
+  `STAIRWELL_UNDER_WALL` when the opening overlaps an upper wall body or structure ("statik mühendis görüşü gerekir",
+  never auto-changed), and none when no upper floor is above.
+- **R6 Geometry library.** Room polygons and L/U openings are concave, so Sutherland–Hodgman is not enough. Add to
+  `@keyif/scene-engine`: `polygon-clipping` 0.15.7 (MIT) for difference/intersection and `earcut` 3.x (ISC, already
+  in the tree via three) for triangulation with holes. Licences recorded here; both are permissive (no GPL/AGPL).
+- **R7** Openings are home frame; convert with `homeToSpace` per room before clipping. Rooms not touched are
+  byte-identical.
+- **R8 Parts.** Cut `floor`, `floorBottom` (plane meshes, UVs = x/z stay continuous), `raisedTops` and
+  `raisedRisers` where intersected. Clip the opening to the room polygon first, so `floorBands` / corner floor pieces
+  under walls are untouched; if the opening crosses a wall body, warn (R5) and do not cut under the wall. New
+  `floorHoleSides` strip (y 0 → −WALL_THICKNESS, normals into the hole).
+- **R9** Post-step in `homeDollhouse` after `extrudeRoom`; web `buildGeos` renders `floorHoleSides`; check that stair
+  writes bump `home.updatedAt` (memo key).
+- **R10 Plan.** Plan stair records gain `stairwell: Vec2[][]` (home frame). Upper level: opening outline solid thin,
+  treads inside it solid light with the "Aşağı" arrow, stair parts outside it dashed.
+- **R11 Tests.** L and U stairs, concave room, opening touching a wall, fully inside (hole), rotated room, stair across
+  two rooms, raised area under the opening, zero-area result, untouched rooms identical.
