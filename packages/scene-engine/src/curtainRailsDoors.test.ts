@@ -130,6 +130,17 @@ describe('openingHeadUnder counts the head of the door a rail is over, nobody el
     expect(normaliseCurtainRails(overlapping, { curtainRails: [rail] }).curtainRails![0]!.height).toBeCloseTo(2.05);
   });
 
+  it('a user-lengthened window-owned rail whose centre lands over a door is not raised by the door head', () => {
+    const w = win({ offset: 2.0, width: 1.2, sillHeight: 0.7 }); // head 1.9
+    const d = door({ offset: 3.3, width: 0.9 }); // head 2.1
+    const long = roomOf([w, d], 2.7, 6);
+    const rail: CurtainRail = { id: 'rw', wallIndex: 0, offset: 1.85, length: 3.65, height: 2.05, mount: 'WALL' }; // centre 3.675, over the door
+    expect(openingOfRail(rail, long.openings)).toBe(w);
+    expect(openingHeadUnder(rail, long)).toBeCloseTo(1.9);
+    expect(railHeight(rail, long)).toBeCloseTo(2.05);
+    expect(normaliseCurtainRails(long, { curtainRails: [rail] }).curtainRails![0]).toEqual(rail);
+  });
+
   it('a door rail lengthened to a neighbouring window still clears the door head under its centre', () => {
     const both = roomOf([win({ offset: 0.2, width: 1.2 }), door({ offset: 1.45 })]);
     const rail: CurtainRail = { id: 'r', wallIndex: 0, offset: 1.3, length: 1.2, height: 1.0, mount: 'WALL' };

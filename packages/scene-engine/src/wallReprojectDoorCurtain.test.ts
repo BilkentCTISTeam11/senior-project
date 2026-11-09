@@ -89,4 +89,25 @@ describe('a curtain on a door rail when the room is resized', () => {
     const out = resize(both, roomOf(6.5, [door, window]), scene);
     expect(out.items[0]!.position.x).toBeCloseTo(x0);
   });
+
+  it('a wide curtain on a window rail whose centre lies beside a door follows the window, as on base', () => {
+    const w: Opening = { ...window, offset: 2.0 }; // 2.0 .. 3.2
+    const d: Opening = { ...door, offset: 3.25 }; // 3.25 .. 4.15
+    const both = roomOf(6, [w, d]);
+    const wall = wallsOf(both.floorPolygon)[0]!;
+    // A user-lengthened window rail 1.85 .. 4.0; a curtain 1.0 m wide centred at 3.3 (over the door's start, past the window).
+    const rail = { id: 'r', wallIndex: 0, offset: 1.85, length: 2.15, height: 2.3, mount: 'WALL' as const };
+    const p = curtainOnRail(rail, wall, 3.3, 2.5, rail.height, 1.0);
+    expect(p.along).toBeCloseTo(3.3);
+    const scene: SceneDocument = {
+      ...emptyScene('room'),
+      curtainRails: [rail],
+      items: [{ id: 'c', productId: 'curtain', variantId: null, assetVersion: 1, position: { x: p.x, y: p.y, z: p.z }, rotationY: 0, anchor: 'WALL', wallIndex: 0, origin: 'MANUAL' }],
+    };
+    const wide: ProductDims = { ...dims, width: 1.0 };
+    const moved = roomOf(7.5, [{ ...w, offset: 1.5 }, d]);
+    const out = reprojectWallItems(both, moved, scene, new Map([['curtain', wide]]));
+    // Room grows and the window moves 0.5 m left: the curtain follows the window (the door did not move).
+    expect(out.items[0]!.position.x).toBeCloseTo(2.8);
+  });
 });

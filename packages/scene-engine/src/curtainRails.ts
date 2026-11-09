@@ -141,7 +141,7 @@ export function openingOfRail(rail: RailSpan, openings: readonly RoomOpening[]):
 
 /**
  * 57-D: the top of the highest window under a rail's span on its wall, or null with none. CV2-16g1b-3: the head of a DOOR counts only
- * when the rail is over that door (it owns the rail, or the rail's centre lies within its span), so a rod never runs through the head
+ * when that door owns the rail (`openingOfRail`), so a rod never runs through the head
  * of the door it hangs over while a window rail beside a door stays exactly as it always was.
  */
 export function openingHeadUnder(rail: RailSpan, room: RailRoom): number | null {
@@ -152,10 +152,8 @@ export function openingHeadUnder(rail: RailSpan, room: RailRoom): number | null 
     if (o.type === 'WINDOW') {
       if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
     } else if (o.type === 'DOOR' && openingTakesCurtainRail(o)) {
-      if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
-      const railCentre = rail.offset + rail.length / 2;
-      const under = railCentre >= o.offset - 1e-6 && railCentre <= o.offset + o.width + 1e-6;
-      if (!under && (owner === undefined ? (owner = openingOfRail(rail, room.openings)) : owner)?.id !== o.id) continue;
+      if (owner === undefined) owner = openingOfRail(rail, room.openings);
+      if (owner?.id !== o.id) continue;
     } else continue;
     head = Math.max(head ?? 0, o.sillHeight + o.height);
   }
