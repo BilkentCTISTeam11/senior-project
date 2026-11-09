@@ -120,7 +120,17 @@ export interface ProductDims {
    * side, and the outer size the opening is fitted to. Present means the product belongs in an opening, not in the room as an item
    * (`OPENING_PRODUCT_AS_ITEM`).
    */
-  openingSpec?: OpeningFitSpec & { slideDepth?: number | null; width: number; height: number };
+  openingSpec?: OpeningFitSpec & {
+    slideDepth?: number | null;
+    width: number;
+    height: number;
+    /**
+     * CV2-16g1b-1a-i: the product is still offered (`productDimsOf` sets it from the server's `placeable` / the editor product's
+     * `available`). `false` = delisted: the editor then draws the procedural swinging leaf, so validation keeps the arc too.
+     * Absent = available (hand-built dims, the AI pipeline).
+     */
+    available?: boolean;
+  };
 }
 
 /**
@@ -452,7 +462,9 @@ export interface ItemCheckContext {
  * on a SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing; its own area is the
  * sliding clearance (`effectiveDoorClearance`), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
  * - an interior-wall door (`openingProductIssues` builds the zone for outer-wall openings only, until G1b-1) and
- * - a sliding product with no `slideDepth` (the zone is empty).
+ * - a sliding product with no `slideDepth` (the zone is empty) and
+ * - a delisted product (`openingSpec.available === false`): the editor draws the procedural swinging leaf for it (`resolveOpeningProduct`),
+ *   so the arc stays in validation too (CV2-16g1b-1a-i; absent `available` = available).
  * A product of the wrong opening type is ignored, as `openingProductIssues` ignores it. Like the editor's `find`, the first finish of an opening wins
  * (the schema does not forbid two).
  */
@@ -472,6 +484,8 @@ export function slidingDoorIds(
     const opening = byId.get(finish.openingId);
     if (
       spec?.operation === 'SLIDING' &&
+      // CV2-16g1b-1a-i: a delisted product is not drawn by the editor (the procedural swinging leaf is), so its arc stays here too.
+      spec.available !== false &&
       spec.openingType === 'DOOR' &&
       (spec.slideDepth ?? 0) > 0 &&
       opening?.type === 'DOOR' &&

@@ -189,6 +189,18 @@ describe('a sliding product has no swing arc (CV2-16g1b-0)', () => {
     }
   });
 
+  it('keeps the arc for a delisted sliding product, as the editor does, and drops it again when the product is available (CV2-16g1b-1a-i)', () => {
+    const delisted = slider({ available: false });
+    expect(blockedProbes(run(roomOf('INWARD_LEFT'), probeScene(finish), [crate, delisted])).length).toBeGreaterThan(0);
+    expect(codes(run(roomOf('INWARD_LEFT'), probeScene(finish), [crate, delisted]), 'DOOR_SWING').length).toBeGreaterThan(0);
+    expect([...slidingDoorIds(roomOf('INWARD_LEFT'), sceneOf([], finish), catalogue(delisted))]).toEqual([]);
+    // Available (explicit or absent) is the G1b-0 behaviour: no arc.
+    for (const available of [true, undefined]) {
+      expect(blockedProbes(run(roomOf('INWARD_LEFT'), probeScene(finish), [crate, slider({ available })]))).toEqual([]);
+      expect([...slidingDoorIds(roomOf('INWARD_LEFT'), sceneOf([], finish), catalogue(slider({ available })))]).toEqual(['door']);
+    }
+  });
+
   it('judges an opening by its first finish, like the editor does, when a scene holds two', () => {
     const two = [{ openingId: 'door', productId: 'doorp' }, { openingId: 'door', productId: 'hinged2' }];
     const hinged2 = { ...doorProduct(), productId: 'hinged2' };
