@@ -60,31 +60,35 @@ export function Radio({ testID, label, checked, disabled, onPress, hint }: {
   </Pressable>;
 }
 
-/** A picture card (P3-6g): drawing, plain name and one line; a radio of at least 44 pt. */
-export function Card({ testID, label, hint, art, checked, disabled, onPress }: {
-  testID: string; label: string; hint?: string; art: DrawingId; checked: boolean; disabled?: boolean; onPress: () => void;
+/**
+ * A picture card (P3-6g): drawing, plain name and one line; a radio of at least 44 pt. `picture` (P3-6h) replaces the
+ * small in-house drawing with an explanatory picture, given the ink colour of the card's state.
+ */
+export type CardPicture = (color: string) => ReactNode;
+export function Card({ testID, label, hint, art, picture, checked, disabled, onPress }: {
+  testID: string; label: string; hint?: string; art?: DrawingId; picture?: CardPicture; checked: boolean; disabled?: boolean; onPress: () => void;
 }) {
   const ro = useContext(StairDisabledContext);
   const off = !!disabled || ro;
   return <Pressable testID={testID} accessibilityRole="radio" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ checked, disabled: off }} disabled={off} onPress={onPress}
     style={({ pressed }) => ({ minHeight: 44, alignItems: 'center', gap: spacing[1], padding: spacing[2], borderRadius: radii.md, borderWidth: checked ? 2 : 1,
       borderColor: checked ? colors.copper[600] : colors.ink[200], backgroundColor: checked ? colors.copper[100] : colors.white, opacity: off ? 0.55 : pressed ? 0.75 : 1 })}>
-    <Drawing id={art} color={checked ? colors.copper[600] : colors.ink[700]} />
+    {picture ? picture(checked ? colors.copper[600] : colors.ink[700]) : art ? <Drawing id={art} color={checked ? colors.copper[600] : colors.ink[700]} /> : null}
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold, textAlign: 'center' }}>{label}</Text>
     {!!hint && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14], textAlign: 'center' }}>{hint}</Text>}
   </Pressable>;
 }
 
-/** A radio group: one row of equal-width options (wrapping on narrow screens); options with `art` become picture cards. */
+/** A radio group: one row of equal-width options (wrapping on narrow screens); options with `art` or `picture` become picture cards. */
 export function Choice<T extends string>({ id, label, value, options, onPick, disabled }: {
-  id: string; label: string; value: T; options: { value: T; label: string; disabled?: boolean; hint?: string; art?: DrawingId }[]; onPick: (v: T) => void; disabled?: boolean;
+  id: string; label: string; value: T; options: { value: T; label: string; disabled?: boolean; hint?: string; art?: DrawingId; picture?: CardPicture }[]; onPick: (v: T) => void; disabled?: boolean;
 }) {
   return <View testID={`stair-${id}`} accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: spacing[2] }}>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{label}</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-      {options.map((o) => <View key={o.value} style={{ flexGrow: 1, flexBasis: o.art ? '45%' : '30%' }}>
-        {o.art
-          ? <Card testID={`stair-${id}-${o.value}`} label={o.label} hint={o.hint} art={o.art} checked={value === o.value} disabled={disabled || o.disabled} onPress={() => onPick(o.value)} />
+      {options.map((o) => <View key={o.value} style={{ flexGrow: 1, flexBasis: o.art || o.picture ? '45%' : '30%' }}>
+        {o.art || o.picture
+          ? <Card testID={`stair-${id}-${o.value}`} label={o.label} hint={o.hint} art={o.art} picture={o.picture} checked={value === o.value} disabled={disabled || o.disabled} onPress={() => onPick(o.value)} />
           : <Radio testID={`stair-${id}-${o.value}`} label={o.label} checked={value === o.value} disabled={disabled || o.disabled} hint={o.hint} onPress={() => onPick(o.value)} />}
       </View>)}
     </View>

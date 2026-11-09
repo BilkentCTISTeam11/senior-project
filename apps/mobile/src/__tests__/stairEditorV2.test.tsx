@@ -186,7 +186,7 @@ describe('texts and errors', () => {
   const codes: Record<StairWarningCode, true> = {
     RISER_HIGH: true, RISER_LOW: true, TREAD_SHORT: true, BLONDEL: true, WIDTH_NARROW: true, RISER_UNEVEN: true, RISER_COUNT: true, RISE_INVALID: true,
     WINDER_NARROW: true, WINDER_GOING: true, WINDERS_UNFIT: true, WELL_COLUMN_CLAMPED: true, STRUCTURAL_NOTE: true, STAIRWELL_UNDER_WALL: true,
-    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true,
+    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true, STAIR_OVERLAP: true, STAIR_FLOOR_MISMATCH: true,
   };
   it.each(Object.keys(codes))('has en and tr warning text for %s', (code) => {
     expect((en.homes.stairs.editor.warn as Record<string, string>)[code]).toBeTruthy();

@@ -12,6 +12,8 @@ const ART: Record<StairPresetId, DrawingId> = {
   'u-landing-balusters': 'U',
   'u-winders-lowwall': 'WINDERS',
   'spiral-pole': 'SPIRAL',
+  'ours-1-2': 'WINDERS',
+  'ours-2-3': 'U',
 };
 
 /** P3-6g G3: "Hazır örnekler" — one card per ready example (a disabled one says "soon") and Undo for the last preset. */

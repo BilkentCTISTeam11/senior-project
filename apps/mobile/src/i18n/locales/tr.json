@@ -581,7 +581,9 @@
           "SPIRAL_GOING": "Yürüme çizgisinde basamak kısa ({{cm}} cm)",
           "SPIRAL_NARROW": "Basamağın iç ucu çok dar ({{cm}} cm)",
           "SPIRAL_DIAMETER": "Dönen merdiven çapı küçük ({{cm}} cm); rahat kullanım için 140 cm önerilir",
-          "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)"
+          "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)",
+          "STAIR_OVERLAP": "Bu merdiven başka bir merdivenle çakışıyor.",
+          "STAIR_FLOOR_MISMATCH": "Oda katın zemininden {{value}} m farklı kayıtlı."
         },
         "issues": {
           "SPACES_MISSING": "İki alanı da seç.",
@@ -625,10 +627,11 @@
           "down": "10 cm aşağı taşı",
           "rotate": "90° döndür",
           "flip": "Yönü çevir",
-          "help": "Merdiveni oraya taşımak için plana dokun.",
+          "help": "Merdiveni oraya taşımak için plana dokun; ya da parmağınla sürükle.",
           "noFit": "Merdiven bu alana sığmıyor.",
           "topOutside": "Merdivenin üst ucu üst kattaki alanın dışında kalıyor.",
-          "rotate15": "15° döndür"
+          "rotate15": "15° döndür",
+          "dragHint": "Merdiveni parmağınla sürükle"
         },
         "steps": {
           "toggle": "Basamakları tek tek gir",
@@ -714,7 +717,16 @@
             "finial": "Topuz",
             "finialFlat": "Düz",
             "finialBall": "Top",
-            "guard": "Üst kat boşluğunda korkuluk"
+            "guard": "Üst kat boşluğunda korkuluk",
+            "innerSide": "İç (boşluk tarafı)",
+            "outerSide": "Dış (duvar/oda tarafı)",
+            "leftSide": "Sol",
+            "rightSide": "Sağ",
+            "balusterStyle": "Dikme tipi",
+            "styleSQUARE": "Düz",
+            "styleTURNED": "Torna",
+            "guardStyle": "Kat boşluğu korkuluğu dikmesi",
+            "wallHandrailNote": "Duvara sabitlenen yuvarlak küpeşte (tutamak)."
           },
           "yonetmelik": {
             "show": "Yönetmelik",
@@ -842,13 +854,13 @@
           }
         },
         "help": {
-          "riserCount": "Rıht, bir basamağın yüksekliğidir; basamak sayısı arttıkça her rıht alçalır.",
-          "treadDepth": "Basamak derinliği, ayağınızı koyduğunuz yüzeyin ön-arka ölçüsüdür.",
-          "width": "Genişlik, merdivenin kolunun yan yana ölçüsüdür.",
-          "innerRadius": "İç yarıçap, balansman basamaklarının döndüğü ortadaki göbeğin yarıçapıdır.",
-          "flightGap": "Boşluk, iki merdiven kolu arasındaki açıklıktır.",
-          "edgeHeight": "Kenar yüksekliği, sahanlıkta ve üst kat kenarındaki korkuluğun yüksekliğidir.",
-          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur.",
+          "riserCount": "Basamak sayısı arttıkça her basamağın yüksekliği (rıht) azalır. İki kat arasındaki fark bu sayıya bölünür.",
+          "treadDepth": "Basamağa ayağını koyduğun yüzeyin önden arkaya ölçüsü. Çok kısa olursa ayak sığmaz.",
+          "width": "Merdivenin yan yana ölçüsü; yani bir kolun genişliği.",
+          "innerRadius": "Dönüşte yelpaze gibi dönen basamakların (balansman) etrafında döndüğü ortadaki dar sütunun yarıçapı.",
+          "flightGap": "U merdivende çıkış ve dönüş kolları arasındaki boş aralık.",
+          "edgeHeight": "Sahanlıktaki ve üst kat boşluğunun kenarındaki korkuluğun yerden yüksekliği.",
+          "railSpacing": "Korkuluktaki dikmeler (dik çubuklar) arasındaki boşluk. Çocuk güvenliği için dar tutulur.",
           "outerDiameter": "Merdivenin kapladığı dairenin çapı.",
           "poleDiameter": "Ortadaki taşıyıcı direğin kalınlığı.",
           "wellDiameter": "Ortadaki boşluğun çapı.",
@@ -878,6 +890,14 @@
           "spiral-pole": {
             "name": "Spiral, tek direkli",
             "hint": "merkez direk etrafında döner"
+          },
+          "ours-1-2": {
+            "name": "Bizim merdiven 1–2",
+            "hint": "U, balansmanlı, alçak duvar, duvara tutamak, torna dikmeli kat boşluğu"
+          },
+          "ours-2-3": {
+            "name": "Bizim merdiven 2–3",
+            "hint": "U, balansmanlı, açık göz, iç tarafta torna dikmeler"
           }
         },
         "presetApplied": "Örnek uygulandı: {{name}}",
@@ -900,7 +920,24 @@
           "derivedWidth": "Yürüme yolu genişliği",
           "derivedGoing": "Yürüme çizgisinde basamak derinliği"
         },
-        "previewFailed": "3B önizleme açılamadı"
+        "previewFailed": "3B önizleme açılamadı",
+        "levelsLabel": "3B'de gösterilen kat",
+        "levelAll": "Tümü",
+        "alignButton": "Zemine hizala",
+        "alignTitle": "Oda zemine hizalansın mı?",
+        "alignBody": "\"{{name}}\" odasının tamamı katın zemin seviyesine taşınır ve artık taramayla güncellenmez.",
+        "alignOthers": "Bu odayı kullanan diğer merdivenler:",
+        "alignConfirm": "Hizala",
+        "aligned": "Oda zemine hizalandı; rıht yüksekliği güncellendi.",
+        "info": {
+          "floorMismatch": {
+            "lowerBelow": "Alt oda katın zemininden {{value}} m aşağıda kayıtlı.",
+            "lowerAbove": "Alt oda katın zemininden {{value}} m yukarıda kayıtlı.",
+            "upperBelow": "Üst oda katın zemininden {{value}} m aşağıda kayıtlı.",
+            "upperAbove": "Üst oda katın zemininden {{value}} m yukarıda kayıtlı."
+          },
+          "autoWall": "Duvar algılandı: dış tarafa korkuluk yerine duvar tutamağı konuldu."
+        }
       },
       "diagram": {
         "plan": "Plan",

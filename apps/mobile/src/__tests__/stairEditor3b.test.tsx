@@ -50,6 +50,9 @@ const home = {
 const open = () => render(<StairEditor home={home} connectionId="cs1" onClose={jest.fn()} />, { wrapper });
 type Screen = Awaited<ReturnType<typeof open>>;
 const press = (screen: Screen, id: string) => fireEvent.press(screen.getByTestId(id));
+/** The draft messages only: the editor also sends `homeStair/view` (P3-6h), which has its own tests below. */
+const drafts = () => mockSend.mock.calls.map((c) => c[0] as { type: string; rev: number; params: Record<string, unknown> }).filter((m) => m.type === 'homeStair/draft');
+const views = () => mockSend.mock.calls.map((c) => c[0] as { type: string; levelId: string | null; mode: string; focus: string }).filter((m) => m.type === 'homeStair/view');
 const tick = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
 
 beforeEach(async () => {
@@ -89,10 +92,10 @@ describe('P3-6g 3B preview', () => {
     await press(screen, 'stair-preview-3d');
     await waitFor(() => expect(mockWeb.mounts).toBe(1));
     await tick(149);
-    expect(mockSend).not.toHaveBeenCalled();
+    expect(drafts()).toHaveLength(0);
     await tick(1);
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    const first = mockSend.mock.calls[0]![0];
+    expect(drafts()).toHaveLength(1);
+    const first = drafts()[0]!;
     expect(first).toMatchObject({ type: 'homeStair/draft', rev: 1, connectionId: 'cs1', spaceAId: 's-a', spaceBId: 's-b' });
     expect(first.params.riserCount).toBe(16);
     mockSend.mockClear();
@@ -102,8 +105,9 @@ describe('P3-6g 3B preview', () => {
     await tick(149);
     expect(mockSend).not.toHaveBeenCalled();
     await tick(1);
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ rev: 2, params: { riserCount: 18 } });
+    expect(drafts()).toHaveLength(1);
+    expect(mockSend).toHaveBeenCalledTimes(1); // editing the stair never re-sends the view
+    expect(drafts()[0]).toMatchObject({ rev: 2, params: { riserCount: 18 } });
   });
 
   it('resends the latest draft when the page reports ready, and shows the tick only for the latest acknowledged revision', async () => {
@@ -114,8 +118,8 @@ describe('P3-6g 3B preview', () => {
     await tick(150);
     mockSend.mockClear();
     await act(async () => { (mockWeb.props!.onReady as () => void)(); });
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ type: 'homeStair/draft', rev: 2 });
+    expect(drafts()).toHaveLength(1);
+    expect(drafts()[0]).toMatchObject({ type: 'homeStair/draft', rev: 2 });
     expect(screen.queryByTestId('stair-draft-tick')).toBeNull();
     await act(async () => { (mockWeb.props!.onDraftApplied as (r: number) => void)(1); });
     expect(screen.queryByTestId('stair-draft-tick')).toBeNull();
@@ -132,7 +136,7 @@ describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
     await press(screen, 'stair-preview-3d');
     await waitFor(() => expect(mockWeb.mounts).toBe(1));
     await tick(150);
-    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(drafts()).toHaveLength(1);
     await press(screen, 'stair-preview-plan');
     mockSend.mockClear();
     await press(screen, 'stair-riserCount-inc');
@@ -141,8 +145,9 @@ describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
     expect(mockSend).not.toHaveBeenCalled();
     await press(screen, 'stair-preview-3d');
     await tick(150);
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ type: 'homeStair/draft', params: { riserCount: 18 } });
+    expect(drafts()).toHaveLength(1);
+    expect(drafts()[0]).toMatchObject({ type: 'homeStair/draft', params: { riserCount: 18 } });
+    expect(views()).toHaveLength(1); // the view goes out once on switching back to 3B
   });
 
   it('the tick resets when the page is not ready (reload or remount)', async () => {
@@ -186,7 +191,7 @@ describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
     await press(screen, 'stair-preview-3d');
     await waitFor(() => expect(mockWeb.mounts).toBe(1));
     await tick(150);
-    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(drafts()).toHaveLength(1);
     expect(screen.queryByTestId('stair-draft-tick')).toBeNull();
     await act(async () => { (mockWeb.props!.onDraftApplied as (r: number) => void)(1); });
     expect(screen.getByTestId('stair-draft-tick')).toBeTruthy();
@@ -205,14 +210,14 @@ describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
     await press(screen, 'stair-preview-3d');
     await waitFor(() => expect(mockWeb.mounts).toBe(1));
     await tick(150);
-    expect(mockSend.mock.calls.at(-1)![0]).toMatchObject({
+    expect(drafts().at(-1)).toMatchObject({
       type: 'homeStair/draft', connectionId: 'cs1',
       params: { version: 3, type: 'SPIRAL', radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' } },
     });
     mockSend.mockClear();
     await press(screen, 'stair-outerDiameter-inc');
     await tick(150);
-    expect(mockSend.mock.calls.at(-1)![0].params.radial.outerRadius).toBeCloseTo(0.825, 5);
+    expect((drafts().at(-1)!.params as { radial: { outerRadius: number } }).radial.outerRadius).toBeCloseTo(0.825, 5);
   });
 });
 

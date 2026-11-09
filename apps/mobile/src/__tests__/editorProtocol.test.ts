@@ -15,3 +15,13 @@ it('ignores a host message over 32 KB', () => {
   expect(parseHostToWeb(JSON.stringify(big))).toBeNull();
   expect(parseHostToWeb(big)).toBeNull();
 });
+
+it('accepts the stair view message and rejects bad shapes (same samples as the web copy)', () => {
+  const view = { type: 'homeStair/view', levelId: 'l1', mode: 'only', focus: 'lower' };
+  expect(parseHostToWeb(view)).toEqual(view);
+  expect(parseHostToWeb(JSON.stringify({ ...view, levelId: null, mode: 'upTo', focus: 'pair' }))).toEqual({ ...view, levelId: null, mode: 'upTo', focus: 'pair' });
+  for (const patch of [{ levelId: '' }, { levelId: 'x'.repeat(65) }, { levelId: 3 }, { mode: 'all' }, { focus: 'both' }, { mode: undefined }, { focus: undefined }])
+    expect(parseHostToWeb({ ...view, ...patch })).toBeNull();
+  expect(parseHostToWeb({ type: 'homeStair/view', mode: 'only', focus: 'lower' })).toBeNull();
+  expect(parseWebToHost(view)).toBeNull(); // host → web only
+});

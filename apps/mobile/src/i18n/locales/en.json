@@ -584,7 +584,9 @@
           "SPIRAL_GOING": "The tread is short on the walking line ({{cm}} cm).",
           "SPIRAL_NARROW": "The inner end of a tread is very narrow ({{cm}} cm).",
           "SPIRAL_DIAMETER": "The curved stair diameter is small ({{cm}} cm); 140 cm is recommended for comfortable use.",
-          "SPIRAL_HEADROOM": "Little headroom to the step one turn above ({{cm}} cm)."
+          "SPIRAL_HEADROOM": "Little headroom to the step one turn above ({{cm}} cm).",
+          "STAIR_OVERLAP": "This stair overlaps another stair.",
+          "STAIR_FLOOR_MISMATCH": "The room is recorded {{value}} m off the floor of its storey."
         },
         "issues": {
           "SPACES_MISSING": "Choose both spaces.",
@@ -628,10 +630,11 @@
           "down": "Move down 10 cm",
           "rotate": "Rotate 90°",
           "flip": "Flip turn",
-          "help": "Tap the plan to move the staircase there.",
+          "help": "Tap the plan to move the staircase there, or drag it with your finger.",
           "noFit": "The staircase does not fit in this space.",
           "topOutside": "The top of the staircase ends outside the upper space.",
-          "rotate15": "Rotate 15°"
+          "rotate15": "Rotate 15°",
+          "dragHint": "Drag the stair with your finger"
         },
         "steps": {
           "toggle": "Enter steps one by one",
@@ -717,7 +720,16 @@
             "finial": "Finial",
             "finialFlat": "Flat",
             "finialBall": "Ball",
-            "guard": "Guard around the upper stairwell"
+            "guard": "Guard around the upper stairwell",
+            "innerSide": "Inner (well side)",
+            "outerSide": "Outer (wall/room side)",
+            "leftSide": "Left",
+            "rightSide": "Right",
+            "balusterStyle": "Baluster style",
+            "styleSQUARE": "Plain",
+            "styleTURNED": "Turned",
+            "guardStyle": "Stairwell guard baluster style",
+            "wallHandrailNote": "A round handrail fixed to the wall."
           },
           "yonetmelik": {
             "show": "Regulations",
@@ -845,13 +857,13 @@
           }
         },
         "help": {
-          "riserCount": "The riser is the height of one step; the more steps, the lower each riser.",
-          "treadDepth": "Tread depth is the front-to-back size of the surface you step on.",
-          "width": "Width is the side-to-side size of a flight.",
-          "innerRadius": "Core radius is the radius of the central post the winders turn around.",
-          "flightGap": "The gap is the opening between the two flights.",
-          "edgeHeight": "Edge height is the height of the railing on the landing and at the upper floor edge.",
-          "railSpacing": "Spacing is the gap between the railing bars.",
+          "riserCount": "The more steps, the lower each step is (the riser). The height between the two floors is divided by this number.",
+          "treadDepth": "How deep the surface is where you put your foot, front to back. Too short and your foot does not fit.",
+          "width": "How wide the stair is, side to side: the width of one flight.",
+          "innerRadius": "The radius of the narrow centre post that the winders (the fan-shaped steps at a turn) turn around.",
+          "flightGap": "On a U stair, the empty space between the up flight and the return flight.",
+          "edgeHeight": "How high the railing is above the floor on the landing and at the edge of the upper-floor opening.",
+          "railSpacing": "The gap between the balusters (the upright bars). Kept narrow for child safety.",
           "outerDiameter": "The width of the circle the stair covers.",
           "poleDiameter": "The thickness of the central support pole.",
           "wellDiameter": "The width of the open space in the middle.",
@@ -881,6 +893,14 @@
           "spiral-pole": {
             "name": "Spiral, single pole",
             "hint": "winds around a central pole"
+          },
+          "ours-1-2": {
+            "name": "Our stair 1–2",
+            "hint": "U, winders, low wall, wall handrail, turned-baluster stairwell guard"
+          },
+          "ours-2-3": {
+            "name": "Our stair 2–3",
+            "hint": "U, winders, open well, turned balusters on the inside"
           }
         },
         "presetApplied": "Example applied: {{name}}",
@@ -903,7 +923,24 @@
           "derivedWidth": "Walkway width",
           "derivedGoing": "Going on the walking line"
         },
-        "previewFailed": "3D preview could not open"
+        "previewFailed": "3D preview could not open",
+        "levelsLabel": "Floor shown in 3D",
+        "levelAll": "All",
+        "alignButton": "Align to floor",
+        "alignTitle": "Align this room to the floor?",
+        "alignBody": "The whole room \"{{name}}\" moves to the floor level of its storey and will no longer be updated by scanning.",
+        "alignOthers": "Other stairs that use this room:",
+        "alignConfirm": "Align",
+        "aligned": "Room aligned to the floor; the riser height was updated.",
+        "info": {
+          "floorMismatch": {
+            "lowerBelow": "The lower room is recorded {{value}} m below the floor of its storey.",
+            "lowerAbove": "The lower room is recorded {{value}} m above the floor of its storey.",
+            "upperBelow": "The upper room is recorded {{value}} m below the floor of its storey.",
+            "upperAbove": "The upper room is recorded {{value}} m above the floor of its storey."
+          },
+          "autoWall": "Wall detected: a wall handrail replaces the railing on the outer side."
+        }
       },
       "diagram": {
         "plan": "Plan",

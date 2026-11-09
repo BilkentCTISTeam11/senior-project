@@ -11,8 +11,9 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { toast } from '../ui';
 import i18n from '../i18n';
-import { homePlan, stairFootprintCentre, type HomePlanInput } from '@keyif/scene-engine';
+import { stairFootprintCentre, type HomePlanInput } from '@keyif/scene-engine';
 import { fitProjection } from '../rooms/HomeFloorPlan';
+import { editorFitExtent, stairFootprintOn } from '../capture/stairEditor/fitExtent';
 import { lastGestureWith, resetGestures } from '../test-utils/gestureMocks';
 import { stairWriteError } from '../capture/homeCapture.api';
 import { ApiError } from '@keyif/api-client';
@@ -353,28 +354,39 @@ describe('staircase placement preview', () => {
     await fireEvent.press(screen.getByTestId('stair-width-inc'));
     expect(screen.getAllByTestId('home-plan-stair-cs1').length).toBe(2); // the home screen's plan and the editor's preview
   });
+  // The editor's plan is framed by the frozen extent (both levels + the stair's footprint at open + 1 m), not by the level alone.
+  const editorProjection = () => {
+    const input = current as unknown as HomePlanInput;
+    return fitProjection(editorFitExtent(input, ['l1', 'l2'], stairFootprintOn(input, 'l1', 'cs1'))!, 340, 272);
+  };
+  const savedCentre = async (screen: Awaited<ReturnType<typeof open>>) => {
+    await fireEvent.press(screen.getByTestId('stair-save'));
+    await waitFor(() => expect(client.PATCH).toHaveBeenCalled());
+    return stairFootprintCentre(lastBody(client.PATCH).params as unknown as Parameters<typeof stairFootprintCentre>[0], 0, 2.8);
+  };
   it('moves the stair centre to the tapped plan point', async () => {
     const screen = await open();
     await openEditorFor(screen, 'cs1');
-    // The tap maps through the projection of the plan as drawn before the move (340 x 272 points, zoom 1).
-    const plan = homePlan(current as unknown as HomePlanInput, 'l1');
-    const p = fitProjection(plan.extent!, 340, 272);
+    // The tap maps through the frozen projection of the plan as drawn before the move (340 x 272 points, zoom 1).
+    const p = editorProjection();
     const tap: [number, number] = [60, 70];
     const expected: [number, number] = [(tap[0] - p.origin[0]) / p.pixelsPerMetre, (tap[1] - p.origin[1]) / p.pixelsPerMetre];
     await tapPlan(tap);
-    await fireEvent.press(screen.getByTestId('stair-save'));
-    await waitFor(() => expect(client.PATCH).toHaveBeenCalled());
-    const params = lastBody(client.PATCH).params as unknown as Parameters<typeof stairFootprintCentre>[0];
-    const centre = stairFootprintCentre(params, 0, 2.8);
+    const centre = await savedCentre(screen);
     expect(centre[0]).toBeCloseTo(expected[0], 3);
     expect(centre[1]).toBeCloseTo(expected[1], 3);
   });
-  it('ignores plan taps on the upper floor view', async () => {
+  it('places the stair from a tap on the upper floor view too (the same home frame)', async () => {
     const screen = await open();
     await openEditorFor(screen, 'cs1');
     await fireEvent.press(screen.getByTestId('stair-plan-view-upper'));
-    await tapPlan([60, 60]);
-    expect(screen.getByTestId('stair-save').props.accessibilityState.disabled).toBe(true);
+    const p = editorProjection();
+    const tap: [number, number] = [60, 70];
+    await tapPlan(tap);
+    expect(screen.getByTestId('stair-save').props.accessibilityState.disabled).toBe(false);
+    const centre = await savedCentre(screen);
+    expect(centre[0]).toBeCloseTo((tap[0] - p.origin[0]) / p.pixelsPerMetre, 3);
+    expect(centre[1]).toBeCloseTo((tap[1] - p.origin[1]) / p.pixelsPerMetre, 3);
   });
   it('nudges, rotates and flips with the buttons', async () => {
     const screen = await open();

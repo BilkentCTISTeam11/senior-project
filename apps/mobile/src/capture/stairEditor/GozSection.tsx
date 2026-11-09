@@ -5,6 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { colors } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { cardOf, Choice, EPS, round3, SectionBox, Stepper, SwitchRow } from './controls';
+import { WellOptionPicture, type WellOptionMode } from './StairDiagrams';
+
+const pic = (mode: WellOptionMode) => (color: string) => <WellOptionPicture mode={mode} color={color} />;
 
 type Props = { view: NormalizedStairParams; dispatch: (a: StairEditorAction) => void };
 
@@ -28,10 +31,10 @@ export function GozSection({ view, dispatch }: Props) {
     {gap <= 0 && <Text testID="stair-well-needs-gap" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('goz.needsGap')}</Text>}
     <Choice id="well-mode" label={L('goz.mode')} value={wellChoice} disabled={gap <= 0}
       options={[
-        { value: 'OPEN', ...cardOf(t, 'OPEN') },
-        { value: 'COLUMN', ...cardOf(t, 'COLUMN'), disabled: columnTooTight, hint: columnTooTight ? L('goz.columnNeedsGap') : cardOf(t, 'COLUMN').hint },
-        { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL') },
-        { value: 'FULL', ...cardOf(t, 'FULL') },
+        { value: 'OPEN', ...cardOf(t, 'OPEN'), art: undefined, picture: pic('OPEN') },
+        { value: 'COLUMN', ...cardOf(t, 'COLUMN'), art: undefined, picture: pic('COLUMN'), disabled: columnTooTight, hint: columnTooTight ? L('goz.columnNeedsGap') : cardOf(t, 'COLUMN').hint },
+        { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL'), art: undefined, picture: pic('LOW_WALL') },
+        { value: 'FULL', ...cardOf(t, 'FULL'), art: undefined, picture: pic('FULL') },
       ]}
       onPick={(choice) => {
         if (choice === 'OPEN' || choice === 'COLUMN') { dispatch({ type: 'setWellMode', mode: choice }); return; }

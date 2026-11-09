@@ -1,8 +1,10 @@
 import {
-  createStairEditorState, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
-  stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
-  type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
+  createStairEditorState, homeStairs, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
+  stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
+  stairFootprintCentre, stairSpaceFloorY,
+  type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
 import { Component, lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -10,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
 import type { PanelHandle } from '../panel/handle';
 import type { PanelWebViewProps } from '../panel/PanelWebView';
-import { HomeFloorPlan } from '../rooms/HomeFloorPlan';
+import { HomeFloorPlan, type StairDragPhase } from '../rooms/HomeFloorPlan';
 import { usePinnedPlan } from '../rooms/pinnedPlan';
 import { usePlanScrollLock } from '../rooms/planScrollLock';
 import { ConfirmDialog } from '../rooms/RoomDialogs';
@@ -19,10 +21,11 @@ import { announce } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { AppBar, Button, toast } from '../ui';
 import {
-  addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateStair, type HomeDetail, type HomeSpaceView,
+  addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateHomeSpace, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
 import { defaultStairSpaces, stairContext, stairEligible } from './homeStairList';
 import { cardOf, Choice, EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
+import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
@@ -44,6 +47,9 @@ class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNo
 const DRAFT_DEBOUNCE_MS = 150;
 const EMBED_HOME_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const noop = () => {};
+/** The id the draft footprint carries in the plan while the stair is not saved yet (the same as the web editor). */
+const DRAFT_ID = 'stair-draft';
+const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
 const COLLAPSED_ROWS = 4;
 const cmText = (m: number) => String(Math.round(m * 1000) / 10);
 const fieldOf = (path: string | number | undefined) => (['width', 'riserCount', 'treadDepth', 'flightSplit', 'landingDepth', 'turn', 'steps', 'origin', 'direction'].includes(String(path)) ? String(path) : 'other');
@@ -88,6 +94,28 @@ function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: (
   </Modal>;
 }
 
+/** "Zemine hizala" confirm: the whole room moves, scanning no longer updates it, and the other stairs that use the room are named. */
+function AlignDialog({ name, others, busy, onCancel, onConfirm }: { name: string; others: string[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
+  return <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
+    <View testID="stair-align-dialog" accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: spacing[5] }}>
+      <View style={{ backgroundColor: colors.white, borderRadius: radii.card, padding: spacing[5], gap: spacing[3] }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{L('alignTitle')}</Text>
+        <Text testID="stair-align-body" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('alignBody', { name })}</Text>
+        {others.length > 0 && <View testID="stair-align-others" style={{ gap: spacing[1] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('alignOthers')}</Text>
+          {others.map((o, i) => <Text key={`${o}-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{'\u2022 '}{o}</Text>)}
+        </View>}
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing[2] }}>
+          <Button testID="stair-align-cancel" variant="ghost" disabled={busy} onPress={onCancel}>{L('cancel')}</Button>
+          <Button testID="stair-align-confirm" loading={busy} onPress={onConfirm}>{L('alignConfirm')}</Button>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
 function warningText(t: (k: string, o?: Record<string, unknown>) => string, w: StairWarning) {
   return t(`homes.stairs.editor.warn.${w.code}`, { cm: cmText(w.value), count: Math.round(w.value) });
 }
@@ -98,7 +126,7 @@ function warningText(t: (k: string, o?: Record<string, unknown>) => string, w: S
  * from the new home, then the draft fields are put back). The plan preview and placement controls come with c2b.
  */
 export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail; connectionId: string | null; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ctx = stairContext(home);
   const [state, setState] = useState<StairEditorState>(() => {
     const row = connectionId ? home.connections.find((c) => c.id === connectionId && c.kind === 'STAIR') : undefined;
@@ -109,6 +137,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [view, setView] = useState<'lower' | 'upper'>('lower');
+  /** P3-6h: the 3B level chip, 'all' or a level id (the default is the lower level of the stair, drawn alone). */
+  const [chip, setChip] = useState<string>(() => home.spaces.find((sp) => sp.id === state.lowerSpaceId)?.levelId ?? 'all');
+  /** The space the "Zemine hizala" confirm is about. */
+  const [align, setAlign] = useState<string | null>(null);
+  /** The stair's centre minus the finger at the moment a plan drag started (the stair does not jump to the finger). */
+  const dragOffset = useRef<Vec2>([0, 0]);
+  /** The centre the stair was last moved to during a drag. */
+  const dragLast = useRef<Vec2>([0, 0]);
   // P3-6g: Plan / 3B preview. The WebView mounts on the first 3B tap and stays mounted (R7).
   const [preview, setPreview] = useState<'plan' | '3d'>('plan');
   const [opened3d, setOpened3d] = useState(false);
@@ -131,14 +167,15 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const removing = useRef(false);
 
-  const dispatch = (action: StairEditorAction) => { if (busy) return; setState((s) => stairEditorReducer(s, action, ctx)); };
+  // Drag bookkeeping (dragStart / dragEnd) bypasses the busy guard: a pending drag snapshot must always be closed, or it leaks into undo.
+  const dispatch = (action: StairEditorAction) => { if (busy && action.type !== 'dragStart' && action.type !== 'dragEnd') return; setState((s) => stairEditorReducer(s, action, ctx)); };
   const say = (text: string) => { announce(text); setAnnounceText((a) => ({ n: a.n + 1, text })); };
 
   const d = state.draft;
   // The plan preview: the home with this stair's STAIR row replaced by the draft (or the draft appended for a new stair).
   const draftHome = useMemo(() => {
     if (!state.lowerSpaceId || !state.upperSpaceId) return home;
-    const row = { id: state.connectionId ?? 'stair-draft', kind: 'STAIR' as const, openingAId: null, openingBId: null, params: state.draft as unknown as Record<string, unknown>,
+    const row = { id: state.connectionId ?? DRAFT_ID, kind: 'STAIR' as const, openingAId: null, openingBId: null, params: state.draft as unknown as Record<string, unknown>,
       source: 'USER' as const, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, stale: false };
     return { ...home, connections: state.connectionId ? home.connections.map((c) => (c.id === state.connectionId ? row : c)) : [...home.connections, row] } as HomeDetail;
   }, [home, state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId]);
@@ -165,15 +202,70 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const resetApplied = useCallback(() => setAppliedRev(0), []);
   const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') { setOpened3d(true); if (previewFailed.current) { previewFailed.current = false; setPreviewTry((n) => n + 1); } } };
   const levelOf = (id: string | null) => home.spaces.find((x) => x.id === id)?.levelId;
-  const planLevelId = (view === 'lower' ? levelOf(state.lowerSpaceId) : levelOf(state.upperSpaceId)) ?? undefined;
+  const lowerLevel = levelOf(state.lowerSpaceId);
+  const upperLevel = levelOf(state.upperSpaceId);
+  const planLevelId = (view === 'lower' ? lowerLevel : upperLevel) ?? undefined;
+  const stairId = state.connectionId ?? DRAFT_ID;
+
+  // P3-6h h3.1: the 3B level chips: "Tümü" plus every level from the stair's lower to its upper one.
+  const chipLevels = useMemo(() => {
+    const sorted = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder);
+    const lo = sorted.findIndex((l) => l.id === lowerLevel);
+    const hi = sorted.findIndex((l) => l.id === upperLevel);
+    if (lo < 0) return [];
+    return hi >= lo ? sorted.slice(lo, hi + 1) : [sorted[lo]!];
+  }, [home.levels, lowerLevel, upperLevel]);
+  const activeChip = chip === 'all' ? 'all' : chipLevels.some((l) => l.id === chip) ? chip : (chipLevels[0]?.id ?? 'all');
+  // The camera frame comes from the spaces only (the page derives it from `focus`): a level chip frames that level's room, "Tümü" the pair.
+  const focusKind: 'pair' | 'lower' | 'upper' = activeChip !== 'all' && activeChip === lowerLevel ? 'lower' : activeChip !== 'all' && activeChip === upperLevel ? 'upper' : 'pair';
+  const viewMessage = useMemo(() => ({
+    type: 'homeStair/view' as const, levelId: activeChip === 'all' ? (upperLevel ?? lowerLevel ?? null) : activeChip,
+    mode: activeChip === 'all' ? ('upTo' as const) : ('only' as const), focus: focusKind,
+  }), [activeChip, upperLevel, lowerLevel, focusKind]);
+  const latestView = useRef(viewMessage);
+  useEffect(() => { latestView.current = viewMessage; }, [viewMessage]);
+  const sendView = useCallback(() => { webRef.current?.sendToPage(latestView.current); }, []);
+  // The view goes out on every change while 3B is showing, on switching to 3B and after every `ready` (the page keeps no view across a reload).
+  useEffect(() => { if (opened3d && show3d) sendView(); }, [viewMessage, opened3d, show3d, sendView]);
+  const handleReady = useCallback(() => { sendDraft(); sendView(); }, [sendDraft, sendView]);
+
+  // P3-6h h3.2: the plan extent is frozen per (lower level, upper level): moving the stair never rescales the plan.
+  // A rebase (409 reload) re-keys it too: the re-placed rooms must not be clipped by an extent computed from the old home.
+  const [rebases, setRebases] = useState(0);
+  const extentKey = `${lowerLevel ?? ''}|${upperLevel ?? ''}|${rebases}|${home.updatedAt}`;
+  const computeExtent = (): PlanBounds | undefined => editorFitExtent(planInput(draftHome), [lowerLevel, upperLevel], stairFootprintOn(planInput(draftHome), lowerLevel, stairId)) ?? undefined;
+  const [frozen, setFrozen] = useState<{ key: string; extent: PlanBounds | undefined }>(() => ({ key: extentKey, extent: computeExtent() }));
+  if (frozen.key !== extentKey) setFrozen({ key: extentKey, extent: computeExtent() });
+  const fitExtent = frozen.extent;
+  // The stair as the home derives it (railings with their auto-wall report, overlap) for the info rows.
+  const derived = useMemo(() => homeStairs(draftHome as unknown as HomeStairsInput).find((st) => st.connectionId === stairId) ?? null, [draftHome, stairId]);
   const placement = stairEditorPlacement(state, ctx);
   const stepsSum = stairEditorStepsSum(state, ctx);
   const changed = JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]) !== initial;
   const requestClose = () => { if (busy) return; if (changed) setConfirmDiscard(true); else onClose(); };
   const rise = stairEditorRise(state, ctx);
+  const latest = useRef({ dispatch, d: state.draft, rise });
+  useEffect(() => { latest.current = { dispatch, d: state.draft, rise }; });
   const validation = stairEditorValidation(state, ctx);
   const warnings = stairEditorWarnings(state, ctx);
   const readOnly = stairEditorReadOnly(state);
+  const canDrag = !readOnly && !!state.lowerSpaceId && !!state.upperSpaceId;
+  const overlaps = placement.overlapsOther || (derived?.warnings.some((w) => w.code === 'STAIR_OVERLAP') ?? false);
+  // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
+  const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
+  const infos = warnings.filter((w) => w.severity === 'info');
+  const autoWall = derived?.railings?.autoWall;
+  const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
+  const metres = (n: number) => Math.abs(n).toFixed(2).replace('.', i18n.language === 'tr' ? ',' : '.');
+  const spaceById = (id: string | null) => home.spaces.find((x) => x.id === id);
+  const spaceName = (id: string | null) => spaceById(id)?.room.name ?? t('homes.stairs.unknownSpace');
+  /** "Zemine hizala" needs a reference floor: another placed room on the space's level (none: the button is hidden). */
+  const canAlign = (spaceId: string) => { const sp = spaceById(spaceId); return !!sp && levelFloorReference(planInput(home), sp.levelId, sp.id) !== null; };
+  const alignOf = align ? spaceById(align) : undefined;
+  const alignOthers = align
+    ? home.connections.filter((c) => c.kind === 'STAIR' && !c.stale && c.id !== state.connectionId && (c.spaceAId === align || c.spaceBId === align))
+      .map((c) => t('homes.stairs.row', { lower: spaceName(c.spaceAId), upper: spaceName(c.spaceBId) }))
+    : [];
   const v2 = stairEditorV2View(state);
   const compliance = stairEditorCompliance(state, ctx, { hasLift });
   const payload = stairEditorSavePayload(state, ctx);
@@ -198,6 +290,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     const base = createStairEditorState(freshCtx, row ? { connection: { id: row.id, spaceAId: row.spaceAId, spaceBId: row.spaceBId, params: row.params } } : {});
     if (!mounted.current) return;
     setState((cur) => ({ ...base, draft: cur.draft, lowerSpaceId: cur.lowerSpaceId, upperSpaceId: cur.upperSpaceId }));
+    setRebases((n) => n + 1);
     setError(L('errors.conflict'));
   }
   async function save() {
@@ -229,6 +322,56 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     } finally { removing.current = false; if (mounted.current) setConfirmDelete(false); }
   }
 
+  /** P3-6h h3.2: the plan reports the raw finger point; the stair follows it by the offset it was grabbed at. A cancel keeps the last position. */
+  const onStairDrag = useCallback((point: Vec2, phase: StairDragPhase) => {
+    const { dispatch: run, d: draft, rise: r } = latest.current;
+    if (phase === 'start') {
+      run({ type: 'dragStart' });
+      const c = r ? stairFootprintCentre(draft, r.lowerY, r.upperY) : point;
+      dragOffset.current = [c[0] - point[0], c[1] - point[1]];
+      dragLast.current = c;
+      return;
+    }
+    if (phase === 'cancel') { run({ type: 'dragEnd' }); return; }
+    const target: Vec2 = [point[0] + dragOffset.current[0], point[1] + dragOffset.current[1]];
+    // A move to where the stair already is (a click without a drag) is not sent: float noise there would count as a change.
+    if (Math.abs(target[0] - dragLast.current[0]) > 1e-9 || Math.abs(target[1] - dragLast.current[1]) > 1e-9) {
+      dragLast.current = target;
+      run({ type: 'moveCentreTo', point: target });
+    }
+    // 'end' carries the last point: it is applied first (it may be the first real move), then the pending undo snapshot is dropped.
+    if (phase === 'end') run({ type: 'dragEnd' });
+  }, []);
+  const pickSpace = (which: 'lower' | 'upper', id: string) => {
+    // P3-6h: choosing a room shows its level alone in 3B and frames that room.
+    const chosen = spaceById(id);
+    if (chosen) setChip(chosen.levelId);
+    dispatch(which === 'lower' ? { type: 'setSpaces', lowerSpaceId: id, upperSpaceId: state.upperSpaceId } : { type: 'setSpaces', lowerSpaceId: state.lowerSpaceId, upperSpaceId: id });
+  };
+  /** "Zemine hizala": the space's floor moves to the level's reference; a stale base answers 409 (reload, keep the draft). */
+  async function alignSpace() {
+    if (!alignOf || busy) return;
+    const reference = levelFloorReference(planInput(home), alignOf.levelId, alignOf.id);
+    if (reference === null) { setAlign(null); return; } // no other room on the level: nothing to align to (close the confirm)
+    setBusy(true); setError('');
+    try {
+      await updateHomeSpace(home.id, alignOf.id, { elevation: reference, baseUpdatedAt: home.updatedAt });
+      if (mounted.current) setAlign(null);
+      say(L('aligned'));
+    } catch (reason) {
+      if (mounted.current) setAlign(null);
+      const mapped = stairWriteError(reason);
+      try {
+        // A 404 here is the space (or home) PATCH, not the stair: the editor stays open and shows the generic error.
+        if (mapped.kind === 'conflict') await rebase();
+        else if (mapped.kind === 'gone') toast.show(t('common.error'));
+        else setError(t('common.error'));
+      } catch { if (mounted.current) setError(t('common.error')); }
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
   const widthM = d.width;
   const stepper = (id: string, name: string, valueText: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, disabled = false, help?: string) =>
     <Stepper key={id} id={id} name={name} help={help} valueText={valueText} canDec={!disabled && value > min + EPS} canInc={!disabled && value < max - EPS}
@@ -243,14 +386,21 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <View style={{ flex: 1 }}><Radio testID="stair-preview-3d" label={L('view3d')} checked={preview === '3d'} onPress={() => choosePreview('3d')} /></View>
       {tickVisible && <Text testID="stair-draft-tick" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{'\u2713 '}{L('draftUpdated')}</Text>}
     </View>}
+    {show3d && chipLevels.length > 0 && <View testID="stair-level-chips" accessibilityRole="radiogroup" accessibilityLabel={L('levelsLabel')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+      <View style={{ flexGrow: 1, minWidth: 84 }}><Radio testID="stair-level-chip-all" label={L('levelAll')} checked={activeChip === 'all'} onPress={() => setChip('all')} /></View>
+      {chipLevels.map((l) => <View key={l.id} style={{ flexGrow: 1, minWidth: 84 }}>
+        <Radio testID={`stair-level-chip-${l.id}`} label={l.name} checked={activeChip === l.id} onPress={() => setChip(l.id)} />
+      </View>)}
+    </View>}
     {!show3d && <>
       <View testID="stair-plan-view" accessibilityRole="radiogroup" accessibilityLabel={L('placement.view')} style={{ flexDirection: 'row', gap: spacing[2] }}>
         {(['lower', 'upper'] as const).map((v) => <View key={v} style={{ flex: 1 }}>
           <Radio testID={`stair-plan-view-${v}`} label={L(v === 'lower' ? 'placement.viewLower' : 'placement.viewUpper')} checked={view === v} onPress={() => setView(v)} />
         </View>)}
       </View>
-      <HomeFloorPlan home={draftHome} levelId={planLevelId} onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
-        onPlanPress={view === 'lower' ? (point) => dispatch({ type: 'moveCentreTo', point }) : undefined} />
+      <HomeFloorPlan home={draftHome} levelId={planLevelId} onScrollLock={pinned ? undefined : planScroll.onMultiTouch} {...(fitExtent ? { fitExtent } : {})}
+        onPlanPress={(point) => dispatch({ type: 'moveCentreTo', point })} {...(canDrag ? { dragStairId: stairId, onStairDrag } : {})} />
+      {canDrag && <Text testID="stair-drag-hint" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{L('placement.dragHint')}</Text>}
     </>}
     {/* Rotating to landscape and back unmounts this branch (landscape has no 3B), so the WebView may remount; accepted, the tick resets via onNotReady. */}
     {pinned && opened3d && can3d && <View testID="stair-3d" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -258,7 +408,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <PreviewBoundary key={previewTry} onFail={() => { previewFailed.current = true; }} fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
         <Suspense fallback={null}>
           <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
-            handleRef={webRef} onReady={sendDraft} onNotReady={resetApplied} onDraftApplied={setAppliedRev} />
+            handleRef={webRef} onReady={handleReady} onNotReady={resetApplied} onDraftApplied={setAppliedRev} />
         </Suspense>
       </PreviewBoundary>
     </View>}
@@ -285,9 +435,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           onUndo={() => { dispatch({ type: 'undo' }); say(L('undone')); }} />
         <Text testID="stair-announce" accessibilityLiveRegion="polite" key={announceText.n} style={{ height: 1, opacity: 0 }}>{announceText.text}</Text>
         <SpacePicker id="lower" title={L('lowerSpace')} home={home} selectedId={state.lowerSpaceId} otherId={state.upperSpaceId}
-          onPick={(id) => dispatch({ type: 'setSpaces', lowerSpaceId: id, upperSpaceId: state.upperSpaceId })} />
+          onPick={(id) => pickSpace('lower', id)} />
         <SpacePicker id="upper" title={L('upperSpace')} home={home} selectedId={state.upperSpaceId} otherId={state.lowerSpaceId}
-          onPick={(id) => dispatch({ type: 'setSpaces', lowerSpaceId: state.lowerSpaceId, upperSpaceId: id })} />
+          onPick={(id) => pickSpace('upper', id)} />
         {excluded > 0 && <Text testID="stair-excluded-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('excluded', { count: excluded })}</Text>}
 
         <Choice id="type" label={L('type')} value={d.type}
@@ -372,9 +522,17 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('notes')}</Text>
           {placement.fitsLower === false && <Text testID="stair-warning-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.noFit')}</Text>}
           {placement.topEdgeInUpper === false && <Text testID="stair-warning-TOP_OUTSIDE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.topOutside')}</Text>}
-          {warnings.length === 0 && placement.fitsLower !== false && placement.topEdgeInUpper !== false && <Text testID="stair-no-warnings" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('noNotes')}</Text>}
-          {warnings.map((w) => <Text key={w.code} testID={`stair-warning-${w.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{warningText(t, w)}</Text>)}
+          {comfort.length === 0 && !overlaps && placement.fitsLower !== false && placement.topEdgeInUpper !== false && <Text testID="stair-no-warnings" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('noNotes')}</Text>}
+          {overlaps && <Text testID="stair-warning-STAIR_OVERLAP" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('warn.STAIR_OVERLAP')}</Text>}
+          {comfort.map((w) => <Text key={w.code} testID={`stair-warning-${w.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{warningText(t, w)}</Text>)}
         </View>
+        {(infos.length > 0 || hasAutoWall) && <View testID="stair-info" style={{ gap: spacing[2] }}>
+          {infos.map((w) => <View key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} testID={`stair-info-${w.code}`} style={{ gap: spacing[1] }}>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) })}</Text>
+            {w.spaceId && !readOnly && canAlign(w.spaceId) && <Button testID={`stair-align-${w.side ?? 'lower'}`} size="sm" variant="secondary" disabled={busy} onPress={() => setAlign(w.spaceId!)}>{L('alignButton')}</Button>}
+          </View>)}
+          {hasAutoWall && <Text testID="stair-info-autoWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.autoWall')}</Text>}
+        </View>}
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
         {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
@@ -387,6 +545,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
       </ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
+      {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
     </View>
     </GestureHandlerRootView>

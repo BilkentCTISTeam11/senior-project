@@ -1,5 +1,5 @@
 import { StairParamsSchema } from '@keyif/scene-schema';
-import { stairSpaceFloorY, stairWarnings, type StairEditorContext, type StairType } from '@keyif/scene-engine';
+import { homeStairs, stairSpaceFloorY, type HomeStairsInput, type StairEditorContext, type StairType } from '@keyif/scene-engine';
 import type { HomeDetail, HomeSpaceView } from './homeCapture.api';
 
 /** P3-6c c2a: what the home screen's staircase card and the editor's pickers need from the home. Pure. */
@@ -39,11 +39,13 @@ export interface StairRow {
 export function stairRows(home: HomeDetail): StairRow[] {
   const ctx = stairContext(home);
   const name = (id: string | null) => home.spaces.find((s) => s.id === id)?.room.name ?? null;
+  // P3-6h h3.3: the count is HomeStair.warnings (comfort, overlap, ...) without the info notes (floor mismatch).
+  const derived = new Map(homeStairs(home as unknown as HomeStairsInput).map((s) => [s.connectionId, s]));
   return home.connections.filter((c) => c.kind === 'STAIR').map((c) => {
     const parsed = StairParamsSchema.safeParse(c.params);
     const lowerY = stairSpaceFloorY(ctx, c.spaceAId);
     const upperY = stairSpaceFloorY(ctx, c.spaceBId);
-    const warnings = parsed.success && lowerY !== null && upperY !== null ? stairWarnings(parsed.data, lowerY, upperY).length : 0;
+    const warnings = parsed.success && lowerY !== null && upperY !== null ? (derived.get(c.id)?.warnings.filter((w) => w.severity !== 'info').length ?? 0) : 0;
     return {
       row: {
         id: c.id, lowerName: name(c.spaceAId), upperName: name(c.spaceBId), hasParams: parsed.success,
