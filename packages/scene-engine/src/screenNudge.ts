@@ -8,7 +8,14 @@
  * Azimuth convention (radians): the angle of the camera-to-target direction projected onto the XZ plane, `atan2(fx, fz)` with
  * `f = target - camera`. 0 looks towards +z, pi/2 towards +x, pi (or -pi) towards -z, -pi/2 towards -x.
  * With y up the screen-right direction is `(-fz, fx)` and screen-up (away from the viewer) is `(fx, fz)`.
+ *
+ * Plan aligned to the walls (see `homeViewAngle`): with a view angle `a` the plan is drawn turned by `a`, so the arrows move
+ * along the walls: the plan's right is `rotate([1, 0], -a)` and its up `rotate([0, -1], -a)`. In 3B the snapping to a multiple of
+ * 90 degrees is done in the wall frame (the screen vectors are turned by `a`, snapped, and turned back by `-a`). With no angle
+ * (0, the default) every result is the unrotated one.
  */
+import { rotatePlanPoint } from './homeView';
+
 export type NudgeDirection = 'left' | 'right' | 'up' | 'down';
 export type NudgeView = 'plan' | '3d';
 
@@ -37,20 +44,31 @@ export function cameraAzimuth(camera: { x: number; z: number }, target: { x: num
  * axis. At the exact 45 degree diagonals the x axis wins (stable: the default dollhouse view then maps like the plan).
  * A non-finite azimuth gives the plan axes.
  */
-export function screenAxes(azimuth: number): ScreenAxes {
-  if (!Number.isFinite(azimuth)) return PLAN_AXES;
+export function screenAxes(azimuth: number, viewAngle = 0): ScreenAxes {
+  if (!Number.isFinite(azimuth)) return planAxes(viewAngle);
   const fx = Math.sin(azimuth), fz = Math.cos(azimuth);
-  const rx = -fz, rz = fx;
+  const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
+  // The screen-right direction in the wall frame (the home frame turned by the view angle), where the snapping happens.
+  const [rx, rz] = rotatePlanPoint([-fz, fx], angle);
   const right: [number, number] = Math.abs(rx) >= Math.abs(rz) - TIE_EPS
     ? [rx >= 0 ? 1 : -1, 0]
     : [0, rz >= 0 ? 1 : -1];
   // up = right rotated by -90 degrees: (rz, -rx); `+ 0` turns -0 into 0.
-  return { right: [right[0], right[1]], up: [right[1] + 0, -right[0] + 0] };
+  const up: [number, number] = [right[1] + 0, -right[0] + 0];
+  if (angle === 0) return { right: [right[0], right[1]], up };
+  return { right: rotatePlanPoint(right, -angle), up: rotatePlanPoint(up, -angle) };
+}
+
+/** The plan's own axes for a view angle: right and up on screen, as home vectors. */
+export function planAxes(viewAngle = 0): ScreenAxes {
+  const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
+  if (angle === 0) return PLAN_AXES;
+  return { right: rotatePlanPoint([1, 0], -angle), up: rotatePlanPoint([0, -1], -angle) };
 }
 
 /** The nudge action for an arrow. On the plan (or with no azimuth yet) the arrows keep their plan meaning. */
-export function nudgeFor(dir: NudgeDirection, view: NudgeView, azimuth: number | null | undefined, step: number = NUDGE_STEP): { type: 'nudge'; dx: number; dz: number } {
-  const axes = view === '3d' && azimuth !== null && azimuth !== undefined ? screenAxes(azimuth) : PLAN_AXES;
+export function nudgeFor(dir: NudgeDirection, view: NudgeView, azimuth: number | null | undefined, step: number = NUDGE_STEP, viewAngle = 0): { type: 'nudge'; dx: number; dz: number } {
+  const axes = view === '3d' && azimuth !== null && azimuth !== undefined ? screenAxes(azimuth, viewAngle) : planAxes(viewAngle);
   const sign = dir === 'right' || dir === 'up' ? 1 : -1;
   const axis = dir === 'left' || dir === 'right' ? axes.right : axes.up;
   return { type: 'nudge', dx: sign * axis[0] * step + 0, dz: sign * axis[1] * step + 0 };

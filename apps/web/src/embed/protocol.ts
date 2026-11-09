@@ -67,6 +67,12 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
   z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),
+  /**
+   * P3-6h: the draft stair is dragged in 3B (editor mode). `point` is the pointer's ray on the horizontal plane at the stair's
+   * lower floor, home metres `[x, z]` (raw pointer; the host keeps the grab offset like it does for the plan drag). `start` on press,
+   * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
+   */
+  z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;

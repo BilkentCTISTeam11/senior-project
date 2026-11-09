@@ -640,7 +640,8 @@
           "noFit": "The staircase does not fit in this space.",
           "topOutside": "The top of the staircase ends outside the upper space.",
           "rotate15": "Rotate 15°",
-          "dragHint": "Drag the stair with your finger"
+          "dragHint": "Drag the stair with your finger",
+          "dragHint3d": "You can drag the staircase in 3D too"
         },
         "steps": {
           "toggle": "Enter steps one by one",

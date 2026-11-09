@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Box, Pencil } from 'lucide-react-native';
-import { useState } from 'react';
+import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
@@ -24,6 +25,8 @@ export default function HomeScreen() {
   const home = useHome(id);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const data = home.data;
+  // The plan is drawn aligned to the walls: one angle per home.
+  const viewAngle = useMemo(() => (data ? homeViewAngle(data as unknown as HomePlanInput) : 0), [data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const roomActions = useHomeRoomActions(data);
   const guarded = useHomeWriteGuard(id);
   const planScroll = usePlanScrollLock();
@@ -42,7 +45,7 @@ export default function HomeScreen() {
     <ScrollView testID="home-scroll" scrollEnabled={planScroll.scrollEnabled} contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
       <Text style={{ color: colors.ink[500] }}>{t('homes.summary', { rooms: data.spaces.length, floors: data.levels.length })}</Text>
       <Card testID="home-plan-card">
-        <HomeFloorPlan home={data} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
+        <HomeFloorPlan home={data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
           onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />
       </Card>
       <HomeStairsCard home={data} />

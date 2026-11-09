@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cameraAzimuth, nudgeFor, screenAxes } from './screenNudge';
+import { cameraAzimuth, nudgeFor, planAxes, screenAxes } from './screenNudge';
+import { rotatePlanPoint } from './homeView';
 
 const deg = (d: number) => (d * Math.PI) / 180;
 
@@ -92,5 +93,63 @@ describe('nudgeFor', () => {
     expect(a.dx + b.dx).toBe(0);
     expect(a.dz + b.dz).toBe(0);
     expect(a.dz).toBe(0.25);
+  });
+});
+
+describe('plan aligned to the walls (view angle)', () => {
+  const a16 = deg(-16); // a home whose walls run at +16 degrees
+  const unit = (v: readonly [number, number]) => Math.hypot(v[0], v[1]);
+
+  it('on the plan the arrows move along the walls: right is the wall direction, up is the wall normal', () => {
+    const right = nudgeFor('right', 'plan', null, 1, a16);
+    expect(right.dx).toBeCloseTo(Math.cos(deg(16)), 9);
+    expect(right.dz).toBeCloseTo(Math.sin(deg(16)), 9);
+    const up = nudgeFor('up', 'plan', null, 1, a16);
+    // screen up is -z on the screen; as a home vector it is the wall frame's -z, turned back
+    expect(up.dx).toBeCloseTo(Math.sin(deg(16)), 9);
+    expect(up.dz).toBeCloseTo(-Math.cos(deg(16)), 9);
+    expect(nudgeFor('left', 'plan', null, 1, a16).dx).toBeCloseTo(-right.dx, 9);
+    expect(nudgeFor('down', 'plan', null, 1, a16).dz).toBeCloseTo(-up.dz, 9);
+  });
+
+  it('a screen vector turned by the view angle is exactly the screen arrow (home = rotate(screen, -angle))', () => {
+    const r = nudgeFor('right', 'plan', null, 0.1, a16);
+    const onScreen = rotatePlanPoint([r.dx, r.dz], a16); // home -> screen
+    expect(onScreen[0]).toBeCloseTo(0.1, 12);
+    expect(onScreen[1]).toBeCloseTo(0, 12);
+  });
+
+  it('step scales the move and a zero or missing angle keeps the old exact values', () => {
+    expect(nudgeFor('right', 'plan', null, 0.1, 0)).toEqual({ type: 'nudge', dx: 0.1, dz: 0 });
+    expect(nudgeFor('up', 'plan', null)).toEqual({ type: 'nudge', dx: 0, dz: -0.1 });
+    expect(unit([nudgeFor('right', 'plan', null, 0.5, a16).dx, nudgeFor('right', 'plan', null, 0.5, a16).dz])).toBeCloseTo(0.5, 12);
+  });
+
+  it('in 3B the snap uses the wall axes: the 45 degree default camera still maps like the plan, along the walls', () => {
+    // The default dollhouse camera sits at wall-frame (+x, +z); in the home frame that offset is turned by -angle.
+    const offset = rotatePlanPoint([Math.SQRT1_2, Math.SQRT1_2], -a16);
+    const az = cameraAzimuth({ x: offset[0], z: offset[1] }, { x: 0, z: 0 });
+    for (const dir of ['left', 'right', 'up', 'down'] as const) {
+      const three = nudgeFor(dir, '3d', az, 1, a16);
+      const plan = nudgeFor(dir, 'plan', null, 1, a16);
+      expect(three.dx).toBeCloseTo(plan.dx, 9);
+      expect(three.dz).toBeCloseTo(plan.dz, 9);
+    }
+  });
+
+  it('in 3B turning the camera by a quarter turn re-snaps in the wall frame', () => {
+    const base = deg(-135);
+    const rightA = screenAxes(base, a16).right;
+    const rightB = screenAxes(base + deg(90), a16).right;
+    // A quarter turn of the camera turns the right arrow by a quarter turn of the wall frame: perpendicular, same length.
+    expect(rightA[0] * rightB[0] + rightA[1] * rightB[1]).toBeCloseTo(0, 9);
+    expect(unit(rightB)).toBeCloseTo(1, 9);
+    // and each is a wall axis: turning it onto the screen gives a unit axis vector
+    const s = rotatePlanPoint(rightB, a16);
+    expect(Math.min(Math.abs(s[0]), Math.abs(s[1]))).toBeLessThan(1e-9);
+  });
+
+  it('a non-finite azimuth gives the plan axes of the angle', () => {
+    expect(screenAxes(Number.NaN, a16)).toEqual(planAxes(a16));
   });
 });

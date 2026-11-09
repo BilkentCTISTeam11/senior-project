@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, homeViewAngle } from '@keyif/scene-engine';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -82,6 +82,8 @@ export function HomeDetailPage() {
   const levelId = home && (picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(home));
   const level = levels.find((l) => l.id === levelId);
   const plan = useMemo(() => (home && levelId ? homePlan(home, levelId) : null), [home, levelId]);
+  // The plan and the 3D default camera are aligned to the walls: one angle per home.
+  const viewAngle = useMemo(() => (home ? homeViewAngle(home) : 0), [home?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedSpace = home?.spaces.find((s) => s.id === selected);
   // The 3D view draws lower levels too, so a selected room may sit on another level than the tab.
   const selectedPlan = useMemo(
@@ -159,12 +161,12 @@ export function HomeDetailPage() {
       <TabPanel idPrefix={VIEWS} id={view}>
         {view === 'plan' ? (
           <div ref={planRef}>
-            <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} />
+            <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
           </div>
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={levelId} levelMode={onlyLevel ? 'only' : 'upTo'} selectedSpaceId={selected} onSelect={setSelected} />
+              <HomeDollhouse home={home} levelId={levelId} levelMode={onlyLevel ? 'only' : 'upTo'} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
             </Suspense>
           </DollhouseBoundary>
         )}

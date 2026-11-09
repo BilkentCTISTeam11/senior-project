@@ -125,3 +125,19 @@ it('reports homeStair/camera to onCameraAzimuth, ignores a bad azimuth and works
   expect(plain.options.fail).not.toHaveBeenCalled();
   await plain.hook.unmount();
 });
+
+it('reports homeStair/drag to onStairDrag with the point and phase, ignores bad shapes and works when unset', async () => {
+  const send = jest.fn();
+  const onStairDrag = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/vendor', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), onStairDrag }));
+  for (const phase of ['start', 'move', 'end', 'cancel'] as const) await act(async () => { hook.result.current.onMessage({ type: 'homeStair/drag', phase, point: [1.25, -3] }); });
+  expect(onStairDrag.mock.calls).toEqual([[[1.25, -3], 'start'], [[1.25, -3], 'move'], [[1.25, -3], 'end'], [[1.25, -3], 'cancel']]);
+  await act(async () => { hook.result.current.onMessage({ type: 'homeStair/drag', phase: 'drop', point: [1, 2] }); });
+  await act(async () => { hook.result.current.onMessage({ type: 'homeStair/drag', phase: 'move', point: [1] }); });
+  expect(onStairDrag).toHaveBeenCalledTimes(4);
+  await hook.unmount();
+  const plain = await setup();
+  await act(async () => { plain.hook.result.current.onMessage({ type: 'homeStair/drag', phase: 'move', point: [1, 2] }); });
+  expect(plain.options.fail).not.toHaveBeenCalled();
+  await plain.hook.unmount();
+});

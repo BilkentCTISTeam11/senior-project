@@ -3,14 +3,14 @@ import { OrbitControls } from '@react-three/drei';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DoubleSide, TOUCH, type BufferGeometry, type Object3D } from 'three';
+import { DoubleSide, Raycaster, TOUCH, Vector2, type BufferGeometry, type Object3D } from 'three';
 import { cameraAzimuth, homeDollhouseRooms, homeDollhouseStairs, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { throttle } from '../lib/throttle';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
-  clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs,
+  clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, pointerNdc, rayPlanePoint, roomWallVisibility, stairMainShown, STAIR_DRAG_THRESHOLD, upperLevelShown, visibleRooms, visibleStairs,
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
@@ -158,26 +158,37 @@ interface StairGeos {
   upper: BufferGeometry | null;
 }
 
+/** P3-6h: the phases of a stair drag in 3B; `cancel` means the gesture was aborted (a second finger, the system): the stair keeps its last position. */
+export type StairDragPhase = 'start' | 'move' | 'end' | 'cancel';
+export type StairDragHandler = (point: [number, number], phase: StairDragPhase) => void;
+
+/** The parts of a pointer event the stair drag reads (R3F's ThreeEvent and the DOM PointerEvent both have them). */
+interface DragPointer { clientX: number; clientY: number; pointerId?: number; button?: number; stopPropagation?: () => void }
+
 interface ZoomApi {
   zoom: (factor: number) => void;
   reset: () => void;
 }
 
-function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, reduced, apiRef }: {
+function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
+  viewAngle: number;
   bounds: DollhouseBounds | null;
   selectedSpaceId: string | null;
   highlightSpaceIds: HighlightSpaceIds | undefined;
   onSelect: (spaceId: string) => void;
   onAzimuth: ((azimuth: number) => void) | undefined;
+  dragStairId: string | undefined;
+  onStairDrag: StairDragHandler | undefined;
   reduced: boolean;
   apiRef: MutableRefObject<ZoomApi | null>;
 }) {
   const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const registry = useRef<Registry>(new Map());
@@ -214,14 +225,14 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
 
   const reset = useCallback(() => {
     cancelTween();
-    const [x, y, z] = isometricPosition(frame);
+    const [x, y, z] = isometricPosition(frame, viewAngle);
     camera.position.set(x, y, z);
     controls.current?.target.set(...frame.target);
     controls.current?.update();
     camera.lookAt(...frame.target);
     applyVisibility();
     settleAzimuth();
-  }, [camera, frame, applyVisibility, cancelTween, settleAzimuth]);
+  }, [camera, frame, viewAngle, applyVisibility, cancelTween, settleAzimuth]);
 
   /** P3-6h: tween the camera and the orbit target to the new frame (400 ms, ease-in-out), starting from where they are now. */
   const flyTo = useCallback(() => {
@@ -231,7 +242,7 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
       position: [camera.position.x, camera.position.y, camera.position.z],
       target: target ? [target.x, target.y, target.z] : frame.target,
     };
-    const to: CameraFrame = { position: isometricPosition(frame), target: frame.target };
+    const to: CameraFrame = { position: isometricPosition(frame, viewAngle), target: frame.target };
     let start: number | null = null;
     const step = (now: number) => {
       start ??= now;
@@ -246,12 +257,12 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
       if (t >= 1) settleAzimuth();
     };
     tween.current = requestAnimationFrame(step);
-  }, [camera, frame, applyVisibility, cancelTween, settleAzimuth]);
+  }, [camera, frame, viewAngle, applyVisibility, cancelTween, settleAzimuth]);
 
   // Frame on mount (instant); when the shown levels or the focus change fly there, unless reduced motion asks for a jump.
   const mounted = useRef(false);
   useEffect(() => cancelTween, [cancelTween]);
-  const frameKey = [...frame.target, frame.radius].map((n) => n.toFixed(3)).join('|');
+  const frameKey = [...frame.target, frame.radius, viewAngle].map((n) => n.toFixed(3)).join('|');
   useLayoutEffect(() => {
     if (!mounted.current || reduced) reset();
     else flyTo();
@@ -289,6 +300,87 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
     return () => { apiRef.current = null; };
   }, [apiRef, reset, camera, applyVisibility, minDistance, maxDistance]);
 
+  // P3-6h: drag the stair in 3B. A pointer down on the draft stair's mesh turns the orbit controls off for the gesture; the pointer is
+  // raycast onto the horizontal plane at the stair's lower floor and the home x/z is reported (moves coalesced to one per animation
+  // frame). A press that never moves 4 px is a tap: 'start' then 'end', no 'move'. A second finger cancels; the stair keeps its place.
+  const dragCallback = useRef(onStairDrag);
+  useEffect(() => { dragCallback.current = onStairDrag; });
+  const raycaster = useMemo(() => new Raycaster(), []);
+  const drag = useRef<{ pointerId: number | undefined; planeY: number; startClient: [number, number]; moved: boolean; last: [number, number]; pending: [number, number] | null; raf: number | null; stop: () => void } | null>(null);
+  const planePoint = useCallback((clientX: number, clientY: number, planeY: number): [number, number] | null => {
+    const rect = gl?.domElement?.getBoundingClientRect?.();
+    const ndc = rect ? pointerNdc(rect, [clientX, clientY]) : null;
+    if (!ndc) return null;
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(new Vector2(ndc[0], ndc[1]), camera);
+    const { origin, direction } = raycaster.ray;
+    return rayPlanePoint([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z], planeY);
+  }, [gl, camera, raycaster]);
+  const finishDrag = useCallback((phase: 'end' | 'cancel', at?: [number, number] | null) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    d.stop();
+    if (d.raf !== null) cancelAnimationFrame(d.raf);
+    if (controls.current) controls.current.enabled = true;
+    // The move still waiting for its frame is delivered before the end, so the stair ends where the pointer did.
+    const final = at ?? d.pending;
+    if (final && d.moved) { d.last = final; dragCallback.current?.(final, 'move'); }
+    dragCallback.current?.(d.last, phase);
+  }, []);
+  useEffect(() => () => finishDrag('cancel'), [finishDrag]);
+  const beginDrag = useCallback((stair: DrawnStair, e: DragPointer) => {
+    if (!dragCallback.current || e.button !== undefined && e.button !== 0) return;
+    if (drag.current) { finishDrag('cancel'); return; }
+    const start = planePoint(e.clientX, e.clientY, stair.lowerY);
+    if (!start) return;
+    e.stopPropagation?.();
+    cancelTween();
+    if (controls.current) controls.current.enabled = false;
+    const same = (ev: PointerEvent) => ev.pointerId === undefined || drag.current?.pointerId === undefined || ev.pointerId === drag.current.pointerId;
+    const onMove = (ev: PointerEvent) => {
+      const d = drag.current;
+      if (!d || !same(ev)) return;
+      if (!d.moved) {
+        if (Math.hypot(ev.clientX - d.startClient[0], ev.clientY - d.startClient[1]) < STAIR_DRAG_THRESHOLD) return;
+        d.moved = true;
+      }
+      const p = planePoint(ev.clientX, ev.clientY, d.planeY);
+      if (!p) return;
+      d.pending = p;
+      if (d.raf === null) {
+        d.raf = requestAnimationFrame(() => {
+          const cur = drag.current;
+          if (!cur) return;
+          cur.raf = null;
+          const q = cur.pending;
+          cur.pending = null;
+          if (q) { cur.last = q; dragCallback.current?.(q, 'move'); }
+        });
+      }
+    };
+    const onUp = (ev: PointerEvent) => {
+      const d = drag.current;
+      if (!d || !same(ev)) return;
+      finishDrag('end', d.moved ? planePoint(ev.clientX, ev.clientY, d.planeY) : null);
+    };
+    const onCancel = (ev: PointerEvent) => { if (same(ev)) finishDrag('cancel'); };
+    // Another pointer going down (a second finger) aborts the drag.
+    const onOtherDown = (ev: PointerEvent) => { if (!same(ev)) finishDrag('cancel'); };
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('pointerdown', onOtherDown);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('pointerdown', onOtherDown);
+    drag.current = { pointerId: e.pointerId, planeY: stair.lowerY, startClient: [e.clientX, e.clientY], moved: false, last: start, pending: null, raf: null, stop };
+    dragCallback.current(start, 'start');
+  }, [planePoint, finishDrag, cancelTween]);
+
   return (
     <>
       <ambientLight intensity={0.9} />
@@ -316,7 +408,7 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
         const g = stairGeos.get(stair.connectionId);
         if (!g) return null;
         return (
-          <group key={stair.connectionId}>
+          <group key={stair.connectionId} {...(onStairDrag && stair.connectionId === dragStairId ? { onPointerDown: (e: DragPointer) => beginDrag(stair, e) } : {})}>
             {showMain && g.main && <mesh name={`stair-${stair.connectionId}`} geometry={g.main}><Mat color={STAIR} offset /></mesh>}
             {showUpper && g.upper && <mesh name={`stair-upper-${stair.connectionId}`} geometry={g.upper}><Mat color={STAIR} offset /></mesh>}
           </group>
@@ -363,9 +455,24 @@ export interface HomeDollhouseProps {
    * orbit changes (throttled to about 100 ms) and once after a frame or fly-to settles. The stair editor's arrows follow it.
    */
   onCameraAzimuth?: (azimuthRad: number) => void;
+  /**
+   * P3-6h: plan aligned to the walls (radians, `homeViewAngle`). The default camera keeps its 45 degree iso view but measures it from
+   * the wall axes, so the home is seen corner-on whatever angle it was captured at. Default 0: measured from home x/z.
+   */
+  viewAngle?: number;
+  /** P3-6h: connection id of the stair that can be dragged in 3B; needs `onStairDrag` and the stair drawn (its main part). */
+  dragStairId?: string;
+  /**
+   * P3-6h: stair drag in 3B. A pointer down on the stair's mesh switches the orbit controls off until the gesture ends, so one finger
+   * (or the mouse) on the stair moves it while one elsewhere still orbits. The point is the pointer's ray on the horizontal plane at
+   * the stair's lower floor, home metres `[x, z]`: the RAW pointer position, like the plan drag (the caller keeps the grab offset).
+   * 'start' on press, 'move' at most once per animation frame once the pointer moved 4 px, 'end' on release (a tap gives start and
+   * end only), 'cancel' when the gesture is aborted (a second finger, the system).
+   */
+  onStairDrag?: StairDragHandler;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -413,7 +520,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   );
   const onError = useCallback(() => setFailed(true), []);
   // The initial camera only: a later frame change is applied imperatively by the scene, and selection never moves it.
-  const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: isometricPosition(frame) }));
+  const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: isometricPosition(frame, viewAngle) }));
 
   if (failed) {
     return <div role="alert" data-testid="home-dollhouse-error" className="grid h-64 place-items-center rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-700">{t('homes.dollhouse.unavailable')}</div>;
@@ -436,7 +543,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

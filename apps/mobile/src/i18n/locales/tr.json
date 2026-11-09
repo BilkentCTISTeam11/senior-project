@@ -637,7 +637,8 @@
           "noFit": "Merdiven bu alana sığmıyor.",
           "topOutside": "Merdivenin üst ucu üst kattaki alanın dışında kalıyor.",
           "rotate15": "15° döndür",
-          "dragHint": "Merdiveni parmağınla sürükle"
+          "dragHint": "Merdiveni parmağınla sürükle",
+          "dragHint3d": "Merdiveni 3B'de de sürükleyebilirsin"
         },
         "steps": {
           "toggle": "Basamakları tek tek gir",

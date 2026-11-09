@@ -6,6 +6,7 @@ import {
   createStairEditorState,
   defaultPlanLevel,
   homeStairs,
+  homeViewAngle,
   levelFloorReference,
   spaceFocus,
   stairEditorCanUndo,
@@ -187,8 +188,18 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
 
   // P3-6g G1: the 3B preview follows the draft; the revision bumps 150 ms after the last change (trailing), only while 3B is open.
   const seenDraft = useRef(draftHome);
+  const latestHome = useRef(draftHome);
+  useEffect(() => { latestHome.current = draftHome; });
+  // While the stair is dragged in 3B the preview follows at most every 150 ms (leading timer kept) instead of waiting for the pointer to rest.
+  const dragging3d = useRef(false);
+  const dragTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (dragTimer.current !== null) clearTimeout(dragTimer.current); }, []);
   useEffect(() => {
     if (view !== '3d' || seenDraft.current === draftHome) { if (view !== '3d') seenDraft.current = draftHome; return; }
+    if (dragging3d.current) {
+      if (dragTimer.current === null) dragTimer.current = setTimeout(() => { dragTimer.current = null; seenDraft.current = latestHome.current; setRev((r) => r + 1); }, DRAFT_DEBOUNCE_MS);
+      return;
+    }
     const timer = setTimeout(() => { seenDraft.current = draftHome; setRev((r) => r + 1); }, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [draftHome, view]);
@@ -219,9 +230,13 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   }, [home, activeChip, lowerLevel, upperLevel, state.lowerSpaceId, state.upperSpaceId]);
   const highlight = useMemo(() => ({ ...(state.lowerSpaceId ? { lower: state.lowerSpaceId } : {}), ...(state.upperSpaceId ? { upper: state.upperSpaceId } : {}) }), [state.lowerSpaceId, state.upperSpaceId]);
 
+  // The plan and the 3B default camera are aligned to the walls ("the way I look at it"): one angle per home, never per draft.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const viewAngle = useMemo(() => homeViewAngle(home), [home.id]);
+
   // P3-6h h2.2: the plan extent is frozen per (lower level, upper level): moving the stair never rescales the plan.
   const extentKey = `${lowerLevel ?? ''}|${upperLevel ?? ''}`;
-  const computeExtent = (): PlanBounds | undefined => editorFitExtent(draftHome, [lowerLevel, upperLevel], stairFootprintOn(draftHome, lowerLevel, connectionId ?? DRAFT_ID)) ?? undefined;
+  const computeExtent = (): PlanBounds | undefined => editorFitExtent(draftHome, [lowerLevel, upperLevel], stairFootprintOn(draftHome, lowerLevel, connectionId ?? DRAFT_ID), 1, viewAngle) ?? undefined;
   const [frozen, setFrozen] = useState<{ key: string; extent: PlanBounds | undefined }>(() => ({ key: extentKey, extent: computeExtent() }));
   if (frozen.key !== extentKey) setFrozen({ key: extentKey, extent: computeExtent() });
   const fitExtent = frozen.extent;
@@ -273,13 +288,15 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const azimuth = useRef<number | null>(null);
   const onCameraAzimuth = useCallback((a: number) => { azimuth.current = a; }, []);
   useEffect(() => { if (view !== '3d') azimuth.current = null; }, [view]);
-  const nudge = (dir: 'left' | 'right' | 'up' | 'down') => request(nudgeFor(dir, view, azimuth.current, NUDGE));
+  const nudge = (dir: 'left' | 'right' | 'up' | 'down') => request(nudgeFor(dir, view, azimuth.current, NUDGE, viewAngle));
   const holdLeft = useHoldRepeat(() => nudge('left'));
   const holdRight = useHoldRepeat(() => nudge('right'));
   const holdUp = useHoldRepeat(() => nudge('up'));
   const holdDown = useHoldRepeat(() => nudge('down'));
   /** P3-6h h2.6: the plan reports the raw pointer; the stair follows it by the offset it was grabbed at. */
-  const onStairDrag = (point: Vec2, phase: 'start' | 'move' | 'end') => {
+  const onStairDrag = (point: Vec2, phase: 'start' | 'move' | 'end' | 'cancel') => {
+    // A cancelled 3B drag (a second finger) keeps the stair where it is and closes the undo step.
+    if (phase === 'cancel') { request({ type: 'dragEnd' }); return; }
     if (phase === 'start') {
       request({ type: 'dragStart' });
       const c = rise ? stairFootprintCentre(d, rise.lowerY, rise.upperY) : point;
@@ -289,6 +306,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     request({ type: 'moveCentreTo', point: [point[0] + grabOffset.current[0], point[1] + grabOffset.current[1]] });
     // 'end' carries the last point: it is applied first (it may be the first real move), then the pending undo snapshot is dropped.
     if (phase === 'end') request({ type: 'dragEnd' });
+  };
+  /** P3-6h: the same drag from the 3B pointer; the preview follows throttled while it lasts. */
+  const onStairDrag3d = (point: Vec2, phase: 'start' | 'move' | 'end' | 'cancel') => {
+    dragging3d.current = phase === 'start' || phase === 'move';
+    onStairDrag(point, phase);
   };
   const turnOf = d.turn ?? 'LEFT';
 
@@ -579,7 +601,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 {view === 'plan' ? (
                   planLevel && (
                     <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })}
-                      {...(fitExtent ? { fitExtent } : {})} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag, onStairRotate: (dir: 1 | -1) => request({ type: 'rotate', quarterTurns: dir }) } : {})} />
+                      {...(fitExtent ? { fitExtent } : {})} viewAngle={viewAngle} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag, onStairRotate: (dir: 1 | -1) => request({ type: 'rotate', quarterTurns: dir }) } : {})} />
                   )
                 ) : (
                   <div className="space-y-2">
@@ -592,7 +614,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                     <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-72">
                       <DollhouseBoundary>
                         <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
-                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} onCameraAzimuth={onCameraAzimuth} />}
+                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} onCameraAzimuth={onCameraAzimuth} viewAngle={viewAngle} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag: onStairDrag3d } : {})} />}
                         </Suspense>
                       </DollhouseBoundary>
                     </div>
@@ -601,6 +623,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               </TabPanel>
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.planHint')}</p>
               {view === 'plan' && canDrag && <p data-testid="stair-drag-hint" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint')}</p>}
+              {view === '3d' && canDrag && <p data-testid="stair-drag-hint-3d" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint3d')}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
                 <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} {...holdLeft}><ArrowLeft className={icon} aria-hidden /></button>

@@ -396,3 +396,48 @@ it('plain page: a homeUpdatedAt is ignored (drafts are editor-only)', async () =
   act(() => { window.__keyifHostReceive?.(draftMsg({ homeUpdatedAt: '2099-01-01T00:00:00.000Z' })); });
   expect(state.refetch).not.toHaveBeenCalled();
 });
+
+// ---- P3-6h: drag the draft stair in 3B, plan aligned to the walls ----
+it('editor mode: the draft stair is draggable (new draft: stair-draft, edited stair: its id) and the drag posts homeStair/drag', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  await render('/embed/home/h1?editor=1');
+  // Before a draft arrives there is nothing to drag.
+  expect(last().dragStairId).toBeUndefined();
+  expect(last().onStairDrag).toBeUndefined();
+  act(() => { window.__keyifHostReceive?.(draftMsg()); });
+  expect(last().dragStairId).toBe('stair-draft');
+  const drag = last().onStairDrag as (p: [number, number], phase: string) => void;
+  expect(drag).toBeTypeOf('function');
+  const posted = () => messages(postMessage).filter((m) => m.type === 'homeStair/drag');
+  drag([1.25, 2.5], 'start');
+  drag([1.5, 2.75], 'move');
+  drag([1.75, 3], 'end');
+  drag([1.75, 3], 'cancel');
+  expect(posted()).toEqual([
+    { type: 'homeStair/drag', phase: 'start', point: [1.25, 2.5] },
+    { type: 'homeStair/drag', phase: 'move', point: [1.5, 2.75] },
+    { type: 'homeStair/drag', phase: 'end', point: [1.75, 3] },
+    { type: 'homeStair/drag', phase: 'cancel', point: [1.75, 3] },
+  ]);
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 2, connectionId: 'st1' })); });
+  expect(last().dragStairId).toBe('st1');
+});
+
+it('plain page: no stair drag is wired up', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1');
+  expect(last().dragStairId).toBeUndefined();
+  expect(last().onStairDrag).toBeUndefined();
+});
+
+it('passes the wall-aligned view angle of the home to the dollhouse, in the plain page and in the editor (0 for an axis-aligned home)', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  expect(last().viewAngle).toBe(0);
+  act(() => root.unmount());
+  const turned = (poly2: number[][]) => poly2.map(([x = 0, z = 0]) => [x * Math.cos(0.3) - z * Math.sin(0.3), x * Math.sin(0.3) + z * Math.cos(0.3)]);
+  state.home = { ...stairHome, spaces: stairHome.spaces.map((s) => ({ ...s, room: { ...s.room, floorPolygon: turned(poly) } })) };
+  await render('/embed/home/h1');
+  expect(last().viewAngle as number).toBeCloseTo(-0.3, 6);
+});

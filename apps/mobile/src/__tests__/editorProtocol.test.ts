@@ -33,6 +33,16 @@ it('accepts the 3B camera azimuth and rejects bad shapes (same samples as the we
     expect(parseWebToHost(bad)).toBeNull();
 });
 
+it('accepts the 3B stair drag and rejects bad shapes (same samples as the web copy)', () => {
+  const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
+  expect(parseWebToHost(drag)).toEqual(drag);
+  expect(parseWebToHost(JSON.stringify(drag))).toEqual(drag);
+  for (const phase of ['start', 'move', 'end', 'cancel']) expect(parseWebToHost({ ...drag, phase })).toEqual({ ...drag, phase });
+  for (const bad of [{ ...drag, phase: 'drop' }, { ...drag, phase: undefined }, { ...drag, point: [1] }, { ...drag, point: [1, 2, 3] }, { ...drag, point: ['1', 2] }, { ...drag, point: [Number.NaN, 2] }, { ...drag, point: [1, Infinity] }, { ...drag, point: undefined }, { type: 'homeStair/drag' }])
+    expect(parseWebToHost(bad)).toBeNull();
+  expect(parseHostToWeb(drag)).toBeNull(); // web → host only
+});
+
 it('accepts an optional homeUpdatedAt on the stair draft and rejects bad values', () => {
   expect(parseHostToWeb({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' })).toEqual({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' });
   for (const bad of ['', 'x'.repeat(65), 5, null]) expect(parseHostToWeb({ ...draft, homeUpdatedAt: bad })).toBeNull();

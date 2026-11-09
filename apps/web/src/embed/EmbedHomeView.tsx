@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useBlocker, useParams, useSearchParams } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
-import { defaultPlanLevel, spaceFocus, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
+import { defaultPlanLevel, homeViewAngle, spaceFocus, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
 import { StairParamsSchema } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
@@ -157,6 +157,10 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   // The editor's arrows follow the screen: the host gets the 3B camera azimuth, throttled (the dollhouse throttles too; this is the wire's own limit).
   const cameraOut = useMemo(() => throttle((azimuth: number) => postToHost({ type: 'homeStair/camera', azimuth }), CAMERA_THROTTLE_MS), []);
   useEffect(() => () => cameraOut.cancel(), [cameraOut]);
+  // 3B drag of the draft stair (editor mode): the dollhouse reports the pointer on the stair's floor plane (already one move per animation frame).
+  const dragOut = useCallback((point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => postToHost({ type: 'homeStair/drag', phase, point }), []);
+  // The default camera is measured from the walls (like the host's plan): one angle per home.
+  const viewAngle = useMemo(() => (fetched ? homeViewAngle(fetched) : 0), [fetched?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (sentReady.current) return;
@@ -220,6 +224,8 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               levelMode={levelMode}
               highlightSpaceIds={editor ? highlight : undefined}
               onCameraAzimuth={editor ? cameraOut.call : undefined}
+              viewAngle={viewAngle}
+              {...(editor && shownDraft ? { dragStairId: shownDraft.connectionId ?? 'stair-draft', onStairDrag: dragOut } : {})}
             />
           </Suspense>
         </DollhouseBoundary>

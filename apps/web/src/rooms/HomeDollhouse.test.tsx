@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PerspectiveCamera, BufferGeometry, TOUCH } from 'three';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PerspectiveCamera, BufferGeometry, TOUCH, Vector3 } from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
 import HomeDollhouse, { type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
@@ -10,8 +10,8 @@ import type { HomeDetail } from './homes.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const gl = vi.hoisted(() => ({ fail: false, invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, cameraProp: undefined as unknown }));
-const ctl = vi.hoisted(() => ({ props: {} as Record<string, unknown>, api: undefined as undefined | { target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
+const gl = vi.hoisted(() => ({ fail: false, invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, cameraProp: undefined as unknown, renderer: undefined as unknown }));
+const ctl = vi.hoisted(() => ({ props: {} as Record<string, unknown>, api: undefined as undefined | { enabled?: boolean; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (o?.count === undefined ? key : `${key}:${o.count}`) }),
 }));
@@ -22,7 +22,7 @@ vi.mock('@react-three/fiber', () => ({
     if (gl.fail) throw new Error('WebGL unavailable');
     return <div data-testid="canvas" data-frameloop={frameloop}>{children}</div>;
   },
-  useThree: (select: (s: unknown) => unknown) => select({ camera: gl.camera, invalidate: gl.invalidate }),
+  useThree: (select: (s: unknown) => unknown) => select({ camera: gl.camera, invalidate: gl.invalidate, gl: gl.renderer }),
 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
@@ -63,7 +63,7 @@ async function render(h: HomeDetail, levelId: string, onSelect = vi.fn(), select
   await act(async () => { root!.render(<HomeDollhouse home={h} levelId={levelId} selectedSpaceId={selected} onSelect={onSelect} />); });
   return onSelect;
 }
-beforeEach(() => { gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => { gl.renderer = undefined; gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; element.remove(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const floors = () => [...element.querySelectorAll('mesh[name^="floor-"]')].map((m) => m.getAttribute('name'));
@@ -483,4 +483,166 @@ it('stops reporting after unmount', async () => {
   root = undefined;
   await act(async () => { vi.advanceTimersByTime(500); });
   expect(seen).not.toHaveBeenCalled();
+});
+
+// ---- Plan aligned to the walls: the default camera is measured from the wall axes ----
+const deg = (d: number) => (d * Math.PI) / 180;
+it('viewAngle keeps the 45 degree iso view but measures it from the wall axes (the arrows agree with the plan)', async () => {
+  const angle = deg(-16);
+  const seen = vi.fn();
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} focus={FOCUS} viewAngle={angle} onCameraAzimuth={seen} />); });
+  // The initial camera prop and the framed camera are on the same side: wall-frame (+x, +z) turned back into the home frame.
+  const initial = (gl.cameraProp as { position: [number, number, number] }).position;
+  expect(initial).toEqual(isometricPosition({ target: [2, 1.5, 1.5], radius: 4 }, angle));
+  const azimuth = seen.mock.calls[0]![0] as number;
+  // Seen on screen the home axes are turned by the view angle: 3B's right/up snap to the same wall axes as the plan's.
+  expect(engine.screenAxes(azimuth, angle).right[0]).toBeCloseTo(engine.planAxes(angle).right[0], 9);
+  expect(engine.screenAxes(azimuth, angle).right[1]).toBeCloseTo(engine.planAxes(angle).right[1], 9);
+  expect(engine.screenAxes(azimuth, angle).up[0]).toBeCloseTo(engine.planAxes(angle).up[0], 9);
+  // And the camera sits 16 degrees off the unturned default (azimuth -135 degrees).
+  expect(azimuth).toBeCloseTo((-3 * Math.PI) / 4 - deg(16), 6);
+});
+
+// ---- Drag the stair in 3B ----
+const RECT3 = { left: 0, top: 0, width: 400, height: 400 };
+const stairDrag = (extra: Partial<HomeDollhouseProps> & { onStairDrag: HomeDollhouseProps['onStairDrag'] }) => async () => {
+  gl.renderer = { domElement: { getBoundingClientRect: () => RECT3 } };
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} focus={FOCUS} dragStairId="c1" {...extra} />); });
+};
+const frames: (() => void)[] = [];
+const pointer = (type: string, x: number, y: number, pointerId = 1) => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }), { pointerId });
+/** Where the ray through client pixel (x, y) of the 400 x 400 canvas meets y = planeY (independent of the component). */
+function expectedPlanePoint(x: number, y: number, planeY: number): [number, number] {
+  gl.camera.updateMatrixWorld();
+  const ndc = new Vector3((x / 400) * 2 - 1, -((y / 400) * 2 - 1), 0.5).unproject(gl.camera);
+  const o = gl.camera.position;
+  const d = ndc.sub(o).normalize();
+  const t = (planeY - o.y) / d.y;
+  return [o.x + d.x * t, o.z + d.z * t];
+}
+const stairLowerY = () => vi.mocked(engine.homeDollhouseStairs).mock.results.at(-1)!.value.stairs[0].lowerY as number;
+const press = (x: number, y: number) => act(async () => { element.querySelector('mesh[name="stair-c1"]')!.dispatchEvent(pointer('pointerdown', x, y)); });
+const move = (x: number, y: number, id = 1) => act(async () => { window.dispatchEvent(pointer('pointermove', x, y, id)); });
+const release = (x: number, y: number, id = 1) => act(async () => { window.dispatchEvent(pointer('pointerup', x, y, id)); });
+const flush = () => act(async () => { while (frames.length) frames.shift()!(); });
+
+describe('drag the stair in 3B', () => {
+  beforeEach(() => {
+    frames.length = 0;
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+  });
+
+  it('pointer down on the stair turns the orbit controls off, moves report plane points once per frame, release turns them back on', async () => {
+    const onStairDrag = vi.fn();
+    await stairDrag({ onStairDrag })();
+    const planeY = stairLowerY();
+    expect(ctl.api!.enabled).not.toBe(false);
+    await press(200, 200);
+    expect(ctl.api!.enabled).toBe(false);
+    expect(onStairDrag).toHaveBeenCalledTimes(1);
+    const [p0, phase0] = onStairDrag.mock.calls[0]!;
+    expect(phase0).toBe('start');
+    const e0 = expectedPlanePoint(200, 200, planeY);
+    expect(p0[0]).toBeCloseTo(e0[0], 6);
+    expect(p0[1]).toBeCloseTo(e0[1], 6);
+    // Several moves in one frame: the last one only, and nothing before the 4 px threshold.
+    await move(201, 201);
+    expect(frames).toHaveLength(0);
+    await move(230, 190);
+    await move(260, 180);
+    expect(onStairDrag).toHaveBeenCalledTimes(1);
+    expect(frames).toHaveLength(1);
+    await flush();
+    expect(onStairDrag).toHaveBeenCalledTimes(2);
+    const [p1, phase1] = onStairDrag.mock.calls[1]!;
+    expect(phase1).toBe('move');
+    const e1 = expectedPlanePoint(260, 180, planeY);
+    expect(p1[0]).toBeCloseTo(e1[0], 6);
+    expect(p1[1]).toBeCloseTo(e1[1], 6);
+    // A move still waiting for its frame is delivered before the end.
+    await move(280, 170);
+    await release(280, 170);
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start', 'move', 'move', 'end']);
+    const end = onStairDrag.mock.calls[3]![0] as [number, number];
+    const e3 = expectedPlanePoint(280, 170, planeY);
+    expect(end[0]).toBeCloseTo(e3[0], 6);
+    expect(ctl.api!.enabled).toBe(true);
+    // The gesture is over: later moves report nothing.
+    await move(300, 160);
+    await flush();
+    expect(onStairDrag).toHaveBeenCalledTimes(4);
+  });
+
+  it('a tap without movement (under 4 px) reports start and end and no move', async () => {
+    const onStairDrag = vi.fn();
+    await stairDrag({ onStairDrag })();
+    await press(180, 220);
+    await move(182, 221);
+    await release(182, 221);
+    await flush();
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start', 'end']);
+    expect(ctl.api!.enabled).toBe(true);
+  });
+
+  it('a second finger cancels the drag, keeps the last point and gives the controls back; a cancelled pointer does too', async () => {
+    const onStairDrag = vi.fn();
+    await stairDrag({ onStairDrag })();
+    await press(200, 200);
+    await move(260, 200);
+    await act(async () => { window.dispatchEvent(pointer('pointerdown', 50, 50, 2)); });
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start', 'move', 'cancel']);
+    expect(ctl.api!.enabled).toBe(true);
+    onStairDrag.mockClear();
+    await press(200, 200);
+    await act(async () => { window.dispatchEvent(pointer('pointercancel', 200, 200)); });
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start', 'cancel']);
+    expect(ctl.api!.enabled).toBe(true);
+  });
+
+  it('another finger\'s moves and release are ignored while the drag lasts', async () => {
+    const onStairDrag = vi.fn();
+    await stairDrag({ onStairDrag })();
+    await press(200, 200);
+    await move(300, 300, 2);
+    await release(300, 300, 2);
+    await flush();
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start']);
+  });
+
+  it('unmounting mid-drag cancels the gesture (the controls go away with the scene)', async () => {
+    const onStairDrag = vi.fn();
+    await stairDrag({ onStairDrag })();
+    await press(200, 200);
+    act(() => root!.unmount());
+    root = undefined;
+    expect(onStairDrag.mock.calls.map((c) => c[1])).toEqual(['start', 'cancel']);
+    // Nothing keeps listening after the unmount.
+    await move(300, 160);
+    expect(onStairDrag).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing without a handler, for another stair id, and on a non-primary button', async () => {
+    await stairDrag({ onStairDrag: undefined })();
+    await press(200, 200);
+    expect(ctl.api!.enabled).not.toBe(false);
+    act(() => root!.unmount());
+    element.remove();
+    const other = vi.fn();
+    await stairDrag({ onStairDrag: other, dragStairId: 'nope' })();
+    await press(200, 200);
+    expect(other).not.toHaveBeenCalled();
+    act(() => root!.unmount());
+    element.remove();
+    await stairDrag({ onStairDrag: other })();
+    await act(async () => { element.querySelector('mesh[name="stair-c1"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200, button: 2 }), { pointerId: 1 })); });
+    expect(other).not.toHaveBeenCalled();
+    expect(ctl.api!.enabled).not.toBe(false);
+  });
 });

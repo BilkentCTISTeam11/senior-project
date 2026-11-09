@@ -1,4 +1,4 @@
-import { nextWallVisibility, type DollhouseBounds, type DollhouseRoomGeometry } from '@keyif/scene-engine';
+import { nextWallVisibility, rotatePlanPoint, type DollhouseBounds, type DollhouseRoomGeometry } from '@keyif/scene-engine';
 import { homeToSpace } from '@keyif/scene-schema';
 
 /** Pure helpers of the 3D home view (kept out of the lazy chunk's three.js code so they test without WebGL). */
@@ -141,13 +141,38 @@ export const FOV = 40;
 export const AZIMUTH = Math.PI / 4;
 export const ELEVATION = (35 * Math.PI) / 180;
 
-/** Isometric camera position (azimuth 45 degrees, elevation 35 degrees) that fits the frame's sphere. */
-export function isometricPosition(frame: DollhouseFrame): [number, number, number] {
+/**
+ * Isometric camera position (azimuth 45 degrees, elevation 35 degrees) that fits the frame's sphere.
+ * P3-6h: `viewAngle` (radians, `homeViewAngle`) measures the 45 degrees from the wall axes instead of home x/z, so the default
+ * view looks at a home captured off axis corner-on, like the plan drawn aligned to its walls. With 0 (the default) nothing changes.
+ */
+export function isometricPosition(frame: DollhouseFrame, viewAngle = 0): [number, number, number] {
   const distance = (frame.radius / Math.sin((FOV * Math.PI) / 360)) * 1.05;
   const [tx, ty, tz] = frame.target;
-  return [
-    tx + distance * Math.cos(ELEVATION) * Math.sin(AZIMUTH),
-    ty + distance * Math.sin(ELEVATION),
-    tz + distance * Math.cos(ELEVATION) * Math.cos(AZIMUTH),
-  ];
+  const horizontal = distance * Math.cos(ELEVATION);
+  // The offset in the wall frame, turned back into the home frame (home = rotate(screen, -angle)).
+  const [ox, oz] = rotatePlanPoint([horizontal * Math.sin(AZIMUTH), horizontal * Math.cos(AZIMUTH)], -(Number.isFinite(viewAngle) ? viewAngle : 0));
+  return [tx + ox, ty + distance * Math.sin(ELEVATION), tz + oz];
 }
+
+/**
+ * Where a ray (origin and direction, home frame) meets the horizontal plane `y = planeY`, as home `[x, z]`; null when the ray is
+ * parallel to the plane or the plane is behind the origin. Used to move a stair under the pointer in 3B.
+ */
+export function rayPlanePoint(origin: readonly [number, number, number], direction: readonly [number, number, number], planeY: number): [number, number] | null {
+  const dy = direction[1];
+  if (!Number.isFinite(dy) || Math.abs(dy) < 1e-9) return null;
+  const t = (planeY - origin[1]) / dy;
+  if (!(t > 0) || !Number.isFinite(t)) return null;
+  const x = origin[0] + direction[0] * t, z = origin[2] + direction[2] * t;
+  return Number.isFinite(x) && Number.isFinite(z) ? [x, z] : null;
+}
+
+/** The pointer's position inside `rect` as normalised device coordinates (x right, y up, both -1..1); null for an empty rect. */
+export function pointerNdc(rect: { left: number; top: number; width: number; height: number }, client: readonly [number, number]): [number, number] | null {
+  if (!(rect.width > 0) || !(rect.height > 0)) return null;
+  return [((client[0] - rect.left) / rect.width) * 2 - 1, -(((client[1] - rect.top) / rect.height) * 2 - 1)];
+}
+
+/** A pointer that moved less than this many pixels since it went down is a tap, not a drag. */
+export const STAIR_DRAG_THRESHOLD = 4;

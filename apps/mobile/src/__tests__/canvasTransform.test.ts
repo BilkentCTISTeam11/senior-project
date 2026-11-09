@@ -1,7 +1,7 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import { pointInPolygon, wallsOf } from '@keyif/scene-engine';
 import {
-  arrowHead, canvasMatrix, distanceToPolygon, hitStair, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, pointInPolygon as stairPointInPolygon, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius,
+  arrowHead, canvasMatrix, distanceToPolygon, hitStair, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, pointInPolygon as stairPointInPolygon, projectPlanPoint, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius,
   wallBadgeVisible, wallFocusCamera, wallLabelLayout, wallStartArrow, type SpanGeometry,
 } from '../rooms/canvasTransform';
 import { rectangle, snapPoint, wallAtPoint } from '../rooms/configurator';
@@ -319,5 +319,58 @@ describe('P3-6h3b: pointInPolygon and hitStair', () => {
     expect(hitStair([edge[0] + 11, edge[1]], square, zoomed, viewport, projection, 12)).toBe(true);
     expect(hitStair([edge[0] + 13, edge[1]], square, zoomed, viewport, projection, 12)).toBe(false);
     expect(hitStair(screen([2, 1.5]), [[1, 1], [3, 1]], camera, viewport, projection)).toBe(false);
+  });
+});
+
+describe('plan aligned to the walls: view angle in the projection', () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  const vp = { width: 300, height: 200, viewBoxWidth: 300, viewBoxHeight: 200 };
+  const rotated = { origin: [40, 25] as Vec2, pixelsPerMetre: 50, angle: deg(-16) };
+  const cam = { scale: 1.7, offset: [12, -8] as Vec2 };
+  /** Plan metres → screen points under `camera` (the inverse of screenToPlan). */
+  const toScreen = (p: Vec2, camera: typeof cam, projection: typeof rotated): Vec2 => {
+    const svg = projectPlanPoint(p, projection);
+    const [s, , , , e, f] = canvasMatrix(camera, vp);
+    return [(s * svg[0] + e) * vp.width / vp.viewBoxWidth, (s * svg[1] + f) * vp.height / vp.viewBoxHeight];
+  };
+
+  it('screenToPlan inverts the turn: a tap round-trips to the plan point at 16 degrees, with and without camera', () => {
+    for (const p of [[0, 0], [2.5, 1.25], [-3, 4.5]] as Vec2[]) {
+      for (const camera of [identity, cam]) {
+        const back = screenToPlan(toScreen(p, camera, rotated), camera, vp, rotated);
+        expect(back[0]).toBeCloseTo(p[0], 9);
+        expect(back[1]).toBeCloseTo(p[1], 9);
+      }
+    }
+  });
+
+  it('without an angle (or 0) nothing changes', () => {
+    const plain = { origin: [40, 25] as Vec2, pixelsPerMetre: 50 };
+    expect(projectPlanPoint([2, 3], plain)).toEqual([140, 175]);
+    expect(projectPlanPoint([2, 3], { ...plain, angle: 0 })).toEqual([140, 175]);
+    expect(screenToPlan([140, 175], identity, vp, plain)).toEqual([2, 3]);
+  });
+
+  it('turns the plan clockwise by the angle: the wall direction (cos16, sin16) lands on the screen x axis', () => {
+    const a = projectPlanPoint([0, 0], rotated), b = projectPlanPoint([Math.cos(deg(16)), Math.sin(deg(16))], rotated);
+    expect(b[0] - a[0]).toBeCloseTo(50, 9);
+    expect(b[1] - a[1]).toBeCloseTo(0, 9);
+  });
+
+  it('hitStair uses the turned footprint: the slanted rectangle hits, its screen-box corner does not', () => {
+    // A footprint turned with the home: a 1 x 3 m rectangle at 16 degrees (the slanted shape the home frame holds).
+    const turn = ([x, z]: Vec2): Vec2 => [x * Math.cos(deg(16)) - z * Math.sin(deg(16)), x * Math.sin(deg(16)) + z * Math.cos(deg(16))];
+    const footprint = ([[1, 1], [2, 1], [2, 4], [1, 4]] as Vec2[]).map(turn);
+    const centre = turn([1.5, 2.5]);
+    expect(hitStair(toScreen(centre, identity, rotated), footprint, identity, vp, rotated)).toBe(true);
+    // On screen the rectangle is upright: its corner just outside the upright rectangle misses, a point beside the (home-frame) bounding box does not matter.
+    const corner = turn([1, 1]);
+    const outside = toScreen(corner, identity, rotated);
+    expect(hitStair([outside[0] - 30, outside[1] - 30], footprint, identity, vp, rotated, 12)).toBe(false);
+    // The unturned reading of the same screen point would have hit the home-frame bounding box: prove the turn matters.
+    const flat = { origin: rotated.origin, pixelsPerMetre: rotated.pixelsPerMetre };
+    const edgePoint = toScreen(turn([1.5, 1.0]), identity, rotated);
+    expect(hitStair(edgePoint, footprint, identity, vp, rotated, 3)).toBe(true);
+    expect(hitStair(edgePoint, footprint, identity, vp, flat, 3)).toBe(false);
   });
 });

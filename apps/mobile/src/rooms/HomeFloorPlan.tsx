@@ -1,4 +1,4 @@
-import { defaultPlanLevel, homePlan, planHitTest, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, planHitTest, viewBoundsOf, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -12,7 +12,7 @@ import { colors, radii, spacing, typography } from '../theme';
 import { IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import type { HomeDetail } from '../capture/homeCapture.api';
-import { arrowHead, canvasMatrix, hitStair, panOffset, pinchScale, screenToPlan, type PlanProjection } from './canvasTransform';
+import { arrowHead, canvasMatrix, hitStair, panOffset, pinchScale, projectPlanPoint, screenToPlan, type PlanProjection } from './canvasTransform';
 
 /** P3-3a A2: the home plan of one level (read-only drawing; a tap on a room reports its space id). */
 const AnimatedGroup = Animated.createAnimatedComponent(G);
@@ -30,12 +30,18 @@ export type StairDragPhase = 'start' | 'move' | 'end' | 'cancel';
 /** The API shape has `number[][]` polygons where the plan input wants `Vec2` pairs; the server stores pairs. */
 const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
 
-/** Metres → points so the extent (min 1 m each way) fits the box with 10 % padding on each side, centred. */
-export function fitProjection(extent: PlanBounds, width: number, height: number, padding = PADDING): PlanProjection {
+/**
+ * Metres → points so the extent (min 1 m each way) fits the box with 10 % padding on each side, centred.
+ * P3-6h: with a view angle (radians, `homeViewAngle`) the drawing is turned about the home origin, so walls of a home captured
+ * off axis are horizontal and vertical; `extent` is then in the VIEW frame (`viewBoundsOf(points, angle)`). `screenToPlan` and
+ * `hitStair` undo the turn, so taps, drags and hit tests stay in home metres.
+ */
+export function fitProjection(extent: PlanBounds, width: number, height: number, padding = PADDING, angle = 0): PlanProjection {
   const w = Math.max(1, extent.maxX - extent.minX), h = Math.max(1, extent.maxZ - extent.minZ);
   const pixelsPerMetre = Math.min(width * (1 - 2 * padding) / w, height * (1 - 2 * padding) / h);
   const cx = (extent.minX + extent.maxX) / 2, cz = (extent.minZ + extent.maxZ) / 2;
-  return { origin: [width / 2 - cx * pixelsPerMetre, height / 2 - cz * pixelsPerMetre], pixelsPerMetre };
+  const origin: Vec2 = [width / 2 - cx * pixelsPerMetre, height / 2 - cz * pixelsPerMetre];
+  return angle === 0 ? { origin, pixelsPerMetre } : { origin, pixelsPerMetre, angle };
 }
 
 function tint(room: Pick<PlanRoom, 'kind' | 'roomType'>): string {
@@ -143,7 +149,7 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
     textAnchor="middle" alignmentBaseline="central" fontSize={line.size} fill={line.muted ? colors.ink[700] : colors.ink[950]}>{line.text}</SvgText>)}</G>;
 }
 
-export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, onScrollLock, levelId: controlledLevelId, onPlanPress, fitExtent, onStairDrag, dragStairId }: {
+export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, onScrollLock, levelId: controlledLevelId, onPlanPress, fitExtent, viewAngle = 0, onStairDrag, dragStairId }: {
   home: HomeDetail; selectedSpaceId?: string | null; onRoomPress?: (spaceId: string) => void;
   /** P3-6c: a controlled level (the level tabs are then hidden; the caller shows its own toggle). */
   levelId?: string;
@@ -158,6 +164,12 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   onScrollLock?: (locked: boolean) => void;
   /** P3-6h3b: fit the view to this extent (home frame, metres) instead of the level's own, so the camera stays put while stairs change. */
   fitExtent?: PlanBounds;
+  /**
+   * P3-6h: the plan is drawn turned by this angle (radians, `homeViewAngle`) so the walls are horizontal and vertical. Rooms, walls,
+   * doors and stairs turn, text stays upright; taps, the stair drag and its hit test are mapped back to the home frame. With a turn,
+   * `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
+   */
+  viewAngle?: number;
   /** P3-6h3b: a one-finger drag that starts on the footprint of `dragStairId` (a connection id) reports the home point. */
   onStairDrag?: (point: Vec2, phase: StairDragPhase) => void;
   dragStairId?: string;
@@ -184,12 +196,13 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const pinching = useSharedValue(false);
   const [cameraChanged, setCameraChanged] = useState(false);
   const viewport = useMemo(() => ({ width, height, viewBoxWidth: width, viewBoxHeight: height }), [width, height]);
-  const fit = fitExtent ?? plan?.extent;
+  const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
+  const fit = fitExtent ?? (!plan ? null : angle === 0 ? plan.extent : viewBoundsOf([...plan.rooms.flatMap((r) => r.polygon), ...plan.stairs.flatMap((st) => st.footprint)], angle));
   const [fitMinX, fitMaxX, fitMinZ, fitMaxZ] = fit ? [fit.minX, fit.maxX, fit.minZ, fit.maxZ] : [0, 0, 0, 0];
   const hasFit = !!fit;
-  const projection = useMemo(() => (hasFit ? fitProjection({ minX: fitMinX, maxX: fitMaxX, minZ: fitMinZ, maxZ: fitMaxZ }, width, height) : { origin: [0, 0] as Vec2, pixelsPerMetre: 1 }),
-    [hasFit, fitMinX, fitMaxX, fitMinZ, fitMaxZ, width, height]);
-  const project = ([x, z]: Vec2): Vec2 => [projection.origin[0] + x * projection.pixelsPerMetre, projection.origin[1] + z * projection.pixelsPerMetre];
+  const projection = useMemo<PlanProjection>(() => (hasFit ? fitProjection({ minX: fitMinX, maxX: fitMaxX, minZ: fitMinZ, maxZ: fitMaxZ }, width, height, PADDING, angle) : { origin: [0, 0] as Vec2, pixelsPerMetre: 1 }),
+    [hasFit, fitMinX, fitMaxX, fitMinZ, fitMaxZ, width, height, angle]);
+  const project = (p: Vec2): Vec2 => projectPlanPoint(p, projection);
 
   const resetCamera = (animated: boolean) => {
     const move = (value: number) => (animated && !reducedMotion ? withTiming(value, { duration: 250 }) : value);

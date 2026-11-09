@@ -1,16 +1,17 @@
-import { homePlan, type HomePlanInput, type PlanBounds } from '@keyif/scene-engine';
+import { homePlan, viewBoundsOf, type HomePlanInput, type PlanBounds } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 
 /**
  * P3-6h h2.2: the plan extent the stair editor freezes for the session so moving the stair never rescales the plan: the
  * placed rooms of the given levels (the stair's lower and upper level), the stair footprint as it was when the editor
- * opened and a margin all round. Unplaced rooms and the strip they sit in are left out. Null when there is nothing to frame.
+ * opened and a margin all round. Unplaced rooms and the strip they sit in are left out. Null when there is nothing to frame. With a `viewAngle` (radians) the bounds are in the view frame, as the plan's `fitExtent` expects it.
  */
 export function editorFitExtent(
   home: HomePlanInput,
   levelIds: readonly (string | null | undefined)[],
   footprint: readonly Vec2[] | null,
   margin = 1,
+  viewAngle = 0,
 ): PlanBounds | null {
   const points: Vec2[] = [];
   for (const id of new Set(levelIds)) {
@@ -19,13 +20,9 @@ export function editorFitExtent(
   }
   if (footprint) points.push(...footprint);
   if (points.length === 0) return null;
-  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-  for (const [x, z] of points) {
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (z < minZ) minZ = z;
-    if (z > maxZ) maxZ = z;
-  }
+  // With a view angle (the plan drawn aligned to the walls) the extent is in the VIEW frame, so the margin is too.
+  const b = viewBoundsOf(points, viewAngle)!;
+  const { minX, minZ, maxX, maxZ } = b;
   return { minX: minX - margin, minZ: minZ - margin, maxX: maxX + margin, maxZ: maxZ + margin };
 }
 

@@ -2,7 +2,12 @@ import type { Vec2 } from '@keyif/scene-schema';
 
 export type CanvasCamera = { scale: number; offset: Vec2 };
 export type CanvasViewport = { width: number; height: number; viewBoxWidth: number; viewBoxHeight: number };
-export type PlanProjection = { origin: Vec2; pixelsPerMetre: number };
+/**
+ * Plan metres → SVG units: `origin + pixelsPerMetre · rotate(p, angle)`. `angle` (radians, optional, default 0) is the plan's view
+ * angle (`homeViewAngle`): the drawing is turned about the home origin so the walls of a home captured off axis are horizontal
+ * and vertical on screen. `rotate([x, z], a) = [x cos a − z sin a, x sin a + z cos a]`.
+ */
+export type PlanProjection = { origin: Vec2; pixelsPerMetre: number; angle?: number };
 export type CanvasBounds = { left: number; top: number; right: number; bottom: number };
 
 export function wallLabelLayout(start: Vec2, end: Vec2, inwardNormal: Vec2, corners: Vec2[], textLength: number, pixelsPerMetre: number, svgPerScreenPoint: number, zoom: number, bounds?: CanvasBounds) {
@@ -67,12 +72,30 @@ export function canvasMatrix(camera: CanvasCamera, viewport: CanvasViewport): [n
     viewport.viewBoxHeight / 2 * (1 - camera.scale) + camera.offset[1] * viewport.viewBoxHeight / viewport.height];
 }
 
+/** Plan metres → SVG units (the viewBox) with the projection's view angle applied. */
+export function projectPlanPoint(p: Vec2, projection: PlanProjection): Vec2 {
+  'worklet';
+  const angle = projection.angle ?? 0;
+  if (angle === 0) return [projection.origin[0] + p[0] * projection.pixelsPerMetre, projection.origin[1] + p[1] * projection.pixelsPerMetre];
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [
+    projection.origin[0] + (p[0] * c - p[1] * s) * projection.pixelsPerMetre,
+    projection.origin[1] + (p[0] * s + p[1] * c) * projection.pixelsPerMetre,
+  ];
+}
+
 export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: CanvasViewport, projection: PlanProjection): Vec2 {
   'worklet';
   const [sx, , , sy, tx, ty] = canvasMatrix(camera, viewport);
   const x = (point[0] * viewport.viewBoxWidth / viewport.width - tx) / sx;
   const z = (point[1] * viewport.viewBoxHeight / viewport.height - ty) / sy;
-  return [(x - projection.origin[0]) / projection.pixelsPerMetre, (z - projection.origin[1]) / projection.pixelsPerMetre];
+  const u = (x - projection.origin[0]) / projection.pixelsPerMetre;
+  const v = (z - projection.origin[1]) / projection.pixelsPerMetre;
+  const angle = projection.angle ?? 0;
+  if (angle === 0) return [u, v];
+  // Undo the view angle: rotate by its negative.
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [u * c + v * s, -u * s + v * c];
 }
 
 /**
@@ -81,7 +104,7 @@ export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: Canvas
  * `canvasMatrix`.
  */
 export function wallFocusCamera(wall: { start: Vec2; end: Vec2 }, projection: PlanProjection, viewport: CanvasViewport): CanvasCamera {
-  const project = (p: Vec2): Vec2 => [projection.origin[0] + p[0] * projection.pixelsPerMetre, projection.origin[1] + p[1] * projection.pixelsPerMetre];
+  const project = (p: Vec2): Vec2 => projectPlanPoint(p, projection);
   const a = project(wall.start), b = project(wall.end);
   const margin = 0.6 * projection.pixelsPerMetre;
   const dx = Math.abs(b[0] - a[0]) + margin, dy = Math.abs(b[1] - a[1]) + margin;

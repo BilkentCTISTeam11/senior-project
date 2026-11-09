@@ -5097,6 +5097,7 @@
         "levelsLabel": "Floor shown in 3D",
         "levelAll": "All",
         "dragHint": "Drag the stair to move it · R to rotate",
+        "dragHint3d": "You can drag the staircase in 3D too",
         "innerSide": "Inner (well side)",
         "outerSide": "Outer (wall/room side)",
         "leftSide": "Left",

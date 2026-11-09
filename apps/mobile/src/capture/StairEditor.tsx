@@ -1,5 +1,5 @@
 import {
-  createStairEditorState, homeStairs, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
+  createStairEditorState, homeStairs, homeViewAngle, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
   stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
   nudgeFor, stairFootprintCentre, stairSpaceFloorY,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
@@ -177,6 +177,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const say = (text: string) => { announce(text); setAnnounceText((a) => ({ n: a.n + 1, text })); };
 
   const d = state.draft;
+  // The plan and the 3B default camera are aligned to the walls: one angle per home, never per draft.
+  const viewAngle = useMemo(() => homeViewAngle(planInput(home)), [home.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // The plan preview: the home with this stair's STAIR row replaced by the draft (or the draft appended for a new stair).
   const draftHome = useMemo(() => {
     if (!state.lowerSpaceId || !state.upperSpaceId) return home;
@@ -200,8 +202,16 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   }, []);
   // Trailing 150 ms debounce: only the latest draft is posted (the page ignores it before it is ready; onReady resends).
   // Nothing is sent while the Plan tab is active; switching to 3B sends the latest draft once.
+  // While the stair is dragged in 3B the draft goes out at most every 150 ms (the leading timer is kept) instead of waiting for the finger to rest.
+  const dragging3d = useRef(false);
+  const dragTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (dragTimer.current !== null) clearTimeout(dragTimer.current); }, []);
   useEffect(() => {
     if (!opened3d || !show3d) return;
+    if (dragging3d.current) {
+      if (dragTimer.current === null) dragTimer.current = setTimeout(() => { dragTimer.current = null; sendDraft(); }, DRAFT_DEBOUNCE_MS);
+      return;
+    }
     const timer = setTimeout(sendDraft, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [draftMessage, opened3d, show3d, sendDraft]);
@@ -211,7 +221,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const cameraAzimuth = useRef<number | null>(null);
   const onCameraAzimuth = useCallback((azimuth: number) => { cameraAzimuth.current = azimuth; }, []);
   // The arrow buttons: a press nudges once; holding repeats every 120 ms until the finger lifts.
-  const nudgeNow = (dir: 'left' | 'right' | 'up' | 'down') => dispatch(nudgeFor(dir, show3d ? '3d' : 'plan', cameraAzimuth.current));
+  const nudgeNow = (dir: 'left' | 'right' | 'up' | 'down') => dispatch(nudgeFor(dir, show3d ? '3d' : 'plan', cameraAzimuth.current, undefined, viewAngle));
   const nudgeLatest = useRef(nudgeNow);
   nudgeLatest.current = nudgeNow;
   const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -255,7 +265,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // A rebase (409 reload) re-keys it too: the re-placed rooms must not be clipped by an extent computed from the old home.
   const [rebases, setRebases] = useState(0);
   const extentKey = `${lowerLevel ?? ''}|${upperLevel ?? ''}|${rebases}|${home.updatedAt}`;
-  const computeExtent = (): PlanBounds | undefined => editorFitExtent(planInput(draftHome), [lowerLevel, upperLevel], stairFootprintOn(planInput(draftHome), lowerLevel, stairId)) ?? undefined;
+  const computeExtent = (): PlanBounds | undefined => editorFitExtent(planInput(draftHome), [lowerLevel, upperLevel], stairFootprintOn(planInput(draftHome), lowerLevel, stairId), 1, viewAngle) ?? undefined;
   const [frozen, setFrozen] = useState<{ key: string; extent: PlanBounds | undefined }>(() => ({ key: extentKey, extent: computeExtent() }));
   if (frozen.key !== extentKey) setFrozen({ key: extentKey, extent: computeExtent() });
   const fitExtent = frozen.extent;
@@ -378,6 +388,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     // 'end' carries the last point: it is applied first (it may be the first real move), then the pending undo snapshot is dropped.
     if (phase === 'end') run({ type: 'dragEnd' });
   }, []);
+  /** P3-6h: the same drag from the 3B page (`homeStair/drag`); the draft goes out throttled while it lasts. */
+  const onStair3dDrag = useCallback((point: Vec2, phase: StairDragPhase) => {
+    dragging3d.current = phase === 'start' || phase === 'move';
+    onStairDrag(point, phase);
+  }, [onStairDrag]);
   const pickSpace = (which: 'lower' | 'upper', id: string) => {
     // P3-6h: choosing a room shows its level alone in 3B and frames that room.
     const chosen = spaceById(id);
@@ -434,7 +449,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Radio testID={`stair-plan-view-${v}`} label={L(v === 'lower' ? 'placement.viewLower' : 'placement.viewUpper')} checked={view === v} onPress={() => setView(v)} />
         </View>)}
       </View>
-      <HomeFloorPlan home={draftHome} levelId={planLevelId} onScrollLock={pinned ? undefined : planScroll.onMultiTouch} {...(fitExtent ? { fitExtent } : {})}
+      <HomeFloorPlan home={draftHome} levelId={planLevelId} viewAngle={viewAngle} onScrollLock={pinned ? undefined : planScroll.onMultiTouch} {...(fitExtent ? { fitExtent } : {})}
         onPlanPress={(point) => dispatch({ type: 'moveCentreTo', point })} {...(canDrag ? { dragStairId: stairId, onStairDrag } : {})} />
       {canDrag && <Text testID="stair-drag-hint" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{L('placement.dragHint')}</Text>}
     </>}
@@ -444,10 +459,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <PreviewBoundary key={previewTry} onFail={() => { previewFailed.current = true; }} fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
         <Suspense fallback={null}>
           <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
-            handleRef={webRef} onReady={handleReady} onNotReady={resetApplied} onDraftApplied={setAppliedRev} onCameraAzimuth={onCameraAzimuth} />
+            handleRef={webRef} onReady={handleReady} onNotReady={resetApplied} onDraftApplied={setAppliedRev} onCameraAzimuth={onCameraAzimuth} {...(canDrag ? { onStairDrag: onStair3dDrag } : {})} />
         </Suspense>
       </PreviewBoundary>
     </View>}
+    {show3d && canDrag && <Text testID="stair-drag-hint-3d" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{L('placement.dragHint3d')}</Text>}
   </View>;
   const move = (id: string, glyph: string, label: string, dir: 'left' | 'right' | 'up' | 'down') =>
     <Button key={id} testID={`stair-${id}`} size="sm" variant="secondary" accessibilityLabel={label} delayLongPress={NUDGE_HOLD_DELAY_MS}

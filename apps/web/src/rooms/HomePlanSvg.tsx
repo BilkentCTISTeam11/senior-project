@@ -1,7 +1,7 @@
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { homePlan, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
+import { homePlan, rotatePlanPoint, viewBoundsOf, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
@@ -41,15 +41,24 @@ const zoomAt = (c: Camera, factor: number, p: [number, number] = [W / 2, H / 2])
 /** Scale about the viewBox centre, then translate (in viewBox units). */
 const cameraTransform = (c: Camera) => `translate(${c.x} ${c.y}) translate(${W / 2} ${H / 2}) scale(${c.scale}) translate(${-W / 2} ${-H / 2})`;
 
-/** Metres → viewBox units so the extent (min 1 m each way) fits with 10 % padding each side, centred. */
-function fit(extent: PlanBounds) {
+/**
+ * Metres → viewBox units so the extent (min 1 m each way) fits with 10 % padding each side, centred.
+ *
+ * P3-6h: `angle` (radians, see `homeViewAngle`) turns the drawing about the home origin before it is fitted, so the walls of a
+ * home captured off axis are horizontal and vertical on screen. `extent` is then in the VIEW frame (the home turned by `angle`,
+ * see `viewBoundsOf`); with no angle it is the plain home extent. `unproject` undoes both the fit and the turn.
+ */
+export function fit(extent: PlanBounds, angle = 0) {
   const w = Math.max(1, extent.maxX - extent.minX), h = Math.max(1, extent.maxZ - extent.minZ);
   const ppm = Math.min((W * (1 - 2 * PADDING)) / w, (H * (1 - 2 * PADDING)) / h);
   const cx = (extent.minX + extent.maxX) / 2, cz = (extent.minZ + extent.maxZ) / 2;
   return {
     ppm,
-    project: ([x, z]: Vec2): Vec2 => [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm],
-    unproject: ([x, y]: Vec2): Vec2 => [cx + (x - W / 2) / ppm, cz + (y - H / 2) / ppm],
+    project: (p: Vec2): Vec2 => {
+      const [x, z] = rotatePlanPoint(p, angle);
+      return [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm];
+    },
+    unproject: ([x, y]: Vec2): Vec2 => rotatePlanPoint([cx + (x - W / 2) / ppm, cz + (y - H / 2) / ppm], -angle),
   };
 }
 
@@ -196,7 +205,7 @@ export function planPointFromClient(
   return unproject([qx, qy]);
 }
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, dragStairId, onStairDrag, onStairRotate }: {
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, dragStairId, onStairDrag, onStairRotate }: {
   home: HomeDetail;
   levelId: string;
   selectedSpaceId?: string | null;
@@ -208,6 +217,12 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
    * (e.g. moving a stair) does not rescale the plan. Rooms outside the bounds simply draw outside the 10 % padding.
    */
   fitExtent?: PlanBounds;
+  /**
+   * P3-6h: the plan is drawn turned by this angle (radians, `homeViewAngle`) so the walls are horizontal and vertical on screen.
+   * Everything drawn turns (rooms, walls, doors, stairs), text stays upright, taps, drag and hit tests are mapped back to the home
+   * frame. With a turn, `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
+   */
+  viewAngle?: number;
   /** P3-6h: connection id of the stair whose footprint can be dragged; needs `onStairDrag` and a stair of this level. */
   dragStairId?: string;
   /**
@@ -379,8 +394,9 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
     + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '')
     + (plan.stairs.length > 0 ? t('homes.plan.labelStairs', { count: plan.stairs.length }) : '');
-  const fitBounds = fitExtent ?? plan.extent;
-  const { ppm, project, unproject } = fitBounds ? fit(fitBounds) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
+  const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
+  const fitBounds = fitExtent ?? (angle === 0 ? plan.extent : viewBoundsOf([...plan.rooms.flatMap((r) => r.polygon), ...plan.stairs.flatMap((st) => st.footprint)], angle));
+  const { ppm, project, unproject } = fitBounds ? fit(fitBounds, angle) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
   const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const entranceOwner = (linkId: string) => {

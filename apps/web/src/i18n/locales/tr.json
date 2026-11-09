@@ -5095,6 +5095,7 @@
         "levelsLabel": "3B'de gösterilen kat",
         "levelAll": "Tümü",
         "dragHint": "Merdiveni sürükleyerek taşı · R ile döndür",
+        "dragHint3d": "Merdiveni 3B'de de sürükleyebilirsin",
         "innerSide": "İç (boşluk tarafı)",
         "outerSide": "Dış (duvar/oda tarafı)",
         "leftSide": "Sol",

@@ -116,6 +116,16 @@ describe('homeStair draft messages (P3-6g)', () => {
     expect(parseWebToHost({ type: 'homeStair/camera', azimuth: Infinity })).toBeNull();
   });
 
+  it('web → host stair drag (3B)', () => {
+    const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
+    expect(parseWebToHost(drag)).toEqual(drag);
+    expect(parseWebToHost(JSON.stringify(drag))).toEqual(drag);
+    for (const phase of ['start', 'move', 'end', 'cancel']) expect(parseWebToHost({ ...drag, phase })).toEqual({ ...drag, phase });
+    for (const bad of [{ ...drag, phase: 'drop' }, { ...drag, phase: undefined }, { ...drag, point: [1] }, { ...drag, point: [1, 2, 3] }, { ...drag, point: ['1', 2] }, { ...drag, point: [Number.NaN, 2] }, { ...drag, point: [1, Infinity] }, { ...drag, point: undefined }, { type: 'homeStair/drag' }])
+      expect(parseWebToHost(bad)).toBeNull();
+    expect(parseHostToWeb(drag)).toBeNull(); // web → host only
+  });
+
   it('web → host draftApplied', () => {
     expect(parseWebToHost('{"type":"homeStair/draftApplied","rev":2}')).toEqual({ type: 'homeStair/draftApplied', rev: 2 });
     expect(parseWebToHost({ type: 'homeStair/draftApplied', rev: -1 })).toBeNull();

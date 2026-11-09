@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { spaceToHome } from '@keyif/scene-schema';
-import { clampTarget, easeInOut, frameOf, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs } from './dollhouseView';
+import { clampTarget, easeInOut, frameOf, highlightOf, isometricPosition, lerpFrame, pointerNdc, rayPlanePoint, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs } from './dollhouseView';
 
 const rect: [number, number][] = [[0, 0], [4, 0], [4, 3], [0, 3]];
 const space = (id: string, over: Partial<Omit<DollhouseSpace, 'room'>> = {}): DollhouseSpace => ({
@@ -151,5 +151,47 @@ describe('P3-6h clampTarget', () => {
   });
   it('leaves the target alone without bounds', () => {
     expect(clampTarget([99, 99, 99], null)).toEqual([99, 99, 99]);
+  });
+});
+
+describe('plan aligned to the walls: isometric camera and stair drag helpers', () => {
+  const frame = { target: [2, 1.5, 3] as [number, number, number], radius: 4 };
+  const deg = (d: number) => (d * Math.PI) / 180;
+
+  it('isometricPosition: no angle (or 0) is the old position', () => {
+    expect(isometricPosition(frame, 0)).toEqual(isometricPosition(frame));
+  });
+  it('isometricPosition: the 45 degree view is measured from the wall axes; distance and height do not change', () => {
+    const angle = deg(-16);
+    const plain = isometricPosition(frame);
+    const turned = isometricPosition(frame, angle);
+    expect(turned[1]).toBeCloseTo(plain[1], 9);
+    const a = [plain[0] - 2, plain[2] - 3], b = [turned[0] - 2, turned[2] - 3];
+    expect(Math.hypot(b[0]!, b[1]!)).toBeCloseTo(Math.hypot(a[0]!, a[1]!), 9);
+    // Turned back onto the screen (home -> screen is rotate by the angle) it is the unturned offset.
+    const back = [b[0]! * Math.cos(angle) - b[1]! * Math.sin(angle), b[0]! * Math.sin(angle) + b[1]! * Math.cos(angle)];
+    expect(back[0]).toBeCloseTo(a[0]!, 9);
+    expect(back[1]).toBeCloseTo(a[1]!, 9);
+    // ... and still equal parts x and z there (45 degrees from the axes).
+    expect(back[0]).toBeCloseTo(back[1]!, 9);
+  });
+
+  it('rayPlanePoint: intersects the horizontal plane, parallel rays and planes behind the origin give null', () => {
+    expect(rayPlanePoint([1, 5, 2], [0, -1, 0], 1)).toEqual([1, 2]);
+    const p = rayPlanePoint([0, 4, 0], [1, -2, 0.5], 0)!;
+    expect(p[0]).toBeCloseTo(2, 9);
+    expect(p[1]).toBeCloseTo(1, 9);
+    expect(rayPlanePoint([0, 4, 0], [1, 0, 0], 0)).toBeNull();
+    expect(rayPlanePoint([0, 4, 0], [0, 1, 0], 0)).toBeNull(); // the plane is behind the ray
+    expect(rayPlanePoint([0, 4, 0], [0, -1e-12, 1], 0)).toBeNull();
+    expect(rayPlanePoint([0, 4, 0], [Number.NaN, -1, 0], 0)).toBeNull();
+  });
+
+  it('pointerNdc: client pixels to normalised device coordinates (y up); an empty rect gives null', () => {
+    const rect = { left: 10, top: 20, width: 200, height: 100 };
+    expect(pointerNdc(rect, [110, 70])).toEqual([0, -0]);
+    expect(pointerNdc(rect, [10, 20])).toEqual([-1, 1]);
+    expect(pointerNdc(rect, [210, 120])).toEqual([1, -1]);
+    expect(pointerNdc({ ...rect, width: 0 }, [0, 0])).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { v
 const ack = { type: 'homeStair/draftApplied', rev: 2 };
 const selected = { type: 'homeRoom/selected', spaceId: 's1' };
 const camera = { type: 'homeStair/camera', azimuth: -2.356 };
+const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
 
 const hostSamples: unknown[] = [
   view, JSON.stringify(view), { ...view, levelId: null, mode: 'upTo', focus: 'pair' }, { ...view, focus: 'upper' }, { ...view, levelId: 'x'.repeat(64) },
@@ -29,7 +30,9 @@ const hostSamples: unknown[] = [
 ];
 const webSamples: unknown[] = [ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
   camera, JSON.stringify(camera), { ...camera, azimuth: 0 }, { ...camera, azimuth: -Math.PI }, { ...camera, azimuth: Number.NaN }, { ...camera, azimuth: Infinity },
-  { ...camera, azimuth: '1' }, { type: 'homeStair/camera' }, { ...camera, extra: 1 }];
+  { ...camera, azimuth: '1' }, { type: 'homeStair/camera' }, { ...camera, extra: 1 },
+  drag, JSON.stringify(drag), ...['start', 'end', 'cancel'].map((phase) => ({ ...drag, phase })), { ...drag, phase: 'drop' }, { ...drag, phase: undefined }, { ...drag, point: [1] }, { ...drag, point: [1, 2, 3] },
+  { ...drag, point: ['1', 2] }, { ...drag, point: [Number.NaN, 2] }, { ...drag, point: [1, Infinity] }, { ...drag, point: undefined }, { ...drag, extra: 1 }, { type: 'homeStair/drag' }];
 
 /** The `homeStair/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
 function stairBlocks(source: string): string[] {
@@ -56,7 +59,7 @@ describe('embed protocol: web and mobile copies', () => {
   it('declare identical homeStair/* schema blocks', () => {
     const webBlocks = stairBlocks(webSource);
     const mobileBlocks = stairBlocks(mobileSource);
-    expect(webBlocks.length).toBeGreaterThanOrEqual(4); // view, draft, draftApplied, camera
+    expect(webBlocks.length).toBeGreaterThanOrEqual(5); // view, draft, draftApplied, camera, drag
     expect(mobileBlocks).toEqual(webBlocks);
   });
 
