@@ -210,3 +210,40 @@ export function spanHandleHit(
   const t = lengthSquared > 0 ? Math.max(0, Math.min(1, ((touch[0] - a[0]) * dx + (touch[1] - a[1]) * dy) / lengthSquared)) : 0;
   return Math.hypot(touch[0] - (a[0] + dx * t), touch[1] - (a[1] + dy * t)) <= slop ? 'body' : null;
 }
+
+/** P3-6h3b: true when `point` is inside `polygon` (even-odd rule, any winding); a point on an edge may go either way. */
+export function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
+  'worklet';
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]!, b = polygon[j]!;
+    if ((a[1] > point[1]) !== (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+/** P3-6h3b: the distance from `point` to the nearest edge of the closed `polygon` (Infinity for an empty one). */
+export function distanceToPolygon(point: Vec2, polygon: readonly Vec2[]): number {
+  'worklet';
+  let best = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!, b = polygon[(i + 1) % polygon.length]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1], lengthSquared = dx * dx + dz * dz;
+    const t = lengthSquared > 0 ? Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dz) / lengthSquared)) : 0;
+    best = Math.min(best, Math.hypot(point[0] - (a[0] + dx * t), point[1] - (a[1] + dz * t)));
+  }
+  return best;
+}
+
+/**
+ * P3-6h3b: does a touch (screen points) land on a stair? True inside the footprint (plan metres) or within `margin`
+ * screen points of its outline; the margin is converted to metres with the current zoom. Runs on the UI thread.
+ */
+export function hitStair(touch: Vec2, footprint: readonly Vec2[], camera: CanvasCamera, viewport: CanvasViewport, projection: PlanProjection, margin = 12): boolean {
+  'worklet';
+  if (footprint.length < 3) return false;
+  const point = screenToPlan(touch, camera, viewport, projection);
+  if (pointInPolygon(point, footprint)) return true;
+  const metres = margin * (viewport.viewBoxWidth / viewport.width) / (projection.pixelsPerMetre * camera.scale);
+  return distanceToPolygon(point, footprint) <= metres;
+}

@@ -1,7 +1,7 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import { pointInPolygon, wallsOf } from '@keyif/scene-engine';
 import {
-  arrowHead, canvasMatrix, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius,
+  arrowHead, canvasMatrix, distanceToPolygon, hitStair, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, pointInPolygon as stairPointInPolygon, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius,
   wallBadgeVisible, wallFocusCamera, wallLabelLayout, wallStartArrow, type SpanGeometry,
 } from '../rooms/canvasTransform';
 import { rectangle, snapPoint, wallAtPoint } from '../rooms/configurator';
@@ -280,5 +280,44 @@ describe('P3-2f8c: spanHandleHit and wallAlongAtScreen', () => {
       expect(wallAlongAtScreen([at[0], at[1] + 17], g, camera, viewport)).toBeCloseTo(3.25, 9);
       expect(wallAlongAtScreen(toScreen(g, -0.5, camera), g, camera, viewport)).toBeCloseTo(-0.5, 9);
     }
+  });
+});
+
+describe('P3-6h3b: pointInPolygon and hitStair', () => {
+  const square: [number, number][] = [[1, 1], [3, 1], [3, 2], [1, 2]];
+  const projection = { origin: [10, 20] as [number, number], pixelsPerMetre: 50 };
+  const viewport = { width: 300, height: 200, viewBoxWidth: 300, viewBoxHeight: 200 };
+  const camera = { scale: 1, offset: [0, 0] as [number, number] };
+  const screen = (p: [number, number]): [number, number] => [10 + p[0] * 50, 20 + p[1] * 50];
+  it('pointInPolygon is true inside and false outside, for either winding and a concave shape', () => {
+    expect(stairPointInPolygon([2, 1.5], square)).toBe(true);
+    expect(stairPointInPolygon([2, 1.5], [...square].reverse())).toBe(true);
+    expect(stairPointInPolygon([0.5, 1.5], square)).toBe(false);
+    expect(stairPointInPolygon([2, 2.5], square)).toBe(false);
+    const ell: [number, number][] = [[0, 0], [3, 0], [3, 1], [1, 1], [1, 3], [0, 3]];
+    expect(stairPointInPolygon([0.5, 2], ell)).toBe(true);
+    expect(stairPointInPolygon([2, 2], ell)).toBe(false);
+  });
+  it('distanceToPolygon measures to the nearest edge', () => {
+    expect(distanceToPolygon([0, 1.5], square)).toBeCloseTo(1, 9);
+    expect(distanceToPolygon([4, 3], square)).toBeCloseTo(Math.hypot(1, 1), 9);
+    expect(distanceToPolygon([2, 1.5], [])).toBe(Infinity);
+  });
+  it('hitStair: true inside, true within the margin, false beyond it', () => {
+    expect(hitStair(screen([2, 1.5]), square, camera, viewport, projection)).toBe(true);
+    const edge = screen([3, 1.5]);
+    expect(hitStair([edge[0] + 11, edge[1]], square, camera, viewport, projection, 12)).toBe(true);
+    expect(hitStair([edge[0] + 13, edge[1]], square, camera, viewport, projection, 12)).toBe(false);
+    expect(hitStair([edge[0] + 30, edge[1]], square, camera, viewport, projection, 40)).toBe(true);
+  });
+  it('hitStair keeps the margin in screen points under zoom and pan, and rejects a degenerate footprint', () => {
+    const zoomed = { scale: 2, offset: [30, -10] as [number, number] };
+    const [s, , , , e, f] = canvasMatrix(zoomed, viewport);
+    const onScreen = (p: [number, number]): [number, number] => { const q = screen(p); return [s * q[0] + e, s * q[1] + f]; };
+    const edge = onScreen([3, 1.5]);
+    expect(hitStair(onScreen([2, 1.5]), square, zoomed, viewport, projection)).toBe(true);
+    expect(hitStair([edge[0] + 11, edge[1]], square, zoomed, viewport, projection, 12)).toBe(true);
+    expect(hitStair([edge[0] + 13, edge[1]], square, zoomed, viewport, projection, 12)).toBe(false);
+    expect(hitStair(screen([2, 1.5]), [[1, 1], [3, 1]], camera, viewport, projection)).toBe(false);
   });
 });

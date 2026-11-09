@@ -12,7 +12,7 @@ import { colors, radii, spacing, typography } from '../theme';
 import { IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import type { HomeDetail } from '../capture/homeCapture.api';
-import { arrowHead, canvasMatrix, panOffset, pinchScale, screenToPlan, type PlanProjection } from './canvasTransform';
+import { arrowHead, canvasMatrix, hitStair, panOffset, pinchScale, screenToPlan, type PlanProjection } from './canvasTransform';
 
 /** P3-3a A2: the home plan of one level (read-only drawing; a tap on a room reports its space id). */
 const AnimatedGroup = Animated.createAnimatedComponent(G);
@@ -21,6 +21,11 @@ const PADDING = 0.1;
 const FONT = 11;
 const DASH = '6 4';
 const RESET_CORNER = 48;
+/** P3-6h3b: a one-finger touch within this many points of a stair footprint grabs the stair. */
+const STAIR_HIT_MARGIN = 12;
+
+/** P3-6h3b: the phases of a stair drag; `cancel` means a second finger arrived (the caller keeps the last position). */
+export type StairDragPhase = 'start' | 'move' | 'end' | 'cancel';
 
 /** The API shape has `number[][]` polygons where the plan input wants `Vec2` pairs; the server stores pairs. */
 const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
@@ -138,7 +143,7 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
     textAnchor="middle" alignmentBaseline="central" fontSize={line.size} fill={line.muted ? colors.ink[700] : colors.ink[950]}>{line.text}</SvgText>)}</G>;
 }
 
-export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, levelId: controlledLevelId, onPlanPress }: {
+export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, onScrollLock, levelId: controlledLevelId, onPlanPress, fitExtent, onStairDrag, dragStairId }: {
   home: HomeDetail; selectedSpaceId?: string | null; onRoomPress?: (spaceId: string) => void;
   /** P3-6c: a controlled level (the level tabs are then hidden; the caller shows its own toggle). */
   levelId?: string;
@@ -146,6 +151,16 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   onPlanPress?: (point: Vec2) => void;
   /** True when a second finger lands on the plan, false when a finger lifts or the touch ends (see `usePlanScrollLock`). */
   onMultiTouch?: (active: boolean) => void;
+  /**
+   * P3-6h3b: the generalised parent-scroll lock: true while a second finger is down or a stair drag is in progress
+   * (`onMultiTouch` is called with the same combined value, so existing callers keep working).
+   */
+  onScrollLock?: (locked: boolean) => void;
+  /** P3-6h3b: fit the view to this extent (home frame, metres) instead of the level's own, so the camera stays put while stairs change. */
+  fitExtent?: PlanBounds;
+  /** P3-6h3b: a one-finger drag that starts on the footprint of `dragStairId` (a connection id) reports the home point. */
+  onStairDrag?: (point: Vec2, phase: StairDragPhase) => void;
+  dragStairId?: string;
 }) {
   const { t } = useTranslation();
   const window = useWindowDimensions();
@@ -169,7 +184,11 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const pinching = useSharedValue(false);
   const [cameraChanged, setCameraChanged] = useState(false);
   const viewport = useMemo(() => ({ width, height, viewBoxWidth: width, viewBoxHeight: height }), [width, height]);
-  const projection = useMemo(() => (plan?.extent ? fitProjection(plan.extent, width, height) : { origin: [0, 0] as Vec2, pixelsPerMetre: 1 }), [plan, width, height]);
+  const fit = fitExtent ?? plan?.extent;
+  const [fitMinX, fitMaxX, fitMinZ, fitMaxZ] = fit ? [fit.minX, fit.maxX, fit.minZ, fit.maxZ] : [0, 0, 0, 0];
+  const hasFit = !!fit;
+  const projection = useMemo(() => (hasFit ? fitProjection({ minX: fitMinX, maxX: fitMaxX, minZ: fitMinZ, maxZ: fitMaxZ }, width, height) : { origin: [0, 0] as Vec2, pixelsPerMetre: 1 }),
+    [hasFit, fitMinX, fitMaxX, fitMinZ, fitMaxZ, width, height]);
   const project = ([x, z]: Vec2): Vec2 => [projection.origin[0] + x * projection.pixelsPerMetre, projection.origin[1] + z * projection.pixelsPerMetre];
 
   const resetCamera = (animated: boolean) => {
@@ -195,26 +214,103 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     .onFinalize(() => { pinching.value = false; });
   const pan = Gesture.Pan().minPointers(2).averageTouches(true).onStart(() => { panX.value = tx.value; panY.value = ty.value; })
     .onUpdate((event) => { const offset = panOffset([panX.value, panY.value], [event.translationX, event.translationY]); tx.value = offset[0]; ty.value = offset[1]; });
-  // A watcher that never activates: it reports a second finger so a parent ScrollView stops scrolling before it takes the pinch.
+  // The parent scroll lock has two sources: a second finger (the watcher below) and a stair drag. The caller hears the
+  // combined value once per change, through `onScrollLock` and (unchanged API) `onMultiTouch`.
   const twoFingers = useSharedValue(false);
+  const dragLocked = useSharedValue(false);
+  const lockSent = useSharedValue(false);
+  const syncLock = () => {
+    const locked = twoFingers.get() || dragLocked.get();
+    if (locked === lockSent.get()) return;
+    lockSent.set(locked);
+    onMultiTouch?.(locked);
+    onScrollLock?.(locked);
+  };
+  // A watcher that never activates: it reports a second finger so a parent ScrollView stops scrolling before it takes the pinch.
   const releaseMultiTouch = () => {
     if (!twoFingers.get()) return;
     twoFingers.set(false);
-    onMultiTouch?.(false);
+    syncLock();
   };
-  const touchWatch = Gesture.Manual().enabled(!!onMultiTouch).runOnJS(true)
+  const touchWatch = Gesture.Manual().enabled(!!(onMultiTouch || onScrollLock)).runOnJS(true)
     .onTouchesDown((event) => {
       if (event.numberOfTouches < 2 || twoFingers.get()) return;
       twoFingers.set(true);
-      onMultiTouch?.(true);
+      syncLock();
     })
     .onTouchesUp((event) => { if (event.numberOfTouches - (event.changedTouches?.length ?? 1) < 2) releaseMultiTouch(); })
     .onTouchesCancelled(releaseMultiTouch).onFinalize(releaseMultiTouch);
   useEffect(() => () => {
-    if (!twoFingers.get()) return;
-    twoFingers.set(false);
+    if (!lockSent.get()) return;
+    twoFingers.set(false); dragLocked.set(false); lockSent.set(false);
     onMultiTouch?.(false);
-  }, [onMultiTouch, twoFingers]);
+    onScrollLock?.(false);
+  }, [onMultiTouch, onScrollLock, twoFingers, dragLocked, lockSent]);
+
+  // P3-6h3b: a one-finger drag on a stair. The footprint (plan metres) lives in a shared value so the hit test runs on
+  // the UI thread in `onTouchesDown`, which activates the pan (inside the footprint, one finger) or fails it at once, so
+  // taps, double taps and scrolling are untouched elsewhere. State: 0 idle, 1 activated (waiting for onStart), 2 dragging.
+  const dragStair = dragStairId ? plan?.stairs.find((s) => s.connectionId === dragStairId && s.role === 'up') ?? plan?.stairs.find((s) => s.connectionId === dragStairId) : undefined;
+  const dragFootprint = useSharedValue<Vec2[] | null>(null);
+  const dragState = useSharedValue(0);
+  const dragDown = useSharedValue<Vec2>([0, 0]);
+  const dragLast = useSharedValue<Vec2>([0, 0]);
+  useEffect(() => { dragFootprint.set(dragStair ? dragStair.footprint.map((p) => [p[0], p[1]] as Vec2) : null); }, [dragStair, dragFootprint]);
+  const emitDrag = (point: Vec2, phase: StairDragPhase) => { onStairDrag?.(point, phase); };
+  const setDragLock = (value: boolean) => { dragLocked.set(value); syncLock(); };
+  const stairDrag = Gesture.Pan().enabled(!!onStairDrag).manualActivation(true).averageTouches(false)
+    .onTouchesDown((event, manager) => {
+      if (dragState.get() !== 0) {
+        // A later finger ends the drag: the caller keeps the last position.
+        if (event.numberOfTouches > 1) {
+          if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel');
+          dragState.set(0);
+          scheduleOnRN(setDragLock, false);
+          manager.fail();
+        }
+        return;
+      }
+      const footprint = dragFootprint.get(), touch = event.changedTouches[0];
+      if (!footprint || !touch || event.numberOfTouches !== 1) { manager.fail(); return; }
+      if (cameraChanged && touch.x >= width - RESET_CORNER && touch.y <= RESET_CORNER) { manager.fail(); return; }
+      const camera = { scale: zoom.get(), offset: [tx.get(), ty.get()] as Vec2 };
+      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, STAIR_HIT_MARGIN)) { manager.fail(); return; }
+      const point = screenToPlan([touch.x, touch.y], camera, viewport, projection);
+      dragDown.set(point);
+      dragLast.set(point);
+      dragState.set(1);
+      scheduleOnRN(setDragLock, true);
+      manager.activate();
+    })
+    .onTouchesUp((_event, manager) => { if (dragState.get() === 2) manager.end(); })
+    .onStart(() => {
+      if (dragState.get() !== 1) return;
+      dragState.set(2);
+      scheduleOnRN(emitDrag, dragDown.get(), 'start');
+    })
+    .onUpdate((event) => {
+      if (dragState.get() !== 2) return;
+      const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
+      if (point[0] === dragLast.get()[0] && point[1] === dragLast.get()[1]) return;
+      dragLast.set(point);
+      scheduleOnRN(emitDrag, point, 'move');
+    })
+    .onEnd((event, success) => {
+      if (dragState.get() !== 2) return;
+      dragState.set(0);
+      if (!success) { scheduleOnRN(emitDrag, dragLast.get(), 'cancel'); return; }
+      const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
+      scheduleOnRN(emitDrag, Number.isFinite(point[0]) && Number.isFinite(point[1]) ? point : dragLast.get(), 'end');
+    })
+    .onFinalize(() => {
+      // Whatever ended the touch (a system cancel included), the drag stops and the parent scroll is released.
+      if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel');
+      dragState.set(0);
+      scheduleOnRN(setDragLock, false);
+    });
+  const composed = onStairDrag
+    ? Gesture.Simultaneous(Gesture.Exclusive(stairDrag, doubleTap, tap), pinch, pan, touchWatch)
+    : Gesture.Simultaneous(Gesture.Exclusive(doubleTap, tap), pinch, pan, touchWatch);
   useAnimatedReaction(() => zoom.value !== 1 || tx.value !== 0 || ty.value !== 0, (changed, previous) => {
     if (changed !== previous) scheduleOnRN(setCameraChanged, changed);
   });
@@ -247,7 +343,7 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
       })}
     </View>}
     <View>
-      <GestureDetector gesture={Gesture.Simultaneous(Gesture.Exclusive(doubleTap, tap), pinch, pan, touchWatch)}>
+      <GestureDetector gesture={composed}>
         <View testID="home-floor-plan" accessible accessibilityRole="image" accessibilityLabel={label} accessibilityHint={t('homes.plan.hint')}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           style={{ width: '100%', height, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
