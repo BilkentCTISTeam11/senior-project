@@ -12,8 +12,10 @@ import simd
 enum RoomDepth {
   /// Strided reads per detection and map: bounds the per-frame cost whatever the box size.
   static let maxSamples = 400
-  /// C4: at most this many of those reads feed the ROI counters of a mirror candidate.
+  /// C4: at most this many of those reads feed the ROI counters of a mirror candidate, and at most `roiCandidates` mirror candidates per frame
+  /// (the best scores; the others still count as observations). Bounds the logged-only evidence to well under 1 ms per frame.
   static let roiSamples = 150
+  static let roiCandidates = 4
   static let centralShare: Float = 0.6
   static let minDepth: Float = 0.3, maxDepth: Float = 8
   static let minValidShare: Float = 0.30
@@ -206,49 +208,117 @@ func roomDepthBackProject(u: Float, v: Float, depth: Float, intrinsics: simd_flo
 
 // MARK: - M9-1d C4 ROI counters
 
-/// Whether a (mirrored) point lies within 0.3 m of a room surface: a live wall, the floor, the ceiling or a RoomPlan box.
-func roomDepthC4OnSurface(_ p: SIMD3<Float>, ctx: DetectorC4Context) -> Bool {
-  if abs(p.y - ctx.floor) <= DetectorC4.screenPlaneM || abs(p.y - ctx.ceiling) <= DetectorC4.screenPlaneM { return true }
-  for w in ctx.walls where w.isFinite && w.width > 0 && w.height > 0 && simd_distance(p, placementWallPoint(p, wall: w)) <= DetectorC4.screenPlaneM { return true }
-  for o in ctx.objects where (0..<3).allSatisfy({ o.size[$0].isFinite && o.size[$0] > 0 }) {
-    let l = o.inverse * SIMD4(p, 1)
-    let out = SIMD3(max(0, abs(l.x) - o.size.x / 2), max(0, abs(l.y) - o.size.y / 2), max(0, abs(l.z) - o.size.z / 2))
-    if simd_length(out) <= DetectorC4.screenPlaneM { return true }
+/// The frozen room of one frame, prepared once for the ROI counters: everything that does not depend on the sample (wall trigonometry, box
+/// inverses, the floor polygon) is computed here, not per sample. Built lazily by `RoomDepthShadow.process` for the first mirror candidate.
+struct RoomDepthC4Prep {
+  struct Wall { let snapshot: RoomWallSnapshot; let origin: SIMD3<Float>, normal: SIMD3<Float>, axis: SIMD3<Float>; let halfWidth: Float, halfHeight: Float }
+  struct Box { let inverse: simd_float4x4; let half: SIMD3<Float> }
+  let floor: Float, ceiling: Float
+  let walls: [Wall]
+  let boxes: [Box]
+  /// Floor / ceiling footprint (xz): `DetectorC4Context.footprint`, else the wall centre lines.
+  let edges: [PlacementEdge]
+  let openings: [RoomOpeningSnapshot]
+  init(_ ctx: DetectorC4Context) {
+    floor = ctx.floor; ceiling = ctx.ceiling; openings = ctx.openings
+    let usable = ctx.walls.filter { $0.isFinite && $0.width > 0 && $0.height > 0 }
+    walls = usable.map { w in
+      Wall(snapshot: w, origin: SIMD3(Float(w.x), Float(w.y), Float(w.z)), normal: SIMD3(Float(sin(w.yaw)), 0, Float(cos(w.yaw))),
+        axis: SIMD3(Float(cos(w.yaw)), 0, -Float(sin(w.yaw))), halfWidth: Float(w.width) / 2, halfHeight: Float(w.height) / 2)
+    }
+    boxes = ctx.objects.filter { o in (0..<3).allSatisfy { o.size[$0].isFinite && o.size[$0] > 0 } }.map { Box(inverse: $0.inverse, half: $0.size / 2) }
+    edges = !ctx.footprint.isEmpty ? ctx.footprint : walls.map { w in
+      let c = SIMD2(w.origin.x, w.origin.z), a = SIMD2(w.axis.x, w.axis.z) * w.halfWidth
+      return (c - a, c + a)
+    }
   }
-  return false
+  /// Whether a (mirrored) point lies within 0.3 m of a room surface: a live wall, a RoomPlan box, or the floor / ceiling plane INSIDE the footprint
+  /// (rev 2.3: through-glass samples whose image lands on the infinite plane outside the room, a terrace floor or the sky, do not count).
+  func onSurface(_ p: SIMD3<Float>) -> Bool {
+    let r = DetectorC4.screenPlaneM
+    if abs(p.y - floor) <= r || abs(p.y - ceiling) <= r {
+      let xz = SIMD2(p.x, p.z)
+      if placementPolygonContains(xz, edges: edges) || placementPolygonEdgeDistance(xz, edges: edges) <= r { return true }
+    }
+    for w in walls {
+      let d = p - w.origin
+      let along = min(w.halfWidth, max(-w.halfWidth, simd_dot(d, w.axis))), up = min(w.halfHeight, max(-w.halfHeight, d.y))
+      if simd_distance_squared(d, w.axis * along + SIMD3(0, up, 0)) <= r * r { return true }
+    }
+    for o in boxes {
+      let l = o.inverse * SIMD4(p, 1)
+      let out = SIMD3(max(0, abs(l.x) - o.half.x), max(0, abs(l.y) - o.half.y), max(0, abs(l.z) - o.half.z))
+      if simd_length_squared(out) <= r * r { return true }
+    }
+    return false
+  }
 }
 
-/// C4 M1/M2 counters of one mirror candidate. The wall is the one the box-centre ray crosses first; every strided valid sample is compared with
-/// the plane of that wall along its own ray (one plane intersection per sample, at most `RoomDepth.maxSamples`). A sample is `behind` when its
-/// ray range exceeds the wall crossing by more than 0.3 m and the crossing lies inside no live opening; its mirror image across the wall plane is
-/// `image` when it lands within 0.3 m of a room surface. `front`: a near-mode point 0.2 m or more nearer than the wall.
-func roomDepthC4Roi(stat: RoomDepthStat, cam: SIMD3<Float>, centreRay: SIMD3<Float>, camera: RoomCropCamera, ctx: DetectorC4Context)
+/// Indices of at most `RoomDepth.roiSamples` of `count` strided reads. A plain `count / 150` stride can repeat the same image columns row after
+/// row (the reads are a row-major grid); instead the picks walk `i * step mod count` with `step` close to count / golden ratio and coprime with
+/// `count`, so the picks are distinct and spread over all rows and columns (a Kronecker sequence). All indices when `count <= roiSamples`.
+func roomDepthC4RoiIndices(count: Int) -> [Int] {
+  guard count > RoomDepth.roiSamples else { return Array(0..<max(0, count)) }
+  func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+  var step = max(1, Int((Double(count) * 0.6180339887).rounded()))
+  while gcd(step, count) != 1 { step += 1 }
+  step %= count
+  var index = 0
+  return (0..<RoomDepth.roiSamples).map { _ in defer { index = (index + step) % count }; return index }
+}
+
+/// C4 M1/M2 counters of one mirror candidate. The wall is the one the box-centre ray crosses first; at most `RoomDepth.roiSamples` of the
+/// strided valid samples are compared with the plane of that wall along their own rays (one plane intersection per sample). A sample is `behind`
+/// when its ray range exceeds the wall crossing by more than 0.3 m and the crossing lies inside no live opening; its mirror image across the wall
+/// plane is `image` when it lands within 0.3 m of a room surface. `front`: a near-mode point 0.2 m or more nearer than the wall.
+/// The per-sample work is the ray (three multiply-adds on the camera basis), the plane crossing and, for behind samples, the image test; the wall,
+/// the openings of that wall and the room are prepared once (`RoomDepthC4Prep`).
+func roomDepthC4Roi(stat: RoomDepthStat, cam: SIMD3<Float>, centreRay: SIMD3<Float>, camera: RoomCropCamera, prep: RoomDepthC4Prep)
   -> (samples: Int, behind: Int, image: Int, nearPts: Int, front: Int) {
   var out = (samples: 0, behind: 0, image: 0, nearPts: 0, front: 0)
   let centre = PlacementRay(origin: cam, direction: centreRay)
-  guard !stat.all.isEmpty, let first = ctx.walls.compactMap({ w in placementWallHit(centre, wall: w).map { (w, $0.distance) } }).min(by: { $0.1 < $1.1 }) else { return out }
+  guard !stat.all.isEmpty,
+    let first = prep.walls.compactMap({ w in placementWallHit(centre, wall: w.snapshot).map { (w, $0.distance) } }).min(by: { $0.1 < $1.1 }) else { return out }
   let wall = first.0
-  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), origin = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
-  let forward = -SIMD3(camera.transform.columns.2.x, camera.transform.columns.2.y, camera.transform.columns.2.z)
-  // At most `roiSamples` of the strided reads (shares are unaffected): bounds the per-frame cost of a mirror candidate.
-  let step = max(1, stat.all.count / RoomDepth.roiSamples)
-  for sample in stride(from: 0, to: stat.all.count, by: step).map({ stat.all[$0] }) {
-    let dir = placementImageRay(u: sample.x * camera.resolution.x, v: sample.y * camera.resolution.y, intrinsics: camera.intrinsics, cameraTransform: camera.transform).direction
-    let cosine = simd_dot(dir, forward), denominator = simd_dot(dir, normal)
-    guard cosine > 0.2, abs(denominator) > 1e-3 else { continue }
-    let tWall = simd_dot(origin - cam, normal) / denominator, range = sample.z / cosine
-    guard tWall > 0.1, tWall <= 12 else { continue }
-    let crossing = cam + dir * tWall, local = detectorWallLocal(crossing, wall: wall)
-    guard abs(local.x) <= Float(wall.width) / 2 + 0.1, abs(local.y) <= Float(wall.height) / 2 + 0.1 else { continue }
-    out.samples += 1
-    if stat.ok, abs(sample.z - stat.d) <= RoomDepth.nearBand {
-      out.nearPts += 1
-      if tWall - range >= DetectorC4.frontM { out.front += 1 }
+  let wallNormal = wall.normal, wallOrigin = wall.origin, wallAxis = wall.axis
+  // Openings of this wall as wall-local rectangles grown by the 0.1 m margin of `detectorInOpening`.
+  let openings: [(x: Float, y: Float, hw: Float, hh: Float)] = prep.openings.filter { o in
+    guard o.isFinite, wall.snapshot.isFinite else { return false }
+    if let parent = o.parent { return parent.uppercased() == wall.snapshot.identifier.uppercased() }
+    return roomWallYawDifference(o.yaw, wall.snapshot.yaw) <= .pi / 12 && abs(simd_dot(SIMD3(Float(o.x), Float(o.y), Float(o.z)) - wallOrigin, wallNormal)) <= 0.3
+  }.map { o in
+    let at = detectorWallLocal(SIMD3(Float(o.x), Float(o.y), Float(o.z)), wall: wall.snapshot)
+    return (at.x, at.y, Float(o.width) / 2 + 0.1, Float(o.height) / 2 + 0.1)
+  }
+  let t = camera.transform
+  let c0 = SIMD3(t.columns.0.x, t.columns.0.y, t.columns.0.z), c1 = SIMD3(t.columns.1.x, t.columns.1.y, t.columns.1.z), c2 = SIMD3(t.columns.2.x, t.columns.2.y, t.columns.2.z)
+  let k = camera.intrinsics, fx = k.columns.0.x, fy = k.columns.1.y, cx = k.columns.2.x, cy = k.columns.2.y
+  let resolution = camera.resolution, forward = -c2
+  let numerator = simd_dot(wallOrigin - cam, wallNormal)
+  stat.all.withUnsafeBufferPointer { all in
+    for index in roomDepthC4RoiIndices(count: all.count) {
+      let sample = all[index]
+      // The unnormalised world ray of the pixel (`placementImageRay` before its normalisation).
+      let ray = c0 * ((sample.x * resolution.x - cx) / fx) + c1 * (-(sample.y * resolution.y - cy) / fy) - c2
+      let length = simd_length(ray)
+      guard length > 0 else { continue }
+      let cosine = simd_dot(ray, forward) / length, denominator = simd_dot(ray, wallNormal) / length
+      guard cosine > 0.2, abs(denominator) > 1e-3 else { continue }
+      let tWall = numerator / denominator, range = sample.z / cosine
+      guard tWall > 0.1, tWall <= 12 else { continue }
+      let dir = ray / length, crossing = cam + dir * tWall, d = crossing - wallOrigin
+      let localX = simd_dot(d, wallAxis), localY = d.y
+      guard abs(localX) <= wall.halfWidth + 0.1, abs(localY) <= wall.halfHeight + 0.1 else { continue }
+      out.samples += 1
+      if stat.ok, abs(sample.z - stat.d) <= RoomDepth.nearBand {
+        out.nearPts += 1
+        if tWall - range >= DetectorC4.frontM { out.front += 1 }
+      }
+      guard range - tWall > RoomDepth.reflectionBehindM, !openings.contains(where: { abs($0.x - localX) <= $0.hw && abs($0.y - localY) <= $0.hh }) else { continue }
+      out.behind += 1
+      let point = cam + dir * range, image = point - 2 * simd_dot(point - wallOrigin, wallNormal) * wallNormal
+      if prep.onSurface(image) { out.image += 1 }
     }
-    guard range - tWall > RoomDepth.reflectionBehindM, !detectorInOpening(local, wall: wall, openings: ctx.openings) else { continue }
-    out.behind += 1
-    let point = cam + dir * range, image = point - 2 * simd_dot(point - origin, normal) * normal
-    if roomDepthC4OnSurface(image, ctx: ctx) { out.image += 1 }
   }
   return out
 }
@@ -427,10 +497,13 @@ struct RoomDepthShadow {
     if f.smoothed == nil { stats.smoothedMissing += 1 }
     var rows: [[String: Any]] = []
     let camera = f.camera, resolution = camera.resolution
+    var roiBudget = RoomDepth.roiCandidates
+    var roiPrep: RoomDepthC4Prep?
     for c in f.candidates.sorted(by: { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }).prefix(RoomDepth.maxObservationsPerFrame) {
       stats.candidates += 1
       // The near samples (position, bottom) are only built for the map that becomes primary: raw when present.
-      let wantRoi = f.c4 != nil && c.clusterIndex != nil && c.key == RoomDepth.mirrorKey
+      let wantRoi = f.c4 != nil && c.clusterIndex != nil && c.key == RoomDepth.mirrorKey && roiBudget > 0
+      if wantRoi { roiBudget -= 1 }
       let rawStat = f.raw.map { roomDepthStat($0, box: c.rect, keepAll: wantRoi) }, smoothStat = f.smoothed.map { roomDepthStat($0, box: c.rect, keepNear: f.raw == nil, keepAll: wantRoi) }
       if rawStat?.ok == true { stats.rawOk += 1 }
       if smoothStat?.ok == true { stats.smoothedOk += 1 }
@@ -476,7 +549,9 @@ struct RoomDepthShadow {
         e.view = DetectorC4View(cam: cam, ray: ray)
         if let p = primary, !e.vetoed {
           if wantRoi {
-            let roi = roomDepthC4Roi(stat: p, cam: cam, centreRay: ray, camera: camera, ctx: ctx)
+            let prep = roiPrep ?? RoomDepthC4Prep(ctx)
+            roiPrep = prep
+            let roi = roomDepthC4Roi(stat: p, cam: cam, centreRay: ray, camera: camera, prep: prep)
             e.roiSamples = roi.samples; e.roiBehind = roi.behind; e.roiImage = roi.image; e.nearPts = roi.nearPts; e.front = roi.front
           }
           if p.ok {

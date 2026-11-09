@@ -1,0 +1,428 @@
+{
+ "name": "snapshot-input",
+ "note": "A realistic cluster set (merging mirror boxes, a window opening, cabinet and TV mirrors, ACs, a ground-merged chandelier pair, spots, plants) for the pre-C4 snapshot golden: pre-c4-rows.json is the `clusters` block of the snapshot written by the code BEFORE C4 (ad492e1e~1); see regen.sh",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000B",
+    "x": 3,
+    "y": 1.35,
+    "z": 1.5,
+    "yaw": 1.5707963,
+    "width": 3,
+    "height": 2.7
+   }
+  ],
+  "openings": [
+   {
+    "id": "O-WIN",
+    "parent": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": -2.0,
+    "y": 1.4,
+    "z": 0,
+    "yaw": 0,
+    "width": 1.0,
+    "height": 1.2
+   }
+  ],
+  "objects": [
+   {
+    "id": "o-cab",
+    "category": "storage",
+    "center": [
+     1.0,
+     1.2,
+     0.3
+    ],
+    "size": [
+     1.0,
+     2.4,
+     0.6
+    ],
+    "yaw": 0
+   },
+   {
+    "id": "o-tv",
+    "category": "television",
+    "center": [
+     2.2,
+     1.2,
+     0.05
+    ],
+    "size": [
+     1.0,
+     0.6,
+     0.1
+    ],
+    "yaw": 0
+   },
+   {
+    "id": "o-table",
+    "category": "table",
+    "center": [
+     0.2,
+     0.4,
+     2.0
+    ],
+    "size": [
+     1.4,
+     0.8,
+     0.9
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "m-big",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -1.0,
+    1.4,
+    0
+   ],
+   "size": [
+    1.2,
+    1.6
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "m-piece",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -0.2,
+    1.4,
+    0
+   ],
+   "size": [
+    0.8,
+    1.6
+   ],
+   "n": 6,
+   "maxScore": 0.9,
+   "wall": 0
+  },
+  {
+   "id": "m-cab",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    1.0,
+    1.4,
+    0
+   ],
+   "size": [
+    0.9,
+    1.5
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "m-tv",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    2.2,
+    1.2,
+    0
+   ],
+   "size": [
+    0.9,
+    0.5
+   ],
+   "n": 5,
+   "maxScore": 0.9,
+   "wall": 0
+  },
+  {
+   "id": "m-win",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -2.0,
+    1.4,
+    0
+   ],
+   "size": [
+    0.8,
+    1.0
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "art",
+   "cls": "painting_frame",
+   "surface": "wall",
+   "position": [
+    -1.0,
+    1.5,
+    0
+   ],
+   "size": [
+    0.3,
+    0.3
+   ],
+   "n": 5,
+   "maxScore": 0.9,
+   "wall": 0
+  },
+  {
+   "id": "ac-1",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    -2.2,
+    2.4,
+    0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "ac-2",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    1.5,
+    2.4,
+    0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 3,
+   "maxScore": 0.8,
+   "wall": 0
+  },
+  {
+   "id": "curtain",
+   "cls": "curtain",
+   "surface": "wall",
+   "position": [
+    2.6,
+    1.3,
+    0
+   ],
+   "size": [
+    1.2,
+    2.2
+   ],
+   "n": 8,
+   "maxScore": 0.9,
+   "wall": 0
+  },
+  {
+   "id": "ch-a",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    0.0,
+    2.7,
+    1.5
+   ],
+   "size": [
+    0.5,
+    0.5
+   ],
+   "n": 9,
+   "maxScore": 0.95
+  },
+  {
+   "id": "ch-b",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    0.1,
+    2.7,
+    1.5
+   ],
+   "size": [
+    0.45,
+    0.45
+   ],
+   "n": 4,
+   "maxScore": 0.8
+  },
+  {
+   "id": "ch-wall",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    0.2,
+    2.7,
+    0.2
+   ],
+   "size": [
+    0.5,
+    0.5
+   ],
+   "n": 6,
+   "maxScore": 0.95
+  },
+  {
+   "id": "sp-1",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    -1.0,
+    2.7,
+    2.5
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 4,
+   "maxScore": 0.9
+  },
+  {
+   "id": "sp-2",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    1.0,
+    2.7,
+    2.5
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 4,
+   "maxScore": 0.9
+  },
+  {
+   "id": "plant-a",
+   "cls": "potted_plant",
+   "surface": "floor",
+   "position": [
+    1.0,
+    0.0,
+    2.0
+   ],
+   "size": [
+    0.4,
+    0.8
+   ],
+   "n": 5,
+   "maxScore": 0.9
+  },
+  {
+   "id": "plant-b",
+   "cls": "potted_plant",
+   "surface": "floor",
+   "position": [
+    1.2,
+    0.0,
+    2.1
+   ],
+   "size": [
+    0.4,
+    0.7
+   ],
+   "n": 4,
+   "maxScore": 0.8
+  },
+  {
+   "id": "plant-low",
+   "cls": "potted_plant",
+   "surface": "floor",
+   "position": [
+    0.3,
+    0.4,
+    2.0
+   ],
+   "size": [
+    0.3,
+    0.4
+   ],
+   "n": 3,
+   "maxScore": 0.8
+  }
+ ]
+}

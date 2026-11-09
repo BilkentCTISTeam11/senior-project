@@ -58,8 +58,13 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private let classes: [String: RoomDetectorClass]
   private let classesValid: Bool
   private let keyLimits: [String: Int]
-  /// M9-1d C4: the false-mark rules are computed and logged always; they change marks only when this is true (default false until the
-  /// 2-home acceptance of `M9-1d-C4-false-marks-spec.md`). Not wired to JS: enabling needs a reviewed change.
+  /// M9-1d C4: the false-mark rules are computed and logged always (`clusters[].c4`, `stats.c4`); they change marks only when this is true
+  /// (default false until the 2-home acceptance of `M9-1d-C4-false-marks-spec.md`). Not wired to JS: enabling needs a reviewed change.
+  /// Enabling would change exactly: (1) the C4 rejects become the mark reason (`glassFront` when M1 fails, `screen`, M5 `duplicate`, M6
+  /// `reflection`, `tooLow`, `glassConflict`); (2) a cluster with a non-informational C4 tier reason gets tier `low`; (3) the key limits mirror 2,
+  /// chandelier 3, air conditioner 2 apply to visible marks (tier-low ones keep the scan's own limit); (4) L2 gates the merge of same-key ceiling
+  /// lights (undecidable blocks it). It does NOT apply relabel (spot / plafonyer / chandelier by ceiling gap) or L4 spot repetition, and the
+  /// informational reasons `flushReading`, `loneSpot` and `unlocated` never demote: those stay logged until a later step.
   private let c4Enabled: Bool
   private let room: LiveRoomMailbox
   private var model: MLModel?
@@ -306,7 +311,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             // C4: the frozen live room for the per-cluster counters, only when a candidate has a C4 key.
             var c4Frame: DetectorC4Context?
             if let snapshot, let liveRoom, depthCandidates.contains(where: { $0.clusterIndex != nil && DetectorC4.keys.contains($0.key) }) {
-              c4Frame = DetectorC4Context(floor: snapshot.floor, ceiling: snapshot.ceiling, walls: snapshot.walls, openings: placementOpenings(liveRoom), objects: liveScene?.objects ?? [])
+              c4Frame = DetectorC4Context(floor: snapshot.floor, ceiling: snapshot.ceiling, walls: snapshot.walls, openings: placementOpenings(liveRoom), objects: liveScene?.objects ?? [],
+                footprint: snapshot.edges)
             }
             let rows = depthShadow.process(RoomDepthFrame(t: t, camera: cropCamera, raw: depthRaw, smoothed: depthSmoothed, candidates: depthCandidates,
               vetoes: depthVetoes, openings: openings, screens: screens, c4: c4Frame))
@@ -353,7 +359,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     queue.async { [self] in
       // C4 rules against the frozen live room: logged beside the old reasons, acting only when `c4Enabled`.
       let frozenRoom = placementRoom ?? (liveWalls.isEmpty ? nil : PlacementRoom(walls: liveWalls))
-      let c4Context = frozenRoom.map { DetectorC4Context(enabled: c4Enabled, floor: $0.floor, ceiling: $0.ceiling, walls: liveWalls, openings: liveOpenings, objects: liveObjects) }
+      let c4Context = frozenRoom.map { DetectorC4Context(enabled: c4Enabled, floor: $0.floor, ceiling: $0.ceiling, walls: liveWalls, openings: liveOpenings, objects: liveObjects, footprint: $0.edges) }
       let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, c4: c4Context)
       let reasons = plan.reasons
       var marked = plan.clusters
@@ -361,23 +367,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       detectorFlagRoomPlanOverlaps(&marked, reasons: reasons, objects: liveObjects)
       let ranked = detectorRankOrder(marked)
       let eligible = ranked.filter { reasons[$0] == "eligible" }.map { marked[$0] }
-      let rows = ranked.map { index -> [String: Any] in
-        let c = marked[index], reason = reasons[index]
-        var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
-          "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
-        if let id = c.surfaceId { row["surfaceId"] = id }
-        row["clusterId"] = c.clusterId
-        if let overlap = c.overlap { row["overlap"] = overlap }
-        if let tier = c.tier { row["tier"] = tier }
-        if let c4Row = detectorC4Row(c, verdict: index < plan.c4.count ? plan.c4[index] : nil) { row["c4"] = c4Row }
-        if c.merged {
-          row["mergedFrom"] = c.mergedFrom
-          // The lead's own observation before the merge, so a replay can rebuild the merge (fixes C2).
-          let lead = clusters[index]
-          row["lead"] = ["n": lead.n, "size": [lead.size.x, lead.size.y], "position": [lead.position.x, lead.position.y, lead.position.z]]
-        }
-        return row
-      }
+      let rows = detectorClusterRows(clusters, marked: marked, reasons: reasons, ranked: ranked, c4: plan.c4)
       let thresholds = Dictionary(classes.values.filter { $0.markThreshold != detectorDefaultMarkScore }.map { ($0.cls, $0.markThreshold) }, uniquingKeysWith: { first, _ in first })
       let glassProne = classes.values.filter { $0.glassProne == true }.map(\.cls).sorted()
       func latency(_ values: [Double]) -> [String: Any] {

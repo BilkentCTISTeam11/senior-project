@@ -20,10 +20,13 @@ struct Fixture {
   var expect: [String: Any] { json["expect"] as? [String: Any] ?? [:] }
 }
 
-func loadFixtures() -> [Fixture] {
-  let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("c4-fixtures")
-  let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.filter { $0.hasSuffix(".json") }.sorted() ?? []
-  check(names.count >= 15, "fixtures found: \(names.count)")
+/// The exact number of golden fixtures; `tools/m9-replay/test_replay.py` asserts the same number, so a fixture added to one side only fails both.
+let expectedFixtureCount = 23
+
+func loadFixtures(directory: String = "c4-fixtures", count: Int? = expectedFixtureCount, only: String? = nil) -> [Fixture] {
+  let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(directory)
+  let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.filter { $0.hasSuffix(".json") && (only == nil || $0 == only) }.sorted() ?? []
+  if let count { check(names.count == count, "fixtures found: \(names.count), expected \(count)") }
   return names.map { file in
     let json = try! JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent(file))) as! [String: Any]
     let room = json["room"] as! [String: Any]
@@ -69,6 +72,11 @@ func loadFixtures() -> [Fixture] {
   }
 }
 
+/// Every stored field of every cluster (size, positionOverride, mergedFrom, tier, evidence, ids...) and every reason, by reflection, so a new field is compared without a test change.
+func markPlansEqual(_ a: DetectorMarkPlan, _ b: DetectorMarkPlan) -> Bool {
+  a.reasons == b.reasons && a.clusters.count == b.clusters.count && zip(a.clusters, b.clusters).allSatisfy { String(reflecting: $0) == String(reflecting: $1) }
+}
+
 @main
 struct RoomC4Tests {
   static func main() {
@@ -98,7 +106,7 @@ struct RoomC4Tests {
       let old = detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: fx.ctx.openings)
       let logged = detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: fx.ctx.openings, c4: fx.ctx)
       check(old.reasons == logged.reasons, "\(fx.name): disabled C4 changed reasons \(old.reasons) -> \(logged.reasons)")
-      check(zip(old.clusters, logged.clusters).allSatisfy { $0.tier == $1.tier && $0.n == $1.n && $0.position == $1.position && $0.clusterId.count == $1.clusterId.count }, "\(fx.name): disabled C4 changed clusters")
+      check(markPlansEqual(old, logged), "\(fx.name): disabled C4 changed the plan")
       check(old.c4.isEmpty && !logged.c4.isEmpty, "\(fx.name): verdicts only with a context")
     }
     // 3. Enabled: the rejects act before a slot is taken, a tier reason demotes, the C4 key limits apply, L2 gates the ceiling merge.
@@ -146,6 +154,44 @@ struct RoomC4Tests {
       check(merged.reasons.contains("merged"), "old rules merge the pair: \(merged.reasons)")
       check(!detectorMarkPlan(near, manual: [], liveWalls: l2.walls, c4: l2Ctx).reasons.contains("merged"), "enabled: L2 refuses a merge without meeting rays")
       check(merged.c4[0]?.l2 != nil || merged.c4[1]?.l2 != nil, "the logged verdict carries the L2 state: \(merged.c4.map { $0?.l2 ?? "nil" })")
+    }
+    // 3b. Rev 2.3, enabled: relabel and L4 stay logged (a lone spot or an unlocated light is NOT demoted), M2 with M1 undecidable demotes instead of rejecting,
+    // L2 gates only same-key ceiling lights.
+    do {
+      func enabledPlan(_ name: String, manual: [DetectorManualPoint] = []) -> (Fixture, DetectorMarkPlan) {
+        let fx = fixtures.first { $0.name == name }!
+        var ctx = fx.ctx; ctx.enabled = true
+        return (fx, detectorMarkPlan(fx.clusters, manual: manual, liveWalls: fx.walls, liveOpenings: fx.ctx.openings, c4: ctx))
+      }
+      let (lone, lonePlan) = enabledPlan("spot-lone")
+      check(lonePlan.c4[0]?.relabel == "lighting.spotlight" && lonePlan.c4[0]?.l4 == "low" && lonePlan.c4[0]?.tierReasons == ["loneSpot"], "the lone spot is still logged: \(lonePlan.c4[0]?.json ?? [:])")
+      check(lonePlan.reasons == ["eligible"] && lonePlan.clusters[0].tier == nil && lonePlan.clusters[0].entry.key == lone.clusters[0].entry.key && lonePlan.c4[0]?.tierLow == false,
+        "enabled: a small chandelier read as a lone spot is not demoted and keeps its key: \(lonePlan.clusters[0].tier ?? "nil")")
+      let (_, spotPlan) = enabledPlan("spot-relabel")
+      check(spotPlan.clusters.allSatisfy { $0.tier == nil && $0.entry.key == "lighting.chandelier" }, "enabled: a spot grid (L4 high) changes no key and no tier")
+      var noDepth = fixtures.first { $0.name == "tall-chandelier" }!.clusters[0]
+      noDepth.c4 = DetectorC4Evidence(); noDepth.n = 9
+      let unlocatedFx = fixtures.first { $0.name == "tall-chandelier" }!
+      var unlocatedCtx = unlocatedFx.ctx; unlocatedCtx.enabled = true
+      let unlocated = detectorMarkPlan([noDepth], manual: [], liveWalls: unlocatedFx.walls, c4: unlocatedCtx)
+      check(unlocated.c4[0]?.tierReasons == ["unlocated"] && unlocated.c4[0]?.gates["L4gap"] == "undecidable" && unlocated.clusters[0].tier == nil, "enabled: unlocated is logged, not demoting: \(unlocated.c4[0]?.json ?? [:])")
+      let (_, undecidable) = enabledPlan("m2-undecidable-overlap")
+      check(undecidable.reasons == ["eligible"] && undecidable.clusters[0].tier == "low" && undecidable.c4[0]?.reject == nil && undecidable.c4[0]?.tierReasons == ["storageOverlap"],
+        "enabled: M2 with M1 undecidable is tier low storageOverlap, never glassFront: \(undecidable.reasons)")
+      let (_, failed) = enabledPlan("m2-cabinet")
+      check(failed.reasons == ["glassFront"], "enabled: M2 with M1 failing still rejects glassFront: \(failed.reasons)")
+      // L2 scope: two ceiling clusters of another key (a track light, never a C4 light key) merge by the old rules even though their rays never meet.
+      let l2 = fixtures.first { $0.name == "l2-two-chandeliers" }!
+      var l2Ctx = l2.ctx; l2Ctx.enabled = true
+      let trackEntry = RoomDetectorClass(cls: "track_light", key: "lighting.track", name: "Ray spot", anchors: ["CEILING"], roomPlanDuplicate: false, threshold: 0.7, glassProne: false)
+      let tracks = [0.0, 0.1].map { x -> DetectorCluster in
+        var c = DetectorCluster(cls: "track_light", entry: trackEntry, surface: "ceiling", surfaceId: nil)
+        for i in 0..<6 { c.add(point: SIMD3(Float(x), 2.7, 1.5), size: SIMD2(0.4, 0.4), score: i == 0 ? 0.95 : 0.3) }
+        return c
+      }
+      check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls).reasons.contains("merged"), "the old rules merge the two track lights")
+      check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls, c4: l2Ctx).reasons.contains("merged"), "enabled: an undecidable L2 gate does not block another ceiling class")
+      check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls, c4: l2Ctx).c4.allSatisfy { $0 == nil }, "lighting.track gets no C4 verdict (not a C4 key)")
     }
     // 4. Evidence: counters, vetoed observations, view admission, caps, merge, summary, serialisation size.
     do {
@@ -213,6 +259,78 @@ struct RoomC4Tests {
       check((bounded["placementDebug"] as? [Any])?.count == count && (bounded["stats"] as? [String: Any])?["membersDropped"] == nil, "no other member was shed when dropping the C4 rows was enough")
       let settings = DetectorC4.settingsJSON(enabled: false)
       check(settings["enabled"] as? Bool == false && (settings["keyLimits"] as? [String: Int])?["decor.mirror"] == 2 && detectorJSONValue(settings) != nil, "settings.c4")
+      // Rev 2.3 margin: with no C4 row at all, `settings.c4` and `stats.c4` (about 1 KB) alone push a block over the cap. They are shed (stats.c4 first,
+      // then settings.c4) before any older member is thinned or dropped.
+      let c4Stats: [String: Any] = ["clusters": 12, "wouldReject": ["glassFront": 2, "tooLow": 1], "wouldDemote": 5, "enabled": false]
+      // `pad` bytes of older members as placementDebug rows (strings are capped at 256 characters, so many rows).
+      func marginBlock(withC4: Bool, pad: Int) -> [String: Any] {
+        var settingsBlock: [String: Any] = ["score": 0.25, "keyLimits": ["decor.mirror": 3]]
+        var statsBlock: [String: Any] = ["framesSeen": 10]
+        if withC4 { settingsBlock["c4"] = settings; statsBlock["c4"] = c4Stats }
+        let fat = (0..<(pad / 270)).map { ["t": $0, "pad": String(repeating: "x", count: 250)] as [String: Any] }
+        return ["settings": settingsBlock, "stats": statsBlock, "clusters": (0..<10).map { ["cls": "pad", "n": $0] as [String: Any] },
+          "placementDebug": fat + [["t": -1, "pad": String(repeating: "y", count: pad % 270 / 2)] as [String: Any]]]
+      }
+      // Sizes are those of the rounded block (`detectorBoundedJSON` rounds floats first).
+      func rounded(_ block: [String: Any]) -> Int { size(detectorJSONValue(block) as! [String: Any]) }
+      /// A pad with which the block without C4 members is exactly `target` bytes (within 1-2 bytes): bisect the pad.
+      func pad(for target: Int) -> Int {
+        var lo = 0, hi = 2_000_000
+        while lo < hi { let mid = (lo + hi) / 2; if rounded(marginBlock(withC4: false, pad: mid)) < target { lo = mid + 1 } else { hi = mid } }
+        return lo
+      }
+      let c4Cost = rounded(marginBlock(withC4: true, pad: 0)) - rounded(marginBlock(withC4: false, pad: 0))
+      check(c4Cost > 700 && c4Cost < 1600, "settings.c4 + stats.c4 cost: \(c4Cost) B")
+      for target in [detectorByteCeiling - 500, detectorByteCeiling - 100] {   // without C4: 500 B / 100 B under the cap; with it: about 0.5 KB / 0.9 KB over
+        let padding = pad(for: target)
+        let over = marginBlock(withC4: true, pad: padding)
+        check(rounded(over) >= detectorByteCeiling && rounded(marginBlock(withC4: false, pad: padding)) < detectorByteCeiling, "margin block: over with C4 (\(rounded(over))), under without (\(rounded(marginBlock(withC4: false, pad: padding))))")
+        let out = detectorBoundedJSON(over)!
+        let outStats = out["stats"] as? [String: Any] ?? [:], outSettings = out["settings"] as? [String: Any] ?? [:]
+        check(outStats["c4"] == nil && outSettings["c4"] == nil && outStats["c4Dropped"] as? Bool == true && outStats["membersDropped"] == nil && outStats["framesSeen"] as? Int == 10,
+          "margin: both c4 members shed, c4Dropped recorded, nothing older touched: \(outStats.keys.sorted())")
+        check((out["placementDebug"] as? [[String: Any]])?.count == padding / 270 + 1 && (out["clusters"] as? [Any])?.count == 10 && outSettings["keyLimits"] != nil, "margin: the older members are intact")
+        check(size(out) < detectorByteCeiling, "margin: the result is under the cap: \(size(out))")
+      }
+      // stats.c4 goes before settings.c4: a block that only needs the (smaller) stats.c4 gone keeps settings.c4.
+      var statsOnly = marginBlock(withC4: false, pad: 0); (statsOnly["stats"] as? [String: Any]).map { var m = $0; m["c4"] = c4Stats; statsOnly["stats"] = m }
+      let statsCost = rounded(statsOnly) - rounded(marginBlock(withC4: false, pad: 0))
+      let partialPad = pad(for: detectorByteCeiling - c4Cost + 20)   // with both c4 members the block is over the cap by 20 B
+      let partial = marginBlock(withC4: true, pad: partialPad)
+      check(rounded(partial) >= detectorByteCeiling && rounded(partial) - detectorByteCeiling < statsCost - 30, "partial block: over the cap by less than stats.c4 alone (\(statsCost) B): \(rounded(partial))")
+      let partialOut = detectorBoundedJSON(partial)!
+      check((partialOut["stats"] as? [String: Any])?["c4"] == nil && (partialOut["settings"] as? [String: Any])?["c4"] != nil, "stats.c4 is shed first; settings.c4 survives when that is enough")
+    }
+    // 6. Snapshot golden: the `clusters` rows of the raw-scan block for a realistic input (merging mirror boxes, a window opening, a ground-merged pair,
+    // an A1c overlap, ...) with the `c4` members stripped equal the rows the code BEFORE C4 wrote (`c4-golden/pre-c4-rows.json`, regenerated by `regen.sh`
+    // from ad492e1e~1), with no context, with a disabled one and with evidence on the clusters.
+    do {
+      let input = loadFixtures(directory: "c4-golden", count: nil, only: "snapshot-input.json")[0]
+      let goldenURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("c4-golden/pre-c4-rows.json")
+      let golden = (try! JSONSerialization.jsonObject(with: Data(contentsOf: goldenURL)) as! [String: Any])["clusters"] as! NSArray
+      check(golden.count == input.clusters.count, "golden rows: \(golden.count) for \(input.clusters.count) clusters")
+      func evidence() -> DetectorC4Evidence {
+        var e = DetectorC4Evidence()
+        var s = RoomDepthEvidenceSample(clusterIndex: 0); s.depthOk = true; s.roiSamples = 40; s.roiBehind = 20; s.roiImage = 12; s.nearPts = 12; s.front = 6
+        s.topY = 2.6; s.size = 0.3; s.depthM = 2.5; s.point = SIMD3(0.5, 2.0, 1.5); s.view = DetectorC4View(cam: SIMD3(0, 1.5, 3), ray: SIMD3(0, 0, -1))
+        for _ in 0..<4 { e.add(s) }
+        return e
+      }
+      for (label, context, withEvidence) in [("no context", false, false), ("disabled context", true, false), ("disabled context with evidence", true, true)] {
+        var clusters = input.clusters
+        for i in clusters.indices { clusters[i].clusterId = "c\(i)"; if withEvidence { clusters[i].c4 = evidence() } }
+        let c4 = context ? input.ctx : nil
+        let plan = detectorMarkPlan(clusters, manual: [], liveWalls: input.walls, liveOpenings: input.ctx.openings, c4: c4)
+        var marked = plan.clusters
+        _ = detectorFlagRoomPlanOverlaps(&marked, reasons: plan.reasons, objects: input.ctx.objects)
+        let rows = detectorClusterRows(clusters, marked: marked, reasons: plan.reasons, ranked: detectorRankOrder(marked), c4: plan.c4)
+        let rowsWithC4 = rows.filter { $0["c4"] != nil }.count
+        check(context || withEvidence ? rowsWithC4 > 0 : rowsWithC4 == 0, "\(label): C4 rows present only with a context or evidence (\(rowsWithC4))")
+        if withEvidence { check(rowsWithC4 >= 6, "\(label): the rows carry c4 members to strip: \(rowsWithC4)") }
+        let block = detectorBoundedJSON(["clusters": rows])!
+        let stripped = (block["clusters"] as! [[String: Any]]).map { var r = $0; r.removeValue(forKey: "c4"); return r } as NSArray
+        check(stripped.isEqual(golden), "\(label): rows without c4 differ from the pre-C4 golden")
+      }
     }
     print("C4 fixtures: \(fixtures.count) files, \(asserted) assertions")
     print("RoomC4 tests passed (golden fixtures, disabled neutrality, enabled behaviour, evidence counters/merge/serialisation/byte cap)")

@@ -438,7 +438,54 @@ struct RoomDepthShadowTests {
         var st = CACurrentMediaTime(); _ = s1.process(f1); withC4.append((CACurrentMediaTime() - st) * 1000)
         st = CACurrentMediaTime(); _ = s2.process(f2); without.append((CACurrentMediaTime() - st) * 1000)
       }
-      print("COST C4 evidence (8 mirror candidates, 256x192 raw+smoothed, host build as run): p50=\(String(format: "%.2f", detectorPercentile(withC4, 0.5) ?? -1)) ms with, \(String(format: "%.2f", detectorPercentile(without, 0.5) ?? -1)) ms without")
+      let withMs = detectorPercentile(withC4, 0.5) ?? -1, withoutMs = detectorPercentile(without, 0.5) ?? -1, added = withMs - withoutMs
+      // `run-host-tests.sh depthopt` builds this file with -O and sets KEYIF_HOST_OPTIMISED: the target is well under 1 ms added per frame.
+      // The default -Onone build is several times slower and only guards against a regression to the per-sample trigonometry (generous limit).
+      let optimised = ProcessInfo.processInfo.environment["KEYIF_HOST_OPTIMISED"] != nil, limit = optimised ? 1.0 : 8.0
+      print("COST C4 evidence (8 mirror candidates, at most \(RoomDepth.roiCandidates) with ROI counters, 256x192 raw+smoothed, \(optimised ? "-O" : "-Onone")): p50=\(String(format: "%.2f", withMs)) ms with, \(String(format: "%.2f", withoutMs)) ms without, added \(String(format: "%.2f", added)) ms (limit \(limit))")
+      check(added < limit, "C4 evidence added \(added) ms per frame, limit \(limit)")
+      // The ROI reads: at most 150, distinct, spread over every row and column of the grid (no repeated columns), all of them when there are few.
+      for count in [1, 40, 150, 151, 399, 400] {
+        let picks = roomDepthC4RoiIndices(count: count)
+        check(picks.count == min(count, RoomDepth.roiSamples) && Set(picks).count == picks.count && picks.allSatisfy { $0 >= 0 && $0 < count }, "ROI indices for \(count): \(picks.count) picks")
+      }
+      for (count, columns) in [(400, 20), (384, 24), (300, 30), (256, 16)] {
+        let picks = roomDepthC4RoiIndices(count: count)
+        check(Set(picks.map { $0 % columns }).count >= columns * 3 / 4 && Set(picks.map { $0 / columns }).count >= count / columns * 3 / 4,
+          "ROI picks of a \(count)-read \(columns)-column grid cover its columns and rows: \(Set(picks.map { $0 % columns }).count) columns")
+      }
+      // The sample-level thresholds at +-1e-3 m (a rect at the principal point: the ray range is the planar depth): behind needs range - wall > 0.3, front needs wall - range >= 0.2.
+      let centreBox = CGRect(x: 0.49, y: 0.49, width: 0.02, height: 0.02)
+      for (depth, behind) in [(Float(3.299), false), (3.301, true)] {
+        let e = evidence(mirror, depth: depth, rect: centreBox, c4: ctx())[0]
+        check(e.roiSamples > 0 && (e.roiBehind > 0) == behind, "depth \(depth) m (wall at 3 m): behind \(e.roiBehind) of \(e.roiSamples), expected \(behind)")
+      }
+      for (depth, front) in [(Float(2.799), true), (2.801, false)] {
+        let e = evidence(mirror, depth: depth, rect: centreBox, c4: ctx())[0]
+        check(e.nearPts > 0 && (e.front > 0) == front, "depth \(depth) m (wall at 3 m): front \(e.front) of \(e.nearPts), expected \(front)")
+      }
+      // Rev 2.3: the mirror image must land on the floor / ceiling INSIDE the footprint; a terrace floor or the sky (infinite plane) does not count.
+      let prep = RoomDepthC4Prep(ctx())
+      check(prep.onSurface(SIMD3(0, 0.05, 0)) && prep.onSurface(SIMD3(0, 2.45, 1)) && prep.onSurface(SIMD3(1.9, 0.1, -1.9)), "inside the room: floor, ceiling")
+      check(!prep.onSurface(SIMD3(6, 0.05, 0)) && !prep.onSurface(SIMD3(0, 2.45, -7)) && !prep.onSurface(SIMD3(5, 0, 5)), "outside the footprint: not a surface")
+      check(prep.onSurface(SIMD3(2.1, 1.4, 0)) && !prep.onSurface(SIMD3(2.6, 1.4, 0)), "a live wall within 0.3 m still counts")
+      var small = ctx(); small.footprint = [(SIMD2(-1, -1), SIMD2(1, -1)), (SIMD2(1, -1), SIMD2(1, 1)), (SIMD2(1, 1), SIMD2(-1, 1)), (SIMD2(-1, 1), SIMD2(-1, -1))]
+      let smallPrep = RoomDepthC4Prep(small)
+      check(smallPrep.onSurface(SIMD3(0.5, 0.1, 0.5)) && !smallPrep.onSurface(SIMD3(1.5, 0.1, 0.5)) && RoomDepthC4Prep(DetectorC4Context(floor: 0, ceiling: 2.5, walls: [])).onSurface(SIMD3(0, 0, 0)) == false,
+        "an explicit footprint wins; no walls and no footprint means no floor or ceiling surface")
+      // The through-glass look: the same samples 1.5 m past the wall whose images fall onto the floor outside the footprint do not count.
+      var terrace = ctx(); terrace.footprint = [(SIMD2(-1, 0.5), SIMD2(1, 0.5)), (SIMD2(1, 0.5), SIMD2(1, 2)), (SIMD2(1, 2), SIMD2(-1, 2)), (SIMD2(-1, 2), SIMD2(-1, 0.5))]
+      let floorBox = CGRect(x: 0.4, y: 0.72, width: 0.2, height: 0.06)
+      let onFloor = evidence(mirror, depth: 4, rect: floorBox, c4: ctx()), offFloor = evidence(mirror, depth: 4, rect: floorBox, c4: terrace)
+      check(onFloor[0].roiBehind > 5 && onFloor[0].roiImage == onFloor[0].roiBehind, "low samples, images on the floor inside the room: \(onFloor[0].roiBehind) behind, \(onFloor[0].roiImage) image")
+      check(offFloor[0].roiBehind == onFloor[0].roiBehind && offFloor[0].roiImage == 0, "the same samples with a footprint that excludes the images (terrace floor): \(offFloor[0].roiBehind) behind, \(offFloor[0].roiImage) image")
+      // Per frame at most roiCandidates mirror candidates carry ROI counters; the rest are plain observations.
+      var many = RoomDepthShadow()
+      let eight = (0..<8).map { k in RoomDepthCandidate(id: k, cls: "mirror", entry: mirror, key: "decor.mirror", score: 0.9 - 0.01 * Float(k), rect: CGRect(x: 0.1 + 0.1 * CGFloat(k), y: 0.3, width: 0.1, height: 0.2), sizeAtUnit: SIMD2(0.3, 0.4), planePoint: nil, clusterIndex: k) }
+      _ = many.process(RoomDepthFrame(t: 1, camera: camM, raw: map(outside: 4, inside: 4, region: CGRect(x: 0, y: 0, width: 1, height: 1)), smoothed: nil, candidates: eight, vetoes: [], openings: [], screens: [], c4: ctx()))
+      let eightEvidence = many.takeEvidence()
+      check(eightEvidence.count == 8 && eightEvidence.filter { $0.roiSamples > 0 }.count == RoomDepth.roiCandidates && eightEvidence.prefix(RoomDepth.roiCandidates).allSatisfy { $0.roiSamples > 0 },
+        "the best \(RoomDepth.roiCandidates) mirror candidates get ROI counters: \(eightEvidence.map(\.roiSamples))")
     }
     // Cost: one tap frame of 8 candidates against 256 x 192 raw + smoothed maps with 400 live tracks (the cap), on this host.
     var busy = RoomDepthShadow()

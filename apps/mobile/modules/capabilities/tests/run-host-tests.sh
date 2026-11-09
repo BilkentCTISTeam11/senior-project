@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth c4 crop surface color util scanstore  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 crop surface color util scanstore  (default: all)
+# `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
 # (see docs/tasks/mobile/M8-01b-verification.md); it is skipped here.
 set -e
@@ -8,10 +9,10 @@ here="$(cd "$(dirname "$0")" && pwd)"; ios="$here/../ios"; out="${TMPDIR:-/tmp}/
 cache="$out/module-cache"
 build() { # name, sources...
   local name="$1"; shift
-  xcrun swiftc -Onone -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
+  xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth c4 crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
   case $t in
     detector)
@@ -22,6 +23,9 @@ for t in "${want[@]}"; do
         "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$here/RoomObjectVoteTests.swift" ;;
     depth)
       build RoomDepthShadowTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$here/RoomDepthShadowTests.swift" ;;
+    depthopt)
+      OPT=-O KEYIF_HOST_OPTIMISED=1 build RoomDepthShadowTestsOpt "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$here/RoomDepthShadowTests.swift" ;;
     c4)
       build RoomC4Tests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \

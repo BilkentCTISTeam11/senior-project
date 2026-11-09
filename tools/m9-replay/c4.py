@@ -15,9 +15,10 @@ import json
 import math
 from pathlib import Path
 
-C4_KEYS = {'decor.mirror', 'climate.air_conditioner', 'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling', 'lighting.track'}
+C4_KEYS = {'decor.mirror', 'climate.air_conditioner', 'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling'}
 LIGHT_KEYS = {'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling'}
-INFORMATIONAL = {'flushReading'}
+# Recorded only, never demote (rev 2.3): a flush chandelier stays a chandelier, L4 is logged until relabel is applied, an unlocated light is no evidence.
+INFORMATIONAL = {'flushReading', 'loneSpot', 'unlocated'}
 MIRROR_KEY = 'decor.mirror'
 REFLECTION_KEY = 'decor.wall_art'
 AC_KEY = 'climate.air_conditioner'
@@ -394,10 +395,10 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
         overlap = storage_overlap(p, wall.normal, ctx.objects) or front
         v.gates['M2'] = 'fail' if overlap else ('pass' if s['nearPts'] >= MIN_NEAR else 'undecidable')
         if overlap:
-            if m1 == 'pass':
-                demote('storageOverlap')
-            else:
+            if m1 == 'fail':   # rev 2.3: glassFront only when M1 fails; undecidable is tier low
                 reject('glassFront')
+            else:
+                demote('storageOverlap')
         if v.reject is None and m1 == 'fail':
             demote('noReflection')
     elif key in LIGHT_KEYS and c.surface == 'ceiling':
@@ -579,7 +580,9 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
         if c.key == MIRROR_KEY and v.reject is None and hit[0] == 'wall':
             kept_mirrors.add(i)
         verdicts[c.id] = v
-    spots = [cid for cid, v in verdicts.items() if v.relabel == 'lighting.spotlight']
+    # L4 counts only the relabelled spots whose old reason is `eligible` (Swift: `reasons[i] == "eligible"`); without `old_reasons` (fixtures) every
+    # verdict that reached the rules is taken to be eligible.
+    spots = [cid for cid, v in verdicts.items() if v.relabel == 'lighting.spotlight' and (old_reasons is None or old_reasons.get(cid) == 'eligible')]
     for cid in spots:
         if len(spots) >= 3:
             verdicts[cid].l4 = 'high'

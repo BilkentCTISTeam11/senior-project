@@ -1,6 +1,6 @@
-# M9-1d C4: false mirror / chandelier / air-conditioner marks (spec, rev 2.2, 2026-11-09)
+# M9-1d C4: false mirror / chandelier / air-conditioner marks (spec, rev 2.3, 2026-11-10)
 
-Status: rev 2.2 (replay on the owner scan, live frame: L1 and A3 as written lost 622c and 06d9; rejects only on physical evidence, single-scan geometry demotes: L1 and A3 below, tier-low marks do not use the C4 key limits); rev 2.1 (architect re-review fixes: M6, L3 plantConflict, n >= 5 boundary); rev 2 after the architect review (3 BLOCK, 6 SHOULD, 3 NIT) and the owner's answers. Scope: on-device mark rules in
+Status: rev 2.3 (code review follow-ups, section 11); rev 2.2 (replay on the owner scan, live frame: L1 and A3 as written lost 622c and 06d9; rejects only on physical evidence, single-scan geometry demotes: L1 and A3 below, tier-low marks do not use the C4 key limits); rev 2.1 (architect re-review fixes: M6, L3 plantConflict, n >= 5 boundary); rev 2 after the architect review (3 BLOCK, 6 SHOULD, 3 NIT) and the owner's answers. Scope: on-device mark rules in
 `apps/mobile/modules/capabilities/ios/` plus the replay tool. No model change; training notes are in section 9.
 
 **Delivery decision (architect SHOULD 4):** C4 ships **logged only** first. Every new reason is computed next to the old one and
@@ -163,19 +163,21 @@ Reading:
   - the ceiling gap: the median of `ceilingLocal − topY`, where `topY` is the depth back-projection of the box top row;
   - `depthSizeMax` (median);
   - `views` (admitted with `roomDepthAdmitsView`, at most 8 rays kept) and `maxRayAngleDeg`.
-- **Cost.** About 120 B per cluster in memory. The ROI test reuses the samples `roomDepthStat` already reads (at most 400) plus one
-  wall-segment crossing per observation. Estimated under 0.1 ms per frame at 8 observations, to be measured. The depth p50 2.8 ms
-  and vote p50 3.5 ms budgets are unchanged.
+- **Cost.** About 120 B per cluster in memory. The ROI test reuses the samples `roomDepthStat` already reads (at most 400), keeps at most 150 of
+  them and only for the 4 best mirror candidates of a frame (rev 2.3), with the wall, its openings and the room prepared once per frame. Measured at
+  -O on the host (8 mirror candidates, 256x192 raw + smoothed): +0.02 ms per frame (+0.04 ms uncapped; the first version cost +0.11 ms). The depth
+  p50 2.8 ms and vote p50 3.5 ms budgets are unchanged.
 - **Merging.** Evidence is summed when clusters merge: `detectorMergeWallBoxes`, `detectorMergeGroundClusters` and L2. Rays and
   views are unioned under the cap.
 - **Serialisation.** Per-cluster counters only, at most 100 B each, for clusters with n ≥ 3 and only for the C4 keys. The file is
-  already 960 KB against the 1 MB `detectorByteCeiling`. C4 rows are thinnable through `detectorThinnable`, ahead of
-  `observations`.
+  already 960 KB against the 1 MB `detectorByteCeiling`. Rev 2.3: every C4 member is shed before any pre-existing member or row is thinned, in this order:
+  the `clusters[].c4` rows, then `stats.c4`, then `settings.c4` (about 1.3 KB together); `stats.c4Dropped` records it.
 - **Signature.** `detectorMarkPlan(_:manual:liveWalls:liveOpenings:keyLimits:limit:)` gains `ceiling: Float` and `floor: Float`
   (frozen live room, per-point local ceiling from the nearest wall top), plus `objects: [RoomColorObject]`.
 - **Mark contract** (`RoomDetector.swift:350`): marks exist only for `reason == "eligible"`. C4 therefore **rejects** only via
-  reasons and **demotes** via `tier = "low"` plus `tierReasons` (the A1c mechanism; hidden by default per C2).
-- **Relabel.** A relabelled light overwrites `entry`/`key` and also its `sizeOverride` and `positionOverride`, so the mark size
+  reasons and **demotes** via `tier = "low"` (the A1c mechanism; hidden by default per C2). Rev 2.3: the mark itself carries only `tier`; the
+  `tierReasons` live in the log (`clusters[].c4.would.tierReasons`), not on the mark.
+- **Relabel (not applied in rev 2.3; see section 11).** A relabelled light overwrites `entry`/`key` and also its `sizeOverride` and `positionOverride`, so the mark size
   matches the new key. It consumes the **target key's** keyLimit (the spotlight limit is shared), and its rank is scaled by 0.5,
   so it never outranks a native spotlight cluster.
 - **Crops.** `publishClusterBoxes` still crops clusters that C4 would reject. Phase 2 must filter them (logged in phase 1).
@@ -191,8 +193,8 @@ Reading:
   If M1 fails: **tier low**, `tierReasons += noReflection`. No rejection (BLOCK 1).
 - **M2 storage overlap.** If the wall-local centre lies inside the wall-facing face of a RoomPlan `storage`, `refrigerator` or
   `oven` box (A1c growth 0.05 m), or at least 50 % of the valid near points are 0.2 m or more in front of the wall:
-  - **reject** `glassFront` only when M1 also fails;
-  - with strong M1 evidence, keep the mark and demote it to tier low with `storageOverlap`.
+  - **reject** `glassFront` only when M1 FAILS (rev 2.3; it also rejected when M1 was undecidable, which the missing device counters make the common case);
+  - with M1 passing or undecidable, keep the mark and demote it to tier low with `storageOverlap`.
 
   Mirrored wardrobe doors therefore survive (BLOCK 2; `bathroom.mirror_cabinet` → `aynali-dolap` exists for later). This scan:
   n=64 and n=12 have 0 behind samples, so they are rejected.
@@ -221,7 +223,7 @@ ceilingY drifts by about 0.1 m during the scan. The gap `g = ceilingLocal − to
 | g < 0.25 m and size ≤ 0.35 m | `lighting.spotlight` (`spot`) |
 | g < 0.25 m and size > 0.35 m | `lighting.ceiling` (`plafonyer`) **unless** the detector class is `chandelier`/`pendant_light` with n ≥ 5: then keep `lighting.chandelier` (`avize-sarkit`) with `tierReasons += flushReading`. Crystal or flush-mount chandeliers read g ≈ 0 (chandelier A, 622c) |
 | g ≥ 0.25 m | `lighting.chandelier` |
-| g unknown | keep the detected key; `tierReasons += unlocated` |
+| g unknown | keep the detected key; `tierReasons += unlocated` (rev 2.3: logged only, it does not demote) |
 
 There is no dead zone: one 0.25 m threshold [phys; single point] replaces rev 1's 0.12/0.25. `lighting.track` (`ray-spot`) and
 `lighting.led_strip` (`led-serit`) are never produced by relabelling.
@@ -233,13 +235,14 @@ There is no dead zone: one 0.25 m threshold [phys; single point] replaces rev 1'
 
   Without such a neighbour the cluster only gets `tierReasons += nearWall`. A real pendant near a wall is rare but possible, so it
   is demoted, not rejected.
-- **L2 duplicate merge (SHOULD 5).** Two same-key ceiling clusters merge only when all of these hold:
+- **L2 duplicate merge (SHOULD 5).** Two same-key ceiling clusters of `lighting.chandelier`, `lighting.spotlight` or `lighting.ceiling` (the light keys;
+  any other ceiling class, and an undecidable gate on it, merges by the old rules, rev 2.3) merge only when all of these hold:
   - each has at least 2 views;
   - their best ray pair meets within 0.35 m at an angle of at least 15°;
   - the meeting point lies between floor + 1.2 m and the local ceiling.
 
-  Two clusters that are **both** located and more than 0.6 m apart never merge. The lead keeps its id and is logged as
-  `mergedInto: <leadId>` (NIT 12).
+  Two clusters that are **both** located and more than 0.6 m apart never merge. The lead keeps its id (rev 2.3: there is no `mergedInto`
+  member; the lead's row carries the worst pair state as `c4.would.l2`).
 
   This scan: no ceiling pair qualifies, because every cluster has 1 view. The f9aa/65eb pair is handled by L1 instead.
 - **L3 evidence.**
@@ -248,8 +251,8 @@ There is no dead zone: one 0.25 m threshold [phys; single point] replaces rev 1'
   - A depth or triangulated point within 0.6 m horizontally of a floor `decor.plant` cluster whose top reaches it is **tier low**
     (`tierReasons += plantConflict`) [phys], never rejected (rev 2.1): plant clustering is unresolved until C5, so a rejection could drop a
     real lamp. It covers the eye-level track (n=90 plant, 0.3 m).
-- **L4 spot repetition.** If 3 or more clusters relabel to `lighting.spotlight` in one room, they get tier high; a lone one gets
-  tier low.
+- **L4 spot repetition.** If 3 or more clusters (old reason `eligible`) relabel to `lighting.spotlight` in one room, they get tier high; a lone one gets
+  tier low. Rev 2.3: logged only (`l4`, `loneSpot`), even when C4 is enabled; relabel and L4 act together in a later step.
 - `keyLimits["lighting.chandelier"]`: default 6 → 3.
 - **Key limits and tier (rev 2.2).** The C4 limits (mirror 2, chandelier 3, AC 2) count only marks that stay visible; tier-low marks (hidden by
   default, C2) keep the scan's own limit separately. Otherwise a demoted neighbour of higher rank would push a real mark out of the capped slots.
@@ -272,7 +275,7 @@ These thresholds were fitted on this scan and are scored on the same scan, so th
 
 | key | before | C4 would-mark | truth | result |
 |---|---|---|---|---|
-| decor.mirror | 3 (2 saved) | 1 (n=91; M1 tier depends on the device ROI counter) | 1 | n=64/n=12 `glassFront`, TV `screen` |
+| decor.mirror | 3 (2 saved) | 1 (n=91; M1 tier depends on the device ROI counter) | 1 | n=64/n=12 `glassFront` once M1 fails on device counters (rev 2.3: while M1 is undecidable, as in a replay of this scan, they are hidden tier low `storageOverlap`; the visible mirrors stay n=91 and one extra), TV `screen` |
 | lighting.chandelier | 6 | 2 (622c with `flushReading`, `nearWall`?; 7c12) | 2 | f9aa/65eb/facc/f3bb tier low (`wallFixture` / `nearWall`, rev 2.2: kept as hidden marks, not rejected). **7c12 has n=5 (+1 absorbed) and sits exactly on the L3 `n >= 5` boundary**: one observation fewer and it would be tier low `fewObservations`. The `>= 5` threshold is fitted on this scan [1-scan] and the boundary case is the first thing the 2-home acceptance must test |
 | lighting.spotlight | 0 | 0 | 16 | not reachable (section 9) |
 | climate.air_conditioner | 3 | 1 (06d9) | 1 | f431 `glassConflict`; 30e8 tier low (n=3) |
@@ -304,7 +307,15 @@ These thresholds were fitted on this scan and are scored on the same scan, so th
   - L2 two real chandeliers 1.0 m apart (must not merge);
   - the flush crystal chandelier;
   - spot relabel with a shared limit;
-  - A2, A3.
+  - A2, A3;
+  - rev 2.3 boundaries (Swift Float and Python float64 must agree; ceiling 2.75 m and the tops are binary-exact): chandelier n = 5 vs 4, AC n = 5 vs 4, the
+    ceiling drop 0.251 / 0.250 / 0.249 m, the M1 shares 0.299 / 0.300 / 0.301 (1000 ROI samples) and image 0.500 / 0.497, M2 with M1 undecidable.
+  The number of fixture files is asserted exactly on both sides (23: `expectedFixtureCount` in `RoomC4Tests.swift`, `EXPECTED_FIXTURES` in `test_replay.py`).
+  The 0.3 m "behind" and 0.2 m "front" thresholds of the ROI samples are Swift-only (the replay reads the counters) and are tested at +-1e-3 m in
+  `RoomDepthShadowTests.swift`.
+- Neutrality tests (rev 2.3): every marking case of `RoomDetectorTests.swift` also runs with a disabled non-nil C4 context and all reasons and all cluster
+  fields must equal the no-context result; the snapshot `clusters` rows with the `c4` members stripped equal `tests/c4-golden/pre-c4-rows.json`, produced by
+  the pre-C4 code (`tests/c4-golden/regen.sh`).
 - Acceptance before `c4.enabled = true`: at least 2 further homes or scans with owner truth. Each C4 reason must match the truth
   on 90 % or more of its clusters there, with **no real item lost**.
 
@@ -323,3 +334,22 @@ These thresholds were fitted on this scan and are scored on the same scan, so th
 - Q1: Is the plant "left of the sofa facing the balcony glass" by the west sofa (1.0, -5.1) or by the balcony door (5.8, -6.9)?
 - Q2: Is the entry chandelier crystal, or flush-mounted? This confirms the `flushReading` branch.
 - Q3: Why did the n=64 mirror not reach the saved room (an editor-side drop)?
+
+## 11. Rev 2.3 (2026-11-10): code review follow-ups
+
+C4 stays logged only (`c4Enabled` false, not wired to JS). What changed after the review of ad492e1e:
+
+- **Relabel and L4 tier-high stay logged.** Spec 4.0's full relabel (overwrite key, size, position; consume the target key's limit) is a later step. Enabling
+  C4 changes: the C4 rejects, tier low for non-informational tier reasons, the key limits (mirror 2, chandelier 3, AC 2, visible marks only) and the L2
+  merge gate for same-key light clusters. It does not change any key, and it cannot demote a small chandelier as a "spot": `loneSpot`, `flushReading` and
+  `unlocated` are informational (recorded in `tierReasons`, never demoting).
+- **`unlocated`** (a ceiling light without 3 depth-valid observations) is a logged reason only; most lights have views = 1 and would otherwise all be tier low.
+- **M2**: `glassFront` only when M1 fails; M1 undecidable gives tier low `storageOverlap` (replay and fixtures mirror it).
+- **L2** is restricted to same-key `lighting.chandelier` / `lighting.spotlight` / `lighting.ceiling` clusters.
+- **Mirror image on a floor or ceiling** (`roiImage`) counts only inside the footprint (the floor polygon when the host has it, else the wall centre lines) or within
+  0.3 m of its edge, so a through-glass terrace floor or the sky no longer counts. Walls and RoomPlan boxes are unchanged.
+- **ROI cost**: at most 4 mirror candidates per frame and 150 reads per candidate, picked by a coprime golden-ratio stride (no repeated image columns).
+- **`lighting.track`** is not a C4 key (it had no verdict branch).
+- **L4** parity: Swift and Python count only relabelled spots whose old reason is `eligible`.
+- **JSON margin**: all C4 members are shed (rows, `stats.c4`, `settings.c4`) before any older member is thinned.
+- **Log**: no `mergedInto` member; `tierReasons` are in the log, not on the mark.

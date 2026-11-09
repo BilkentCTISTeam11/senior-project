@@ -1,0 +1,277 @@
+{
+ "name": "boundary-ac-n",
+ "note": "A1 n >= 5: n = 5 is a plain verified AC, n = 4 is tier low fewObservations (integer boundary)",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "ceiling_light": {
+   "key": "lighting.ceiling",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "N5",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    -1.5,
+    2.4,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 5,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "tops": [],
+    "sizes": [
+     0.9
+    ],
+    "points": [
+     [
+      -1.5,
+      2.4,
+      0.1
+     ],
+     [
+      -1.5,
+      2.4,
+      0.12
+     ],
+     [
+      -1.48,
+      2.4,
+      0.1
+     ]
+    ],
+    "depths": [
+     2.5
+    ],
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.30415,
+       0.27373,
+       -0.91245
+      ]
+     },
+     {
+      "cam": [
+       2,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.30415,
+       0.27373,
+       -0.91245
+      ]
+     },
+     {
+      "cam": [
+       4,
+       1.5,
+       2
+      ],
+      "ray": [
+       -0.80728,
+       0.24218,
+       -0.53819
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "N4",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    1.5,
+    2.4,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 4,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "tops": [],
+    "sizes": [
+     0.9
+    ],
+    "points": [
+     [
+      1.5,
+      2.4,
+      0.1
+     ],
+     [
+      1.5,
+      2.4,
+      0.12
+     ],
+     [
+      1.52,
+      2.4,
+      0.1
+     ]
+    ],
+    "depths": [
+     2.5
+    ],
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.30415,
+       0.27373,
+       -0.91245
+      ]
+     },
+     {
+      "cam": [
+       2,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.30415,
+       0.27373,
+       -0.91245
+      ]
+     },
+     {
+      "cam": [
+       4,
+       1.5,
+       2
+      ],
+      "ray": [
+       -0.80728,
+       0.24218,
+       -0.53819
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "N5": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "A1": "pass",
+    "A2": "pass",
+    "A3": "pass",
+    "A4": "pass"
+   }
+  },
+  "N4": {
+   "reject": null,
+   "tierReasons": [
+    "fewObservations"
+   ],
+   "gates": {
+    "A1": "fail",
+    "A2": "pass"
+   }
+  }
+ }
+}

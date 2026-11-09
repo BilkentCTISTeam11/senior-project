@@ -259,17 +259,45 @@ class DepthShadow(unittest.TestCase):
             self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
 
 
+EXPECTED_FIXTURES = 23
+
+
 class C4Port(unittest.TestCase):
     """M9-1d C4: the Python port of the false-mark rules. The golden fixtures are the same files RoomC4Tests.swift runs."""
 
     def test_golden_fixtures_shared_with_swift(self):
         fixtures = c4.load_fixtures()
-        self.assertGreaterEqual(len(fixtures), 15)
+        # The exact count, the same number `RoomC4Tests.swift` asserts (`expectedFixtureCount`): a fixture added to one side only fails both.
+        self.assertEqual(len(fixtures), EXPECTED_FIXTURES)
         self.assertEqual([p for fx in fixtures for p in c4.check_fixture(fx)], [])
         names = {fx['file'] for fx in fixtures}
         for needed in ('m1-behind-image', 'm1-through-glass', 'm1-invalid-only', 'm2-cabinet', 'm2-mirrored-wardrobe', 'm3-tv', 'l1-ac-top', 'l1-curtain-top',
-                       'l2-two-chandeliers', 'flush-crystal-chandelier', 'spot-relabel', 'ac-a2', 'ac-a3-a4'):
+                       'l2-two-chandeliers', 'flush-crystal-chandelier', 'spot-relabel', 'ac-a2', 'ac-a3-a4', 'boundary-chandelier-n', 'boundary-ac-n',
+                       'boundary-gap-flush', 'boundary-m1-share', 'm2-undecidable-overlap'):
             self.assertIn(needed, names)
+
+    def test_informational_reasons_never_demote(self):
+        """Rev 2.3: relabel and L4 stay logged; `loneSpot`, `unlocated` and `flushReading` are recorded but do not make a tier-low mark."""
+        fx = {f['file']: f for f in c4.load_fixtures()}
+        lone = c4.run_fixture(fx['spot-lone'])['verdicts']['S1']
+        self.assertEqual((lone.relabel, lone.l4, lone.tier_reasons, lone.tier_low), ('lighting.spotlight', 'low', ['loneSpot'], False))
+        self.assertEqual(c4.INFORMATIONAL, {'flushReading', 'loneSpot', 'unlocated'})
+        self.assertNotIn('lighting.track', c4.C4_KEYS)   # no verdict branch exists for it
+
+    def test_l4_counts_only_eligible_spots_like_swift(self):
+        """Swift: `verdicts[i].relabel == spotlight && reasons[i] == "eligible"`. A relabelled spot whose old reason is `duplicate` or `keyLimit` is not a spot."""
+        fx = {f['file']: f for f in c4.load_fixtures()}['spot-relabel']
+        ctx = c4.fixture_context(fx)
+        clusters = c4.fixture_clusters(fx, ctx)
+        ids = [c.id for c in clusters]
+        everyone = c4.plan(clusters, ctx, old_reasons={i: 'eligible' for i in ids})
+        self.assertEqual([everyone[i].l4 for i in ids], ['high'] * 3)
+        two_lost = c4.plan(clusters, ctx, old_reasons={ids[0]: 'eligible', ids[1]: 'duplicate', ids[2]: 'keyLimit'})
+        self.assertEqual([two_lost[i].l4 for i in ids], ['low', None, None])    # one eligible spot left: a lone one
+        self.assertIn('loneSpot', two_lost[ids[0]].tier_reasons)
+        self.assertFalse(two_lost[ids[0]].tier_low)
+        two = c4.plan(clusters, ctx, old_reasons={ids[0]: 'eligible', ids[1]: 'eligible', ids[2]: 'duplicate'})
+        self.assertEqual([two[i].l4 for i in ids], [None, None, None])         # two are left as they are
 
     def test_summary_serialisation_matches_the_swift_keys(self):
         raw = {'obs': 5, 'depthOk': 4, 'roiSamples': 100, 'roiBehind': 60, 'roiImage': 50, 'tops': [2.0, 2.2], 'sizes': [0.5], 'depths': [2.5],
