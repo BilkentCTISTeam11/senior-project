@@ -6,8 +6,14 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { footprintInsidePolygon } from './geometry';
-import { offsetPolygon } from './offset';
-import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon } from './polygon';
+import { offsetPolygon, offsetPolygonPerEdge } from './offset';
+import {
+  ensureCounterClockwise,
+  pointInPolygon,
+  polygonArea,
+  validatePolygon,
+  wallsOf,
+} from './polygon';
 import { areaOutline, raisedAreaCorners } from './raisedAreas';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
@@ -22,7 +28,8 @@ export type CeilingAreaIssueCode =
   | 'CEILING_FLOOR_HEADROOM_CONFLICT'
   | 'CEILING_FRAME_ELEVATION_RANGE'
   | 'CEILING_FRAME_HEADROOM'
-  | 'CEILING_FRAME_TOO_WIDE';
+  | 'CEILING_FRAME_TOO_WIDE'
+  | 'CEILING_TRANSITION_INVALID';
 
 export interface CeilingAreaIssue {
   code: CeilingAreaIssueCode;
@@ -81,6 +88,134 @@ export function ceilingFrameOpenPolygon(
   return open;
 }
 
+/** One outline edge with the sub-intervals (metres along the edge) that do not lie on a room wall. */
+export interface FreeEdge {
+  start: Vec2;
+  /** Unit direction; [0, 0] for a zero-length edge. */
+  dir: Vec2;
+  length: number;
+  free: { from: number; to: number }[];
+}
+
+/**
+ * LV-5e: per outline edge, the intervals not lying on a room wall (the same rule the dropped-ceiling
+ * risers used inline). `poly` is the room's counter-clockwise floor polygon, `outline` the area's
+ * counter-clockwise outline. A zero-length edge has no direction and no free interval.
+ */
+export function freeEdgeIntervals(poly: readonly Vec2[], outline: readonly Vec2[]): FreeEdge[] {
+  const walls = wallsOf(poly);
+  return outline.map((start, i) => {
+    const end = outline[(i + 1) % outline.length]!;
+    const dx = end[0] - start[0];
+    const dz = end[1] - start[1];
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-9) return { start, dir: [0, 0] as Vec2, length, free: [] };
+    const dir: Vec2 = [dx / length, dz / length];
+    const covered = walls
+      .flatMap((wall): { from: number; to: number }[] => {
+        const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
+        const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
+        if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
+        const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
+        const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
+        const from = Math.max(0, Math.min(t0, t1));
+        const to = Math.min(length, Math.max(t0, t1));
+        return to - from > 1e-6 ? [{ from, to }] : [];
+      })
+      .sort((a, b) => a.from - b.from);
+    const free: { from: number; to: number }[] = [];
+    let cursor = 0;
+    for (const interval of covered) {
+      if (interval.from > cursor + 1e-6) free.push({ from: cursor, to: interval.from });
+      cursor = Math.max(cursor, interval.to);
+    }
+    if (length > cursor + 1e-6) free.push({ from: cursor, to: length });
+    return { start, dir, length, free };
+  });
+}
+
+/** Chamfer face angle limits (degrees) and the shortest run (metres). */
+const CHAMFER_MIN_ANGLE = 5;
+const CHAMFER_MAX_ANGLE = 85;
+const CHAMFER_MIN_RUN = 0.02;
+
+/**
+ * Pair `flat[i]` with `outline[i]` of THIS result, never with the stored `area.polygon`: the outline is
+ * made counter-clockwise, so the stored polygon may be in the reverse order.
+ */
+export type ChamferResult =
+  | {
+      ok: true;
+      /** Counter-clockwise area outline, at the full ceiling height. */
+      outline: Vec2[];
+      /** Flat remainder at full drop; `flat[i]` is the offset counterpart of `outline[i]`. */
+      flat: Vec2[];
+      /** Per outline edge: true when it is free (gets an inclined band). */
+      freeEdge: boolean[];
+    }
+  | { ok: false; reason: string };
+
+/**
+ * LV-5e: the CHAMFER geometry of a dropped area, or why it is invalid. Every wholly free edge gets
+ * a band of horizontal width `run`; wall edges get none. Partly-free edges are rejected in v1.
+ */
+export function chamferGeometry(
+  floorPolygon: readonly Vec2[],
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth' | 'elevation'> & {
+    polygon?: readonly Vec2[];
+  },
+  run: number,
+): ChamferResult {
+  const fail = (reason: string): ChamferResult => ({ ok: false, reason });
+  if (!(run >= CHAMFER_MIN_RUN)) return fail('The slope width must be at least 2 cm.');
+  const angle = (Math.atan2(area.elevation, run) * 180) / Math.PI;
+  if (angle < CHAMFER_MIN_ANGLE - 1e-9 || angle > CHAMFER_MAX_ANGLE + 1e-9) {
+    return fail('The slope angle must be between 5° and 85°.');
+  }
+  const outline = ensureCounterClockwise(ceilingAreaOutline(area));
+  const edges = freeEdgeIntervals(ensureCounterClockwise(floorPolygon), outline);
+  const freeEdge: boolean[] = [];
+  for (const edge of edges) {
+    if (edge.length < 1e-9) return fail('The outline has a zero-length edge.');
+    const whole = edge.free.length === 1 && edge.free[0]!.from < 1e-6 && edge.free[0]!.to > edge.length - 1e-6;
+    if (edge.free.length > 0 && !whole) return fail('An edge lies partly on a wall; slope not supported.');
+    freeEdge.push(whole);
+  }
+  if (!freeEdge.some(Boolean)) return fail('No free edge to slope.');
+  const inset = offsetPolygonPerEdge(
+    outline,
+    freeEdge.map((f) => (f ? run : 0)),
+  );
+  if (!inset.ok) {
+    return fail(
+      inset.reason === 'PARALLEL'
+        ? 'The slope cannot follow straight-on edges where one is on a wall and the next is free.'
+        : inset.reason === 'MITRE_TOO_LONG'
+          ? 'The slope is too wide for a corner of this shape.'
+          : 'The slope does not fit this shape.',
+    );
+  }
+  const flat = inset.polygon;
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const [sx, sz] = outline[(i + 1) % n]!;
+    const [px, pz] = outline[i]!;
+    const [ox, oz] = flat[(i + 1) % n]!;
+    const [ix, iz] = flat[i]!;
+    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) {
+      return fail('The slope is wider than the area.');
+    }
+  }
+  if (
+    validatePolygon(flat).length > 0 ||
+    polygonArea(flat) < MIN_REGION_AREA ||
+    !footprintInsidePolygon(flat, outline)
+  ) {
+    return fail('The slope leaves no valid flat part.');
+  }
+  return { ok: true, outline, flat, freeEdge };
+}
+
 /**
  * Symmetric to `validateRaisedAreas` (task 03/13): at most one dropped-ceiling rectangle, inside the
  * room, `elevation` (how far it drops) in [0.02, 1.00] m, and at least 1.80 m of headroom under it —
@@ -105,6 +240,7 @@ export function validateCeilingAreas(
     });
   }
   for (const area of room.ceilingAreas) {
+    const issuesBefore = issues.length;
     const outline = ceilingAreaOutline(area);
     if (area.polygon) {
       const shape = validatePolygon(area.polygon);
@@ -180,6 +316,21 @@ export function validateCeilingAreas(
           areaId: area.id,
         });
       }
+    }
+    // Only when nothing earlier is wrong with the area, so one mistake gives one issue.
+    if (issues.length > issuesBefore) continue;
+    if (area.transition?.kind === 'CHAMFER') {
+      const chamfer = chamferGeometry(room.floorPolygon, area, area.transition.run);
+      if (!chamfer.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: chamfer.reason, areaId: area.id });
+      }
+    } else if (area.transition?.kind === 'FULL' && !area.split) {
+      // TODO(m1c): FULL on a split area (one plane, sign check) is not built yet; it renders as legacy.
+      issues.push({
+        code: 'CEILING_TRANSITION_INVALID',
+        message: 'A fully sloped ceiling needs a straight step line.',
+        areaId: area.id,
+      });
     }
   }
   if (room.ceilingFrame) {

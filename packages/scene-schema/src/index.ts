@@ -213,8 +213,23 @@ export const CeilingSplitSchema = z.object({
 });
 export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
 
+/**
+ * LV-5e: how a dropped ceiling meets the main ceiling. Absent means a vertical riser. The outline
+ * is where the ceiling starts to drop; the slope lies inside it, and `elevation` stays the largest drop.
+ * `CHAMFER`: an inclined face of horizontal width `run` (m) along every free edge, flat remainder at full drop.
+ * `FULL`: one plane from the free edge down to the farthest point (split areas and the frame only).
+ */
+export const CeilingTransitionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('CHAMFER'), run: z.number().finite().positive() }),
+  z.object({ kind: z.literal('FULL') }),
+]);
+export type CeilingTransition = z.infer<typeof CeilingTransitionSchema>;
+
 /** A positioned dropped-ceiling area (task 15): a rectangle, a free `polygon`, or a `split` region. */
-export const CeilingAreaSchema = AreaBaseSchema.extend({ split: CeilingSplitSchema.optional() });
+export const CeilingAreaSchema = AreaBaseSchema.extend({
+  split: CeilingSplitSchema.optional(),
+  transition: CeilingTransitionSchema.optional(),
+});
 export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 
 /**
@@ -227,6 +242,7 @@ export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 export const CeilingFrameSchema = z.object({
   width: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  transition: CeilingTransitionSchema.optional(),
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
 

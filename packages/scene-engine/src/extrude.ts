@@ -16,7 +16,12 @@ export {
   BASEBOARD_THICKNESS_MIN,
   DEFAULT_BASEBOARD_THICKNESS,
 } from '@keyif/scene-schema';
-import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
+import {
+  ceilingAreaOutline,
+  ceilingFrameOpenPolygon,
+  chamferGeometry,
+  freeEdgeIntervals,
+} from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
@@ -323,6 +328,41 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
 }
 
 /**
+ * LV-5e: a planar polygon at per-vertex heights `ys` (counter-clockwise in plan), e.g. an inclined
+ * ceiling face. One normal for the whole face, from its plane, pointing down (into the room, seen from
+ * below). Triangle winding matches `planeMesh(..., false)`. UVs are plan [x, z].
+ */
+export function polygonMesh(outline: readonly Vec2[], ys: readonly number[]): MeshData {
+  const tris = triangulate(outline);
+  const n = outline.length;
+  // Newell's method on the 3D polygon.
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < n; i++) {
+    const [x1, z1] = outline[i]!;
+    const [x2, z2] = outline[(i + 1) % n]!;
+    const y1 = ys[i]!;
+    const y2 = ys[(i + 1) % n]!;
+    nx += (y1 - y2) * (z1 + z2);
+    ny += (z1 - z2) * (x1 + x2);
+    nz += (x1 - x2) * (y1 + y2);
+  }
+  const len = Math.hypot(nx, ny, nz) || 1;
+  const sign = ny > 0 ? -1 : 1; // always face down
+  const normal = [(nx / len) * sign, (ny / len) * sign, (nz / len) * sign];
+  const positions = new Float32Array(n * 3);
+  const normals = new Float32Array(n * 3);
+  const uvs = new Float32Array(n * 2);
+  outline.forEach(([x, z], i) => {
+    positions.set([x, ys[i]!, z], i * 3);
+    normals.set(normal, i * 3);
+    uvs.set([x, z], i * 2);
+  });
+  return { positions, normals, uvs, indices: Uint32Array.from(tris) };
+}
+
+/**
  * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body, and
  * each wall's inner/outer faces are cut open at its doors and windows (`room.openings`) — a real
  * opening is a hole through the wall, not a solid panel with a door/window drawn in front of it.
@@ -584,37 +624,32 @@ export function extrudeRoom(
   for (const dropped of room.ceilingAreas ?? []) {
     const corners = ensureCounterClockwise(ceilingAreaOutline(dropped));
     const droppedY = h - dropped.elevation;
+    // LV-5e: a valid CHAMFER replaces the vertical risers by inclined faces; an invalid one falls
+    // back to the legacy geometry (validateCeilingAreas reports it).
+    // TODO(m1c): FULL on a split area and any frame transition still produce the legacy geometry.
+    const chamfer =
+      dropped.transition?.kind === 'CHAMFER'
+        ? chamferGeometry(poly, dropped, dropped.transition.run)
+        : null;
+    if (chamfer?.ok) {
+      droppedCeilingTops.push(planeMesh(chamfer.flat, droppedY, false));
+      const n = chamfer.outline.length;
+      chamfer.freeEdge.forEach((isFree, i) => {
+        if (!isFree) return;
+        const j = (i + 1) % n;
+        droppedCeilingTops.push(
+          polygonMesh(
+            [chamfer.outline[i]!, chamfer.outline[j]!, chamfer.flat[j]!, chamfer.flat[i]!],
+            [h, h, droppedY, droppedY],
+          ),
+        );
+      });
+      continue;
+    }
     droppedCeilingTops.push(planeMesh(corners, droppedY, false));
-    for (let i = 0; i < corners.length; i++) {
-      const start = corners[i]!;
-      const end = corners[(i + 1) % corners.length]!;
-      const dx = end[0] - start[0];
-      const dz = end[1] - start[1];
-      const length = Math.hypot(dx, dz);
-      if (length < 1e-9) continue; // a zero-length edge has no direction and no riser
-      const dir: Vec2 = [dx / length, dz / length];
-      // Omit only the portions of this edge that coincide with a room wall (same as raisedRisers).
-      const covered = wallsOf(poly)
-        .flatMap((wall): { from: number; to: number }[] => {
-          const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
-          const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
-          if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
-          const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
-          const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
-          const from = Math.max(0, Math.min(t0, t1));
-          const to = Math.min(length, Math.max(t0, t1));
-          return to - from > 1e-6 ? [{ from, to }] : [];
-        })
-        .sort((a, b) => a.from - b.from);
-      let cursor = 0;
-      for (const interval of covered) {
-        if (interval.from > cursor + 1e-6) {
-          droppedCeilingRisers.push(riserMesh(start, dir, cursor, interval.from, h, droppedY));
-        }
-        cursor = Math.max(cursor, interval.to);
-      }
-      if (length > cursor + 1e-6) {
-        droppedCeilingRisers.push(riserMesh(start, dir, cursor, length, h, droppedY));
+    for (const edge of freeEdgeIntervals(poly, corners)) {
+      for (const interval of edge.free) {
+        droppedCeilingRisers.push(riserMesh(edge.start, edge.dir, interval.from, interval.to, h, droppedY));
       }
     }
   }

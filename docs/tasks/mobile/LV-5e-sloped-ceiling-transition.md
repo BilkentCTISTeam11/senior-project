@@ -290,7 +290,7 @@ Results go in `LV-5c-validation.md` (§LV-5e). Acceptance:
 **scene-schema**
 - Old documents parse unchanged.
 - `transition` round-trips on area and frame.
-- `null` is accepted.
+- `null` is rejected by the schema. The API strips it before parsing (§4).
 
 **scene-engine**
 - Byte-identical `extrudeRoom` output and identical `ceilingElevationAt` for rooms without a transition. Use a fixture
