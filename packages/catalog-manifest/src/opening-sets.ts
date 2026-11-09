@@ -128,7 +128,11 @@ interface OpeningSetBase {
 /** The measured facts a set's record check reads (a `CatalogRecord` satisfies it). */
 export interface OpeningRecordFacts {
   dimensions?: { width: number; height: number; depth: number };
-  primary?: { bounds: { min: readonly number[]; max: readonly number[] }; triangles?: number };
+  primary?: {
+    bounds: { min: readonly number[]; max: readonly number[] };
+    triangles?: number;
+    meshNames?: readonly string[];
+  };
   /** CV2-16g1b: the record's opening block (the sliding columns a set may pin). */
   opening?: {
     nominal?: { width: number; height: number };

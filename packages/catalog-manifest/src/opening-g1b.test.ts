@@ -133,7 +133,11 @@ function g1bRecord(id: string, overrides: Partial<CatalogRecord> = {}): CatalogR
       axisOrder: AXIS_MAPPING,
       evidenceSha256: scaleHash,
     },
-    primary: { ...asset('primary.glb'), triangles: 1500 },
+    primary: {
+      ...asset('primary.glb'),
+      triangles: 1500,
+      meshNames: ['Body', type === 'surme' ? 'Slide_Panel' : 'Slide_Leaf'],
+    },
     mobile: asset('mobile.glb'),
     images: [1, 2].map((n) => ({
       path: `${n}.png`,
@@ -846,6 +850,7 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
       dx?: number;
       y?: number;
       triangles?: number;
+      meshNames?: string[];
       opening?: Record<string, unknown>;
     } = {},
   ) => {
@@ -863,6 +868,7 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
       primary: {
         bounds: { min: [-w / 2 + dx, y, zMin], max: [w / 2 + dx, y + h, zMax] },
         triangles: over.triangles ?? 1500,
+        meshNames: over.meshNames ?? [...G1B_TYPE_FACTS[type].nodes],
       },
       opening: {
         nominal: g1bHoleSize(size),
@@ -897,6 +903,27 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
     expect(g1bRecordViolation(SURME, facts(SURME, { triangles: 20_001 }))).toBe(bad);
     expect(g1bRecordViolation(SURME, facts(SURME, { triangles: 20_000 }))).toBeNull();
   });
+  it("refuses a GLB whose meshes are not exactly Body and the type's Slide_* node (opening_slide_nodes_mismatch)", () => {
+    const nodes = 'opening_slide_nodes_mismatch';
+    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Body', 'Leaf'] }))).toBe(nodes);
+    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Body'] }))).toBe(nodes);
+    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Cube'] }))).toBe(nodes);
+    expect(g1bRecordViolation(SURME, facts(SURME, { meshNames: ['Body', 'Slide_Leaf'] }))).toBe(
+      nodes,
+    );
+    expect(
+      g1bRecordViolation(POCKET, facts(POCKET, { meshNames: ['Body', 'Slide_Leaf', 'Extra'] })),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(CANARY, {
+        ...facts(CANARY),
+        primary: { ...facts(CANARY).primary, meshNames: undefined },
+      }),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(SURME, facts(SURME, { meshNames: ['Slide_Panel', 'Body'] })),
+    ).toBeNull();
+  });
   it('refuses a clear size, slide depth, stack side or mode off the table', () => {
     for (const opening of [
       { nominal: { width: 1, height: 2.2 } },
@@ -922,7 +949,12 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
     expect(g1bRecordViolation(CANARY, { dimensions: f.dimensions, opening: f.opening })).toBe(bad);
     expect(g1bRecordViolation(CANARY, { primary: f.primary, opening: f.opening })).toBe(bad);
     expect(g1bRecordViolation(CANARY, { dimensions: f.dimensions, primary: f.primary })).toBe(bad);
-    expect(g1bRecordViolation(CANARY, { ...f, primary: { bounds: f.primary.bounds } })).toBe(bad);
+    expect(
+      g1bRecordViolation(CANARY, {
+        ...f,
+        primary: { bounds: f.primary.bounds, meshNames: f.primary.meshNames },
+      }),
+    ).toBe(bad); // no triangle count
     expect(g1bRecordViolation('kapi-barn-lake-95', f)).toBe(bad);
   });
 });

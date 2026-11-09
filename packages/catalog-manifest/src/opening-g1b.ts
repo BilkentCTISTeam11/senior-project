@@ -610,13 +610,19 @@ function receiptPlausible(r: G1bGeneratorReceipt, id: string): boolean {
 /**
  * The set's record check (`OPENING_SETS.g1b.recordCheck`, run next to `assertOpeningRecordMatchesSet` by `verifyOpeningDelta` and by the loader): the
  * measured outer size, bounds, z layout and triangles against the reviewed table, and the record's sliding columns (clear size = the hole, slide depth,
- * stack side, mode). A model off the table is refused with `opening_dimensions_mismatch`; `null` when the record is fine.
+ * stack side, mode). A model off the table is refused with `opening_dimensions_mismatch`, a GLB whose meshes are not exactly `Body` and the type's `Slide_*` node
+ * with `opening_slide_nodes_mismatch`; `null` when the record is fine.
  */
 export function g1bRecordViolation(
   modelId: string,
   record: {
     dimensions?: { width: number; height: number; depth: number };
-    primary?: { bounds: { min: readonly number[]; max: readonly number[] }; triangles?: number };
+    primary?: {
+      bounds: { min: readonly number[]; max: readonly number[] };
+      triangles?: number;
+      /** Measured mesh names (one mesh per node in the generator output): the node contract. */
+      meshNames?: readonly string[];
+    };
     opening?: {
       nominal?: { width: number; height: number };
       slideDepth?: number;
@@ -628,6 +634,13 @@ export function g1bRecordViolation(
   if (!g1bAssetParts(modelId)) return 'opening_dimensions_mismatch';
   const { dimensions, primary, opening } = record;
   if (!dimensions || !primary?.bounds || !opening) return 'opening_dimensions_mismatch';
+  // The node contract (spec section 4.1): the engine moves the nodes named `Slide*`; a GLB without them would never slide (IN_FRAME stays static).
+  const nodes = G1B_TYPE_FACTS[g1bAssetParts(modelId)!.type].nodes;
+  if (
+    !primary.meshNames ||
+    JSON.stringify([...primary.meshNames].sort()) !== JSON.stringify([...nodes].sort())
+  )
+    return 'opening_slide_nodes_mismatch';
   return outerPlausible(
     modelId,
     dimensions,
