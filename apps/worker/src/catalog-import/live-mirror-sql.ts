@@ -224,6 +224,21 @@ export const SPECS = {
       float('pack_m2'),
     ],
   },
+  product_opening_specs: {
+    table: 'product_opening_specs',
+    key: 'product_id',
+    onConflict: 'update',
+    cols: [
+      text('product_id'),
+      enumCol('opening_type', 'OpeningProductType'),
+      enumCol('operation', 'OpeningOperation'),
+      float('clear_width'),
+      float('clear_height'),
+      float('sill_height'),
+      float('slide_depth'),
+      text('stack_hint'),
+    ],
+  },
   product_families: {
     table: 'product_families',
     key: 'id',

@@ -67,6 +67,17 @@ const SurfaceDto = z.object({
   wastePct: nullableFinite,
   packM2: nullableFinite,
 });
+/** `product_opening_specs` (Prisma `OpeningProductType` and `OpeningOperation`); the DB range checks are repeated by the planner. */
+const OpeningDto = z.object({
+  productId: id,
+  openingType: z.enum(['DOOR', 'WINDOW']),
+  operation: z.enum(['SINGLE_LEAF', 'DOUBLE_LEAF', 'SLIDING', 'FIXED', 'TILT_TURN']),
+  clearWidth: nullableFinite,
+  clearHeight: nullableFinite,
+  sillHeight: nullableFinite,
+  slideDepth: nullableFinite,
+  stackHint: z.enum(['LEFT', 'RIGHT']).nullable(),
+});
 const VendorDto = z.object({
   id,
   slug: z.string().regex(/^[a-z0-9-]{1,64}$/),
@@ -103,7 +114,7 @@ const DetailDto = z.object({
   kind: z.enum(['OBJECT', 'SURFACE']),
   categorySlug: z.string().min(1),
   surface: SurfaceDto.nullable(),
-  opening: z.null(),
+  opening: OpeningDto.nullable(),
   id,
   slug: z.string().regex(/^[a-z0-9-]{1,200}$/),
   name: z.string().min(1),

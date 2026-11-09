@@ -66,6 +66,8 @@ export interface ProductPlan {
   asset: Row | null;
   variants: Row[];
   spec: Row | null;
+  /** The `product_opening_specs` row of a door or window product. */
+  openingSpec: Row | null;
   provenance: {
     sourceProduct: Row;
     model: Row | null;
@@ -88,6 +90,7 @@ export interface PlanCounts {
   assets_3d: number;
   product_variants: number;
   product_surface_specs: number;
+  product_opening_specs: number;
   vendors: number;
   categories: { inTree: number; usedByProducts: number };
   families: { planned: number; members: number; skipped: number };
@@ -355,6 +358,36 @@ export function buildPlan(data: SnapshotData, options: PlanOptions): MirrorPlan 
         }
       : null;
 
+    const o = d.opening;
+    if (o) {
+      if (d.kind !== 'OBJECT') fail(`${where}: an opening spec belongs to an OBJECT product`);
+      if (o.productId !== d.id) fail(`${where}: opening.productId is not the product id`);
+      // The CHECK constraints of product_opening_specs (migration 20261107140000), so a bad row stops here and not mid-apply.
+      if (
+        (o.clearWidth !== null && o.clearWidth <= 0) ||
+        (o.clearHeight !== null && o.clearHeight <= 0) ||
+        (o.sillHeight !== null && o.sillHeight < 0) ||
+        (o.slideDepth !== null && (o.slideDepth <= 0 || o.slideDepth > 0.3))
+      )
+        fail(`${where}: opening dimension out of range`);
+      if (o.openingType === 'DOOR' && o.sillHeight !== null && o.sillHeight !== 0)
+        fail(`${where}: a door opening needs a sill height of 0 or null`);
+      if (o.operation !== 'SLIDING' && (o.slideDepth !== null || o.stackHint !== null))
+        fail(`${where}: slide depth and stack hint belong to a SLIDING opening`);
+    }
+    const openingSpec: Row | null = o
+      ? {
+          product_id: d.id,
+          opening_type: o.openingType,
+          operation: o.operation,
+          clear_width: o.clearWidth,
+          clear_height: o.clearHeight,
+          sill_height: o.sillHeight,
+          slide_depth: o.slideDepth,
+          stack_hint: o.stackHint,
+        }
+      : null;
+
     const provenance =
       d.kind === 'OBJECT' ? objectProvenance(record, fail) : surfaceProvenance(record, fail);
     if (!provenance) withoutProvenance.push(d.slug);
@@ -370,6 +403,7 @@ export function buildPlan(data: SnapshotData, options: PlanOptions): MirrorPlan 
       asset,
       variants,
       spec,
+      openingSpec,
       provenance,
     });
   }
@@ -512,6 +546,7 @@ function countsOf(
     assets_3d: products.filter((p) => p.asset).length,
     product_variants: products.reduce((n, p) => n + p.variants.length, 0),
     product_surface_specs: products.filter((p) => p.spec).length,
+    product_opening_specs: products.filter((p) => p.openingSpec).length,
     vendors,
     categories: { inTree: categories.length, usedByProducts: used.length },
     families: {

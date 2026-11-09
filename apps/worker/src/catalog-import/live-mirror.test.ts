@@ -1097,3 +1097,188 @@ describe('M9-1b rollback scope', () => {
     });
   });
 });
+
+describe('M9-1b door and window products (product_opening_specs)', () => {
+  const opening = (n: number, extra: Record<string, unknown> = {}) => ({
+    productId: uid(n),
+    openingType: 'DOOR',
+    operation: 'SINGLE_LEAF',
+    clearWidth: 0.742,
+    clearHeight: 2.019,
+    sillHeight: 0,
+    slideDepth: null,
+    stackHint: null,
+    ...extra,
+  });
+  const door = objectDetail(21, { opening: opening(21) });
+  const sliding = objectDetail(22, {
+    opening: opening(22, {
+      openingType: 'WINDOW',
+      operation: 'SLIDING',
+      sillHeight: 0.9,
+      slideDepth: 0.1,
+      stackHint: 'LEFT',
+    }),
+  });
+  const bare = objectDetail(23, {
+    opening: opening(23, { clearWidth: null, clearHeight: null, sillHeight: null }),
+  });
+  const lines = (...details: ReturnType<typeof objectDetail>[]) =>
+    details.map((d) => line(d, { models: [modelCredit(2)], textures: [] }));
+  const planOf = async (name: string, ...details: ReturnType<typeof objectDetail>[]) => {
+    writeSnapshot(join(dir, name), lines(...details));
+    return buildPlan(await readSnapshot(join(dir, name)), {
+      database: 'keyif_m9_catalog',
+      assetBase: ORIGIN,
+    });
+  };
+
+  it('plans one opening row per door or window and counts them', async () => {
+    const p = await planOf('openings', door, sliding, bare, o1);
+    expect(p.errors).toEqual([]);
+    expect(p.counts.product_opening_specs).toBe(3);
+    expect(p.counts.product_surface_specs).toBe(0);
+    const by = (slug: string) => p.products.find((x) => x.slug === slug)!;
+    expect(by('sofa-21').openingSpec).toEqual({
+      product_id: uid(21),
+      opening_type: 'DOOR',
+      operation: 'SINGLE_LEAF',
+      clear_width: 0.742,
+      clear_height: 2.019,
+      sill_height: 0,
+      slide_depth: null,
+      stack_hint: null,
+    });
+    expect(by('sofa-22').openingSpec).toMatchObject({
+      opening_type: 'WINDOW',
+      operation: 'SLIDING',
+      slide_depth: 0.1,
+      stack_hint: 'LEFT',
+    });
+    expect(by('sofa-1').openingSpec).toBeNull();
+  });
+  it('covers the opening rows in the plan digest', async () => {
+    const a = await planOf('openings-a', door);
+    const b = await planOf(
+      'openings-b',
+      objectDetail(21, { opening: opening(21, { clearWidth: 0.8 }) }),
+    );
+    const c = await planOf('openings-c', objectDetail(21));
+    expect(new Set([a.digest, b.digest, c.digest]).size).toBe(3);
+  });
+  it('rejects bad enum values and a missing or foreign productId in the DTO', async () => {
+    for (const [name, extra] of [
+      ['enum-type', { openingType: 'OPENING' }],
+      ['enum-op', { operation: 'FLIP' }],
+      ['enum-stack', { stackHint: 'UP' }],
+      ['no-id', { productId: 'x' }],
+    ] as const) {
+      writeSnapshot(join(dir, name), lines(objectDetail(21, { opening: opening(21, extra) })));
+      await expect(readSnapshot(join(dir, name)), name).rejects.toThrow(
+        /^snapshot_invalid:detail:1:detail\.opening/,
+      );
+    }
+  });
+  it('reports a productId of another product, an opening on a SURFACE and DB-check violations as plan errors', async () => {
+    const errors = async (name: string, detail: ReturnType<typeof objectDetail>) =>
+      (await planOf(name, detail)).errors.join();
+    expect(await errors('e-id', objectDetail(21, { opening: opening(99) }))).toContain(
+      'opening.productId is not the product id',
+    );
+    expect(
+      await errors('e-sill', objectDetail(21, { opening: opening(21, { sillHeight: 0.2 }) })),
+    ).toContain('door opening needs a sill height of 0 or null');
+    expect(
+      await errors('e-neg', objectDetail(21, { opening: opening(21, { clearWidth: -1 }) })),
+    ).toContain('opening dimension out of range');
+    expect(
+      await errors(
+        'e-slide',
+        objectDetail(21, { opening: opening(21, { slideDepth: 0.5, operation: 'SLIDING' }) }),
+      ),
+    ).toContain('opening dimension out of range');
+    expect(
+      await errors('e-stack', objectDetail(21, { opening: opening(21, { stackHint: 'LEFT' }) })),
+    ).toContain('belong to a SLIDING opening');
+    const surfaceWithOpening = surfaceDetail(24, { opening: opening(24) });
+    expect(await errors('e-surface', surfaceWithOpening as never)).toContain(
+      'an opening spec belongs to an OBJECT product',
+    );
+  });
+  it('upserts the opening table idempotently and compares stored rows', async () => {
+    const p = await planOf('openings-sql', door);
+    const row = p.products[0]!.openingSpec!;
+    const { text } = buildUpsert(SPECS.product_opening_specs, [row]);
+    expect(text).toContain('INSERT INTO "product_opening_specs"');
+    expect(text).toContain('IS DISTINCT FROM');
+    expect(text).toContain('"OpeningProductType"');
+    expect(buildSelectExisting(SPECS.product_opening_specs, ['a']).text).toContain(
+      '"opening_type"::text',
+    );
+    expect(differingColumns(SPECS.product_opening_specs, row, { ...row })).toEqual({
+      changed: [],
+      immutableMismatch: [],
+    });
+    expect(
+      differingColumns(SPECS.product_opening_specs, row, { ...row, clear_width: 0.9 }).changed,
+    ).toEqual(['clear_width']);
+    const resolve = {
+      vendorIds: new Map<string, string>(),
+      categoryIds: new Map<string, string>(),
+      batchId: 'b',
+    };
+    expect(concreteRows(p.products[0]!, resolve, new Set()).product_opening_specs).toEqual([row]);
+  });
+  it('the dry run reports the opening rows as created, updated or unchanged', async () => {
+    const p = await planOf('openings-dry', door, sliding);
+    const base = world({ plan: p });
+    const row = p.products.find((x) => x.slug === 'sofa-21')!.openingSpec!;
+    const same = p.products.find((x) => x.slug === 'sofa-22')!.openingSpec!;
+    const { client } = fakeDb((text, values) => {
+      if (text.includes('FROM "product_opening_specs" WHERE "product_id" = ANY'))
+        return [{ ...row, clear_width: 0.5 }, { ...same }].filter((r) =>
+          (values[0] as string[]).includes(String(r.product_id)),
+        );
+      return base(text, values);
+    });
+    const report = await dryRunReport(client, p);
+    expect(report.tables.product_opening_specs).toEqual({
+      planned: 2,
+      created: 0,
+      updated: 1,
+      unchanged: 1,
+    });
+    expect(report.blockers).toEqual([]);
+    const emptyDb = fakeDb(world({ plan: p }));
+    expect((await dryRunReport(emptyDb.client, p)).tables.product_opening_specs).toEqual({
+      planned: 2,
+      created: 2,
+      updated: 0,
+      unchanged: 0,
+    });
+  });
+  it('apply writes the opening rows after their product, and a room-database update is a blocker', async () => {
+    const p = await planOf('openings-apply', door);
+    const { client, calls } = fakeDb(world({ plan: p }));
+    await applyPlan(client, catalogTarget(), { plan: p, toolCommit: 'abc1234' });
+    const writes = calls.map((c) => c.text).filter((t) => t.startsWith('INSERT INTO'));
+    const at = (table: string) => writes.findIndex((t) => t.startsWith(`INSERT INTO "${table}"`));
+    expect(at('product_opening_specs')).toBeGreaterThan(at('products'));
+    expect(at('product_opening_specs')).toBeGreaterThan(-1);
+    // rollback needs no extra statement: the opening row cascades with its product (FK ON DELETE CASCADE)
+    const room = buildPlan(await readSnapshot(join(dir, 'openings-apply')), {
+      database: 'keyif_m9',
+      assetBase: ORIGIN,
+    });
+    const row = room.products[0]!.openingSpec!;
+    const db = world({ plan: room });
+    const roomDb = fakeDb((text, values) =>
+      text.includes('FROM "product_opening_specs" WHERE "product_id" = ANY')
+        ? [{ ...row, operation: 'FIXED' }]
+        : db(text, values),
+    );
+    expect((await dryRunReport(roomDb.client, room)).blockers).toContain(
+      'room_db_would_update:product_opening_specs:1',
+    );
+  });
+});
