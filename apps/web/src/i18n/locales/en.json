@@ -3797,7 +3797,6 @@
       "left": "left",
       "right": "right",
       "sillSet": "Sill height becomes {{cm}} cm",
-      "sillSetWindow": "Window sill height will be {{cm}} cm",
       "blocked": "Cannot be picked, the opening cannot take this size:",
       "loadMore": "Show more ({{shown}} / {{total}})",
       "otherDesigns_one": "{{count}} other design uses this room; its curtain rails and curtains follow the window too.",

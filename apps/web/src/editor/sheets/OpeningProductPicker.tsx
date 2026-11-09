@@ -170,12 +170,10 @@ export function OpeningProductPicker({
                   : t('editor.openingProducts.swingSet', { swing: t(`rooms.openings.swings.${fit.patch.swing}`) })}
               </span>
             )}
-            {/* Only when the pick really changes the sill as the user reads it, in whole centimetres (a balcony door on a raised-sill opening, a window whose spec sill - the denizlik - differs
-                from the opening's); an unchanged sill says nothing. CV2-16g2a: windows too, so the user reads "Denizlik yüksekliği 90 cm olacak" before picking. */}
-            {!fit.blocked && fit.patch && cm(fit.patch.sillHeight) !== cm(opening.sillHeight) && (
-              <span className="block text-ink-500">
-                {t(opening.type === 'WINDOW' ? 'editor.openingProducts.sillSetWindow' : 'editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}
-              </span>
+            {/* Only when the pick really changes the sill as the user reads it, in whole centimetres (a balcony door on a raised-sill opening); an
+                unchanged sill says nothing. A picked window keeps the opening's sill (CV2-16g2a section 9), so there is no window note. */}
+            {!fit.blocked && opening.type === 'DOOR' && fit.patch && cm(fit.patch.sillHeight) !== cm(opening.sillHeight) && (
+              <span className="block text-ink-500">{t('editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}</span>
             )}
           </p>
           <p className="mt-1 text-[13px] font-semibold">{formatPrice(product.price, product.currency)}</p>

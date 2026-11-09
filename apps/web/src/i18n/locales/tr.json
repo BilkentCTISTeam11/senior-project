@@ -3795,7 +3795,6 @@
       "left": "sola",
       "right": "sağa",
       "sillSet": "Yerden yükseklik {{cm}} cm olur",
-      "sillSetWindow": "Denizlik yüksekliği {{cm}} cm olacak",
       "blocked": "Bu ölçüde oda ölçüsü değişemediği için seçilemeyenler:",
       "loadMore": "Daha fazla göster ({{shown}} / {{total}})",
       "otherDesigns_one": "{{count}} diğer tasarım bu odayı kullanıyor; perde rayları ve perdeler onda da pencereyle birlikte kayar.",

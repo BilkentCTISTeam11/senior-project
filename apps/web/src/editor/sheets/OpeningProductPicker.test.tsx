@@ -203,17 +203,17 @@ const withWindow = () =>
     path.startsWith('/products/batch') ? [pvcWindow] : { items: [pvcWindow], page: 1, pageSize: 40, total: 1 },
   );
 
-it('a window product whose sill differs from the opening says "Denizlik yüksekliği 90 cm olacak" before picking and applies it', async () => {
+it('a window pick keeps the sill of the opening: no sill note, and the patch carries the opening sill, not the spec sill (section 9)', async () => {
   withWindow();
   const apply = vi.fn<Apply>(async () => true);
-  const card = await renderPicker(apply, { ...windowOpening, sillHeight: 0.6 }, context, pvcWindow.name);
-  expect(texts()).toContain('Denizlik yüksekliği 90 cm olacak');
-  expect(texts()).not.toContain('Yerden yükseklik'); // the door wording is not used for a window
+  const card = await renderPicker(apply, { ...windowOpening, height: 1.2, sillHeight: 0.6 }, context, pvcWindow.name);
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+  expect(texts()).not.toContain('Yerden yükseklik');
   await click(card);
-  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: pvcWindow.id }), expect.objectContaining({ sillHeight: 0.9 }));
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: pvcWindow.id }), expect.objectContaining({ height: 1.22, sillHeight: 0.6 }));
 });
 
-it('a RESIZE pick of a window (a 1.5 m window into the default 1.2 x 1.2 opening at sill 0.6) names the denizlik and applies the whole patch', async () => {
+it('a RESIZE pick of a window (a 1.5 m window into the default 1.2 x 1.2 opening at sill 0.9) keeps the sill and applies the new size', async () => {
   const wide = {
     ...pvcWindow,
     name: 'PVC Pencere, Çift Kanat, Beyaz — 150 × 140 cm',
@@ -225,20 +225,14 @@ it('a RESIZE pick of a window (a 1.5 m window into the default 1.2 x 1.2 opening
     path.startsWith('/products/batch') ? [wide] : { items: [wide], page: 1, pageSize: 40, total: 1 },
   );
   const apply = vi.fn<Apply>(async () => true);
-  const card = await renderPicker(apply, { ...windowOpening, width: 1.2, height: 1.2, sillHeight: 0.6 }, context, wide.name);
+  const card = await renderPicker(apply, { ...windowOpening, width: 1.2, height: 1.2, sillHeight: 0.9 }, context, wide.name);
   expect(texts()).toContain('Oda ölçüsü değişir');
-  expect(texts()).toContain('Denizlik yüksekliği 90 cm olacak');
+  expect(texts()).not.toContain('Denizlik yüksekliği');
   await click(card);
   expect(apply).toHaveBeenCalledWith(
     expect.objectContaining({ id: wide.id }),
     expect.objectContaining({ width: 1.5, height: 1.42, sillHeight: 0.9 }),
   );
-});
-
-it('a sill that differs by less than a centimetre says nothing (the note follows the rounded cm the user reads)', async () => {
-  withWindow();
-  await renderPicker(async () => true, { ...windowOpening, sillHeight: 0.9004 }, context, pvcWindow.name);
-  expect(texts()).not.toContain('Denizlik yüksekliği');
 });
 
 it('a window product on an opening that already has its sill says nothing about the sill', async () => {
@@ -247,15 +241,4 @@ it('a window product on an opening that already has its sill says nothing about 
   expect(texts()).toContain('Tam uyar');
   expect(texts()).not.toContain('Denizlik yüksekliği');
   expect(texts()).not.toContain('Yerden yükseklik');
-});
-
-it('the sill note reads in English too', async () => {
-  await i18n.changeLanguage('en');
-  try {
-    withWindow();
-    await renderPicker(async () => true, { ...windowOpening, sillHeight: 0.6 }, context, pvcWindow.name);
-    expect(texts()).toContain('Window sill height will be 90 cm');
-  } finally {
-    await i18n.changeLanguage('tr');
-  }
 });
