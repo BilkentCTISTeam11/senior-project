@@ -6,7 +6,7 @@ import { MeshBuilder } from './meshBuilder';
 import { pointInPolygon } from './polygon';
 import type { StairFlight, StairInput, StairLayout } from './stairs';
 import { flightNosingLine, nearWallContact, type StairWallContact, type StairWallRange } from './stairWalls';
-import type { StairWellGeometry, WellVec3 } from './stairWellGeometry';
+import { stairWellGeometry, type StairWellGeometry, type WellVec3 } from './stairWellGeometry';
 
 /**
  * P3-6e e3a/e3b: railings of a stair (rev 2 R2: flight height vs edge height), newels, the wall handrail, the handrail on
@@ -140,6 +140,12 @@ export interface StairRailingsGeometry {
    * count as `outer`). All false when the auto-wall did not apply (explicit `wallSide` or `wallHandrail`, or no contact).
    */
   autoWall: { left: boolean; right: boolean; inner: boolean; outer: boolean };
+  /**
+   * P3-6h h1.3: the LOW_WALL well rebuilt with its top end raised to the stairwell guard (see `StairWellGeometry.guardJoin`);
+   * the handrail on top follows it. Null when the wall meets no guard (then `input.well` is the well to draw). Consumers draw
+   * `wellRaised?.mesh ?? well.mesh`.
+   */
+  wellRaised: StairWellGeometry | null;
 }
 
 export interface StairRailingsInput {
@@ -538,7 +544,19 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   }
 
   // ---- handrail on top of a low well wall ----
-  const well = input.well ?? null;
+  let well = input.well ?? null;
+  let wellRaised: StairWellGeometry | null = null;
+  if (well && well.kind === 'LOW_WALL') {
+    // P3-6h h1.3: a wall that ends at a guard end is raised to the guard height there (the same rise as the handrail's).
+    const guardEnds: V3[] = guardChains.filter((g) => !g.closed).flatMap((g) => [g.c.points[0]!, g.c.points[g.c.points.length - 1]!]);
+    if (guardEnds.length > 0) {
+      const raised = stairWellGeometry(layout, input.params, input.lowerY, upperY, { guardEnds });
+      if (raised?.guardJoin) {
+        well = raised;
+        wellRaised = raised;
+      }
+    }
+  }
   if (well && well.kind === 'LOW_WALL' && well.handrailOnTop) {
     for (const tp of well.topPaths) {
       const c = new Chain();
@@ -658,6 +676,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     planLines: { lower, upper: planUpper },
     balusterWidth: BALUSTER_WIDTH,
     autoWall,
+    wellRaised,
   };
   return geometry;
 }
@@ -912,7 +931,7 @@ function uprightBox(mb: MeshBuilder, x: number, z: number, y0: number, y1: numbe
   orientedBox(mb, [x, (y0 + y1) / 2, z], UP, [1, 0, 0], [0, 0, 1], (y1 - y0) / 2, size / 2, size / 2);
 }
 
-function railingsMesh(paths: readonly RailingPath[], newels: readonly RailingNewel[], brackets: readonly RailingBracket[]): MeshData | null {
+export function railingsMesh(paths: readonly RailingPath[], newels: readonly RailingNewel[], brackets: readonly RailingBracket[]): MeshData | null {
   const mb = new MeshBuilder();
   for (const path of paths) {
     const pts = path.points;

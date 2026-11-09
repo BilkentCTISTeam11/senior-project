@@ -10,6 +10,7 @@ import {
 } from './extrude';
 import { stairMesh } from './stairs';
 import { mergeMeshes } from './stairWellGeometry';
+import { railingsMesh } from './stairRailings';
 import { boxesApart, boxOf, cutRoomFloor, roomBox, stairwellOpening, stairwellWarn } from './stairwell';
 import { homeStairs } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
@@ -74,7 +75,13 @@ export interface DollhouseStair {
   upperLevelId: string;
   lowerY: number;
   upperY: number;
+  /** The stair, its well and every railing except the stairwell guard. */
   mesh: MeshData;
+  /**
+   * P3-6h h1.9: the stairwell guard (its rails and balusters; the guard has no newels), the only part that stands on the upper
+   * floor. Split from `mesh` by construction, so the two together hold exactly what one merged mesh held. Absent without a guard.
+   */
+  meshUpper?: MeshData;
 }
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
@@ -217,28 +224,37 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     }
     // P3-6e: the well (column / wall / solid) and the railings (balusters, handrails, newels, guard) are merged into the stair
     // mesh (one draw, no UI change). Each has its own try, so a failure there still renders the plain stair.
-    if (s.well?.mesh) {
+    // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
+    let meshUpper: MeshData | undefined;
+    const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
+    if (wellMesh) {
       try {
-        mesh = mergeMeshes([mesh, s.well.mesh]);
+        mesh = mergeMeshes([mesh, wellMesh]);
       } catch (e) {
         stairwellWarn('well mesh merge failed; the stair is drawn without it', e);
       }
     }
-    if (s.railings?.mesh) {
+    if (s.railings) {
       try {
-        mesh = mergeMeshes([mesh, s.railings.mesh]);
+        const guard = s.railings.paths.filter((q) => q.kind === 'guard');
+        const rest = s.railings.paths.filter((q) => q.kind !== 'guard');
+        const lowerRail = guard.length === 0 ? s.railings.mesh : railingsMesh(rest, s.railings.newels, s.railings.brackets);
+        if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
+        if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
       } catch (e) {
         stairwellWarn('railings mesh merge failed; the stair is drawn without them', e);
       }
     }
+    if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
     if (mesh.positions.length === 0 || !mesh.positions.every(finite)) continue;
-    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh });
+    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    const pos = mesh.positions;
-    for (let i = 0; i < pos.length; i += 3) {
-      minX = Math.min(minX, pos[i]!); maxX = Math.max(maxX, pos[i]!);
-      minY = Math.min(minY, pos[i + 1]!); maxY = Math.max(maxY, pos[i + 1]!);
-      minZ = Math.min(minZ, pos[i + 2]!); maxZ = Math.max(maxZ, pos[i + 2]!);
+    for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : [])]) {
+      for (let i = 0; i < pos.length; i += 3) {
+        minX = Math.min(minX, pos[i]!); maxX = Math.max(maxX, pos[i]!);
+        minY = Math.min(minY, pos[i + 1]!); maxY = Math.max(maxY, pos[i + 1]!);
+        minZ = Math.min(minZ, pos[i + 2]!); maxZ = Math.max(maxZ, pos[i + 2]!);
+      }
     }
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }

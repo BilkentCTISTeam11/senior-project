@@ -12,7 +12,7 @@ import {
  * P3-6g G3 / R6: ready-made stair examples ("Hazır örnekler"). Pure: a preset turns the current draft into a new
  * full draft; the editor reducer (`applyPreset`) and `applyStairPreset` in stairEditor.ts wrap it with the context.
  */
-export type StairPresetId = 'straight-simple' | 'l-landing-glass' | 'u-landing-balusters' | 'u-winders-lowwall' | 'spiral-pole';
+export type StairPresetId = 'straight-simple' | 'l-landing-glass' | 'u-landing-balusters' | 'u-winders-lowwall' | 'spiral-pole' | 'ours-1-2' | 'ours-2-3';
 
 export interface StairPresetInfo {
   id: StairPresetId;
@@ -27,6 +27,8 @@ export const STAIR_PRESETS: readonly StairPresetInfo[] = [
   { id: 'u-landing-balusters', type: 'U', enabled: true },
   { id: 'u-winders-lowwall', type: 'U', enabled: true },
   { id: 'spiral-pole', type: 'SPIRAL', enabled: true },
+  { id: 'ours-1-2', type: 'U', enabled: true },
+  { id: 'ours-2-3', type: 'U', enabled: true },
 ];
 
 export function stairPresetEnabled(id: string): id is StairPresetId {
@@ -69,7 +71,11 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
   if (keepN) keep.riserCount = Math.min(STAIR_MAX_RISERS, Math.max(STAIR_MIN_RISERS, current_n));
   let p = defaultStairParams(type, rise ?? 2.8, keep);
 
-  const wall = current.wallSide ?? 'NONE';
+  // P3-6h h1.10: with `wallSide` unset the presets set neither `wallSide` nor `wallHandrail`, so the auto-wall (wall contact) applies.
+  const wall: { wallHandrail?: 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH' } = current.wallSide !== undefined ? { wallHandrail: current.wallSide } : {};
+  // The user's winder count is kept (never hard-coded); a draft that had none gets 2.
+  const userWinders = current.landing?.kind === 'WINDERS' ? current.landing : null;
+  const winders = { kind: 'WINDERS' as const, winderCount: userWinders?.winderCount ?? 2, ...(userWinders?.innerRadius !== undefined ? { innerRadius: userWinders.innerRadius } : {}) };
   const side = (kind: 'BALUSTER' | 'GLASS') => ({ kind, height: 0.9 }) as const;
   let railings: StairRailings | undefined;
   switch (id) {
@@ -77,20 +83,36 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
       break;
     case 'l-landing-glass':
       p = { ...p, landing: { kind: 'LANDING' } };
-      railings = { inner: side('GLASS'), outer: side('GLASS'), wallHandrail: wall, newel: { at: 'NONE' }, stairwellGuard: true };
+      railings = { inner: side('GLASS'), outer: side('GLASS'), ...wall, newel: { at: 'NONE' }, stairwellGuard: true };
       break;
     case 'u-landing-balusters':
       p = { ...p, landing: { kind: 'LANDING' } };
-      railings = { inner: side('BALUSTER'), outer: side('BALUSTER'), wallHandrail: wall, newel: { at: 'START_TURNS', finial: 'FLAT' }, stairwellGuard: true };
+      railings = { inner: side('BALUSTER'), outer: side('BALUSTER'), ...wall, newel: { at: 'START_TURNS', finial: 'FLAT' }, stairwellGuard: true };
       break;
     case 'u-winders-lowwall':
       p = {
         ...p,
         flightGap: 0.3,
-        landing: { kind: 'WINDERS', winderCount: 2 },
+        landing: winders,
         well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } },
       };
-      railings = { outer: side('BALUSTER'), wallHandrail: wall, newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true };
+      railings = { outer: side('BALUSTER'), ...wall, newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true };
+      break;
+    case 'ours-1-2':
+      // The owner's "1-2" example: a U with winders, the well filled with a low wall carrying the handrail, no inner rail
+      // (the wall is the barrier), the outer side and the wall handrail left to the auto-wall, a ball newel at the start. `landing.winderCount` is the user's.
+      p = {
+        ...p,
+        flightGap: 0.3,
+        landing: winders,
+        well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } },
+      };
+      railings = { inner: { kind: 'NONE' }, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'TURNED' } };
+      break;
+    case 'ours-2-3':
+      // The owner's "2-3" example: an open well with a turned-baluster inner rail, the outer side left to the auto-wall.
+      p = { ...p, landing: userWinders ? winders : { kind: 'LANDING' }, well: { mode: 'OPEN' } };
+      railings = { inner: { kind: 'BALUSTER', height: 0.9, style: 'TURNED' }, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'TURNED' } };
       break;
     case 'spiral-pole':
       p = { ...p, radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' } };

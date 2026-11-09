@@ -49,7 +49,27 @@ export interface StairWellGeometry {
   column: { center: Vec2; shape: 'SQUARE' | 'ROUND'; size: number; requested: number; clamped: boolean; rotated: boolean } | null;
   /** R10: a structural engineer's opinion is wanted (COLUMN, FULL). */
   structuralNote: boolean;
+  /**
+   * P3-6h h1.3: LOW_WALL only. Set when the top end of the wall meets the stairwell guard (an open guard end within
+   * `WELL_TOP_JOIN_DISTANCE` of it, passed in `options.guardEnds`): the wall top then rises over the last
+   * `WELL_TOP_JOIN_RISE_LENGTH` to the guard height (minus the handrail's thickness when the handrail goes on top, so the rail
+   * top ends on the guard's end point). `raise` is the largest rise over the stepped top, m. Null otherwise.
+   */
+  guardJoin: { guardEnd: WellVec3; raise: number } | null;
 }
+
+/**
+ * Optional context for `stairWellGeometry`. `guardEnds` are the open ends (x, y, z; y = the guard's rail top, `upperY +
+ * edgeHeight`) of the stairwell guard; without them (no guard) the low wall is unchanged. `stairRailings` computes them.
+ */
+export interface StairWellOptions {
+  guardEnds?: readonly WellVec3[];
+}
+
+/** Same values as `TOP_JOIN_DISTANCE` / `TOP_JOIN_RISE_LENGTH` / `HANDRAIL_THICKNESS` in stairRailings (a test pins them; stairRailings imports this module's types only, so they cannot be imported here without a cycle). */
+export const WELL_TOP_JOIN_DISTANCE = 0.15;
+export const WELL_TOP_JOIN_RISE_LENGTH = 0.25;
+export const WELL_HANDRAIL_THICKNESS = 0.04;
 
 export const COLUMN_SEGMENTS = 16;
 const DEFAULT_LOW_WALL = 0.9;
@@ -90,6 +110,20 @@ function surface(f: StairFlight, u: number, nosing: number): number | null {
   return y;
 }
 
+/** A prism over a convex plan polygon with a sloped top (`topY` per vertex, coplanar) and a flat bottom at `bottomY`. */
+function rampSlab(mb: MeshBuilder, poly: readonly Vec2[], topY: (p: Vec2) => number, bottomY: number): void {
+  const T = poly.map((p): [number, number, number] => [p[0], topY(p), p[1]]);
+  const B = poly.map((p): [number, number, number] => [p[0], bottomY, p[1]]);
+  const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
+  const cz = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+  mb.quad(T[0]!, T[1]!, T[2]!, T[3]!, [0, 1, 0]);
+  mb.quad(B[0]!, B[1]!, B[2]!, B[3]!, [0, -1, 0]);
+  for (let i = 0; i < poly.length; i++) {
+    const j = (i + 1) % poly.length;
+    mb.quad(T[i]!, T[j]!, B[j]!, B[i]!, [(poly[i]![0] + poly[j]![0]) / 2 - cx, 0, (poly[i]![1] + poly[j]![1]) / 2 - cz]);
+  }
+}
+
 export function mergeMeshes(parts: readonly MeshData[]): MeshData {
   let nv = 0;
   let ni = 0;
@@ -118,7 +152,7 @@ export function mergeMeshes(parts: readonly MeshData[]): MeshData {
  * The well of a U stair. Null when the layout is not a U with a gap (the schema allows `well` only there). OPEN returns
  * the region and nothing else. `lowerY` is the floor the column / wall / solid stands on, `upperY` the upper floor.
  */
-export function stairWellGeometry(layout: StairLayout, params: StairInput, lowerY: number, upperY: number): StairWellGeometry | null {
+export function stairWellGeometry(layout: StairLayout, params: StairInput, lowerY: number, upperY: number, options: StairWellOptions = {}): StairWellGeometry | null {
   if (params.type !== 'U') return null;
   const fr = frameOf(layout, params.width);
   if (!fr) return null;
@@ -135,7 +169,7 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
   const region = ensureCounterClockwise(ring);
   const w: StairWell = params.well ?? { mode: 'OPEN' };
   const base: StairWellGeometry = {
-    kind: 'OPEN', region, gap, exclude: [], outline: [], mesh: null, topPaths: [], handrailOnTop: false, column: null, structuralNote: false,
+    kind: 'OPEN', region, gap, exclude: [], outline: [], mesh: null, topPaths: [], handrailOnTop: false, column: null, structuralNote: false, guardJoin: null,
   };
   if (!Number.isFinite(lowerY) || !Number.isFinite(upperY) || upperY <= lowerY) return base;
 
@@ -197,19 +231,56 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
     const cuts = new Set<number>([u0, uL]);
     for (const s of f1.profile) for (const u of [s.u0 - nosing, s.u1]) if (u > u0 + EPS && u < uL - EPS) cuts.add(u);
     for (const s of f2.profile) for (const u of [uL - s.u1, uL - s.u0 + nosing]) if (u > u0 + EPS && u < uL - EPS) cuts.add(u);
-    const us = [...cuts].sort((a, b) => a - b).filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-7);
     const half = gap / 2;
+    // P3-6h h1.3: where the wall's top end meets an open end of the stairwell guard, the top of flight 2's half rises over the
+    // last WELL_TOP_JOIN_RISE_LENGTH to the guard height, so the wall (and the handrail on it) ends at the guard instead of
+    // being cut off below it. The end of the wall top path is flight 2's half at u0.
+    const endPt = at(u0, hw + (3 * gap) / 4);
+    let joinEnd: WellVec3 | null = null;
+    let joinD = Infinity;
+    for (const g of options.guardEnds ?? []) {
+      const d = Math.hypot(g[0] - endPt[0], g[2] - endPt[1]);
+      if (d <= WELL_TOP_JOIN_DISTANCE + EPS && d < joinD) {
+        joinEnd = g;
+        joinD = d;
+      }
+    }
+    const run = Math.min(WELL_TOP_JOIN_RISE_LENGTH, uL - u0);
+    if (joinEnd && run > 1e-6) cuts.add(u0 + run);
+    const us = [...cuts].sort((a, b) => a - b).filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-7);
     const rect = (ua: number, ub: number, la: number, lb: number): Vec2[] => ensureCounterClockwise([at(ua, la), at(ub, la), at(ub, lb), at(ua, lb)]);
     const stepY = { f1: [] as number[], f2: [] as number[] };
     for (let i = 0; i + 1 < us.length; i++) {
+      const mid = (us[i]! + us[i + 1]!) / 2;
+      stepY.f1.push((surface(f1, mid, nosing) ?? lowerY) + h);
+      stepY.f2.push((surface(f2, uL - mid, nosing) ?? lowerY) + h);
+    }
+    let guardJoin: StairWellGeometry['guardJoin'] = null;
+    let rampOf: ((u: number) => number) | null = null;
+    if (joinEnd && run > 1e-6) {
+      // Wall top at the rise's start: the stepped top where the handrail's rise begins (the interval holding u0 + run).
+      let iP = 0;
+      while (iP + 1 < stepY.f2.length && us[iP + 1]! < u0 + run - 1e-7) iP++;
+      const yP = stepY.f2[iP]!;
+      const target = joinEnd[1] - (w.infill.handrailOnTop === true ? WELL_HANDRAIL_THICKNESS : 0);
+      const raise = target - yP;
+      if (raise > 1e-6) {
+        rampOf = (u) => yP + raise * (1 - Math.min(1, Math.max(0, (u - u0) / run)));
+        let maxRaise = 0;
+        for (let i = 0; i + 1 < us.length; i++) if (us[i + 1]! <= u0 + run + 1e-7) maxRaise = Math.max(maxRaise, target - stepY.f2[i]!);
+        guardJoin = { guardEnd: joinEnd, raise: Math.max(raise, maxRaise) };
+      }
+    }
+    for (let i = 0; i + 1 < us.length; i++) {
       const ua = us[i]!;
       const ub = us[i + 1]!;
-      const mid = (ua + ub) / 2;
-      const y1 = (surface(f1, mid, nosing) ?? lowerY) + h;
-      const y2 = (surface(f2, uL - mid, nosing) ?? lowerY) + h;
-      stepY.f1.push(y1);
-      stepY.f2.push(y2);
-      if (Math.abs(y1 - y2) < EPS) mb.convexSlab(rect(ua, ub, hw, hw + gap), y1, y1 - lowerY);
+      const y1 = stepY.f1[i]!;
+      const y2 = stepY.f2[i]!;
+      if (rampOf && ub <= u0 + run + 1e-7) {
+        const alongU = (p: Vec2): number => (p[0] - f1.start[0]) * f1.dir[0] + (p[1] - f1.start[1]) * f1.dir[1];
+        mb.convexSlab(rect(ua, ub, hw, hw + half), y1, y1 - lowerY);
+        rampSlab(mb, rect(ua, ub, hw + half, hw + gap), (p) => rampOf!(alongU(p)), lowerY);
+      } else if (Math.abs(y1 - y2) < EPS) mb.convexSlab(rect(ua, ub, hw, hw + gap), y1, y1 - lowerY);
       else {
         mb.convexSlab(rect(ua, ub, hw, hw + half), y1, y1 - lowerY);
         mb.convexSlab(rect(ua, ub, hw + half, hw + gap), y2, y2 - lowerY);
@@ -248,7 +319,7 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
       const path = [...path1, ...core, ...path2];
       topPaths = [path.filter((p, i) => i === 0 || p[0] !== path[i - 1]![0] || p[1] !== path[i - 1]![1] || p[2] !== path[i - 1]![2])];
     } else topPaths = [path1, path2];
-    return { ...base, kind: 'LOW_WALL', mesh: mb.build(), outline: [region], topPaths, handrailOnTop: w.infill.handrailOnTop === true };
+    return { ...base, kind: 'LOW_WALL', mesh: mb.build(), outline: [region], topPaths, handrailOnTop: w.infill.handrailOnTop === true, guardJoin };
   }
   return base;
 }

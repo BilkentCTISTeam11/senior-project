@@ -477,7 +477,8 @@ describe('P3-6f f3 radial railings', () => {
   });
 
   it('compliance BALUSTER_GAP is the arc gap at the outer radius, not spacing - width', () => {
-    const wide = rad('SPIRAL', { outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 } });
+    // The guard (a straight run, spacing - width) is switched off: this is the rail's own arc gap.
+    const wide = rad('SPIRAL', { outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 }, stairwellGuard: false });
     const item = stairCompliance(wide, 0, RH).find((i) => i.code === 'BALUSTER_GAP')!;
     const arc = 0.77 * ((2 * Math.PI) / 13);
     const k = Math.ceil(arc / 0.12 - 1e-9);

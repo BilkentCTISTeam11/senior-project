@@ -121,10 +121,62 @@ describe('stair presets (P3-6g G3 / R6)', () => {
       version: 2, type: 'U', flightGap: 0.3,
       landing: { kind: 'WINDERS', winderCount: 2 },
       well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } },
-      railings: { outer: { kind: 'BALUSTER', height: 0.9 }, newel: { at: 'START_TURNS', finial: 'BALL' }, wallHandrail: 'NONE', stairwellGuard: true },
+      railings: { outer: { kind: 'BALUSTER', height: 0.9 }, newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true },
     });
+    // P3-6h: no wallSide, so no wallHandrail (auto-wall applies).
+    expect(s.draft.railings?.wallHandrail).toBeUndefined();
+    expect(s.draft.wallSide).toBeUndefined();
     const walled = { ...s0, draft: { ...s0.draft, wallSide: 'LEFT' as const } };
     expect(run(walled, c, { type: 'applyPreset', id: 'l-landing-glass' }).draft.railings?.wallHandrail).toBe('LEFT');
+  });
+
+  it('ours-1-2: u-winders-lowwall variant with auto-wall (no wall fields), TURNED guard and a ball newel at the start', () => {
+    const c = base();
+    const s0 = run(fresh(c), c, { type: 'setRiserCount', value: 16 });
+    const s = run(s0, c, { type: 'applyPreset', id: 'ours-1-2' });
+    expect(StairParamsSchema.safeParse(s.draft).success).toBe(true);
+    expect(s.draft).toMatchObject({
+      version: 2, type: 'U', flightGap: 0.3, riserCount: 16,
+      landing: { kind: 'WINDERS', winderCount: 2 },
+      well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } },
+      railings: { inner: { kind: 'NONE' }, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'TURNED' } },
+    });
+    expect(s.draft.railings).not.toHaveProperty('wallHandrail');
+    expect(s.draft.railings).not.toHaveProperty('outer');
+    expect(s.draft.wallSide).toBeUndefined();
+    // the user's origin, direction (kept through the fit) and winder count survive
+    const own = { ...s0, draft: { ...s0.draft, landing: { kind: 'WINDERS' as const, winderCount: 4 } } };
+    expect(run(own, c, { type: 'applyPreset', id: 'ours-1-2' }).draft.landing).toMatchObject({ kind: 'WINDERS', winderCount: 4 });
+    expect(run(own, c, { type: 'applyPreset', id: 'u-winders-lowwall' }).draft.landing).toMatchObject({ kind: 'WINDERS', winderCount: 4 });
+  });
+
+  it('ours-2-3: open well, TURNED baluster inner rail, auto-wall outer, TURNED guard, ball newel at the start', () => {
+    const c = base();
+    const s = run(fresh(c), c, { type: 'applyPreset', id: 'ours-2-3' });
+    expect(StairParamsSchema.safeParse(s.draft).success).toBe(true);
+    expect(s.draft).toMatchObject({
+      version: 2, type: 'U',
+      well: { mode: 'OPEN' },
+      railings: { inner: { kind: 'BALUSTER', style: 'TURNED' }, newel: { at: 'START', finial: 'BALL' }, guard: { style: 'TURNED' } },
+    });
+    expect(s.draft.railings).not.toHaveProperty('wallHandrail');
+    expect(s.draft.railings).not.toHaveProperty('outer');
+    expect(s.draft.wallSide).toBeUndefined();
+    const own = { ...s, draft: { ...s.draft, landing: { kind: 'WINDERS' as const, winderCount: 3 } } };
+    expect(run(own, c, { type: 'applyPreset', id: 'ours-2-3' }).draft.landing).toMatchObject({ kind: 'WINDERS', winderCount: 3 });
+  });
+
+  it('presets omit wallHandrail while wallSide is unset and copy an explicit wallSide', () => {
+    const c = base();
+    for (const id of ['l-landing-glass', 'u-landing-balusters', 'u-winders-lowwall', 'ours-1-2', 'ours-2-3'] as const) {
+      const s0 = fresh(c);
+      const plain = run(s0, c, { type: 'applyPreset', id }).draft;
+      expect(plain.railings).not.toHaveProperty('wallHandrail');
+      expect(plain.wallSide).toBeUndefined();
+      const walled = run({ ...s0, draft: { ...s0.draft, wallSide: 'RIGHT' as const } }, c, { type: 'applyPreset', id }).draft;
+      expect(walled.wallSide).toBe('RIGHT');
+      if (id !== 'ours-1-2' && id !== 'ours-2-3') expect(walled.railings?.wallHandrail).toBe('RIGHT');
+    }
   });
 
   it('keeps the current riser count while valid, re-derives it when not', () => {

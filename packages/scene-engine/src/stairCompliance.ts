@@ -1,4 +1,4 @@
-import { normalizeStairParams, type StairParams } from '@keyif/scene-schema';
+import { normalizeStairParams, STAIR_TURNED_NECK_WIDTH, type StairParams } from '@keyif/scene-schema';
 import { radialHeadroom } from './stairRadial';
 import { stairLayout, type StairInput, type StairLayout } from './stairs';
 
@@ -239,27 +239,35 @@ export function stairCompliance(
     note: VERIFY,
   });
 
-  // Baluster gap = spacing - baluster width, worst (largest) over BALUSTER sides; other kinds cannot be judged.
+  // Baluster gap = spacing - baluster width, worst (largest) over BALUSTER sides and the stairwell guard; other kinds cannot be
+  // judged. A TURNED baluster is measured at its neck (STAIR_TURNED_NECK_WIDTH), a square one at its nominal width.
+  const widthOf = (style: 'SQUARE' | 'TURNED' | undefined): number => (style === 'TURNED' ? STAIR_TURNED_NECK_WIDTH : STAIR_BALUSTER_NOMINAL_WIDTH);
   const baluster = [p.railings.inner, p.railings.outer].filter((r, i) => r.kind === 'BALUSTER' && !(layout.radial?.kind === 'SPIRAL' && i === 0));
-  if (baluster.length > 0) {
+  // The guard takes the outer side's kind and spacing (else the inner side's, else BALUSTER at 0.12 m), see `stairRailings`.
+  const guardSide = p.railings.outer.kind !== 'NONE' ? p.railings.outer : p.railings.inner.kind !== 'NONE' ? p.railings.inner : null;
+  const guardHasRail = guardSide !== null || (params as { railings?: { stairwellGuard?: unknown } }).railings?.stairwellGuard === true;
+  const guardGap =
+    p.railings.stairwellGuard && guardHasRail && (guardSide === null || guardSide.kind === 'BALUSTER')
+      ? [(guardSide?.spacing ?? 0.12) - widthOf(p.railings.guard.style)]
+      : [];
+  if (baluster.length > 0 || guardGap.length > 0) {
     // Radial (P3-6f R6): the gap is the arc length between balusters at the rail's own radius (outer; HELICAL inner too).
     const rd = layout.radial;
     const wedge = rd && params.radial && params.riserCount > 0 ? (params.radial.totalAngle * Math.PI) / 180 / Math.round(params.riserCount) : 0;
     const arcSpacing = (spacing: number, radius: number): number => (radius * wedge) / radialBalusterCount(radius, wedge, spacing);
     const gap = rd
-      ? max(
-          [
-            ...(p.railings.outer.kind === 'BALUSTER' ? [arcSpacing(p.railings.outer.spacing, rd.outerR - RADIAL_RAIL_INSET)] : []),
-            ...(p.railings.inner.kind === 'BALUSTER' && rd.kind === 'HELICAL' ? [arcSpacing(p.railings.inner.spacing, rd.innerR + RADIAL_RAIL_INSET)] : []),
-          ].map((a) => a - STAIR_BALUSTER_NOMINAL_WIDTH),
-        )
-      : max(baluster.map((r) => r.spacing - STAIR_BALUSTER_NOMINAL_WIDTH));
+      ? max([
+          ...(p.railings.outer.kind === 'BALUSTER' ? [arcSpacing(p.railings.outer.spacing, rd.outerR - RADIAL_RAIL_INSET) - widthOf(p.railings.outer.style)] : []),
+          ...(p.railings.inner.kind === 'BALUSTER' && rd.kind === 'HELICAL' ? [arcSpacing(p.railings.inner.spacing, rd.innerR + RADIAL_RAIL_INSET) - widthOf(p.railings.inner.style)] : []),
+          ...guardGap,
+        ])
+      : max([...baluster.map((r) => r.spacing - widthOf(r.style)), ...guardGap]);
     items.push({
       code: 'BALUSTER_GAP',
       status: gap <= 0.1 + EPS ? 'OK' : 'FAIL',
       value: gap,
       limit: 0.1,
-      measuredAt: `baba arası net açıklık (aralık − ${STAIR_BALUSTER_NOMINAL_WIDTH} m baba genişliği)`,
+      measuredAt: `baba arası net açıklık (aralık − baba genişliği: ${STAIR_BALUSTER_NOMINAL_WIDTH} m, biçimli babada boyun ${STAIR_TURNED_NECK_WIDTH} m)`,
       ref: 'PAİY Md. 38',
     });
   } else {
