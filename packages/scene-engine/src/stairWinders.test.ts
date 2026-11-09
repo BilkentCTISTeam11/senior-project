@@ -81,9 +81,9 @@ describe('winders: polygons', () => {
     expect(u.winders[0]!.narrowEnd).toBeCloseTo(2 * 0.15 * Math.sin(Math.PI / 8), 9);
     expect(stairLayout(L(3, { landing: { kind: 'WINDERS', winderCount: 3, innerRadius: 0.4 } }), 0, H).winders[0]!.narrowEnd).toBeGreaterThan(l.winders[0]!.narrowEnd);
   });
-  it('walking-line going is the arc at 0.5 x width from the inner edge', () => {
-    expect(stairLayout(L(3), 0, H).winders[0]!.walkingGoing).toBeCloseTo(0.5 * (Math.PI / 6), 9);
-    expect(stairLayout(L(2, { width: 1.2 }), 0, H).winders[0]!.walkingGoing).toBeCloseTo(0.6 * (Math.PI / 4), 9);
+  it('walking-line going is the arc half-way across the width measured from the core (never inside it)', () => {
+    expect(stairLayout(L(3), 0, H).winders[0]!.walkingGoing).toBeCloseTo(0.575 * (Math.PI / 6), 9);
+    expect(stairLayout(L(2, { width: 1.2 }), 0, H).winders[0]!.walkingGoing).toBeCloseTo(0.675 * (Math.PI / 4), 9);
     expect(stairLayout(U(3), 0, H).winders[0]!.walkingGoing).toBeCloseTo((0.15 + 0.5) * (Math.PI / 6), 9);
   });
   it('winders sit in the turn square next to flight 1 (L, direction 0, left turn)', () => {
@@ -107,9 +107,9 @@ describe('winders: footprint, arrow, top edge', () => {
     expect(w.arrow.length).toBe(1 + 4 + 1);
     const uL = w.flights[0]!.risers.at(-1)!.at[0];
     expect(w.arrow[1]![0]).toBeCloseTo(uL, 9);
-    expect(w.arrow[1]![1]).toBeCloseTo(0, 9);
+    expect(w.arrow[1]![1]).toBeCloseTo(0.575 - 0.5, 9); // the arc starts on the walking line (radius 0.575 from the pivot), 7.5 cm off the flight centre line
     const r = w.arrow.slice(1, 5).map((q) => Math.hypot(q[0] - uL, q[1] + 0.5));
-    r.forEach((x) => expect(x).toBeCloseTo(0.5, 9));
+    r.forEach((x) => expect(x).toBeCloseTo(0.575, 9));
     expect(w.topEdge).not.toBeNull();
     // all winder polygons lie inside the footprint
     const fp = [ring(w.footprint)];
@@ -236,4 +236,66 @@ describe('winders: plan', () => {
     expect(firstDashed).toBeGreaterThan(0);
     expect(plan.treadLines.slice(firstDashed).every((x) => x.dashed)).toBe(true);
   });
+});
+
+describe('winders: review fixes (e2a)', () => {
+  it('L walking line never falls inside the core: width 0.6, innerRadius 0.4', () => {
+    const l = stairLayout(L(3, { width: 0.6, landing: { kind: 'WINDERS', winderCount: 3, innerRadius: 0.4 } }), 0, H);
+    expect(l.winders).toHaveLength(3);
+    const step = Math.PI / 2 / 3;
+    for (const wd of l.winders) {
+      expect(wd.walkingGoing).toBeCloseTo(((0.6 + 0.4) / 2) * step, 9);
+      expect(wd.walkingGoing / step).toBeGreaterThan(0.4); // walk radius > core radius
+    }
+  });
+  it('WINDERS_UNFIT when the risers do not fit, with the risers needed; none when they fit', () => {
+    const few = (type: 'L' | 'U') => ({ ...(type === 'L' ? L(3) : U(2)), riserCount: type === 'L' ? 4 : 5 });
+    const w = stairWarnings(few('L'), 0, H).find((x) => x.code === 'WINDERS_UNFIT');
+    expect(w?.value).toBe(5); // 3 winders + 2
+    expect(stairWarnings(few('U'), 0, H).find((x) => x.code === 'WINDERS_UNFIT')?.value).toBe(6); // 2 x 2 + 2
+    expect(codes(stairWarnings(L(3), 0, H))).not.toContain('WINDERS_UNFIT');
+    expect(codes(stairWarnings({ ...L(3), landing: { kind: 'LANDING' } }, 0, 3.2))).not.toContain('WINDERS_UNFIT');
+  });
+  it('defaults do not warn: L at width 0.9 with 16 risers; U at width 0.9 with the default winder gap', () => {
+    const l: StairInput = { version: 2, type: 'L', origin: [0, 0], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25, turn: 'LEFT', landing: { kind: 'WINDERS' } };
+    const u: StairInput = { ...l, type: 'U', riserCount: 18, landing: { kind: 'WINDERS' } };
+    for (const p of [l, u]) {
+      const ws = stairLayout(p, 0, H).winders;
+      expect(ws.length).toBeGreaterThan(0);
+      expect(Math.min(...ws.map((x) => x.narrowEnd))).toBeGreaterThanOrEqual(0.1);
+      expect(codes(stairWarnings(p, 0, H))).not.toContain('WINDER_NARROW');
+      expect(codes(stairWarnings(p, 0, H))).not.toContain('WINDER_GOING');
+    }
+  });
+  for (const [name, mk] of [['L', L], ['U', U]] as const) {
+    it(`${name} RIGHT turn with direction 0.7: convex CCW polygons that tile without overlap, sane mesh and stairwell`, () => {
+      const p = mk(3, { turn: 'RIGHT', direction: 0.7 });
+      const l = stairLayout(p, 0, H);
+      expect(l.winders).toHaveLength(name === 'L' ? 3 : 6);
+      for (const wd of l.winders) expect(signedArea(wd.polygon)).toBeGreaterThan(0);
+      const u = pc.union([ring(l.winders[0]!.polygon)], ...l.winders.slice(1).map((wd) => [ring(wd.polygon)] as [[number, number][]]));
+      const ua = u.reduce((s, poly) => s + area(poly[0]!.map((q) => [q[0], q[1]] as Vec2)), 0);
+      expect(ua).toBeCloseTo(l.winders.reduce((s, wd) => s + area(wd.polygon), 0), 6);
+      const m = stairMesh(l, p);
+      expect(m.positions.every(Number.isFinite)).toBe(true);
+      let bad = 0;
+      for (let i = 0; i < m.indices.length; i += 3) {
+        const P = (k: number) => [m.positions[3 * m.indices[i + k]!]!, m.positions[3 * m.indices[i + k]! + 1]!, m.positions[3 * m.indices[i + k]! + 2]!];
+        const [A, B, C] = [P(0), P(1), P(2)];
+        const e1 = [B[0]! - A[0]!, B[1]! - A[1]!, B[2]! - A[2]!];
+        const e2 = [C[0]! - A[0]!, C[1]! - A[1]!, C[2]! - A[2]!];
+        const n = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+        const v = m.indices[i]!;
+        if (n[0]! * m.normals[3 * v]! + n[1]! * m.normals[3 * v + 1]! + n[2]! * m.normals[3 * v + 2]! < -1e-9) bad++;
+      }
+      expect(bad).toBe(0);
+      const open = stairwellOpening(l, H);
+      const cut = open.map((r) => [ring(r)]) as never;
+      for (const wd of l.winders) {
+        if (wd.y < H - 0.2 - 2.1) continue;
+        const d = pc.difference([ring(wd.polygon)], ...(cut as never[]));
+        expect(d.reduce((s, poly) => s + area(poly[0]!.map((q) => [q[0], q[1]] as Vec2)), 0)).toBeLessThan(1e-6);
+      }
+    });
+  }
 });

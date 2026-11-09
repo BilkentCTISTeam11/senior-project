@@ -250,7 +250,7 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
       const n = normalizeStairParams(parsed);
       expect(parsed.version).toBe(1);
       expect(n.version).toBe(2);
-      expect(n.landing).toEqual({ kind: 'LANDING', winderCount: 3, innerRadius: 0.15 });
+      expect(n.landing).toEqual({ kind: 'LANDING', winderCount: 2, innerRadius: 0.15 });
       expect(n.well).toEqual({ mode: 'OPEN' });
       expect(n.railings).toEqual({
         inner: { kind: 'NONE', height: 0.9, spacing: 0.12 },
@@ -262,7 +262,7 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
       });
       expect(n.width).toBe(straight.width);
       const set = normalizeStairParams(StairParamsSchema.parse({ ...L, landing: { kind: 'WINDERS' }, railings: { outer: { kind: 'GLASS' }, newel: { at: 'START' } } }));
-      expect(set.landing).toEqual({ kind: 'WINDERS', winderCount: 3, innerRadius: 0.15 });
+      expect(set.landing).toEqual({ kind: 'WINDERS', winderCount: 2, innerRadius: 0.15 });
       expect(set.railings.outer).toEqual({ kind: 'GLASS', height: 0.9, spacing: 0.12 });
       expect(set.railings.newel).toEqual({ at: 'START', finial: 'FLAT' });
       expect(normalizeStairParams(n)).toEqual(n);

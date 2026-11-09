@@ -183,7 +183,7 @@ export function normalizeStairParams(p: StairParams): NormalizedStairParams {
   return {
     ...p,
     version: 2,
-    landing: { kind: 'LANDING', winderCount: 3, innerRadius: 0.15, ...stripUndefined(p.landing) },
+    landing: { kind: 'LANDING', winderCount: 2, innerRadius: 0.15, ...stripUndefined(p.landing) },
     well: p.well ?? { mode: 'OPEN' },
     railings: {
       inner: side(r?.inner),

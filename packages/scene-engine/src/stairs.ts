@@ -87,6 +87,8 @@ export type StairWarningCode =
   /** P3-6e: a winder's going on the walking line is under 0.27 m (value = m). */
   | 'WINDER_GOING'
   /** P3-6e R10: an INFILL FULL or a COLUMN in the well; a structural engineer should be consulted (value unused, 0). */
+  /** P3-6e: landing.kind is WINDERS but the risers do not fit (the stair falls back to a flat landing); value = the risers needed. */
+  | 'WINDERS_UNFIT'
   | 'STRUCTURAL_NOTE'
   /** P3-6d: the derived stairwell opening overlaps a wall body or structure of an upper room (value = m²); a structural engineer must check. */
   | 'STAIRWELL_UNDER_WALL';
@@ -257,7 +259,7 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
     topEdgeAt = pt1;
     topEdgeU = b1.endU;
   } else {
-    const wGap = Math.max(params.flightGap ?? 0.2, 0.2); // U winders need a well of at least 0.20
+    const wGap = Math.max(params.flightGap ?? 0.3, 0.2); // U winders: default well 0.30 (narrow end >= 0.10 with 2 winders per quarter), at least 0.20
     const depth = wp ? (params.type === 'L' ? w : w + wGap / 2) : Math.max(params.landingDepth ?? w, w); // never narrower than the flights
     const uL = b1.endU;
     const uM = uL + depth / 2;
@@ -266,7 +268,8 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
     if (wp && params.type === 'L') {
       const r = buildWinders({
         pivot: pt1(uL, hw), eIn: [-turnSide[0], -turnSide[1]], eOut: d, sMin: 0, sMax: w, tMax: w,
-        perQuarter: wp.perQuarter, quarters: 1, rho: params.landing?.innerRadius ?? 0.15, walkRadius: w / 2, y0: b1.endY, rise: riseEach,
+        perQuarter: wp.perQuarter, quarters: 1, rho: params.landing?.innerRadius ?? 0.15, // The walking line sits half-way across the flight width measured from the core, never inside the core.
+        walkRadius: Math.max(w / 2, (params.landing?.innerRadius ?? 0.15) + (w - (params.landing?.innerRadius ?? 0.15)) / 2), y0: b1.endY, rise: riseEach,
       });
       winders = r.winders;
       arc = r.arc;
@@ -356,6 +359,10 @@ export function stairWarnings(params: StairInput, lowerY: number, upperY: number
   const specs = resolveFlights(params, lowerY, upperY);
   const out: StairWarning[] = [];
   const wp = winderPlan(params);
+  if (!wp && params.type !== 'STRAIGHT' && params.landing?.kind === 'WINDERS') {
+    const per = Math.min(4, Math.max(2, Math.round(params.landing.winderCount ?? 2)));
+    out.push({ code: 'WINDERS_UNFIT', value: per * (params.type === 'L' ? 1 : 2) + 2 });
+  }
   const rises = specs.flatMap((s) => s.rises);
   // The risers between the winders (the first winder's riser is flight 1's last one).
   if (wp) rises.push(...Array<number>(wp.count - 1).fill((upperY - lowerY) / Math.max(1, Math.round(params.riserCount))));
@@ -563,8 +570,11 @@ export function stairMesh(layout: StairLayout, params: Pick<StairInput, 'width' 
       const b = wd.outer[i + 1]!;
       m.quad(v(a, base0), v(b, base0), v(b, wd.y), v(a, wd.y), [(a[0] + b[0]) / 2 - cx, 0, (a[1] + b[1]) / 2 - cz]);
     }
+    // Open risers: only the outer stringer cheek stays solid (the loop above). The core face is left out, so an open L
+    // shows its core shaft (the pivot post and the gaps between the slab treads) instead of a boarded wall; closed
+    // risers keep the boarded core.
     const [ia, ib] = wd.inner;
-    m.quad(v(ia, base0), v(ib, base0), v(ib, wd.y), v(ia, wd.y), [wd.pivot[0] - cx, 0, wd.pivot[1] - cz]);
+    if (!open) m.quad(v(ia, base0), v(ib, base0), v(ib, wd.y), v(ia, wd.y), [wd.pivot[0] - cx, 0, wd.pivot[1] - cz]);
   });
   for (const l of layout.landings) m.slab(l.polygon, l.y, l.kind === 'MID' ? LANDING_THICKNESS : 0);
   return m.build();

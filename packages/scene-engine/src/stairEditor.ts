@@ -77,7 +77,7 @@ function carryV2(from: StairParams, to: StairParams): StairParams {
   if (from.railings !== undefined) out.railings = from.railings;
   if (from.landing !== undefined && to.type !== 'STRAIGHT') {
     out.landing = from.landing;
-    if (from.landing.kind === 'WINDERS' && to.type === 'U' && (to.flightGap ?? 0) < 0.2) out.flightGap = 0.2; // U winders need a well of 0.20 m
+    if (from.landing.kind === 'WINDERS' && to.type === 'U' && (to.flightGap ?? 0) < 0.2) out.flightGap = 0.3; // U winders need a well of >= 0.20 m; 0.30 default gives narrow end 0.115 m with 2 winders per quarter
   }
   if (from.well !== undefined && to.type === 'U' && (to.flightGap ?? 0) > 0) out.well = from.well;
   return withV2(out);

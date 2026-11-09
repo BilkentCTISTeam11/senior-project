@@ -47,13 +47,6 @@ export const STAIR_BALUSTER_NOMINAL_WIDTH = 0.04;
 const EPS = 1e-9;
 const VERIFY = 'metinden doğrula';
 
-/** Winder fields the winders layout (P3-6e e2a) may add to `StairLayout`; read defensively until it lands. */
-interface WinderLike {
-  narrowEnd?: number;
-  walkingGoing?: number;
-}
-const winderList = (layout: StairLayout): WinderLike[] | undefined => (layout as { winders?: WinderLike[] }).winders;
-
 export function stairCompliance(
   params: StairInput,
   lowerY: number,
@@ -153,15 +146,15 @@ export function stairCompliance(
   });
 
   // Winders: thresholds (0.10 narrow end, 0.27 mid-tread) are not confirmed, so the status stays UNKNOWN.
-  const winders = winderList(layout);
-  const narrow = winders?.map((w) => w.narrowEnd).filter((v): v is number => typeof v === 'number');
-  const walk = winders?.map((w) => w.walkingGoing).filter((v): v is number => typeof v === 'number');
-  const hasNarrow = narrow !== undefined && narrow.length > 0;
-  const hasWalk = walk !== undefined && walk.length > 0;
+  const winders = layout.winders;
+  const narrow = winders.map((w) => w.narrowEnd);
+  const walk = winders.map((w) => w.walkingGoing);
+  const hasNarrow = narrow.length > 0;
+  const hasWalk = walk.length > 0;
   items.push({
     code: 'WINDER_NARROW',
     status: 'UNKNOWN',
-    ...(hasNarrow ? { value: min(narrow!) } : {}),
+    ...(hasNarrow ? { value: min(narrow) } : {}),
     limit: 0.1,
     measuredAt: hasNarrow ? 'balansman basamaklarının dar ucu' : 'balansman yok veya ölçülemedi',
     ref: 'PAİY Md. 31',
@@ -170,7 +163,7 @@ export function stairCompliance(
   items.push({
     code: 'WINDER_WALKLINE',
     status: 'UNKNOWN',
-    ...(hasWalk ? { value: min(walk!) } : {}),
+    ...(hasWalk ? { value: min(walk) } : {}),
     limit: 0.27,
     measuredAt: hasWalk ? 'balansman yürüme çizgisi (iç kenardan 0,5 × genişlik)' : 'balansman yok veya ölçülemedi',
     ref: 'PAİY Md. 31',
