@@ -39,6 +39,12 @@ export function VendorListingAssistant({ productId, draft, onDraft, onApplyDescr
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  // The form lives on the Basic tab, so applying shows a confirmation here; editing the draft again clears it.
+  const [applied, setApplied] = useState<{ description: boolean; tags: boolean }>({ description: false, tags: false });
+  const editDraft = (next: ListingDraft) => {
+    setApplied({ description: false, tags: false });
+    onDraft(next);
+  };
   const quota = plan.data?.usage.find((item) => item.key === 'ai') ?? draft?.usage;
   const blocked = quota?.limit === 0 ? 'off' : quota && quota.limit !== null && quota.used >= quota.limit ? 'quota' : undefined;
   const reason = !productId ? t('vendorProducts.ai.saveFirst') : blocked ? t(`vendorProducts.ai.errors.${blocked}`) : undefined;
@@ -55,6 +61,7 @@ export function VendorListingAssistant({ productId, draft, onDraft, onApplyDescr
         ...current,
         usage: current.usage.map((item) => item.key === 'ai' ? { key: 'ai', ...result.usage } : item),
       } : undefined);
+      setApplied({ description: false, tags: false });
       onDraft(result);
       void plan.refetch();
     } catch (cause) {
@@ -85,10 +92,14 @@ export function VendorListingAssistant({ productId, draft, onDraft, onApplyDescr
         <div className="space-y-4">
           {draft.categoryNote && <Alert tone="warning">{draft.categoryNote}</Alert>}
           <TextArea label={t('vendorProducts.ai.description')} rows={8} maxLength={1200} value={draft.description}
-            onChange={(event) => onDraft({ ...draft, description: event.target.value })} />
-          <Button type="button" variant="secondary" onClick={() => onApplyDescription(draft.description)}>
+            onChange={(event) => editDraft({ ...draft, description: event.target.value })} />
+          <Button type="button" variant="secondary" onClick={() => {
+            onApplyDescription(draft.description);
+            setApplied((current) => ({ ...current, description: true }));
+          }}>
             {t('vendorProducts.ai.applyDescription')}
           </Button>
+          {applied.description && <Alert tone="success">{t('vendorProducts.ai.appliedDescription')}</Alert>}
           <div className="grid gap-4 md:grid-cols-3">
             {(['colours', 'materials', 'styleTags'] as const).map((field) => (
               <div key={field}>
@@ -97,7 +108,7 @@ export function VendorListingAssistant({ productId, draft, onDraft, onApplyDescr
                   {draft[field].map((value) => (
                     <li key={value}>
                       <button type="button" aria-label={t('vendorProducts.actions.removeChip', { value })}
-                        onClick={() => onDraft({ ...draft, [field]: draft[field].filter((item) => item !== value) })}
+                        onClick={() => editDraft({ ...draft, [field]: draft[field].filter((item) => item !== value) })}
                         className="rounded-full bg-ink-100 px-3 py-1 text-sm text-ink-700 hover:bg-ink-200">
                         {value} <span aria-hidden>×</span>
                       </button>
@@ -107,9 +118,13 @@ export function VendorListingAssistant({ productId, draft, onDraft, onApplyDescr
               </div>
             ))}
           </div>
-          <Button type="button" variant="secondary" onClick={() => onApplyTags(draft)}>
+          <Button type="button" variant="secondary" onClick={() => {
+            onApplyTags(draft);
+            setApplied((current) => ({ ...current, tags: true }));
+          }}>
             {t('vendorProducts.ai.applyTags')}
           </Button>
+          {applied.tags && <Alert tone="success">{t('vendorProducts.ai.appliedTags')}</Alert>}
         </div>
       )}
     </Card>

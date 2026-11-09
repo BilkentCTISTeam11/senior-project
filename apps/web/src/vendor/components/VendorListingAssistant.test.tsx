@@ -17,9 +17,14 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const host = document.createElement('div');
-const root = createRoot(host);
-afterEach(() => { act(() => root.unmount()); host.remove(); });
+let host = document.createElement('div');
+let root = createRoot(host);
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  host = document.createElement('div');
+  root = createRoot(host);
+});
 
 it('replaces response usage with a refreshed plan after an upgrade or a new month', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -51,4 +56,29 @@ it('replaces response usage with a refreshed plan after an upgrade or a new mont
   await act(async () => { await client.refetchQueries({ queryKey: planKey }); });
   await vi.waitFor(() => expect(generate().disabled).toBe(false));
   expect(host.querySelector('textarea')?.value).toBe(draft.description);
+});
+
+it('confirms each apply, passes the edited draft, and clears the confirmation when the draft changes', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData<PlanOverview>(planKey, { currentPlanId: 'plan', period: { start: '', end: '' }, plans: [], usage: [{ key: 'ai', used: 0, limit: 10 }] });
+  const draft: ListingDraft = { description: 'Öneri', materials: ['deri'], colours: ['gri'], styleTags: ['modern'], usage: { used: 1, limit: 10 } };
+  const onApplyDescription = vi.fn();
+  const onApplyTags = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState<ListingDraft | null>(draft);
+    return <VendorListingAssistant productId="p1" draft={value} onDraft={setValue} onApplyDescription={onApplyDescription} onApplyTags={onApplyTags} />;
+  }
+  await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label)!;
+  expect(host.textContent).not.toContain('vendorProducts.ai.appliedDescription');
+  await act(async () => button('vendorProducts.ai.applyDescription').click());
+  expect(onApplyDescription).toHaveBeenCalledWith('Öneri');
+  expect(host.textContent).toContain('vendorProducts.ai.appliedDescription');
+  await act(async () => button('vendorProducts.ai.applyTags').click());
+  expect(onApplyTags).toHaveBeenCalledWith(expect.objectContaining({ materials: ['deri'], colours: ['gri'], styleTags: ['modern'] }));
+  expect(host.textContent).toContain('vendorProducts.ai.appliedTags');
+  // Removing a chip edits the draft: both confirmations go, so an older apply is not mistaken for the current draft.
+  await act(async () => (host.querySelector('button[aria-label="vendorProducts.actions.removeChip"]') as HTMLButtonElement).click());
+  expect(host.textContent).not.toContain('vendorProducts.ai.appliedDescription');
+  expect(host.textContent).not.toContain('vendorProducts.ai.appliedTags');
 });

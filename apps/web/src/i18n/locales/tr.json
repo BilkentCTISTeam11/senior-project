@@ -545,6 +545,8 @@
       "description": "Açıklama önerisi",
       "applyDescription": "Açıklamaya uygula",
       "applyTags": "Etiketlere uygula",
+      "appliedDescription": "Açıklama Temel Bilgiler sekmesine aktarıldı. Kalıcı olması için ürünü Kaydet ile kaydedin.",
+      "appliedTags": "Etiketler Temel Bilgiler sekmesine aktarıldı. Kalıcı olması için ürünü Kaydet ile kaydedin.",
       "errors": {
         "quota": "Bu ayki AI kullanım limitinize ulaştınız.",
         "off": "Planınızda AI yardımcısı etkin değil.",

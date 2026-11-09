@@ -545,6 +545,8 @@
       "description": "Suggested description",
       "applyDescription": "Apply description",
       "applyTags": "Apply tags",
+      "appliedDescription": "The description was copied to the Basic tab. Save the product to keep it.",
+      "appliedTags": "The tags were copied to the Basic tab. Save the product to keep them.",
       "errors": {
         "quota": "You have reached your AI usage limit for this month.",
         "off": "Your plan does not include the AI assistant.",
