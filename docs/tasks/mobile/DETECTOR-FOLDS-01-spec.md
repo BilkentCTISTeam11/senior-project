@@ -249,3 +249,25 @@ Not part of the f1–f5 runs; starts only after `folds-report` and with owner ap
   - Trainer support for a pinned weight path (today: "no pretrained-weight path"). This needs its own spec, an architect review, tests and a deploy.
 - **Decision rule (proposal):** adopt pretrained for the final 60-video model if store-val ok-class mAP50 improves clearly beyond the fold-1 CI and public-val does not regress. Otherwise keep from-scratch.
 - **Further candidates, lower priority:** YOLOX-M or a larger input size (small objects; costs mobile latency); more diverse non-store data (E homes); class merging or more labels for rare classes.
+
+## 17. Results (2026-11-09, `folds-report` folds-2026-11-v1)
+
+All five full folds completed, each in 4.6–5.4 h (14:17Z 11-08 to 16:31Z 11-09), with no evaluation
+failures. Manifest sha256 `37de81da…b225`.
+
+| Metric (mean ± std, n=5) | mAP50 | mAP50-95 | mAP50 ok classes |
+|---|---|---|---|
+| store-test | 0.226 ± 0.065 | 0.144 ± 0.040 | 0.371 ± 0.064 |
+| store-val | 0.219 ± 0.048 | 0.142 ± 0.031 | 0.392 ± 0.073 |
+| public-val (65 classes, and shared 61) | 0.329 ± 0.005 | — | — |
+
+- **Comparison with the previous run.** Public-val shared-61 0.329 against 0.321 for
+  `yolox-second-2026-10-all-full`. The shared-61 figure equals the 65-class one because the 4 new classes
+  have no public-val ground truth.
+- **Per fold.** Store-test mAP50 was 0.196, 0.189, 0.244, 0.170 and 0.332 for f1–f5.
+- **Strong classes** (store-test AP50 ≥ 0.45): sofa, table, wardrobe, rug, cabinet, cushion,
+  room_divider, painting_frame, mirror, bed.
+- **Near zero:** most kitchen and appliance classes (single-video coverage), pendant_light, table_lamp,
+  curtain, glass_door, wall_sconce, linear_light, small_appliance.
+- **No store ground truth at all:** bathroom classes, led_panel, troffer_light, ceiling_light.
+- **Follow-up.** The pretrained A/B is deployed as ba28fa76. Weights sha256 `f55ded71…3a30`.
