@@ -445,7 +445,7 @@ def test_paired_identical_runs_have_zero_delta():
     assert result['ok_classes'] == 2
 
 
-def test_paired_better_run_has_positive_interval_and_shared_resamples():
+def test_paired_better_run_has_positive_interval_and_is_deterministic():
     coco = store_coco(videos=8)
     better = predictions(coco, lambda image: True)
     worse = predictions(coco, lambda image: False)
@@ -513,6 +513,103 @@ def test_ab_compare_end_to_end_plumbing(private_export, monkeypatch):
     assert 'class_' not in json.dumps(result)
 
 
-def test_ab_compare_rejects_test_split_and_other_exports(private_export, monkeypatch):
+def test_ab_compare_rejects_the_test_split(private_export, monkeypatch):
     with pytest.raises(ValueError, match='InvalidEvaluationSplit'):
         train.ab_compare(private_export, 'a', 'b', 'test', device='cpu')
+
+
+# -- review fixes: verdict, guards, mismatches, durability --------------------------------------
+
+def store_result(delta=.1, ci=(.05, .15), draws=1000, undefined=0):
+    return dict(delta=delta, delta_ci95=None if ci is None else list(ci), draws=draws, undefined_draws=undefined)
+
+
+@pytest.mark.parametrize('store,drop,verdict', [
+    (store_result(), .0, 'adopt'),
+    (store_result(), .03, 'keep-scratch'),                   # public shared-61 dropped by 0.03
+    (store_result(ci=None), .0, 'inconclusive'),             # paired CI undefined
+    (store_result(), None, 'inconclusive'),                  # no public-val result
+    (store_result(delta=.04, ci=(.01, .07)), .0, 'keep-scratch'),  # CI above 0 but delta below 0.05
+    (store_result(ci=(-.01, .2)), .0, 'keep-scratch'),
+    (store_result(undefined=51), .0, 'inconclusive'),        # more than 5% undefined draws
+    (store_result(undefined=50), .0, 'adopt'),
+])
+def test_ab_verdict_rules(store, drop, verdict):
+    assert train.ab_verdict(store, drop) == verdict
+
+
+def stub_compare(private, run, baseline, *, public=True, store_images=8):
+    coco = store_coco(videos=store_images)
+    if public:
+        coco['images'] += [dict(id=1000 + i, source='web', domain='web', width=100, height=100,
+                                exhaustive_category_ids=[1, 2], ignore_regions=[]) for i in range(4)]
+        coco['annotations'] += [dict(id=5000 + i, image_id=1000 + i, category_id=1, bbox=[10, 10, 40, 40])
+                                for i in range(4)]
+    calls = []
+    good, bad = predictions(coco, lambda image: True), predictions(coco, lambda image: False)
+
+    def predictor(private, model, annotation, **kwargs):
+        calls.append(1)
+        prepared = good if len(calls) == 1 else bad
+        return coco, {'obj_cls': prepared, 'cls': prepared}, 0, [], len(coco['images'])
+    return train.ab_compare(private, run, baseline, 'val', classes_subset=2, device='cpu',
+                            experiment_factory=lambda n, **o: SyntheticExperiment(num_classes=n),
+                            predictor=predictor, draws=40)
+
+
+def test_ab_compare_without_public_val_is_inconclusive_and_reports_partial_draws(private_export, monkeypatch):
+    baseline, run = two_runs(private_export, monkeypatch)
+    result = stub_compare(private_export, run, baseline, public=False)
+    assert result['public_val'] == dict(run=None, baseline=None) and result['verdict'] == 'inconclusive'
+    assert result['store_val']['partial_draws'] == 0 and 'undefined_draws' in result['store_val']
+
+
+def test_paired_partial_draws_are_counted():
+    coco = store_coco(videos=20, per_video=1)
+    # Class 2 has 21 boxes in 3 of 20 videos: ok, but a resample can miss all three.
+    coco['annotations'] = [a for a in coco['annotations'] if a['category_id'] == 1]
+    coco['annotations'] += [dict(id=9000 + 7 * v + i, image_id=v, category_id=2, bbox=[10, 10, 40, 40])
+                            for v in range(3) for i in range(7)]
+    prepared = predictions(coco, lambda image: True)
+    result = evaluate.paired_store_compare(coco, prepared, prepared, seed=0, draws=400)
+    assert result['ok_classes'] == 2 and result['partial_draws'] > 0
+    assert result['partial_draws'] + result['undefined_draws'] <= result['draws']
+
+
+def test_ab_compare_rejects_different_exports(private_export, monkeypatch):
+    baseline, run = two_runs(private_export, monkeypatch)
+    rows = [dict(r) for r in private_export.rows('runs.jsonl')]
+    other = next(r for r in rows if r['run_id'] == baseline)
+    other['export'] = 'other-export'
+    private_export.write_rows('runs.jsonl', rows)
+    folder = private_export.mkdir('exports', 'other-export')
+    private_export.write_json(folder / 'val.json', private_export.read_json(
+        private_export.path('exports', 'synthetic', 'val.json')))
+    with pytest.raises(ValueError, match='PairedExportMismatch'):
+        stub_compare(private_export, run, baseline)
+
+
+def test_ab_compare_rejects_checkpoint_contract_mismatch(private_export, monkeypatch):
+    baseline, run = two_runs(private_export, monkeypatch)
+    path = private_export.path('runs', run, 'checkpoint.pt')
+    state = torch.load(path, weights_only=False, map_location='cpu')
+    state['contract']['settings']['seed'] += 1
+    torch.save(state, path)
+    with pytest.raises(ValueError, match='CheckpointContractMismatch'):
+        stub_compare(private_export, run, baseline)
+
+
+def test_init_report_is_durable_before_the_first_checkpoint(private_export, monkeypatch):
+    pin(monkeypatch)
+    seen = []
+    original = train.save_checkpoint
+
+    def spy(private, root, *args, **kwargs):
+        if kwargs.get('epoch') == 0:
+            seen.append((private.read_json(root / 'model.json', default={}).get('init_report'),
+                         private.read_json(root / 'status.json', default={}).get('init_report')))
+        return original(private, root, *args, **kwargs)
+    monkeypatch.setattr(train, 'save_checkpoint', spy)
+    init_fit(private_export)
+    report = dict(loaded=1, skipped=['head.cls_preds.0.bias'], unused=2, sha256='a' * 64)
+    assert seen[0] == (report, report)

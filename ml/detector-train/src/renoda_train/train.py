@@ -434,16 +434,6 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
             restore_rng(state['rng'])
             completed_epoch, global_step = state['epoch'], state['step']
             policy.prior = max(state['wall_clock_seconds'], previous_status.get('wall_clock_seconds', 0))
-        checkpoint_ready = True
-        if not resume:
-            save_checkpoint(private, root, model, ema, optimizer, scaler, epoch=0,
-                            step=0, wall_clock=policy.elapsed, contract=contract)
-
-        def evaluation_progress():
-            stop = policy.check(temperature=temperature(),
-                                free_bytes=shutil.disk_usage(private.root).free)
-            if stop:
-                raise TrainingStop(stop)
         class_names = [c['name'] for c in categories]
         model_path = root / 'model.json'
         model_contract = private.read_json(model_path, default={}) if resume else {}
@@ -459,6 +449,18 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
         if model_contract.get('init_report') is not None:
             status['init_report'] = model_contract['init_report']
         private.write_json(model_path, model_contract)
+        if 'init_report' in status:
+            private.write_json(root / 'status.json', status)
+        checkpoint_ready = True
+        if not resume:
+            save_checkpoint(private, root, model, ema, optimizer, scaler, epoch=0,
+                            step=0, wall_clock=policy.elapsed, contract=contract)
+
+        def evaluation_progress():
+            stop = policy.check(temperature=temperature(),
+                                free_bytes=shutil.disk_usage(private.root).free)
+            if stop:
+                raise TrainingStop(stop)
         size = tuple(options['input_size'])
         total_val_images = len(private.read_json(source / 'val.json')['images'])
         for epoch in range(completed_epoch, options['epochs']):
@@ -726,6 +728,20 @@ def _ab_side(private, run_id, experiment_factory, predictor, device):
                 export_sha=state['contract']['export_sha256'], categories=categories)
 
 
+MAX_UNDEFINED_DRAW_FRACTION = .05
+
+
+def ab_verdict(store, drop):
+    """Spec 9.8: adopt / keep-scratch / inconclusive from the paired store delta and the public shared drop."""
+    interval = store['delta_ci95']
+    if (interval is None or drop is None or store['delta'] is None
+            or store['undefined_draws'] > MAX_UNDEFINED_DRAW_FRACTION * store['draws']):
+        return 'inconclusive'
+    if store['delta'] >= .05 and interval[0] > 0 and drop <= .02:
+        return 'adopt'
+    return 'keep-scratch'
+
+
 def ab_compare(private, run_id, baseline_id, split='val', *, classes_subset=61, device=None,
                experiment_factory=build_experiment, predictor=predict_dataset, draws=1000):
     """Read-only paired A/B on val: run vs baseline, same images, same video resamples. Counts only."""
@@ -760,14 +776,7 @@ def ab_compare(private, run_id, baseline_id, split='val', *, classes_subset=61, 
                 public['run']['shared_mean_ap50'], public['baseline']['shared_mean_ap50']):
             drop = public['baseline']['shared_mean_ap50'] - public['run']['shared_mean_ap50']
         result['public_shared_drop'] = drop
-        interval = store['delta_ci95']
-        if interval is None or drop is None:
-            verdict = 'inconclusive'
-        elif store['delta'] >= .05 and interval[0] > 0 and drop <= .02:
-            verdict = 'adopt'
-        else:
-            verdict = 'keep-scratch'
-        result['verdict'] = verdict  # Advisory (spec 9.8); the owner decides.
+        result['verdict'] = ab_verdict(store, drop)  # Advisory (spec 9.8); the owner decides.
         return result
 
 
