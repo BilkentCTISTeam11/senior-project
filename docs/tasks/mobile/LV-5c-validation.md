@@ -48,3 +48,20 @@ Known from LV-0b: in the owner's living room the lowered ceiling is 11 cm below 
 
 Acceptance: the drawn ceiling matches the tape within 1 cm at the line, the kink and the low side; 3D shows one
 inclined face.
+
+## Tape values for the owner's salon (relayed by the M9 window, 2026-11-10)
+
+Source file, outside the repo: `/Users/ulasctmac/m9-match-data/truth/yesiltepe-tape-2026-11-10.md`.
+
+- Floor step 30 cm. Ceiling 2.75 m on the salon side, 2.47 m on the kitchen side. Balcony-door wall to kitchen-window
+  wall 9.80 m. The scans saved a room length of 9.841 m and a ceiling height of 2.64 m.
+- Platform edge positions were not given.
+
+**Open conflict on the ceiling step, to settle with the owner before any acceptance:**
+- this file says 20 cm;
+- the owner told the LV window 11 cm on 2026-11-09 ("pardon 11 cmmiş"), after first saying 15–20;
+- the two ceiling heights give 2.75 − (0.30 + 2.47) = −0.02 m if each was measured from its own floor, that is a
+  nearly level ceiling, or 0.28 m if both were measured from the salon floor;
+- LV-0b depth read 10–14 cm between the two down-facing levels in all 8 scans.
+
+Needed: from which floor each ceiling height was measured, and the step measured directly at the step.
