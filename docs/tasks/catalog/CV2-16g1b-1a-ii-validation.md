@@ -63,3 +63,17 @@ Not run: Playwright and the e2e files that need a live API or DB, the opt-in scr
 6. The web sheet, toolbar stack-side buttons, the "Duvarı 12,5 cm yap" action, picker facets and `wallDepth` for other `OpeningFitContext` builders (all builders in the repo are covered: `newRoomDefaults.ts`, the sheet) are 1b-UI; this part only adds the engine fields and texts.
 7. The G1b-0 known gap "interior-wall sliding doors keep the arc" and "`STRUCTURE_DOOR_SWING` for sliding doors" are closed in the engine (see 2 for the call sites). The AI pipeline's `validateScene` still has no opening products and keeps the arc (accepted).
 8. The golden is large (544 KB) because it covers 11 shapes across the whole grid; `fit` cases are stored as compact arrays.
+
+## Review round (independent review: no blocker; A, B, D applied, new commits)
+
+- **A. NULL-mode sliding doors on interior walls behave as before.** `slidingDoorSpecs` (and so `slidingDoorIds`, the arc in `itemCheckContext`) and `openingProductIssues` take an interior-wall
+  door only when its product has a `slideMode`. A vendor SLIDING product with a NULL mode keeps the legacy quarter arc there (face 0 for INWARD, face 1 for OUTWARD) and gets no slide rules.
+  Web: `isSlidingDoor` (takes `structureId`) and so the `RoomShell` interior arcs agree. `liveShapesScenario.ts` has an `interior` group (100 cases: hinged single/double and NULL-mode sliding
+  doors on an interior wall, 5 swings, probes on both faces, `validateScene` and `openingProductRuleIssues`, two baselines), **regenerated from base 7bd586d0 in a detached worktree (removed)**.
+  The regeneration only adds the new group (existing groups byte-identical); the test passes at HEAD, and fails with fix A reverted (checked).
+- **B. SURFACE head check.** `position.y` of a wall item is its base (the existing checks use `y + height` as its top; the door-front check uses no height). The "clear above" line for a SURFACE
+  door is `sill + max(opening.height, outer height + SURFACE_RAIL_TOP)`, so an item based between the hole head and the rail top inside the strip is judged; other modes keep the hole head.
+  Tests: base 2.0 / 2.15 / 2.207 judged, 2.209 clear; sürme unchanged.
+- **D.** `candidate-query.service.ts` computes the hole once.
+- **Pocket run length (`outer.w + 0.02`) is pending interior-architect confirmation** (spec section 8 Q6 together with `POCKET_MIN_WALL_DEPTH`); it is a constant-free derivation (`pocketRunZones`) and easy to change.
+- **`validateStructures({ slidingDoors })` stays unwired** (web editor and server) until the server room PATCH can pass the design's products (spec section 9.11 gap, deviation 2 above).
