@@ -88,11 +88,29 @@ export function railLocalCeiling(rail: Pick<CurtainRail, 'wallIndex' | 'offset' 
   return lowest;
 }
 
-/** 57-D: the top of the highest window under a rail's span on its wall, or null with none. */
-function windowHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number | null {
+/**
+ * CV2-16g1b-3: whether an outer-wall opening can carry a curtain rail: a window always, and a door (a glazed balcony door or any
+ * other outer-wall door; interior-wall openings are not in `room.openings` and are never offered one). A plain OPENING never.
+ * One place for the rule, so G1b-1 adds its SURFACE exclusion here and every caller follows.
+ * TODO(CV2-16g1b G1b-1a-i): a door whose fitted product has `slideMode === 'SURFACE'` (a barn leaf slides in front of the wall where
+ * the rail would hang) must return false; `product` is the hook for it. `slide_mode` does not exist yet, so every door qualifies.
+ */
+export function openingTakesCurtainRail(
+  opening: Pick<RoomOpening, 'type'>,
+  product?: { slideMode?: string | null } | null,
+): boolean {
+  void product;
+  return opening.type === 'WINDOW' || opening.type === 'DOOR';
+}
+
+/**
+ * 57-D: the top of the highest window under a rail's span on its wall, or null with none. CV2-16g1b-3: a DOOR head counts too, so
+ * a rod never runs through a door head.
+ */
+export function openingHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number | null {
   let head: number | null = null;
   for (const o of room.openings) {
-    if (o.type !== 'WINDOW' || o.wallIndex !== rail.wallIndex) continue;
+    if (!openingTakesCurtainRail(o) || o.wallIndex !== rail.wallIndex) continue;
     if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
     head = Math.max(head ?? 0, o.sillHeight + o.height);
   }
@@ -108,13 +126,18 @@ function windowHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'lengt
 export function railHeight(rail: CurtainRail, room: RailRoom): number {
   const ceiling = railLocalCeiling(rail, room);
   if (railMount(rail) === 'CEILING') return Math.max(0.01, ceiling - ROD_DROP);
-  const floor = windowHeadUnder(rail, room) ?? RAIL_MIN_HEIGHT;
+  const floor = openingHeadUnder(rail, room) ?? RAIL_MIN_HEIGHT;
   return Math.max(0.01, Math.min(ceiling - RAIL_CEILING_CLEARANCE, Math.max(floor, rail.height)));
 }
 
-/** A rail for a window: a bit wider than it and, on a wall, a bit above its head, kept on its wall. */
-export function railForWindow(
-  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'>,
+/**
+ * A rail for a window or an outer-wall door: a bit wider than it (opening plus `CURTAIN_RAIL_OVERHANG` each side) and, for a window on a
+ * wall, a bit above its head, kept on its wall. A DOOR's wall rail starts at the room's ceiling height, which `railHeight` clamps to
+ * the local ceiling minus `RAIL_CEILING_CLEARANCE`, so a 250 cm curtain hangs with its top at the rod (head + 0.15 would leave it 15 cm
+ * above the rod). `type` is optional: a caller that passes none (the AI code) gets the window rule.
+ */
+export function railForOpening(
+  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'> & { type?: RoomOpening['type'] },
   wall: Pick<WallSegment, 'length'>,
   room: RailRoom,
   id: string,
@@ -135,13 +158,16 @@ export function railForWindow(
     wallIndex: opening.wallIndex,
     offset: start,
     length: Math.max(0.3, end - start),
-    height: opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG,
+    height: opening.type === 'DOOR' ? room.ceilingHeight : opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG,
     mount,
   };
   return { ...rail, height: railHeight(rail, room) };
 }
 
-/** 57-D: the rail over a window (a window has at most one), if any. */
+/** The window alias of `railForOpening`, kept so the AI code (window-only) is untouched. */
+export const railForWindow = railForOpening;
+
+/** 57-D: the rail over a window or door (an opening has at most one), if any. */
 export function railOverWindow(
   rails: readonly CurtainRail[] | undefined,
   opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width'>,
@@ -155,6 +181,9 @@ export function railOverWindow(
     ) ?? null
   );
 }
+
+/** The opening-named alias of `railOverWindow` (it never looked at the type). */
+export const railOverOpening = railOverWindow;
 
 /**
  * 57-D: writes every rail's effective height (`railHeight`) back to `height`, so the stored

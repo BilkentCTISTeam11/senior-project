@@ -1,0 +1,1760 @@
+{
+ "plain-2.7/WALL/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 0.65,
+   "length": 1.5,
+   "height": 2.25,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-b",
+   "wallIndex": 0,
+   "offset": 2.25,
+   "length": 1.8,
+   "height": 2.65,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-c",
+   "wallIndex": 0,
+   "offset": 4.05,
+   "length": 0.95,
+   "height": 2.25,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-d",
+   "wallIndex": 2,
+   "offset": 0.85,
+   "length": 2.1,
+   "height": 2.25,
+   "mount": "WALL"
+  }
+ ],
+ "plain-2.7/WALL/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 0.65,
+   "length": 1.5,
+   "height": 2.1,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-b",
+   "wallIndex": 0,
+   "offset": 2.25,
+   "length": 1.8,
+   "height": 2.6,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-c",
+   "wallIndex": 0,
+   "offset": 4.05,
+   "length": 0.95,
+   "height": 2.1,
+   "mount": "WALL"
+  },
+  {
+   "id": "r-d",
+   "wallIndex": 2,
+   "offset": 0.85,
+   "length": 2.1,
+   "height": 2.1,
+   "mount": "WALL"
+  }
+ ],
+ "plain-2.7/WALL/heights": [
+  2.25,
+  2.65,
+  2.25,
+  2.25
+ ],
+ "plain-2.7/WALL/curtain-1.4/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-1.4/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.1,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-1.4/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-1.4/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.1,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2.8/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2.8/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.1,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2.8/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/WALL/curtain-2.8/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 0.65,
+   "length": 1.5,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-b",
+   "wallIndex": 0,
+   "offset": 2.25,
+   "length": 1.8,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-c",
+   "wallIndex": 0,
+   "offset": 4.05,
+   "length": 0.95,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-d",
+   "wallIndex": 2,
+   "offset": 0.85,
+   "length": 2.1,
+   "height": 2.66,
+   "mount": "CEILING"
+  }
+ ],
+ "plain-2.7/CEILING/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 0.65,
+   "length": 1.5,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-b",
+   "wallIndex": 0,
+   "offset": 2.25,
+   "length": 1.8,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-c",
+   "wallIndex": 0,
+   "offset": 4.05,
+   "length": 0.95,
+   "height": 2.66,
+   "mount": "CEILING"
+  },
+  {
+   "id": "r-d",
+   "wallIndex": 2,
+   "offset": 0.85,
+   "length": 2.1,
+   "height": 2.66,
+   "mount": "CEILING"
+  }
+ ],
+ "plain-2.7/CEILING/heights": [
+  2.66,
+  2.66,
+  2.66,
+  2.66
+ ],
+ "plain-2.7/CEILING/curtain-1.4/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-1.4/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-1.4/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-1.4/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0.11,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0.11,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2.8/a": {
+  "p": {
+   "x": 1.4,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 1.4
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2.8/b": {
+  "p": {
+   "x": 3.15,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 3.15
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    1.68
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2.8/c": {
+  "p": {
+   "x": 4.525,
+   "y": 0.11,
+   "z": 0.22,
+   "along": 4.525
+  },
+  "issues": [
+   [
+    "ROOM_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "b",
+    1.68
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    1.68
+   ],
+   [
+    "d",
+    1.2
+   ]
+  ]
+ },
+ "plain-2.7/CEILING/curtain-2.8/d": {
+  "p": {
+   "x": 3.1,
+   "y": 0.11,
+   "z": 3.78,
+   "along": 1.9
+  },
+  "issues": [],
+  "fills": [
+   [
+    "b",
+    4.8
+   ],
+   [
+    "a",
+    4.8
+   ],
+   [
+    "c",
+    4.8
+   ],
+   [
+    "d",
+    0.42
+   ]
+  ]
+ },
+ "low-2.5/WALL/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 2.1,
+   "height": 2.45,
+   "mount": "WALL"
+  }
+ ],
+ "low-2.5/WALL/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 2.1,
+   "height": 2.45,
+   "mount": "WALL"
+  }
+ ],
+ "low-2.5/WALL/heights": [
+  2.45
+ ],
+ "low-2.5/WALL/curtain-1.4/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "low-2.5/WALL/curtain-2/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "low-2.5/WALL/curtain-2.8/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "low-2.5/CEILING/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 2.1,
+   "height": 2.46,
+   "mount": "CEILING"
+  }
+ ],
+ "low-2.5/CEILING/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 2.1,
+   "height": 2.46,
+   "mount": "CEILING"
+  }
+ ],
+ "low-2.5/CEILING/heights": [
+  2.46
+ ],
+ "low-2.5/CEILING/curtain-1.4/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "low-2.5/CEILING/curtain-2/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "low-2.5/CEILING/curtain-2.8/a": {
+  "p": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22,
+   "along": 2.3
+  },
+  "issues": [
+   [
+    "TOO_TALL_FOR_ROOM",
+    "BLOCK"
+   ],
+   [
+    "OPENING_ABOVE_CEILING",
+    "WARNING"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/WALL/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 1.5,
+   "height": 2.25,
+   "mount": "WALL"
+  }
+ ],
+ "dropped-ceiling/WALL/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 1.5,
+   "height": 2.1,
+   "mount": "WALL"
+  }
+ ],
+ "dropped-ceiling/WALL/heights": [
+  2.25
+ ],
+ "dropped-ceiling/WALL/curtain-1.4/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/WALL/curtain-2/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/WALL/curtain-2.8/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/CEILING/rails": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 1.5,
+   "height": 2.36,
+   "mount": "CEILING"
+  }
+ ],
+ "dropped-ceiling/CEILING/normalised-lowered": [
+  {
+   "id": "r-a",
+   "wallIndex": 0,
+   "offset": 1.25,
+   "length": 1.5,
+   "height": 2.36,
+   "mount": "CEILING"
+  }
+ ],
+ "dropped-ceiling/CEILING/heights": [
+  2.36
+ ],
+ "dropped-ceiling/CEILING/curtain-1.4/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/CEILING/curtain-2/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "dropped-ceiling/CEILING/curtain-2.8/a": {
+  "p": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22,
+   "along": 2
+  },
+  "issues": [
+   [
+    "VERTICAL_BOUNDARY",
+    "BLOCK"
+   ]
+  ],
+  "fills": [
+   [
+    "a",
+    1.68
+   ]
+  ]
+ },
+ "single-1.2/rail": {
+  "id": "r",
+  "wallIndex": 0,
+  "offset": 1.25,
+  "length": 1.5,
+  "height": 2.25,
+  "mount": "WALL"
+ },
+ "single-1.2/off-window": [
+  [
+   "ROOM_BOUNDARY",
+   "BLOCK"
+  ],
+  [
+   "WALL_ITEM_DETACHED",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_WINDOW",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_RAIL",
+   "BLOCK"
+  ]
+ ],
+ "single-1.2/bind-move": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 2.05,
+    "length": 1.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.8,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.2/bind-grow": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.9,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.2/bind-shrink": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 1.8,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.2/bind-sill": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.5,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.2/bind-wall": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ },
+ "single-1.2/bind-delete": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ },
+ "single-1.5/rail": {
+  "id": "r",
+  "wallIndex": 0,
+  "offset": 1.25,
+  "length": 1.8,
+  "height": 2.25,
+  "mount": "WALL"
+ },
+ "single-1.5/off-window": [
+  [
+   "ROOM_BOUNDARY",
+   "BLOCK"
+  ],
+  [
+   "WALL_ITEM_DETACHED",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_WINDOW",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_RAIL",
+   "BLOCK"
+  ]
+ ],
+ "single-1.5/bind-move": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 2.05,
+    "length": 1.8,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.8,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.5/bind-grow": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.2,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.5/bind-shrink": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.4,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 1.95,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.5/bind-sill": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.5,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.5/bind-wall": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ },
+ "single-1.5/bind-delete": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ },
+ "single-1.8/rail": {
+  "id": "r",
+  "wallIndex": 0,
+  "offset": 1.25,
+  "length": 2.1,
+  "height": 2.25,
+  "mount": "WALL"
+ },
+ "single-1.8/off-window": [
+  [
+   "ROOM_BOUNDARY",
+   "BLOCK"
+  ],
+  [
+   "WALL_ITEM_DETACHED",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_WINDOW",
+   "WARNING"
+  ],
+  [
+   "CURTAIN_NOT_ON_RAIL",
+   "BLOCK"
+  ]
+ ],
+ "single-1.8/bind-move": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 2.05,
+    "length": 2.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.8,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.8/bind-grow": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.8/bind-shrink": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.7,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 1.95,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.8/bind-sill": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.5,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "notes": [
+   {
+    "code": "RAIL_FOLLOWED_WINDOW",
+    "railId": "r",
+    "openingId": "w"
+   },
+   {
+    "code": "CURTAIN_FOLLOWED_RAIL",
+    "railId": "r",
+    "itemId": "c"
+   }
+  ]
+ },
+ "single-1.8/bind-wall": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ },
+ "single-1.8/bind-delete": {
+  "rails": [
+   {
+    "id": "r",
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22,
+    "along": 2
+   }
+  ],
+  "notes": []
+ }
+}

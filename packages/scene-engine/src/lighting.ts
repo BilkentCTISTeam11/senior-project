@@ -1,5 +1,5 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { railAt } from './curtainRails';
+import { openingTakesCurtainRail, railAt } from './curtainRails';
 import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
@@ -720,7 +720,7 @@ export function interiorBaseIntensity(mode: ExteriorMode): number {
 export const WINDOW_FILL_GAIN = 3;
 /** The facing factor's floor: the shaded side still sees the sky. Also used for a sun near the zenith. */
 export const WINDOW_FILL_MIN_FACING = 0.25;
-/** A window with a curtain hanging over it lets this share of its fill through. */
+/** A window (or, CV2-16g1b-3, a glazed or open door; `admitsDaylight` filters) with a curtain hanging over it lets this share of its fill through. */
 export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
 /** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
 export const WINDOW_FILL_INSET = 0.02;
@@ -814,7 +814,7 @@ export function windowFillLights(
     );
     const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
     const sunny = sunXZ >= 1e-3 && outward > 0;
-    const curtained = opening.type === 'WINDOW' && curtainCovers(opening, wall, scene, options.curtains);
+    const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains);
     const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
       ? options.glazedOpenings?.get(opening.id)
       : undefined;

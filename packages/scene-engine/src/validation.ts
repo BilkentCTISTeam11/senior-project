@@ -51,7 +51,7 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
@@ -680,13 +680,14 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
       }
 
       // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
-      // WINDOW opening on the same wall — a decorative curtain elsewhere is still allowed.
+      // WINDOW or (CV2-16g1b-3) an outer-wall DOOR that can carry a rail (`openingTakesCurtainRail`) on the same wall — a decorative
+      // curtain elsewhere is still allowed.
       if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
         const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
         const half = p.dims.width / 2;
         const onAWindow = room.openings.some(
           (o) =>
-            o.type === 'WINDOW' &&
+            openingTakesCurtainRail(o) &&
             o.wallIndex === p.item.wallIndex &&
             along + half > o.offset &&
             o.offset + o.width > along - half,

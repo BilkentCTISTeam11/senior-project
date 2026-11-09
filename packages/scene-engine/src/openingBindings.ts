@@ -2,15 +2,15 @@
  * CV2-16d0b: how a design follows an edit of the room's doors and windows (spec CV2-16d0 §2.3).
  *
  * - An opening finish (`scene.openings`) is keyed by opening id; one whose opening is gone is pruned.
- * - A curtain rail is scene geometry with no window id: it belongs to the window it overlaps most. When that window moves or is
- *   resized, the rail follows (centre shift and length change) and every curtain that hung on it follows, kept on the rail, so
+ * - A curtain rail is scene geometry with no window id: it belongs to the window or outer-wall door it overlaps most (CV2-16g1b-3: a door
+ *   can carry a rail). When that opening moves or is resized, the rail follows (centre shift and length change) and every curtain that hung on it follows, kept on the rail, so
  *   `CURTAIN_NOT_ON_RAIL` (a BLOCK) cannot start firing because of a room edit.
- * - A deleted window leaves its rail and curtains where they are (never deleted or silently moved).
+ * - A deleted opening leaves its rail and curtains where they are (never deleted or silently moved).
  *
  * Pure. The editor (`relevelForRoom`) and the server's fan-out to the room's other designs run this same function.
  */
 import { type CurtainRail, type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
-import { curtainOnRail, railAt, railHeight, railsOverlap } from './curtainRails';
+import { curtainOnRail, openingTakesCurtainRail, railAt, railHeight, railsOverlap } from './curtainRails';
 import { itemDims } from './itemDims';
 import { isCurtain } from './mountRules';
 import { roomOpenings } from './openingProducts';
@@ -34,13 +34,13 @@ const overlapOf = (a: { offset: number; width: number }, b: { offset: number; le
   Math.min(a.offset + a.width, b.offset + b.length) - Math.max(a.offset, b.offset);
 
 /**
- * The window of `rooms.openings` a rail belongs to: the one on its wall with the largest span overlap, or null with none (a rail over
- * a deleted window, or a free-standing one). Ties go to the earlier window.
+ * The opening (window or outer-wall door) of `rooms.openings` a rail belongs to: the one on its wall with the largest span overlap,
+ * or null with none (a rail over a deleted opening, or a free-standing one). Ties go to the earlier opening.
  */
-function windowOfRail(rail: CurtainRail, windows: readonly RoomOpening[]): RoomOpening | null {
+function openingOfRail(rail: CurtainRail, openings: readonly RoomOpening[]): RoomOpening | null {
   let best: RoomOpening | null = null;
   let most = 1e-6;
-  for (const w of windows) {
+  for (const w of openings) {
     if (w.wallIndex !== rail.wallIndex) continue;
     const o = overlapOf(w, rail);
     if (o > most) {
@@ -74,7 +74,7 @@ export function reconcileOpeningBindings(
   // 2. Rails and curtains follow their window. Without the pre-edit room there is nothing to compare: never move a rail.
   const rails = scene.curtainRails ?? [];
   if (!oldRoom || rails.length === 0) return { scene: next, notes };
-  const oldWindows = oldRoom.openings.filter((o) => o.type === 'WINDOW');
+  const oldRailOpenings = oldRoom.openings.filter((o) => openingTakesCurtainRail(o));
   const newById = new Map(newRoom.openings.map((o) => [o.id, o]));
   const walls = wallsOf(newRoom.floorPolygon);
 
@@ -95,17 +95,17 @@ export function reconcileOpeningBindings(
 
   const moved = new Map<string, { rail: CurtainRail; delta: number }>();
   rails.forEach((rail, index) => {
-    const before = windowOfRail(rail, oldWindows);
+    const before = openingOfRail(rail, oldRailOpenings);
     const after = before ? newById.get(before.id) : undefined;
-    // Same id, same wall, still a window; a changed wall or type is a delete plus a new one: the rail stays.
-    if (!before || !after || after.type !== 'WINDOW' || after.wallIndex !== before.wallIndex) return;
+    // Same id, same wall, same type; a changed wall or type is a delete plus a new one: the rail stays.
+    if (!before || !after || after.type !== before.type || after.wallIndex !== before.wallIndex) return;
     const horizontal = Math.abs(after.offset - before.offset) >= EPS || Math.abs(after.width - before.width) >= EPS;
     const vertical = Math.abs(after.sillHeight - before.sillHeight) >= EPS || Math.abs(after.height - before.height) >= EPS;
     if (!horizontal && !vertical) return;
     const wall = walls[rail.wallIndex];
     if (!wall) return;
     if (!horizontal) {
-      // Only the window's sill or height changed: the rail stays, its height follows the window head (railHeight).
+      // Only the opening's sill or height changed: the rail stays, its height follows the opening head (railHeight).
       const height = railHeight(rail, newRoom);
       if (Math.abs(height - rail.height) < EPS) return;
       const lifted: CurtainRail = { ...rail, height };
