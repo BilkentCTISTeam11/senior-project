@@ -82,7 +82,7 @@ it('no link dot even when the stair draws', async () => {
 });
 
 it('resolves the stair count label in en and tr', async () => {
-  const make = async (lng: string, translation: unknown) => {
+  const make = async (lng: string, translation: Record<string, unknown>) => {
     const i18n = createInstance();
     await i18n.init({ lng, resources: { [lng]: { translation } }, interpolation: { escapeValue: false } });
     return i18n;
