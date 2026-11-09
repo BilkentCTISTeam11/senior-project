@@ -110,30 +110,25 @@ describe('g1b registry and pins', () => {
     expect(set.mobileGlass).toBe('merged');
     expect(set.mobileGlassPerNode).toBe(true);
   });
-  it('pins the sources and the overlay; every freeze slot is null, so verify fails closed until the freeze', async () => {
+  it('has every pin filled (freeze commit) and refuses data that is not the frozen set', async () => {
     expect(OPENING_DELTA_PINS_G1B.openingsSourcesSha256).toBe(sha(g1bExpectedSourcesBytes()));
     expect(OPENING_DELTA_PINS_G1B.defaultsSha256).toBe(
       sha(data('seed-import-defaults-openings-g1b.json')),
     );
     expect(OPENING_DELTA_PINS_G1B.defaultsSha256).toBe(OPENING_SETS.g1b.defaultsSha256);
-    for (const key of [
-      'selectionSha256',
-      'manifestSha256',
-      'freezeReportSha256',
-      'fixReceiptsSha256',
-      'handoffSha256',
-      'uploadPlanSha256',
-    ] as const)
-      expect(OPENING_DELTA_PINS_G1B[key], key).toBeNull();
+    expect(Object.values(OPENING_DELTA_PINS_G1B).filter((v) => v === null)).toEqual([]);
+    expect(OPENING_DELTA_PINS_G1B.uploadPlanSha256).toBe(
+      '1670e4c3ef8e9a1782b63907b41dda84aad20e85e224f4f752f9d1acaf3dc673',
+    );
     const input = await openingScenario({}, 'g1b');
     const out = await convertOpeningFixtures(input);
     const bytes = deltaBytes(out, input);
-    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g1b' }))).toBe(
-      'opening_delta_unpinned',
+    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g1b' }))).toMatch(
+      /^input_pin_mismatch:/,
     );
     expect(
       code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g1b', freeze: true })),
-    ).toBe('opening_delta_unpinned');
+    ).toMatch(/^input_pin_mismatch:/);
   });
 });
 

@@ -594,18 +594,21 @@ describe('CV2-16g1b sources and receipts', () => {
     });
   });
 
-  it('every freeze slot is null (verify --set g1b fails closed until the freeze); the other sets are filled and unchanged', () => {
+  it('the pins are the Mac freeze values of the real generator output (every slot filled); the other sets are filled and unchanged', () => {
     expect(OPENING_DELTA_PINS_G1B).toEqual({
       openingsSourcesSha256: 'e38dd34bc0abfdf1d73f8f634154c0804ffaea3687ea77700ff2e04382186e47',
       defaultsSha256: '8e88ca6ebcc4762364a90871f3a88bb0aa729dc16b8fdf7e706bc1f3ffde34c3',
-      selectionSha256: null,
-      manifestSha256: null,
-      freezeReportSha256: null,
-      fixReceiptsSha256: null,
-      handoffSha256: null,
-      uploadPlanSha256: null,
+      selectionSha256: '8b2b83236eb25de97ab114c01d028a9b5e7db4fbfe081370b43246205635c9ab',
+      manifestSha256: '1e89bdac8cf13ebe7a37fab122e97fe8628e8276cccfb0e47fffc9e5b4371ad8',
+      freezeReportSha256: 'd5a2bd18d09ebd82a80f51b4db51fd7ed3411ed96525d0c9033c4172ce655de8',
+      fixReceiptsSha256: '985ee312dadccf31fca9f2db359dcef2ec87e9100a417a9c2094bf62725d7518',
+      handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+      uploadPlanSha256: '1670e4c3ef8e9a1782b63907b41dda84aad20e85e224f4f752f9d1acaf3dc673',
     });
-    expect(openingDeltaPinned(OPENING_DELTA_PINS_G1B)).toBe(false);
+    expect(openingDeltaPinned(OPENING_DELTA_PINS_G1B)).toBe(true);
+    expect(Object.values(OPENING_DELTA_PINS_G1B).every((v) => /^[0-9a-f]{64}$/.test(v ?? ''))).toBe(
+      true,
+    );
     const empty = {
       manifest: new Uint8Array(),
       selection: new Uint8Array(),
@@ -613,13 +616,19 @@ describe('CV2-16g1b sources and receipts', () => {
       openingsSources: new Uint8Array(),
       fixReceipts: new Uint8Array(),
     };
+    // empty (non-frozen) data against the filled pins: the first pin check refuses it, with and without --freeze
     expect(() => verifyOpeningDelta(empty, undefined, undefined, { set: 'g1b' })).toThrow(
-      'opening_delta_unpinned',
+      /^input_pin_mismatch:/,
     );
     expect(() =>
       verifyOpeningDelta(empty, undefined, undefined, { set: 'g1b', freeze: true }),
-    ).toThrow('opening_delta_unpinned');
-    for (const pins of [OPENING_DELTA_PINS, OPENING_DELTA_PINS_G2A, OPENING_DELTA_PINS_G3A])
+    ).toThrow(/^input_pin_mismatch:/);
+    for (const pins of [
+      OPENING_DELTA_PINS,
+      OPENING_DELTA_PINS_G1B,
+      OPENING_DELTA_PINS_G2A,
+      OPENING_DELTA_PINS_G3A,
+    ])
       expect(openingDeltaPinned(pins)).toBe(true);
     expect(OPENING_DELTA_PINS.uploadPlanSha256).toBe(
       '60110f7f522d9f228deb6767bb55e838e5e0b8469fe679ee743eac43e335a5db',
