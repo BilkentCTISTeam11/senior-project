@@ -294,8 +294,9 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   const shownStairs = useMemo(() => visibleRooms(dollhouse.stairs.map((s) => ({ ...s, levelId: s.lowerLevelId })), home.levels, levelId), [dollhouse, home.levels, levelId]);
   const fx = focus?.target.x, fy = focus?.target.y, fz = focus?.target.z, fr = focus?.radius;
   const frame = useMemo<DollhouseFrame>(
-    () => (fx !== undefined && fy !== undefined && fz !== undefined && fr !== undefined ? { target: [fx, fy, fz], radius: fr } : frameOf(dollhouse.bounds, shown, shownStairs)),
-    [dollhouse, shown, shownStairs, fx, fy, fz, fr],
+    () => (fx !== undefined && fy !== undefined && fz !== undefined && fr !== undefined ? { target: [fx, fy, fz], radius: fr } : frameOf(roomsCtx.bounds, shown)),
+    // Rooms-only bounds: a stair draft never changes the frame.
+    [roomsCtx, shown, fx, fy, fz, fr],
   );
   const onError = useCallback(() => setFailed(true), []);
   // The initial camera only: a later frame change is applied imperatively by the scene, and selection never moves it.

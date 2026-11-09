@@ -119,7 +119,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [showUpper, setShowUpper] = useState(false);
   const [view, setView] = useState<'plan' | '3d'>('plan');
   const [rev, setRev] = useState(0);
-  const [announce, setAnnounce] = useState('');
+  const [announce, setAnnounceText] = useState({ n: 0, text: '' });
+  const setAnnounce = (text: string) => setAnnounceText((a) => ({ n: a.n + 1, text }));
   const [expanded, setExpanded] = useState(false);
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [error, setError] = useState<StairErrorKind | null>(null);
@@ -354,7 +355,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               <PresetsRow canUndo={stairEditorCanUndo(state)} disabled={!!readOnly}
                 onApply={(id) => { request({ type: 'applyPreset', id }); setAnnounce(t('homes.stairs.editor.presetApplied', { name: t(`homes.stairs.editor.preset.${id}.name`) })); }}
                 onUndo={() => { request({ type: 'undo' }); setAnnounce(t('homes.stairs.editor.undone')); }} />
-              <p role="status" aria-live="polite" data-testid="stair-announce" className="sr-only">{announce}</p>
+              <p role="status" aria-live="polite" data-testid="stair-announce" className="sr-only"><span key={announce.n}>{announce.text}</span></p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {picker('lower')}
                 {picker('upper')}

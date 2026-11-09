@@ -141,7 +141,7 @@ describe('stair editor v2 sections', () => {
 
 describe('stair editor read-only and compliance', () => {
   it('NEWER_VERSION shows the banner and disables every control', async () => {
-    const screen = await open({ ...uParams, version: 3 });
+    const screen = await open({ ...uParams, version: 4 });
     expect(screen.getByTestId('stair-readonly-text').props.children).toBe('This staircase was edited in a newer version; update the app. It is view-only for now.');
     expect(screen.queryByTestId('stair-replace-defaults')).toBeNull();
     expect(screen.getByTestId('stair-width-inc').props.accessibilityState.disabled).toBe(true);

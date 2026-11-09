@@ -170,7 +170,7 @@ it('Yönetmelik: collapsed, lists 11 items, Asansör var changes RISER_MAX, noth
 });
 
 it('read-only NEWER_VERSION: banner, placeholder draft hidden, no save', async () => {
-  await mount(baseHome([row({ ...stored, version: 3 })]), 'c1');
+  await mount(baseHome([row({ ...stored, version: 4 })]), 'c1');
   expect(q('stair-readonly')!.dataset.reason).toBe('NEWER_VERSION');
   expect(q('stair-readonly')!.textContent).toBe('homes.stairs.editor.readOnlyNewer');
   expect(q('stair-replace-defaults')).toBeNull();

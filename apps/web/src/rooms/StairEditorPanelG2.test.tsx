@@ -233,3 +233,14 @@ it('3B: the Plan tab is the default; 3B lazy-loads the dollhouse with the draft 
   await click(tabs[0]);
   expect(q('dollhouse-stub')).toBeNull();
 });
+
+it('applying the same preset twice announces again (a fresh node in the live region)', async () => {
+  await mount(baseHome());
+  await click(q('stair-preset-l-landing-glass'));
+  const first = q('stair-announce')!.firstElementChild;
+  expect(first!.textContent).toBe('homes.stairs.editor.presetApplied');
+  await click(q('stair-preset-l-landing-glass'));
+  const second = q('stair-announce')!.firstElementChild;
+  expect(second).not.toBe(first);
+  expect(second!.textContent).toBe('homes.stairs.editor.presetApplied');
+});

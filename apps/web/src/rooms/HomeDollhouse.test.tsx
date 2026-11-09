@@ -232,3 +232,16 @@ it('R2: parameter edits (rev bumps) leave the camera alone; a different focus or
   await draftRender(draftOf(0.9), { draft: { rev: 2 }, focus: { target: { x: 5, y: 1.5, z: 1.5 }, radius: 4 } });
   expect(set).toHaveBeenCalled();
 });
+
+it('without a focus the frame comes from the rooms only: a draft bump never re-frames', async () => {
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await draftRender(draftOf(1), { draft: { rev: 0 } });
+  const position = gl.camera.position.clone();
+  const set = vi.spyOn(gl.camera.position, 'set');
+  await draftRender(draftOf(2.5), { draft: { rev: 1 } });
+  await draftRender({ ...withStair(), connections: [] } as unknown as HomeDetail, { draft: { rev: 2 } });
+  expect(set).not.toHaveBeenCalled();
+  expect(gl.camera.position.equals(position)).toBe(true);
+});
