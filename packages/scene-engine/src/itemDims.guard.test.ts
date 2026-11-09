@@ -64,7 +64,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/api/src/scripts/m9-trial/kitchen.ts", "const p = t ? byId.get(t.productId) : undefined;", "the template product of a seed key (palette row to batch product, M9-1e); no item exists yet"],
   ["apps/api/src/scripts/m9-trial/trial-scene.ts", "const product = products.get(item.productId);", "the catalogue dims map handed to validateScene (M9-1e); validateScene resolves item sizes itself"],
   ["apps/api/src/scripts/m9-trial/trial-scene.ts", "geometricSize(product),", "wall-mount refusal of a catalogue product for a replacement that does not exist yet (port of the editor's capturedReplaceRefusal)"],
-  ["apps/api/src/scripts/m9-trial/trial-scene.ts", "const size = geometricSize(product);", "a catalogue product sized for a new placement (ports of buildPlacedItem and replaceCaptured)", 2],
+  ["apps/api/src/scripts/m9-trial/trial-scene.ts", "const size = geometricSize(product);", "a catalogue product sized for a new placement (ports of buildPlacedItem and replaceCaptured; hangTrialCurtain hangs the new curtain, M9-1e)", 3],
   ["apps/web/src/editor/FloorPlanView.tsx", "? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']", "selected item name"],
   ["apps/web/src/editor/FloorPlanView.tsx", "const size = geometricSize(p);", "effective product"],
   ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],

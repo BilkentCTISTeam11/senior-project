@@ -9,6 +9,7 @@ import { effectiveCapturedObjects } from '@keyif/scene-engine';
 import {
   buildPlacedItem,
   blockedObjects,
+  hangTrialCurtain,
   buildTrialScene,
   chosenCandidate,
   replaceRefusal,
@@ -513,5 +514,84 @@ describe('dropping blocked replacements', () => {
     expect(second.scene.capturedEdits).toEqual([
       { capturedId: uuid(1), replacedByItemId: expect.any(String) },
     ]);
+  });
+});
+
+describe('curtain runs (planner place / merged_into)', () => {
+  it('places one product at the run point and hides the other panel without a second item', () => {
+    counter = 0;
+    const p = plan(
+      [
+        obj(1, { group_size: 2, place: { x: 3.0, z: 1.5, width: 1.3 } }),
+        obj(2, { group_size: 2, merged_into: uuid(1) }),
+      ],
+      [group('G1', [1, 2], CHAIR)],
+    );
+    const out = build(p);
+    expect(out.added).toBe(1);
+    expect(out.skipped).toBe(0);
+    expect(out.scene.items).toHaveLength(1);
+    expect(out.scene.items[0]!.position.x).toBeCloseTo(3.0, 6);
+    expect(out.scene.capturedEdits).toEqual([
+      { capturedId: uuid(1), replacedByItemId: 'item-1' },
+      { capturedId: uuid(2), hidden: true },
+    ]);
+    expect(out.rows[1]).toMatchObject({ status: 'merged', itemId: 'item-1' });
+    expect(SceneDocumentSchema.safeParse(out.scene).success).toBe(true);
+  });
+
+  it('leaves the other panel as a box when the run head was not replaced', () => {
+    counter = 0;
+    const p = plan(
+      [
+        obj(1, { group_size: 2 }),
+        obj(2, { group_size: 2, merged_into: uuid(1) }),
+      ],
+      [group('G1', [1, 2], CHAIR)],
+    );
+    const out = build(p, baseScene(), { exclude: new Set(['o1']) });
+    expect(out.added).toBe(0);
+    expect(out.rows[1]).toMatchObject({ status: 'skipped' });
+    expect(out.scene.capturedEdits ?? []).toEqual([]);
+  });
+});
+
+describe('hangTrialCurtain', () => {
+  const CURTAIN = product('44444444-4444-4444-8444-444444444444', {
+    anchorType: 'WALL',
+    categorySlug: 'perde',
+    width: 1.4,
+    depth: 0.12,
+    height: 2.5,
+    asset: { version: 1, glbUrl: 'https://assets.example/c.glb', boundsWidth: 1.4, boundsDepth: 0.12, boundsHeight: 2.5 },
+  });
+  const item = () => ({
+    id: 'c1',
+    ...buildPlacedItem(room, baseScene(), CURTAIN, { position: { x: 3, z: 0.1 }, rotationY: 0 }),
+  });
+
+  it('adds a ceiling korniş over the curtain when its wall has no window, and hangs the curtain from it', () => {
+    let n = 0;
+    const out = hangTrialCurtain(room, baseScene(), item(), CURTAIN, () => `r${++n}`);
+    expect(out.rail).toBe('ceiling');
+    expect(out.scene.curtainRails).toHaveLength(1);
+    expect(out.scene.curtainRails![0]).toMatchObject({ id: 'r1', wallIndex: 0, mount: 'CEILING' });
+    expect(out.item.position.y).toBeGreaterThanOrEqual(0);
+    expect(out.item.position.y + 2.5).toBeLessThanOrEqual(2.7);
+  });
+
+  it('puts the rail over a window of the same wall and centres the curtain on it', () => {
+    const withWindow = RoomDocumentSchema.parse({
+      ...room,
+      openings: [{ id: 'w1', type: 'WINDOW', wallIndex: 0, offset: 3.2, width: 1.2, height: 1.4, sillHeight: 0.9 }],
+    });
+    let n = 0;
+    const out = hangTrialCurtain(withWindow, baseScene(), item(), CURTAIN, () => `r${++n}`);
+    expect(out.rail).toBe('window');
+    expect(out.scene.curtainRails![0]).toMatchObject({ wallIndex: 0, mount: 'WALL' });
+    expect(out.item.position.x).toBeCloseTo(3.8, 6);
+    const again = hangTrialCurtain(withWindow, out.scene, item(), CURTAIN, () => 'unused');
+    expect(again.rail).toBe('existing');
+    expect(again.scene.curtainRails).toHaveLength(1);
   });
 });

@@ -187,6 +187,7 @@ export function kitchenFromScan(input: KitchenFromScanInput): KitchenFromScanRes
     ...emptyScene('room'),
     items: [...existingItems, ...builds.flatMap((b) => b.items)],
     kitchenRuns: [...existingRuns, ...builds.map((b) => b.run)],
+    ...(existing?.curtainRails?.length ? { curtainRails: [...existing.curtainRails] } : {}),
   });
 
   /** Assembles every plan, drops empty runs (and their links) and trims to the module budget, until stable. */

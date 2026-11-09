@@ -344,6 +344,8 @@ def make_world(data_home, tmp_path):
                 return prod_rows
             if "FROM categories c JOIN categories p" in sql:
                 return [("oturma-grubu", "koltuk")]
+            if "FROM product_family_members" in sql:
+                return []
             raise AssertionError(sql)
 
         def close(self):
@@ -516,3 +518,33 @@ def test_review_page_serves_gen_crops_and_old_reports_without_key(data_home):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_curtain_width_eval_ignores_height_and_never_vetoes():
+    from m9_match.trial import score as s
+    ev140 = s.width_eval([(1.117, 2.41, 0.15)], (1.41, 2.5, 0.11))
+    ev280 = s.width_eval([(1.117, 2.41, 0.15)], (2.81, 2.5, 0.11))
+    assert ev140["fits_scaled"] and ev280["fits_scaled"] and ev140["scale"] == 1.0
+    assert ev140["scaled_score"] > ev280["scaled_score"]
+    short = s.width_eval([(1.41, 1.0, 0.15)], (1.41, 2.5, 0.11))
+    assert short["scaled_score"] == 1.0  # a half-seen (short) box does not count against the drop
+    assert s.member_size((1.41, 0.9, 0.1), short)["scaled_score"] == 1.0
+
+
+def test_flex_width_category_is_curtain_only():
+    from m9_match.trial import score as s
+    assert s.FLEX_WIDTH_CATEGORIES == frozenset({"textiles.curtain"})
+
+
+def test_curtain_runs_merge_two_panels_of_one_window_only():
+    from m9_match.trial.objects import TrialObject
+    from m9_match.trial.plan import curtain_runs, run_place
+    mk = lambda i, x, z, w, r=-3.14159: TrialObject(i * 8, "textiles.curtain", "textiles.curtain", "DETECTOR", w, 1.0, 0.15, None, x, 1.0, z, r)
+    a, b, far = mk("a", 5.73, 5.60, 0.47), mk("b", 4.91, 5.60, 0.46), mk("c", 1.0, 5.60, 0.5)
+    other_wall = mk("d", 5.3, 3.0, 0.5, 1.5708)
+    runs = curtain_runs([a, b, far, other_wall])
+    sizes = sorted(len(r) for r in runs)
+    assert sizes == [1, 1, 2]
+    pair = next(r for r in runs if len(r) == 2)
+    pl = run_place(pair)
+    assert abs(pl["width"] - 1.285) < 0.01 and abs(pl["z"] - 5.60) < 1e-6 and 5.2 < pl["x"] < 5.4

@@ -7,6 +7,7 @@ import csv
 import datetime as dt
 import io
 import json
+import math
 import os
 from pathlib import Path
 
@@ -61,6 +62,47 @@ def _mean_lab(labs: list) -> tuple | None:
     return tuple(float(x) for x in np.mean(np.stack(labs), axis=0)) if labs else None
 
 
+RUN_MAX_GAP = 0.8  # m between the edges of two curtain boxes on one wall that are one window's two panels
+RUN_MAX_OFFSET = 0.25  # m off the same wall line
+RUN_MAX_YAW = 0.2  # rad
+
+
+def curtain_runs(members: list) -> list[list]:
+    """Curtain boxes on the same wall line whose edges are close are the panels of one window: merge them into runs
+    (greedy along the wall). Width axis of a box = (cos r, -sin r) in x/z, as in the room document."""
+    runs: list[list] = []
+    for m in sorted(members, key=lambda o: (round(o.rotation_y, 1), o.x * math.cos(o.rotation_y) - o.z * math.sin(o.rotation_y))):
+        for run in runs:
+            ref = run[0]
+            if abs(math.atan2(math.sin(m.rotation_y - ref.rotation_y), math.cos(m.rotation_y - ref.rotation_y))) > RUN_MAX_YAW:
+                continue
+            t = (math.cos(ref.rotation_y), -math.sin(ref.rotation_y))
+            n = (math.sin(ref.rotation_y), math.cos(ref.rotation_y))
+            if abs((m.x - ref.x) * n[0] + (m.z - ref.z) * n[1]) > RUN_MAX_OFFSET:
+                continue
+            lo, hi = run_span(run, t, ref)
+            a = (m.x - ref.x) * t[0] + (m.z - ref.z) * t[1]
+            if a - m.w / 2 - hi <= RUN_MAX_GAP and lo - (a + m.w / 2) <= RUN_MAX_GAP:
+                run.append(m)
+                break
+        else:
+            runs.append([m])
+    return runs
+
+
+def run_span(run: list, t: tuple, ref) -> tuple[float, float]:
+    along = [((o.x - ref.x) * t[0] + (o.z - ref.z) * t[1], o.w) for o in run]
+    return min(a - w / 2 for a, w in along), max(a + w / 2 for a, w in along)
+
+
+def run_place(run: list) -> dict:
+    ref = run[0]
+    t = (math.cos(ref.rotation_y), -math.sin(ref.rotation_y))
+    lo, hi = run_span(run, t, ref)
+    mid = (lo + hi) / 2
+    return {"x": round(ref.x + t[0] * mid, 4), "z": round(ref.z + t[1] * mid, 4), "width": round(hi - lo, 4)}
+
+
 def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_material: dict, obj_crop_lab: dict, galleries: dict, products: list,
                children: dict, product_colours: dict, product_material: dict | None, slug_map: dict, threshold: float = DEFAULT_THRESHOLD,
                tau: float = group_mod.TAU, labels_doc: dict | None = None) -> dict:
@@ -74,6 +116,11 @@ def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_mat
 
     out_groups, rows = [], []
     cos_pct: dict[str, list] = {}
+    # Curtains in one room are usually one kind: photographed curtain groups go first, and a curtain group without a photo takes the
+    # family of the best photographed one (its nearest width). Without a photographed curtain the box stays.
+    flex = score_mod.FLEX_WIDTH_CATEGORIES
+    room_flex: dict[str, dict] = {}
+    groups = sorted(groups, key=lambda g: not (g["category"] in flex and any(m in obj_vecs for m in g["members"])))
     for g in groups:
         members = [by_id[m] for m in g["members"]]
         cat = g["category"]
@@ -85,14 +132,36 @@ def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_mat
             labs = [obj_crop_lab[m.id] for m in members if m.id in obj_crop_lab]
             colour_source = "masked crop" if labs else None
         mats = [obj_material[m.id] for m in members if m.id in obj_material]
-        ctx = score_mod.GroupCtx(cat, [m.dims for m in members], compat, members[0].wall_type, vecs, _mean_lab(labs), np.mean(np.stack(mats), axis=0) if mats else None)
+        merged: dict[str, str] = {}
+        places: dict[str, dict] = {}
+        dims = [m.dims for m in members]
+        if cat in flex and len(members) > 1:
+            dims = []
+            for run in curtain_runs(members):
+                pl = run_place(run)
+                dims.append((pl["width"], max(o.h for o in run), max(o.d for o in run)))
+                if len(run) > 1:
+                    places[run[0].id] = {**pl, "members": [o.short for o in run]}
+                    merged.update({o.id: run[0].id for o in run[1:]})
+        ctx = score_mod.GroupCtx(cat, dims, compat, members[0].wall_type, vecs, _mean_lab(labs), np.mean(np.stack(mats), axis=0) if mats else None)
         top, stats = score_mod.rank_group(ctx, products, galleries, product_colours=product_colours, product_material=product_material)
         for m, v in stats.get("cos_percentiles", {}).items():
             cos_pct.setdefault(m, []).append({"group": g["id"], "category": cat, "p5_p50_p95_max": v})
         has_photo = stats["weights"] == "photo"
         thr = threshold if has_photo else threshold + SIZE_ONLY_EXTRA
         best = top[0] if top else None
-        if best is None:
+        inherited_from = None
+        if cat in flex and not has_photo and cat in room_flex:
+            src = room_flex[cat]
+            fam = [p for p in products if p.family_id and p.family_id == src["family_id"]] or [p for p in products if p.product_id == src["product_id"]]
+            top, stats = score_mod.rank_group(ctx, fam, galleries, product_colours=product_colours, product_material=product_material)
+            best = top[0] if top else None
+            inherited_from = src["group"]
+        if inherited_from and best is not None:
+            decision, reason = "benzer", f"curtain family taken from photographed group {inherited_from}"
+        elif cat in flex and not has_photo:
+            decision, reason = "keep-box", "no photo and no photographed curtain in this room to copy"
+        elif best is None:
             decision, reason = "keep-box", "no compatible catalogue product with a GLB" + ("" if compat else " (category has no catalogue mapping)")
         elif best["score"] < thr:
             decision, reason = "keep-box", f"best score {best['score']:.2f} < threshold {thr:.2f}" + ("" if has_photo else " (size-only: no photo)")
@@ -100,6 +169,10 @@ def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_mat
             decision, reason = "keep-box", "size does not fit even with a +-15 % scale"
         else:
             decision, reason = "benzer", ""
+        if cat in flex and has_photo and decision == "benzer" and best is not None:
+            prev = room_flex.get(cat)
+            if prev is None or best["score"] > prev["score"]:
+                room_flex[cat] = {"group": g["id"], "family_id": best.get("family_id"), "product_id": best["product_id"], "score": best["score"]}
         gd = {"id": g["id"], "category": cat, "members": [m.short for m in members], "member_ids": g["members"], "basis": g["basis"], "inherited": [i[:8] for i in g["inherited"]],
               "min_sim": g["min_sim"], "has_photo": bool(vecs), "scored_with_photo": has_photo, "colour_source": colour_source, "b_decision": decision, "b_reason": reason, "threshold_used": round(thr, 3),
               "size_m": [round(float(np.median([m.dims[i] for m in members])), 3) for i in range(3)], "compat": compat, "stats": stats,
@@ -128,6 +201,8 @@ def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_mat
                 "group": g["id"], "group_size": len(members), "path": path, "path_reason": why, "b_decision": decision,
                 "label": "benzer" if decision == "benzer" else "", "basis": "photo" if m.id in obj_vecs else "size-only",
                 "a_candidate": a, "top3": cands,
+                **({"place": places[m.id]} if m.id in places else {}),
+                **({"merged_into": merged[m.id]} if m.id in merged else {}),
             })
     for o in objs:
         if not o.replaceable:

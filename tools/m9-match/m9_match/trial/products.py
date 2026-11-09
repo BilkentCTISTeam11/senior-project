@@ -40,8 +40,12 @@ class Product:
         return (self.w, self.h, self.d)
 
 
+FAMILY_SQL = "SELECT product_id, family_id FROM product_family_members"
+
+
 def fetch_products(conn, fam_map: dict | None = None) -> list[Product]:
-    fam_map = fam_map or {}
+    # derived image families first; catalogue families (product_family_members, e.g. curtain sizes) fill the rest
+    fam_map = {**{str(r[0]): str(r[1]) for r in conn.run(FAMILY_SQL)}, **(fam_map or {})}
     out = []
     for r in conn.run(PRODUCTS_SQL):
         dims = (float(r[2] or 0), float(r[3] or 0), float(r[4] or 0))

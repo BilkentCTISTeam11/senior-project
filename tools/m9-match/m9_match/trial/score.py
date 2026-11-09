@@ -33,6 +33,9 @@ WEIGHTS_NO_PHOTO = {"category": 0.15, "colour": 0.25, "size": 0.60}
 # cosine range mapped to 0..1 per model (starting values from the observed spread of crop-vs-catalogue cosines, see plan.json params)
 APP_RANGE = {"siglip2": (0.45, 0.80), "dinov2": (0.10, 0.45)}
 COLOUR_SCALE = 30.0
+# Gathered textiles: the catalogue sells fixed widths (140/200/280) at a fixed drop, while RoomPlan boxes cover only the part of the
+# curtain it saw. Size compares the width only (no +-15 % veto) and the family member with the nearest width wins; height is the product's.
+FLEX_WIDTH_CATEGORIES = frozenset({"textiles.curtain"})
 
 
 def _clip01(x: float) -> float:
@@ -76,8 +79,19 @@ def size_eval(members: list[tuple], prod: tuple, *, allow_swap: bool = True, sca
     }
 
 
+def width_eval(members: list[tuple], prod: tuple) -> dict:
+    """Size for FLEX_WIDTH_CATEGORIES: width error only, scale 1, always fits (the drop is the product's own)."""
+    err = float(np.mean([axis_err(m[0], prod[0]) for m in members]))
+    sc = size_score_from_err(err)
+    return {"raw_score": sc, "scaled_score": sc, "raw_err": err, "scaled_err": err, "scale": 1.0, "swapped_raw": False, "swapped_scaled": False,
+            "fits_raw": True, "fits_scaled": True, "_raw_p": prod, "_sc_p": prod, "flex_width": True}
+
+
 def member_size(dims: tuple, ev: dict) -> dict:
     """Per-member numbers for the table, using the orientation/scale the group chose."""
+    if ev.get("flex_width"):
+        sc = size_score_from_err(axis_err(dims[0], ev["_sc_p"][0]))
+        return {"raw_score": sc, "scaled_score": sc}
     return {"raw_score": size_score_from_err(_weighted_err(dims, ev["_raw_p"])), "scaled_score": size_score_from_err(_weighted_err(dims, ev["_sc_p"]))}
 
 
@@ -176,7 +190,8 @@ def rank_group(ctx: GroupCtx, products: list, galleries: dict[str, Gallery], *, 
         if min(p.dims) <= 0:
             excluded["bad_dims"] += 1
             continue
-        ev = size_eval(ctx.member_dims, p.dims, allow_swap=not ctx.wall_type)
+        ev = (width_eval(ctx.member_dims, p.dims) if ctx.category in FLEX_WIDTH_CATEGORIES
+              else size_eval(ctx.member_dims, p.dims, allow_swap=not ctx.wall_type))
         comp: dict[str, float | None] = {"category": c, "size": ev["scaled_score"]}
         app_detail, thumb = {}, None
         if has_photo:
@@ -217,14 +232,14 @@ def rank_group(ctx: GroupCtx, products: list, galleries: dict[str, Gallery], *, 
                 "colour": None if comp["colour"] is None else round(comp["colour"], 4), "colour_dE2000": None if de is None else round(de, 2),
                 "size_raw": round(ev["raw_score"], 4), "size_scaled": round(ev["scaled_score"], 4), "scale": round(ev["scale"], 4),
                 "swapped": ev["swapped_scaled"], "fits_raw": ev["fits_raw"], "fits_scaled": ev["fits_scaled"],
-                "height_off": any(abs(m[1] - ev["_sc_p"][1]) > max(HEIGHT_STRICT * ev["_sc_p"][1], FIT_ABS) for m in ctx.member_dims),
+                "height_off": False if ev.get("flex_width") else any(abs(m[1] - ev["_sc_p"][1]) > max(HEIGHT_STRICT * ev["_sc_p"][1], FIT_ABS) for m in ctx.member_dims),
             },
             "score_scaled": round(total("scaled_score"), 4), "score_raw": round(total("raw_score"), 4),
             "score_tinted": round(total("scaled_score", 1.0), 4),
             "score": round(total("scaled_score"), 4),
             "_ev": ev,
         })
-    rows.sort(key=lambda r: (-r["score"], r["product_id"]))
+    rows.sort(key=lambda r: (-r["score"], r["_ev"]["scaled_err"], r["product_id"]))
     kept, hidden = dedupe_family_candidates(rows[: top * 30])
     stats = {"candidates": len(rows), "excluded": excluded, "family_hidden": hidden, "weights": "photo" if has_photo else "no-photo",
              "cos_percentiles": {m: [round(float(x), 3) for x in np.percentile(v, [5, 50, 95, 100])] for m, v in cos_seen.items() if v}}

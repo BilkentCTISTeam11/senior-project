@@ -1,7 +1,7 @@
 /**
  * M9-1e-A — scan to CV3 kitchen adapter: public types (docs/tasks/mobile/M9-1e-A-kitchen-adapter-spec.md §4, §5).
  */
-import type { CapturedEdit, CapturedObject, KitchenRun, PlacedItem, RoomDocument } from '@keyif/scene-schema';
+import type { CapturedEdit, CapturedObject, CurtainRail, KitchenRun, PlacedItem, RoomDocument } from '@keyif/scene-schema';
 import type { TemplateCatalog } from '../templateCatalog';
 import type { PlacementIssue, ProductDims } from '../validation';
 
@@ -171,6 +171,8 @@ export interface KitchenFromScanInput {
     items?: readonly PlacedItem[];
     kitchenRuns?: readonly KitchenRun[];
     capturedEdits?: readonly CapturedEdit[];
+    /** Curtain rails of the scene: validation needs them, or every hung curtain reads as CURTAIN_NOT_ON_RAIL. */
+    curtainRails?: readonly CurtainRail[];
   };
 }
 

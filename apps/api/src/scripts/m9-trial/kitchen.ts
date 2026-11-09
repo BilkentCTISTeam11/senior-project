@@ -161,6 +161,7 @@ export function applyKitchen(
       items: scene.items,
       kitchenRuns: scene.kitchenRuns ?? [],
       capturedEdits: scene.capturedEdits ?? [],
+      curtainRails: scene.curtainRails ?? [],
     },
   });
   if (!result.ok) {

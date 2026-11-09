@@ -4,13 +4,21 @@ import {
   type AnchorType,
   type CapturedEdit,
   type CapturedObject,
+  type CurtainRail,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  CURTAIN_CATEGORIES,
+  CURTAIN_RAIL_OVERHANG,
   capturedPermissions,
   capturedYawToGlbFront,
+  curtainOnRail,
+  railAt,
+  railForWindow,
+  railHeight,
+  railOverWindow,
   ceilingElevationAt,
   clampFootprintToPolygon,
   countedPlacements,
@@ -18,6 +26,7 @@ import {
   floorElevationAt,
   geometricSize,
   isHeightAdjustable,
+  itemWallSegment,
   productDimsOf,
   validateScene,
   wallMountRefusal,
@@ -78,6 +87,10 @@ export interface PlanObject {
   group_size: number;
   top3?: PlanCandidate[];
   a_candidate?: unknown;
+  /** Curtain run (one window's panels merged by the planner): the product is placed at this wall point instead of the box. */
+  place?: { x: number; z: number; width: number; members?: string[] };
+  /** This box is another panel of the run whose first box is `merged_into`: it is hidden once that box is replaced. */
+  merged_into?: string;
 }
 
 export interface TrialPlan {
@@ -106,7 +119,7 @@ export type TrialProduct = ProductDimsSource & {
 
 // ---------------------------------------------------------------- result types
 
-export type TrialStatus = 'replaced' | 'skipped';
+export type TrialStatus = 'replaced' | 'merged' | 'skipped';
 
 export interface TrialRow {
   objectId: string;
@@ -133,6 +146,8 @@ export interface TrialRow {
   planSwapped: boolean;
   /** Planner flagged the box height as unreliable (RoomPlan heights). */
   planHeightOff: boolean;
+  /** Curtains: the rail it hangs from (an existing one, a new one over a window, or a new ceiling korniş). */
+  rail?: 'existing' | 'window' | 'ceiling';
   anchor: AnchorType | null;
 }
 
@@ -283,6 +298,70 @@ export function withReplacement(scene: SceneDocument, id: string, itemId: string
   return { ...scene, capturedEdits: edits };
 }
 
+// ---------------------------------------------------------------- curtains (57-D: a curtain hangs only from a rail)
+
+/** A window on the curtain's wall within this distance of the curtain's span takes the rail. */
+const CURTAIN_WINDOW_REACH = 0.5;
+
+/**
+ * Hangs a wall-snapped curtain item the way the editor does (`hangCurtains`): on the rail at its spot, else on a new rail over
+ * the nearest window of its wall (`railForWindow`, centred on that window), else on a new ceiling korniş over the curtain
+ * itself (the scan saw a curtain where RoomPlan saw no window). Returns the scene with any new rail and the hung item.
+ */
+export function hangTrialCurtain(
+  room: RoomDocument,
+  scene: SceneDocument,
+  item: PlacedItem,
+  product: TrialProduct,
+  newId: () => string,
+): { scene: SceneDocument; item: PlacedItem; rail: 'existing' | 'window' | 'ceiling' } {
+  // A trial curtain is a free WALL item (never a run member): the resolver returns its wallIndex segment, indexed exactly as
+  // buildPlacedItem chose it.
+  const wall = itemWallSegment(item, room, null, wallsOf(room.floorPolygon));
+  if (!wall) return { scene, item, rail: 'existing' };
+  const size = geometricSize(product);
+  let along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+  const rails = scene.curtainRails ?? [];
+  let rail = railAt(rails, item.wallIndex, along);
+  let kind: 'existing' | 'window' | 'ceiling' = 'existing';
+  if (!rail) {
+    const window = room.openings
+      .filter((o) => o.type === 'WINDOW' && o.wallIndex === item.wallIndex)
+      .map((o) => ({
+        o,
+        gap: Math.max(0, o.offset - (along + size.width / 2), along - size.width / 2 - (o.offset + o.width)),
+      }))
+      .filter((c) => c.gap <= CURTAIN_WINDOW_REACH)
+      .sort((a, b) => a.gap - b.gap)[0]?.o;
+    if (window) {
+      const over = railOverWindow(rails, window);
+      rail = over ?? railForWindow(window, wall, room, newId(), 'WALL', rails);
+      along = window.offset + window.width / 2;
+      kind = over ? 'existing' : 'window';
+    } else {
+      const start = Math.max(0, along - size.width / 2 - CURTAIN_RAIL_OVERHANG);
+      const end = Math.min(wall.length, along + size.width / 2 + CURTAIN_RAIL_OVERHANG);
+      const draft: CurtainRail = {
+        id: newId(),
+        wallIndex: item.wallIndex!,
+        offset: start,
+        length: Math.max(0.3, end - start),
+        height: ceilingElevationAt(room, item.position.x, item.position.z),
+        mount: 'CEILING',
+      };
+      rail = { ...draft, height: railHeight(draft, room) };
+      kind = 'ceiling';
+    }
+  }
+  const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width);
+  const known = rails.some((r) => r.id === rail.id);
+  return {
+    scene: known ? scene : { ...scene, curtainRails: [...rails, rail] },
+    item: { ...item, position: { x: hung.x, y: hung.y, z: hung.z } },
+    rail: kind,
+  };
+}
+
 // ---------------------------------------------------------------- the build
 
 const defaultNewId = (): string => globalThis.crypto.randomUUID();
@@ -330,6 +409,7 @@ export function buildTrialScene(input: {
   const rawIds = new Set(room.capturedObjects.map((o) => o.id));
   let scene = input.scene;
   const rows: TrialRow[] = [];
+  const mergedRows: { obj: PlanObject; row: TrialRow }[] = [];
 
   for (const obj of plan.objects) {
     const row: TrialRow = {
@@ -370,6 +450,10 @@ export function buildTrialScene(input: {
       skip(chosen.reason);
       continue;
     }
+    if (obj.merged_into) {
+      mergedRows.push({ obj, row });
+      continue;
+    }
     const { candidate } = chosen;
     row.productId = candidate.product_id;
     row.productName = candidate.name;
@@ -395,15 +479,30 @@ export function buildTrialScene(input: {
       (o) => o.id === obj.object_id,
     )! as CapturedObject;
     const anchor = effectiveAnchor(object);
-    const item: PlacedItem = {
+    let item: PlacedItem = {
       id: newId(),
       ...buildPlacedItem(
         room,
         scene,
         { ...product, anchorType: anchor },
-        { position: object.position, rotationY: capturedYawToGlbFront(object.rotationY) },
+        {
+          position: obj.place
+            ? { x: obj.place.x, z: obj.place.z, y: object.position.y }
+            : object.position,
+          rotationY: capturedYawToGlbFront(object.rotationY),
+        },
       ),
     };
+    if (
+      CURTAIN_CATEGORIES.has(product.categorySlug ?? '') &&
+      item.anchor === 'WALL' &&
+      item.wallIndex !== undefined
+    ) {
+      const hung = hangTrialCurtain(room, scene, item, product, newId);
+      scene = hung.scene;
+      item = hung.item;
+      row.rail = hung.rail;
+    }
     scene = withReplacement({ ...scene, items: [...scene.items, item] }, obj.object_id, item.id);
     const size = geometricSize(product);
     row.status = 'replaced';
@@ -415,8 +514,30 @@ export function buildTrialScene(input: {
       pct(size.height, object.height),
     ];
   }
+  // The other panels of a curtain run: hidden when (and only when) the run's first box was replaced.
+  for (const { obj, row } of mergedRows) {
+    const primary = rows.find((r) => r.objectId === obj.merged_into);
+    if (!primary || primary.status !== 'replaced' || !primary.itemId) {
+      row.reason = `merged into ${String(obj.merged_into).slice(0, 8)}, which was not replaced`;
+      continue;
+    }
+    if (!rawIds.has(obj.object_id)) {
+      row.reason = 'object is not in the room document';
+      continue;
+    }
+    const previous = scene.capturedEdits?.find((edit) => edit.capturedId === obj.object_id);
+    if (previous?.replacedByItemId) {
+      row.reason = 'already replaced';
+      continue;
+    }
+    const edits = (scene.capturedEdits ?? []).filter((edit) => edit.capturedId !== obj.object_id);
+    scene = { ...scene, capturedEdits: [...edits, { ...previous, capturedId: obj.object_id, hidden: true }] };
+    row.status = 'merged';
+    row.itemId = primary.itemId;
+    row.reason = `hidden: same curtain as ${primary.shortId}`;
+  }
   const added = rows.filter((r) => r.status === 'replaced').length;
-  return { scene, rows, added, skipped: rows.length - added };
+  return { scene, rows, added, skipped: rows.filter((r) => r.status === 'skipped').length };
 }
 
 // ---------------------------------------------------------------- validation
