@@ -368,6 +368,8 @@ def estimated_new_members(scan: dict) -> dict:
 # Mirrors RoomDepthShadowMath.swift (`RoomDepth`); the scan's own `detector.settings.depth` overrides these when present.
 DEPTH_DEFAULTS = {'radius': 0.3, 'viewMoveM': 0.4, 'viewAngleDeg': 12.0, 'lowViews': 3, 'lowSpreadDeg': 20.0, 'highViews': 4,
                   'highSpreadDeg': 25.0, 'residualBase': 0.15, 'residualShare': 0.05, 'minObservations': 3}
+DEPTH_MERGE_FACTOR = 1.5   # RoomDepth.mergeFactor; a merged group spans at most 2 x radius x factor (RoomDepth.mergeExtent)
+DEPTH_FLOATING_M = 0.3     # RoomDepth.floatingM: the full-box bottom of a FLOOR item must reach the floor within this
 DEPTH_KEY_RADIUS = {'curtain': 0.6, 'rug': 0.8, 'mirror': 0.5, 'painting_frame': 0.4, 'radiator': 0.6, 'air_conditioner': 0.4, 'range_hood': 0.4}
 
 
@@ -402,7 +404,58 @@ def wall_polygon_contains(point_xz, walls: list[dict]) -> bool:
     return inside
 
 
-def retrack(observations: list[dict], radius=None, move_m=None, angle_deg=None, min_obs=None) -> list[dict]:
+def merge_tracks(tracks: list[dict], radius_override=None) -> list[dict]:
+    """`roomDepthMergeTracks`: same-class tracks within 1.5 x radius link (single link), but a group's reference points span at most
+    2 x 1.5 x radius per axis; an over-wide group splits greedily around its best (largest n) tracks."""
+    def radius(t):
+        return radius_override if radius_override is not None else DEPTH_KEY_RADIUS.get(t['cls'], DEPTH_DEFAULTS['radius'])
+
+    def related(a, b):
+        return math.dist(a['ref'], b['ref']) <= max(radius(a), radius(b)) * DEPTH_MERGE_FACTOR
+
+    def fits(group):
+        cap = 2 * radius(group[0]) * DEPTH_MERGE_FACTOR
+        return all(max(t['ref'][k] for t in group) - min(t['ref'][k] for t in group) <= cap + 1e-4 for k in range(3))
+
+    out, by_cls = [], {}
+    for t in tracks:
+        by_cls.setdefault(t['cls'], []).append(t)
+    for items in by_cls.values():
+        comps = components(len(items), lambda i, j: related(items[i], items[j]))
+        for comp in comps:
+            members = sorted((items[i] for i in comp), key=lambda t: -t['n'])
+            groups = []
+            if len(members) == 1 or fits(members):
+                groups = [members]
+            else:
+                taken: set[int] = set()
+                for lead in members:
+                    if id(lead) in taken:
+                        continue
+                    part = [lead]
+                    taken.add(id(lead))
+                    for other in members:
+                        if id(other) not in taken and related(lead, other) and fits(part + [other]):
+                            part.append(other)
+                            taken.add(id(other))
+                    groups.append(part)
+            for g in groups:
+                lead = g[0]
+                for other in g[1:]:
+                    lead['n'] += other['n']
+                    lead['maxScore'] = max(lead['maxScore'], other['maxScore'])
+                    lead['points'] += other['points']
+                    lead['depths'] += other['depths']
+                    lead['bottoms'] += other['bottoms']
+                    for v in other['views']:
+                        if all(math.dist(w['cam'], v['cam']) >= DEPTH_DEFAULTS['viewMoveM'] or _angle_deg(w['ray'], v['ray']) >= DEPTH_DEFAULTS['viewAngleDeg'] for w in lead['views']):
+                            lead['views'].append(v)
+                lead['ref'] = [sorted(c)[len(c) // 2] for c in zip(*lead['points'])]
+                out.append(lead)
+    return out
+
+
+def retrack(observations: list[dict], radius=None, move_m=None, angle_deg=None, min_obs=None, floor=None) -> list[dict]:
     """The B2 tracks again from the logged depth observations (vetoed ones excluded), with other thresholds. Views use the direction
     from the camera to the observation's world point (the saved rows keep no box-centre ray), an approximation of the phone's."""
     radius_override, move, angle = radius, DEPTH_DEFAULTS['viewMoveM'] if move_m is None else move_m, DEPTH_DEFAULTS['viewAngleDeg'] if angle_deg is None else angle_deg
@@ -420,20 +473,22 @@ def retrack(observations: list[dict], radius=None, move_m=None, angle_deg=None, 
             if d <= limit and (best is None or d < best[1]):
                 best = (t, d)
         if best is None:
-            best = ({'cls': o['cls'], 'points': [], 'views': [], 'n': 0, 'maxScore': 0.0, 'ref': p, 'depths': []}, 0)
+            best = ({'cls': o['cls'], 'points': [], 'views': [], 'n': 0, 'maxScore': 0.0, 'ref': p, 'depths': [], 'bottoms': []}, 0)
             tracks.append(best[0])
         t = best[0]
         t['n'] += 1
         t['maxScore'] = max(t['maxScore'], o.get('score', 0.0))
         t['points'].append(p)
         t['depths'].append(o.get('d', 0.0))
+        if 'bottomY' in o:
+            t['bottoms'].append(o['bottomY'])
         t['ref'] = [sorted(c)[len(c) // 2] for c in zip(*t['points'])]
         ray = _unit(o['cam'], p)
         if ray and all(math.dist(v['cam'], o['cam']) >= move or _angle_deg(v['ray'], ray) >= angle for v in t['views']):
             t['views'].append({'cam': o['cam'], 'ray': ray})
     out = []
     minimum = DEPTH_DEFAULTS['minObservations'] if min_obs is None else min_obs
-    for t in tracks:
+    for t in merge_tracks(tracks, radius_override):
         views = t['views']
         spread = max((_angle_deg(a['ray'], b['ray']) for i, a in enumerate(views) for b in views[i + 1:]), default=0.0)
         med = t['ref']
@@ -443,7 +498,8 @@ def retrack(observations: list[dict], radius=None, move_m=None, angle_deg=None, 
         out.append({'cls': t['cls'], 'n': t['n'], 'views': len(views), 'spreadDeg': round(spread, 1), 'residualM': round(residual, 3),
                     'residualLimitM': round(limit, 3), 'position': [round(v, 3) for v in med], 'enough': t['n'] >= minimum,
                     'low': len(views) < DEPTH_DEFAULTS['lowViews'] or spread < DEPTH_DEFAULTS['lowSpreadDeg'] or residual > limit,
-                    'rejectedByResidual': residual > 2 * limit})
+                    'rejectedByResidual': residual > 2 * limit,
+                    'floating': floor is not None and bool(t['bottoms']) and abs(_percentile(t['bottoms'], 0.5) - floor) > DEPTH_FLOATING_M})
     return out
 
 
@@ -492,7 +548,8 @@ def depth_shadow(scan: dict, radius=None, move_m=None, angle_deg=None) -> dict |
     old_clusters = [c for c in det.get('clusters', []) if c.get('reason') == 'eligible' and c.get('position')]
     unmatched_old = [c for c in old_clusters if not any(t['cls'] == c['cls'] and math.hypot(t['position'][0] - c['position'][0], t['position'][2] - c['position'][2]) <= 1.5 for t in tracks)]
     walls = det.get('liveWalls') or []
-    re_tracks = retrack(observations, radius=radius, move_m=move_m, angle_deg=angle_deg)
+    floor = min((w['y'] - w['height'] / 2 for w in walls), default=None)
+    re_tracks = retrack(observations, radius=radius, move_m=move_m, angle_deg=angle_deg, floor=floor)
     outside = [t for t in re_tracks if walls and not wall_polygon_contains((t['position'][0], t['position'][2]), walls)]
     return {
         'depthStats': stats.get('depth'), 'trackStats': stats.get('tracks'),
@@ -505,7 +562,7 @@ def depth_shadow(scan: dict, radius=None, move_m=None, angle_deg=None) -> dict |
         'offline': {'tracks': len(re_tracks), 'enough': sum(1 for t in re_tracks if t['enough']),
                     'highCandidates': sum(1 for t in re_tracks if t['enough'] and not t['low']),
                     'rejectedByResidual': sum(1 for t in re_tracks if t['rejectedByResidual']),
-                    'outsideWalls': len(outside), 'note': 'walls-only footprint, rays from camera to point; thresholds: radius %s, view move %s m, view angle %s deg' % (
+                    'outsideWalls': len(outside), 'floating': sum(1 for t in re_tracks if t['floating']), 'note': 'walls-only footprint, rays from camera to point; thresholds: radius %s, view move %s m, view angle %s deg' % (
                         radius if radius is not None else 'per key', DEPTH_DEFAULTS['viewMoveM'] if move_m is None else move_m,
                         DEPTH_DEFAULTS['viewAngleDeg'] if angle_deg is None else angle_deg)},
     }

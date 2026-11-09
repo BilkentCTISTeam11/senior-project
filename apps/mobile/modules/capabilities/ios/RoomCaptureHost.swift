@@ -107,7 +107,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard mode != .off else { return }
     let consumer = RoomDetector(mode: mode, classes: classes, room: latestRoom, modelVersion: version, keyLimits: keyLimits)
     detector = consumer; frameTap.register(consumer)
-    frameTap.captureDepth = true  // M9-1d B-shadow: depth copies per sample, detector accounts only
+    frameTap.captureDepth = { [weak consumer] in consumer?.wantsDepth ?? false }  // M9-1d B-shadow: depth copies only while the detector can use them
     #if DEBUG
     consumer.deliver = { [weak self] result in
       DispatchQueue.main.async { [weak self] in

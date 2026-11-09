@@ -282,6 +282,56 @@ struct RoomDepthShadowTests {
     check(nearItem[0]["veto"] == nil, "an item clearly nearer than the opening (a curtain) is not vetoed")
     let noDepthWindow = windows.process(frame([candidate(3, chandelier, boxRect)], raw: nil, openings: window))
     check(noDepthWindow[0]["veto"] as? String == "opening", "without depth the opening alone decides")
+    // Off-axis: the opening's distance is PLANAR like `d`. A reflection at the window 40 degrees off-axis and 4 m along the ray has planar
+    // depth 3.06 m; comparing it with the ray length (4 m) would let it through.
+    let offAxisWorld = cam0.transform * SIMD4(4 * sin(Float.pi * 40 / 180), 0, -4 * cos(Float.pi * 40 / 180), 1)
+    let offAxisCentre = SIMD3(offAxisWorld.x, offAxisWorld.y, offAxisWorld.z)
+    let planar = roomDepthPlanarDistance(offAxisCentre, camera: cam0)
+    check(near(planar, 4 * cos(Float.pi * 40 / 180), 0.02) && simd_distance(offAxisCentre, cam0.position) > planar + 0.9, "planar distance of an off-axis point: \(planar)")
+    var offAxis = RoomDepthShadow()
+    let offWindow = [(rect: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6), distance: planar)]
+    let offReflection = offAxis.process(frame([candidate(1, chandelier, boxRect)], raw: map(inside: planar + 0.05, region: CGRect(x: 0, y: 0, width: 1, height: 1)), openings: offWindow))
+    check(offReflection[0]["veto"] as? String == "opening", "an off-axis reflection at the window's planar depth is vetoed")
+    let offNear = offAxis.process(frame([candidate(2, art, boxRect)], raw: map(inside: planar - 0.8, region: CGRect(x: 0, y: 0, width: 1, height: 1)), openings: offWindow))
+    check(offNear[0]["veto"] == nil, "an off-axis item 0.8 m nearer than the opening is not vetoed")
+    // Two overlapping openings: the nearest one decides (an item between a far and a near opening is judged against the near one).
+    let twoOpenings = [(rect: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6), distance: Float(6.0)), (rect: CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4), distance: Float(3.0))]
+    let nearest = offAxis.process(frame([candidate(3, art, boxRect)], raw: map(inside: 2.0, region: CGRect(x: 0, y: 0, width: 1, height: 1)), openings: twoOpenings))
+    check(nearest[0]["veto"] == nil, "the nearest overlapping opening (3 m) is used, not the first listed (6 m would veto nothing, 3 m with d 2 m is clear)")
+    let nearestVeto = offAxis.process(frame([candidate(4, chandelier, boxRect)], raw: map(inside: 3.1, region: CGRect(x: 0, y: 0, width: 1, height: 1)), openings: twoOpenings.reversed()))
+    check(nearestVeto[0]["veto"] as? String == "opening", "order of the openings does not matter: d 3.1 m against the 3 m opening is a reflection")
+
+    // Floor check on the whole box: a 1.6 m floor lamp (camera 1.0 m high, 2.5 m away) reaches the floor; the old central-60 % percentile
+    // read 0.3 m above it.
+    let lampClass = entry("floor_lamp", "lighting.floor_lamp", ["FLOOR"])
+    let lampCam = camera(SIMD3(0, 1.0, 1), SIMD3(0, 1.0, -2))
+    let lampRect = CGRect(x: 0.45, y: 0.333, width: 0.1, height: 0.445)
+    var lampShadow = RoomDepthShadow()
+    let lampRow = lampShadow.process(frame([candidate(1, lampClass, lampRect)], raw: map(width: 128, height: 96, outside: 5, inside: 2.5, region: lampRect), cam: lampCam))
+    let lampBottom = lampRow[0]["bottomY"] as? Float ?? 9
+    check(lampBottom < 0.2, "full-box bottom of a floor lamp is at the floor: \(lampBottom)")
+    let lampVerdict = roomDepthVerdict(lampShadow.tracks[0], room: room(), objects: [], mirrorWalls: [])
+    check(!lampVerdict.rejects.contains("floating"), "a tall floor lamp is not floating: \(lampVerdict.rejects) bottom above floor \(lampVerdict.evidence["bottomAboveFloorM"] ?? "")")
+    // A lamp standing on a 0.9 m high table (box bottom at 0.9 m, floor pixels at another depth) still is floating.
+    let tableRect = CGRect(x: 0.45, y: 0.333, width: 0.1, height: 0.2)
+    var onTable = RoomDepthShadow()
+    _ = onTable.process(frame([candidate(1, lampClass, tableRect)], raw: map(width: 128, height: 96, outside: 5, inside: 2.5, region: tableRect), cam: lampCam))
+    check(roomDepthVerdict(onTable.tracks[0], room: room(), objects: [], mirrorWalls: []).rejects.contains("floating"), "an item whose box ends 0.9 m above the floor is floating")
+
+    // Track merge extent cap: a chain of plants 0.4 m apart is linked, but a group spans at most 2 x 1.5 x 0.3 = 0.9 m.
+    func plantTrack(_ x: Float, n: Int) -> RoomDepthTrack {
+      var t = track(plant, [obs(plant, cam: home, target: target, p: SIMD3(x, 0.5, -1))])
+      for i in 1..<n { t.add(obs(plant, cam: home + SIMD3(Float(i) * 0.5, 0, 0), target: target, p: SIMD3(x, 0.5, -1))) }
+      return t
+    }
+    let chain3 = roomDepthMergeTracks([plantTrack(0, n: 5), plantTrack(0.4, n: 4), plantTrack(0.8, n: 3)])
+    check(chain3.tracks.count == 1 && chain3.absorbed == 2, "a chain spanning 0.8 m (within 0.9 m) is one object")
+    let chain5 = roomDepthMergeTracks((0..<5).map { plantTrack(Float($0) * 0.4, n: 5 - $0) })
+    check(chain5.tracks.count >= 2 && chain5.absorbed < 4, "a chain of five plants over 1.6 m does not become one: \(chain5.tracks.count) tracks")
+    for t in chain5.tracks { let xs = t.points.map(\.x); check((xs.max()! - xs.min()!) <= 0.9 + 1e-3, "no merged group is wider than the cap: \(xs.max()! - xs.min()!)") }
+    check(chain5.tracks.reduce(0) { $0 + $1.n } == 15, "merging keeps every observation")
+    check(roomDepthMergeTracks([plantTrack(0, n: 3), plantTrack(0.9, n: 3)]).tracks.count == 2, "plants 0.9 m apart stay two (link distance 0.45 m)")
+
     var screens = RoomDepthShadow()
     let screenRow = screens.process(frame([candidate(1, plant, boxRect)], raw: map(inside: 2, region: CGRect(x: 0, y: 0, width: 1, height: 1)), screens: [CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4)]))
     check(screenRow[0]["veto"] as? String == "screen" && screens.tracks.isEmpty, "a plant on a RoomPlan television is vetoed")

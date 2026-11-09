@@ -148,11 +148,11 @@ class RoomCropGuardTests(unittest.TestCase):
         users = sorted(p.name for p in IOS.glob('*.swift') if 'sceneDepth' in p.read_text(encoding='utf-8') or 'smoothedSceneDepth' in p.read_text(encoding='utf-8'))
         self.assertEqual(users, ['RoomFrameProbe.swift', 'RoomFrameTap.swift'])  # the DEBUG probe only reads availability booleans
         tap = (IOS / 'RoomFrameTap.swift').read_text(encoding='utf-8')
-        self.assertIn('if captureDepth {', tap)
-        self.assertIn('var captureDepth = false', tap)
+        self.assertIn('if captureDepth, case .normal = frame.camera.trackingState {', tap)
+        self.assertIn('var captureDepth: (() -> Bool)?', tap)
         host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
-        self.assertEqual(host.count('frameTap.captureDepth = true'), 1)
-        self.assertLess(host.index('guard mode != .off else { return }'), host.index('frameTap.captureDepth = true'))
+        self.assertEqual(host.count('frameTap.captureDepth = {'), 1)
+        self.assertLess(host.index('guard mode != .off else { return }'), host.index('frameTap.captureDepth = {'))
         complete = function_body(host, 'completeScan(')
         for line in complete.splitlines():
             if re.search(r'result\[', line):

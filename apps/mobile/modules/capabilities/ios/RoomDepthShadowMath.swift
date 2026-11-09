@@ -39,6 +39,11 @@ enum RoomDepth {
   static let maxTrackRows = 100
   static let maxDeltaSamples = 500
   static let mergeFactor: Float = 1.5
+  /// A merged group's reference points span at most twice the link distance (a chain of plants 0.4 m apart never becomes one object).
+  static func mergeExtent(_ key: String) -> Float { 2 * (radius[key] ?? defaultRadius) * mergeFactor }
+  /// Full-box floor check: near-mode samples within this band of `d`, all rows of the box (a tall lamp's base is outside the central 60 %).
+  static let floorBandM: Float = 0.3
+  static let floorMinSamples = 5
   static let defaultRadius: Float = 0.3
   /// Track radius (m) per key; curtains, rugs, mirrors and other big or wall-spread items get more room.
   static let radius: [String: Float] = ["textiles.curtain": 0.6, "textiles.rug": 0.8, "decor.mirror": 0.5, "decor.wall_art": 0.4,
@@ -54,7 +59,7 @@ enum RoomDepth {
      "high": ["views": highViews, "spreadDeg": highSpreadDeg, "residual": highResidual, "scoreMargin": highScoreMargin],
      "minObservations": minObservations, "footprint": ["wallHugM": wallHugMargin, "marginM": footprintMargin, "floorCeilingM": floorCeilingMargin],
      "reflection": ["wallM": reflectionWallM, "behindM": reflectionBehindM], "offWallM": offWallM, "tooLowBelowCeilingM": tooLowBelowCeilingM,
-     "floatingM": floatingM, "openingDepthSlackM": openingDepthSlack, "radius": radius, "defaultRadius": defaultRadius, "mergeFactor": mergeFactor,
+     "floatingM": floatingM, "openingDepthSlackM": openingDepthSlack, "radius": radius, "defaultRadius": defaultRadius, "mergeFactor": mergeFactor, "floorBandM": floorBandM,
      "maxTrackRows": maxTrackRows]
   }
 }
@@ -146,6 +151,39 @@ func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true) -> R
   return stat
 }
 
+/// Lowest world height of the object whose near-mode depth is `d`: every row of the FULL box (a 1.6 m floor lamp's base lies outside
+/// the central 60 % the statistic reads), strided to at most `maxSamples`, samples within +-0.3 m of `d`, 5th percentile of their world
+/// heights (orientation-agnostic: no sensor row is assumed to be "down"). nil with fewer than 5 such samples.
+func roomDepthBottomY(_ map: RoomDepthMap, box: CGRect, d: Float, camera: RoomCropCamera) -> Float? {
+  guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite, d.isFinite else { return nil }
+  let x0 = max(0, Int((Float(box.minX) * Float(map.width)).rounded(.down))), x1 = min(map.width - 1, Int((Float(box.maxX) * Float(map.width)).rounded(.up)))
+  let y0 = max(0, Int((Float(box.minY) * Float(map.height)).rounded(.down))), y1 = min(map.height - 1, Int((Float(box.maxY) * Float(map.height)).rounded(.up)))
+  guard x1 >= x0, y1 >= y0 else { return nil }
+  let stride = max(1, Int(ceil(sqrt(Double((x1 - x0 + 1) * (y1 - y0 + 1)) / Double(RoomDepth.maxSamples)))))
+  var heights: [Float] = []
+  var y = y0
+  while y <= y1 {
+    var x = x0
+    while x <= x1 {
+      let i = y * map.width + x, z = map.depth[i]
+      if z.isFinite, abs(z - d) <= RoomDepth.floorBandM, map.confidence.map({ $0[i] >= RoomDepth.minConfidence }) ?? true {
+        heights.append(roomDepthBackProject(u: (Float(x) + 0.5) / Float(map.width) * camera.resolution.x, v: (Float(y) + 0.5) / Float(map.height) * camera.resolution.y,
+          depth: z, intrinsics: camera.intrinsics, cameraTransform: camera.transform).y)
+      }
+      x += stride
+    }
+    y += stride
+  }
+  guard heights.count >= RoomDepth.floorMinSamples else { return nil }
+  return roomDepthPercentile(heights.sorted(), 0.05)
+}
+
+/// Planar depth of a world point (camera-space z along the viewing axis), the same quantity as the depth map: compare it with `d`, never
+/// the ray length (off-axis the ray is longer by 1 / cos).
+func roomDepthPlanarDistance(_ point: SIMD3<Float>, camera: RoomCropCamera) -> Float {
+  -(camera.inverse * SIMD4(point, 1)).z
+}
+
 /// Planar depth back-projection (ARKit depth runs along the camera axis, not along the ray): u, v in image-resolution pixels.
 func roomDepthBackProject(u: Float, v: Float, depth: Float, intrinsics: simd_float3x3, cameraTransform: simd_float4x4) -> SIMD3<Float> {
   let k = intrinsics
@@ -179,7 +217,8 @@ struct RoomDepthFrame {
   let candidates: [RoomDepthCandidate]
   /// Same-frame mirror/frame/glass detections with score >= 0.7.
   let vetoes: [RoomDepthVetoRect]
-  /// Projected rects of live doors, windows and openings with the camera distance to the opening's centre.
+  /// Projected rects of live doors, windows and openings with the PLANAR depth of the opening's centre (`roomDepthPlanarDistance`), the
+  /// same quantity as the observation's `d`.
   let openings: [(rect: CGRect, distance: Float)]
   /// Projected rects of live RoomPlan television boxes.
   let screens: [CGRect]
@@ -332,7 +371,7 @@ struct RoomDepthShadow {
       else if let a = rawStat { src = "raw"; primary = a; if let b = smoothStat { alt = ("smoothed", b) } }
       else if let b = smoothStat { src = "smoothed"; primary = b }
       if let p = primary, !p.ok { if p.reason == "sparse" { stats.sparse += 1 } else { stats.invalid += 1 } } else if primary == nil { stats.noDepth += 1 }
-      var position: SIMD3<Float>?, bottomY: Float?, topY: Float?, size: SIMD2<Float>?
+      var position: SIMD3<Float>?, bottomY: Float?, size: SIMD2<Float>?
       let centre = camera.transform * SIMD4<Float>(0, 0, 0, 1)
       let cam = SIMD3(centre.x, centre.y, centre.z)
       func pixel(_ x: Float, _ y: Float) -> (Float, Float) { (x * resolution.x, y * resolution.y) }
@@ -343,11 +382,8 @@ struct RoomDepthShadow {
         let mean = p.near.reduce(SIMD3<Float>(repeating: 0), +) / Float(p.near.count)
         let (u, v) = pixel(mean.x, mean.y)
         position = roomDepthBackProject(u: u, v: v, depth: p.d, intrinsics: camera.intrinsics, cameraTransform: camera.transform)
-        // World heights of the near cluster: only the floor check (bottom) and a ceiling item's height need them.
-        if c.entry.anchors.first == "FLOOR" || c.entry.anchors.first == "CEILING" {
-          let ys = p.near.map { s -> Float in let (su, sv) = pixel(s.x, s.y); return roomDepthBackProject(u: su, v: sv, depth: s.z, intrinsics: camera.intrinsics, cameraTransform: camera.transform).y }.sorted()
-          bottomY = roomDepthPercentile(ys, 0.1); topY = roomDepthPercentile(ys, 0.9)
-        }
+        // The floor check needs the lowest point of the whole box, not of the central 60 % the statistic reads.
+        if c.entry.anchors.first == "FLOOR", let map = src == "smoothed" ? f.smoothed : f.raw { bottomY = roomDepthBottomY(map, box: c.rect, d: p.d, camera: camera) }
         size = SIMD2(c.sizeAtUnit.x * p.d, c.sizeAtUnit.y * p.d)
       }
       // B4 2D veto, applied to every non-RoomPlan class: inside a same-frame mirror/glass detection (own class excluded), a live
@@ -356,11 +392,11 @@ struct RoomDepthShadow {
       let centrePoint = CGPoint(x: c.rect.midX, y: c.rect.midY)
       var veto: String?
       if f.vetoes.contains(where: { $0.id != c.id && $0.cls != c.cls && $0.rect.contains(centrePoint) }) { veto = "mirror" }
-      else if let hit = f.openings.first(where: { $0.rect.contains(centrePoint) }),
+      else if let hit = f.openings.filter({ $0.rect.contains(centrePoint) }).min(by: { $0.distance < $1.distance }),
         position == nil || (primary?.d ?? 0) >= hit.distance - RoomDepth.openingDepthSlack { veto = "opening" }
       else if f.screens.contains(where: { $0.contains(centrePoint) }) { veto = "screen" }
       let o = RoomDepthObservation(t: f.t, cls: c.cls, key: c.key, entry: c.entry, score: c.score, cam: cam, centreRay: ray, src: src, stat: primary,
-        alt: alt.map { ($0.0, $0.1) }, position: position, bottomY: bottomY, topY: topY, size: size, planePoint: c.planePoint, veto: veto)
+        alt: alt.map { ($0.0, $0.1) }, position: position, bottomY: bottomY, topY: nil, size: size, planePoint: c.planePoint, veto: veto)
       if let veto { stats.vetoed[veto, default: 0] += 1 } else { track(o) }
       rows.append(row(o))
     }
@@ -406,8 +442,8 @@ struct RoomDepthShadow {
 
 // MARK: - B2/B3/B4/B5 verdicts (computed at snapshot against the frozen live room)
 
-/// Same-class tracks of one basis whose references lie within 1.5 x the track radius are one object (the split-cluster re-merge of A1b,
-/// applied to tracks): the larger track keeps its id and absorbs the others' points, counts and viewpoints. Returns the merged
+/// Same-class tracks of one basis whose references lie within 1.5 x the track radius are one object, single-link but with the group's
+/// reference points spanning at most `RoomDepth.mergeExtent` (the split-cluster re-merge of A1b with its extent cap, applied to tracks): the larger track keeps its id and absorbs the others' points, counts and viewpoints. Returns the merged
 /// tracks and how many were absorbed.
 func roomDepthMergeTracks(_ input: [RoomDepthTrack]) -> (tracks: [RoomDepthTrack], absorbed: Int) {
   var groups: [String: [Int]] = [:], order: [String] = []
@@ -420,11 +456,27 @@ func roomDepthMergeTracks(_ input: [RoomDepthTrack]) -> (tracks: [RoomDepthTrack
   for id in order {
     let items = groups[id] ?? []
     guard items.count > 1 else { continue }
-    for component in detectorComponents(count: items.count, related: { a, b in
-      let ta = input[items[a]], tb = input[items[b]]
-      return simd_distance(ta.ref, tb.ref) <= max(ta.radius, tb.radius) * RoomDepth.mergeFactor
-    }) where component.count > 1 {
+    let cap = RoomDepth.mergeExtent(input[items[0]].key)
+    func fits(_ indices: [Int]) -> Bool {
+      let refs = indices.map { input[$0].ref }
+      return (0..<3).allSatisfy { axis in (refs.map { $0[axis] }.max() ?? 0) - (refs.map { $0[axis] }.min() ?? 0) <= cap + 1e-4 }
+    }
+    func related(_ a: Int, _ b: Int) -> Bool {
+      simd_distance(input[a].ref, input[b].ref) <= max(input[a].radius, input[b].radius) * RoomDepth.mergeFactor
+    }
+    var parts: [[Int]] = []
+    for component in detectorComponents(count: items.count, related: { related(items[$0], items[$1]) }) where component.count > 1 {
       let members = component.map { items[$0] }.sorted { input[$0].n > input[$1].n || (input[$0].n == input[$1].n && $0 < $1) }
+      if fits(members) { parts.append(members); continue }
+      // Over the extent cap: the best tracks each gather the unassigned ones directly related to them while the group still fits.
+      var taken = Set<Int>()
+      for lead in members where !taken.contains(lead) {
+        var part = [lead]; taken.insert(lead)
+        for other in members where !taken.contains(other) && related(lead, other) && fits(part + [other]) { part.append(other); taken.insert(other) }
+        if part.count > 1 { parts.append(part) }
+      }
+    }
+    for members in parts {
       var lead = input[members[0]]
       for other in members.dropFirst().map({ input[$0] }) {
         lead.n += other.n; lead.maxScore = max(lead.maxScore, other.maxScore); lead.merged += other.merged

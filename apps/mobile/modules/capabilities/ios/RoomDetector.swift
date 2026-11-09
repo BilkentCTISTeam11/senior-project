@@ -105,6 +105,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func setOrientation(_ value: UIInterfaceOrientation) {
     lock.lock(); orientation = DetectorOrientation(value); lock.unlock()
   }
+  /// M9-1d B0: whether the tap should copy depth for the next sample: only while the detector is loaded, not refused, not stopped and not
+  /// still busy with the previous frame (such a frame would be dropped anyway). Read on the main thread at the tick.
+  var wantsDepth: Bool { lock.lock(); defer { lock.unlock() }; return ready && !stopped && !refused && !busy }
   /// Read on the tap queue by the crop recorder; the host sets it on layout like the detector's own input.
   var currentOrientation: DetectorOrientation { lock.lock(); defer { lock.unlock() }; return orientation }
   private var active: Bool { lock.lock(); defer { lock.unlock() }; return !stopped }
@@ -293,7 +296,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           else {
             let depthStart = CACurrentMediaTime()
             let openings: [(rect: CGRect, distance: Float)] = (liveScene?.openings ?? []).compactMap { o in
-              roomVoteProjectedRect(o, camera: cropCamera).map { ($0, simd_distance(cropCamera.position, o.centre)) }
+              roomVoteProjectedRect(o, camera: cropCamera).map { ($0, roomDepthPlanarDistance(o.centre, camera: cropCamera)) }
             }
             let screens = (liveScene?.objects ?? []).filter { $0.category == "television" }.compactMap { roomVoteProjectedRect($0, camera: cropCamera) }
             let rows = depthShadow.process(RoomDepthFrame(t: t, camera: cropCamera, raw: depthRaw, smoothed: depthSmoothed, candidates: depthCandidates,

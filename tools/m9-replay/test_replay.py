@@ -219,6 +219,24 @@ class DepthShadow(unittest.TestCase):
         self.assertGreater(main['spreadDeg'], 25)
         self.assertEqual(main['residualM'], 0.0)
 
+    def test_merge_extent_cap_and_floating(self):
+        # Plants 0.4 m apart: three link into one (0.8 m <= 0.9 m); five over 1.6 m do not become one object (the Swift cap).
+        def track(x, n):
+            return {'cls': 'potted_plant', 'points': [[x, 0.5, -1.0]], 'views': [], 'n': n, 'maxScore': 0.9, 'ref': [x, 0.5, -1.0], 'depths': [2.8], 'bottoms': []}
+        self.assertEqual(len(replay.merge_tracks([track(0, 5), track(0.4, 4), track(0.8, 3)])), 1)
+        chain = replay.merge_tracks([track(0.4 * i, 5 - i) for i in range(5)])
+        self.assertGreaterEqual(len(chain), 2)
+        self.assertEqual(sum(t['n'] for t in chain), 15)
+        for t in chain:
+            xs = [p[0] for p in t['points']]
+            self.assertLessEqual(max(xs) - min(xs), 0.9 + 1e-3)
+        self.assertEqual(len(replay.merge_tracks([track(0, 3), track(0.9, 3)])), 2)
+        # Floating: the median full-box bottom of a FLOOR item is 0.9 m above the floor; a lamp that reaches it is not.
+        high = [self.obs(x, [0.0, 1.2, -1.0], bottomY=0.9) for x in (-1.2, -0.4, 0.4, 1.2)]
+        low = [self.obs(x, [0.0, 0.6, -1.0], bottomY=0.1) for x in (-1.2, -0.4, 0.4, 1.2)]
+        self.assertTrue(replay.retrack(high, floor=0.0)[0]['floating'])
+        self.assertFalse(replay.retrack(low, floor=0.0)[0]['floating'])
+
     def test_wall_polygon(self):
         self.assertTrue(replay.wall_polygon_contains((0.0, 0.0), self.walls()))
         self.assertTrue(replay.wall_polygon_contains((1.9, -1.9), self.walls()))

@@ -34,7 +34,7 @@ final class FrameSample: @unchecked Sendable {
     trackingState = frame.camera.trackingState
     hasSceneDepth = frame.sceneDepth != nil
     hasSmoothedSceneDepth = frame.smoothedSceneDepth != nil
-    if captureDepth {
+    if captureDepth, case .normal = frame.camera.trackingState {
       let start = CACurrentMediaTime()
       depthRaw = frame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
       depthSmoothed = frame.smoothedSceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
@@ -68,8 +68,8 @@ final class RoomFrameTap {
   private weak var session: ARSession?
   private var scanning: (() -> Bool)?
   private var running = false
-  /// M9-1d B0: the detector's shadow mode wants copies of the depth maps in each sample; off for every other consumer set.
-  var captureDepth = false
+  /// M9-1d B0: asked at each tick; true only while the detector can use the copy (loaded, not busy, not refused). nil for every other consumer set.
+  var captureDepth: (() -> Bool)?
   private var lastTimestamp: TimeInterval?
   private(set) var duplicateTicks = 0
   private let configuredRate: Double
@@ -164,7 +164,7 @@ final class RoomFrameTap {
       return
     }
     lastTimestamp = frame.timestamp
-    let sample = FrameSample(frame: frame, captureDepth: captureDepth)
+    let sample = FrameSample(frame: frame, captureDepth: captureDepth?() ?? false)
     let consumers = self.consumers
     let gate = self.gate
     #if DEBUG
