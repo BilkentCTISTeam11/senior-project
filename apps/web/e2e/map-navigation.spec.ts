@@ -17,8 +17,9 @@ test('the catalogue map entry opens the vendor map and returns to the catalogue'
   await expect(page.locator('.maplibregl-marker').first()).toBeAttached();
 
   // The labelled category control filters the markers without adding a history step.
-  const category = page.getByLabel('Ürün kategorisi');
-  await category.selectOption({ label: 'Oturma' });
+  const category = page.getByRole('combobox', { name: 'Ürün kategorisi', exact: true });
+  await category.click();
+  await page.getByRole('listbox', { name: 'Ürün kategorisi', exact: true }).getByRole('option', { name: 'Oturma', exact: true }).click();
   await expect(page).toHaveURL(/\/map\?category=oturma-grubu$/);
   await expect(page.getByRole('heading', { name: 'Mağazalar', level: 1 })).toBeAttached();
   await page.getByRole('button', { name: 'Filtreleri temizle', exact: true }).click();
