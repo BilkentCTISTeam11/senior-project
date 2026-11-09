@@ -88,3 +88,4 @@ export * from './runs';
 export * from './defaultSpots';
 export * from './newRoomDefaults';
 export * from './compositions';
+export * from './openingsBelowRaisedFloor';

@@ -3,6 +3,7 @@
  * `y` is height. Footprints are oriented rectangles (OBB) — good enough for furniture.
  */
 import { type PlacedItem, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import earcut from 'earcut';
 import { pointInPolygon, segmentsIntersect, wallsOf, type WallSegment } from './polygon';
 import { SLIDE_RUN_MARGIN, SLIDE_STRIP_EXTRA, slideSideOf, type SlideMode } from './slidingDoors';
 
@@ -101,6 +102,106 @@ export function convexPolygonsOverlap(
     if (aMax < bMin + tolerance || bMax < aMin + tolerance) return false;
   }
   return true;
+}
+
+/** Triangles (counter-clockwise) of a simple polygon of any winding and convexity. */
+function triangulateCcw(poly: readonly Vec2[]): Vec2[][] {
+  const flat: number[] = [];
+  for (const [x, z] of poly) flat.push(x, z);
+  const idx = earcut(flat, null, 2);
+  const out: Vec2[][] = [];
+  for (let i = 0; i + 2 < idx.length; i += 3) {
+    const a = poly[idx[i]!]!;
+    const b = poly[idx[i + 1]!]!;
+    const c = poly[idx[i + 2]!]!;
+    const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    out.push(cross >= 0 ? [a, b, c] : [a, c, b]);
+  }
+  return out;
+}
+
+/** Sutherland-Hodgman: `subject` clipped by the convex counter-clockwise polygon `clip`. */
+function clipRing(subject: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
+  let ring: Vec2[] = subject.map(([x, z]) => [x, z] as Vec2);
+  for (let i = 0; i < clip.length && ring.length > 0; i++) {
+    const a = clip[i]!;
+    const b = clip[(i + 1) % clip.length]!;
+    const side = (p: Vec2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const next: Vec2[] = [];
+    for (let j = 0; j < ring.length; j++) {
+      const p = ring[j]!;
+      const q = ring[(j + 1) % ring.length]!;
+      const sp = side(p);
+      const sq = side(q);
+      if (sp >= 0) next.push(p);
+      if ((sp >= 0) !== (sq >= 0)) {
+        const t = sp / (sp - sq);
+        next.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    }
+    ring = next;
+  }
+  return ring;
+}
+
+/** Area of the intersection of two counter-clockwise triangles. */
+function triangleOverlapArea(subject: readonly Vec2[], clip: readonly Vec2[]): number {
+  const ring = clipRing(subject, clip);
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, z1] = ring[i]!;
+    const [x2, z2] = ring[(i + 1) % ring.length]!;
+    sum += x1 * z2 - x2 * z1;
+  }
+  return Math.abs(sum) / 2;
+}
+
+/**
+ * LV-4m: the vertices of `poly` (simple, any winding, concave allowed) intersected with a convex
+ * counter-clockwise polygon: the corners of every clipped triangle of `poly`.
+ */
+export function intersectionVertices(poly: readonly Vec2[], convexCcw: readonly Vec2[]): Vec2[] {
+  const out: Vec2[] = [];
+  if (poly.length < 3 || convexCcw.length < 3) return out;
+  for (const tri of triangulateCcw(poly)) out.push(...clipRing(tri, convexCcw));
+  return out;
+}
+
+/** Distance from a point to the boundary of a polygon. */
+export function distanceToBoundary(p: Vec2, poly: readonly Vec2[]): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len2 = dx * dx + dz * dz;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2));
+    best = Math.min(best, Math.hypot(a[0] + dx * t - p[0], a[1] + dz * t - p[1]));
+  }
+  return best;
+}
+
+/**
+ * LV-4m: the area (m²) shared by two simple polygons, either of which may be concave and wound either
+ * way. Both are triangulated; the result is the sum over triangle pairs.
+ */
+export function polygonsOverlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
+  if (a.length < 3 || b.length < 3) return 0;
+  const ta = triangulateCcw(a);
+  const tb = triangulateCcw(b);
+  let total = 0;
+  for (const x of ta) for (const y of tb) total += triangleOverlapArea(x, y);
+  return total;
+}
+
+/** True when two simple polygons (concave allowed, any winding) overlap with positive area; edge contact does not count. */
+export function polygonsOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  if (a.length < 3 || b.length < 3) return false;
+  const ta = triangulateCcw(a);
+  const tb = triangulateCcw(b);
+  for (const x of ta) for (const y of tb) if (triangleOverlapArea(x, y) > 1e-9) return true;
+  return false;
 }
 
 /** True when every corner of the footprint is inside (or on) the room polygon and no edge crosses a wall. */

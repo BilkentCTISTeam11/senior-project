@@ -27,7 +27,7 @@ import {
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { raisedOutline } from './raisedAreas';
 import { raisedRiserSegments } from './floorProfile';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { clipConvex } from './structureOpenings';
@@ -631,7 +631,7 @@ export function extrudeRoom(
   const raisedTops: MeshData[] = [];
   const raisedRisers: MeshData[] = [];
   for (const raised of room.raisedAreas ?? []) {
-    raisedTops.push(planeMesh(raisedAreaCorners(raised), raised.elevation, true));
+    raisedTops.push(planeMesh(raisedOutline(raised), raised.elevation, true));
   }
   // Omit only the portions of each edge that coincide with a room wall.
   for (const r of raisedRiserSegments(poly, room.raisedAreas ?? [])) {

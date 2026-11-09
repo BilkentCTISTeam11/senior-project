@@ -5,7 +5,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { footprintInsidePolygon } from './geometry';
+import { footprintInsidePolygon, polygonsOverlap } from './geometry';
 import { offsetPolygon, offsetPolygonPerEdge } from './offset';
 import {
   ensureCounterClockwise,
@@ -18,6 +18,7 @@ import { areaOutline, raisedAreaCorners } from './raisedAreas';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
 import { ceilingFaces, minFaceHeightAt } from './ceilingSurface';
+import { outlineInsideRoomTolerant, wallCoveredIntervals } from './wallCoincidence';
 
 export type CeilingAreaIssueCode =
   | 'TOO_MANY_CEILING_AREAS'
@@ -53,8 +54,10 @@ export function ceilingAreaOutline(
 /** True if the area outline and the axis-aligned rectangle overlap with positive area. */
 function outlineOverlapsRectangle(
   outline: readonly Vec2[],
-  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'>,
+  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[]; split?: unknown },
 ): boolean {
+  // LV-4m: a raised side (a polygon, possibly concave) is compared on its true outline.
+  if (rect.polygon && rect.split) return polygonsOverlap(outline, areaOutline(rect));
   const subject = ensureCounterClockwise(outline);
   const clipped = clipConvex(subject, raisedAreaCorners(rect));
   return clipped.length >= 3 && polygonArea(clipped) > 1e-9;
@@ -112,18 +115,7 @@ export function freeEdgeIntervals(poly: readonly Vec2[], outline: readonly Vec2[
     const length = Math.hypot(dx, dz);
     if (length < 1e-9) return { start, dir: [0, 0] as Vec2, length, free: [] };
     const dir: Vec2 = [dx / length, dz / length];
-    const covered = walls
-      .flatMap((wall): { from: number; to: number }[] => {
-        const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
-        const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
-        if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
-        const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
-        const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
-        const from = Math.max(0, Math.min(t0, t1));
-        const to = Math.min(length, Math.max(t0, t1));
-        return to - from > 1e-6 ? [{ from, to }] : [];
-      })
-      .sort((a, b) => a.from - b.from);
+    const covered = wallCoveredIntervals(walls, start, end);
     const free: { from: number; to: number }[] = [];
     let cursor = 0;
     for (const interval of covered) {
@@ -432,7 +424,12 @@ export function validateCeilingAreas(
         });
       }
     }
-    if (!footprintInsidePolygon(outline, room.floorPolygon)) {
+    // A derived region snapped to 1e-6 may sit a hair outside the room: those areas get a 1e-5 m tolerance.
+    const inside =
+      area.polygon || area.split
+        ? outlineInsideRoomTolerant(outline, room.floorPolygon)
+        : footprintInsidePolygon(outline, room.floorPolygon);
+    if (!inside) {
       issues.push({
         code: 'CEILING_AREA_OUTSIDE',
         message: 'The dropped ceiling area must lie completely inside the room.',

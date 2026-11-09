@@ -210,21 +210,30 @@ const AreaBaseSchema = z.object({
   polygon: z.array(Vec2Schema).min(3).max(64).optional(),
 });
 
-/** One raised floor area. Axis-aligned rectangle (x/z = minimum corner); `polygon` is not yet supported. */
-export const RaisedAreaSchema = AreaBaseSchema;
-export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
-
 /**
  * LV-5c: a straight ceiling step. `a`/`b` are two points on the step line (room coordinates);
  * `side` is the sign of cross(b - a, p - a) for points p in the lower region. The server derives
  * the region polygon from the room outline and the line; client polygon values are not trusted.
  */
-export const CeilingSplitSchema = z.object({
+export const AreaSplitSchema = z.object({
   a: Vec2Schema,
   b: Vec2Schema,
   side: z.union([z.literal(1), z.literal(-1)]),
 });
+export type AreaSplit = z.infer<typeof AreaSplitSchema>;
+/** The ceiling name for the shared split schema. */
+export const CeilingSplitSchema = AreaSplitSchema;
 export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
+
+/**
+ * One raised floor area: the minimum corner and size of a rectangle, or (LV-4m) a `split` region: the
+ * room cut along a straight line, the piece on `side` standing `elevation` above the base floor. With a
+ * `split` the server derives `polygon` and the bounding rectangle. A free `polygon` is not supported yet.
+ */
+export const RaisedAreaSchema = AreaBaseSchema.extend({
+  split: AreaSplitSchema.optional(),
+});
+export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
 /**
  * LV-5e: how a dropped ceiling meets the main ceiling. Absent means a vertical riser. The outline

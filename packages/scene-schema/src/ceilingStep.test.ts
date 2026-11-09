@@ -57,7 +57,7 @@ describe('ceiling step schema (LV-5c)', () => {
     expect(CeilingSplitSchema.safeParse({ a: [0, 0], b: [1, 1], side: 2 }).success).toBe(false);
   });
 
-  it('keeps split off raised areas', () => {
+  it('accepts split on raised areas since LV-4m', () => {
     const parsed = RaisedAreaSchema.parse({
       id: 'r',
       x: 0,
@@ -67,6 +67,6 @@ describe('ceiling step schema (LV-5c)', () => {
       elevation: 0.2,
       split: { a: [0, 0], b: [1, 1], side: 1 },
     });
-    expect('split' in parsed).toBe(false);
+    expect(parsed.split).toEqual({ a: [0, 0], b: [1, 1], side: 1 });
   });
 });
