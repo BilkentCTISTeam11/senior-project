@@ -1,0 +1,468 @@
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FlipHorizontal2, Minus, Plus, RotateCw, X } from 'lucide-react';
+import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  createStairEditorState,
+  defaultPlanLevel,
+  stairEditorDirty,
+  stairEditorDuplicatePair,
+  stairEditorPlacement,
+  stairEditorReducer,
+  stairEditorRise,
+  stairEditorSavePayload,
+  stairEditorStepsSum,
+  stairEditorValidation,
+  stairEditorWarnings,
+  stairSpaceFloorY,
+  type StairEditorAction,
+  type StairEditorState,
+} from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { cn } from '../lib/cn';
+import { HomePlanSvg } from './HomePlanSvg';
+import { addStair, deleteStair, mapStairError, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
+
+/**
+ * P3-6c c3: the web stair editor — a modal panel over the home page. All state and rules live in the shared
+ * `stairEditorReducer`; this file is the form, the placement plan and the save / delete / discard flow.
+ */
+export type StairEditorCloseReason = 'saved' | 'deleted' | 'gone' | 'homeGone' | 'cancelled';
+
+const STEP = { width: 0.05, riser: 1, tread: 0.01, split: 1, landing: 0.05 };
+const NUDGE = 0.1;
+const COLLAPSED_ROWS = 6;
+const cm = (m: number) => Math.round(m * 100);
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+const usable = (s: HomeSpaceView) => s.placed && !s.room.invalid && s.room.floorPolygon.length >= 3;
+
+/** The spaces a new stair starts with: a stair hall (else any placed room) on the lowest level and the one above. */
+function defaultSpaces(home: HomeDetail): { lower: string | null; upper: string | null } {
+  const levels = [...home.levels].sort((a, b) => a.elevation - b.elevation);
+  const withRooms = levels.filter((l) => home.spaces.some((s) => s.levelId === l.id && usable(s)));
+  const pick = (levelId: string) => {
+    const on = home.spaces.filter((s) => s.levelId === levelId && usable(s));
+    return (on.find((s) => s.kind === 'STAIR_HALL') ?? on[0])?.id ?? null;
+  };
+  const [lo, hi] = withRooms;
+  return { lower: lo ? pick(lo.id) : null, upper: hi ? pick(hi.id) : null };
+}
+
+function Stepper({ id, label, value, display, onDec, onInc, invalid, disabled }: {
+  id: string;
+  label: string;
+  value: number;
+  display: string;
+  onDec: () => void;
+  onInc: () => void;
+  invalid?: boolean;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const btn = 'inline-flex size-11 items-center justify-center rounded-lg border border-ink-200 bg-white hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:text-ink-300';
+  return (
+    <div role="group" aria-label={label} data-testid={`stair-stepper-${id}`} data-value={value} className="flex items-center justify-between gap-2">
+      <span className="text-sm text-ink-700">{label}</span>
+      <span className="flex items-center gap-2">
+        <button type="button" className={btn} disabled={disabled} aria-label={t('homes.stairs.editor.decrease', { label })} onClick={onDec}><Minus className="size-4" aria-hidden /></button>
+        <output aria-live="off" className={cn('min-w-16 text-center text-sm font-medium tabular-nums', invalid && 'text-danger-700')} aria-invalid={invalid || undefined}>{display}</output>
+        <button type="button" className={btn} disabled={disabled} aria-label={t('homes.stairs.editor.increase', { label })} onClick={onInc}><Plus className="size-4" aria-hidden /></button>
+      </span>
+    </div>
+  );
+}
+
+/** A number input in centimetres that commits on blur or Enter (typing "1" on the way to "17" must not clamp). */
+function CmInput({ label, value, optional, testId, onCommit }: { label: string; value: number | undefined; optional?: boolean; testId: string; onCommit: (metres: number | null) => void }) {
+  const shown = value === undefined ? '' : String(cm(value));
+  const commit = (el: HTMLInputElement) => {
+    const raw = el.value.trim();
+    if (raw === shown) { el.value = shown; return; } // unchanged: nothing to commit
+    if (raw === '') { if (optional) onCommit(null); el.value = shown; return; }
+    const n = Number(raw.replace(',', '.'));
+    if (Number.isFinite(n)) onCommit(n / 100);
+    el.value = shown; // a clamp back to the old value keeps the key, so the text is reset here; a new value remounts via the key
+  };
+  return (
+    <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-ink-700">
+      {label}
+      <input
+        key={shown}
+        data-testid={testId}
+        type="text"
+        inputMode="decimal"
+        defaultValue={shown}
+        className="h-10 w-full rounded-lg border border-ink-200 bg-white px-2 text-sm text-ink-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+        onBlur={(e) => commit(e.currentTarget)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(e.currentTarget); } }}
+      />
+    </label>
+  );
+}
+
+export function StairEditorPanel({ home, connectionId, onClose }: {
+  home: HomeDetail;
+  /** The STAIR connection to edit; null for a new stair. */
+  connectionId: string | null;
+  onClose: (reason: StairEditorCloseReason) => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const connection = connectionId ? home.connections.find((c) => c.id === connectionId) : undefined;
+  const [state, dispatch] = useReducer(
+    (s: StairEditorState, a: StairEditorAction) => stairEditorReducer(s, a, home),
+    undefined,
+    () => {
+      if (connection) return createStairEditorState(home, { connection });
+      const d = defaultSpaces(home);
+      return createStairEditorState(home, { lowerSpaceId: d.lower, upperSpaceId: d.upper });
+    },
+  );
+  const [initial] = useState(() => JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]));
+  const touched = JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]) !== initial;
+  const [showUpper, setShowUpper] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
+  const [error, setError] = useState<StairErrorKind | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** `home.updatedAt` at the moment of a 409: Save stays off until the refetch brings a newer one. */
+  const [conflictBase, setConflictBase] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const confirmBoxRef = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+
+  // Focus moves into the dialog and returns to the opener when it closes.
+  useEffect(() => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    titleRef.current?.focus();
+    return () => { if (opener.current?.isConnected) opener.current.focus(); };
+  }, []);
+  useEffect(() => { if (confirm) confirmRef.current?.focus(); }, [confirm]);
+
+  const d = state.draft;
+  const rise = stairEditorRise(state, home);
+  const validation = useMemo(() => stairEditorValidation(state, home), [state, home]);
+  const warnings = useMemo(() => stairEditorWarnings(state, home), [state, home]);
+  const placement = useMemo(() => stairEditorPlacement(state, home), [state, home]);
+  const duplicate = stairEditorDuplicatePair(state, home);
+  const stepsSum = stairEditorStepsSum(state, home);
+  const payload = stairEditorSavePayload(state, home);
+  const dirty = stairEditorDirty(state);
+  const conflicted = conflictBase !== null && conflictBase === home.updatedAt;
+
+  // The page's home with this stair replaced by the draft, so the plan draws what the form says.
+  const draftHome = useMemo<HomeDetail>(() => {
+    // A cleared space means no stair to preview (an edited stair's stored drawing is hidden too).
+    if (!state.lowerSpaceId || !state.upperSpaceId) return connectionId ? { ...home, connections: home.connections.filter((c) => c.id !== connectionId) } : home;
+    const row = {
+      id: connectionId ?? 'stair-draft', kind: 'STAIR', openingAId: null, openingBId: null,
+      params: d as unknown as Record<string, unknown>, source: 'USER', spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, stale: false,
+    };
+    const connections = connectionId && connection ? home.connections.map((c) => (c.id === connectionId ? row : c)) : [...home.connections, row];
+    return { ...home, connections };
+  }, [home, d, state.lowerSpaceId, state.upperSpaceId, connectionId, connection]);
+
+  const spaceById = (id: string | null) => home.spaces.find((s) => s.id === id);
+  const lowerLevel = spaceById(state.lowerSpaceId)?.levelId;
+  const upperLevel = spaceById(state.upperSpaceId)?.levelId;
+  const fallbackLevel = defaultPlanLevel(home);
+  const planLevel = (showUpper ? upperLevel : lowerLevel) ?? lowerLevel ?? upperLevel ?? fallbackLevel;
+
+  const levels = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder);
+  const choices = home.spaces.filter(usable);
+  const lowerY = stairSpaceFloorY(home, state.lowerSpaceId);
+  const upperY = stairSpaceFloorY(home, state.upperSpaceId);
+  const sameHeight = (id: string, otherY: number | null) => {
+    const y = stairSpaceFloorY(home, id);
+    return y !== null && otherY !== null && Math.abs(y - otherY) < 0.1;
+  };
+  const picker = (which: 'lower' | 'upper') => {
+    const value = which === 'lower' ? state.lowerSpaceId : state.upperSpaceId;
+    const otherY = which === 'lower' ? upperY : lowerY;
+    const label = t(`homes.stairs.editor.${which}`);
+    return (
+      <label className="flex flex-col gap-1 text-sm font-medium text-ink-700">
+        {label}
+        <select
+          data-testid={`stair-space-${which}`}
+          value={value ?? ''}
+          className="h-11 rounded-xl border border-ink-200 bg-white px-3 text-[15px] font-normal text-ink-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+          onChange={(e) => {
+            const next = e.target.value || null;
+            dispatch(which === 'lower' ? { type: 'setSpaces', lowerSpaceId: next, upperSpaceId: state.upperSpaceId } : { type: 'setSpaces', lowerSpaceId: state.lowerSpaceId, upperSpaceId: next });
+          }}
+        >
+          <option value="">{t('homes.stairs.editor.choose')}</option>
+          {levels.map((l) => {
+            const rooms = choices.filter((s) => s.levelId === l.id);
+            return rooms.length === 0 ? null : (
+              <optgroup key={l.id} label={l.name}>
+                {rooms.map((s) => <option key={s.id} value={s.id} disabled={s.id !== value && sameHeight(s.id, otherY)}>{s.room.name}</option>)}
+              </optgroup>
+            );
+          })}
+        </select>
+      </label>
+    );
+  };
+
+  const request = (action: StairEditorAction) => dispatch(action);
+  const turnOf = d.turn ?? 'LEFT';
+
+  const requestClose = () => {
+    if (busy) return;
+    if (confirm) { setConfirm(null); return; }
+    if (touched) setConfirm('discard');
+    else onClose('cancelled');
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      event.preventDefault();
+      requestClose();
+      return;
+    }
+    const scope = confirm ? confirmBoxRef.current : rootRef.current;
+    if (event.key !== 'Tab' || !scope) return;
+    const focusable = [...scope.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !(el as HTMLButtonElement).disabled && el.getAttribute('aria-hidden') !== 'true');
+    if (focusable.length === 0) return;
+    const first = focusable[0]!, last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === titleRef.current || !scope.contains(active))) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && (active === last || !scope.contains(active))) { event.preventDefault(); first.focus(); }
+  };
+
+  const fail = (e: unknown) => {
+    const mapped = mapStairError(queryClient, home.id, e);
+    if (mapped.kind === 'gone') { onClose(connectionId ? 'gone' : 'homeGone'); return; }
+    if (mapped.kind === 'changed') setConflictBase(home.updatedAt);
+    setError(mapped.kind === 'other' ? { kind: 'other' } : mapped);
+  };
+  const save = async () => {
+    if (!payload || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (connectionId) await updateStair(queryClient, home.id, connectionId, payload, home.updatedAt);
+      else await addStair(queryClient, home.id, payload, home.updatedAt);
+      onClose('saved');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!connectionId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteStair(queryClient, home.id, connectionId);
+      onClose('deleted');
+    } catch (e) {
+      setConfirm(null);
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const issueCodes = [...new Set(validation.issues.map((i) => i.code))];
+  const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
+  const invalidField = (key: string) => paramsField === key;
+  const showSteps = d.steps !== undefined;
+  const rows = d.steps ?? [];
+  const visibleRows = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
+  const icon = 'size-4';
+  const tool = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+  const adj = (v: number, step: number, dir: 1 | -1) => round2(v + dir * step);
+  const placementWarnings: string[] = [];
+  if (placement.fitsLower === false) placementWarnings.push(t('homes.stairs.notFit'));
+  if (placement.topEdgeInUpper === false) placementWarnings.push(t('homes.stairs.topEdgeOutside'));
+  if (duplicate) placementWarnings.push(t('homes.stairs.duplicate'));
+
+  return (
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-ink-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="stair-editor-title" data-testid="stair-editor" onKeyDown={onKeyDown}>
+      <div ref={rootRef}>
+        <Card className="mx-auto w-full max-w-5xl rounded-[20px] bg-ink-50 p-5 shadow-xl">
+          <div className="flex items-start justify-between gap-3">
+            <h2 id="stair-editor-title" ref={titleRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">
+              {t(connectionId ? 'homes.stairs.editor.title' : 'homes.stairs.editor.titleNew')}
+            </h2>
+            <Button size="sm" variant="ghost" disabled={busy} aria-label={t('homes.stairs.editor.close')} onClick={requestClose}><X className="size-4" aria-hidden /></Button>
+          </div>
+
+          {confirm && (
+            <div ref={confirmBoxRef} role="alertdialog" aria-modal="true" aria-labelledby="stair-confirm-title" data-testid="stair-confirm" className="mt-3 rounded-xl border border-ink-200 bg-white p-4">
+              <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(confirm === 'delete' ? 'homes.stairs.editor.deleteTitle' : 'homes.stairs.editor.discardTitle')}</h3>
+              <p className="mt-1 text-sm text-ink-700">{t(confirm === 'delete' ? 'homes.stairs.editor.deleteBody' : 'homes.stairs.editor.discardBody')}</p>
+              <div className="mt-3 flex justify-end gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>{t(confirm === 'delete' ? 'homes.stairs.editor.cancel' : 'homes.stairs.editor.keepEditing')}</Button>
+                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : onClose('cancelled'))}>
+                  {t(confirm === 'delete' ? 'homes.stairs.editor.deleteConfirm' : 'homes.stairs.editor.discardConfirm')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {error && error.kind !== 'gone' && (
+            <Alert tone="danger" className="mt-3">
+              <span data-testid="stair-error">
+                {error.kind === 'changed' ? t('homes.stairs.changed')
+                  : error.kind === 'params' ? t('homes.stairs.errors.STAIR_PARAMS', { field: t(`homes.stairs.field.${paramsField}`, { defaultValue: error.path.join('.') }) })
+                  : error.kind === 'floorHeight' ? t('homes.stairs.errors.STAIR_FLOOR_HEIGHT')
+                  : error.kind === 'invalid' ? t('homes.stairs.errors.CONNECTION_INVALID')
+                  : t('common.error')}
+              </span>
+            </Alert>
+          )}
+
+          <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {picker('lower')}
+                {picker('upper')}
+              </div>
+              <p className="text-xs text-ink-500">{t('homes.stairs.editor.unplacedNote')}{' '}{state.lowerSpaceId && state.upperSpaceId && lowerY !== null && upperY !== null && Math.abs(lowerY - upperY) < 0.1 ? t('homes.stairs.editor.sameHeight') : ''}</p>
+
+              <fieldset>
+                <legend className="text-sm font-medium text-ink-700">{t('homes.stairs.editor.typeLabel')}</legend>
+                <div role="radiogroup" className="mt-1 flex gap-2">
+                  {(['STRAIGHT', 'L', 'U'] as const).map((type) => (
+                    <label key={type} className={cn('flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-xl border px-3 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600', d.type === type ? 'border-emerald-600 bg-emerald-50' : 'border-ink-200 bg-white')}>
+                      <input type="radio" name="stair-type" value={type} checked={d.type === type} className="sr-only" onChange={() => request({ type: 'setType', value: type })} />
+                      {t(`homes.stairs.type.${type}`)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="space-y-2" aria-label={t('homes.stairs.editor.measurements')} role="group">
+                <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')}
+                  onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })} />
+                <Stepper id="riserCount" label={t('homes.stairs.editor.riserCount')} value={showSteps ? rows.length : d.riserCount} display={String(showSteps ? rows.length : d.riserCount)} disabled={showSteps} invalid={invalidField('riserCount')}
+                  onDec={() => request({ type: 'setRiserCount', value: d.riserCount - STEP.riser })} onInc={() => request({ type: 'setRiserCount', value: d.riserCount + STEP.riser })} />
+                {!showSteps && (
+                  <Stepper id="treadDepth" label={t('homes.stairs.editor.treadDepth')} value={d.treadDepth} display={t('homes.stairs.editor.cm', { value: cm(d.treadDepth) })} invalid={invalidField('treadDepth')}
+                    onDec={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, -1) })} onInc={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, 1) })} />
+                )}
+                {d.type !== 'STRAIGHT' && (
+                  <>
+                    <div role="group" aria-label={t('homes.stairs.editor.turn')} className="flex items-center justify-between gap-2">
+                      <span className="text-sm text-ink-700">{t('homes.stairs.editor.turn')}</span>
+                      <span className="flex gap-2">
+                        {(['LEFT', 'RIGHT'] as const).map((v) => (
+                          <button key={v} type="button" aria-pressed={turnOf === v} data-testid={`stair-turn-${v}`} className={cn(tool, turnOf === v && 'border-emerald-600 bg-emerald-50')} onClick={() => request({ type: 'setTurn', value: v })}>{t(`homes.stairs.editor.${v}`)}</button>
+                        ))}
+                      </span>
+                    </div>
+                    <Stepper id="flightSplit" label={t('homes.stairs.editor.flightSplit')} value={d.flightSplit ?? 1} display={String(d.flightSplit ?? 1)} invalid={invalidField('flightSplit')}
+                      onDec={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) - STEP.split })} onInc={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) + STEP.split })} />
+                    <Stepper id="landingDepth" label={t('homes.stairs.editor.landingDepth')} value={d.landingDepth ?? d.width} display={t('homes.stairs.editor.cm', { value: cm(d.landingDepth ?? d.width) })} invalid={invalidField('landingDepth')}
+                      onDec={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, -1) })} onInc={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, 1) })} />
+                  </>
+                )}
+                {rise && rise.rise > 0 && (
+                  <p data-testid="stair-riser-height" className="text-sm text-ink-700">
+                    {t('homes.stairs.editor.riserHeight', { value: (Math.round((rise.rise / (showSteps ? rows.length : d.riserCount)) * 1000) / 10).toLocaleString() })}
+                  </p>
+                )}
+              </div>
+
+              {d.type === 'STRAIGHT' && (
+                <div>
+                  <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-700">
+                    <input type="checkbox" data-testid="stair-steps-toggle" checked={showSteps} className="size-4" onChange={(e) => request({ type: 'toggleSteps', value: e.target.checked })} />
+                    {t('homes.stairs.editor.stepsMode')}
+                  </label>
+                  {showSteps && (
+                    <div data-testid="stair-steps" className="mt-2 space-y-2" role="group" aria-label={t('homes.stairs.editor.stepsList')}>
+                      <ol className="space-y-2">
+                        {visibleRows.map((s, i) => {
+                          const last = i === rows.length - 1;
+                          return (
+                            <li key={i} data-testid={`stair-step-${i}`} className="flex items-end gap-2">
+                              <span className="w-14 shrink-0 pb-2 text-xs text-ink-500">{t('homes.stairs.editor.stepRow', { n: i + 1 })}</span>
+                              <CmInput label={t('homes.stairs.editor.stepRise')} value={s.rise} testId={`stair-step-rise-${i}`} onCommit={(v) => v !== null && request({ type: 'editStep', index: i, patch: { rise: v } })} />
+                              <CmInput label={t('homes.stairs.editor.stepGoing')} value={s.going} optional={last} testId={`stair-step-going-${i}`} onCommit={(v) => request({ type: 'editStep', index: i, patch: { going: v } })} />
+                              {!last && <CmInput label={t('homes.stairs.editor.stepFlat')} value={s.flatAfter} optional testId={`stair-step-flat-${i}`} onCommit={(v) => request({ type: 'editStep', index: i, patch: { flatAfter: v } })} />}
+                              <button type="button" className={cn(tool, 'px-2')} disabled={rows.length <= 1} aria-label={t('homes.stairs.editor.stepRemove', { n: i + 1 })} data-testid={`stair-step-remove-${i}`} onClick={() => request({ type: 'removeStep', index: i })}><X className={icon} aria-hidden /></button>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" className={tool} disabled={rows.length >= 40} data-testid="stair-step-add" onClick={() => request({ type: 'addStep' })}><Plus className={icon} aria-hidden />{t('homes.stairs.editor.stepAdd')}</button>
+                        {rows.length > COLLAPSED_ROWS && (
+                          <button type="button" className={tool} aria-expanded={expanded} data-testid="stair-steps-more" onClick={() => setExpanded((v) => !v)}>{t(expanded ? 'homes.stairs.editor.stepsShowLess' : 'homes.stairs.editor.stepsShowMore')}</button>
+                        )}
+                        {rows.length >= 40 && <span className="text-xs text-ink-500">{t('homes.stairs.editor.stepsMax')}</span>}
+                      </div>
+                      {stepsSum && (
+                        <p data-testid="stair-steps-sum" className={cn('text-sm', Math.abs(stepsSum.sum - stepsSum.rise) > 0.05 ? 'text-warning-700' : 'text-ink-700')}>
+                          {t('homes.stairs.editor.stepsSum', { sum: (Math.round(stepsSum.sum * 1000) / 10).toLocaleString(), rise: (Math.round(stepsSum.rise * 1000) / 10).toLocaleString() })}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">{t('homes.stairs.editor.placement')}</h3>
+                <button type="button" aria-pressed={showUpper} disabled={!upperLevel} data-testid="stair-view-upper" className={cn(tool, showUpper && 'border-emerald-600 bg-emerald-50')} onClick={() => setShowUpper((v) => !v)}>
+                  {t(showUpper ? 'homes.stairs.editor.viewLower' : 'homes.stairs.editor.viewUpper')}
+                </button>
+              </div>
+              {planLevel && <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })} />}
+              <p className="text-xs text-ink-500">{t('homes.stairs.editor.planHint')}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
+                <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} onClick={() => request({ type: 'nudge', dx: -NUDGE, dz: 0 })}><ArrowLeft className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-right" aria-label={t('homes.stairs.editor.right')} onClick={() => request({ type: 'nudge', dx: NUDGE, dz: 0 })}><ArrowRight className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-up" aria-label={t('homes.stairs.editor.up')} onClick={() => request({ type: 'nudge', dx: 0, dz: -NUDGE })}><ArrowUp className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-down" aria-label={t('homes.stairs.editor.down')} onClick={() => request({ type: 'nudge', dx: 0, dz: NUDGE })}><ArrowDown className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-rotate" onClick={() => request({ type: 'rotate', quarterTurns: 1 })}><RotateCw className={icon} aria-hidden />{t('homes.stairs.editor.rotate')}</button>
+                {d.type !== 'STRAIGHT' && (
+                  <button type="button" className={tool} data-testid="stair-flip" onClick={() => request({ type: 'flip' })}><FlipHorizontal2 className={icon} aria-hidden />{t('homes.stairs.editor.flip')}</button>
+                )}
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">{t('homes.stairs.editor.warningsHeading')}</h3>
+                {issueCodes.length > 0 && (
+                  <ul role="alert" data-testid="stair-issues" className="mt-1 space-y-1 text-sm text-danger-700">
+                    {issueCodes.map((code) => <li key={code} data-testid={`stair-issue-${code}`}>{t(`homes.stairs.issues.${code}`)}</li>)}
+                  </ul>
+                )}
+                <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
+                  {placementWarnings.map((w) => <li key={w}>{w}</li>)}
+                  {warnings.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, { value: Math.round(w.value * 100) })}</li>)}
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              {connectionId && <Button size="sm" variant="danger" disabled={busy} data-testid="stair-delete" onClick={() => setConfirm('delete')}>{t('homes.stairs.editor.delete')}</Button>}
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" disabled={busy} data-testid="stair-cancel" onClick={requestClose}>{t('homes.stairs.editor.cancel')}</Button>
+              <Button size="sm" data-testid="stair-save" loading={busy} disabled={!payload || !dirty || conflicted || busy} onClick={() => void save()}>{t('homes.stairs.editor.save')}</Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

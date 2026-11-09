@@ -44,7 +44,11 @@ function fit(extent: PlanBounds) {
   const w = Math.max(1, extent.maxX - extent.minX), h = Math.max(1, extent.maxZ - extent.minZ);
   const ppm = Math.min((W * (1 - 2 * PADDING)) / w, (H * (1 - 2 * PADDING)) / h);
   const cx = (extent.minX + extent.maxX) / 2, cz = (extent.minZ + extent.maxZ) / 2;
-  return { ppm, project: ([x, z]: Vec2): Vec2 => [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm] };
+  return {
+    ppm,
+    project: ([x, z]: Vec2): Vec2 => [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm],
+    unproject: ([x, y]: Vec2): Vec2 => [cx + (x - W / 2) / ppm, cz + (y - H / 2) / ppm],
+  };
 }
 
 const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => TONE_FILL[roomTone(room)];
@@ -154,11 +158,26 @@ function zigzag(a: Vec2, b: Vec2): string {
   return [a, mid(0.4, 0), mid(0.47, 1), mid(0.53, -1), mid(0.6, 0), b].map((p) => p.join(',')).join(' ');
 }
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
+/** Client pixels -> viewBox units -> undo the camera -> home metres (x, z); null while the plan has nothing to map. */
+export function planPointFromClient(
+  rect: { left: number; top: number; width: number; height: number },
+  client: [number, number],
+  camera: Camera,
+  unproject: ((p: Vec2) => Vec2) | null,
+): Vec2 | null {
+  if (!unproject || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const vx = ((client[0] - rect.left) * W) / rect.width, vy = ((client[1] - rect.top) * H) / rect.height;
+  const qx = (vx - camera.x - W / 2) / camera.scale + W / 2, qy = (vy - camera.y - H / 2) / camera.scale + H / 2;
+  return unproject([qx, qy]);
+}
+
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint }: {
   home: HomeDetail;
   levelId: string;
   selectedSpaceId?: string | null;
   onSelect?: (spaceId: string) => void;
+  /** P3-6c: a click (not a drag) on the plan reports the point in home metres [x, z]. */
+  onPlanPoint?: (point: Vec2) => void;
 }) {
   const { t, i18n } = useTranslation();
   const plan = useMemo(() => homePlan(home, levelId), [home, levelId]);
@@ -230,7 +249,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
   const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
     + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '')
     + (plan.stairs.length > 0 ? t('homes.plan.labelStairs', { count: plan.stairs.length }) : '');
-  const { ppm, project } = plan.extent ? fit(plan.extent) : { ppm: 1, project: (p: Vec2): Vec2 => p };
+  const { ppm, project, unproject } = plan.extent ? fit(plan.extent) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
   const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const entranceOwner = (linkId: string) => {
@@ -260,6 +279,11 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
             suppressClick.current = false;
             event.stopPropagation();
           }
+        }}
+        onClick={(event) => {
+          if (!onPlanPoint || !svgRef.current) return;
+          const point = planPointFromClient(svgRef.current.getBoundingClientRect(), [event.clientX, event.clientY], camera, unproject);
+          if (point) onPlanPoint(point);
         }}
       >
         <g data-testid="home-plan-camera" transform={cameraTransform(camera)}>

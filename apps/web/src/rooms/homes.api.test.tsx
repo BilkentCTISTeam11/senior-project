@@ -11,7 +11,7 @@ import tr from '../i18n/locales/tr.json';
 
 const apiMock = vi.fn();
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof Client>()), api: (...args: unknown[]) => apiMock(...args) }));
-const { useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel } = await import('./homes.api');
+const { useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, deleteStair, mapStairError } = await import('./homes.api');
 
 beforeEach(() => apiMock.mockReset().mockResolvedValue({}));
 
@@ -73,3 +73,42 @@ it.each([['tr', tr, '1 oda', '3 oda', '1 oda · 2 kat'], ['en', en, '1 room', '3
     expect(i18n.t('homes.meta', { rooms: i18n.t('homes.roomCount', { count: 1 }), levels: i18n.t('homes.levelCount', { count: 2 }) })).toBe(meta);
   },
 );
+
+it('stair writes use the connection routes and invalidate the homes', async () => {
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, 'invalidateQueries');
+  const body = { params: { version: 1 }, spaceAId: 'a', spaceBId: 'b' };
+  await addStair(qc, 'h1', body, 'T');
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections', { method: 'POST', body: { kind: 'STAIR', ...body, baseUpdatedAt: 'T' } });
+  await updateStair(qc, 'h1', 'c1', body, 'T');
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'PATCH', body: { ...body, baseUpdatedAt: 'T' } });
+  await deleteStair(qc, 'h1', 'c1');
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'DELETE' });
+  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([['homes'], ['homes'], ['homes']]);
+});
+
+it('a failed stair write does not invalidate', async () => {
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, 'invalidateQueries');
+  apiMock.mockRejectedValueOnce(new ApiError({ statusCode: 422, code: 'STAIR_PARAMS', message: 'x' }));
+  await expect(addStair(qc, 'h1', { params: {}, spaceAId: 'a', spaceBId: 'b' })).rejects.toBeInstanceOf(ApiError);
+  expect(spy).not.toHaveBeenCalled();
+});
+
+it('maps stair errors', () => {
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, 'invalidateQueries');
+  const e = (statusCode: number, code: string, details?: unknown) => new ApiError({ statusCode, code, message: 'x', details });
+  expect(mapStairError(qc, 'h1', e(409, 'HOME_CHANGED'))).toEqual({ kind: 'changed' });
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
+  spy.mockClear();
+  expect(mapStairError(qc, 'h1', e(404, 'NOT_FOUND'))).toEqual({ kind: 'gone' });
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['homes'] });
+  expect(mapStairError(qc, 'h1', e(422, 'STAIR_PARAMS', { path: 'steps.2.rise' }))).toEqual({ kind: 'params', path: ['steps', 2, 'rise'] });
+  expect(mapStairError(qc, 'h1', e(422, 'STAIR_PARAMS', { path: ['steps', 2, 'rise'] }))).toEqual({ kind: 'params', path: ['steps', 2, 'rise'] });
+  expect(mapStairError(qc, 'h1', e(422, 'STAIR_PARAMS'))).toEqual({ kind: 'params', path: [] });
+  expect(mapStairError(qc, 'h1', e(422, 'STAIR_FLOOR_HEIGHT'))).toEqual({ kind: 'floorHeight' });
+  expect(mapStairError(qc, 'h1', e(400, 'CONNECTION_INVALID'))).toEqual({ kind: 'invalid' });
+  expect(mapStairError(qc, 'h1', e(500, 'X'))).toEqual({ kind: 'other' });
+  expect(mapStairError(qc, 'h1', new Error('boom'))).toEqual({ kind: 'other' });
+});

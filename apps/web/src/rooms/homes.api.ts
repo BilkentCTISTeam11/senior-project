@@ -119,3 +119,72 @@ export async function invalidateAfterHomeRename(queryClient: QueryClient): Promi
     queryClient.invalidateQueries({ queryKey: ['rooms'] }),
   ]);
 }
+
+// ---- P3-6c stairs --------------------------------------------------------------------------------------------------
+
+export interface StairWriteBody {
+  params: unknown;
+  spaceAId: string;
+  spaceBId: string;
+}
+
+/** After a stair write the home (plan, dollhouse, card) and the lists that count its parts are refetched. */
+const invalidateHomes = (queryClient: QueryClient) => queryClient.invalidateQueries({ queryKey: ['homes'] });
+
+/** `POST /homes/:id/connections` for a STAIR; the API orders the pair lower -> A / upper -> B. */
+export async function addStair(queryClient: QueryClient, homeId: string, body: StairWriteBody, baseUpdatedAt?: string): Promise<unknown> {
+  const result = await api<unknown>(`/homes/${homeId}/connections`, {
+    method: 'POST',
+    body: { kind: 'STAIR', ...body, ...(baseUpdatedAt ? { baseUpdatedAt } : {}) },
+  });
+  await invalidateHomes(queryClient);
+  return result;
+}
+
+export async function updateStair(queryClient: QueryClient, homeId: string, connectionId: string, body: StairWriteBody, baseUpdatedAt?: string): Promise<unknown> {
+  const result = await api<unknown>(`/homes/${homeId}/connections/${connectionId}`, {
+    method: 'PATCH',
+    body: { ...body, ...(baseUpdatedAt ? { baseUpdatedAt } : {}) },
+  });
+  await invalidateHomes(queryClient);
+  return result;
+}
+
+/** Takes the home lock but no `baseUpdatedAt`: the last write wins. */
+export async function deleteStair(queryClient: QueryClient, homeId: string, connectionId: string): Promise<void> {
+  await api<unknown>(`/homes/${homeId}/connections/${connectionId}`, { method: 'DELETE' });
+  await invalidateHomes(queryClient);
+}
+
+export type StairErrorKind =
+  | { kind: 'changed' } // 409 HOME_CHANGED: reload, keep the draft
+  | { kind: 'gone' } // 404: deleted elsewhere, close the editor and reload
+  | { kind: 'params'; path: (string | number)[] } // 422 STAIR_PARAMS with the zod field path
+  | { kind: 'floorHeight' } // 422 STAIR_FLOOR_HEIGHT
+  | { kind: 'invalid' } // 400 CONNECTION_INVALID
+  | { kind: 'other' };
+
+/** The API sends the zod path dotted ("steps.2.rise"); an array is accepted too. Numeric parts become numbers. */
+function parseIssuePath(path: unknown): (string | number)[] {
+  const parts = Array.isArray(path) ? (path as unknown[]) : typeof path === 'string' && path !== '' ? path.split('.') : [];
+  return parts.map((p) => (typeof p === 'string' && /^\d+$/.test(p) ? Number(p) : (p as string | number)));
+}
+
+/** R5: maps a failed stair write to what the editor does about it. A reload is queued for `changed` and `gone`. */
+export function mapStairError(queryClient: QueryClient, homeId: string, error: unknown): StairErrorKind {
+  if (!isApiError(error)) return { kind: 'other' };
+  if (error.code === 'HOME_CHANGED') {
+    handleHomeChanged(queryClient, homeId, error);
+    return { kind: 'changed' };
+  }
+  if (error.statusCode === 404) {
+    void queryClient.invalidateQueries({ queryKey: ['homes'] });
+    return { kind: 'gone' };
+  }
+  if (error.code === 'STAIR_PARAMS') {
+    return { kind: 'params', path: parseIssuePath((error.details as { path?: unknown } | undefined)?.path) };
+  }
+  if (error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
+  if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
+  return { kind: 'other' };
+}

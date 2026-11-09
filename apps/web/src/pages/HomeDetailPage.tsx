@@ -15,6 +15,8 @@ import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
+import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
+import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome } from '../rooms/homes.api';
 import { useUpdateRoom } from '../rooms/rooms.api';
 import { useOpenRoom } from '../rooms/useOpenRoom';
@@ -42,6 +44,8 @@ export function HomeDetailPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const [stairEdit, setStairEdit] = useState<{ connectionId: string | null } | null>(null);
+  const [stairGone, setStairGone] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -163,6 +167,8 @@ export function HomeDetailPage() {
           </DollhouseBoundary>
         )}
       </TabPanel>
+      {stairGone && <Alert tone="danger" className="mt-3">{t('homes.stairs.gone')}</Alert>}
+      {stairCardVisible(home) && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
       <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
       {plan.rooms.length === 0 ? (
         <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>
@@ -197,7 +203,7 @@ export function HomeDetailPage() {
   );
 
   return (
-    <section className="space-y-4" onKeyDown={(event) => { if (event.key === 'Escape' && selected && !dialog) closePanel(); }}>
+    <section className="space-y-4" onKeyDown={(event) => { if (event.key === 'Escape' && selected && !dialog && !stairEdit) closePanel(); }}>
       <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -268,6 +274,16 @@ export function HomeDetailPage() {
       </div>
 
       {openDialog}
+      {stairEdit && (
+        <StairEditorPanel
+          home={home}
+          connectionId={stairEdit.connectionId}
+          onClose={(reason: StairEditorCloseReason) => {
+            if (reason === 'gone') setStairGone(true);
+            setStairEdit(null);
+          }}
+        />
+      )}
       {dialog && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4"

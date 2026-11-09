@@ -93,3 +93,38 @@ it('resolves the stair count label in en and tr', async () => {
   const t = await make('tr', tr);
   expect(t.t('homes.plan.labelStairs', { count: 1 })).toBe(', 1 merdiven');
 });
+
+it('onPlanPoint maps a click through the camera back to home metres and does not break room clicks', async () => {
+  const onPlanPoint = vi.fn();
+  const onSelect = vi.fn();
+  el = document.createElement('div');
+  document.body.appendChild(el);
+  root = createRoot(el);
+  const rect = { left: 10, top: 20, width: 400, height: 260, right: 410, bottom: 280, x: 10, y: 20, toJSON: () => ({}) };
+  const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect);
+  await act(async () => { root!.render(<HomePlanSvg home={home([])} levelId="l0" onPlanPoint={onPlanPoint} onSelect={onSelect} />); });
+  const svg = el.querySelector('svg')!;
+  // The square is 4 x 3 m, centred; the plan centre (viewBox 400,260 -> client 210,150) is its centre (2, 1.5).
+  await act(async () => { svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 210, clientY: 150 })); });
+  const [x, z] = onPlanPoint.mock.calls[0]![0] as [number, number];
+  expect(x).toBeCloseTo(2, 6);
+  expect(z).toBeCloseTo(1.5, 6);
+  // The 3 m height limits the fit: 416 / 3 viewBox units per metre, half that in client px: +208/3 px = +1 m.
+  await act(async () => { svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 210 + 208 / 3, clientY: 150 })); });
+  expect((onPlanPoint.mock.calls[1]![0] as [number, number])[0]).toBeCloseTo(3, 1);
+  // A room click still selects and also reports the point.
+  await act(async () => { el.querySelector('[data-space-id="a"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 210, clientY: 150 })); });
+  expect(onSelect).toHaveBeenCalledWith('a');
+  // Zoom in (button): the same client point maps to the same metres only at the centre; off-centre it changes.
+  const before = (onPlanPoint.mock.calls[1]![0] as [number, number])[0];
+  await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="homes.plan.zoomIn"]')!.click(); });
+  await act(async () => { svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 210 + 208 / 3, clientY: 150 })); });
+  const after = (onPlanPoint.mock.calls.at(-1)![0] as [number, number])[0];
+  expect(after).toBeCloseTo(2 + (before - 2) / 1.25, 1);
+  spy.mockRestore();
+});
+
+it('without onPlanPoint a click does nothing', async () => {
+  await render(home([]), 'l0');
+  expect(() => el.querySelector('svg')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))).not.toThrow();
+});

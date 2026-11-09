@@ -419,3 +419,60 @@ it('opens the panel for a room selected in 3D on a lower level than the tab', as
   expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
   view.done();
 });
+
+const stairRow = (id: string, params: unknown, a = 's-a', b = 's-c') => ({ id, kind: 'STAIR', spaceAId: a, spaceBId: b, openingAId: null, openingBId: null, stale: false, params, source: 'USER' });
+const stairParams = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 17, treadDepth: 0.27 };
+
+it('the stairs card lists rows with type, count and width; a stair without params offers Ölçüleri gir', async () => {
+  state.home = { ...twoLevels(), connections: [stairRow('c-b', null, 's-b', 's-c'), stairRow('c-a', stairParams)] };
+  const view = await render();
+  const card = view.element.querySelector('[data-testid="home-stairs"]')!;
+  expect(card.textContent).toContain('homes.stairs.heading');
+  const rows = [...card.querySelectorAll('li')];
+  expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['stair-row-c-a', 'stair-row-c-b']); // stable order
+  expect(rows[0]!.textContent).toContain('homes.stairs.rowTitle');
+  expect(rows[0]!.textContent).toContain('homes.stairs.type.STRAIGHT');
+  expect(rows[0]!.textContent).toContain('homes.stairs.summary');
+  expect(rows[1]!.textContent).toContain('homes.stairs.noParams');
+  expect(rows[1]!.textContent).toContain('homes.stairs.enterParams');
+  view.done();
+});
+
+it('the stairs card is hidden for a one-level home without stairs, and Merdiven ekle is disabled with a reason when only one level has placed rooms', async () => {
+  state.home = oneLevel();
+  let view = await render();
+  expect(view.element.querySelector('[data-testid="home-stairs"]')).toBeNull();
+  view.done();
+  const h = twoLevels();
+  state.home = { ...h, spaces: h.spaces.map((s) => (s.levelId === 'l2' ? { ...s, placed: false } : s)) };
+  view = await render();
+  const add = view.element.querySelector<HTMLButtonElement>('[data-testid="stair-add"]')!;
+  expect(add.disabled).toBe(true);
+  expect(view.element.querySelector('[data-testid="stair-add-reason"]')!.textContent).toBe('homes.stairs.addNeedsLevels');
+  expect(add.getAttribute('aria-describedby')).toBe('home-stairs-reason');
+  view.done();
+});
+
+it('Merdiven ekle opens the editor, Escape closes it and returns focus to the button', async () => {
+  const view = await render();
+  const add = view.element.querySelector<HTMLButtonElement>('[data-testid="stair-add"]')!;
+  expect(add.disabled).toBe(false);
+  add.focus();
+  await click(add);
+  const dialog = view.element.ownerDocument.querySelector('[data-testid="stair-editor"]')!;
+  expect(dialog).toBeTruthy();
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(document.querySelector('[data-testid="stair-editor"]')).toBeNull();
+  expect(document.activeElement).toBe(add);
+  view.done();
+});
+
+it('a row action opens the editor on that stair', async () => {
+  state.home = { ...twoLevels(), connections: [stairRow('c-a', stairParams)] };
+  const view = await render();
+  await click(view.element.querySelector('[data-testid="stair-edit-c-a"]'));
+  expect(document.querySelector('[data-testid="stair-editor"]')).toBeTruthy();
+  expect(document.querySelector('[data-testid="stair-delete"]')).toBeTruthy();
+  view.done();
+});
