@@ -1,0 +1,130 @@
+# P3-6 — Parametric stairs between levels
+
+Status: spec rev 1, 2026-11-09. Branch `feature/p3-0-home-model`. Overview for P3-6, with full detail for **P3-6a**.
+
+**Origin.**
+- The owner, after E19 (2026-11-09): "merdivenler yapılacak mı?". The owner's priority call: proceed with the
+  recommendation (stairs first, manual input; automatic measuring joins after LV-0b).
+- P3-00 §4 item 4: "The stair is a parametric element, not a box": type (straight, L, U, winder, spiral, open);
+  path, width, step count, riser and tread, landings; start and end spaces; the scan gives a first guess; the user
+  corrects it from presets and handles; validation warns on implausible values.
+- P3-0 §3: "Stairs: a STAIR connection with `params`", which also covers an open stair in a living room.
+
+## 1. Today (verified 2026-11-09)
+- `ConnectionKind` has `STAIR` (`packages/scene-schema/src/home.ts:24`). `ConnectionParamsSchema = z.strictObject({})`
+  (`home.ts:36`) and `connectionShapeError` (`apps/api/src/homes/homes.rules.ts:30-32`) reject any STAIR `params`.
+- Connections: `POST /homes/:id/connections` and `DELETE …/:connectionId` only; no PATCH. `params` is stored as JSON
+  (`homes.service.ts:593-660`, ≤ 4 kB per P3-0).
+- Capture: `homeDoors.ts:144-146` adds one STAIR connection (no params) from each `STAIR_HALL` space to a space on
+  another level. The capture-layout PUT manages `source = CAPTURE` connections; `USER` rows are never touched.
+- Dev data: one 2-level home (2026-10-31) has a `STAIR_HALL` space and a STAIR connection. The 8–9 November home
+  has one level.
+- Rendering: `homePlan` (P3-3a) skips links across levels; `homeDollhouse` (P3-3c) draws rooms only.
+- Measured reference (owner's tape, 2026-11-08, outdoor side stair): 14 risers, total rise 280.5 cm (17–30 cm each),
+  width 80 cm, total run 14.98 m with a 2.65 m bottom flat part and a 1.82 m longest flat part.
+- LV track (kot/plan window): LV-0b decides whether stairs can be measured from the scan. RoomPlan reports stairs
+  only as a box (`LV-00-plan.md:14-19, 83`).
+
+## 2. Parts
+| Part | Content |
+|---|---|
+| **P3-6a** | `StairParams` schema, API create/update with params, shared stair geometry (plan footprint, 3D treads, warnings) |
+| P3-6b | Draw stairs in the home plan (lower level: flight + "yukarı" arrow; upper level: opening outline) and in the dollhouse |
+| P3-6c | Add and edit a stair: presets, place on the plan (start point + direction), steppers; seed from a `STAIR_HALL` polygon; phone and web |
+| P3-6d | Voids (stairwell, double height) on the upper level (`HomeVoid`, P3-0 §3) |
+| later | Scan seed from LV-0b results; winder and spiral types |
+
+## 3. P3-6a design
+### A1 `StairParams` (`packages/scene-schema/src/home.ts`)
+```ts
+StairParams = {
+  version: 1,
+  type: 'STRAIGHT' | 'L' | 'U',            // winder/spiral later
+  origin: [x, z],                           // home frame, metres: the centre of the bottom step's front edge
+  direction: number,                        // radians about +Y; the walking direction of the first flight
+  width: number,                            // 0.5–3.0 m, clear width
+  riserCount: number,                       // int 2–40, total over all flights
+  totalRise?: number,                       // metres; default = upper level elevation − lower level elevation
+  treadDepth: number,                       // 0.15–0.50 m (going)
+  turn?: 'LEFT' | 'RIGHT',                  // L and U only
+  flightSplit?: number,                     // L and U: risers in the first flight (1 … riserCount − 1)
+  landingDepth?: number,                    // L and U: 0.5–3.0 m, default = width
+  bottomLanding?: number,                   // optional flat run before the first riser, 0–5 m (the owner's 2.65 m)
+}
+```
+- `ConnectionParamsSchema` becomes a discriminated schema by connection kind: STAIR → `StairParams`; every other kind
+  stays `{}`. Size ≤ 4 kB stays.
+- The lower and upper spaces are the connection's `spaceAId` (lower) and `spaceBId` (upper). The API orders them by
+  their floor height on write. A stair between two spaces on the same level is allowed only when their floor heights
+  differ by at least 0.10 m (split level).
+
+### A2 API
+- `POST /homes/:id/connections` accepts STAIR `params` (validated with `StairParams`).
+- New `PATCH /homes/:id/connections/:connectionId` `{ params?, baseUpdatedAt }` for STAIR only (409 on a stale
+  `baseUpdatedAt`). A PATCH of a `source = CAPTURE` stair turns it into `USER`, so the capture layout never
+  overwrites the user's stair.
+- `totalRise`, when given, must be within 0.05 m of the level difference; when omitted it is derived on read.
+- Errors: 422 `STAIR_PARAMS` with a field path.
+- e2e: create with params, PATCH, CAPTURE → USER on PATCH, invalid params rejected, same-level rule, foreign home.
+
+### A3 Shared geometry (`packages/scene-engine/src/stairs.ts`)
+- `stairLayout(params, lowerY, upperY)` → flights (each: start, direction, risers, tread rectangles), landings
+  (rectangles at their height), the plan footprint polygon, the arrow path, and the top edge. Home frame.
+- `stairMesh(layout)` → `MeshData` for treads, risers and stringer sides (closed risers, no handrail in v1).
+- `stairWarnings(params, rise)` → non-blocking codes with values:
+  - `RISER_HIGH` (> 0.20 m), `RISER_LOW` (< 0.13 m), `TREAD_SHORT` (< 0.25 m), `BLONDEL` (2R + T outside
+    0.60–0.66 m), `WIDTH_NARROW` (< 0.80 m), `HEADROOM` (when the stair's footprint lies under a space of the upper
+    level whose floor would be below 2.0 m above the tread, using the upper level's room polygons; warning only).
+  - Regulation values are added in the architecture phase (P3-00 §4); these are comfort guides.
+- Vitest: a straight stair with the owner's numbers (14 risers, 2.805 m, width 0.80) gives 14 risers of 0.20 m; L
+  and U layouts with left and right turns; landing heights; footprint area; warnings per code; degenerate input
+  rejected by the schema.
+
+### A4 Out of scope
+- UI to add or edit stairs (P3-6c), drawing (P3-6b), voids (P3-6d), handrails, winders, spiral, scan seeding.
+
+## 4. Tests
+As in A2 and A3, plus: `homePlan` and `homeDollhouse` ignore STAIR params (no behaviour change until P3-6b), and the
+P3-0 rule test is updated (params now accepted for STAIR, still rejected for others).
+
+## 5. Rev 2 (building-architect review, Sonnet) — overrides §3–§4
+- **R1 Uneven stairs (the owner's stair).** `StairParams` gains optional `steps: { rise, going, flatAfter? }[]`
+  (1–40 entries; rise 0.05–0.40 m, going 0.15–0.60 m, flatAfter 0–10 m). Each entry is one riser, the going of the
+  tread after it and an optional flat after that tread. When `steps` is present it overrides `riserCount`,
+  `treadDepth` and `flightSplit`; `bottomLanding` still gives the first flat. The uniform fields stay as the preset
+  generator. `steps` is for STRAIGHT in v1 (L/U later via `turnAfter`). Test with the owner's measured numbers (14
+  risers 30·19·21·19·18·18·18·18·18·19·19·21.5·25·17 cm; goings and flats from the tape list; width 0.80) and expect
+  `RISER_HIGH`, `RISER_UNEVEN`, `WIDTH_NARROW`.
+- **R2 Definitions.** `origin` = centre of the first riser's face on the lower floor; `bottomLanding` extends
+  backwards from it. Treads = risers − 1 (the last riser lands on the upper floor). `treadDepth` is the going
+  (nosing to nosing). `direction` uses `rotateY` (`home.ts:59`): walking direction = rotateY([1, 0], direction), so
+  0 rad walks toward +X.
+- **R3 Headroom.** No `HEADROOM` warning until P3-6d voids exist; it then measures clear height from the nosing line to
+  the underside of the upper slab only where the stair is under the slab (default slab 0.20 m).
+- **R4 L/U geometry.** `flightGap` (U, 0–0.5 m, default 0.10); the landing sits at `flightSplit × rise`; the L landing
+  is width × `landingDepth`, the U landing is (2·width + flightGap) × `landingDepth`. Also: `topLanding` (0–5 m),
+  `nosing` (0–0.05 m), `openRisers` (bool), `wallSide` ('LEFT' | 'RIGHT' | 'BOTH' | 'NONE') for later handrails.
+- **Warnings** are labelled comfort guides, not regulation. Add `RISER_UNEVEN` (max − min rise > 0.01 m within a
+  flight) and `RISER_COUNT` (sum of rises differs from the floor-height difference by > 0.05 m). `BLONDEL` is
+  evaluated per run (between flats). Future PAİY validation notes (stricter residential limits) go in a code comment,
+  not in the warnings.
+- **R5 Capture-layout PUT.** The PUT also loads `USER` STAIR rows; a desired STAIR whose unordered space pair already
+  has a `USER` STAIR is skipped and reported `USER_EDITED`. e2e: PATCH a CAPTURE stair (→ USER), re-PUT the same
+  layout → one row, still USER, params intact.
+- **R6 Rules.** `connectionShapeError`'s STAIR branch validates with `StairParamsSchema`; other kinds keep `{}` via
+  `connectionParamsSchemaFor(kind)` (grep consumers of `ConnectionParamsSchema` first). Errors: shape problems stay
+  400 `CONNECTION_INVALID`; invalid stair params are 422 `STAIR_PARAMS` with the field path.
+- **R7 Floor heights.** Floor height = `level.elevation + space.elevation`. `addConnection` / PATCH load both and
+  order A (lower) / B (upper); same floor height (|Δ| < 0.10 m) is rejected for STAIR. `totalRise` is removed from
+  the schema: the rise is always derived on read (the level difference), so it never goes stale.
+- **R8 PATCH.** `PATCH /homes/:id/connections/:connectionId` with `UpdateConnectionDto { params?, spaceAId?, spaceBId?,
+  baseUpdatedAt }`, STAIR only; `baseUpdatedAt` is the existing home lock (409 `HOME_CHANGED`). PATCH turns CAPTURE
+  into USER. Update `CreateConnectionDto.params` docs and the Prisma comment.
+- **R9 Engine.** `stairLayout` / `stairMesh` return the existing `MeshData`; `homePlan` and `homeDollhouse` keep
+  ignoring STAIR links until P3-6b (a test asserts it).
+
+## 6. Implementation split (rev 2)
+| Part | Files | Notes |
+|---|---|---|
+| a1 | scene-schema `StairParamsSchema` + `connectionParamsSchemaFor`; API rules, service (add/PATCH, ordering, capture PUT skip), DTOs, controller, e2e, api-client | owns the schema |
+| a2 | scene-engine `stairs.ts` + tests (layout, mesh, warnings) | codes against §3 A1 + §5 types; imports the schema once a1 lands |
