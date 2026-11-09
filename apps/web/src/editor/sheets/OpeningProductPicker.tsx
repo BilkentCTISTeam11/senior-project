@@ -170,9 +170,12 @@ export function OpeningProductPicker({
                   : t('editor.openingProducts.swingSet', { swing: t(`rooms.openings.swings.${fit.patch.swing}`) })}
               </span>
             )}
-            {/* Only when the pick really changes the sill (a balcony door on a raised-sill opening); an unchanged sill says nothing. */}
-            {!fit.blocked && opening.type === 'DOOR' && fit.patch && Math.abs(fit.patch.sillHeight - opening.sillHeight) > 1e-3 && (
-              <span className="block text-ink-500">{t('editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}</span>
+            {/* Only when the pick really changes the sill (a balcony door on a raised-sill opening, a window whose spec sill - the denizlik - differs
+                from the opening's); an unchanged sill says nothing. CV2-16g2a: windows too, so the user reads "Denizlik yüksekliği 90 cm olacak" before picking. */}
+            {!fit.blocked && fit.patch && Math.abs(fit.patch.sillHeight - opening.sillHeight) > 1e-3 && (
+              <span className="block text-ink-500">
+                {t(opening.type === 'WINDOW' ? 'editor.openingProducts.sillSetWindow' : 'editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}
+              </span>
             )}
           </p>
           <p className="mt-1 text-[13px] font-semibold">{formatPrice(product.price, product.currency)}</p>

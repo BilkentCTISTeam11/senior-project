@@ -179,3 +179,55 @@ it('names the other designs of the room', async () => {
   });
   expect(texts()).toContain('2 diğer tasarım bu odayı kullanıyor');
 });
+
+// CV2-16g2a (spec rev 2 section 8.4): a window product's spec sill (the denizlik, 0.90 m) is applied on pick, so the card says so first.
+const pvcWindow: EditorProduct = {
+  ...door,
+  id: '00000000-0000-4000-8000-0000000000w9',
+  slug: 'pvc-pencere',
+  name: 'PVC Pencere, Tek Kanat Vasistas, Beyaz — 90 × 120 cm',
+  width: 0.9,
+  height: 1.22,
+  opening: {
+    productId: '00000000-0000-4000-8000-0000000000w9',
+    openingType: 'WINDOW',
+    operation: 'TILT_TURN',
+    clearWidth: 0.9,
+    clearHeight: 1.2,
+    sillHeight: 0.9,
+  },
+};
+const windowOpening = { id: 'o1', type: 'WINDOW' as const, width: 0.9, height: 1.22, sillHeight: 0.9, offset: 1, swing: 'NONE' as const };
+const withWindow = () =>
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [pvcWindow] : { items: [pvcWindow], page: 1, pageSize: 40, total: 1 },
+  );
+
+it('a window product whose sill differs from the opening says "Denizlik yüksekliği 90 cm olacak" before picking and applies it', async () => {
+  withWindow();
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...windowOpening, sillHeight: 0.6 }, context, pvcWindow.name);
+  expect(texts()).toContain('Denizlik yüksekliği 90 cm olacak');
+  expect(texts()).not.toContain('Yerden yükseklik'); // the door wording is not used for a window
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: pvcWindow.id }), expect.objectContaining({ sillHeight: 0.9 }));
+});
+
+it('a window product on an opening that already has its sill says nothing about the sill', async () => {
+  withWindow();
+  await renderPicker(async () => true, windowOpening, context, pvcWindow.name);
+  expect(texts()).toContain('Tam uyar');
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+  expect(texts()).not.toContain('Yerden yükseklik');
+});
+
+it('the sill note reads in English too', async () => {
+  await i18n.changeLanguage('en');
+  try {
+    withWindow();
+    await renderPicker(async () => true, { ...windowOpening, sillHeight: 0.6 }, context, pvcWindow.name);
+    expect(texts()).toContain('Window sill height will be 90 cm');
+  } finally {
+    await i18n.changeLanguage('tr');
+  }
+});
