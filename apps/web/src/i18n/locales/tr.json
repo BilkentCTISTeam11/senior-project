@@ -3046,6 +3046,7 @@
     },
     "ceilingStep": {
       "tapHint": "Basamak çizgisinin iki ucuna dokun.",
+      "slopeHint": "Eğimli geçişte bu çizgi, tavanın alçalmaya başladığı yerdir.",
       "pickSide": "Alçak tarafı seç: planda 1 veya 2 numaralı parça.",
       "planLabel": "Tavan basamağı planı",
       "side": "Alçak taraf",
@@ -3065,6 +3066,25 @@
       "errors": {
         "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor",
         "CEILING_SPLIT_INVALID": "Çapraz basamak artık odaya sığmıyor"
+      }
+    },
+    "ceilingTransition": {
+      "label": "Geçiş",
+      "options": {
+        "NONE": "Dik",
+        "CHAMFER": "Eğimli",
+        "FULL": "Tamamen eğimli"
+      },
+      "run": "Eğim genişliği (cm)",
+      "runRange": "Uygun aralık: {{min}}–{{max}} cm",
+      "angle": "≈ {{angle}}°",
+      "fullLine": "Tavan bu çizgiden en uzak noktaya doğru {{drop}} cm alçalır (≈ {{angle}}°)",
+      "errors": {
+        "run": "Eğim genişliği sıfırdan büyük bir sayı olmalı.",
+        "angleRange": "Bu alçalma için eğim genişliği {{min}}–{{max}} cm arasında olmalı.",
+        "frameNarrower": "Eğim, kenar genişliğinden dar olmalı.",
+        "chamfer": "Eğim bu alana sığmıyor. Eğim genişliğini azalt ya da Dik geçişi seç.",
+        "full": "Tamamen eğimli tavan bu şekle uymuyor. Çizgiyi taşı ya da Eğimli geçişi seç."
       }
     },
     "ceilingFrame": {

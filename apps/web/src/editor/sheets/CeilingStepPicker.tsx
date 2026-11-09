@@ -6,6 +6,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { labelPoint } from '../polygonLabel';
+import type { TransitionDraft } from './ceilingTransitionDraft';
 
 /** A tap within this distance (metres) of a corner snaps to it, within `WALL_SNAP` of a wall to that wall. */
 const CORNER_SNAP = 0.15;
@@ -23,6 +24,8 @@ export type StepDraft = {
   b: StepPoint | null;
   side: 1 | -1 | null;
   elevation: string;
+  /** LV-5e: the "Geçiş" choice; absent means a vertical riser. Carried through every edit of the picker. */
+  transition?: TransitionDraft;
 };
 
 /** Snaps a room point to the nearest corner, else to the nearest wall (within `tolerance`), else rounds it to 1 cm. */
@@ -235,6 +238,8 @@ export function CeilingStepPicker({
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
   const hintId = useId();
+  // The line is where the ceiling starts to drop only for a slope, so the extra hint is shown only then.
+  const sloped = Boolean(draft.transition && draft.transition.kind !== 'NONE');
   const groupName = useId();
   useEffect(() => {
     if (autoFocus) rootRef.current?.focus();
@@ -285,7 +290,7 @@ export function CeilingStepPicker({
   return (
     <div ref={rootRef} tabIndex={-1} className="min-w-0 space-y-3 outline-none" data-testid="ceiling-step-picker">
       <p id={hintId} className="text-xs text-ink-500">
-        {ready ? t('editor.ceilingStep.pickSide') : t('editor.ceilingStep.tapHint')}
+        {ready ? t('editor.ceilingStep.pickSide') : sloped ? `${t('editor.ceilingStep.tapHint')} ${t('editor.ceilingStep.slopeHint')}` : t('editor.ceilingStep.tapHint')}
       </p>
       <svg
         data-testid="ceiling-step-plan"

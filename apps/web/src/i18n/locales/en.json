@@ -3046,6 +3046,7 @@
     },
     "ceilingStep": {
       "tapHint": "Tap the two ends of the step line.",
+      "slopeHint": "With a sloped transition this line is where the ceiling starts to drop.",
       "pickSide": "Choose the lower side: piece 1 or 2 on the plan.",
       "planLabel": "Ceiling step plan",
       "side": "Lower side",
@@ -3065,6 +3066,25 @@
       "errors": {
         "NO_SPLIT": "This line does not divide the room in two",
         "CEILING_SPLIT_INVALID": "The diagonal step no longer fits the room"
+      }
+    },
+    "ceilingTransition": {
+      "label": "Transition",
+      "options": {
+        "NONE": "Vertical",
+        "CHAMFER": "Sloped",
+        "FULL": "Fully sloped"
+      },
+      "run": "Slope width (cm)",
+      "runRange": "Allowed range: {{min}}–{{max}} cm",
+      "angle": "≈ {{angle}}°",
+      "fullLine": "The ceiling drops {{drop}} cm towards the point farthest from this line (≈ {{angle}}°)",
+      "errors": {
+        "run": "The slope width must be a number greater than zero.",
+        "angleRange": "For this drop the slope width must be between {{min}} and {{max}} cm.",
+        "frameNarrower": "The slope must be narrower than the border width.",
+        "chamfer": "The slope does not fit this area. Reduce the slope width or choose Vertical.",
+        "full": "A fully sloped ceiling does not fit this shape. Move the line or choose Sloped."
       }
     },
     "ceilingFrame": {

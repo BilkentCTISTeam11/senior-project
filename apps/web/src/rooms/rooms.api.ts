@@ -126,6 +126,10 @@ export const useCreateFromTemplate = () =>
     api<RoomView>('/rooms/from-template', { method: 'POST', body: input }),
   );
 
+type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> & {
+  transition?: T['transition'] | null;
+};
+
 export const useUpdateRoom = () =>
   useRoomMutation(
     ({
@@ -140,8 +144,9 @@ export const useUpdateRoom = () =>
         floorPolygon?: Vec2[];
         openings?: OpeningInput[];
         raisedAreas?: RaisedArea[];
-        ceilingAreas?: CeilingArea[];
-        ceilingFrame?: CeilingFrame | null;
+        // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
+        ceilingAreas?: WireTransition<CeilingArea>[];
+        ceilingFrame?: WireTransition<CeilingFrame> | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
       };

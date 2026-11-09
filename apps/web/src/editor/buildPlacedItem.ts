@@ -1,6 +1,5 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
-  ceilingElevationAt,
   clampFootprintToPolygon,
   floorElevationAt,
   geometricSize,
@@ -8,6 +7,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
+import { lowestCeilingOverFootprint } from './lowestCeilingOverItem';
 
 export interface PlacementPose {
   position: Pick<Vec3, 'x' | 'z'> & Partial<Pick<Vec3, 'y'>>;
@@ -82,7 +82,11 @@ export function buildPlacedItem(
     cx = clamped.cx;
     cz = clamped.cz;
   }
-  const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - size.height);
+  // The lowest ceiling over the item's footprint (LV-5e), the same rule the validator applies.
+  const maxY = Math.max(
+    0,
+    lowestCeilingOverFootprint(room, cx, cz, size, rotationY) - size.height,
+  );
   const y =
     anchor === 'CEILING'
       ? maxY

@@ -1,7 +1,9 @@
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ceilingAreaOutline,
+  ceilingFaces,
   ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
@@ -16,12 +18,43 @@ import { useEditorStore } from './editor.store';
 import { labelPoint } from './polygonLabel';
 import { formatCm, formatDims } from './measure';
 
+const ON_WALL_EPS = 1e-4;
+const onSegment = (p: readonly number[], a: readonly number[], b: readonly number[]) => {
+  const dx = b[0]! - a[0]!;
+  const dz = b[1]! - a[1]!;
+  const len2 = dx * dx + dz * dz;
+  const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dz) / len2));
+  return Math.hypot(p[0]! - (a[0]! + u * dx), p[1]! - (a[1]! + u * dz)) < ON_WALL_EPS;
+};
+
+/**
+ * The low edge of a sloped face: an edge whose BOTH vertices are at the face's lowest height, and which is not on a
+ * room wall. A face whose lowest point is a single corner (a FULL triangle) or whose low side is a wall has none.
+ */
+function lowEdgeOf(
+  face: { outline: readonly [number, number][]; y: readonly number[] },
+  walls: readonly { start: readonly number[]; end: readonly number[] }[],
+): [[number, number], [number, number]] | null {
+  const n = face.outline.length;
+  const lowest = Math.min(...face.y);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if (face.y[i]! > lowest + 1e-6 || face.y[j]! > lowest + 1e-6) continue;
+    const a = face.outline[i]!;
+    const b = face.outline[j]!;
+    if (walls.some((w) => onSegment(a, w.start, w.end) && onSegment(b, w.start, w.end))) continue;
+    return [a, b];
+  }
+  return null;
+}
+
 /**
  * Screen 12 — annotated floor plan [FR-DSN-17/18/19]: wall lengths, openings, footprints of
  * placed and captured items; tapping selects and reveals clearances; dragging disabled.
  */
 export function FloorPlanView() {
   const { t } = useTranslation();
+  const hatchId = `slope-hatch-${useId().replace(/:/g, '')}`;
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
@@ -158,6 +191,40 @@ export function FloorPlanView() {
               </g>
             );
           })()}
+        {/* LV-5e: the inclined faces of a sloped ceiling, from the engine's faces: a light hatch and a dashed low edge. */}
+        {(() => {
+          const slopes = ceilingFaces(room).filter((face) => face.kind === 'SLOPE');
+          if (slopes.length === 0) return null;
+          return (
+            <g data-testid="ceiling-slope-plan" pointerEvents="none">
+              <defs>
+                <pattern id={hatchId} width={0.12} height={0.12} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1={0} y1={0} x2={0} y2={0.12} stroke="#3a5f86" strokeWidth={0.02} />
+                </pattern>
+              </defs>
+              {slopes.map((face, index) => {
+                const low = lowEdgeOf(face, walls);
+                return (
+                  <g key={index} data-testid="ceiling-slope-face">
+                    <polygon points={face.outline.map((p) => p.join(',')).join(' ')} fill={`url(#${hatchId})`} fillOpacity={0.55} stroke="none" />
+                    {low && (
+                      <line
+                        data-testid="ceiling-slope-low-edge"
+                        x1={low[0][0]}
+                        y1={low[0][1]}
+                        x2={low[1][0]}
+                        y2={low[1][1]}
+                        stroke="#3a5f86"
+                        strokeWidth={0.045}
+                        strokeDasharray="0.15 0.1"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })()}
         {/* Wall lengths (FR-DSN-18) */}
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;

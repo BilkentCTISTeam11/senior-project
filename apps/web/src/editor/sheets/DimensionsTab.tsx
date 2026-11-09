@@ -28,6 +28,16 @@ import { toOpeningInput } from '../openingInput';
 import { resizeOpenings } from '../resizeOpenings';
 import { toErrorText } from '../../lib/errorText';
 import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepPicker';
+import { CeilingTransitionSection } from './CeilingTransitionField';
+import {
+  applyDropTransition,
+  draftFromTransition,
+  isFrameIssue,
+  switchDropMode,
+  withoutTransitionIssues,
+  withTransitionKey,
+  type TransitionDraft,
+} from './ceilingTransitionDraft';
 
 const cm = (m: number) => String(Math.round(m * 100));
 type AreaDraft = {
@@ -39,6 +49,8 @@ type AreaDraft = {
   width: string;
   depth: string;
   elevation: string;
+  /** LV-5e: the "Geçiş" choice; absent means a vertical riser. */
+  transition?: TransitionDraft;
 };
 const toDraft = (area: RaisedArea & Partial<Pick<CeilingArea, 'polygon'>>): AreaDraft => ({
   ...(area.polygon ? { source: area as CeilingArea } : {}),
@@ -82,10 +94,11 @@ function parseAreaDraft(draft: AreaDraft): CeilingArea | null {
 // Whole-room ceiling frame ("asma tavan", task 15 follow-up): a border of `width` around the
 // room's own walls drops by `elevation`, automatically following the room's shape — no position or
 // size of its own, unlike a positioned ceiling/floor area.
-type FrameDraft = { width: string; elevation: string };
+type FrameDraft = { width: string; elevation: string; transition?: TransitionDraft };
 const toFrameDraft = (frame: CeilingFrame): FrameDraft => ({
   width: cm(frame.width),
   elevation: cm(frame.elevation),
+  transition: draftFromTransition(frame.transition),
 });
 function parseFrame(draft: FrameDraft): CeilingFrame | null {
   const width = Number(draft.width) / 100;
@@ -119,10 +132,11 @@ function draftFromCeilingArea(area: CeilingArea): CeilingDropDraft {
         b: { p: area.split.b },
         side: area.split.side,
         elevation: cm(area.elevation),
+        transition: draftFromTransition(area.transition),
       },
     };
   }
-  return { mode: 'area', area: toDraft(area) };
+  return { mode: 'area', area: { ...toDraft(area), transition: draftFromTransition(area.transition) } };
 }
 function initialDropDraft(document: RoomDocument | null | undefined): CeilingDropDraft | null {
   if (document?.ceilingFrame) return { mode: 'frame', frame: toFrameDraft(document.ceilingFrame) };
@@ -231,9 +245,9 @@ export function DimensionsTab() {
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
   const [ceilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
-    { code: string; message: string }[]
+    { code: string; message: string; areaId?: string }[]
   >([]);
-  const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string }[]>(
+  const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string; areaId?: string }[]>(
     [],
   );
   const [focusStep, setFocusStep] = useState(false);
@@ -302,8 +316,14 @@ export function DimensionsTab() {
       setFieldError(t('editor.ceilingFrame.invalidNumbers'));
       return;
     }
+    // LV-5e: the draft's slope goes onto the parsed area / frame; a run that is not a number stops the save here.
+    const sendable = applyDropTransition(ceilingDropDraft, dropped, frame);
+    if (!sendable) {
+      setFieldError(t('editor.ceilingTransition.errors.run'));
+      return;
+    }
     const raisedAreas = raised ? [raised] : [];
-    const ceilingAreas = dropped ? [dropped] : [];
+    const ceilingAreas = sendable.dropped ? [sendable.dropped] : [];
     const areaIssues = validateRaisedAreas({ floorPolygon, ceilingHeight: ceiling, raisedAreas });
     if (areaIssues.length > 0) return;
     const ceilingAreaIssues = validateCeilingAreas({
@@ -311,7 +331,7 @@ export function DimensionsTab() {
       ceilingHeight: ceiling,
       ceilingAreas,
       raisedAreas,
-      ceilingFrame: frame ?? undefined,
+      ceilingFrame: sendable.frame ?? undefined,
     });
     if (ceilingAreaIssues.length > 0) return;
     const resized = resizedOpenings(floorPolygon);
@@ -327,8 +347,9 @@ export function DimensionsTab() {
           ceilingHeight: ceiling,
           floorPolygon,
           raisedAreas,
-          ceilingAreas,
-          ceilingFrame: frame,
+          // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
+          ceilingAreas: ceilingAreas.map(withTransitionKey),
+          ceilingFrame: sendable.frame && withTransitionKey(sendable.frame),
           // Without `openings` the API keeps the stored offsets, so a remap is sent in full, with every id (§5.5 point 3).
           ...(resized?.changed ? { openings: resized.openings.map(toOpeningInput) } : {}),
         },
@@ -384,8 +405,9 @@ export function DimensionsTab() {
         Array.isArray(error.details)
       ) {
         const details = error.details as CeilingAreaIssue[];
-        setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
-        setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
+        // A frame issue has no areaId (LV-5e): routed by that, not only by the CEILING_FRAME code prefix.
+        setServerCeilingAreaIssues(details.filter((d) => !isFrameIssue(d)));
+        setServerFrameIssues(details.filter(isFrameIssue));
       } else if (
         isApiError(error) &&
         error.code === 'STRUCTURE_INVALID' &&
@@ -430,18 +452,22 @@ export function DimensionsTab() {
         ? stepResult
         : null;
   const parsedFrame = ceilingDropDraft?.mode === 'frame' ? parseFrame(ceilingDropDraft.frame) : null;
+  // LV-5e: the precheck runs on the draft WITH its slope; a run that is not a number is shown by the Geçiş field.
+  const checked = applyDropTransition(ceilingDropDraft, parsedCeilingArea, parsedFrame);
+  const runInvalid = !checked;
+  const prechecked = checked ?? { dropped: parsedCeilingArea, frame: parsedFrame };
   const combinedCeilingIssues =
-    (parsedCeilingArea || parsedFrame) && Number.isFinite(draftCeiling)
+    (prechecked.dropped || prechecked.frame) && Number.isFinite(draftCeiling)
       ? validateCeilingAreas({
           floorPolygon: nextPolygon() ?? room.floorPolygon,
           ceilingHeight: draftCeiling,
-          ceilingAreas: parsedCeilingArea ? [parsedCeilingArea] : [],
+          ceilingAreas: prechecked.dropped ? [prechecked.dropped] : [],
           raisedAreas: parsedArea ? [parsedArea] : [],
-          ceilingFrame: parsedFrame ?? undefined,
+          ceilingFrame: prechecked.frame ?? undefined,
         })
       : [];
   const displayCeilingAreaIssues = [
-    ...combinedCeilingIssues.filter((i) => !i.code.startsWith('CEILING_FRAME')),
+    ...combinedCeilingIssues.filter((i) => !isFrameIssue(i)),
     ...serverCeilingAreaIssues,
   ];
   // The step's line no longer fits the room (an edit here, or the server's 400): move it or remove it, never drop it silently.
@@ -455,11 +481,14 @@ export function DimensionsTab() {
     ceilingDropDraft?.mode === 'area' &&
     Boolean(ceilingDropDraft.area.source) &&
     displayCeilingAreaIssues.some((i) => i.code === 'CEILING_AREA_OUTSIDE' || i.code === 'CEILING_POLYGON_INVALID');
-  const stepIssues = displayCeilingAreaIssues.filter((i) => i.code !== 'CEILING_SPLIT_INVALID');
+  // Slope problems are shown by the "Geçiş" control itself, not twice.
+  const plainAreaIssues = withoutTransitionIssues(displayCeilingAreaIssues);
+  const stepIssues = plainAreaIssues.filter((i) => i.code !== 'CEILING_SPLIT_INVALID');
   const displayFrameIssues = [
-    ...combinedCeilingIssues.filter((i) => i.code.startsWith('CEILING_FRAME')),
+    ...combinedCeilingIssues.filter(isFrameIssue),
     ...serverFrameIssues,
   ];
+  const plainFrameIssues = withoutTransitionIssues(displayFrameIssues);
 
   return (
     <div className="space-y-4">
@@ -619,12 +648,13 @@ export function DimensionsTab() {
                   setFocusStep(mode === 'step');
                   setServerCeilingAreaIssues([]);
                   setServerFrameIssues([]);
+                  // The slope follows the user across modes (CHAMFER with its run; FULL only where allowed).
                   setCeilingDropDraft(
-                    mode === 'area'
-                      ? { mode: 'area', area: defaultAreaDraft(xs, zs) }
-                      : mode === 'frame'
-                        ? { mode: 'frame', frame: defaultFrameDraft() }
-                        : { mode: 'step', step: defaultStepDraft() },
+                    switchDropMode(ceilingDropDraft, mode, {
+                      area: defaultAreaDraft(xs, zs),
+                      frame: defaultFrameDraft(),
+                      step: defaultStepDraft(),
+                    }),
                   );
                 }}
               >
@@ -684,7 +714,7 @@ export function DimensionsTab() {
           </Alert>
         )}
         {ceilingDropDraft?.mode === 'area' && !outlineGone &&
-          displayCeilingAreaIssues.map((issue, index) => (
+          plainAreaIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
               {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
             </Alert>
@@ -766,11 +796,26 @@ export function DimensionsTab() {
           <Alert tone="danger">{t('editor.ceilingFrame.invalidNumbers')}</Alert>
         )}
         {ceilingDropDraft?.mode === 'frame' &&
-          displayFrameIssues.map((issue, index) => (
+          plainFrameIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
               {t(`editor.ceilingFrame.errors.${issue.code}`, { defaultValue: issue.message })}
             </Alert>
           ))}
+        {ceilingDropDraft && !outlineGone && !stepGone && (
+          <CeilingTransitionSection
+            draft={ceilingDropDraft}
+            setDraft={setCeilingDropDraft}
+            floorPolygon={nextPolygon() ?? room.floorPolygon}
+            ceilingHeight={draftCeiling}
+            baseArea={parsedCeilingArea}
+            areaIssues={displayCeilingAreaIssues}
+            frameIssues={displayFrameIssues}
+            onEdit={() => {
+              setServerCeilingAreaIssues([]);
+              setServerFrameIssues([]);
+            }}
+          />
+        )}
       </section>
       <p className="text-sm text-ink-700">
         {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong>
@@ -800,6 +845,7 @@ export function DimensionsTab() {
             (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
             (ceilingDropDraft?.mode === 'step' && (!parsedCeilingArea || stepGone)) ||
             (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
+            runInvalid ||
             combinedCeilingIssues.length > 0 ||
             (openingPlan && (openingPlan.tooWide > 0 || openingPlan.overlapping > 0)),
         )}

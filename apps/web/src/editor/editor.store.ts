@@ -90,6 +90,7 @@ import {
   repairDetachedWallItems,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
+import { lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { isPickerMember } from '../catalog/family';
@@ -635,11 +636,7 @@ export function validateEditorScene(
   });
 }
 
-/**
- * The lowest local ceiling over an item's footprint — its centre and four corners, as the
- * validator's VERTICAL_BOUNDARY check samples it (CV2-07b D4/C7) — so a default or clamped height
- * never pokes through a dropped-ceiling edge the centre alone would miss.
- */
+/** The lowest local ceiling over an item's footprint (LV-5e: per-face minimum, see lowestCeilingOverItem.ts). */
 function lowestCeilingOver(
   room: RoomDocument,
   x: number,
@@ -647,12 +644,7 @@ function lowestCeilingOver(
   size: { width: number; depth: number },
   rotationY: number,
 ): number {
-  return Math.min(
-    ceilingElevationAt(room, x, z),
-    ...footprintCorners({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).map(
-      ([px, pz]) => ceilingElevationAt(room, px, pz),
-    ),
-  );
+  return lowestCeilingOverFootprint(room, x, z, size, rotationY);
 }
 
 /** Metres: how far an item taken off its wall is first stepped into the room (D6). */
@@ -806,6 +798,7 @@ export function capturedReplaceRefusal(
       product,
       product.categorySlug,
       geometricSize(product),
+      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
       ceilingElevationAt(room, object.position.x, object.position.z),
       { walls: wallsOf(room.floorPolygon) },
     );
@@ -871,6 +864,7 @@ export function familySwapRefusal(
       product,
       product.categorySlug,
       geometricSize(product),
+      // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
       ceilingElevationAt(room, item.position.x, item.position.z),
       { walls: wallsOf(room.floorPolygon) },
     );
@@ -2025,7 +2019,7 @@ const state: EditorState = {
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
     // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
     // ceiling by default instead of assuming the room's full height.
-    const ceiling = ceilingElevationAt(room, cx, cz);
+    const ceiling = lowestCeilingOverItem(room, { anchor, rotationY: 0, wallIndex, position: { x: cx, z: cz } }, size);
     const maxY = Math.max(0, ceiling - size.height);
     const y =
       anchor === 'CEILING'
@@ -2112,7 +2106,10 @@ const state: EditorState = {
         mx = baseX + member.offsetX;
         mz = baseZ + member.offsetZ;
       }
-      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - size.height);
+      const maxY = Math.max(
+        0,
+        lowestCeilingOverItem(room, { anchor, rotationY: member.rotationDelta, wallIndex, position: { x: mx, z: mz } }, size) - size.height,
+      );
       // A WALL member keeps the fixed 1.4 m base: the vendor authored its offsetY against it (D9).
       const naturalY =
         anchor === 'CEILING'
@@ -2207,7 +2204,7 @@ const state: EditorState = {
     const pinned = pinnedHeight(room, { position: { x, y: 0, z }, anchor: item.anchor }, product);
     const maxY = Math.max(
       0,
-      lowestCeilingOver(room, x, z, size, placedItemRotationY(item, room.floorPolygon)) -
+      lowestCeilingOverItem(room, { ...item, wallIndex: wall?.index ?? item.wallIndex, position: { x, z } }, size) -
         size.height,
     );
     const y =
@@ -2427,6 +2424,7 @@ const state: EditorState = {
         product,
         product.categorySlug,
         geometricSize(product),
+        // LV-5e: the footprint after the remount is unknown here, so the wall rule reads the centre.
         ceilingElevationAt(room, item.position.x, item.position.z),
       );
       if (!refusal.ok) {
@@ -2467,7 +2465,7 @@ const state: EditorState = {
     const size = geometricSize(product);
     const maxY = Math.max(
       0,
-      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
+      lowestCeilingOverItem(room, item, size) - size.height,
     );
     const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
