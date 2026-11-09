@@ -1,13 +1,32 @@
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { MapPin, Navigation, Store, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  ChevronDown,
+  LayoutGrid,
+  MapPin,
+  Navigation,
+  Store,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type SelectHTMLAttributes,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { useAllMapLocations, useMapLocations } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { Chip } from '../components/ui/Chip';
-import { Select } from '../components/ui/Field';
+import { cn } from '../lib/cn';
 import { PageHeader } from '../components/ui/PageHeader';
 import { MAP_STYLE_URL } from '../geo/mapStyle';
 import { cityWithStores } from '../geo/locationForCity';
@@ -262,47 +281,55 @@ export function MapPage() {
         back
         backLabel={t('common.back')}
       />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Select
-          ref={citySelectRef}
-          label={t('map.filters.location')}
-          value={city ?? ''}
-          onChange={(event) => setParam('city', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allTurkey')}</option>
-          {cityOptions.map((option) => (
-            <option key={foldCity(option.name)} value={option.name}>
-              {option.name} ({option.count})
-            </option>
-          ))}
-        </Select>
-        <Select
-          ref={vendorSelectRef}
-          label={t('map.filters.vendor')}
-          value={vendor ?? ''}
-          onChange={(event) => setParam('vendor', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allVendors')}</option>
-          {vendorOptions.map((option) => (
-            <option key={option.slug} value={option.slug}>
-              {option.name} ({option.count})
-            </option>
-          ))}
-        </Select>
-        <Select
-          ref={categorySelectRef}
-          label={t('map.filters.category')}
-          hint={t('map.filters.categoryHint')}
-          value={category ?? ''}
-          onChange={(event) => setParam('category', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allCategories')}</option>
-          {categoryOptions.map((option) => (
-            <option key={option.id} value={option.slug}>
-              {option.name}
-            </option>
-          ))}
-        </Select>
+      <div className="mb-4 rounded-2xl border border-ink-200 bg-white p-1.5 shadow-sm">
+        <div className="grid grid-cols-1 gap-1 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-ink-100">
+          <FilterSelect
+            icon={MapPin}
+            active={Boolean(city)}
+            ref={citySelectRef}
+            label={t('map.filters.location')}
+            value={city ?? ''}
+            onChange={(event) => setParam('city', event.target.value || undefined)}
+          >
+            <option value="">{t('map.filters.allTurkey')}</option>
+            {cityOptions.map((option) => (
+              <option key={foldCity(option.name)} value={option.name}>
+                {option.name} ({option.count})
+              </option>
+            ))}
+          </FilterSelect>
+          <FilterSelect
+            icon={Store}
+            active={Boolean(vendor)}
+            ref={vendorSelectRef}
+            label={t('map.filters.vendor')}
+            value={vendor ?? ''}
+            onChange={(event) => setParam('vendor', event.target.value || undefined)}
+          >
+            <option value="">{t('map.filters.allVendors')}</option>
+            {vendorOptions.map((option) => (
+              <option key={option.slug} value={option.slug}>
+                {option.name} ({option.count})
+              </option>
+            ))}
+          </FilterSelect>
+          <FilterSelect
+            icon={LayoutGrid}
+            active={Boolean(category)}
+            ref={categorySelectRef}
+            label={t('map.filters.category')}
+            hint={t('map.filters.categoryHint')}
+            value={category ?? ''}
+            onChange={(event) => setParam('category', event.target.value || undefined)}
+          >
+            <option value="">{t('map.filters.allCategories')}</option>
+            {categoryOptions.map((option) => (
+              <option key={option.id} value={option.slug}>
+                {option.name}
+              </option>
+            ))}
+          </FilterSelect>
+        </div>
       </div>
 
       {hasFilters && (
@@ -458,3 +485,45 @@ export function MapPage() {
     </section>
   );
 }
+
+/** One field of the store filter bar: icon, small caption and the value, as a single hoverable segment. */
+const FilterSelect = forwardRef<
+  HTMLSelectElement,
+  {
+    icon: LucideIcon;
+    label: string;
+    hint?: string;
+    active: boolean;
+    children: ReactNode;
+  } & SelectHTMLAttributes<HTMLSelectElement>
+>(function FilterSelect({ icon: Icon, label, hint, active, children, ...rest }, ref) {
+  const id = useId();
+  return (
+    <div className="relative flex items-center gap-3 rounded-xl px-4 py-2.5 transition-colors focus-within:bg-ink-50 hover:bg-ink-50">
+      <Icon
+        className={cn('size-5 shrink-0', active ? 'text-emerald-600' : 'text-ink-400')}
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1">
+        <label htmlFor={id} className="block text-xs font-semibold text-ink-500">
+          {label}
+        </label>
+        <select
+          ref={ref}
+          id={id}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          className="w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-[15px] font-medium text-ink-950 focus:outline-none"
+          {...rest}
+        >
+          {children}
+        </select>
+        {hint && (
+          <p id={`${id}-hint`} className="sr-only">
+            {hint}
+          </p>
+        )}
+      </div>
+      <ChevronDown className="pointer-events-none size-4 shrink-0 text-ink-400" aria-hidden />
+    </div>
+  );
+});
