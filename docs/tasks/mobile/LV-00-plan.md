@@ -93,16 +93,17 @@ window. All LV commits are local; nothing is pushed.
 ### Decisions still open (§9)
 
 - 1 (does LV absorb M8-11b and M8-15) — open; nothing depends on it yet.
-- 3 (calibration data) — **must be answered before the LV-1 spec.** With channel B the question is concrete: may a
-  DEBUG build keep, on the owner's phone only, the per-cell height grid of a scan (5 cm cells with heights and counts,
-  no image) so thresholds can be re-tuned without re-scanning? A height grid shows the shape of furniture; CON-12
-  allows derived numbers but forbids a stored reconstruction, so this needs the owner's word.
+- 3 (calibration data) — **decided by the owner, 2026-11-10: yes ("saklansın").** A DEBUG build may keep, on the
+  owner's phone only, the per-cell height grid of a scan (5 cm cells with heights and counts, no image), so thresholds
+  can be re-tuned without re-scanning. Limits for the LV-1 spec: DEBUG builds only, never uploaded, stored with the raw
+  scan under its retention rule (last 10 scans, 14 days), deletable from Ayarlar → Ham taramalar, and absent from
+  Release (release guard).
 - 3b (N areas, polygon limits) and 4 (consent text) — open; needed before LV-4 and LV-3.
 
 ### Order from here
 
 1. Finish LV-5e: commit m1b, fix the stale-client guards, build the web part (m2), owner's manual test.
-2. LV-1 spec (after decision 3), with the two new measurements above.
+2. LV-1 spec (decision 3 is made), with the two new measurements above.
 3. LV-2, LV-3 and LV-3s as planned.
 
 ## Context
