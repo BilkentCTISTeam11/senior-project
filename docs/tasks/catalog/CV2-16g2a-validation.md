@@ -30,6 +30,19 @@ This is the **import, editor and engine side only**. The Blender generator (`gen
    primitive (`joinPrimitives`) and drops `Spacer` before the generic derivation; `openingMobileGlassMismatch` (pure, in `opening-sets.ts`, used by the loader and by `verifyOpeningDelta`) accepts the merged
    mobile GLB (glass names equal, one glass primitive per glass material, no new material) and keeps the strict rule for g1a and g3a. A frozen mobile derivative supplied with `--mobile-dir` is checked, not rebuilt.
 6. **Engine** (`windowG2a.test.ts`): tests only, no engine change.
+7. **Review round (two independent reviews applied)**
+   - **Section 8.1 on the measured record:** the registry's optional `recordCheck` (g2a: `g2aRecordViolation`) is run by `verifyOpeningDelta` (next to `assertOpeningRecordMatchesSet`) and by the loader
+     (`convertOpeningFixtures`). It refuses, with `opening_dimensions_mismatch`, an outer width off the nominal (+-0.003), a height off nominal + 0.02, outer size different from the bounds, min y over 0.001, an
+     x-centre over 0.002, z beyond +-0.10, depth over the cap and the triangle caps. g1a and g3a have no `recordCheck`. Tested: a model 6 cm wider is refused by the loader and by the verifier (frozen data built
+     with the loader's copy of the check switched off).
+   - **Merged mobile rule:** the sorted non-glass mobile names must equal the primary's non-glass names minus the spacer (`Spacer`, `Spacer.001` ...: `isMobileDroppedMaterial`); a dropped `Handle` or `Frame`, or a
+     leftover `Spacer`, is refused.
+   - **Receipt reader:** a missing or malformed `measured` is `opening_receipt_mismatch`; `outer` must equal `max - min` per axis (+-0.003), which also ties `outer.depth` to z.
+   - **`mergeGlassPanes`:** `Spacer` matched as `/^Spacer(\.\d+)?$/`; two distinct `Glass` material objects that differ in any parameter (base colour, transmission, ior, volume, attenuation ...) throw
+     `opening_mobile_glass_merge_failed` (equal ones are unified and keep their extensions); panes of one glass material in different meshes throw `opening_mobile_glass_split`.
+   - **Picker:** the sill note follows the rounded centimetres the user reads (`cm(patch) !== cm(opening)`), with a RESIZE-pick test. The door note keeps its existing wording ("olur"): changing it would change
+     an existing door test's expectation, so the doors were left alone.
+   - **Cleanup:** the dead `openingNameTr` export is removed; the prettier reflow hunks in `generate-seed-data.mjs` are reverted, keeping only the g2a overlay lines.
 
 ## Known gaps (accepted, recorded)
 
@@ -48,11 +61,12 @@ Run in `/Users/ulasctmac/projects/wt-16g2a-imp` after `pnpm install --frozen-loc
 
 | package | command | result |
 |---|---|---|
-| catalog-manifest | `pnpm exec vitest run`, `tsc --noEmit`, `pnpm seed-data:check` | 30 files, 889 passed / 4 skipped (new `opening-g2a.test.ts` 26: tables, 12 families, prices and mutations per code, defaults file and shas, sources drift, receipts, registry, mobile glass modes, gate cases incl. section 8.9); `tsc` clean; `seed-data:check` clean; `dist/index.cjs` size cap still passes |
-| worker | `pnpm exec vitest run` (whole package), `tsc --noEmit` | 69 files passed, 996 tests passed / 18 skipped; only `pipeline.test.ts` and `usdz.integration.test.ts` fail (worker environment variables, identical without this change). New: `opening-g2a-delta.test.ts` 12, `opening-mobile.test.ts` 5, descriptors +2, importer CLI +9, wrapper +1, convert CLI x3 sets; `tsc` clean |
+| catalog-manifest | `pnpm exec vitest run`, `tsc --noEmit`, `pnpm seed-data:check` | 30 files, 893 passed / 4 skipped (new `opening-g2a.test.ts` 30: tables, 12 families, prices and mutations per code, defaults file and shas, sources drift, receipts, registry, mobile glass modes, gate cases incl. section 8.9); `tsc` clean; `seed-data:check` clean; `dist/index.cjs` size cap still passes |
+| worker | `pnpm exec vitest run` (whole package), `tsc --noEmit` | 69 files passed, 1004 tests passed / 18 skipped; only `pipeline.test.ts` and `usdz.integration.test.ts` fail (worker environment variables, identical without this change). New: `opening-g2a-delta.test.ts` 13, `opening-mobile.test.ts` 12, descriptors +2, importer CLI +9, wrapper +1, convert CLI x3 sets; `tsc` clean |
 | worker scratch DB | `CV216_SCRATCH_DB=1 CV216_SCRATCH_ENV=/private/tmp/claude-501/ci.env pnpm exec vitest run src/catalog-import/opening-g2a-db.test.ts` (creates `keyif_cv216_scratch_<hex>`, applies all migrations, drops it; none left) | 2 passed: canary 1 hidden WINDOW/TILT_TURN row (sill 0.9, clear 0.9 x 1.2, stored height 1.22), rest 32 hidden, 33 spec rows (6 DOOR/SINGLE_LEAF sill 0, 9 each FIXED/TILT_TURN/DOUBLE_LEAF sill 0.9), 66 images, 33 assets, 12 families (3 of 2 members, 9 of 3, ordered by area, one default = anchor), 33 NOOP re-apply, reactivate, rest-first rollback; side by side with g1a: 48 spec rows, 17 families, rolling g2a back leaves g1a whole |
-| web | `vitest run src/editor` and `src/i18n`, `tsc --noEmit` | 144 files, 1780 passed / 1 skipped (`OpeningProductPicker.test.tsx` 11, 3 new: sill note for a window, no note when unchanged, English); typecheck clean |
-| scene-engine | `vitest run`, `tsc --noEmit` | 95 files, 1726 passed (new `windowG2a.test.ts` 6); typecheck clean. One earlier full run had a single failing test that did not reproduce in two reruns (all 1726 passed); not related to this change |
+| web | `vitest run src/editor` and `src/i18n`, `tsc --noEmit` | 145 files, 1788 passed / 1 skipped (`OpeningProductPicker.test.tsx` 13, 5 new: sill note for a window, RESIZE pick, no note when unchanged or under a centimetre, English); typecheck clean |
+| scene-engine | `vitest run`, `tsc --noEmit` | 95 files, 1727 passed (new `windowG2a.test.ts` 7, including a negative control: an opening 0.9 m wide for a 1.5 m window is an `OPENING_PRODUCT_MISFIT`; the default 1.2 x 1.2 opening is inside the 5 cm fit tolerance of a 1.2 x 1.22 window, so it is no misfit); typecheck clean. One earlier full run had a single failing test that did not reproduce in reruns; not related to this change |
+| worker timeouts | the heavy loader tests (33 synthetic GLBs each) timed out at the 5 s default when the whole package ran in parallel; `opening-g2a-delta.test.ts` and `opening-descriptors.test.ts` now set a 60 s test timeout |
 | lint | `eslint --max-warnings 0` over every changed `.ts`, `.tsx`, `.mjs` file; `prettier --check` over the changed non-web files | clean |
 
 ## Pins and shas added
