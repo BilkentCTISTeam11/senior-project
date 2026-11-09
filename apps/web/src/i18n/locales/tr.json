@@ -3832,6 +3832,24 @@
       "outer": "Dış ölçü {{width}}×{{height}} cm",
       "swingSet": "Açılma: {{swing}}",
       "stackSet": "Kayar kanat {{side}} toplanır",
+      "slideModes": {
+        "SURFACE": "Ray (barn)",
+        "POCKET": "Duvar içi (cep)",
+        "IN_FRAME": "Çerçeve içi (sürme)"
+      },
+      "facets": {
+        "title": "Açılma türü",
+        "ALL": "Tümü",
+        "HINGED": "Menteşeli",
+        "SLIDING": "Sürgülü",
+        "none": "Bu türde yüklenmiş ürün yok. Daha fazla göstermeyi deneyin."
+      },
+      "freeWall": "Yanında {{cm}} cm boş duvar gerekir",
+      "thicken": "Duvarı {{cm}} cm yap",
+      "thickened": "Duvar {{cm}} cm yapıldı (önceden {{before}} cm).",
+      "restoreWall": "Eski kalınlığa dön ({{cm}} cm)",
+      "thickenFailed": "Duvarın kalınlığı değiştirilemedi; duvar ve kapı olduğu gibi kaldı.",
+      "thickenBlocked": "Bu duvar bu kalınlığa getirilemez (kolona, başka duvara ya da kapıya çarpıyor). Kalınlığı \"Kolon & duvar\" panelinden deneyin.",
       "left": "sola",
       "right": "sağa",
       "sillSet": "Yerden yükseklik {{cm}} cm olur",
@@ -3863,6 +3881,11 @@
       "has": "Bu pencerenin kornişi ya da raili var.",
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
       "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
+    },
+    "slideSide": {
+      "title": "Toplanma yönü",
+      "left": "Sola topla",
+      "right": "Sağa topla"
     },
     "doorSwing": {
       "title": "Açılış yönü",
