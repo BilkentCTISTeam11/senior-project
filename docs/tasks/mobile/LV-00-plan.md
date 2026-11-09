@@ -100,11 +100,33 @@ window. All LV commits are local; nothing is pushed.
   Release (release guard).
 - 3b (N areas, polygon limits) and 4 (consent text) — open; needed before LV-4 and LV-3.
 
-### Order from here
+### Order from here (owner-approved cross-plan order, 2026-11-10)
 
-1. Finish LV-5e: commit m1b, fix the stale-client guards, build the web part (m2), owner's manual test.
-2. LV-1 spec (decision 3 is made), with the two new measurements above.
-3. LV-2, LV-3 and LV-3s as planned.
+Source: `M9-cross-plan-review-2026-11-10.md` in the M9 worktree (commit ad492e1e), relayed by the M9 window with the
+owner's words "bu sırayı onaylıyorum". Floors come before more ceiling work.
+
+1. Finish LV-5e web (m2), because it is half done; then no more ceiling polish before floors.
+2. **LV-1:** spatial 5 cm grid. Measure the horizontal registration **first** (distance of near-vertical depth points
+   to the processed wall planes). Then LV-2 and LV-3 (with LV-3s).
+3. **LV-4m, new: manual "raised side" tool.** Split the floor along a two-point line, mirroring LV-5c, so a two-level
+   room can be drawn before the depth extractor exists. This pulls the polygon/split part of LV-4 forward (raised-area
+   `polygon` and `split`, today rejected as `RAISED_POLYGON_UNSUPPORTED`). LV-FP already reads raised areas through one
+   outline helper, so skirting follows.
+4. Veto or confirm a RoomPlan `stairs` box when depth shows a flat floor under it. Turn the level candidate on in home
+   capture with a confirm card, with the RoomPlan window (`homeUploader.ts` passes `level: null` today).
+5. LV-6 and LV-7 as **suggestions** into P3's `StairParams` (total rise, footprint, direction). Riser count and type
+   stay user choices.
+6. Acceptance: the owner's salon as the first golden case, with tape-measured platform **edges** as well as heights,
+   plus a false-step case (a flat room with a door sill and a sofa must give zero regions).
+
+Expectation to state to the owner: about ±3 cm for large platforms, not a ±1–2 cm survey; region edges ±5–10 cm.
+
+Why this order: both of the owner's salon scans saved one 1.99 × 0.99 m raised rectangle (0.35 / 0.40 m) next to the
+balcony door, made from RoomPlan's `stairs` box. The real raised side of the salon is not represented, and nothing
+measured from depth reaches a saved room yet. The LV-0b probe measured heights for the whole scan, not where they are;
+the 15–45 cm band is also sofa-seat and table height.
+
+Not assigned: floor zones (kitchen tile next to salon parquet), proposed as `floorFinishes: [{polygon, material}]`.
 
 ## Context
 
