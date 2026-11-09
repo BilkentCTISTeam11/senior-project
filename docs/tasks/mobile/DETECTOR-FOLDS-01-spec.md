@@ -271,3 +271,31 @@ failures. Manifest sha256 `37de81da…b225`.
   curtain, glass_door, wall_sconce, linear_light, small_appliance.
 - **No store ground truth at all:** bathroom classes, led_panel, troffer_light, ceiling_light.
 - **Follow-up.** The pretrained A/B is deployed as ba28fa76. Weights sha256 `f55ded71…3a30`.
+
+## 18. Quality targets (owner-approved 2026-11-10)
+
+**Product goal.** When a user scans a room with the phone, the on-device detector (Core ML) finds the
+furniture and fixtures. The M9 pipeline then matches each detected box to a catalogue product or a
+"benzer" (similar) suggestion.
+
+1. **Core furniture: AP50 ≥ 0.6 per class.**
+   - Classes: sofa, table, wardrobe, cabinet, bed, rug, mirror, cushion, painting_frame, room_divider.
+   - Errors in these classes are directly visible to the user.
+   - Baseline: 0.45–0.60 on store-test (section 17).
+2. **Lighting and ceiling classes are a separate track.** They are not judged against target 1.
+   - The owner's salon scan on 2026-11-09 found three gaps (M9 note `M9-1d-C4-false-marks-spec.md` in the
+     renoda-m9 worktree):
+     - recessed spotlights are about 12 px at the 640 input and almost never detected;
+     - chandeliers are confused with AC units and ceiling fans;
+     - glass doors, windows and cabinet fronts are detected as mirror.
+   - Progress here needs labelled data (downlights, glass, hard negatives) or a high-resolution ceiling
+     crop. That work needs its own spec.
+3. **Field generalisation is the real acceptance test.**
+   - All 60 training videos come from one store (`erkanlar-ayvali`), so the store-test figures describe
+     unseen footage of that store only.
+   - Acceptance requires a labelled test set from several other homes or stores. That set is never used
+     for training or model selection.
+   - Target 1 counts as met only when it holds on that set.
+
+The pretrained A/B decision rule (`DETECTOR-FOLDS-02-pretrained-init-spec.md` section 9.8) is separate
+from these targets. It only chooses the init recipe for the final model.
