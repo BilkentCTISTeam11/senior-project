@@ -235,3 +235,31 @@ describe('undo history (P3-6g R6)', () => {
     expect(s.draft).toEqual(drafts[3]); // 13 applications, 10 kept: the oldest reachable draft is the one before application 4
   });
 });
+
+describe('preset order independence (P3-6h review: ours-2-3 after kept winders)', () => {
+  const c = base();
+  const ok = (s: StairEditorState) => {
+    expect(StairParamsSchema.safeParse(s.draft).success).toBe(true);
+    expect(stairEditorValidation(s, c).issues).toEqual([]);
+  };
+  it('u-winders-lowwall then ours-2-3 keeps the winders with a valid well gap', () => {
+    const s = run(fresh(c), c, { type: 'applyPreset', id: 'u-winders-lowwall' }, { type: 'applyPreset', id: 'ours-2-3' });
+    expect(s.draft.landing?.kind).toBe('WINDERS');
+    expect(s.draft.flightGap).toBeGreaterThanOrEqual(0.3 - 1e-9);
+    ok(s);
+  });
+  it('a wider user gap is kept by ours-2-3 with winders', () => {
+    let s = run(fresh(c), c, { type: 'applyPreset', id: 'u-winders-lowwall' }, { type: 'setFlightGap', value: 0.4 } as StairEditorAction);
+    s = run(s, c, { type: 'applyPreset', id: 'ours-2-3' });
+    expect(s.draft.flightGap).toBeCloseTo(0.4, 9);
+    ok(s);
+  });
+  it('every enabled preset after every other enabled preset parses and validates', () => {
+    const ids = STAIR_PRESETS.filter((p) => p.enabled).map((p) => p.id);
+    for (const first of ids) for (const second of ids) {
+      const s = run(fresh(c), c, { type: 'applyPreset', id: first }, { type: 'applyPreset', id: second });
+      expect(StairParamsSchema.safeParse(s.draft).success, `${first} > ${second}`).toBe(true);
+      expect(stairEditorValidation(s, c).issues, `${first} > ${second}`).toEqual([]);
+    }
+  });
+});

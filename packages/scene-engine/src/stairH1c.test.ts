@@ -7,6 +7,7 @@ import { stairCompliance } from './stairCompliance';
 import { HANDRAIL_THICKNESS, stairRailings, TOP_JOIN_DISTANCE, TOP_JOIN_RISE_LENGTH } from './stairRailings';
 import { stairLayout, stairMesh, type StairInput } from './stairs';
 import { stairwellOpening } from './stairwell';
+import { nearWallContact, stairContactWalls, stairWallContact } from './stairWalls';
 import { stairWellGeometry, WELL_HANDRAIL_THICKNESS, WELL_TOP_JOIN_DISTANCE, WELL_TOP_JOIN_RISE_LENGTH, type WellVec3 } from './stairWellGeometry';
 
 const H = 3.2;
@@ -134,6 +135,28 @@ describe('h1.3 low wall raised to the guard', () => {
   });
 });
 
+describe('h1.3 flat-landing U with a low wall well joins the guard (review fix)', () => {
+  const big: Vec2[] = [[-2, -2], [9, -2], [9, 9], [-2, 9]];
+  const room = (id: string) => ({ id: `r-${id}`, name: id, floorPolygon: big, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false });
+  const sp = (id: string, levelId: string) => ({ id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: room(id) });
+  const levels = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }];
+  for (const turn of ['LEFT', 'RIGHT'] as const) it(`${turn}: wellRaised is set and the wall rail ends on the guard end at the guard height`, () => {
+    const params = { version: 2, type: 'U', turn, origin: [3, 3], direction: 0, width: 0.9, riserCount: 17, flightSplit: 8, treadDepth: 0.26, flightGap: 0.3, landing: { kind: 'LANDING' }, well: LOW, railings: { outer: { kind: 'BALUSTER' }, newel: { at: 'START', finial: 'BALL' } } };
+    const conn = { id: 'c1', kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', openingAId: null, openingBId: null, stale: false, params } as unknown as HomePlanConnection;
+    const [hs] = homeStairs({ levels, spaces: [sp('a', 'L0'), sp('b', 'L1')], connections: [conn] } as unknown as Parameters<typeof homeStairs>[0]);
+    const r = hs!.railings!;
+    expect(r.wellRaised).not.toBeNull();
+    expect(r.wellRaised!.guardJoin).not.toBeNull();
+    const guard = r.paths.find((q) => q.kind === 'guard' && !q.closed)!;
+    const ends = [guard.points[0]!, guard.points[guard.points.length - 1]!];
+    const joined = r.paths.filter((q) => q.kind === 'well' && q.joinEnd);
+    expect(joined).toHaveLength(1);
+    const last = joined[0]!.points[joined[0]!.points.length - 1]!;
+    expect(Math.min(...ends.map((e) => Math.hypot(e[0] - last[0], e[1] - last[1], e[2] - last[2])))).toBeLessThan(1e-6);
+    expect(last[1]).toBeCloseTo(hs!.upperY! + 1.1, 6);
+  });
+});
+
 describe('h1.5 compliance: TURNED baluster gap', () => {
   const base: StairInput = { version: 2, type: 'STRAIGHT', origin: [0, 0], direction: 0, width: 1.1, riserCount: 17, treadDepth: 0.28 };
   const gap = (railings: object) => stairCompliance({ ...base, railings } as StairInput, 0, 3).find((i) => i.code === 'BALUSTER_GAP')!;
@@ -153,5 +176,38 @@ describe('h1.5 compliance: TURNED baluster gap', () => {
     expect(gap({ outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.125 } }).status).toBe('OK');
     // a glass side makes the guard glass: no baluster gap
     expect(gap({ outer: { kind: 'GLASS', height: 0.9 }, guard: { style: 'TURNED' } }).status).toBe('UNKNOWN');
+  });
+});
+
+describe('wall split of a partly walled landing side (review fix)', () => {
+  // A U stair with a flat landing; its far end wall (x = x1) carries a 0.9 m door at different offsets.
+  for (const doorOffset of [0.55, 0.75, 1.1]) it(`door at ${doorOffset}: balusters only on the free part, wall handrail only on the walled part, the rail covers the door`, () => {
+    const params = { version: 2, type: 'U', turn: 'LEFT', origin: [0, 0], direction: 0, width: 1.0, riserCount: 17, flightSplit: 8, treadDepth: 0.25, flightGap: 0.3, landing: { kind: 'LANDING' },
+      railings: { inner: { kind: 'BALUSTER' }, outer: { kind: 'BALUSTER' } } } as unknown as StairInput;
+    const lay = stairLayout(params, 0, 2.8);
+    const xs = lay.footprint.map((q) => q[0]);
+    const zs = lay.footprint.map((q) => q[1]);
+    const x0 = Math.min(...xs) - 0.03, x1 = Math.max(...xs) + 0.03, z0 = Math.min(...zs) - 0.03, z1 = Math.max(...zs) + 0.03;
+    const poly: Vec2[] = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    const door = { wallIndex: 1, offset: doorOffset, width: 0.9 };
+    const contact = stairWallContact(lay, params, stairContactWalls([{ polygon: poly, openings: [door] }]));
+    const g = stairRailings({ layout: lay, params, lowerY: 0, upperY: 2.8, wallContact: contact })!;
+    const dz0 = z0 + doorOffset;
+    const dz1 = dz0 + 0.9;
+    // The auto-wall hides the outer side only where the wall is: no baluster stands against a wall.
+    const bal = g.paths.filter((q) => q.kind !== 'wall').flatMap((q) => q.balusters);
+    expect(bal.length).toBeGreaterThan(0);
+    for (const b of bal) expect(nearWallContact(contact, [b.foot[0], b.foot[2]], 0.05)).toBe(false);
+    // The wall handrail on the landing end wall stays off the door.
+    const wallEnd = g.paths.filter((q) => q.kind === 'wall').flatMap((q) => q.points.filter((pt) => pt[0] > x1 - 0.2));
+    expect(wallEnd.length).toBeGreaterThan(0);
+    for (const pt of wallEnd) expect(pt[2] <= dz0 + 0.05 || pt[2] >= dz1 - 0.05).toBe(true);
+    // The balustrade covers the door part of the end wall.
+    const rails = g.paths.filter((q) => q.kind === 'outer' && q.points.some((pt) => pt[0] > x1 - 0.2));
+    const centre = (dz0 + dz1) / 2;
+    expect(rails.some((q) => q.points.some((pt, i) => i > 0 && pt[0] > x1 - 0.2 && Math.min(q.points[i - 1]![2], pt[2]) <= centre && Math.max(q.points[i - 1]![2], pt[2]) >= centre))).toBe(true);
+    // ... and it reaches nearly to both door jambs (within the 6 cm contact tolerance plus a little), unless a wall starts there.
+    const zr = rails.flatMap((q) => q.points.filter((pt) => pt[0] > x1 - 0.2).map((pt) => pt[2]));
+    expect(Math.min(...zr)).toBeLessThanOrEqual(dz0 + 0.12);
   });
 });

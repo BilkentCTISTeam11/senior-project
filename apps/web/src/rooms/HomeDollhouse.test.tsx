@@ -300,9 +300,10 @@ it('draws the optional meshUpper only while the stair\'s upper level is shown', 
   await modeRender(withStair(), 'l1', { levelMode: 'only' });
   expect(stairs()).toHaveLength(1);
   expect(upper()).toHaveLength(0);
+  // The upper level alone: the steps (lower level) are hidden, only the guard (meshUpper) stands on this floor.
   await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} levelMode="only" />); });
   expect(stairs()).toHaveLength(0);
-  expect(upper()).toHaveLength(0);
+  expect(upper()).toHaveLength(1);
   await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
   expect(stairs()).toHaveLength(1);
   expect(upper()).toHaveLength(1);
@@ -391,6 +392,21 @@ it('a new frame mid-flight starts from the current position and unmount cancels 
   root = undefined;
   vi.advanceTimersByTime(1000);
   expect(gl.camera.position.equals(before)).toBe(true);
+});
+
+it('user input (the controls\' start event) cancels the fly-to tween and leaves the camera where the user took it', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  await flight({ x: 8, y: 1.5, z: 1.5 });
+  await act(async () => { vi.advanceTimersByTime(150); });
+  const mid = ctl.api!.target.x;
+  expect(mid).toBeGreaterThan(2);
+  expect(mid).toBeLessThan(8);
+  (ctl.props.onStart as () => void)();
+  const cam = gl.camera.position.clone();
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(ctl.api!.target.x).toBe(mid); // the tween no longer pulls the target to the goal
+  expect(gl.camera.position.equals(cam)).toBe(true);
 });
 
 it('jumps instantly under reduced motion', async () => {

@@ -276,6 +276,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
       return;
     }
     request({ type: 'moveCentreTo', point: [point[0] + grabOffset.current[0], point[1] + grabOffset.current[1]] });
+    // 'end' carries the last point: it is applied first (it may be the first real move), then the pending undo snapshot is dropped.
+    if (phase === 'end') request({ type: 'dragEnd' });
   };
   const turnOf = d.turn ?? 'LEFT';
 
@@ -340,6 +342,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   };
 
   const alignOf = align ? spaceById(align) : undefined;
+  /** "Zemine hizala" needs a reference floor: another placed room on the space's level (null reference: the button is hidden). */
+  const canAlign = (spaceId: string) => {
+    const sp = spaceById(spaceId);
+    return !!sp && levelFloorReference(home, sp.levelId, sp.id) !== null;
+  };
   const alignUsers = align
     ? home.connections.filter((c) => c.kind === 'STAIR' && !c.stale && c.id !== connectionId && (c.spaceAId === align || c.spaceBId === align))
     : [];
@@ -347,10 +354,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   /** "Zemine hizala": the space's floor moves to the level's reference; a stale base answers 409 (reload, keep the draft). */
   const alignSpace = async () => {
     if (!alignOf || busy) return;
+    const reference = levelFloorReference(home, alignOf.levelId, alignOf.id);
+    if (reference === null) return; // no other room on the level: nothing to align to
     setBusy(true);
     setError(null);
     try {
-      await updateSpace(queryClient, home.id, alignOf.id, { elevation: levelFloorReference(home, alignOf.levelId, alignOf.id), baseUpdatedAt: home.updatedAt });
+      await updateSpace(queryClient, home.id, alignOf.id, { elevation: reference, baseUpdatedAt: home.updatedAt });
       setConfirm(null);
       setAlign(null);
       setAnnounce(t('homes.stairs.editor.aligned'));
@@ -608,7 +617,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                     {infos.map((w) => (
                       <li key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} data-testid={`stair-info-${w.code}`} className="flex flex-wrap items-center gap-2">
                         <span>{t(`homes.stairs.info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) })}</span>
-                        {w.spaceId && !readOnly && (
+                        {w.spaceId && !readOnly && canAlign(w.spaceId) && (
                           <button type="button" className={cn(tool, 'min-h-9')} data-testid={`stair-align-${w.side ?? 'lower'}`} disabled={busy} onClick={() => { setAlign(w.spaceId!); setConfirm('align'); }}>{t('homes.stairs.editor.alignButton')}</button>
                         )}
                       </li>

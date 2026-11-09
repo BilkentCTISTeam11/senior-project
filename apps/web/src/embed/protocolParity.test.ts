@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import * as web from './protocol';
+import webSource from './protocol.ts?raw';
+
+/**
+ * The web and the mobile copy of the embed protocol must stay in step (the app never imports web code). The mobile copy is
+ * loaded by relative path with import.meta.glob (module and raw text), so the web typecheck does not need to include it.
+ */
+const mobileModules = import.meta.glob('../../../mobile/src/editor/protocol.ts', { eager: true }) as Record<string, ProtocolModule>;
+const mobileSources = import.meta.glob('../../../mobile/src/editor/protocol.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const mobile = Object.values(mobileModules)[0]!;
+const mobileSource = Object.values(mobileSources)[0]!;
+
+type Parser = (raw: unknown) => unknown;
+interface ProtocolModule { parseHostToWeb: Parser; parseWebToHost: Parser }
+
+const view = { type: 'homeStair/view', levelId: 'l1', mode: 'only', focus: 'lower' };
+const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { version: 2 }, spaceAId: 'a', spaceBId: 'b' };
+const ack = { type: 'homeStair/draftApplied', rev: 2 };
+const selected = { type: 'homeRoom/selected', spaceId: 's1' };
+
+const hostSamples: unknown[] = [
+  view, JSON.stringify(view), { ...view, levelId: null, mode: 'upTo', focus: 'pair' }, { ...view, focus: 'upper' }, { ...view, levelId: 'x'.repeat(64) },
+  { ...view, levelId: '' }, { ...view, levelId: 'x'.repeat(65) }, { ...view, levelId: 3 }, { ...view, levelId: undefined }, { ...view, mode: 'all' }, { ...view, focus: 'both' },
+  { ...view, mode: undefined }, { ...view, focus: undefined }, { type: 'homeStair/view' }, { ...view, extra: 1 }, 'not json',
+  draft, { ...draft, rev: -1 }, { ...draft, connectionId: '' }, { ...draft, spaceBId: 'x'.repeat(65) },
+  { ...view, pad: 'x'.repeat(33 * 1024) }, ack, selected,
+];
+const webSamples: unknown[] = [ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft];
+
+/** The `homeStair/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
+function stairBlocks(source: string): string[] {
+  const out: string[] = [];
+  for (const m of source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('homeStair\/[A-Za-z]+'\)[\s\S]*?\}\)/g)) out.push(m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
+  return out;
+}
+
+describe('embed protocol: web and mobile copies', () => {
+  it('finds the mobile copy', () => {
+    expect(mobile, 'apps/mobile/src/editor/protocol.ts').toBeDefined();
+    expect(mobileSource).toContain('homeStair/view');
+  });
+
+  it('accept and reject the same homeStair/* host and web messages', () => {
+    const normalise = (r: unknown) => (r === null ? null : JSON.parse(JSON.stringify(r)) as unknown);
+    for (const sample of hostSamples) expect(normalise(mobile.parseHostToWeb(sample)), `host ${JSON.stringify(sample)?.slice(0, 80)}`).toEqual(normalise(web.parseHostToWeb(sample)));
+    for (const sample of webSamples) expect(normalise(mobile.parseWebToHost(sample)), `web ${JSON.stringify(sample)?.slice(0, 80)}`).toEqual(normalise(web.parseWebToHost(sample)));
+    // the sample set really exercises both outcomes
+    expect(web.parseHostToWeb(view)).not.toBeNull();
+    expect(web.parseHostToWeb({ ...view, mode: 'all' })).toBeNull();
+  });
+
+  it('declare identical homeStair/* schema blocks', () => {
+    const webBlocks = stairBlocks(webSource);
+    const mobileBlocks = stairBlocks(mobileSource);
+    expect(webBlocks.length).toBeGreaterThanOrEqual(3); // view, draft, draftApplied
+    expect(mobileBlocks).toEqual(webBlocks);
+  });
+
+  it('use the same host message size limit', () => {
+    const limit = (s: string) => /MAX_HOST_MESSAGE_CHARS = ([^;]+);/.exec(s)?.[1];
+    expect(limit(mobileSource)).toBe(limit(webSource));
+    expect(web.MAX_HOST_MESSAGE_CHARS).toBe(32 * 1024);
+  });
+});

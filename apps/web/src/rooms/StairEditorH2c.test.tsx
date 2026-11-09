@@ -187,6 +187,17 @@ it('dragging the stair on the plan keeps the grab offset, pushes ONE undo entry 
   expect(offsetDrag[1]).toBeCloseTo(centreDrag[1], 1);
 });
 
+it('a click on the stair that moves nothing leaves no undo entry and the stair is not dirty', async () => {
+  await mount(editHome(), 'c1');
+  const svg = el.querySelector('svg[tabindex]')!;
+  const c = footprintCentre();
+  const at: [number, number] = [Math.round(c[0]), Math.round(c[1])];
+  await act(async () => { svg.dispatchEvent(ptr('pointerdown', at)); });
+  await act(async () => { svg.dispatchEvent(ptr('pointerup', at, 0)); });
+  expect((q('stair-undo') as HTMLButtonElement).disabled).toBe(true);
+  expect((q('stair-save') as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('the plan does not rescale while the stair moves (fitExtent is frozen per session)', async () => {
   await mount(editHome(), 'c1');
   const before = roomPoints();
@@ -263,6 +274,17 @@ it('a room recorded below its floor shows an info row (not a warning); Zemine hi
   expect(q('stair-info-STAIR_FLOOR_MISMATCH')).toBeNull();
   expect(q('stair-riser-height')!.textContent).toBe('homes.stairs.editor.riserHeight|17.3');
   expect(q('stair-stepper-riserCount')!.getAttribute('data-value')).toBe('16');
+});
+
+it('a hall that is the only room of its level has no reference floor: no info row and no Zemine hizala button', async () => {
+  const home = baseHome([row('c9', 's-a', 's-c')], [
+    space('s-a', 'l1', 'Hall', hall, { kind: 'STAIR_HALL', elevation: -1.0 }),
+    space('s-c', 'l2', 'Landing', big),
+  ]);
+  expect(levelFloorReference(home, 'l1', 's-a')).toBeNull();
+  await mount(home, 'c9');
+  expect(q('stair-info-STAIR_FLOOR_MISMATCH')).toBeNull();
+  expect(q('stair-align-lower')).toBeNull();
 });
 
 it('Zemine hizala: cancel does nothing; a 409 HOME_CHANGED reloads the home and shows the changed message', async () => {

@@ -20,14 +20,32 @@ export function visibleRooms<R extends { levelId: string }>(
   return rooms.filter((r) => (order.get(r.levelId) ?? Infinity) <= top.sortOrder);
 }
 
-/** The stairs shown for the chosen level: `upTo` those whose lower level is at or below it, `only` those starting on it. */
-export function visibleStairs<S extends { lowerLevelId: string }>(
+/**
+ * The stairs that draw something for the chosen level. `upTo`: those whose lower level is at or below it. `only`: those
+ * starting on it (drawn without their upper part) and those arriving on it (drawn as their upper part only, the stairwell
+ * guard that stands on this level's floor); see `stairMainShown` / `upperLevelShown` for which part is drawn.
+ */
+export function visibleStairs<S extends { lowerLevelId: string; upperLevelId?: string }>(
   stairs: readonly S[],
   levels: readonly { id: string; sortOrder: number }[],
   levelId: string,
   levelMode: LevelMode = 'upTo',
 ): S[] {
+  if (levelMode === 'only') {
+    if (!levels.some((l) => l.id === levelId)) return [];
+    return stairs.filter((s) => s.lowerLevelId === levelId || s.upperLevelId === levelId);
+  }
   return visibleRooms(stairs.map((s) => ({ s, levelId: s.lowerLevelId })), levels, levelId, levelMode).map((r) => r.s);
+}
+
+/** Whether a stair's main part (the steps and rails from the lower floor) is drawn: its lower level is shown. */
+export function stairMainShown(
+  stair: { lowerLevelId: string },
+  levels: readonly { id: string; sortOrder: number }[],
+  levelId: string,
+  levelMode: LevelMode = 'upTo',
+): boolean {
+  return visibleRooms([{ levelId: stair.lowerLevelId }], levels, levelId, levelMode).length > 0;
 }
 
 /** Whether a stair's upper level is shown (the optional `meshUpper` part is drawn only then). */

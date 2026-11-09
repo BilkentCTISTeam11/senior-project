@@ -13,6 +13,7 @@ import {
   type StairEditorAction,
   type StairEditorState,
 } from './stairEditor';
+import { stairFootprintCentre } from './stairDefaults';
 import { spaceFocus, stairFocus } from './stairFocus';
 
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
@@ -146,13 +147,22 @@ describe('floor mismatch (h1b.3)', () => {
     expect(w).toEqual(expect.objectContaining({ side: 'upper', spaceId: 'b' }));
     expect(w.value).toBeCloseTo(0.5, 9);
   });
-  it('levelFloorReference: median of the other placed non-hall spaces, 0 without any', () => {
+  it('levelFloorReference: median of the other placed non-hall spaces, null without any', () => {
     const ctx = input([], evim(-1.001));
     expect(levelFloorReference(ctx, 'L0', 'a')).toBeCloseTo(0, 9);
     expect(levelFloorReference(ctx, 'L0', 'r3')).toBeCloseTo((-0.18 + 0.14) / 2, 9); // r1, r2
-    expect(levelFloorReference(ctx, 'L2', null)).toBe(0);
-    expect(levelFloorReference(input([], [sp('a', 'L0', { kind: 'STAIR_HALL', elevation: -1 })]), 'L0', null)).toBe(0);
-    expect(levelFloorReference(input([], [sp('u', 'L0', { elevation: 3, placed: false })]), 'L0', null)).toBe(0);
+    expect(levelFloorReference(ctx, 'L2', null)).toBeNull();
+    expect(levelFloorReference(input([], [sp('a', 'L0', { kind: 'STAIR_HALL', elevation: -1 })]), 'L0', null)).toBeNull();
+    expect(levelFloorReference(input([], [sp('u', 'L0', { elevation: 3, placed: false })]), 'L0', null)).toBeNull();
+  });
+  it('no reference room on the level: no mismatch warning (home and editor), not a bogus one against 0', () => {
+    // The hall is the only room of its level (recorded at -1.001): there is nothing to compare it with.
+    const spaces = [sp('a', 'L0', { kind: 'STAIR_HALL', elevation: -1.001 }), sp('b', 'L1')];
+    const [s] = homeStairs(input([conn('c1', 'a', 'b', p)], spaces));
+    expect(codes(s!)).not.toContain('STAIR_FLOOR_MISMATCH');
+    const ctx = input([conn('c1', 'a', 'b', p)], spaces);
+    const st = createStairEditorState(ctx, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: p } });
+    expect(stairEditorWarnings(st, ctx).some((x) => x.code === 'STAIR_FLOOR_MISMATCH')).toBe(false);
   });
   it('the editor warnings carry it as well', () => {
     const ctx = input([conn('c1', 'a', 'b', p)], evim(-1.001));
@@ -211,23 +221,48 @@ describe('editor actions (h1b.5)', () => {
     expect(run(s0, { type: 'setGuardStyle', style: 'X' as never })).toBe(s0);
     expect(run(s0, { type: 'setBalusterStyle', side: 'inner', style: 'X' as never })).toBe(s0);
   });
-  it('dragStart pushes one undo entry, the moves push none, undo returns to the start', () => {
+  it('a click that moves nothing leaves no history entry (dragStart then dragEnd, or a move to the same spot)', () => {
     const s0 = start();
     let s = run(s0, { type: 'dragStart' });
+    expect(s.history).toBeUndefined(); // nothing recorded at pointer down
+    expect(stairEditorCanUndo(s)).toBe(false);
+    s = run(s, { type: 'dragEnd' });
+    expect(s.history).toBeUndefined();
+    expect(s.dragStartDraft).toBeUndefined();
+    expect(s.draft).toEqual(s0.draft);
+    // a "move" that lands where the stair already is changes nothing either
+    const centre = stairFootprintCentre(s0.draft, 0, 2.8);
+    s = run(s0, { type: 'dragStart' }, { type: 'moveCentreTo', point: centre }, { type: 'dragEnd' });
+    expect(s.history).toBeUndefined();
+    expect(stairEditorCanUndo(s)).toBe(false);
+  });
+  it('a drag with moves pushes exactly one undo entry (the first changing move), undo returns to the start', () => {
+    const s0 = start();
+    let s = run(s0, { type: 'dragStart' });
+    s = run(s, { type: 'moveCentreTo', point: [3, 1] });
     expect(s.history).toHaveLength(1);
+    expect(s.dragStartDraft).toBeUndefined();
     expect(stairEditorCanUndo(s)).toBe(true);
-    s = run(s, { type: 'moveCentreTo', point: [3, 1] }, { type: 'moveCentreTo', point: [4, 1.5] }, { type: 'moveCentreTo', point: [5, 2] });
+    s = run(s, { type: 'moveCentreTo', point: [4, 1.5] }, { type: 'moveCentreTo', point: [5, 2] }, { type: 'dragEnd' });
     expect(s.history).toHaveLength(1);
     expect(s.draft.origin).not.toEqual(s0.draft.origin);
     s = run(s, { type: 'undo' });
     expect(s.draft).toEqual(s0.draft);
     expect(stairEditorCanUndo(s)).toBe(false);
   });
-  it('dragStart history is capped like presets, and ignored while read-only', () => {
+  it('two drags give two entries; moves without a drag (plan click) give none', () => {
     let s = start();
-    for (let i = 0; i < 15; i++) s = run(s, { type: 'dragStart' });
+    s = run(s, { type: 'dragStart' }, { type: 'moveCentreTo', point: [3, 1] }, { type: 'dragEnd' }, { type: 'dragStart' }, { type: 'moveCentreTo', point: [4, 2] }, { type: 'dragEnd' });
+    expect(s.history).toHaveLength(2);
+    s = run(s, { type: 'moveCentreTo', point: [2, 2] });
+    expect(s.history).toHaveLength(2);
+  });
+  it('drag history is capped like presets, and the drag actions are ignored while read-only', () => {
+    let s = start();
+    for (let i = 0; i < 15; i++) s = run(s, { type: 'dragStart' }, { type: 'moveCentreTo', point: [2 + (i % 2), 1 + i * 0.05] }, { type: 'dragEnd' });
     expect(s.history).toHaveLength(10);
     const ro = createStairEditorState(ctx, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { version: 9 } } });
     expect(run(ro, { type: 'dragStart' })).toBe(ro);
+    expect(run(ro, { type: 'dragEnd' })).toBe(ro);
   });
 });

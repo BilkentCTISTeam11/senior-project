@@ -15,14 +15,15 @@ const finite = (n: number) => Number.isFinite(n);
 
 /**
  * Median `elevation` of the other placed, non-STAIR_HALL spaces of `levelId` (a space-relative height, the level's own
- * elevation is not added); 0 when there are none. `exceptSpaceId` leaves the checked space out.
+ * elevation is not added); `null` when there are none (nothing to compare with: no mismatch warning, no "align" offer).
+ * `exceptSpaceId` leaves the checked space out.
  */
-export function levelFloorReference(input: { spaces: readonly HomePlanSpace[] }, levelId: string, exceptSpaceId: string | null): number {
+export function levelFloorReference(input: { spaces: readonly HomePlanSpace[] }, levelId: string, exceptSpaceId: string | null): number | null {
   const v = input.spaces
     .filter((s) => s.levelId === levelId && s.id !== exceptSpaceId && s.placed && s.kind !== 'STAIR_HALL' && finite(s.elevation))
     .map((s) => s.elevation)
     .sort((a, b) => a - b);
-  if (v.length === 0) return 0;
+  if (v.length === 0) return null;
   const m = v.length >> 1;
   return v.length % 2 === 1 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
 }
@@ -34,7 +35,9 @@ export function stairFloorMismatch(
   side: 'lower' | 'upper',
 ): StairWarning | null {
   if (!finite(space.elevation)) return null;
-  const value = space.elevation - levelFloorReference(input, space.levelId, space.id);
+  const reference = levelFloorReference(input, space.levelId, space.id);
+  if (reference === null) return null;
+  const value = space.elevation - reference;
   if (!(Math.abs(value) > FLOOR_MISMATCH_THRESHOLD)) return null;
   return { code: 'STAIR_FLOOR_MISMATCH', value, side, spaceId: space.id, severity: 'info' };
 }

@@ -66,7 +66,7 @@ Reference for the owner's home: frames from the owner's own home video, viewed u
    - They carry a wall handrail (round, 0.9 m, brackets ≤ 1.0 m apart) along the flights and along the winder outer chain. Today the winder chain has no wall path, so this is new.
    - The returned railing metadata reports `autoWall: { left, right }` so the UI can say "duvar algılandı".
 3. **Top-end join.**
-   - The flight rail chain gets a final segment to the first guard point at `edgeHeight` when the guard starts within 0.15 m.
+   - The flight rail chain gets a final segment to the first guard point at `edgeHeight` when the guard starts within 0.30 m (Rev 2 review: 0.15 m missed the flat-landing U; `TOP_JOIN_DISTANCE` and `WELL_TOP_JOIN_DISTANCE` stay equal).
    - The well low wall and its handrail are capped at `upperY + edgeHeight`.
    - The handrail box `extend` is 0 at free ends.
 4. **Guard clipped to the upper rooms.** Drop guard sub-segments whose midpoint is outside every upper-level placed polygon, or within `WALL_THICKNESS` of a wall. The current 5 cm rule stays.
@@ -210,7 +210,7 @@ Reference for the owner's home: frames from the owner's own home video, viewed u
 - The outer side is derived from `leftOf(f)`, `f.perp` and `turn`, as `stairRailings` does today.
 
 **Top end (h1.3)**
-- Where a guard starts within 0.15 m, the flight rail rises to `edgeHeight` over a 0.25 m gooseneck that ends at the guard's first point.
+- Where a guard starts within 0.30 m, the flight rail rises to `edgeHeight` over a 0.25 m gooseneck that ends at the guard's first point.
 - Where there is no guard, a newel goes at the free end. No regulatory claim is made.
 - The well low wall (and its handrail) is extended to meet the guard height at the top, not cut off.
 - `extend` is 0 at free ends.

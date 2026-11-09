@@ -9,7 +9,7 @@ import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
-  clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, upperLevelShown, visibleRooms, visibleStairs,
+  clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs,
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
@@ -162,7 +162,7 @@ interface ZoomApi {
 
 function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId, highlightSpaceIds, onSelect, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
-  stairs: { stair: DrawnStair; showUpper: boolean }[];
+  stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
@@ -287,17 +287,18 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
         minDistance={minDistance}
         maxDistance={maxDistance}
         onChange={onChange}
+        onStart={cancelTween}
       />
       {rooms.map((room) => {
         const g = geos.get(room.spaceId);
         return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} /> : null;
       })}
-      {stairs.map(({ stair, showUpper }) => {
+      {stairs.map(({ stair, showMain, showUpper }) => {
         const g = stairGeos.get(stair.connectionId);
         if (!g) return null;
         return (
           <group key={stair.connectionId}>
-            {g.main && <mesh name={`stair-${stair.connectionId}`} geometry={g.main}><Mat color={STAIR} offset /></mesh>}
+            {showMain && g.main && <mesh name={`stair-${stair.connectionId}`} geometry={g.main}><Mat color={STAIR} offset /></mesh>}
             {showUpper && g.upper && <mesh name={`stair-upper-${stair.connectionId}`} geometry={g.upper}><Mat color={STAIR} offset /></mesh>}
           </group>
         );
@@ -377,7 +378,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   useEffect(() => () => { for (const g of stairGeos.values()) { g.main?.dispose(); g.upper?.dispose(); } }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId, levelMode), [dollhouse, home.levels, levelId, levelMode]);
   const shownStairs = useMemo(
-    () => visibleStairs(dollhouse.stairs as DrawnStair[], home.levels, levelId, levelMode).map((stair) => ({ stair, showUpper: upperLevelShown(stair, home.levels, levelId, levelMode) })),
+    () => visibleStairs(dollhouse.stairs as DrawnStair[], home.levels, levelId, levelMode).map((stair) => ({ stair, showMain: stairMainShown(stair, home.levels, levelId, levelMode), showUpper: upperLevelShown(stair, home.levels, levelId, levelMode) })),
     [dollhouse, home.levels, levelId, levelMode],
   );
   const fx = focus?.target.x, fy = focus?.target.y, fz = focus?.target.z, fr = focus?.radius;

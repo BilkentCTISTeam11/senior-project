@@ -111,7 +111,8 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
       break;
     case 'ours-2-3':
       // The owner's "2-3" example: an open well with a turned-baluster inner rail, the outer side left to the auto-wall.
-      p = { ...p, landing: userWinders ? winders : { kind: 'LANDING' }, well: { mode: 'OPEN' } };
+      // Kept winders need a well of at least 0.20 m (schema), so the gap is at least 0.3 as in `ours-1-2` (the user's wider gap is kept).
+      p = { ...p, ...(userWinders ? { flightGap: Math.max(current.flightGap ?? 0, 0.3) } : {}), landing: userWinders ? winders : { kind: 'LANDING' }, well: { mode: 'OPEN' } };
       railings = { inner: { kind: 'BALUSTER', height: 0.9, style: 'TURNED' }, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'TURNED' } };
       break;
     case 'spiral-pole':

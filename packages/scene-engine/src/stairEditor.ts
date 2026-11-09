@@ -66,6 +66,12 @@ export interface StairEditorState {
   readOnlyReason?: StairEditorReadOnlyReason;
   /** P3-6g R6: drafts from before each applied preset and before each drag (P3-6h), oldest first (max 10). Other edits are not recorded. */
   history?: StairParams[];
+  /**
+   * P3-6h: the draft as it was when a drag began (`dragStart`), waiting to become an undo entry. It is recorded in `history`
+   * lazily, by the first `moveCentreTo` that really changes the draft, so a click that moves nothing leaves no entry;
+   * `dragEnd` drops it. Not part of the stored or saved data.
+   */
+  dragStartDraft?: StairParams;
 }
 export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
 export type StairEditorContext = HomePlanInput;
@@ -106,8 +112,14 @@ export type StairEditorAction =
   | { type: 'rotate'; quarterTurns: number }
   | { type: 'flip' }
   | { type: 'moveCentreTo'; point: Vec2 }
-  /** P3-6h: a drag begins: pushes ONE undo entry (the draft as it is); the `moveCentreTo`s that follow push none. */
+  /**
+   * P3-6h: a drag begins. Records nothing yet: the draft is kept as a pending snapshot (`state.dragStartDraft`) and the first
+   * `moveCentreTo` that changes the draft pushes it as ONE undo entry (the later moves push none), so a click that moves
+   * nothing leaves no entry. Clients send `dragStart` on pointer down, `moveCentreTo` on each move and `dragEnd` on pointer up.
+   */
   | { type: 'dragStart' }
+  /** P3-6h: the drag is over (pointer up or cancel): drops a pending snapshot that no move claimed. Harmless without a drag. */
+  | { type: 'dragEnd' }
   | { type: 'replaceWithDefaults' } // leaves read-only INVALID params for fresh defaults (never for NEWER_VERSION)
   | { type: 'applyPreset'; id: StairPresetId }
   | { type: 'undo' }
@@ -337,11 +349,16 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       return { ...next, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
     }
     case 'dragStart':
-      return { ...state, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
+      return { ...state, dragStartDraft: state.draft };
+    case 'dragEnd': {
+      if (state.dragStartDraft === undefined) return state;
+      const { dragStartDraft: _p, ...rest } = state;
+      return rest;
+    }
     case 'undo': {
       const h = state.history;
       if (!h || h.length === 0) return state;
-      const { history: _h, ...rest } = state;
+      const { history: _h, dragStartDraft: _p, ...rest } = state;
       const left = h.slice(0, -1);
       return { ...rest, draft: h[h.length - 1]!, ...(left.length > 0 ? { history: left } : {}) };
     }
@@ -550,10 +567,17 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       return withDraft(rotateStair(d, Math.round(num(action.quarterTurns, 0)), lowerY, upperY));
     case 'flip':
       return withDraft(flipTurn(d, lowerY, upperY));
-    case 'moveCentreTo':
-      return Number.isFinite(action.point[0]) && Number.isFinite(action.point[1])
-        ? withDraft(stairWithCentre(d, action.point, lowerY, upperY))
-        : state;
+    case 'moveCentreTo': {
+      if (!Number.isFinite(action.point[0]) || !Number.isFinite(action.point[1])) return state;
+      const moved = withDraft(stairWithCentre(d, action.point, lowerY, upperY));
+      const pending = state.dragStartDraft;
+      // The first move of a drag that really changes the draft claims the pending snapshot as the drag's one undo entry.
+      if (pending !== undefined && JSON.stringify(moved.draft) !== JSON.stringify(pending)) {
+        const { dragStartDraft: _p, ...rest } = moved;
+        return { ...rest, history: [...(state.history ?? []), pending].slice(-STAIR_EDITOR_HISTORY_MAX) };
+      }
+      return moved;
+    }
   }
 }
 

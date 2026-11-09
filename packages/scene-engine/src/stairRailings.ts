@@ -61,7 +61,7 @@ export const GUARD_WALL_CLEARANCE = 0.08;
 /** P3-6h: a guard piece is kept when its middle is inside, or within this of, an upper room polygon. */
 export const GUARD_CLIP_MARGIN = 0.12;
 /** P3-6h: a flight rail whose top end lies within this (plan) of a guard end is joined to it. */
-export const TOP_JOIN_DISTANCE = 0.15;
+export const TOP_JOIN_DISTANCE = 0.3;
 /** P3-6h: the join rises over this much of the rail (the gooseneck). */
 export const TOP_JOIN_RISE_LENGTH = 0.25;
 /** P3-6h: TURNED balusters: neck width (the narrowest part, m) and bulb width (the widest, = BALUSTER_WIDTH). The clear gap of a TURNED railing is spacing - neck. */
@@ -70,6 +70,8 @@ export const TURNED_BULB_WIDTH = BALUSTER_WIDTH;
 /** Radial sectors and profile segments of a TURNED baluster (a lathe profile of at most 8 segments). */
 export const TURNED_PROFILE_SEGMENTS = 8;
 export const TURNED_SECTORS = 8;
+/** P3-6h: a chain segment is sampled in steps of at most this when it is cut by the wall contact (the cut itself is found by bisection). */
+const WALL_SPLIT_STEP = 0.05;
 const BAR_SIZE = 0.02;
 const EPS = 1e-9;
 
@@ -465,28 +467,74 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   };
 
   // A chain cut into the pieces that are not against a wall (the chain itself when there is no auto-wall contact).
+  // A segment is judged by sampling it in steps of at most `WALL_SPLIT_STEP` (midpoints), and where the answer changes the
+  // exact boundary is found by bisection and becomes a chain point, so a partly walled landing or winder side (a door in the
+  // wall, a wall that ends halfway) is a wall handrail on the walled part only and a rail with balusters on the free part only.
   const splitByWall = (c: Chain): { c: Chain; first: boolean; last: boolean }[] => {
     if (contact === null) return [{ c, first: true, last: true }];
+    const pts: V3[] = [c.points[0]!];
+    const surface: number[] = [c.surface[0]!];
+    const role: RailingRole[] = [c.role[0]!];
+    const index: number[] = [0]; // original point index -> refined index
+    const segWall: boolean[] = [];
+    for (let i = 0; i + 1 < c.points.length; i++) {
+      const a = c.points[i]!;
+      const b = c.points[i + 1]!;
+      const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const at = (t: number): V3 => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+      const wallAt = (t: number) => onWallPt(a[0] + t * (b[0] - a[0]), a[2] + t * (b[2] - a[2]));
+      const n = Math.max(1, Math.ceil(len / WALL_SPLIT_STEP - 1e-9));
+      let prevT = 0.5 / n;
+      let prev = wallAt(prevT);
+      let from = 0; // start of the current run (parameter)
+      for (let k = 1; k < n; k++) {
+        const t = (k + 0.5) / n;
+        const w = wallAt(t);
+        if (w !== prev) {
+          // The change lies between the two sample midpoints: bisect to the boundary.
+          let lo = prevT;
+          let hi = t;
+          for (let it = 0; it < 24; it++) {
+            const m = (lo + hi) / 2;
+            if (wallAt(m) === prev) lo = m;
+            else hi = m;
+          }
+          const tb = (lo + hi) / 2;
+          if (tb > from + 1e-9 && tb < 1 - 1e-9) {
+            segWall.push(prev);
+            pts.push(at(tb));
+            surface.push(c.surface[i]! + tb * (c.surface[i + 1]! - c.surface[i]!));
+            role.push(c.role[i + 1]!);
+            from = tb;
+          }
+          prev = w;
+        }
+        prevT = t;
+      }
+      segWall.push(prev);
+      pts.push(b);
+      surface.push(c.surface[i + 1]!);
+      role.push(c.role[i + 1]!);
+      index.push(pts.length - 1);
+    }
+    const turns = c.turns.map((i) => index[i]!);
     const out: { c: Chain; first: boolean; last: boolean }[] = [];
     let from = -1;
     const flush = (to: number) => {
       if (from < 0) return;
       const piece = new Chain();
-      piece.points = c.points.slice(from, to + 1);
-      piece.surface = c.surface.slice(from, to + 1);
-      piece.role = c.role.slice(from, to + 1);
-      piece.turns = c.turns.filter((i) => i >= from && i <= to).map((i) => i - from);
-      out.push({ c: piece, first: from === 0, last: to === c.points.length - 1 });
+      piece.points = pts.slice(from, to + 1);
+      piece.surface = surface.slice(from, to + 1);
+      piece.role = role.slice(from, to + 1);
+      piece.turns = turns.filter((i) => i >= from && i <= to).map((i) => i - from);
+      out.push({ c: piece, first: from === 0, last: to === pts.length - 1 });
       from = -1;
     };
-    for (let i = 0; i + 1 < c.points.length; i++) {
-      const a = c.points[i]!;
-      const b = c.points[i + 1]!;
-      const wall = onWallPt((a[0] + b[0]) / 2, (a[2] + b[2]) / 2);
-      if (wall) flush(i);
+    for (let i = 0; i < segWall.length; i++) {
+      if (segWall[i]) flush(i);
       else if (from < 0) from = i;
     }
-    flush(c.points.length - 1);
+    flush(pts.length - 1);
     return out;
   };
 

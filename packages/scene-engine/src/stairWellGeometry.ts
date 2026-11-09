@@ -67,7 +67,7 @@ export interface StairWellOptions {
 }
 
 /** Same values as `TOP_JOIN_DISTANCE` / `TOP_JOIN_RISE_LENGTH` / `HANDRAIL_THICKNESS` in stairRailings (a test pins them; stairRailings imports this module's types only, so they cannot be imported here without a cycle). */
-export const WELL_TOP_JOIN_DISTANCE = 0.15;
+export const WELL_TOP_JOIN_DISTANCE = 0.3;
 export const WELL_TOP_JOIN_RISE_LENGTH = 0.25;
 export const WELL_HANDRAIL_THICKNESS = 0.04;
 

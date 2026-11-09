@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { spaceToHome } from '@keyif/scene-schema';
-import { clampTarget, easeInOut, frameOf, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, upperLevelShown, visibleRooms, visibleStairs } from './dollhouseView';
+import { clampTarget, easeInOut, frameOf, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs } from './dollhouseView';
 
 const rect: [number, number][] = [[0, 0], [4, 0], [4, 3], [0, 3]];
 const space = (id: string, over: Partial<Omit<DollhouseSpace, 'room'>> = {}): DollhouseSpace => ({
@@ -90,8 +90,16 @@ describe('P3-6h level mode', () => {
     expect(visibleRooms(rooms, levels, 'nope', 'only')).toEqual([]);
   });
   const stairs = [{ id: 'a', lowerLevelId: 'L0', upperLevelId: 'L1' }, { id: 'b', lowerLevelId: 'L1', upperLevelId: 'L2' }];
-  it('only shows the stairs whose lower level is the chosen one', () => {
-    expect(visibleStairs(stairs, levels, 'L1', 'only').map((s) => s.id)).toEqual(['b']);
+  it('only keeps the stairs starting on the chosen level (main part) and those arriving on it (upper part only)', () => {
+    expect(visibleStairs(stairs, levels, 'L1', 'only').map((s) => s.id)).toEqual(['a', 'b']);
+    expect(visibleStairs(stairs, levels, 'L2', 'only').map((s) => s.id)).toEqual(['b']);
+    expect(visibleStairs(stairs, levels, 'nope', 'only')).toEqual([]);
+    // L1 only: stair a (L0 -> L1) is its upper part only, stair b (L1 -> L2) its main part only
+    expect([stairMainShown(stairs[0]!, levels, 'L1', 'only'), upperLevelShown(stairs[0]!, levels, 'L1', 'only')]).toEqual([false, true]);
+    expect([stairMainShown(stairs[1]!, levels, 'L1', 'only'), upperLevelShown(stairs[1]!, levels, 'L1', 'only')]).toEqual([true, false]);
+    // upTo: the main part whenever the lower level is shown
+    expect(stairMainShown(stairs[1]!, levels, 'L0')).toBe(false);
+    expect(stairMainShown(stairs[1]!, levels, 'L2')).toBe(true);
     expect(visibleStairs(stairs, levels, 'L1').map((s) => s.id)).toEqual(['a', 'b']);
     expect(visibleStairs(stairs, levels, 'L0', 'only').map((s) => s.id)).toEqual(['a']);
   });
