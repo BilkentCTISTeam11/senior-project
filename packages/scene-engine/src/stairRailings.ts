@@ -1,6 +1,7 @@
 import { normalizeStairParams, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
-import { STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
+import { radialBalusterCount, STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
+import { radialInputs, RADIAL_SAMPLE_STEP } from './stairRadial';
 import { MeshBuilder } from './meshBuilder';
 import type { StairFlight, StairInput, StairLayout } from './stairs';
 import type { StairWellGeometry, WellVec3 } from './stairWellGeometry';
@@ -221,7 +222,6 @@ function makePath(kind: RailingPathKind, style: RailingStyle, spacing: number, c
 export function stairRailings(input: StairRailingsInput): StairRailingsGeometry | null {
   const { layout, upperY } = input;
   if (layout.flights.length === 0 && !layout.radial) return null; // P3-6f R7
-  if (layout.radial) return null; // radial railings come with f3
   const p = normalizeStairParams(input.params as unknown as StairParams);
   const raw = (input.params as { railings?: StairParams['railings'] }).railings;
   const r = p.railings;
@@ -234,7 +234,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   const fillWell = p.well?.mode === 'INFILL';
 
   // Which flight side is which.
-  const innerSign1 = p.type === 'STRAIGHT' ? (dot2(leftOf(f1), f1.perp) > 0 ? 1 : -1) : 1;
+  const innerSign1 = f1 && p.type === 'STRAIGHT' ? (dot2(leftOf(f1), f1.perp) > 0 ? 1 : -1) : 1;
   const innerIsLeft = p.type === 'STRAIGHT' || p.turn !== 'RIGHT';
   const wallOn = (left: boolean) => p.wallSide === 'BOTH' || p.wallSide === (left ? 'LEFT' : 'RIGHT');
 
@@ -336,7 +336,25 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   // ---- side rails and newels ----
   const newelAt = r.newel.at;
   const sideStyles: Partial<Record<'inner' | 'outer', SideStyle>> = {};
+  const rad = layout.radial ? radialInputs(input.params) : null;
+  if (layout.radial && !rad) return null;
   for (const side of ['outer', 'inner'] as const) {
+    if (layout.radial) {
+      // P3-6f f3: outer helical rail (SPIRAL and HELICAL); an inner rail only for HELICAL; no wall handrail, no well.
+      const s = r[side];
+      if (s.kind === 'NONE' || (side === 'inner' && layout.radial.kind === 'SPIRAL')) continue;
+      const st: SideStyle = { kind: s.kind, height: s.height, spacing: s.spacing };
+      sideStyles[side] = st;
+      const path = radialRail(layout, rad!, side, st);
+      if (!path) continue;
+      paths.push(path);
+      if (newelAt !== 'NONE') {
+        const top = (i: number) => path.points[i]![1] + NEWEL_OVERSHOOT;
+        // TURNS has no meaning on a radial stair: it is treated as START. The foot stands on the floor at the first riser.
+        newels.push({ foot: [path.points[0]![0], layout.radial.baseY, path.points[0]![2]], top: top(0), finial: r.newel.finial });
+      }
+      continue;
+    }
     const st = sideStyle(side);
     if (!st) continue;
     sideStyles[side] = st;
@@ -432,6 +450,48 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     balusterWidth: BALUSTER_WIDTH,
   };
   return geometry;
+}
+
+/**
+ * P3-6f f3: one radial rail. Points at every sampled angle along the arc (outer: radius outerR - 0.03; inner: innerR + 0.03),
+ * from the first riser line to the arrival edge; the rail top is `height` above the tread surface at the riser line of the
+ * wedge it passes and rises linearly through the wedge to the next (the nosing line). `surface` of a point is the walking
+ * surface of the wedge the following segment lies in. Balusters: `radialBalusterCount` per wedge, so that the arc length
+ * between them at the rail radius is at most the spacing; the last one stands on the arrival floor.
+ */
+function radialRail(layout: StairLayout, a: NonNullable<ReturnType<typeof radialInputs>>, side: 'inner' | 'outer', st: SideStyle): RailingPath | null {
+  const rd = layout.radial!;
+  const n = layout.winders.length;
+  if (n < 1) return null;
+  const R = side === 'outer' ? rd.outerR - RAILING_INSET : rd.innerR + RAILING_INSET;
+  if (!(R > 1e-6)) return null;
+  const delta = a.total / n;
+  const phiAt = (i: number) => a.start + a.dir * delta * i;
+  const pos = (phi: number): [number, number] => [rd.centre[0] + R * Math.cos(phi), rd.centre[1] - R * Math.sin(phi)];
+  const ys = layout.winders.map((w) => w.y); // walking surface of wedge i; the last is the arrival floor
+  const c = new Chain();
+  const wedgeCuts = Math.max(1, Math.ceil(delta / RADIAL_SAMPLE_STEP - 1e-9));
+  const balusters: RailingBaluster[] = [];
+  const nb = radialBalusterCount(R, delta, st.spacing);
+  for (let i = 0; i < n - 1; i++) {
+    for (let k = 0; k < wedgeCuts; k++) {
+      const t = k / wedgeCuts;
+      const [x, z] = pos(phiAt(i) + a.dir * delta * t);
+      c.add(x, ys[i]! + (ys[i + 1]! - ys[i]!) * t + st.height, z, ys[i]!, 'flight');
+    }
+    for (let k = 0; k < nb; k++) {
+      const t = k / nb;
+      const [x, z] = pos(phiAt(i) + a.dir * delta * t);
+      balusters.push({ foot: [x, ys[i]!, z], top: ys[i]! + (ys[i + 1]! - ys[i]!) * t + st.height - HANDRAIL_THICKNESS });
+    }
+  }
+  const [ex, ez] = pos(phiAt(n - 1));
+  c.add(ex, ys[n - 1]! + st.height, ez, ys[n - 1]!, 'flight');
+  balusters.push({ foot: [ex, ys[n - 1]!, ez], top: ys[n - 1]! + st.height - HANDRAIL_THICKNESS });
+  if (c.points.length < 2) return null;
+  const path = makePath(side, st.kind, st.spacing, c);
+  if (st.kind === 'BALUSTER') path.balusters = balusters.filter((q) => q.top - q.foot[1] > 0.05);
+  return path;
 }
 
 /** Runs of the opening's edges that need a guard: the ring minus the top edge and the stretches along upper walls. */

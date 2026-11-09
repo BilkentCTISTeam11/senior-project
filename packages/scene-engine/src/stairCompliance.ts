@@ -48,6 +48,16 @@ export interface StairComplianceContext {
 export const STAIR_BALUSTER_NOMINAL_WIDTH = 0.04;
 
 const EPS = 1e-9;
+/** Plan inset of a radial rail from the edge it follows (same as `RAILING_INSET` in stairRailings), m. */
+const RADIAL_RAIL_INSET = 0.03;
+/**
+ * P3-6f R6: balusters per wedge of a radial rail so the arc length between them, at the rail radius, is at most `spacing`.
+ * Shared by the railing mesh and the BALUSTER_GAP check.
+ */
+export function radialBalusterCount(railRadius: number, wedgeAngle: number, spacing: number): number {
+  const arc = Math.max(0, railRadius) * Math.abs(wedgeAngle);
+  return Math.max(1, Math.ceil(arc / Math.max(spacing, 1e-6) - 1e-9));
+}
 const VERIFY = 'metinden doğrula';
 
 export function stairCompliance(
@@ -230,9 +240,20 @@ export function stairCompliance(
   });
 
   // Baluster gap = spacing - baluster width, worst (largest) over BALUSTER sides; other kinds cannot be judged.
-  const baluster = [p.railings.inner, p.railings.outer].filter((r) => r.kind === 'BALUSTER');
+  const baluster = [p.railings.inner, p.railings.outer].filter((r, i) => r.kind === 'BALUSTER' && !(layout.radial?.kind === 'SPIRAL' && i === 0));
   if (baluster.length > 0) {
-    const gap = max(baluster.map((r) => r.spacing - STAIR_BALUSTER_NOMINAL_WIDTH));
+    // Radial (P3-6f R6): the gap is the arc length between balusters at the rail's own radius (outer; HELICAL inner too).
+    const rd = layout.radial;
+    const wedge = rd && params.radial && params.riserCount > 0 ? (params.radial.totalAngle * Math.PI) / 180 / Math.round(params.riserCount) : 0;
+    const arcSpacing = (spacing: number, radius: number): number => (radius * wedge) / radialBalusterCount(radius, wedge, spacing);
+    const gap = rd
+      ? max(
+          [
+            ...(p.railings.outer.kind === 'BALUSTER' ? [arcSpacing(p.railings.outer.spacing, rd.outerR - RADIAL_RAIL_INSET)] : []),
+            ...(p.railings.inner.kind === 'BALUSTER' && rd.kind === 'HELICAL' ? [arcSpacing(p.railings.inner.spacing, rd.innerR + RADIAL_RAIL_INSET)] : []),
+          ].map((a) => a - STAIR_BALUSTER_NOMINAL_WIDTH),
+        )
+      : max(baluster.map((r) => r.spacing - STAIR_BALUSTER_NOMINAL_WIDTH));
     items.push({
       code: 'BALUSTER_GAP',
       status: gap <= 0.1 + EPS ? 'OK' : 'FAIL',

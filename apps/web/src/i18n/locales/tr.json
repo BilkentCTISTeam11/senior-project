@@ -5091,7 +5091,12 @@
         "WINDER_GOING": "Balansman basamağı yürüme hattında {{value}} cm; 27 cm altı kısa kalır.",
         "WINDERS_UNFIT": "Balansmanlar için {{value}} rıht gerekir; merdiven düz sahanlığa döndü.",
         "WELL_COLUMN_CLAMPED": "Kolon, balansman basamaklarına değmemesi için {{cm}} cm'ye küçültüldü.",
-        "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir."
+        "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir.",
+        "SPIRAL_WIDTH": "Spiral merdivende yürüme yolu dar ({{cm}} cm)",
+        "SPIRAL_GOING": "Yürüme çizgisinde basamak kısa ({{cm}} cm)",
+        "SPIRAL_NARROW": "Basamağın iç ucu çok dar ({{cm}} cm)",
+        "SPIRAL_DIAMETER": "Spiral merdiven çapı küçük ({{cm}} cm); rahat kullanım için 140 cm önerilir",
+        "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)"
       },
       "changedNewer": "Bu merdiven daha yeni bir sürümle kaydedilmiş; sayfayı yenileyin.",
       "compliance": {
@@ -5120,7 +5125,8 @@
           "EDGE_RAILING": "Sahanlık, göz ve boşluk kenarı korkuluğu",
           "FLIGHT_RAILING": "Kol boyunca korkuluk",
           "BALUSTER_GAP": "Dikme aralığı",
-          "WALL_HANDRAIL": "Duvar küpeşte"
+          "WALL_HANDRAIL": "Duvar küpeşte",
+          "ESCAPE_HEADROOM": "Kaçış merdiveni baş yüksekliği (BYKHY 43/5, metinden doğrula)"
         }
       }
     },

@@ -3,7 +3,7 @@ import type { StairWell, Vec2 } from '@keyif/scene-schema';
 import { homeDollhouse, type DollhouseInput } from './homeDollhouse';
 import { homePlan, type HomePlanConnection } from './homePlan';
 import { homeStairs } from './homeStairs';
-import { STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
+import { stairCompliance, STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
 import { BALUSTER_WIDTH, stairRailings, type RailingPath, type StairRailingsGeometry } from './stairRailings';
 import { stairLayout, stairMesh, type StairInput } from './stairs';
 import { stairwellOpening } from './stairwell';
@@ -355,5 +355,131 @@ describe('integration: homeStairs, plan, dollhouse', () => {
   it('railings survive nothing: a stair with no layout has none', () => {
     const s = homeStairs({ ...inp(params), connections: [conn({ nonsense: true })] } as never)[0]!;
     expect(s.railings).toBeNull();
+  });
+});
+
+// ---- P3-6f f3: radial railings ------------------------------------------------------------------------------------
+describe('P3-6f f3 radial railings', () => {
+  const RH = 2.6;
+  const rad = (type: 'SPIRAL' | 'HELICAL', rails: Rails, over: Partial<{ outerRadius: number; innerRadius: number; totalAngle: number; n: number; rotation: 'CW' | 'CCW' }> = {}): StairInput => {
+    const r = { outerRadius: type === 'SPIRAL' ? 0.8 : 1.0, innerRadius: type === 'SPIRAL' ? 0.06 : 0.3, totalAngle: type === 'SPIRAL' ? 360 : 270, rotation: over.rotation ?? ('CCW' as const), ...over };
+    const n = over.n ?? 13;
+    const walkway = r.outerRadius - r.innerRadius;
+    const walkR = r.innerRadius + (walkway <= 1 + 1e-9 ? walkway / 2 : 0.4);
+    return { version: 3, type, origin: [2, 3], direction: 0.5, width: Math.min(3, Math.max(0.5, walkway)), riserCount: n, treadDepth: Math.min(0.5, Math.max(0.15, (walkR * ((r.totalAngle * Math.PI) / 180)) / n)), radial: r, railings: rails } as unknown as StairInput;
+  };
+  const buildR = (p: StairInput, stairwell = false): StairRailingsGeometry => {
+    const layout = stairLayout(p, 0, RH);
+    const opening = stairwell ? stairwellOpening(layout, RH) : undefined;
+    const g = stairRailings({ layout, params: p, lowerY: 0, upperY: RH, stairwell: opening });
+    if (!g) throw new Error('no radial railings');
+    return g;
+  };
+  const rr = (p: number[], c: Vec2 = [2, 3]) => Math.hypot(p[0]! - c[0], p[2]! - c[1]);
+
+  it('SPIRAL 13 risers 360 BALUSTER outer: follows the helix at outer - 0.03, rises per tread, gap <= spacing, newel at start', () => {
+    const p = rad('SPIRAL', { outer: BAL, inner: { kind: 'NONE' }, newel: { at: 'START', finial: 'BALL' } });
+    const g = buildR(p);
+    expect(g.paths.map((q) => q.kind)).toEqual(['outer']); // SPIRAL has no inner rail
+    const o = path(g, 'outer');
+    for (const q of o.points) expect(rr(q)).toBeCloseTo(0.8 - 0.03, 6);
+    for (let i = 1; i < o.points.length; i++) expect(o.points[i]![1]).toBeGreaterThan(o.points[i - 1]![1] - 1e-9);
+    expect(o.points[0]![1]).toBeCloseTo(RH / 13 + 0.9, 6); // 1st tread surface + height
+    expect(o.points[o.points.length - 1]![1]).toBeCloseTo(RH + 0.9, 6);
+    // balusters: one or more per tread, arc gap at the outer radius <= spacing
+    const delta = (2 * Math.PI) / 13;
+    expect(o.balusters.length).toBeGreaterThanOrEqual(13);
+    const ang = (b: RailingPath['balusters'][number]) => Math.atan2(-(b.foot[2] - 3), b.foot[0] - 2);
+    for (let i = 1; i < o.balusters.length; i++) {
+      const da = Math.abs(Math.atan2(Math.sin(ang(o.balusters[i]!) - ang(o.balusters[i - 1]!)), Math.cos(ang(o.balusters[i]!) - ang(o.balusters[i - 1]!))));
+      expect((0.77 * da)).toBeLessThanOrEqual(0.12 + 1e-6);
+    }
+    expect(0.77 * delta / Math.ceil((0.77 * delta) / 0.12 - 1e-9)).toBeLessThanOrEqual(0.12);
+    expect(g.newels).toHaveLength(1);
+    expect(g.newels[0]!.foot[1]).toBeCloseTo(0, 9);
+    expect(rr(g.newels[0]!.foot)).toBeCloseTo(0.77, 6);
+    expect(g.planLines.lower).toHaveLength(1);
+    expect(g.planLines.lower[0]!.length).toBeGreaterThan(20);
+  });
+
+  it('newel TURNS is treated as START; NONE gives none', () => {
+    expect(buildR(rad('SPIRAL', { outer: BAL, newel: { at: 'TURNS', finial: 'FLAT' } })).newels).toHaveLength(1);
+    expect(buildR(rad('SPIRAL', { outer: BAL, newel: { at: 'NONE', finial: 'FLAT' } })).newels).toHaveLength(0);
+  });
+
+  it('HELICAL: outer rail and an inner rail along the inner edge (+0.03); CW runs the other way', () => {
+    const g = buildR(rad('HELICAL', { outer: BAL, inner: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 }, newel: { at: 'START', finial: 'FLAT' } }));
+    expect(g.paths.map((q) => q.kind).sort()).toEqual(['inner', 'outer']);
+    for (const q of path(g, 'inner').points) expect(rr(q)).toBeCloseTo(0.33, 6);
+    for (const q of path(g, 'outer').points) expect(rr(q)).toBeCloseTo(0.97, 6);
+    expect(g.newels).toHaveLength(2);
+    expect(g.planLines.lower).toHaveLength(2);
+    const noInner = buildR(rad('HELICAL', { outer: BAL, inner: { kind: 'NONE' } }));
+    expect(noInner.paths.map((q) => q.kind)).toEqual(['outer']);
+    const cw = path(buildR(rad('HELICAL', { outer: BAL }, { rotation: 'CW' })), 'outer');
+    expect(cw.points[1]![1]).toBeGreaterThan(cw.points[0]![1]);
+    const ccw = path(buildR(rad('HELICAL', { outer: BAL })), 'outer');
+    const side = (pts: number[][]) => Math.sign((pts[1]![0] - 2) * (pts[2]![2] - 3) - (pts[1]![2] - 3) * (pts[2]![0] - 2) + (pts[0]![0] - 2) * 0);
+    expect(side(cw.points)).toBe(-side(ccw.points));
+  });
+
+  it('GLASS and BAR variants build finite meshes with the expected parts', () => {
+    const glass = buildR(rad('SPIRAL', { outer: { kind: 'GLASS', height: 1, spacing: 0.12 } }));
+    expect(path(glass, 'outer').balusters).toHaveLength(0);
+    finite(glass.mesh!);
+    const bar = buildR(rad('HELICAL', { outer: { kind: 'BAR', height: 1, spacing: 0.12 }, inner: { kind: 'BAR', height: 1, spacing: 0.12 } }));
+    expect(path(bar, 'outer').bars).toHaveLength(3);
+    expect(path(bar, 'outer').balusters.length).toBeGreaterThan(2);
+    finite(bar.mesh!);
+  });
+
+  it('mesh of a BALUSTER spiral is finite with outward-consistent winding and sits within the footprint height', () => {
+    const g = buildR(rad('SPIRAL', { outer: BAL }));
+    finite(g.mesh!);
+    const b = bounds(g.mesh!);
+    expect(b.y0).toBeGreaterThanOrEqual(-1e-6);
+    expect(b.y1).toBeLessThanOrEqual(RH + 0.9 + 0.1);
+    expect(b.x0).toBeGreaterThan(2 - 0.9);
+    expect(b.x1).toBeLessThan(2 + 0.9);
+  });
+
+  it('stairwell guard on a round opening: edges along the arc and radial edge, the arrival edge excluded; NONE sides still guard when forced', () => {
+    const p = rad('SPIRAL', { outer: BAL, stairwellGuard: true });
+    const layout = stairLayout(p, 0, RH);
+    const g = buildR(p, true);
+    const guards = g.paths.filter((q) => q.kind === 'guard');
+    expect(guards.length).toBeGreaterThan(0);
+    expect(g.planLines.upper.length).toBe(guards.length);
+    const [t0, t1] = layout.topEdge!;
+    expect(guards.some((q) => q.points.length > 3)).toBe(true); // along the arc
+    const mid: Vec2 = [(t0[0] + t1[0]) / 2, (t0[1] + t1[1]) / 2];
+    const near = guards.flatMap((q) => q.points).filter((v) => Math.hypot(v[0] - mid[0], v[2] - mid[1]) < 0.045);
+    expect(near).toHaveLength(0);
+    // the guard is built at the upper floor at edge height
+    for (const q of guards) for (const v of q.points) expect(v[1]).toBeCloseTo(RH + 1.1, 6);
+    // with no side rails and no forced guard there is nothing
+    const none = rad('SPIRAL', { outer: { kind: 'NONE' }, inner: { kind: 'NONE' } });
+    expect(stairRailings({ layout: stairLayout(none, 0, RH), params: none, lowerY: 0, upperY: RH, stairwell: stairwellOpening(stairLayout(none, 0, RH), RH) })).toBeNull();
+  });
+
+  it('compliance BALUSTER_GAP is the arc gap at the outer radius, not spacing - width', () => {
+    const wide = rad('SPIRAL', { outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 } });
+    const item = stairCompliance(wide, 0, RH).find((i) => i.code === 'BALUSTER_GAP')!;
+    const arc = 0.77 * ((2 * Math.PI) / 13);
+    const k = Math.ceil(arc / 0.12 - 1e-9);
+    expect(item.value).toBeCloseTo(arc / k - STAIR_BALUSTER_NOMINAL_WIDTH, 9);
+    expect(item.status).toBe('OK');
+    const big = rad('SPIRAL', { outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.3 } });
+    expect(stairCompliance(big, 0, RH).find((i) => i.code === 'BALUSTER_GAP')!.value).toBeLessThanOrEqual(0.3 - STAIR_BALUSTER_NOMINAL_WIDTH);
+    const glass = rad('SPIRAL', { outer: { kind: 'GLASS', height: 1, spacing: 0.12 } });
+    expect(stairCompliance(glass, 0, RH).find((i) => i.code === 'BALUSTER_GAP')!.status).toBe('UNKNOWN');
+  });
+
+  it('merges into the dollhouse stair mesh path and linear railings are unchanged', () => {
+    const l = L({ railings: both() });
+    const g = build(l);
+    expect(g.paths.map((q) => q.kind).sort()).toEqual(['inner', 'outer']);
+    expect(rr([0, 0, 0], [0, 0])).toBe(0);
+    expect(path(g, 'outer').balusters.length).toBeGreaterThan(10);
   });
 });

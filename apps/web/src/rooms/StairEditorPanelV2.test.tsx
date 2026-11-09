@@ -203,11 +203,12 @@ it('every StairWarningCode has en and tr text (and compliance codes too)', () =>
   const codes: Record<StairWarningCode, true> = {
     RISER_HIGH: true, RISER_LOW: true, TREAD_SHORT: true, BLONDEL: true, WIDTH_NARROW: true, RISER_UNEVEN: true, RISER_COUNT: true, RISE_INVALID: true,
     WINDER_NARROW: true, WINDER_GOING: true, WINDERS_UNFIT: true, WELL_COLUMN_CLAMPED: true, STRUCTURAL_NOTE: true, STAIRWELL_UNDER_WALL: true,
+    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true,
   };
   for (const loc of [en, tr]) {
     const w = loc.homes.stairs.warnings as Record<string, string>;
     for (const c of Object.keys(codes)) expect(w[c], c).toBeTruthy();
-    expect(Object.keys(loc.homes.stairs.compliance.codes)).toHaveLength(11);
+    expect(Object.keys(loc.homes.stairs.compliance.codes)).toHaveLength(12);
   }
   expect(tr.homes.stairs.warnings.WELL_COLUMN_CLAMPED).toContain('{{cm}}');
   expect(tr.homes.stairs.warnings.STRUCTURAL_NOTE).toBe('Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir.');
