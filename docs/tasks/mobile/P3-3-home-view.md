@@ -281,3 +281,113 @@ keyboard Tab reaches each room; "Editörde aç" opens the editor.
 - **R12** `groupRoomsByHome` copied with its tests, called with `i18n.resolvedLanguage`; the per-room cards are
   unchanged inside a section; the RoomsPage test mock gains `useHomes`, with an explicit "homes failing → flat list"
   case. A one-space home still renders on `/homes/:id`.
+
+---
+
+# P3-3c — 3D dollhouse from saved data (spec rev 1, 2026-11-09)
+
+## c1. Today (verified)
+- `extrudeRoom(room, wallThickness)` (`scene-engine/src/extrude.ts:330`) builds one room's floor, walls (with opening
+  cut-outs), structures and ceiling as `MeshData` from `floorPolygon`, `ceilingHeight`, `openings`, `structures`,
+  `structureOpenings` and optional `raisedAreas` / `ceilingAreas` / `ceilingFrame`.
+- `nextWallVisibility(walls, camera, previous)` (`scene-engine/src/visibility.ts:24`) hides walls between the camera
+  and the room with hysteresis; the web editor uses it for its single-room cut-away.
+- The web has three 0.186, `@react-three/fiber` 9.7 and `@react-three/drei` 10.7 (editor only, `editor/three/*`).
+  `RoomShell.tsx` is tied to the editor store and is not reusable as-is; `toGeometry(MeshData)` is.
+- Routes can be lazy (`router.tsx:106`, `/embed/product/:slug`). The mobile editor is a WebView of
+  `editorUrl(WEB_URL, designId, …)` inside `EmbedHost` (`apps/mobile/src/app/editor/[designId].tsx:112`,
+  `editor/bridge.ts`), with auth and origin trust through the existing embed bridge.
+- The home detail slice (`HomeSpaceRoomResponse`) carries `floorPolygon`, `ceilingHeight`, `openings`,
+  `structureOpenings`, `structures`, but **not** `raisedAreas`, `ceilingAreas` or `ceilingFrame`.
+
+## c2. Design
+### C0 API: raised areas in the home slice
+- Add `raisedAreas` (and `ceilingAreas`, for later) to `HomeSpaceRoomResponse`, read with the same JSON-operator
+  slice as the other fields (`homes.service.ts` `get`, P3-0 L3), defaulting to `[]`; invalid slices stay degraded.
+  api-client regenerated, web `HomeDetail` type and `HomePlanInput` updated (optional fields). E2E: a room with a
+  raised area returns it.
+
+### C1 Shared geometry (`scene-engine/src/homeDollhouse.ts`, new)
+- `homeDollhouse(input, options)` → per placed valid space: `{ spaceId, levelId, transform: { x, y, z, rotationY },
+  mesh: extrudeRoom(roomWithoutCeiling) }`, where `y = level.elevation + space.elevation`.
+  - No ceilings in the dollhouse (`ceilingAreas` ignored, the ceiling slab dropped).
+  - Walls are kept full height; the cut-away is done at render time with `nextWallVisibility` per room, using the
+    camera position transformed into the room's frame.
+  - `options.levelId`: levels above the chosen level are left out; the chosen and lower levels are drawn.
+  - Unplaced and invalid spaces are left out (the 2D plan shows them).
+  - Bounds of the result for camera framing.
+- Vitest: transform and y per level, level filtering, unplaced/invalid excluded, no ceiling geometry.
+
+### C2 Web dollhouse (`apps/web/src/rooms/HomeDollhouse.tsx`, lazy-loaded)
+- On `HomeDetailPage`: a "Plan / 3B" segmented switch above the plan (Tabs component), default Plan. 3B loads the
+  component with `React.lazy` so three.js is not in the rooms bundle.
+- R3F `Canvas` with drei `OrbitControls`: polar angle limited to 10°–85° (as P3-2l), zoom limits from bounds, target
+  clamped to the bounds; initial camera isometric (azimuth 45°, elevation 35°) framing the shown levels.
+- Materials: floors tinted by room kind (same palette as the plan), walls light grey, interior walls slightly darker,
+  hanging walls drawn at their drop height. Openings are holes (no door or window models in v1).
+- Cut-away: per frame, walls whose outward side faces the camera are hidden through `nextWallVisibility` (only when
+  the camera moved; `frameloop="demand"`).
+- Pointer: hover highlights a room's floor; click selects the space and opens the same side panel as the plan
+  (`selectedSpaceId` shared with the 2D view). Keyboard users use the room list (unchanged); the canvas has an
+  `aria-label` "3B ev görünümü: {n} oda" and is not a tab stop except for its zoom/reset buttons.
+- Level switch (the existing tabs) controls `options.levelId`.
+- WebGL unavailable → message "3B görünüm bu tarayıcıda açılamıyor" and the Plan stays.
+- Reduced motion: no camera animation.
+
+### C3 Phone (embed WebView)
+- Web route `/embed/home/:id` (lazy, inside `EmbedHost`, `RequireAuth feature="rooms"`) that shows only the dollhouse
+  full screen with the level switch.
+- Embed protocol (`apps/web/src/embed/protocol.ts` + mobile `editor/protocol.ts`): one new web → host message
+  `homeRoomSelected { spaceId }`; host → web `selectLevel { levelId }` optional.
+- Mobile: the home screen gets a "3B" button in the app bar; it pushes `homes/[id]/3d` (new screen) with a WebView of
+  `${WEB_URL}/embed/home/:id` using the same trust, bootstrap and auth as the editor WebView. `homeRoomSelected`
+  opens the same ActionSheet as the plan.
+- CON-12: only saved geometry is drawn; nothing new leaves the phone.
+
+### C4 Out of scope
+- Furniture and designs in the dollhouse, materials and colours from designs, door and window models, stairs between
+  levels (P3-6), exterior (P3-9), moving rooms (P3-3d).
+
+## c3. Parts
+| Part | Content |
+|---|---|
+| c1 | C0 API slice + C1 `homeDollhouse` + tests |
+| c2 | C2 web dollhouse on HomeDetailPage + tests |
+| c3 | C3 embed route, protocol message, mobile screen + tests |
+
+## c4. Phone test (E19)
+1. Ev ekranı → "3B": the home appears as a dollhouse with no ceilings; rotate, zoom; it never flips under the floor.
+2. Walls facing you disappear as you orbit.
+3. Tap a room: its action list opens.
+4. A two-floor home: the floor switch hides the upper floor.
+
+## c5. Rev 2 (architect review, Sonnet) — overrides c1–c4
+- **R1 Meshes.** `extrudeRoom` has no ceiling switch. Do not pass `ceilingAreas` / `ceilingFrame`. Keep `floor`,
+  `floorEdge`, `floorBands`, `floorBottom`, `walls[i]` (with `outer`, `cap`, `startCap`, `endCap`, `reveals`),
+  corner parts except `.roof`, `structures`, `raisedTops`, `raisedRisers`. Drop `ceiling`, `ceilingTop`,
+  `roofBands`, `corner.roof`. Test: no emitted vertex above the room height (+ wall cap tolerance). Corner stubs
+  when a wall hides are accepted in v1.
+- **R2 Walls and frames.** `homeDollhouse` returns `walls = wallsOf(ensureCounterClockwise(floorPolygon))` with the
+  mesh so `wallIndex` lines up. Render as `<group position={[x, y, z]} rotation={[0, rotationY, 0]}>` (no negation;
+  matches `rotateY` in `scene-schema/home.ts:59`). Camera into the room frame with `homeToSpace`; x/z only; one
+  `previous` array per space in a ref. Concave-room over-hiding accepted (same as the editor).
+- **R3 API slice.** `roomGeometries` (`homes.service.ts:133-151`) adds `document->'raisedAreas'`, parsed leniently
+  (`.nullish().transform(v => v ?? []).catch([])`) so a bad array never invalidates the space; wired into `get()` and
+  `HomeSpaceRoomResponse`. `ceilingAreas` / `ceilingFrame` are not added. Other callers of `roomGeometries` keep
+  working (optional field in their types).
+- **R4 Robustness and cost.** Only `placed && !invalid && polygon.length >= 3`; each room extruded in a try/catch
+  (one bad room is skipped). Extrude the whole home once, memoised per space by room id + `home.updatedAt`; the level
+  choice is a cheap render-time filter (no re-extrusion). Dispose geometries on unmount.
+- **R5 Embed.** Not `EmbedHost` (editor-bound). New `EmbedHomeView` modelled on `EmbedPanel` (`useBlocker`,
+  `host/back`, `ready`), route `/embed/home/:id` beside `/embed/product/:slug`, lazy, `RequireAuth feature="rooms"`.
+  Auth via the existing `bootstrapEmbed` / `requestHostRefresh`. WebView trust is origin-only, so no trust change.
+  Protocol: `homeRoom/selected { spaceId }` (string 1–64) added to web `embed/protocol.ts` **and** mobile
+  `editor/protocol.ts` in the same commit; mobile checks the space belongs to the loaded home. No `selectLevel`.
+- **R6 R3F.** `frameloop="demand"`, drei `OrbitControls` with `minPolarAngle` ≈ 10°, `maxPolarAngle` ≈ 85°,
+  `onChange` → per-room `nextWallVisibility` + `invalidate()`; damping off under reduced motion. Floor meshes are the
+  click targets; no hover highlight in v1. The `lazy()` boundary sits above the `Canvas`; `HomeDollhouse` imports
+  nothing from `editor/three/*` except a `toGeometry` moved to a shared util. WebGL failure reuses the
+  `webglcontextlost` / error path of `ProductPreviewPage.tsx:167-183`.
+- **R7 Parts.** c1 = C0 + C1 (+ tests for clockwise and degenerate polygons, wall alignment); c2 = web dollhouse on
+  HomeDetailPage; c3a = embed route + protocol (web and mobile protocol copies) + tests; c3b = mobile `homes/[id]/3d`
+  screen, "3B" button, ActionSheet wiring + tests. Cut: `selectLevel`, door/window models, hover.
