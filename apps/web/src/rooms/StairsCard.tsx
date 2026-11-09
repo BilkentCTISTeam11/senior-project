@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { stairSpaceFloorY, stairWarnings } from '@keyif/scene-engine';
+import { homeStairs } from '@keyif/scene-engine';
 import { StairParamsSchema } from '@keyif/scene-schema';
 import { Button } from '../components/ui/Button';
 import type { HomeDetail } from './homes.api';
@@ -20,6 +21,8 @@ export function StairsCard({ home, onAdd, onEdit }: { home: HomeDetail; onAdd: (
   const allowed = canAddStair(home);
   // Sorted by id so the order does not change when a PATCH reorders A/B.
   const stairs = home.connections.filter((c) => c.kind === 'STAIR' && !c.stale).sort((a, b) => a.id.localeCompare(b.id));
+  // P3-6h h2.8: the count is HomeStair.warnings (comfort, overlap, ...) without the info notes (floor mismatch).
+  const derived = useMemo(() => new Map(homeStairs(home).map((s) => [s.connectionId, s])), [home]);
   const name = (id: string | null) => home.spaces.find((s) => s.id === id)?.room.name ?? t('homes.stairs.unknownSpace');
   return (
     <section aria-labelledby="home-stairs-heading" data-testid="home-stairs" className="mt-5">
@@ -33,8 +36,7 @@ export function StairsCard({ home, onAdd, onEdit }: { home: HomeDetail; onAdd: (
           {stairs.map((c) => {
             const from = name(c.spaceAId), to = name(c.spaceBId);
             const parsed = c.params ? StairParamsSchema.safeParse(c.params) : null;
-            const lowerY = stairSpaceFloorY(home, c.spaceAId), upperY = stairSpaceFloorY(home, c.spaceBId);
-            const count = parsed?.success && lowerY !== null && upperY !== null ? stairWarnings(parsed.data, lowerY, upperY).length : 0;
+            const count = parsed?.success ? (derived.get(c.id)?.warnings.filter((w) => w.severity !== 'info').length ?? 0) : 0;
             const rowLabel = t('homes.stairs.rowTitle', { from, to });
             return (
               <li key={c.id} data-testid={`stair-row-${c.id}`} className="flex items-center gap-3 p-3">

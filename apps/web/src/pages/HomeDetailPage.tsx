@@ -41,6 +41,8 @@ export function HomeDetailPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<'plan' | '3d'>('plan');
+  /** P3-6h h2.1: "Sadece bu kat" — the 3D view draws the chosen level alone instead of it and the ones below. */
+  const [onlyLevel, setOnlyLevel] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -162,7 +164,7 @@ export function HomeDetailPage() {
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} />
+              <HomeDollhouse home={home} levelId={levelId} levelMode={onlyLevel ? 'only' : 'upTo'} selectedSpaceId={selected} onSelect={setSelected} />
             </Suspense>
           </DollhouseBoundary>
         )}
@@ -237,7 +239,15 @@ export function HomeDetailPage() {
         <div className="min-w-0">
           {levels.length >= 2 ? (
             <>
-              <Tabs tabs={tabItems} value={levelId} onChange={(next) => { setPicked(next); setSelected(null); }} label={t('homes.plan.levels')} idPrefix={TABS} className="mb-3" />
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <Tabs tabs={tabItems} value={levelId} onChange={(next) => { setPicked(next); setSelected(null); }} label={t('homes.plan.levels')} idPrefix={TABS} />
+                {view === '3d' && (
+                  <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-700">
+                    <input type="checkbox" role="switch" data-testid="home-only-level" checked={onlyLevel} className="size-4" onChange={(e) => setOnlyLevel(e.target.checked)} />
+                    {t('homes.dollhouse.onlyLevel')}
+                  </label>
+                )}
+              </div>
               <TabPanel idPrefix={TABS} id={levelId}>{content}</TabPanel>
             </>
           ) : content}

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { useAuthStore } from '../auth/auth.store';
 import { EmbedHomeView } from './EmbedHomeView';
+import { spaceFocus, stairFocus } from '@keyif/scene-engine';
 import { resetEmbedForTests } from './host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,7 +168,7 @@ it('editor mode: no level tabs, no homeRoom/selected, draft appended, rev and fo
   expect(lastHome().connections.map((c) => c.id)).toEqual(['stair-draft', 'door1']); // the same pair already has st1: replaced
   expect(last().draft).toEqual({ rev: 1 });
   expect(last().focus).toMatchObject({ radius: expect.any(Number), target: expect.any(Object) });
-  expect(last().levelId).toBe('l2');
+  expect(last().levelId).toBe('l1'); // the stair's lower level (P3-6h default)
   expect(messages(postMessage)).toContainEqual({ type: 'homeStair/draftApplied', rev: 1 });
   await act(async () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!.click());
   expect(messages(postMessage).some((m) => m.type === 'homeRoom/selected')).toBe(false);
@@ -230,4 +231,117 @@ it('editor mode: a new stair over a pair that already has a STAIR replaces it in
   act(() => { window.__keyifHostReceive?.(draftMsg({ connectionId: null })); });
   expect(lastHome().connections.map((c) => c.id)).toEqual(['stair-draft', 'door1']);
   expect((lastHome().connections[0]!.params as { riserCount: number }).riserCount).toBe(14);
+});
+
+
+// ---- P3-6h h3a: homeStair/view, highlight, "only this level" ----
+const viewMsg = (over: Record<string, unknown> = {}) => ({ type: 'homeStair/view', levelId: 'l2', mode: 'upTo', focus: 'pair', ...over });
+const send = (m: unknown) => act(() => { window.__keyifHostReceive?.(m); });
+const target = (f: unknown) => (f as { target: { y: number } }).target.y;
+
+it('editor mode defaults before any view: lower level, only, focus on the lower space, highlight from the draft', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  expect(last().levelMode).toBe('only');
+  expect(last().highlightSpaceIds).toBeUndefined(); // no draft yet
+  expect(last().focus).toBeUndefined();
+  send(draftMsg());
+  expect(last().levelMode).toBe('only');
+  expect(last().levelId).toBe('l1');
+  expect(last().focus).toEqual(spaceFocus(stairHome as never, 'sa'));
+  expect(last().highlightSpaceIds).toEqual({ lower: 'sa', upper: 'sb' });
+  // the highlight follows the draft's spaces
+  send(draftMsg({ rev: 2, spaceAId: 'sb', spaceBId: 'sc' }));
+  expect(last().highlightSpaceIds).toEqual({ lower: 'sb', upper: 'sc' });
+  expect(last().levelId).toBe('l2');
+});
+
+it('editor mode: homeStair/view sets the level, the mode and the focus (lower, upper, pair)', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  send(draftMsg());
+  send(viewMsg({ levelId: 'l2', mode: 'upTo', focus: 'upper' }));
+  expect(last().levelId).toBe('l2');
+  expect(last().levelMode).toBe('upTo');
+  expect(last().focus).toEqual(spaceFocus(stairHome as never, 'sb'));
+  send(viewMsg({ levelId: 'l1', mode: 'only', focus: 'pair' }));
+  expect(last().levelId).toBe('l1');
+  expect(last().levelMode).toBe('only');
+  expect(last().focus).toEqual(stairFocus(stairHome as never, { spaceAId: 'sa', spaceBId: 'sb' }));
+  send(viewMsg({ levelId: null, mode: 'only', focus: 'lower' }));
+  expect(last().levelId).toBe('l1'); // null: the default (the stair's lower level)
+  expect(target(last().focus)).toBe(target(spaceFocus(stairHome as never, 'sa')));
+  expect(target(spaceFocus(stairHome as never, 'sa'))).not.toBe(target(spaceFocus(stairHome as never, 'sb')));
+});
+
+it('editor mode: a view for an unknown level is ignored whole; a view sent before the home loads is kept', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  send(draftMsg());
+  send(viewMsg({ levelId: 'l3', mode: 'upTo', focus: 'upper' }));
+  expect(last().levelId).toBe('l3');
+  send(viewMsg({ levelId: 'ghost', mode: 'only', focus: 'lower' }));
+  expect(last().levelId).toBe('l3');
+  expect(last().levelMode).toBe('upTo');
+  expect(last().focus).toEqual(spaceFocus(stairHome as never, 'sb'));
+  // invalid shapes never reach the page
+  send({ type: 'homeStair/view', levelId: 'l1', mode: 'all', focus: 'lower' });
+  expect(last().levelId).toBe('l3');
+});
+
+it('editor mode: a view that arrives while the home is loading is applied once it is there; an unknown level then falls back to the default', async () => {
+  state.pending = true; state.home = undefined;
+  await render('/embed/home/h1?editor=1');
+  send(viewMsg({ levelId: 'l3', mode: 'upTo', focus: 'upper' }));
+  state.pending = false; state.home = stairHome;
+  send(draftMsg()); // re-renders with the home loaded
+  expect(last().levelId).toBe('l3');
+  expect(last().levelMode).toBe('upTo');
+  expect(last().focus).toEqual(spaceFocus(stairHome as never, 'sb'));
+  act(() => root.unmount());
+  state.pending = true; state.home = undefined; state.props = [];
+  await render('/embed/home/h1?editor=1');
+  send(viewMsg({ levelId: 'ghost', mode: 'upTo', focus: 'upper' }));
+  state.pending = false; state.home = stairHome;
+  send(draftMsg());
+  expect(last().levelId).toBe('l1'); // not a level of this home: the stair's lower level
+  expect(last().levelMode).toBe('upTo');
+});
+
+it('outside editor mode a homeStair/view is ignored', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1');
+  send(viewMsg({ levelId: 'l3', mode: 'only', focus: 'upper' }));
+  expect(last().levelId).not.toBe('l3');
+  expect(last().levelMode).toBe('upTo');
+  expect(last().focus).toBeUndefined();
+  expect(last().highlightSpaceIds).toBeUndefined();
+});
+
+it('non-editor page: "only this level" toggle, off by default, maps to levelMode', async () => {
+  state.home = stairHome;
+  const { container } = await render('/embed/home/h1');
+  const box = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(container.textContent).toContain('homes.embed.onlyThisLevel');
+  expect(box().checked).toBe(false);
+  expect(last().levelMode).toBe('upTo');
+  await act(async () => box().click());
+  expect(box().checked).toBe(true);
+  expect(last().levelMode).toBe('only');
+  // the level tabs keep working with it on
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
+  expect(last().levelId).toBe('l2');
+  expect(last().levelMode).toBe('only');
+  await act(async () => box().click());
+  expect(last().levelMode).toBe('upTo');
+});
+
+it('non-editor page: no toggle for a single level, none in editor mode', async () => {
+  state.home = { ...stairHome, levels: [stairHome.levels[0]!], spaces: [stairHome.spaces[0]!], connections: [] };
+  let view = await render('/embed/home/h1');
+  expect(view.container.querySelector('input[type="checkbox"]')).toBeNull();
+  act(() => root.unmount());
+  state.home = stairHome;
+  view = await render('/embed/home/h1?editor=1');
+  expect(view.container.querySelector('input[type="checkbox"]')).toBeNull();
 });

@@ -9,6 +9,8 @@ const ART: Record<StairPresetId, DrawingId> = {
   'l-landing-glass': 'L',
   'u-landing-balusters': 'U',
   'u-winders-lowwall': 'WINDERS',
+  'ours-1-2': 'U',
+  'ours-2-3': 'U',
   'spiral-pole': 'SPIRAL',
 };
 
@@ -29,7 +31,7 @@ export function PresetsRow({ canUndo, disabled, onApply, onUndo }: {
           <Undo2 className="size-4" aria-hidden />{t('homes.stairs.editor.undo')}
         </button>
       </div>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
         {STAIR_PRESETS.map((p) => (
           <li key={p.id}>
             <button type="button" data-testid={`stair-preset-${p.id}`} disabled={disabled || !p.enabled} onClick={() => onApply(p.id)}

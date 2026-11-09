@@ -11,7 +11,7 @@ import tr from '../i18n/locales/tr.json';
 
 const apiMock = vi.fn();
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof Client>()), api: (...args: unknown[]) => apiMock(...args) }));
-const { useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, deleteStair, mapStairError } = await import('./homes.api');
+const { useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, updateSpace, deleteStair, mapStairError } = await import('./homes.api');
 
 beforeEach(() => apiMock.mockReset().mockResolvedValue({}));
 
@@ -85,6 +85,17 @@ it('stair writes use the connection routes and invalidate the homes', async () =
   await deleteStair(qc, 'h1', 'c1');
   expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/connections/c1', { method: 'DELETE' });
   expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([['homes'], ['homes'], ['homes']]);
+});
+
+it('updateSpace PATCHes the space transform with the stale guard and invalidates the homes; a failure does not', async () => {
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, 'invalidateQueries');
+  await updateSpace(qc, 'h1', 's1', { elevation: 0.03, baseUpdatedAt: 'T' });
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/spaces/s1', { method: 'PATCH', body: { elevation: 0.03, baseUpdatedAt: 'T' } });
+  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toEqual([['homes']]);
+  apiMock.mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'HOME_CHANGED', message: 'x' }));
+  await expect(updateSpace(qc, 'h1', 's1', { elevation: 0 })).rejects.toBeInstanceOf(ApiError);
+  expect(spy).toHaveBeenCalledTimes(1);
 });
 
 it('a failed stair write does not invalidate', async () => {

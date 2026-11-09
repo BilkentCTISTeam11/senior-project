@@ -1,5 +1,5 @@
 import { CircleHelp, Minus, Plus } from 'lucide-react';
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StairEditorAction } from '@keyif/scene-engine';
 import type { NormalizedStairParams, StairParams } from '@keyif/scene-schema';
@@ -78,6 +78,8 @@ export interface RadioOption<T extends string> {
   describedBy?: string;
   /** Picture-card mode: the drawing and the one line under the name. */
   art?: DrawingId;
+  /** P3-6h: a ready picture (RailingOptionPicture / WellOptionPicture) instead of a drawing id. */
+  picture?: ReactNode;
   hint?: string;
 }
 
@@ -93,7 +95,7 @@ export function Radios<T extends string>({ name, label, value, options, disabled
   disabled?: boolean;
   onChange: (value: T) => void;
 }) {
-  const cards = options.some((o) => o.art);
+  const cards = options.some((o) => o.art || o.picture);
   return (
     <div role="radiogroup" aria-label={label} className="space-y-1">
       <span className="text-sm text-ink-700">{label}</span>
@@ -106,6 +108,7 @@ export function Radios<T extends string>({ name, label, value, options, disabled
             (disabled || o.disabled) && 'cursor-not-allowed opacity-60',
           )}>
             <input type="radio" name={`stair-${name}`} data-testid={`stair-${name}-${o.value}`} value={o.value} aria-describedby={o.describedBy} checked={value === o.value} disabled={disabled || o.disabled} className="sr-only" onChange={() => onChange(o.value)} />
+            {o.picture}
             {o.art && <Drawing id={o.art} className={cn('h-12 w-16', value === o.value ? 'text-emerald-700' : 'text-ink-600')} />}
             <span>{o.label}</span>
             {o.hint && <span className="text-xs font-normal text-ink-500">{o.hint}</span>}

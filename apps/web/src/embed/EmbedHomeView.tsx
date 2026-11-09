@@ -2,13 +2,15 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useBlocker, useParams, useSearchParams } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
-import { defaultPlanLevel, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
+import { defaultPlanLevel, spaceFocus, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
 import { StairParamsSchema } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Checkbox } from '../components/ui/Checkbox';
 import { Tabs } from '../components/ui/Tabs';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import type { LevelMode } from '../rooms/dollhouseView';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 import type { HostToWeb } from './protocol';
@@ -17,6 +19,10 @@ const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
 const TABS = 'embed-home-levels';
 
 type StairDraft = Extract<HostToWeb, { type: 'homeStair/draft' }>;
+type StairView = Extract<HostToWeb, { type: 'homeStair/view' }>;
+
+/** P3-6h: what the editor's 3D shows before the host sends a `homeStair/view` (the host re-sends it after `ready`). */
+const DEFAULT_VIEW: Pick<StairView, 'levelId' | 'mode' | 'focus'> = { levelId: null, mode: 'only', focus: 'lower' };
 
 /**
  * P3-6g: the home with the host's draft stair applied, or null when the draft is not valid for this home (schema, spaces
@@ -64,6 +70,10 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const fetched = query.data;
   const editor = useSearchParams()[0].get('editor') === '1';
   const [draft, setDraft] = useState<StairDraft | null>(null);
+  // P3-6h: the editor's view (level, mode, focus). Sent by the host; `levelId` is checked against the home where it is used.
+  const [view, setView] = useState<Pick<StairView, 'levelId' | 'mode' | 'focus'>>(DEFAULT_VIEW);
+  // Non-editor page: the "only this level" switch (the dollhouse shows every level up to the chosen one by default).
+  const [onlyLevel, setOnlyLevel] = useState(false);
   // The draft is merged into the fetched home here, so a refetch keeps it (P3-6g R5). Invalid drafts change nothing.
   const candidate = useMemo(() => (editor && fetched && draft ? applyStairDraft(fetched, draft) : null), [editor, fetched, draft]);
   // An invalid newer draft keeps the last valid one on screen (no flicker mid-edit) and is not acknowledged.
@@ -76,7 +86,17 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const shownDraft = shown?.draft ?? null;
   const home = drafted ?? fetched;
   const appliedRev = shownDraft ? shownDraft.rev : null;
-  const focus = useMemo(() => (drafted && shownDraft ? stairFocus(drafted, { spaceAId: shownDraft.spaceAId, spaceBId: shownDraft.spaceBId }) : null), [drafted, shownDraft]);
+  const spaceAId = shownDraft?.spaceAId, spaceBId = shownDraft?.spaceBId;
+  const viewFocus = view.focus;
+  const focus = useMemo(() => {
+    if (!drafted || !spaceAId || !spaceBId) return null;
+    if (viewFocus === 'pair') return stairFocus(drafted, { spaceAId, spaceBId });
+    return spaceFocus(drafted, viewFocus === 'upper' ? spaceBId : spaceAId);
+  }, [drafted, spaceAId, spaceBId, viewFocus]);
+  // The stair's lower room (blue) and upper room (amber) are tinted in the editor.
+  const highlight = useMemo(() => (spaceAId && spaceBId ? { lower: spaceAId, upper: spaceBId } : undefined), [spaceAId, spaceBId]);
+  // Lets the host-message handler check a view's level against the latest home without re-subscribing.
+  const levelIdsRef = useRef<ReadonlySet<string> | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const sentReady = useRef(false);
@@ -110,6 +130,11 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   useEffect(() => onHostMessage((message) => {
     if (message.type === 'host/back') { setDraft(null); postToHost({ type: 'nav', path: '/' }); }
     else if (message.type === 'homeStair/draft' && editor) setDraft((current) => (current && message.rev < current.rev ? current : message));
+    else if (message.type === 'homeStair/view' && editor) {
+      // An unknown level is ignored. While the home is still loading the check waits until the level is used (see `levelId`).
+      if (message.levelId !== null && levelIdsRef.current && !levelIdsRef.current.has(message.levelId)) return;
+      setView({ levelId: message.levelId, mode: message.mode, focus: message.focus });
+    }
   }), [editor]);
   // Tell the host which draft revision is now on screen.
   useEffect(() => {
@@ -123,9 +148,12 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   }, []);
 
   const levels = useMemo(() => [...(home?.levels ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [home?.levels]);
-  // Editor mode: no level switch; the upper level of the drafted stair (the dollhouse shows every level up to it).
-  const draftLevel = drafted && shownDraft ? drafted.spaces.find((sp) => sp.id === shownDraft.spaceBId)?.levelId ?? null : null;
-  const levelId = home && (editor && draftLevel ? draftLevel : picked && home.levels.some((l) => l.id === picked) ? picked : (defaultPlanLevel(home) ?? levels[0]?.id ?? null));
+  useEffect(() => { levelIdsRef.current = home ? new Set(home.levels.map((l) => l.id)) : null; }, [home]);
+  // Editor mode: no level switch; the host's chosen level, else the drafted stair's lower level.
+  const draftLevel = drafted && shownDraft ? drafted.spaces.find((sp) => sp.id === shownDraft.spaceAId)?.levelId ?? null : null;
+  const viewLevel = home && view.levelId && home.levels.some((l) => l.id === view.levelId) ? view.levelId : null;
+  const levelId = home && (editor && (viewLevel ?? draftLevel) ? viewLevel ?? draftLevel : picked && home.levels.some((l) => l.id === picked) ? picked : (defaultPlanLevel(home) ?? levels[0]?.id ?? null));
+  const levelMode: LevelMode = editor ? view.mode : onlyLevel ? 'only' : 'upTo';
 
   if (!principal || unauthorized || query.isPending) return <p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>;
   if (home && !levelId) {
@@ -150,13 +178,16 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   return (
     <main className="flex h-dvh flex-col gap-3 bg-ink-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
       {!editor && levels.length >= 2 ? (
-        <Tabs
-          tabs={levels.map((l) => ({ id: l.id, label: l.name }))}
-          value={levelId}
-          onChange={setPicked}
-          label={t('homes.plan.levels')}
-          idPrefix={TABS}
-        />
+        <div className="flex flex-col gap-2">
+          <Tabs
+            tabs={levels.map((l) => ({ id: l.id, label: l.name }))}
+            value={levelId}
+            onChange={setPicked}
+            label={t('homes.plan.levels')}
+            idPrefix={TABS}
+          />
+          <Checkbox checked={onlyLevel} onChange={(event) => setOnlyLevel(event.target.checked)}>{t('homes.embed.onlyThisLevel')}</Checkbox>
+        </div>
       ) : null}
       <div className="min-h-0 flex-1">
         <DollhouseBoundary>
@@ -169,6 +200,8 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               onSelect={(spaceId) => { if (editor) return; setSelected(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
               draft={editor ? { rev: appliedRev ?? 0 } : undefined}
               focus={editor ? focus ?? undefined : undefined}
+              levelMode={levelMode}
+              highlightSpaceIds={editor ? highlight : undefined}
             />
           </Suspense>
         </DollhouseBoundary>

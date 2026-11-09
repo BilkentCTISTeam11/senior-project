@@ -156,6 +156,26 @@ export async function deleteStair(queryClient: QueryClient, homeId: string, conn
   await invalidateHomes(queryClient);
 }
 
+/**
+ * `PATCH /homes/:id/spaces/:spaceId` (the API's `UpdateSpaceDto`): any of the transform fields (`x`, `z`, `rotationY`,
+ * `elevation` in metres relative to the level) plus `baseUpdatedAt`; a stale one answers 409 HOME_CHANGED.
+ */
+export interface SpaceUpdateBody {
+  x?: number;
+  z?: number;
+  rotationY?: number;
+  elevation?: number;
+  levelId?: string;
+  baseUpdatedAt?: string;
+}
+
+/** P3-6h h2.8: aligns a space's floor ("Zemine hizala"); the home (plan, dollhouse, stairs) is refetched afterwards. */
+export async function updateSpace(queryClient: QueryClient, homeId: string, spaceId: string, body: SpaceUpdateBody): Promise<unknown> {
+  const result = await api<unknown>(`/homes/${homeId}/spaces/${spaceId}`, { method: 'PATCH', body });
+  await invalidateHomes(queryClient);
+  return result;
+}
+
 export type StairErrorKind =
   | { kind: 'changed' } // 409 HOME_CHANGED: reload, keep the draft
   | { kind: 'downgrade' } // 409 STAIR_VERSION_DOWNGRADE: saved with a newer version elsewhere

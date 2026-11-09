@@ -20,6 +20,16 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     spaceAId: z.string().min(1).max(64),
     spaceBId: z.string().min(1).max(64),
   }),
+  // P3-6h: which level and room(s) the stair editor's 3D preview shows. The host sends it after every `ready` (the page
+  // keeps no view across a reload) and whenever the user changes the level chips or picks a room; the page ignores a
+  // `levelId` that is not a level of its home. Before any `view` the page shows the stair's lower level, `only`, focus `lower`.
+  // `levelId: null` means that default level.
+  z.object({
+    type: z.literal('homeStair/view'),
+    levelId: z.string().min(1).max(64).nullable(),
+    mode: z.enum(['upTo', 'only']),
+    focus: z.enum(['pair', 'lower', 'upper']),
+  }),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 

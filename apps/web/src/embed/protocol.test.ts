@@ -27,6 +27,18 @@ describe('embed protocol', () => {
     expect(parseHostToWeb({ type: 'nav', path: '/rooms' })).toBeNull(); // web → host only
   });
 
+  it('validates homeStair/view', () => {
+    const view = { type: 'homeStair/view', levelId: 'l1', mode: 'only', focus: 'lower' };
+    expect(parseHostToWeb(view)).toEqual(view);
+    expect(parseHostToWeb(JSON.stringify(view))).toEqual(view);
+    for (const ok of [{ levelId: null }, { mode: 'upTo' }, { focus: 'pair' }, { focus: 'upper' }, { levelId: 'x'.repeat(64) }])
+      expect(parseHostToWeb({ ...view, ...ok })).toEqual({ ...view, ...ok });
+    for (const bad of [{ levelId: '' }, { levelId: 'x'.repeat(65) }, { levelId: 3 }, { levelId: undefined }, { mode: 'all' }, { mode: undefined }, { focus: 'both' }, { focus: undefined }])
+      expect(parseHostToWeb({ ...view, ...bad })).toBeNull();
+    expect(parseHostToWeb({ ...view, pad: 'x'.repeat(33 * 1024) })).toBeNull(); // 32 KB limit
+    expect(parseWebToHost(view)).toBeNull(); // host → web only
+  });
+
   it('accepts every web → host message', () => {
     const valid = [
       { type: 'ready' },

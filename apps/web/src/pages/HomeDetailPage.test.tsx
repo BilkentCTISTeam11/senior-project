@@ -40,8 +40,8 @@ vi.mock('../rooms/rooms.api', () => ({
 vi.mock('../rooms/HomeDollhouse', () => {
   state.dollhouseLoaded = true;
   return {
-    default: ({ levelId, selectedSpaceId, onSelect }: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => (
-      <div data-testid="dollhouse" data-level={levelId} data-selected={selectedSpaceId ?? ''}>
+    default: ({ levelId, levelMode, selectedSpaceId, onSelect }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => (
+      <div data-testid="dollhouse" data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
         <button type="button" onClick={() => onSelect('s-b')}>pick-b</button>
       </div>
     ),
@@ -407,6 +407,43 @@ it('shares the level tabs and the selection between the plan and the 3D view', a
   await click(button(view.element, 'homes.dollhouse.tabPlan'));
   expect(room(view.element, 's-b')).not.toBeNull();
   expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
+  view.done();
+});
+
+it('"Sadece bu kat": a small switch next to the level tabs in 3D, off by default, maps to the dollhouse levelMode', async () => {
+  const view = await render();
+  expect(view.element.querySelector('[data-testid="home-only-level"]')).toBeNull(); // plan: nothing to switch
+  await click(button(view.element, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const box = () => view.element.querySelector('[data-testid="dollhouse"]')!;
+  const toggle = view.element.querySelector<HTMLInputElement>('[data-testid="home-only-level"]')!;
+  expect(toggle.checked).toBe(false);
+  expect(toggle.closest('label')!.textContent).toBe('homes.dollhouse.onlyLevel');
+  expect(box().getAttribute('data-mode')).toBe('upTo');
+  await click(toggle);
+  expect(toggle.checked).toBe(true);
+  expect(box().getAttribute('data-mode')).toBe('only');
+  await click(button(view.element, 'First'));
+  expect(box().getAttribute('data-level')).toBe('l2');
+  expect(box().getAttribute('data-mode')).toBe('only'); // the choice follows the level tabs
+  await click(toggle);
+  expect(box().getAttribute('data-mode')).toBe('upTo');
+  view.done();
+});
+
+it('the stairs card counts HomeStair.warnings without the info notes: a floor mismatch alone is no warning, an overlap is one', async () => {
+  const params21 = { ...stairParams, riserCount: 21, origin: [3.5, 1.5] }; // 4 m of rise over 21 risers, clear of the upper walls: no comfort warning
+  const lowHall = (id: string) => (id === 's-a' ? { elevation: -1 } : {});
+  const spaces = twoLevels().spaces.map((s) => ({ ...s, ...lowHall(s.id) }));
+  state.home = { ...twoLevels(), spaces, connections: [stairRow('c-a', params21)] };
+  let view = await render();
+  const row = () => view.element.querySelector('[data-testid="stair-row-c-a"]')!;
+  expect(row().textContent).toContain('homes.stairs.summary');
+  expect(row().textContent).not.toContain('homes.stairs.warningCount');
+  view.done();
+  state.home = { ...twoLevels(), spaces, connections: [stairRow('c-a', params21), stairRow('c-b', params21)] };
+  view = await render();
+  expect(row().textContent).toContain('homes.stairs.warningCount'); // STAIR_OVERLAP counts
   view.done();
 });
 

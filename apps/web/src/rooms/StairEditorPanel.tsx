@@ -5,6 +5,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   createStairEditorState,
   defaultPlanLevel,
+  homeStairs,
+  levelFloorReference,
+  spaceFocus,
   stairEditorCanUndo,
   stairEditorCompliance,
   stairEditorDirty,
@@ -19,8 +22,10 @@ import {
   stairEditorValidation,
   stairEditorWarnings,
   stairFocus,
+  stairFootprintCentre,
   stairSpaceFloorY,
   type StairEditorAction,
+  type PlanBounds,
   type StairEditorState,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
@@ -38,7 +43,8 @@ import { MerdivenSection } from './stairEditor/MerdivenSection';
 import { SpiralSection } from './stairEditor/SpiralSection';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
-import { addStair, deleteStair, mapStairError, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
+import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
+import { addStair, deleteStair, mapStairError, updateSpace, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
 
 const HomeDollhouse = lazy(() => import('./HomeDollhouse'));
 
@@ -54,6 +60,7 @@ const COLLAPSED_ROWS = 6;
 const DRAFT_DEBOUNCE_MS = 150;
 const noop = () => {};
 const VIEWS = 'stair-view';
+const DRAFT_ID = 'stair-draft';
 
 const usable = (s: HomeSpaceView) => s.placed && !s.room.invalid && s.room.floorPolygon.length >= 3;
 
@@ -103,7 +110,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   connectionId: string | null;
   onClose: (reason: StairEditorCloseReason) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const connection = connectionId ? home.connections.find((c) => c.id === connectionId) : undefined;
   const [state, dispatch] = useReducer(
@@ -123,7 +130,13 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [announce, setAnnounceText] = useState({ n: 0, text: '' });
   const setAnnounce = (text: string) => setAnnounceText((a) => ({ n: a.n + 1, text }));
   const [expanded, setExpanded] = useState(false);
-  const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'discard' | 'delete' | 'align' | null>(null);
+  /** The space the "Zemine hizala" confirm is about. */
+  const [align, setAlign] = useState<string | null>(null);
+  /** The 3B level chip: 'all' or a level id (the default is the lower level, drawn alone). */
+  const [chip, setChip] = useState<string>(() => home.spaces.find((sp) => sp.id === state.lowerSpaceId)?.levelId ?? 'all');
+  /** The stair's centre minus the pointer at the moment a plan drag started (the stair does not jump to the finger). */
+  const grabOffset = useRef<Vec2>([0, 0]);
   const [error, setError] = useState<StairErrorKind | null>(null);
   const [busy, setBusy] = useState(false);
   /** The compliance context's lift toggle (P3-6e R6): editor-only, never stored. */
@@ -163,7 +176,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     // A cleared space means no stair to preview (an edited stair's stored drawing is hidden too).
     if (!state.lowerSpaceId || !state.upperSpaceId) return connectionId ? { ...home, connections: home.connections.filter((c) => c.id !== connectionId) } : home;
     const row = {
-      id: connectionId ?? 'stair-draft', kind: 'STAIR', openingAId: null, openingBId: null,
+      id: connectionId ?? DRAFT_ID, kind: 'STAIR', openingAId: null, openingBId: null,
       params: d as unknown as Record<string, unknown>, source: 'USER', spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, stale: false,
     };
     const connections = connectionId && connection ? home.connections.map((c) => (c.id === connectionId ? row : c)) : [...home.connections, row];
@@ -177,17 +190,42 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     const timer = setTimeout(() => { seenDraft.current = draftHome; setRev((r) => r + 1); }, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [draftHome, view]);
-  // The camera frame comes from the two spaces only, so editing the stair never moves it (R2).
-  const focus = useMemo(() => stairFocus(home, { spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }), [home, state.lowerSpaceId, state.upperSpaceId]);
-
-  const spaceById = (id: string | null) => home.spaces.find((s) => s.id === id);
+  const spaceById = (id: string | null) => home.spaces.find((sp) => sp.id === id);
   const lowerLevel = spaceById(state.lowerSpaceId)?.levelId;
   const upperLevel = spaceById(state.upperSpaceId)?.levelId;
   const fallbackLevel = defaultPlanLevel(home);
-  const dollLevel = upperLevel ?? lowerLevel ?? fallbackLevel;
   const planLevel = (showUpper ? upperLevel : lowerLevel) ?? lowerLevel ?? upperLevel ?? fallbackLevel;
-
   const levels = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder);
+
+  // P3-6h h2.1: the 3B level chips — "Tümü" plus every level from the stair's lower to its upper one.
+  const chipLevels = useMemo(() => {
+    const sorted = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder);
+    const lo = sorted.findIndex((l) => l.id === lowerLevel);
+    const hi = sorted.findIndex((l) => l.id === upperLevel);
+    if (lo < 0) return [];
+    return hi >= lo ? sorted.slice(lo, hi + 1) : [sorted[lo]!];
+  }, [home.levels, lowerLevel, upperLevel]);
+  const activeChip = chip === 'all' ? 'all' : chipLevels.some((l) => l.id === chip) ? chip : (chipLevels[0]?.id ?? 'all');
+  const dollLevel = activeChip === 'all' ? (upperLevel ?? lowerLevel ?? fallbackLevel) : activeChip;
+  const dollMode = activeChip === 'all' ? 'upTo' : 'only';
+  // The camera frame comes from the spaces only, so editing the stair never moves it (R2): a level chip frames that
+  // level's room, "Tümü" the pair.
+  const focus = useMemo(() => {
+    if (activeChip !== 'all' && activeChip === lowerLevel) return spaceFocus(home, state.lowerSpaceId);
+    if (activeChip !== 'all' && activeChip === upperLevel) return spaceFocus(home, state.upperSpaceId);
+    return stairFocus(home, { spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId });
+  }, [home, activeChip, lowerLevel, upperLevel, state.lowerSpaceId, state.upperSpaceId]);
+  const highlight = useMemo(() => ({ ...(state.lowerSpaceId ? { lower: state.lowerSpaceId } : {}), ...(state.upperSpaceId ? { upper: state.upperSpaceId } : {}) }), [state.lowerSpaceId, state.upperSpaceId]);
+
+  // P3-6h h2.2: the plan extent is frozen per (lower level, upper level): moving the stair never rescales the plan.
+  const extentKey = `${lowerLevel ?? ''}|${upperLevel ?? ''}`;
+  const computeExtent = (): PlanBounds | undefined => editorFitExtent(draftHome, [lowerLevel, upperLevel], stairFootprintOn(draftHome, lowerLevel, connectionId ?? DRAFT_ID)) ?? undefined;
+  const [frozen, setFrozen] = useState<{ key: string; extent: PlanBounds | undefined }>(() => ({ key: extentKey, extent: computeExtent() }));
+  if (frozen.key !== extentKey) setFrozen({ key: extentKey, extent: computeExtent() });
+  const fitExtent = frozen.extent;
+
+  // The stair as the home derives it (railings with their auto-wall report, overlap) for the info rows.
+  const derived = useMemo(() => homeStairs(draftHome).find((st) => st.connectionId === (connectionId ?? DRAFT_ID)) ?? null, [draftHome, connectionId]);
   const choices = home.spaces.filter(usable);
   const lowerY = stairSpaceFloorY(home, state.lowerSpaceId);
   const upperY = stairSpaceFloorY(home, state.upperSpaceId);
@@ -208,6 +246,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
           className="h-11 rounded-xl border border-ink-200 bg-white px-3 text-[15px] font-normal text-ink-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           onChange={(e) => {
             const next = e.target.value || null;
+            // P3-6h: choosing a room shows its level alone in 3B and frames that room.
+            const chosen = next ? spaceById(next) : undefined;
+            if (chosen) setChip(chosen.levelId);
             dispatch(which === 'lower' ? { type: 'setSpaces', lowerSpaceId: next, upperSpaceId: state.upperSpaceId } : { type: 'setSpaces', lowerSpaceId: state.lowerSpaceId, upperSpaceId: next });
           }}
         >
@@ -226,6 +267,16 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   };
 
   const request = (action: StairEditorAction) => dispatch(action);
+  /** P3-6h h2.6: the plan reports the raw pointer; the stair follows it by the offset it was grabbed at. */
+  const onStairDrag = (point: Vec2, phase: 'start' | 'move' | 'end') => {
+    if (phase === 'start') {
+      request({ type: 'dragStart' });
+      const c = rise ? stairFootprintCentre(d, rise.lowerY, rise.upperY) : point;
+      grabOffset.current = [c[0] - point[0], c[1] - point[1]];
+      return;
+    }
+    request({ type: 'moveCentreTo', point: [point[0] + grabOffset.current[0], point[1] + grabOffset.current[1]] });
+  };
   const turnOf = d.turn ?? 'LEFT';
 
   const requestClose = () => {
@@ -288,6 +339,30 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     }
   };
 
+  const alignOf = align ? spaceById(align) : undefined;
+  const alignUsers = align
+    ? home.connections.filter((c) => c.kind === 'STAIR' && !c.stale && c.id !== connectionId && (c.spaceAId === align || c.spaceBId === align))
+    : [];
+  const spaceName = (id: string | null) => spaceById(id)?.room.name ?? t('homes.stairs.unknownSpace');
+  /** "Zemine hizala": the space's floor moves to the level's reference; a stale base answers 409 (reload, keep the draft). */
+  const alignSpace = async () => {
+    if (!alignOf || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateSpace(queryClient, home.id, alignOf.id, { elevation: levelFloorReference(home, alignOf.levelId, alignOf.id), baseUpdatedAt: home.updatedAt });
+      setConfirm(null);
+      setAlign(null);
+      setAnnounce(t('homes.stairs.editor.aligned'));
+    } catch (e) {
+      setConfirm(null);
+      setAlign(null);
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const issueCodes = [...new Set(validation.issues.map((i) => i.code))];
   const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
   const invalidField = (key: string) => paramsField === key;
@@ -297,10 +372,19 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const visibleRows = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
   const icon = 'size-4';
   const tool = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+  const canDrag = !readOnly && !!state.lowerSpaceId && !!state.upperSpaceId;
   const placementWarnings: string[] = [];
   if (placement.fitsLower === false) placementWarnings.push(t('homes.stairs.notFit'));
   if (placement.topEdgeInUpper === false) placementWarnings.push(t('homes.stairs.topEdgeOutside'));
   if (duplicate) placementWarnings.push(t('homes.stairs.duplicate'));
+  const overlaps = placement.overlapsOther || (derived?.warnings.some((w) => w.code === 'STAIR_OVERLAP') ?? false);
+  // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
+  const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
+  const infos = warnings.filter((w) => w.severity === 'info');
+  const autoWall = derived?.railings?.autoWall;
+  const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
+  const metres = (n: number) => Math.abs(n).toLocaleString(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : 'discard';
 
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-ink-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="stair-editor-title" data-testid="stair-editor" onKeyDown={onKeyDown}>
@@ -315,12 +399,20 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
 
           {confirm && (
             <div ref={confirmBoxRef} role="alertdialog" aria-modal="true" aria-labelledby="stair-confirm-title" data-testid="stair-confirm" className="mt-3 rounded-xl border border-ink-200 bg-white p-4">
-              <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(confirm === 'delete' ? 'homes.stairs.editor.deleteTitle' : 'homes.stairs.editor.discardTitle')}</h3>
-              <p className="mt-1 text-sm text-ink-700">{t(confirm === 'delete' ? 'homes.stairs.editor.deleteBody' : 'homes.stairs.editor.discardBody')}</p>
+              <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(`homes.stairs.editor.${confirmKey}Title`)}</h3>
+              <p className="mt-1 text-sm text-ink-700">{t(`homes.stairs.editor.${confirmKey}Body`, { name: alignOf ? spaceName(alignOf.id) : '' })}</p>
+              {confirm === 'align' && alignUsers.length > 0 && (
+                <div className="mt-2 text-sm text-ink-700">
+                  <p>{t('homes.stairs.editor.alignOthers')}</p>
+                  <ul data-testid="stair-align-others" className="mt-1 list-disc pl-5">
+                    {alignUsers.map((c) => <li key={c.id}>{t('homes.stairs.rowTitle', { from: spaceName(c.spaceAId), to: spaceName(c.spaceBId) })}</li>)}
+                  </ul>
+                </div>
+              )}
               <div className="mt-3 flex justify-end gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>{t(confirm === 'delete' ? 'homes.stairs.editor.cancel' : 'homes.stairs.editor.keepEditing')}</Button>
-                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : onClose('cancelled'))}>
-                  {t(confirm === 'delete' ? 'homes.stairs.editor.deleteConfirm' : 'homes.stairs.editor.discardConfirm')}
+                <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>{t(confirm === 'discard' ? 'homes.stairs.editor.keepEditing' : 'homes.stairs.editor.cancel')}</Button>
+                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : confirm === 'align' ? void alignSpace() : onClose('cancelled'))}>
+                  {t(`homes.stairs.editor.${confirmKey}Confirm`)}
                 </Button>
               </div>
             </div>
@@ -451,7 +543,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
             </fieldset>
 
-            <div className="space-y-3">
+            <div data-testid="stair-right-column" className="space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.placement')}</h3>
                 {view === 'plan' && (
@@ -464,18 +556,30 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 tabs={[{ id: 'plan', label: t('homes.stairs.editor.viewPlan') }, { id: '3d', label: t('homes.stairs.editor.view3d') }]} />
               <TabPanel idPrefix={VIEWS} id={view}>
                 {view === 'plan' ? (
-                  planLevel && <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })} />
+                  planLevel && (
+                    <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })}
+                      {...(fitExtent ? { fitExtent } : {})} {...(canDrag ? { dragStairId: connectionId ?? DRAFT_ID, onStairDrag, onStairRotate: (dir: 1 | -1) => request({ type: 'rotate', quarterTurns: dir }) } : {})} />
+                  )
                 ) : (
-                  <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-96">
-                    <DollhouseBoundary>
-                      <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
-                        {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} />}
-                      </Suspense>
-                    </DollhouseBoundary>
+                  <div className="space-y-2">
+                    <div role="group" aria-label={t('homes.stairs.editor.levelsLabel')} data-testid="stair-level-chips" className="flex flex-wrap gap-2">
+                      <button type="button" aria-pressed={activeChip === 'all'} data-testid="stair-level-chip-all" className={cn(tool, activeChip === 'all' && 'border-emerald-600 bg-emerald-50')} onClick={() => setChip('all')}>{t('homes.stairs.editor.levelAll')}</button>
+                      {chipLevels.map((l) => (
+                        <button key={l.id} type="button" aria-pressed={activeChip === l.id} data-testid={`stair-level-chip-${l.id}`} className={cn(tool, activeChip === l.id && 'border-emerald-600 bg-emerald-50')} onClick={() => setChip(l.id)}>{l.name}</button>
+                      ))}
+                    </div>
+                    <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-72">
+                      <DollhouseBoundary>
+                        <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
+                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} />}
+                        </Suspense>
+                      </DollhouseBoundary>
+                    </div>
                   </div>
                 )}
               </TabPanel>
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.planHint')}</p>
+              {view === 'plan' && canDrag && <p data-testid="stair-drag-hint" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint')}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
                 <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} onClick={() => request({ type: 'nudge', dx: -NUDGE, dz: 0 })}><ArrowLeft className={icon} aria-hidden /></button>
@@ -495,9 +599,23 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   </ul>
                 )}
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
+                  {overlaps && <li data-testid="stair-warning-STAIR_OVERLAP">{t('homes.stairs.warnings.STAIR_OVERLAP')}</li>}
                   {placementWarnings.map((w) => <li key={w}>{w}</li>)}
-                  {warnings.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, w.code === 'WINDERS_UNFIT' ? { value: Math.round(w.value) } : { value: Math.round(w.value * 100), cm: Math.round(w.value * 100) })}</li>)}
+                  {comfort.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, w.code === 'WINDERS_UNFIT' ? { value: Math.round(w.value) } : { value: Math.round(w.value * 100), cm: Math.round(w.value * 100) })}</li>)}
                 </ul>
+                {(infos.length > 0 || hasAutoWall) && (
+                  <ul data-testid="stair-info" className="mt-2 space-y-1.5 text-sm text-ink-700">
+                    {infos.map((w) => (
+                      <li key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} data-testid={`stair-info-${w.code}`} className="flex flex-wrap items-center gap-2">
+                        <span>{t(`homes.stairs.info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) })}</span>
+                        {w.spaceId && !readOnly && (
+                          <button type="button" className={cn(tool, 'min-h-9')} data-testid={`stair-align-${w.side ?? 'lower'}`} disabled={busy} onClick={() => { setAlign(w.spaceId!); setConfirm('align'); }}>{t('homes.stairs.editor.alignButton')}</button>
+                        )}
+                      </li>
+                    ))}
+                    {hasAutoWall && <li data-testid="stair-info-autoWall">{t('homes.stairs.info.autoWall')}</li>}
+                  </ul>
+                )}
               </div>
             </div>
           </div>

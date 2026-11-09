@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { adj, cardOf, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
+import { WellOptionPicture, type WellOptionMode } from './StairDiagrams';
+
+const pic = (mode: WellOptionMode) => <WellOptionPicture mode={mode} className="h-12 w-auto" />;
 
 /** U with a gap only: the well is open, holds a column, or is filled (low wall with an optional handrail, or full). */
 export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) {
@@ -19,10 +22,10 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
     <Section id="goz" legend={e('goz')}>
       <Radios name="well" label={e('wellMode')} value={wellChoice} disabled={disabled}
         options={[
-          { value: 'OPEN', ...cardOf(t, 'OPEN') },
-          { value: 'COLUMN', ...cardOf(t, 'COLUMN'), disabled: !columnFits && wellChoice !== 'COLUMN', describedBy: !columnFits && wellChoice !== 'COLUMN' && !noGap ? 'stair-column-hint' : undefined },
-          { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL') },
-          { value: 'FULL', ...cardOf(t, 'FULL') },
+          { value: 'OPEN', ...cardOf(t, 'OPEN'), art: undefined, picture: pic('OPEN') },
+          { value: 'COLUMN', ...cardOf(t, 'COLUMN'), art: undefined, picture: pic('COLUMN'), disabled: !columnFits && wellChoice !== 'COLUMN', describedBy: !columnFits && wellChoice !== 'COLUMN' && !noGap ? 'stair-column-hint' : undefined },
+          { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL'), art: undefined, picture: pic('LOW_WALL') },
+          { value: 'FULL', ...cardOf(t, 'FULL'), art: undefined, picture: pic('FULL') },
         ]}
         onChange={(choice) => {
           if (choice === 'OPEN' || choice === 'COLUMN') { request({ type: 'setWellMode', mode: choice }); return; }

@@ -93,8 +93,9 @@ it('Tür / Dönüş / Göz / Korkuluk / Babalar render as radio cards with drawi
   await click(radio('type-U'));
   expect(radio('type-U').checked).toBe(true);
   expect(radio('landing-LANDING').closest('[role="radiogroup"]')!.querySelectorAll('svg[data-drawing]')).toHaveLength(2);
-  expect(q('stair-section-goz')!.querySelectorAll('svg[data-drawing]')).toHaveLength(4);
-  expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-drawing]').length).toBeGreaterThanOrEqual(4 + 4 + 4);
+  expect(q('stair-section-goz')!.querySelectorAll('svg[data-well-option]')).toHaveLength(4); // P3-6h: the well cards carry WellOptionPicture
+  expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-railing-option]').length).toBeGreaterThanOrEqual(4 + 4); // the rail kind cards carry RailingOptionPicture
+  expect(q('stair-section-korkuluk')!.querySelectorAll('svg[data-drawing]').length).toBeGreaterThanOrEqual(4); // newel cards keep their drawings
   await click(radio('type-L'));
   expect(radio('type-L').checked).toBe(true);
   expect(q('stair-section-merdiven')).toBeTruthy();
@@ -158,7 +159,7 @@ it('help buttons: a one-sentence note opens, is linked, and Escape closes only i
 it('every help and card text exists in en and tr', () => {
   const ids = ['outerDiameter', 'poleDiameter', 'wellDiameter', 'totalAngle', 'startAngle', 'width', 'riserCount', 'treadDepth', 'innerRadius', 'flightGap', 'edgeHeight', 'railSpacing'];
   const cards = ['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL', 'CW', 'CCW', 'LANDING', 'WINDERS', 'OPEN', 'COLUMN', 'LOW_WALL', 'FULL', 'RAIL_NONE', 'BALUSTER', 'GLASS', 'BAR', 'NEWEL_NONE', 'NEWEL_START', 'NEWEL_TURNS', 'NEWEL_START_TURNS', 'FINIAL_BALL', 'FINIAL_FLAT'];
-  const presets = ['straight-simple', 'l-landing-glass', 'u-landing-balusters', 'u-winders-lowwall', 'spiral-pole'];
+  const presets = ['straight-simple', 'l-landing-glass', 'u-landing-balusters', 'u-winders-lowwall', 'spiral-pole', 'ours-1-2', 'ours-2-3'];
   for (const lang of [en, tr] as const) {
     const e = lang.homes.stairs.editor;
     const sub = (o: unknown) => o as Record<string, Record<string, string> | string>;
@@ -174,8 +175,8 @@ it('every help and card text exists in en and tr', () => {
 it('Hazır örnekler: a card per preset (spiral enabled), tap applies, Geri al undoes, both are announced', async () => {
   await mount(baseHome());
   const cardsEl = q('stair-presets')!;
-  expect(cardsEl.querySelectorAll('button[data-testid^="stair-preset-"]')).toHaveLength(5);
-  expect(cardsEl.querySelectorAll('svg[data-drawing]')).toHaveLength(5);
+  expect(cardsEl.querySelectorAll('button[data-testid^="stair-preset-"]')).toHaveLength(7);
+  expect(cardsEl.querySelectorAll('svg[data-drawing]')).toHaveLength(7);
   expect((q('stair-preset-spiral-pole') as HTMLButtonElement).disabled).toBe(false);
   expect((q('stair-undo') as HTMLButtonElement).disabled).toBe(true);
   expect(radio('type-STRAIGHT').checked).toBe(true);
@@ -209,7 +210,8 @@ it('3B: the Plan tab is the default; 3B lazy-loads the dollhouse with the draft 
   const first = lastProps();
   expect(first.fill).toBe(true);
   expect(first.draft).toEqual({ rev: 0 });
-  expect(first.levelId).toBe('l2'); // the upper level is shown with the lower one
+  expect(first.levelId).toBe('l1'); // P3-6h: opens on the lower level alone
+  expect(first.levelMode).toBe('only');
   expect(first.focus).toBeTruthy();
   expect(first.home.connections.some((c) => c.id === 'stair-draft')).toBe(true);
   // Several quick edits: nothing until 150 ms after the last one, then a single bump.
