@@ -149,8 +149,8 @@ export function scanBoxes(
   labels: ReadonlyMap<string, KitchenLabel>,
   o: KitchenScanOptions,
   replaced: ReadonlySet<string> = new Set(),
-  /** World x and z of the item that replaced a box: a replaced hood is where its item stands. */
-  replacedAt: ReadonlyMap<string, { x: number; z: number }> = new Map(),
+  /** World x and z of the item that replaced a box (a replaced hood is where its item stands) and, when known, its width. */
+  replacedAt: ReadonlyMap<string, { x: number; z: number; width?: number }> = new Map(),
 ): ScanResult {
   const walls = wallsOf(room.floorPolygon);
   const out: ScanResult = { walls, attached: [], hoods: [], hoodSpans: [], sinks: [], countertops: [], unmatched: [] };
@@ -173,7 +173,9 @@ export function scanBoxes(
         const at = replacedAt.get(box.id);
         const w = walls[fit.wall]!;
         const along = at ? (at.x - w.start[0]) * w.dir[0] + (at.z - w.start[1]) * w.dir[1] : (fit.a + fit.b) / 2;
-        out.hoodSpans.push({ boxId: box.id, wall: fit.wall, a: along - box.width / 2, b: along + box.width / 2, replaced: true });
+        // Its gap is the item's width when that is known (the placed hood replaced the scanned box and may be wider or narrower).
+        const half = (at?.width ?? box.width) / 2;
+        out.hoodSpans.push({ boxId: box.id, wall: fit.wall, a: along - half, b: along + half, replaced: true });
       }
       fail(box, category, 'ALREADY_REPLACED');
       continue;

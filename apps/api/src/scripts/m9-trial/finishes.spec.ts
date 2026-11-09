@@ -78,19 +78,44 @@ describe('bindDoors', () => {
     expect(SceneDocumentSchema.safeParse(out.scene).success).toBe(true);
   });
 
-  it('among several that fit, takes the one whose clear width is nearest the opening', () => {
+  it('ranks by the outer width/height deltas, not by clear width: the nearest outer size wins', () => {
     const mid = { ...room, openings: [opening('o', 'DOOR', 0.93, 2.12)] };
-    // tolerance 20 cm: all three fit; outer widths .916/1.016/1.116 -> the 76 is nearest by outer width, but the clear widths
-    // .742/.842/.942 -> the 96 is nearest by clear width, which is the rank the owner asked for
+    // tolerance 20 cm: all three fit; outer widths .916/1.016/1.116 -> the 76 is nearest (|dW| .014 vs .086 vs .186). By clear
+    // width (.742/.842/.942) the 96 would have won, which is not how the editor's fit works.
     const out = bindDoors(RoomDocumentSchema.parse(mid), scene(), FAMILY, { tolerance: 0.2 });
-    expect(out.rows[0]).toMatchObject({ status: 'bound', slug: 'amerikan-panel-96' });
+    expect(out.rows[0]).toMatchObject({ status: 'bound', slug: 'amerikan-panel-76', fit: 'FIT' });
+  });
+
+  it('prefers an EXACT size, then the smallest |dW|+|dH| (height counts too)', () => {
+    const r = RoomDocumentSchema.parse({ ...room, openings: [opening('o', 'DOOR', 0.9, 2.12)] });
+    const wide = door(21, 'amerikan-panel-a', 0.9, { height: 2.2 }); // dW 0, dH +.08 -> gap .08
+    const tall = door(22, 'amerikan-panel-b', 0.93, { height: 2.12 }); // dW +.03, dH 0 -> gap .03
+    const exact = door(23, 'amerikan-panel-c', 0.9, { height: 2.12 }); // EXACT
+    const byGap = bindDoors(r, scene(), [wide, tall], { tolerance: 0.1 });
+    expect(byGap.rows[0]).toMatchObject({ status: 'bound', slug: 'amerikan-panel-b', fit: 'FIT' });
+    expect(byGap.rows[0]!.dWidth).toBeCloseTo(0.03, 6);
+    expect(byGap.rows[0]!.dHeight).toBeCloseTo(0, 6);
+    const withExact = bindDoors(r, scene(), [wide, tall, exact], { tolerance: 0.1 });
+    expect(withExact.rows[0]).toMatchObject({ status: 'bound', slug: 'amerikan-panel-c', fit: 'EXACT' });
+    expect(withExact.rows[0]!.reason).not.toMatch(/resize/);
+  });
+
+  it('reports dW/dH and needsSwing, and says the editor resizes on any difference over 1 mm', () => {
+    const hall = rows(FAMILY).rows.find((r) => r.openingId === 'hall')!;
+    expect(hall).toMatchObject({ status: 'bound', fit: 'FIT', needsSwing: true }); // the fixture opening has swing NONE
+    expect(hall.dWidth).toBeCloseTo(0.016, 6);
+    expect(hall.dHeight).toBeCloseTo(-0.014, 6);
+    expect(hall.reason).toMatch(/dW \+2 \/ dH -1 cm/);
+    expect(hall.reason).toMatch(/needs a swing side/);
+    expect(hall.reason).toMatch(/editor would resize the opening to the product, the trial keeps its size/);
   });
 
   it('skips a door the editor would only fill by resizing the room opening, saying so', () => {
     const narrow = rows(FAMILY).rows.find((r) => r.openingId === 'narrow')!;
     expect(narrow.status).toBe('skipped');
-    expect(narrow.reason).toMatch(/within 5 cm of the 69x228 cm opening/);
-    expect(narrow.reason).toMatch(/resize the room opening/);
+    expect(narrow.reason).toMatch(/within 5 cm \(outer width and height\) of the 69x228 cm opening/);
+    expect(narrow.reason).toMatch(/editor would resize the room opening to the product/);
+    expect(narrow.dWidth).toBeCloseTo(0.226, 6);
     expect(narrow.reason).toMatch(/never edits the shared room/);
   });
 
@@ -112,8 +137,9 @@ describe('bindDoors', () => {
   it('honours --door-style, ignores windows products, unavailable and model-less doors', () => {
     const win = door(5, 'amerikan-panel-win', 0.9, { opening: { openingType: 'WINDOW', operation: 'FIXED' } });
     const gone = door(6, 'amerikan-panel-gone', 0.9, { available: false });
+    const unknown = door(10, 'amerikan-panel-unknown', 0.9, { available: undefined }); // not `true`: never offered
     const noModel = door(7, 'amerikan-panel-nomodel', 0.9, { asset: null });
-    const out = rows([OTHER, win, gone, noModel]);
+    const out = rows([OTHER, win, gone, unknown, noModel]);
     expect(out.rows.every((r) => r.status === 'skipped')).toBe(true);
     expect(out.rows[1]!.reason).toMatch(/no available 3D SINGLE_LEAF door product with "amerikan-panel"/);
     const glass = bindDoors(room, scene(), [OTHER], { style: 'camli', tolerance: 0.2 });
@@ -162,11 +188,15 @@ describe('floor', () => {
     expect(floorChoice({ key: 'floor/oak-light' }, parquet, 'gri y').ref.variantId).toBe(uuid(51));
     expect(() => floorChoice({ key: 'k' }, parquet, 'gri')).toThrow(/matches 2/);
     expect(() => floorChoice({ key: 'k' }, parquet, 'eski')).toThrow(/matches 0/); // unavailable variants are not offered
+    const noFlag = { ...parquet, variants: [{ id: uuid(70), name: 'Sessiz', type: 'MATERIAL', value: '#fff' }] };
+    expect(() => floorChoice({ key: 'k' }, noFlag, 'sessiz')).toThrow(/matches 0/); // variant `available` must be true
   });
 
   it('refuses what the editor would not offer for a floor', () => {
     expect(() => floorChoice({ key: 'k' }, { ...parquet, kind: 'OBJECT' })).toThrow(/not an available floor surface/);
     expect(() => floorChoice({ key: 'k' }, { ...parquet, available: false })).toThrow(/not an available floor/);
+    const { available: _a, ...unknown } = parquet; // `available` absent is not available
+    expect(() => floorChoice({ key: 'k' }, unknown)).toThrow(/not an available floor/);
     expect(() =>
       floorChoice({ key: 'k' }, { ...parquet, surface: { targets: ['WALL'] } }),
     ).toThrow(/not an available floor/);
@@ -185,7 +215,7 @@ describe('floor', () => {
           return { items: [{ id: parquet.id }, { id: uuid(60) }], total: 2 } as T;
         return [
           parquet,
-          { id: uuid(60), slug: 'zz', name: 'ZZ', kind: 'SURFACE', surface: { targets: ['FLOOR'], colorMapUrl: 'http://x/b.webp' } },
+          { id: uuid(60), slug: 'zz', name: 'ZZ', kind: 'SURFACE', available: true, surface: { targets: ['FLOOR'], colorMapUrl: 'http://x/b.webp' } },
         ] as T;
       },
     };
@@ -204,18 +234,56 @@ describe('floor', () => {
 });
 
 describe('loadDoorProducts', () => {
-  it('lists the kapi category and keeps the batch products that are DOOR openings', async () => {
+  const sizes = [door(31, 'amerikan-panel-76', 0.916), door(32, 'amerikan-panel-86', 1.016), door(33, 'amerikan-panel-96', 1.116)];
+  const make = () => {
     const paths: string[] = [];
     const api: ApiLike = {
       async call<T>(_m: string, path: string) {
         paths.push(path);
-        if (path.startsWith('/products?')) return { items: FAMILY.map((p) => ({ id: p.id })), total: 3 } as T;
-        return [...FAMILY, door(8, 'x', 1, { opening: null })] as T;
+        // the listing collapses the 3-size family to its first member and keeps the standalone door
+        if (path.startsWith('/products?'))
+          return {
+            items: [
+              { id: sizes[0]!.id, family: { id: 'fam', memberCount: 3 } },
+              { id: OTHER.id, family: null },
+            ],
+            total: 2,
+          } as T;
+        if (path === `/products/${sizes[0]!.id}/family`)
+          return { id: 'fam', axis: 'SIZE', members: sizes.map((p) => ({ productId: p.id })) } as T;
+        if (path.startsWith('/products/batch')) {
+          const ids = decodeURIComponent(path.split('ids=')[1]!).split(',');
+          return [...sizes, OTHER, door(34, 'hidden', 1, { available: false }), door(35, 'x', 1, { opening: null })]
+            .filter((p) => ids.includes(p.id)) as T;
+        }
+        throw new Error(`unexpected ${path}`);
       },
     };
+    return { api, paths };
+  };
+
+  it('lists with the picker filters (kapi, kind=OBJECT, has3d=true)', async () => {
+    const { api, paths } = make();
+    await loadDoorProducts(api);
+    expect(paths[0]).toMatch(/^\/products\?category=kapi&pageSize=60&page=1&kind=OBJECT&has3d=true$/);
+  });
+
+  it('expands each family card through /products/:id/family so every size sibling is reached', async () => {
+    const { api, paths } = make();
     const out = await loadDoorProducts(api);
-    expect(out).toHaveLength(3);
-    expect(paths[0]).toMatch(/^\/products\?category=kapi&pageSize=60&page=1/);
+    expect(out.map((p) => p.slug).sort()).toEqual(
+      ['amerikan-panel-76', 'amerikan-panel-86', 'amerikan-panel-96', 'camli-ic-kapi'],
+    );
+    expect(paths.filter((p) => p.endsWith('/family'))).toEqual([`/products/${sizes[0]!.id}/family`]); // not for the standalone door
+    const batch = decodeURIComponent(paths.find((p) => p.startsWith('/products/batch'))!);
+    expect(batch).toContain(sizes[2]!.id);
+  });
+
+  it('drops products that are not available or not DOOR openings', async () => {
+    const { api } = make();
+    const ids = (await loadDoorProducts(api)).map((p) => p.id);
+    expect(ids).not.toContain(uuid(34));
+    expect(ids).not.toContain(uuid(35));
   });
 });
 

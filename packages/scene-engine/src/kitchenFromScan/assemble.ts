@@ -260,7 +260,16 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
       });
       outcome.candidates = Math.max(win ? outcome.candidates : 0, cands.length);
       const pick: Decomposition | undefined = cands[rank];
-      if (win && !pick) return [];
+      if (win && !pick) {
+        // A retry (rank > 0) took the next-best decomposition; a piece that had candidates but none at this rank must not just
+        // vanish (a silent hole in the wall band): the box fails like any exhausted retry. A piece with no candidate at all is
+        // empty at every rank, as it already was at rank 0.
+        if (rank > 0 && cands.length > 0) {
+          fail('REMOVED_BY_REPAIR');
+          return null;
+        }
+        return [];
+      }
       if (!pick) {
         fail(rank > 0 ? 'REMOVED_BY_REPAIR' : maxCm < 25 ? 'RUN_OVERFLOW' : 'TOO_NARROW');
         return null;
@@ -359,11 +368,15 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
             pieces.push(...got);
             tt = round3(tt + got.reduce((acc, p) => acc + p.w, 0));
           };
+          // A hood gap that overhangs the box end or the run end is cut there: the rest belongs to the next box, and counting it
+          // here would inflate `gapM` (the width error) and push `cursor` past the next box.
+          const limit = Math.min(end, tMax);
           for (const [c0, c1] of cuts) {
             piece(c0, Math.floor((tMax - tt) * 100 + 1e-6));
-            if (c1 > tt + RUN_EPS) {
-              pieces.push({ seed: 'ust-dolap', w: round3(c1 - tt), h: 0, filler: false, opts: {}, skip: true });
-              tt = round3(c1);
+            const to = round3(Math.min(c1, limit));
+            if (to > tt + RUN_EPS) {
+              pieces.push({ seed: 'ust-dolap', w: round3(to - tt), h: 0, filler: false, opts: {}, skip: true });
+              tt = to;
             }
           }
           piece(end, Math.floor((tMax - tt) * 100 + 1e-6));

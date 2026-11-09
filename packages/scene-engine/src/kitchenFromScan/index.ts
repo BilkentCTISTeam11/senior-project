@@ -7,6 +7,7 @@
  * Spec: docs/tasks/mobile/M9-1e-A-kitchen-adapter-spec.md (rev 2 and the catalog-v2 implementation notes).
  */
 import { emptyScene, type CapturedEdit, type KitchenRun, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { itemDims } from '../itemDims';
 import { signedArea } from '../polygon';
 import { applyRunPoses, layoutRuns } from '../runs/layout';
 import { resolveWall } from '../wallIds';
@@ -100,10 +101,13 @@ export function kitchenFromScan(input: KitchenFromScanInput): KitchenFromScanRes
   // A box another design edit already replaced with an item of its own is not touched.
   const replaced = new Set((existing?.capturedEdits ?? []).filter((e) => e.replacedByItemId !== undefined).map((e) => e.capturedId));
   const itemById = new Map((existing?.items ?? []).map((i) => [i.id, i] as const));
-  const replacedAt = new Map<string, { x: number; z: number }>();
+  const replacedAt = new Map<string, { x: number; z: number; width?: number }>();
   for (const e of existing?.capturedEdits ?? []) {
     const item = e.replacedByItemId !== undefined ? itemById.get(e.replacedByItemId) : undefined;
-    if (item) replacedAt.set(e.capturedId, { x: item.position.x, z: item.position.z });
+    if (!item) continue;
+    // The replacing item's own width when the caller's catalogue knows its product (a hood item usually is not a template).
+    const width = itemDims(item, catalog.products)?.width;
+    replacedAt.set(e.capturedId, { x: item.position.x, z: item.position.z, ...(width !== undefined && width > 0 ? { width } : {}) });
   }
   const scan = scanBoxes(room, boxes, labels, o, replaced, replacedAt);
   // Range hoods: one gap per physical hood in the wall band; a duplicate hood box is reported, not carved.

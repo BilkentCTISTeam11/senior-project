@@ -4,6 +4,7 @@ import {
   NAME_PREFIX,
   assertApplicable,
   buildWithBlockLoop,
+  curtainDoorSkipLine,
   parseArgs,
   runApply,
   runUndo,
@@ -452,5 +453,25 @@ describe('finish flags', () => {
     expect(() => parseArgs([...base, '--door-tolerance', 'x'])).toThrow(/centimetres/);
     expect(() => parseArgs([...base, '--door-tolerance', '80'])).toThrow(/centimetres/);
     expect(() => parseArgs([...base, '--floor-variant', 'gri'])).toThrow(/needs --floor/);
+  });
+});
+
+describe('curtainDoorSkipLine', () => {
+  const row = (shortId: string, status: TrialRow['status'], reason: string): TrialRow =>
+    ({ objectId: shortId, shortId, category: 'textiles.curtain', status, reason }) as TrialRow;
+
+  it('is a separate, labelled line naming each curtain box dropped over a door', () => {
+    const line = curtainDoorSkipLine([
+      row('aaaa1111', 'skipped', 'curtain box over a door (detector false positive): door d0 90x210 cm on wall 0 (rule: door < 120 cm, >= 50% of the box over it)'),
+      row('bbbb2222', 'skipped', 'product not returned by the catalogue'),
+      row('cccc3333', 'replaced', ''),
+    ]);
+    expect(line).toMatch(/^CURTAIN BOXES DROPPED OVER A DOOR \(1;/);
+    expect(line).toContain('aaaa1111 textiles.curtain -> door d0 90x210 cm on wall 0');
+    expect(line).not.toContain('bbbb2222');
+  });
+
+  it('is null when no curtain box was dropped over a door', () => {
+    expect(curtainDoorSkipLine([row('a', 'skipped', 'object is not in the room document')])).toBeNull();
   });
 });

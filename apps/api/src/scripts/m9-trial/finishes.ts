@@ -1,4 +1,11 @@
-import type { MaterialRef, OpeningFinish, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type {
+  MaterialRef,
+  OpeningFinish,
+  RoomDocument,
+  RoomOpening,
+  SceneDocument,
+  StructureOpening,
+} from '@keyif/scene-schema';
 import {
   OPENING_PRODUCT_TOLERANCE,
   effectiveFit,
@@ -16,8 +23,10 @@ import type { ApiLike } from './kitchen';
  *   - the door picker        apps/web/src/editor/sheets/OpeningProductPicker.tsx (category `kapi`, 3D, available, same opening type;
  *                            "fits" = `productFitsOpening`, frame-inclusive product width/height within `OPENING_PRODUCT_TOLERANCE`)
  *   - `productSurfaceRef`    apps/web/src/editor/surfaceProducts.ts (floor = `{ key: <old key>, productId, variantId? }`)
- * The editor's picker also offers products that do NOT fit and then resizes the ROOM opening to the product (a room PATCH). The
- * room is shared with the owner's other designs, so the trial never does that: such a door is skipped, with the size it would need.
+ * The editor's picker offers products that do NOT fit too, and `pick` resizes the ROOM opening to the product whenever the size
+ * differs by more than 1 mm (a room PATCH), so even a door inside the tolerance changes the opening there. The room is shared with
+ * the owner's other designs, so the trial never does that: a door within the tolerance is bound with its size delta reported (the
+ * opening keeps its own size), anything farther off is skipped with the size it would need.
  */
 
 // ---------------------------------------------------------------- doors
@@ -55,6 +64,13 @@ export interface DoorRow {
   height: number;
   status: 'bound' | 'skipped';
   reason: string;
+  /** `effectiveFit` state of the bound product (EXACT within 1 mm per axis, else FIT within the tolerance); null when skipped. */
+  fit: 'EXACT' | 'FIT' | null;
+  /** Product minus opening, metres (outer sizes), for the bound product, else for the nearest candidate; null when none. */
+  dWidth: number | null;
+  dHeight: number | null;
+  /** The bound product needs a swing / stack side the opening does not have (the editor sets a default on pick). */
+  needsSwing: boolean | null;
   productId: string | null;
   productName: string | null;
   slug: string | null;
@@ -80,15 +96,40 @@ export function withOpeningProduct(
   return { ...scene, openings: [...existing.filter((o) => o.openingId !== openingId), next] };
 }
 
-/** Distance of a door product's clear width (else its outer width) from the opening's width: the "nearest size" rank. */
-const sizeGap = (p: DoorProduct, width: number): number =>
-  Math.abs((p.opening?.clearWidth ?? p.width) - width);
+const signed = (m: number) => `${m >= 0 ? '+' : ''}${cm(m)}`;
+
+interface Ranked {
+  product: DoorProduct;
+  fit: ReturnType<typeof effectiveFit>;
+  /** |dW| + |dH|, the outer-size distance the editor's fit works on. */
+  gap: number;
+  exact: boolean;
+}
+
+/** `effectiveFit` of a candidate against the opening, ranked EXACT first, then by the smallest |dW|+|dH|, then slug. */
+const rankFits = (products: readonly DoorProduct[], opening: RoomOpening | StructureOpening): Ranked[] =>
+  products
+    .map((product) => {
+      const fit = effectiveFit(
+        { ...product.opening!, openingType: 'DOOR' as const },
+        product,
+        opening,
+      );
+      return { product, fit, gap: Math.abs(fit.dWidth) + Math.abs(fit.dHeight), exact: fit.state === 'EXACT' };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.exact) - Number(a.exact) || a.gap - b.gap || a.product.slug.localeCompare(b.product.slug),
+    );
 
 /**
  * One row per DOOR opening of the room (windows are left alone). The choice follows the editor's door picker: an available 3D door
- * product of the opening's type whose slug contains `style`, with the leaf count the opening needs, that FITS the opening within
- * `tolerance` (default: the editor's 5 cm); among those the nearest clear width. A door the editor could only fill by resizing the
- * opening, a double door without a double-leaf product, and a door that already has a product are skipped with the reason.
+ * product of the opening's type whose slug contains `style`, with the leaf count the opening needs, that FITS the opening
+ * (`productFitsOpening`: outer width AND height within `tolerance`, default the editor's 5 cm). Candidates are ranked the way the
+ * editor fits them: EXACT first, then the smallest |dWidth|+|dHeight| of the outer sizes. A door the editor could only fill by
+ * resizing the opening far off, a double door without a double-leaf product, and a door that already has a product are skipped
+ * with the reason. The editor resizes the opening on any size difference over 1 mm; the trial leaves the opening alone and reports
+ * the deltas (and `needsSwing`) instead.
  */
 export function bindDoors(
   room: RoomDocument,
@@ -111,6 +152,10 @@ export function bindDoors(
       height: opening.height,
       status: 'skipped',
       reason: '',
+      fit: null,
+      dWidth: null,
+      dHeight: null,
+      needsSwing: null,
       productId: null,
       productName: null,
       slug: null,
@@ -124,7 +169,7 @@ export function bindDoors(
     const operation = opening.width >= DOUBLE_DOOR_MIN_WIDTH ? 'DOUBLE_LEAF' : 'SINGLE_LEAF';
     const usable = products.filter(
       (p) =>
-        p.available !== false &&
+        p.available === true &&
         p.opening?.openingType === 'DOOR' &&
         Boolean(p.asset?.glbUrl) &&
         p.slug.toLowerCase().includes(style),
@@ -137,58 +182,82 @@ export function bindDoors(
           : `no available 3D SINGLE_LEAF door product with "${style}" in its slug (${usable.length} other "${style}" doors)`;
       continue;
     }
-    const fits = ofKind
-      .filter((p) => productFitsOpening(p, opening, tolerance))
-      .sort(
-        (a, b) =>
-          sizeGap(a, opening.width) - sizeGap(b, opening.width) ||
-          a.slug.localeCompare(b.slug),
-      );
-    const best = fits[0];
+    const ranked = rankFits(ofKind, opening);
+    const best = ranked.find((r) => productFitsOpening(r.product, opening, tolerance));
     if (!best) {
-      const nearest = [...ofKind].sort(
-        (a, b) => sizeGap(a, opening.width) - sizeGap(b, opening.width) || a.slug.localeCompare(b.slug),
-      )[0]!;
-      const fit = effectiveFit(
-        { openingType: 'DOOR', operation: nearest.opening!.operation },
-        nearest,
-        opening,
-      );
+      const nearest = ranked[0]!;
+      row.dWidth = nearest.fit.dWidth;
+      row.dHeight = nearest.fit.dHeight;
       row.reason =
-        `no "${style}" door within ${cm(tolerance)} cm of the ${label} opening: the editor would resize the room opening ` +
-        `to ${cm(nearest.width)}x${cm(nearest.height)} cm (${nearest.slug}, off by ${fit.dWidth >= 0 ? '+' : ''}${cm(fit.dWidth)}/${fit.dHeight >= 0 ? '+' : ''}${cm(fit.dHeight)} cm); ` +
-        'the trial never edits the shared room';
+        `no "${style}" door within ${cm(tolerance)} cm (outer width and height) of the ${label} opening: nearest is ` +
+        `${nearest.product.slug} ${cm(nearest.product.width)}x${cm(nearest.product.height)} cm (off by ${signed(nearest.fit.dWidth)}/${signed(nearest.fit.dHeight)} cm); ` +
+        'the editor would resize the room opening to the product, the trial never edits the shared room';
       continue;
     }
-    next = withOpeningProduct(next, opening.id, { productId: best.id });
+    const { product, fit } = best;
+    next = withOpeningProduct(next, opening.id, { productId: product.id });
     row.status = 'bound';
-    row.productId = best.id;
-    row.productName = best.name;
-    row.slug = best.slug;
-    row.reason = `fits ${label} (product ${cm(best.width)}x${cm(best.height)} cm, clear width ${best.opening?.clearWidth ? cm(best.opening.clearWidth) : '-'} cm)`;
+    row.fit = best.exact ? 'EXACT' : 'FIT';
+    row.dWidth = fit.dWidth;
+    row.dHeight = fit.dHeight;
+    row.needsSwing = fit.needsSwing;
+    row.productId = product.id;
+    row.productName = product.name;
+    row.slug = product.slug;
+    row.reason =
+      `${row.fit} ${label}: product ${cm(product.width)}x${cm(product.height)} cm (dW ${signed(fit.dWidth)} / dH ${signed(fit.dHeight)} cm)` +
+      `${fit.needsSwing ? ', needs a swing side (editor sets one on pick)' : ''}` +
+      `${best.exact ? '' : '; the editor would resize the opening to the product, the trial keeps its size'}`;
   }
   return { scene: next, rows };
 }
 
-/** The category listing then the batch, the way the editor's picker loads doors (3D only; the batch carries `opening`). */
+/**
+ * The door list the editor's picker builds (`OpeningProductPicker`: category `kapi`, `kind=OBJECT`, `has3d=true`), then the batch.
+ * The listing collapses each product family (door size/colour siblings) to ONE representative, so every family card is expanded
+ * with `GET /products/:id/family` and all its members go into the batch. A fitting size sibling is therefore never missed.
+ * The batch is filtered like the picker does: `available` and an opening spec of type DOOR.
+ */
 export async function loadDoorProducts(api: ApiLike): Promise<DoorProduct[]> {
-  const ids = await listProductIds(api, 'kapi');
-  return (await batchProducts<DoorProduct>(api, ids)).filter((p) => p.opening?.openingType === 'DOOR');
+  const cards = await listCards(api, 'kapi', '&kind=OBJECT&has3d=true');
+  const ids = new Set<string>();
+  for (const card of cards) {
+    ids.add(card.id);
+    // `family: null` is a standalone product; an absent field (older payload) is looked up to be safe.
+    if (card.family === null) continue;
+    const family = await api.call<{ members?: { productId: string }[] } | null>(
+      'GET',
+      `/products/${encodeURIComponent(card.id)}/family`,
+      { anonymous: true },
+    );
+    for (const m of family?.members ?? []) ids.add(m.productId);
+  }
+  return (await batchProducts<DoorProduct>(api, [...ids])).filter(
+    (p) => p.available === true && p.opening?.openingType === 'DOOR',
+  );
 }
 
-async function listProductIds(api: ApiLike, category: string, extra = ''): Promise<string[]> {
-  const out: string[] = [];
+interface ListCard {
+  id: string;
+  family?: unknown;
+}
+
+async function listCards(api: ApiLike, category: string, extra = ''): Promise<ListCard[]> {
+  const out: ListCard[] = [];
   for (let page = 1; page <= 20; page++) {
-    const res = await api.call<{ items: { id: string }[]; total: number }>(
+    const res = await api.call<{ items: ListCard[]; total: number }>(
       'GET',
       `/products?category=${encodeURIComponent(category)}&pageSize=60&page=${page}${extra}`,
       { anonymous: true },
     );
-    out.push(...res.items.map((i) => i.id));
+    out.push(...res.items);
     if (!res.items.length || out.length >= res.total) break;
   }
   return out;
 }
+
+const listProductIds = async (api: ApiLike, category: string, extra = ''): Promise<string[]> =>
+  (await listCards(api, category, extra)).map((c) => c.id);
 
 async function batchProducts<T>(api: ApiLike, ids: readonly string[]): Promise<T[]> {
   const out: T[] = [];
@@ -241,7 +310,7 @@ export function floorChoice(
   product: SurfaceProduct,
   variant?: string,
 ): FloorChoice {
-  if (product.kind !== 'SURFACE' || product.available === false || !product.surface?.targets.includes('FLOOR'))
+  if (product.kind !== 'SURFACE' || product.available !== true || !product.surface?.targets.includes('FLOOR'))
     throw new Error(
       `${product.slug} is not an available floor surface product (kind ${product.kind ?? '?'}, targets ${product.surface?.targets.join(',') ?? 'none'})`,
     );
@@ -249,7 +318,7 @@ export function floorChoice(
   if (variant) {
     const needle = variant.toLowerCase();
     const matches = (product.variants ?? []).filter(
-      (v) => v.available !== false && v.name.toLowerCase().includes(needle),
+      (v) => v.available === true && v.name.toLowerCase().includes(needle),
     );
     if (matches.length !== 1)
       throw new Error(
@@ -334,13 +403,13 @@ export async function suggestFloors(
   category = 'parke',
 ): Promise<FloorSuggestion[]> {
   const products = (await batchProducts<SurfaceProduct>(api, await listProductIds(api, category))).filter(
-    (p) => p.kind === 'SURFACE' && p.available !== false && p.surface?.targets.includes('FLOOR'),
+    (p) => p.kind === 'SURFACE' && p.available === true && p.surface?.targets.includes('FLOOR'),
   );
   const jobs: { slug: string; name: string; variant: string | null; url: string | null }[] = [];
   for (const p of products) {
     jobs.push({ slug: p.slug, name: p.name, variant: null, url: p.surface?.colorMapUrl ?? null });
     for (const v of p.variants ?? [])
-      if (v.available !== false && v.value)
+      if (v.available === true && v.value)
         jobs.push({ slug: p.slug, name: p.name, variant: v.name, url: v.value });
   }
   const out: FloorSuggestion[] = [];

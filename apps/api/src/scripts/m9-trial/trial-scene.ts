@@ -1,5 +1,6 @@
 import {
   SceneDocumentSchema,
+  catalogCategoryForCaptureKey,
   effectiveAnchor,
   type AnchorType,
   type CapturedEdit,
@@ -377,6 +378,10 @@ export const CURTAIN_DOOR_MAX_WIDTH = 1.2;
 export const CURTAIN_DOOR_OVERLAP = 0.5;
 export const CURTAIN_OVER_DOOR_REASON = 'curtain box over a door (detector false positive)';
 
+/** A capture category that lands in a scene-engine curtain catalogue category (`CURTAIN_CATEGORIES`, today `textiles.curtain` -> perde). */
+export const isCurtainCapture = (category: string): boolean =>
+  CURTAIN_CATEGORIES.has(catalogCategoryForCaptureKey(category) ?? '');
+
 /**
  * The interior door (narrower than `CURTAIN_DOOR_MAX_WIDTH`) that at least half of a wall-snapped curtain box's width lies over,
  * or null. `span` is the box's width along the wall (the plan run's width, else the box's longer horizontal side); the snapped
@@ -534,10 +539,14 @@ export function buildTrialScene(input: {
         },
       ),
     };
-    if (obj.category === 'textiles.curtain' && item.anchor === 'WALL') {
+    if (isCurtainCapture(obj.category) && item.anchor === 'WALL') {
       const span = obj.place?.width ?? Math.max(object.width, object.depth);
-      if (doorUnderCurtainBox(room, item, span)) {
-        skip(CURTAIN_OVER_DOOR_REASON);
+      const door = doorUnderCurtainBox(room, item, span);
+      if (door) {
+        skip(
+          `${CURTAIN_OVER_DOOR_REASON}: door ${door.id.slice(0, 8)} ${Math.round(door.width * 100)}x${Math.round(door.height * 100)} cm on wall ${door.wallIndex}` +
+            ` (rule: door < ${Math.round(CURTAIN_DOOR_MAX_WIDTH * 100)} cm, >= ${Math.round(CURTAIN_DOOR_OVERLAP * 100)}% of the box over it)`,
+        );
         continue;
       }
     }

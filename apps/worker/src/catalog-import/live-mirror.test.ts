@@ -23,6 +23,7 @@ import {
   dryRunReport,
   MIGRATIONS_DIR,
   rollbackPreview,
+  verifyApplied,
 } from './live-mirror-write.js';
 import { resolveM9CatalogTarget } from './profile.js';
 import { readdirSync, existsSync } from 'node:fs';
@@ -1110,8 +1111,13 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
     stackHint: null,
     ...extra,
   });
-  const door = objectDetail(21, { opening: opening(21) });
+  const withDoors = [...categories, cat(7, 'kapi-pencere', [cat(8, 'kapi'), cat(9, 'pencere')], 0)];
+  // Outer sizes follow the clear sizes (clear 0.742 x 2.019 inside 0.916 x 2.106), the anchor is WALL, the leaf is kapi/pencere.
+  const wall = { anchorType: 'WALL', width: 0.916, height: 2.106 };
+  const door = objectDetail(21, { ...wall, categorySlug: 'kapi', opening: opening(21) });
   const sliding = objectDetail(22, {
+    ...wall,
+    categorySlug: 'pencere',
     opening: opening(22, {
       openingType: 'WINDOW',
       operation: 'SLIDING',
@@ -1121,12 +1127,14 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
     }),
   });
   const bare = objectDetail(23, {
+    ...wall,
+    categorySlug: 'kapi',
     opening: opening(23, { clearWidth: null, clearHeight: null, sillHeight: null }),
   });
   const lines = (...details: ReturnType<typeof objectDetail>[]) =>
     details.map((d) => line(d, { models: [modelCredit(2)], textures: [] }));
   const planOf = async (name: string, ...details: ReturnType<typeof objectDetail>[]) => {
-    writeSnapshot(join(dir, name), lines(...details));
+    writeSnapshot(join(dir, name), lines(...details), withDoors);
     return buildPlan(await readSnapshot(join(dir, name)), {
       database: 'keyif_m9_catalog',
       assetBase: ORIGIN,
@@ -1161,9 +1169,9 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
     const a = await planOf('openings-a', door);
     const b = await planOf(
       'openings-b',
-      objectDetail(21, { opening: opening(21, { clearWidth: 0.8 }) }),
+      objectDetail(21, { ...wall, categorySlug: 'kapi', opening: opening(21, { clearWidth: 0.8 }) }),
     );
-    const c = await planOf('openings-c', objectDetail(21));
+    const c = await planOf('openings-c', objectDetail(21, { ...wall, categorySlug: 'kapi', opening: null }));
     expect(new Set([a.digest, b.digest, c.digest]).size).toBe(3);
   });
   it('rejects bad enum values and a missing or foreign productId in the DTO', async () => {
@@ -1173,7 +1181,11 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
       ['enum-stack', { stackHint: 'UP' }],
       ['no-id', { productId: 'x' }],
     ] as const) {
-      writeSnapshot(join(dir, name), lines(objectDetail(21, { opening: opening(21, extra) })));
+      writeSnapshot(
+        join(dir, name),
+        lines(objectDetail(21, { ...wall, categorySlug: 'kapi', opening: opening(21, extra) })),
+        withDoors,
+      );
       await expect(readSnapshot(join(dir, name)), name).rejects.toThrow(
         /^snapshot_invalid:detail:1:detail\.opening/,
       );
@@ -1182,28 +1194,82 @@ describe('M9-1b door and window products (product_opening_specs)', () => {
   it('reports a productId of another product, an opening on a SURFACE and DB-check violations as plan errors', async () => {
     const errors = async (name: string, detail: ReturnType<typeof objectDetail>) =>
       (await planOf(name, detail)).errors.join();
-    expect(await errors('e-id', objectDetail(21, { opening: opening(99) }))).toContain(
+    const door21 = (extra: Record<string, unknown>) =>
+      objectDetail(21, { ...wall, categorySlug: 'kapi', ...extra });
+    expect(await errors('e-id', door21({ opening: opening(99) }))).toContain(
       'opening.productId is not the product id',
     );
     expect(
-      await errors('e-sill', objectDetail(21, { opening: opening(21, { sillHeight: 0.2 }) })),
+      await errors('e-sill', door21({ opening: opening(21, { sillHeight: 0.2 }) })),
     ).toContain('door opening needs a sill height of 0 or null');
     expect(
-      await errors('e-neg', objectDetail(21, { opening: opening(21, { clearWidth: -1 }) })),
+      await errors('e-neg', door21({ opening: opening(21, { clearWidth: -1 }) })),
     ).toContain('opening dimension out of range');
     expect(
       await errors(
         'e-slide',
-        objectDetail(21, { opening: opening(21, { slideDepth: 0.5, operation: 'SLIDING' }) }),
+        door21({ opening: opening(21, { slideDepth: 0.5, operation: 'SLIDING' }) }),
       ),
     ).toContain('opening dimension out of range');
     expect(
-      await errors('e-stack', objectDetail(21, { opening: opening(21, { stackHint: 'LEFT' }) })),
+      await errors('e-stack', door21({ opening: opening(21, { stackHint: 'LEFT' }) })),
     ).toContain('belong to a SLIDING opening');
     const surfaceWithOpening = surfaceDetail(24, { opening: opening(24) });
     expect(await errors('e-surface', surfaceWithOpening as never)).toContain(
       'an opening spec belongs to an OBJECT product',
     );
+  });
+  it('applies the seed gate: kapi <-> DOOR, pencere <-> WINDOW, WALL anchor, a spec for every kapi/pencere, clear <= outer', async () => {
+    const door21 = (extra: Record<string, unknown>) =>
+      objectDetail(21, { ...wall, categorySlug: 'kapi', ...extra });
+    const errors = async (name: string, detail: ReturnType<typeof objectDetail>) =>
+      (await planOf(name, detail)).errors.join();
+    expect(await errors('g-ok', door21({ opening: opening(21) }))).toBe('');
+    expect(await errors('g-missing', door21({ opening: null }))).toContain(
+      'a kapi product needs an opening spec (DOOR)',
+    );
+    expect(
+      await errors('g-missing-w', objectDetail(21, { ...wall, categorySlug: 'pencere', opening: null })),
+    ).toContain('a pencere product needs an opening spec (WINDOW)');
+    expect(
+      await errors('g-type-door', door21({ opening: opening(21, { openingType: 'WINDOW', sillHeight: 0.9 }) })),
+    ).toContain('opening type WINDOW does not match category kapi (DOOR)');
+    expect(
+      await errors(
+        'g-type-win',
+        objectDetail(21, { ...wall, categorySlug: 'pencere', opening: opening(21) }),
+      ),
+    ).toContain('opening type DOOR does not match category pencere (WINDOW)');
+    expect(await errors('g-anchor', door21({ anchorType: 'FLOOR', opening: opening(21) }))).toContain(
+      'an opening product must have a WALL anchor',
+    );
+    expect(
+      await errors('g-category', objectDetail(21, { ...wall, opening: opening(21) })),
+    ).toContain('category kanepe cannot carry an opening spec');
+    expect(
+      await errors('g-clear-w', door21({ opening: opening(21, { clearWidth: 0.95 }) })),
+    ).toContain('opening clear size exceeds the outer size');
+    expect(
+      await errors('g-clear-h', door21({ opening: opening(21, { clearHeight: 2.2 }) })),
+    ).toContain('opening clear size exceeds the outer size');
+    // 1 mm of float noise is allowed, as in the vendor API
+    expect(await errors('g-slack', door21({ opening: opening(21, { clearWidth: 0.9165 }) }))).toBe('');
+  });
+  it('verifyApplied counts door/window products without an opening spec row', async () => {
+    const p = await planOf('openings-verify', door);
+    const seen: string[] = [];
+    const client = {
+      query: async (text: string) => {
+        seen.push(text);
+        return { rows: [{ n: text.includes('product_opening_specs') ? 2 : 0 }] };
+      },
+    } as unknown as pg.Client;
+    const out = await verifyApplied(client, p);
+    expect(out.openingProductsWithoutSpec).toBe(2);
+    expect(out.surfacesWithoutSpec).toBe(0);
+    const text = seen.find((t) => t.includes('product_opening_specs'))!;
+    expect(text).toContain(`c.slug IN ('kapi','pencere')`);
+    expect(text).toContain('NOT EXISTS');
   });
   it('upserts the opening table idempotently and compares stored rows', async () => {
     const p = await planOf('openings-sql', door);

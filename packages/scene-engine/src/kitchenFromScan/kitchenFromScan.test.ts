@@ -238,6 +238,60 @@ describe('negatives and edge cases', () => {
       expect(reasonsOf(res, 'h1').reasons).toEqual(['ALREADY_REPLACED']);
     });
 
+    it('uses the replacing item\'s own width for the gap when its product is known', () => {
+      const h = hood('h1', 0.5); // scanned 0.9 m wide
+      const w = wallsOf(r.floorPolygon)[0]!;
+      const along = 1.7;
+      const item: PlacedItem = {
+        id: 'hood-product', productId: 'cat-hood', variantId: null, assetVersion: 1,
+        position: { x: w.start[0] + w.dir[0] * along + w.inwardNormal[0] * 0.2, y: 1.6, z: w.start[1] + w.dir[1] * along + w.inwardNormal[1] * 0.2 },
+        rotationY: 0, anchor: 'WALL', origin: 'MANUAL',
+      };
+      const known = { ...catalog, products: new Map([...catalog.products, ['cat-hood', { productId: 'cat-hood', width: 0.6, depth: 0.4, height: 0.7, anchorType: 'WALL' as const }]]) };
+      const { result: res } = run(r, [...base, h, wallCab(r, 0, 'w0', 0, 3.0)], {
+        catalog: known,
+        existing: { items: [item], capturedEdits: [{ capturedId: 'h1', replacedByItemId: 'hood-product' }] },
+      });
+      expect(res.ok).toBe(true);
+      const spans = wallSpans(res);
+      // the 0.6 m item at 1.7 m: gap 1.37..2.03 (not the scanned 0.9 m: 1.22..2.18)
+      expect(free(spans, 1.37, 2.03)).toBe(true);
+      expect(spans.some(([, y]) => y > 1.3 && y <= 1.37 + 1e-6)).toBe(true);
+      expect(spans.some(([x]) => x >= 2.03 - 1e-6 && x < 2.1)).toBe(true);
+    });
+
+    describe('at either end of the run, in both fixed directions', () => {
+      // sigma = +1: the kitchen at the start of the 6 m wall (fixed START). sigma = -1: at its end (fixed END).
+      for (const [name, from] of [['fixed START (sigma 1)', 0], ['fixed END (sigma -1)', 3]] as const) {
+        const baseAt = [0, 0.6, 1.2, 1.8, 2.4].map((a, i) => cab(r, 0, `b${i}`, from + a));
+
+        it(`${name}: a hood at the fixed end leaves its span free and the box fits the scan`, () => {
+          // the hood over the first 0.9 m of the run (from the wall start for sigma 1, from the wall end for sigma -1)
+          const along = from === 0 ? 0 : 6 - 0.9;
+          const { input: inp, result: res } = run(r, [...baseAt, hood('h1', along), wallCab(r, 0, 'w0', from === 0 ? 0 : 3.0, 3.0)]);
+          expectCleanKitchen(r, inp, res);
+          const spans = wallSpans(res);
+          const wallRun = res.kitchenRuns.find((k) => k.kind === 'WALL')!;
+          expect(wallRun.fixedEnd).toBe(from === 0 ? 'START' : 'END');
+          // `wallSpans` are run offsets (from the fixed end): the hood sits at offsets 0..0.93 either way
+          expect(spans.every(([x]) => x >= 0.93 - 1e-6)).toBe(true);
+          expect(reasonsOf(res, 'w0').errCm.widthSpan).toBeLessThanOrEqual(2);
+          expect(reasonsOf(res, 'w0').errCm.widthSpan).toBeGreaterThanOrEqual(-2);
+        });
+
+        it(`${name}: a hood at the free end that overhangs the box does not inflate the width error`, () => {
+          // box 2.4 m long, hood over its last 0.5 m and 0.4 m beyond: gap overhangs the box end by ~0.4 m
+          const hoodAlong = from === 0 ? 2.0 : 6 - 2.0 - 0.9;
+          const { input: inp, result: res } = run(r, [...baseAt, hood('h1', hoodAlong), wallCab(r, 0, 'w0', from === 0 ? 0 : 3.6, 2.4)]);
+          expectCleanKitchen(r, inp, res);
+          const spans = wallSpans(res);
+          expect(free(spans, 1.97, 2.93)).toBe(true);
+          expect(Math.abs(reasonsOf(res, 'w0').errCm.widthSpan)).toBeLessThanOrEqual(2);
+          expect(spans.length).toBeGreaterThan(0);
+        });
+      }
+    });
+
     it('ignores a hood that is not on a wall', () => {
       const away = boxOnWall(r, 0, { id: 'h1', category: 'appliances.range_hood', along: 1, width: 0.9, depth: 0.45, height: 0.7, y: 1.6, gap: 1.5 });
       const { result: res } = run(r, [...base, away, wallCab(r, 0, 'w0', 0, 2.4)]);

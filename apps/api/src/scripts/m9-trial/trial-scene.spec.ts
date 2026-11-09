@@ -10,6 +10,7 @@ import {
   buildPlacedItem,
   blockedObjects,
   hangTrialCurtain,
+  isCurtainCapture,
   buildTrialScene,
   chosenCandidate,
   replaceRefusal,
@@ -644,12 +645,29 @@ describe('curtain box over a door (detector false positive)', () => {
     const r = doorRoom([2.95], [{ offset: 2.5, width: 0.9 }]);
     const out = run(r, 10);
     expect(out.added).toBe(0);
-    expect(out.rows[0]).toMatchObject({
-      status: 'skipped',
-      reason: 'curtain box over a door (detector false positive)',
-    });
+    expect(out.rows[0]).toMatchObject({ status: 'skipped' });
+    expect(out.rows[0]!.reason).toMatch(
+      /^curtain box over a door \(detector false positive\): door d0 90x210 cm on wall 0 \(rule: door < 120 cm, >= 50% of the box over it\)$/,
+    );
     expect(out.scene.items).toHaveLength(0);
     expect(out.scene.capturedEdits ?? []).toEqual([]);
+  });
+
+  it('applies to every capture category that maps to a curtain catalogue category, and to no other', () => {
+    expect(isCurtainCapture('textiles.curtain')).toBe(true);
+    expect(isCurtainCapture('textiles.curtain.sheer')).toBe(true); // a child category resolves to `perde` too
+    expect(isCurtainCapture('textiles.blind')).toBe(false);
+    expect(isCurtainCapture('textiles.curtain_rod')).toBe(false);
+    const r = doorRoom([2.95], [{ offset: 2.5, width: 0.9 }]);
+    const sheer = RoomDocumentSchema.parse({
+      ...r,
+      capturedObjects: r.capturedObjects.map((o) => ({ ...o, category: 'textiles.curtain.sheer' })),
+    });
+    const p = plan([obj(10, { category: 'textiles.curtain.sheer', group: 'GC' })], [group('GC', [10], CURTAIN)]);
+    const out = buildTrialScene({
+      room: sheer, scene: baseScene(), plan: p, products: new Map([[CURTAIN.id, CURTAIN]]), options: { newId: ids },
+    });
+    expect(out.rows[0]!.reason).toMatch(/^curtain box over a door/);
   });
 
   it('hangs the curtain when less than half of the box lies over the door', () => {

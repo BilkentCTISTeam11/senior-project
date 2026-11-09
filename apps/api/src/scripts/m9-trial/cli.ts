@@ -32,6 +32,7 @@ import {
   type FloorSuggestion,
 } from './finishes';
 import {
+  CURTAIN_OVER_DOOR_REASON,
   blockedObjects,
   buildTrialScene,
   validateTrialScene,
@@ -693,6 +694,16 @@ export function renderTable(rows: readonly TrialRow[]): string {
   return [head, ...lines].join('\n');
 }
 
+/** The curtain boxes dropped as "over a door" (a legitimate single-leaf balcony door shows up here), one labelled line; null when none. */
+export function curtainDoorSkipLine(rows: readonly TrialRow[]): string | null {
+  const hits = rows.filter((r) => r.status === 'skipped' && r.reason.startsWith(CURTAIN_OVER_DOOR_REASON));
+  if (!hits.length) return null;
+  return (
+    `CURTAIN BOXES DROPPED OVER A DOOR (${hits.length}; check none is a real curtain beside a narrow balcony door): ` +
+    hits.map((r) => `${r.shortId} ${r.category} -> ${r.reason.slice(CURTAIN_OVER_DOOR_REASON.length + 2)}`).join(' | ')
+  );
+}
+
 function skipSummary(rows: readonly TrialRow[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const r of rows)
@@ -836,6 +847,8 @@ async function main(args: CliArgs): Promise<void> {
     `items: ${scene.items.length} -> ${build.scene.items.length}  (B replaced ${build.added}, skipped ${build.skipped}, plan-swapped ${report.counts.swappedByPlan}, kitchen modules ${report.counts.kitchenModules} in ${report.counts.kitchenRuns} run(s))`,
   );
   log(`skip reasons: ${JSON.stringify(report.skipReasons)}`);
+  const curtainSkips = curtainDoorSkipLine(build.rows);
+  if (curtainSkips) log(curtainSkips);
   if (report.kitchen) {
     log(
       `kitchen: boxes matched ${report.kitchen.summary.matched}, partial ${report.kitchen.summary.partial}, unmatched ${report.kitchen.summary.unmatched}; max err ${report.kitchen.summary.maxAbsErrCm} cm; finishes ${JSON.stringify({ front: report.kitchen.finishes.frontFinish, carcass: report.kitchen.finishes.carcass, handle: report.kitchen.finishes.handle, worktop: report.kitchen.finishes.worktop })}`,

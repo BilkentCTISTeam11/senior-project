@@ -5,6 +5,7 @@
  * exists locally) and `category_slug` -> `category_id` (categories are matched by slug, spec section 1).
  */
 import { createHash } from 'node:crypto';
+import { OPENING_CATEGORY_TYPE } from '@keyif/catalog-manifest';
 import type {
   CategoryNode,
   DetailRecord,
@@ -359,7 +360,25 @@ export function buildPlan(data: SnapshotData, options: PlanOptions): MirrorPlan 
       : null;
 
     const o = d.opening;
+    // The gate the seed path applies (`openingSpecOf`, packages/catalog-manifest/src/opening.ts): a door/window leaf never goes in
+    // without its spec, only those leaves carry one, the type follows the leaf, and the product hangs on a wall.
+    const expectedOpening = Object.hasOwn(OPENING_CATEGORY_TYPE, d.categorySlug)
+      ? OPENING_CATEGORY_TYPE[d.categorySlug]
+      : undefined;
+    if (!o && expectedOpening)
+      fail(`${where}: a ${d.categorySlug} product needs an opening spec (${expectedOpening})`);
     if (o) {
+      if (!expectedOpening)
+        fail(`${where}: category ${d.categorySlug} cannot carry an opening spec (only kapi and pencere)`);
+      else if (o.openingType !== expectedOpening)
+        fail(`${where}: opening type ${o.openingType} does not match category ${d.categorySlug} (${expectedOpening})`);
+      if (d.anchorType !== 'WALL') fail(`${where}: an opening product must have a WALL anchor`);
+      // clear_* <= outer cannot be a CHECK (it reads products); the vendor API allows 1 mm of float noise.
+      if (
+        (o.clearWidth !== null && o.clearWidth > d.width + 1e-3) ||
+        (o.clearHeight !== null && o.clearHeight > d.height + 1e-3)
+      )
+        fail(`${where}: opening clear size exceeds the outer size`);
       if (d.kind !== 'OBJECT') fail(`${where}: an opening spec belongs to an OBJECT product`);
       if (o.productId !== d.id) fail(`${where}: opening.productId is not the product id`);
       // The CHECK constraints of product_opening_specs (migration 20261107140000), so a bad row stops here and not mid-apply.

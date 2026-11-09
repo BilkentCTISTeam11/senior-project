@@ -739,6 +739,7 @@ export async function verifyApplied(client: pg.Client, plan: MirrorPlan) {
   const checks: Record<string, string> = {
     objectsWithoutOneCurrentAsset: `SELECT count(*)::int AS n FROM products p WHERE p.id = ANY($1::text[]) AND p.kind='OBJECT' AND (SELECT count(*) FROM assets_3d a WHERE a.product_id=p.id AND a.is_current AND a.status='VALIDATED') <> 1`,
     surfacesWithoutSpec: `SELECT count(*)::int AS n FROM products p WHERE p.id = ANY($1::text[]) AND p.kind='SURFACE' AND NOT EXISTS (SELECT 1 FROM product_surface_specs s WHERE s.product_id=p.id)`,
+    openingProductsWithoutSpec: `SELECT count(*)::int AS n FROM products p JOIN categories c ON c.id = p.category_id WHERE p.id = ANY($1::text[]) AND c.slug IN ('kapi','pencere') AND NOT EXISTS (SELECT 1 FROM product_opening_specs s WHERE s.product_id=p.id)`,
     foreignImageHosts: `SELECT count(*)::int AS n FROM product_images i WHERE i.product_id = ANY($1::text[]) AND i.url NOT LIKE $2`,
     foreignGlbHosts: `SELECT count(*)::int AS n FROM assets_3d a WHERE a.product_id = ANY($1::text[]) AND (a.glb_url NOT LIKE $2 OR (a.mobile_glb_url IS NOT NULL AND a.mobile_glb_url NOT LIKE $2))`,
     aboWithoutCcBy: `SELECT count(*)::int AS n FROM catalog_source_products sp WHERE sp.product_id = ANY($1::text[]) AND sp.source='abo' AND NOT EXISTS (SELECT 1 FROM catalog_source_models m WHERE m.source_product_id=sp.id AND m.licence_id='CC-BY-4.0')`,
