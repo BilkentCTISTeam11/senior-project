@@ -40,6 +40,7 @@ const failed = (error: string): ChatToolResult => ({
   is_error: true,
 });
 const MAX_TOKENS = 1200;
+const READ_CONCURRENCY = 8;
 
 /** One catalogue-only worker call. The parent owns the two-call/turn limit and capability gate. */
 @Injectable()
@@ -67,13 +68,21 @@ export class ChatDelegate {
     if (!parsed.success) return failed('INVALID_TOOL_INPUT');
     if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
     const products: ProductCard[] = [];
-    for (const id of parsed.data.productIds) {
+    // Reads go through the existing public get_product path (it repeats visibility checks and returns bounded
+    // server-authored facts), in parallel batches so 50 ids do not cost 50 sequential round trips.
+    for (let i = 0; i < parsed.data.productIds.length; i += READ_CONCURRENCY) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
-      // The existing path repeats public visibility checks and returns bounded server-authored facts.
-      const result = await this.tools.execute('get_product', { id });
-      const product = result.products?.find((item) => item.id === id);
-      if (result.is_error || !product) return failed('PRODUCT_NOT_FOUND');
-      products.push(product);
+      const batch = parsed.data.productIds.slice(i, i + READ_CONCURRENCY);
+      const found = await Promise.all(
+        batch.map(async (id) => {
+          const result = await this.tools.execute('get_product', { id });
+          return result.is_error ? undefined : result.products?.find((item) => item.id === id);
+        }),
+      );
+      for (const product of found) {
+        if (!product) return failed('PRODUCT_NOT_FOUND');
+        products.push(product);
+      }
     }
     const status = await this.credits.status(ctx.userId);
     if (!status.enabled || !status.tiers.some((tier) => tier === 'balanced' || tier === 'strong')) {

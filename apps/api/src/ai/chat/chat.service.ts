@@ -48,6 +48,16 @@ const textOf = (content: unknown) => blocks(content).filter((block) => block.typ
 const json = (content: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(content)) as Prisma.InputJsonValue;
 const reservation = (model: string) => aiCostMicroUsd(model, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 80_000, outputTokens: 4000 });
 
+/**
+ * Only a disconnect, a budget/credit/cost-cap refusal or a ChatError ends the turn. Any other tool failure (a worker
+ * timeout, provider 5xx, invalid output, ...) is reported to the model as TOOL_FAILED so the paid turn can still answer.
+ */
+function isFatalToolError(error: unknown): boolean {
+  if (error instanceof ChatError || error instanceof AiChatCreditsError) return true;
+  if (error instanceof AiError) return error.code === 'AI_ABORTED' || error.code === 'AI_BUDGET_EXCEEDED';
+  return error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED';
+}
+
 /** Rebuild only allowlisted product references, never raw tool results, thinking or signatures, for HTTP history. */
 export function productsFromHistory(content: unknown): ProductCard[] {
   const out: ProductCard[] = [];
@@ -106,9 +116,17 @@ const designCardSchemas = {
   }),
   budget: z.object({ kind: z.literal('budget'), budgetTry: z.number().finite().nonnegative(), rows: z.array(z.object({ category: z.string().max(120), shareTry: z.number().finite().nonnegative() })).max(20) }),
 };
+/** A turn keeps every inquiry draft its tools prepared, up to this many. */
+const INQUIRY_CARD_LIMIT = 3;
+type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration };
+/** Later single cards replace earlier ones; inquiry drafts accumulate. */
+function mergeDesignCards(base: DesignCards, next: DesignCards): DesignCards {
+  const inquiries = [...(base.inquiries ?? []), ...(next.inquiries ?? [])].slice(0, INQUIRY_CARD_LIMIT);
+  return { ...base, ...next, ...(inquiries.length ? { inquiries } : {}) };
+}
 /** Replay structured cards only from validated tool results, never from generated text. */
-export function designCardsFromHistory(content: unknown): { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration } {
-  const out: { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration } = {};
+export function designCardsFromHistory(content: unknown): DesignCards {
+  const out: DesignCards = {};
   for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
     if (block.type !== 'tool_result' || typeof block.content !== 'string' || block.is_error) continue;
     const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
@@ -122,7 +140,7 @@ export function designCardsFromHistory(content: unknown): { placement?: Placemen
       const modular = designCardSchemas.modular.safeParse(raw);
       if (placement.success) { const { kind: _kind, ...value } = placement.data; out.placement = value; }
       if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
-      if (inquiry.success) { const { kind: _kind, ...value } = inquiry.data; out.inquiry = value; }
+      if (inquiry.success && (out.inquiries?.length ?? 0) < INQUIRY_CARD_LIMIT) { const { kind: _kind, ...value } = inquiry.data; (out.inquiries ??= []).push(value); }
       if (modular.success) { const { kind: _kind, ...value } = modular.data; out.modular = value; }
       if (budget.success) { const { kind: _kind, ...value } = budget.data; out.budget = value; }
     } catch { /* Ignore malformed historical cards. */ }
@@ -200,11 +218,11 @@ export class ChatService {
     const rows = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT });
     const products = new Map<string, ProductCard>();
     let pendingMap: StoreMap | undefined;
-    let pendingDesignCards: ReturnType<typeof designCardsFromHistory> = {};
+    let pendingDesignCards: DesignCards = {};
     return { id, title: conversation.title, messages: rows.flatMap((row) => {
       for (const product of productsFromHistory(row.content)) products.set(product.id, product);
       pendingMap = mapFromHistory(row.content) ?? pendingMap;
-      pendingDesignCards = { ...pendingDesignCards, ...designCardsFromHistory(row.content) };
+      pendingDesignCards = mergeDesignCards(pendingDesignCards, designCardsFromHistory(row.content));
       const text = textOf(row.content);
       if (!text) return [];
       // Only real user text and assistant text are exposed; internal tool rounds remain private. A store map belongs to
@@ -239,12 +257,13 @@ export class ChatService {
       const conversation = await this.owned(userId, id);
       if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
-      const image = await prepareChatImage(dto.image, dto.imageConsent);
-      const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
       const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
       if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
       if (history.length + 2 > HISTORY_LIMIT || userTurns(history) >= USER_TURN_LIMIT) throw new ChatError('CHAT_TOO_LONG');
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
+      // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
+      const image = await prepareChatImage(dto.image, dto.imageConsent);
+      const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
       if (signal.aborted) throw new AiError('AI_ABORTED');
       await this.prisma.$transaction(async (tx) => {
         await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] } });
@@ -296,7 +315,7 @@ export class ChatService {
     let visualSearched = false;
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
-    const turnCards: ReturnType<typeof designCardsFromHistory> = {};
+    const turnCards: DesignCards = {};
     const canDelegate = Boolean(ctx.userId && ctx.tier !== 'fast');
     const definitions = [...this.tools.definitionsFor(ctx.userId), ...(ctx.userId ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
@@ -388,7 +407,7 @@ export class ChatService {
               output = await this.tools.execute(call.name, call.input, ctx.userId);
             }
           } catch (error) {
-            if (error instanceof AiError || error instanceof AiChatCreditsError || error instanceof AiHttpException || error instanceof ChatError) fatalToolError = error;
+            if (isFatalToolError(error)) fatalToolError = error;
             output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
           }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
@@ -398,7 +417,7 @@ export class ChatService {
             if (output.placement) turnCards.placement = output.placement;
             if (output.fit) turnCards.fit = output.fit;
             if (output.budget) turnCards.budget = output.budget;
-            if (output.inquiry) turnCards.inquiry = output.inquiry;
+            if (output.inquiry) turnCards.inquiries = mergeDesignCards(turnCards, { inquiries: [output.inquiry] }).inquiries;
             if (output.modular) turnCards.modular = output.modular;
           }
           ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
@@ -421,7 +440,7 @@ export class ChatService {
       if (turnCards.placement) ctx.emit({ event: 'placement', data: turnCards.placement });
       if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
       if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
-      if (turnCards.inquiry) ctx.emit({ event: 'inquiry', data: turnCards.inquiry });
+      for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
       if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
       if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
       await this.finish(ctx, lastMessageId); return;

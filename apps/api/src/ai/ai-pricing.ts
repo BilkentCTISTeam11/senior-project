@@ -10,9 +10,10 @@ export const AI_PRICES = {
     long: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
   },
   'claude-sonnet-5-5': {
-    short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
-    long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+    short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 200n },
+    long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 200n },
   },
+  // Haiku cache-read rates (10n/50n) are not verified against the pricing page; re-check before relying on them.
   'claude-haiku-5-5': {
     short: { input: 100n, output: 500n, cacheWrite: 125n, cacheRead: 10n },
     long: { input: 500n, output: 2500n, cacheWrite: 625n, cacheRead: 50n },

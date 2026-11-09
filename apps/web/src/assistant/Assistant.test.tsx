@@ -604,6 +604,15 @@ describe('photo and commerce chat', () => {
       body: 'Delivery question',
     });
     expect(container.textContent).toContain('Delivery question');
+    await emit('inquiry', {
+      productId: '019a1122-1234-7123-8123-123456789abc',
+      productSlug: 'chair',
+      productName: 'Chair',
+      vendorName: 'Shop',
+      body: 'Second question',
+    });
+    expect(container.textContent).toContain('Delivery question');
+    expect(container.textContent).toContain('Second question');
     await emit('modular', {
       systemId: '019a1122-1234-7123-8123-123456789abc',
       systemSlug: 'sofa',
@@ -614,6 +623,7 @@ describe('photo and commerce chat', () => {
     expect(container.querySelector('a[href="/configure/sofa"]')).not.toBeNull();
     await emit('notice', { code: 'reset_text' });
     expect(container.textContent).not.toContain('Delivery question');
+    expect(container.textContent).not.toContain('Second question');
     expect(container.querySelector('a[href="/configure/sofa"]')).toBeNull();
     await emit('done', { messageId: 'a1' }, true);
   });

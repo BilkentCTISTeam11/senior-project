@@ -19,7 +19,7 @@ describe('AI token pricing', () => {
     expect(cost(0, 1000, 50_000, 50_000)).toBe(7250n);
     expect(cost(1, 1000, 50_000, 50_000)).toBe(36251n);
   });
-  it('prices Sonnet 5.5 standard rates including the 5% cache read across the full context', () => {
+  it('prices Sonnet 5.5 standard rates including the 10% cache read ($0.20/MTok) across the full context', () => {
     expect(
       aiCostMicroUsd('claude-sonnet-5-5', {
         inputTokens: 1000,
@@ -27,7 +27,7 @@ describe('AI token pricing', () => {
         cacheReadTokens: 1000,
         cacheWriteTokens: 1000,
       }),
-    ).toBe(14600n);
+    ).toBe(14700n);
     expect(
       aiCostMicroUsd('claude-sonnet-5-5', {
         inputTokens: 100001,

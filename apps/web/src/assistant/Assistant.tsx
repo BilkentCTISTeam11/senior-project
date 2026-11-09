@@ -390,7 +390,7 @@ function AssistantSession({
         }
         if (name === 'inquiry' && authenticated) {
           const inquiry = parseInquiry(data);
-          if (inquiry) update((row) => ({ ...row, inquiry }));
+          if (inquiry) update((row) => ({ ...row, inquiries: [...(row.inquiries ?? []), inquiry].slice(0, 3) }));
         }
         if (name === 'modular' && authenticated) {
           const modular = parseModular(data);
@@ -430,7 +430,7 @@ function AssistantSession({
               placement: undefined,
               fit: undefined,
               budget: undefined,
-              inquiry: undefined,
+              inquiries: undefined,
               modular: undefined,
             }));
           else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
@@ -460,7 +460,7 @@ function AssistantSession({
           update((row) => ({
             ...row,
             truncated: Boolean(row.text),
-            inquiry: undefined,
+            inquiries: undefined,
             modular: undefined,
           }));
         }
@@ -475,7 +475,7 @@ function AssistantSession({
         update((row) => ({
           ...row,
           truncated: Boolean(row.text),
-          inquiry: undefined,
+          inquiries: undefined,
           modular: undefined,
         }));
       }

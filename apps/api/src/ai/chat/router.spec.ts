@@ -66,3 +66,6 @@ it.each([{ tiers: [] }, { tiers: ['strong'] as const }])('never silently raises 
 });
 
 it('routes a current photo to standard without classifying the image', () => { expect(scoreChat('Merhaba', 0, undefined, true)).toBe('standard'); });
+
+it.each(['Tüm odalar için fikir', 'komple evrak gerekir mi', 'bütün evler pahalı', 'Tüm salonlar', 'the whole roomba', 'multi stepper'])('does not treat a mere prefix as whole-room planning: %s', (text) => { expect(scoreChat(text)).not.toBe('complex'); });
+it.each(['tüm odayı yenile.', 'Komple salon döşe', 'BÜTÜN EVİ tasarla', '(tüm ev)', 'Whole room makeover', 'multi-step plan', 'adım adım bir ev planı çıkar'])('keeps whole-room planning complex across Turkish case and punctuation: %s', (text) => { expect(scoreChat(text)).toBe('complex'); });

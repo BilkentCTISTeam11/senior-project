@@ -137,6 +137,32 @@ describe('bounded catalogue delegation', () => {
       expect(h.ai.streamChat).not.toHaveBeenCalled();
     },
   );
+  it('refuses a fast-tier plan before any read or provider spend', async () => {
+    const h = setup();
+    h.status.tiers = ['fast'];
+    await expect(h.run()).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED', details: { requiredTier: 'balanced' } });
+    expect(h.limits.assertUserMonthlyBudget).not.toHaveBeenCalled();
+    expect(h.ai.streamChat).not.toHaveBeenCalled();
+  });
+  it('reads up to 50 products in parallel batches of at most eight and keeps their order', async () => {
+    const h = setup();
+    const ids = Array.from({ length: 50 }, (_, n) => `019a1122-1234-7123-8123-${String(n).padStart(12, '0')}`);
+    let running = 0;
+    let peak = 0;
+    h.tools.execute.mockImplementation(async (_name: string, args: { id: string }) => {
+      running += 1; peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      const product = { ...card, id: args.id };
+      return { products: [product], content: untrustedData(product) };
+    });
+    h.ai.streamChat.mockResolvedValue({ message: { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ summary: 'ok', shortlist: [{ productId: ids[49], reason: 'x' }, { productId: ids[0], reason: 'y' }] }) }] } });
+    const output = await h.service.execute({ task: 'Kısa liste', productIds: ids }, h.ctx);
+    expect(h.tools.execute).toHaveBeenCalledTimes(50);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(output.products?.map((p) => p.id)).toEqual([ids[49], ids[0]]);
+  });
   it.each(['refusal', 'max_tokens', 'tool_use'])(
     'never exposes %s worker output',
     async (stop_reason) => {

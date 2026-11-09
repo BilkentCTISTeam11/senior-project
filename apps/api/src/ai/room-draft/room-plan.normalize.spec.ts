@@ -708,6 +708,13 @@ describe('explicit per-door swing', () => {
     expect(r.document.openings[0]?.swing).toBe('INWARD_LEFT');
     expect(has(r.assumptions, 'OPENING_SWING_DEFAULT')).toBe(true);
   });
+  it('maps a door swing of NONE to the default swing with the same notice', async () => {
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 7, openings: [openingOf({ type: 'DOOR', compass: 'N', swing: 'NONE' })] }), ctx));
+    expect(r.document.openings[0]?.swing).toBe('INWARD_LEFT');
+    expect(r.draft.body.openings[0]?.swing).toBe('INWARD_LEFT');
+    expect(has(r.assumptions, 'OPENING_SWING_DEFAULT')).toBe(true);
+    await assertCreateAccepts(r);
+  });
   it.each(['WINDOW', 'OPENING'] as const)('forces %s to NONE even if model gives it a door swing', (type) => {
     const r = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 7, openings: [openingOf({ type, compass: 'N', swing: 'OUTWARD_RIGHT' })] }), ctx));
     expect(r.document.openings[0]?.swing).toBe('NONE');

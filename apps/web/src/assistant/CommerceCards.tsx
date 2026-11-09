@@ -48,12 +48,13 @@ export function CommerceCards({ message }: { message: ChatMessage }) {
   const navigate = useNavigate();
   const userId = useAuthStore((state) => state.principal?.id);
   if (!userId || message.truncated) return null;
-  const inquiry = parseInquiry(message.inquiry);
+  const inquiries = (message.inquiries ?? []).slice(0, 3).flatMap((value) => parseInquiry(value) ?? []);
   const modular = parseModular(message.modular);
   return (
     <div className="space-y-3">
-      {inquiry && (
+      {inquiries.map((inquiry, index) => (
         <section
+          key={index}
           aria-label={t('assistant.commerce.inquiry')}
           className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm"
         >
@@ -77,7 +78,7 @@ export function CommerceCards({ message }: { message: ChatMessage }) {
             {t('assistant.commerce.openDraft')}
           </button>
         </section>
-      )}
+      ))}
       {modular && (
         <section
           aria-label={t('assistant.commerce.modular')}

@@ -366,8 +366,9 @@ function buildOpenings(
     let width = fit(o.width > 0 ? r2(o.width) : def.w, rule.w, 'width');
     let height = fit(o.height > 0 ? r2(o.height) : def.h, rule.h, 'height');
     let sill = fit(o.sillHeight >= 0 ? r2(o.sillHeight) : rule.def.sill, rule.sill, 'sillHeight');
-    const swing = o.type === 'DOOR' && o.swing !== 'DEFAULT' ? o.swing : rule.def.swing;
-    if (o.type === 'DOOR' && o.swing === 'DEFAULT') addNotice(assumptions, 'OPENING_SWING_DEFAULT');
+    // A door cannot be swingless: DEFAULT and a model-given NONE both take the default swing, with the same notice.
+    const swing = o.type === 'DOOR' && o.swing !== 'DEFAULT' && o.swing !== 'NONE' ? o.swing : rule.def.swing;
+    if (o.type === 'DOOR' && (o.swing === 'DEFAULT' || o.swing === 'NONE')) addNotice(assumptions, 'OPENING_SWING_DEFAULT');
 
     if (width > maxWidth + 1e-9) {
       if (maxWidth < rule.w[0] - 1e-9) return drop('WALL_TOO_SHORT');

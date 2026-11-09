@@ -27,7 +27,7 @@ export interface ChatMessage {
   placement?: Placement;
   fit?: Fit;
   budget?: BudgetSplit;
-  inquiry?: InquiryDraft;
+  inquiries?: InquiryDraft[];
   modular?: ModularSuggestion;
   createdAt?: string;
 }

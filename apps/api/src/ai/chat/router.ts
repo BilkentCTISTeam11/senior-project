@@ -12,11 +12,16 @@ export interface ChatRouteRequest {
   userId?: string; operationId: string; lease?: AiLease; signal?: AbortSignal;
 }
 export interface ChatRoute { tier: ChatTier; model: string; reason: string; notice?: { code: 'tier_capped'; message: string } }
+/**
+ * Whole-room planning keywords. `\b` is ASCII-only in JS, so word edges are lookarounds over Unicode letters and digits
+ * (otherwise "tüm odalar" or "komple evrak" would match on the prefix "tüm oda" / "komple ev").
+ */
+const COMPLEX = /(?<![\p{L}\p{N}])(?:(?:tüm|bütün|komple)\s+(?:odayı|oda|salonu|salon|evi|ev)|(?:full|entire|whole)[ -]+(?:room|home)|multi[ -]step|adım adım\s+.*?(?:plan|döşe|tasarla)[\p{L}\p{N}]*)(?![\p{L}\p{N}])/u;
 /** Deterministic evidence first; only genuinely ambiguous requests need a paid classifier. */
 export function scoreChat(text: string, conversationLength = 0, designId?: string, hasImage = false): 'simple' | 'middle' | 'standard' | 'complex' {
   const t = text.toLocaleLowerCase('tr');
   const constraints = [/(fiyat|bütçe|budget|price|₺|tl\b)/, /(boyut|ölçü|geniş|dar|\bcm\b|size)/, /(renk|beyaz|siyah|mavi|colour|color)/, /(stil|modern|klasik|style)/].filter((r) => r.test(t)).length;
-  if (/(tüm|bütün|komple)\s+(odayı|oda|salonu|salon|evi|ev)|(?:full|entire|whole)[ -]+(?:room|home)|multi[ -]step|adım adım.*(?:plan|döşe|tasarla)/.test(t)) return 'complex';
+  if (COMPLEX.test(t)) return 'complex';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';
   const products = t.match(/\b(koltuk|sandalye|masa|yatak|dolap|sofa|chair|table|bed)\b/g) ?? [];

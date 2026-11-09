@@ -276,6 +276,38 @@ describe('P3 delegate and strong orchestration', () => {
     expect(completeToolHistory(h.saved.map((row) => ({ role: String(row.role), content: row.content })))).toBe(true);
     expect(h.lease.release).toHaveBeenCalledOnce();
   });
+  it.each([
+    ['timeout', new AiError('AI_TIMEOUT')],
+    ['provider error', new AiError('AI_PROVIDER_ERROR')],
+    ['invalid request', new AiError('AI_REQUEST_INVALID')],
+    ['invalid output', new AiError('AI_INVALID_OUTPUT')],
+  ])('degrades a delegate worker %s to a TOOL_FAILED result and lets the turn answer', async (_name, error) => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', { task: 'Shortlist', productIds: [card.id] })], 'tool_use'));
+    h.delegate.execute.mockRejectedValueOnce(error);
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    const followUp = h.ai.streamChat.mock.calls[1]![0].messages.at(-1)!;
+    expect(followUp.content).toEqual([{ type: 'tool_result', tool_use_id: 'w', content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true }]);
+    expect(h.events.filter((e) => e.event === 'tool').map((e) => e.data)).toEqual([{ name: 'delegate', status: 'started' }, { name: 'delegate', status: 'error' }]);
+    expect(h.events.some((e) => e.event === 'error')).toBe(false);
+    expect(h.events.at(-1)?.event).toBe('done');
+    expect(completeToolHistory(h.saved.map((row) => ({ role: String(row.role), content: row.content })))).toBe(true);
+  });
+  it('degrades a visual search provider failure to TOOL_FAILED instead of aborting the paid turn', async () => {
+    const image = { mediaType: 'image/png' as const, data: (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') };
+    const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('v', 'visual_search')], 'tool_use'));
+    h.visual.execute.mockRejectedValueOnce(new AiError('AI_UNAVAILABLE'));
+    await h.service.send('u', 'c', { text: 'benzer', image, imageConsent: true }, h.emit, h.abort.signal);
+    expect(h.ai.streamChat.mock.calls[1]![0].messages.at(-1)!.content).toEqual([expect.objectContaining({ tool_use_id: 'v', is_error: true, content: untrustedData({ error: 'TOOL_FAILED' }) })]);
+    expect(h.events.at(-1)?.event).toBe('done');
+  });
+  it('refuses delegate on the fast tier: not advertised, never executed, answered as an unknown tool', async () => {
+    const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', { task: 'Shortlist', productIds: [card.id] })], 'tool_use'));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual(h.delegate.definition);
+    expect(h.delegate.execute).not.toHaveBeenCalled();
+    expect(h.ai.streamChat.mock.calls[1]![0].messages.at(-1)!.content).toEqual([expect.objectContaining({ tool_use_id: 'w', is_error: true, content: untrustedData({ error: 'UNKNOWN_TOOL' }) })]);
+  });
   it('drops prior-turn bound thinking once but replays current tool-loop thinking intact', async () => {
     const old = { type: 'thinking', thinking: 'old private reasoning', signature: 'old-bound-signature' };
     const h = setup([{ role: 'user', content: [text('Earlier')] }, { role: 'assistant', content: [old] }, { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'old-hidden' }, text('Answer')] }]);
@@ -318,8 +350,29 @@ describe('P4 request-only photos and pending commerce cards', () => {
       { role: 'assistant', content: [text('Taslağı inceleyin.')] },
     ]);
     const detail = await h.service.detail('u', 'c');
-    expect(detail.messages[0]).toMatchObject({ inquiry });
+    expect(detail.messages[0]).toMatchObject({ inquiries: [inquiry] });
     expect(JSON.stringify(detail)).not.toContain('tool_use');
+  });
+  it('keeps every inquiry draft of a turn, capped at three, in order', async () => {
+    const drafts = [1, 2, 3, 4].map((n) => ({ ...inquiry, body: `Soru ${n}` }));
+    const h = setup(); drafts.forEach((value) => h.commerce.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'inquiry', ...value }), inquiry: value } as never));
+    h.ai.streamChat.mockResolvedValueOnce(result(drafts.map((_, n) => call(`d${n}`, 'draft_inquiry')), 'tool_use'));
+    await h.send();
+    expect(h.events.filter((e) => e.event === 'inquiry').map((e) => e.data)).toEqual(drafts.slice(0, 3));
+    expect(h.events.at(-1)?.event).toBe('done');
+  });
+  it('rebuilds every inquiry draft of a turn (capped at three) across tool rounds on the terminal answer', async () => {
+    const drafts = [1, 2, 3, 4].map((n) => ({ ...inquiry, body: `Soru ${n}` }));
+    const toolResult = (n: number) => ({ type: 'tool_result', tool_use_id: `d${n}`, content: untrustedData({ kind: 'inquiry', ...drafts[n] }) });
+    const h = setup([
+      { role: 'assistant', content: [call('d0', 'draft_inquiry'), call('d1', 'draft_inquiry')] },
+      { role: 'user', content: [0, 1].map(toolResult) },
+      { role: 'assistant', content: [call('d2', 'draft_inquiry'), call('d3', 'draft_inquiry')] },
+      { role: 'user', content: [2, 3].map(toolResult) },
+      { role: 'assistant', content: [text('Taslakları inceleyin.')] },
+    ]);
+    const detail = await h.service.detail('u', 'c');
+    expect(detail.messages.at(-1)?.inquiries).toEqual(drafts.slice(0, 3));
   });
   it('keeps commerce and visual tools unavailable to anonymous callers', async () => {
     const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('a', 'draft_inquiry'), call('b', 'configure_modular'), call('c', 'visual_search')], 'tool_use'));
@@ -335,6 +388,12 @@ describe('P4 request-only photos and pending commerce cards', () => {
     const h = setup(); await h.service.send('u', 'c', { text: 'look', image: { mediaType: 'image/png', data: 'YQ==' } }, h.emit, h.abort.signal);
     expect(h.saved).toHaveLength(0); expect(h.ai.streamChat).not.toHaveBeenCalled();
     expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'IMAGE_CONSENT_REQUIRED' } });
+  });
+  it('does not decode the photo when the per-user budget is already exhausted', async () => {
+    const h = setup(); h.limits.assertUserMonthlyBudget.mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+    await h.service.send('u', 'c', { text: 'look', image: { mediaType: 'image/png', data: 'not-an-image' }, imageConsent: true }, h.emit, h.abort.signal);
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+    expect(h.saved).toHaveLength(0);
   });
   it('keeps sanitized photo request-local, shares accounting identity and limits visual execution once', async () => {
     const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
@@ -368,7 +427,7 @@ it.each(['refused', 'successful'])('restores commerce cards only on a terminal %
     { role: 'assistant', content: [text(ending === 'refused' ? 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.' : 'Taslağı inceleyin.')] },
   ]);
   const detail = await h.service.detail('u', 'c');
-  expect(detail.messages[0]?.inquiry).toBeUndefined();
-  if (ending === 'refused') expect(detail.messages.every((row) => !row.inquiry)).toBe(true);
-  else expect(detail.messages.at(-1)?.inquiry).toEqual(inquiry);
+  expect(detail.messages[0]?.inquiries).toBeUndefined();
+  if (ending === 'refused') expect(detail.messages.every((row) => !row.inquiries)).toBe(true);
+  else expect(detail.messages.at(-1)?.inquiries).toEqual([inquiry]);
 });

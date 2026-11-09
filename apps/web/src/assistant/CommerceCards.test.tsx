@@ -82,7 +82,7 @@ it('opens an account-bound draft for review without putting text in the URL', as
               role: 'assistant',
               text: 'Draft ready',
               products: [],
-              inquiry,
+              inquiries: [inquiry],
               modular,
             }}
           />
@@ -100,6 +100,22 @@ it('opens an account-bound draft for review without putting text in the URL', as
     state: { chatInquiry: { userId: 'u', productId: id, body: inquiry.body } },
   });
 });
+it('renders one reviewable card per inquiry draft, at most three', async () => {
+  const i18n = await testI18n('en');
+  const drafts = [1, 2, 3, 4].map((n) => ({ ...inquiry, body: `Question ${n}` }));
+  await act(async () =>
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <CommerceCards message={{ id: 'm', role: 'assistant', text: 'Drafts', products: [], inquiries: drafts }} />
+        </MemoryRouter>
+      </I18nextProvider>,
+    ),
+  );
+  expect(container.querySelectorAll('section button')).toHaveLength(3);
+  expect(container.textContent).toContain('Question 3');
+  expect(container.textContent).not.toContain('Question 4');
+});
 it('suppresses action cards after truncation and when signed out', async () => {
   const i18n = await testI18n('en');
   const render = (truncated: boolean) =>
@@ -112,7 +128,7 @@ it('suppresses action cards after truncation and when signed out', async () => {
               role: 'assistant',
               text: '',
               products: [],
-              inquiry,
+              inquiries: [inquiry],
               modular,
               truncated,
             }}
