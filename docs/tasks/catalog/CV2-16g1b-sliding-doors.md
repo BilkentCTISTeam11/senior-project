@@ -1,7 +1,7 @@
 # CV2-16g1b: sliding doors (barn, pocket, sürme) in the editor and the catalogue, and curtain rails for doors
 
-Status: draft rev 1 (orchestrator, 2026-11-09), for architect review. Branch `feat/cv2-16g1b-sliding` from `origin/main` 5a5c3982. File:line references are on that commit unless a branch is named.
-Parents: CV2-16g (§10 rev 2, §3), CV2-16g1a-door-import (rev 2 §7: mirror, registry), CV2-16g3a-curtains (rev 2 §9: `OPENING_SETS`), CV2-16g2a-windows (rev 2 §8.5 and §9 on `feat/cv2-16g2a-imp`), CV2-16d0-openings-rebase (§2.2 sliding intent, never fully built).
+Status: rev 2 (orchestrator, 2026-11-09). Architect review (APPROVE WITH CHANGES) is applied in §9, which overrides §1–§8 where they conflict; factual errors of rev 1 are also fixed inline. Branch `feat/cv2-16g1b-sliding` from `origin/main` 5a5c3982. File:line references are on that commit unless a branch is named.
+Parents: CV2-16g (§10 rev 2, §3), CV2-16g1a-door-import (rev 2 §7: mirror, registry), CV2-16g3a-curtains (rev 2 §9: `OPENING_SETS`), CV2-16g2a-windows (rev 2 §8.5 and §9 on `feat/cv2-16g2a-imp`; generator `gen_window.py` and the foil bakes on `feat/cv2-16g2a-windows`), CV2-16d0-openings-rebase (§2.2 sliding intent, never fully built).
 Owner (ClickUp z8tj1hwdwz "Editörde sürgülü ve farklı açılan kapılar"): sliding doors in the editor and the catalogue; balcony doors get a curtain rail.
 
 ## 1. Verified facts
@@ -11,7 +11,7 @@ Owner (ClickUp z8tj1hwdwz "Editörde sürgülü ve farklı açılan kapılar"): 
 - z extent is measured around the wall centre: `[-(0.05+0.15), +(0.05+0.12)]` ±0.005, total ≤ 0.375 (`:139-150`). So the inward limit is **+0.175**. A surface barn leaf at z ≤ 0.145 fits; **no z-extent change is needed** (§4.3).
 - `record.dimensions` must equal the measured bounds (`gate.ts:460`, `dimsMatch`). `outer − nominal` ∈ [-0.005, 0.20] per axis (`opening.ts:132-137`). Origin `opening-bottom-centre` demands x-centred bounds and `min y = 0` within 5 mm (`gate.ts:26,115-118`).
   - Consequence: a barn GLB that includes its 2×-wide rail fails x-centring, outer−nominal and the hole rule at once. The rail therefore cannot be in the GLB (§2.5).
-- DB: `product_opening_specs` has `operation` (enum incl. SLIDING), `clear_width/height`, `sill_height`, `slide_depth` (> 0, ≤ 0.30), `stack_hint` (LEFT/RIGHT), all SLIDING-only CHECKs (`apps/api/prisma/schema.prisma:650-662`, migration `20261107140000_opening_spec_dimensions`). `clear_*` is "display and sort only" (same migration, header comment). No product has SLIDING today (grep: only tests and the vendor form).
+- DB: `product_opening_specs` has `operation` (enum incl. SLIDING), `clear_width/height`, `sill_height`, `slide_depth` (> 0, ≤ 0.30), `stack_hint` (LEFT/RIGHT), all SLIDING-only CHECKs (`apps/api/prisma/schema.prisma:650-662`, migration `20261107140000_opening_spec_dimensions`). `clear_*` is "display and sort only" (same migration, header comment). No catalogue product we ship is SLIDING, **but vendors can create SLIDING products today** through the vendor form (`vendor/OpeningSpecFields.tsx`, `vendor/products.api.ts`) on the live API, so the sliding paths below are reachable on live (see the arc defect in §1.4).
 - `swing` is the Postgres enum `SwingDirection` on `room_openings` (`schema.prisma:1412-1440`) and a zod enum in the room/structure-opening schemas (`packages/scene-schema/src/index.ts:59-66,93,203`). Both `RoomOpening` and `StructureOpening` carry it. There is no sliding value.
 
 ### 1.2 Engine: fit and pose
@@ -32,7 +32,7 @@ Owner (ClickUp z8tj1hwdwz "Editörde sürgülü ve farklı açılan kapılar"): 
 ### 1.4 Clearance and validation
 - `effectiveDoorClearance` (`geometry.ts:231-258`) already models SLIDING: a rectangle `slideDepth` deep over the **stack-side half of the opening**. That fits an in-frame sürme, not a barn. It is used only by `openingProductIssues` (`validation.ts:1350-1402`).
 - `DOOR_SLIDE_CLEARANCE` (`validation.ts:230,1383-1400`): BLOCK when the product is new or changed on the opening, WARNING otherwise; wall items above the head and floor items ≤ 0.3 m are ignored (`:1339`). It skips **interior-wall openings** (`:1383`, `'wallIndex' in opening`). The atomic pick runs it server-side (`apps/api/src/rooms/rooms.service.ts:518`, `openingProductRuleIssues` `validation.ts:1408`).
-- **Latent defect:** the floor swing arc ignores the product. `doorArcs` (`validation.ts:461-464`) uses `doorSwingPolygon(opening)` from `swing` alone, and `itemIssues` BLOCKs floor items in it (`:734-748`). A sliding product with `INWARD_*` would block a quarter disc of radius = width. The same arc is drawn in 3D (`RoomShell.tsx:565-571,1444`) and in the plan (`FloorPlanView.tsx:184`; `rooms/FloorPlanSvg.tsx:121` has no product knowledge).
+- **Defect, reachable on live today (a vendor SLIDING product):** the floor swing arc ignores the product. `doorArcs` (`validation.ts:461-464`) uses `doorSwingPolygon(opening)` from `swing` alone, and `itemIssues` BLOCKs floor items in it (`:734-748`). A sliding product with `INWARD_*` would block a quarter disc of radius = width. The same arc is drawn in 3D (`RoomShell.tsx:565-571,1444`) and in the plan (`FloorPlanView.tsx:184`; `rooms/FloorPlanSvg.tsx:121` has no product knowledge).
 - Door frames collide 6 cm into the room (`geometry.ts:265,314-330`); the shadow stand-in is a frame ring with `OPENING_FRAME_WIDTH` 0.06 (`openingCasters.ts:7,41-56`).
 - `validateOpeningResize` takes `wallLength`, `ceilingHeight`, `siblings` (`openings.ts:93-119`); `OpeningFitContext` has the same three (`openingProducts.ts:74-80`). **There is no wall thickness in it.**
 - The size of a fitted opening is locked in the sheet (`StyleSheets.tsx:975,986`, CV2-19 A). The misfit hint compares `product.width − opening.width` (`:1003`); `validation.ts:1375` and AI paths (`candidate-fit.ts:70`, `useOpeningResize.ts:93`) use `productFitsOpening`, all on the outer size.
@@ -46,22 +46,23 @@ Owner (ClickUp z8tj1hwdwz "Editörde sürgülü ve farklı açılan kapılar"): 
 ### 1.6 Generator and import
 - `gen_opening.py` is hinged-door specific (`derived` `:228`, `frame` `:372`, `hardware` `:343`, `build_leaf` `:399`). `merge_by_material` returns **one object per material** (`gen_common.py:572`), so a GLB is one node per material; `gen_window.py` (branch `feat/cv2-16g2a`) goes further to one node. A sliding GLB needs **separate moving nodes**; no generator or importer supports that yet.
 - The mobile derivative runs `dedup(), prune()` and meshopt (`apps/worker/src/glb.ts:148`) and keeps node names; node transforms after meshopt quantisation are untested for this use.
-- Registry: `OPENING_SETS = { g1a, g3a }`, kinds `opening`/`textile`, per-set `priceBand`, families, names, drift check (`packages/catalog-manifest/src/opening-sets.ts:45-122`). `g2a` is a third set on `feat/cv2-16g2a-imp`, **not on main**. That branch also changes `effectiveFit` (§9: a picked window keeps the sill).
+- Registry: `OPENING_SETS = { g1a, g3a }`, kinds `opening`/`textile`, per-set `priceBand`, families, names, drift check (`packages/catalog-manifest/src/opening-sets.ts:45-122`). `g2a` is a third set on `feat/cv2-16g2a-imp` (importer) and `feat/cv2-16g2a-windows` (generator), **not on main**. That branch also changes `effectiveFit` (§9: a picked window keeps the sill).
 
 ## 2. Design
 
 ### 2.1 Three operations, one new spec column
-The existing columns cannot tell barn, pocket and in-frame apart, but hole size, travel and clearance differ. Add **`slide_mode`** to `product_opening_specs` (nullable TEXT, CHECK in `SURFACE | POCKET | IN_FRAME`, SLIDING-only like `stack_hint`; NULL = today's behaviour = IN_FRAME clearance). Additive migration, no rows are SLIDING, so no backfill. The content-touch trigger gains the column (`20261107140000` pattern). `swing` and `room_openings` do **not** change.
+The existing columns cannot tell barn, pocket and in-frame apart, but hole size, travel and clearance differ. Add **`slide_mode`** to `product_opening_specs` (nullable TEXT, CHECK in `SURFACE | POCKET | IN_FRAME`, SLIDING-only like `stack_hint`; NULL = today's behaviour = IN_FRAME clearance). Additive migration; existing vendor SLIDING rows (if any) get NULL, which behaves as before. The content-touch trigger gains the column (`20261107140000` pattern). `swing` and `room_openings` do **not** change.
 
 | | SURFACE (barn) | POCKET (cep kapı) | IN_FRAME (sürme) |
 |---|---|---|---|
-| Hole cut by `effectiveFit` | spec `clear_width × clear_height` (leaf overhangs the hole) | outer size | outer size |
+| Hole cut by `effectiveFit` | spec `clear_width × clear_height` (leaf overhangs the hole), only through `openingHoleOf` | outer size | outer size |
 | GLB | leaf + hangers + floor guide; **rail is not in it** | leaf + floor strip | whole unit: frame, fixed panel, moving panel |
 | Moves when open | `Slide*` nodes (leaf + hangers) | `Slide*` (leaf) | `Slide*` (front panel) |
-| Travel toward the stack side | `(outer.w + clear.w)/2` | `outer.w − 0.04` (pull edge stays) | `clear.w/2` |
+| Travel toward the stack side | `(outer.w + clear.w)/2` | `outer.w − 0.04` (pull edge stays) | `outer.w/2` (rev 2; the generator asserts `clear = outer` or the half-width) |
 | Floor/wall clearance | strip beside the hole, `slide_depth` deep | none in the room | today's half-opening rectangle |
 | Wall requirement | free run ≥ `outer.w + 0.02` on the stack side | same, and wall depth ≥ 0.125 | none |
-| Where | outer walls and interior walls (face 0, §2.8) | **interior walls only** (outer walls are 0.10) | outer walls and interior walls |
+| Anchoring | room wall face, group z = −0.05 relative to the face (§9.2) | wall centre | wall centre |
+| Where | outer walls and interior walls (face 0 and face 1, §9.10) | **interior walls only** (outer walls are 0.10) | outer walls and interior walls |
 
 `POCKET_MIN_WALL_DEPTH = 0.125` is an assumption (40 mm leaf + clearances + boards); the interior architect confirms (§8 Q6).
 
@@ -77,7 +78,7 @@ Keep CV2-16d0b: for a SLIDING product `INWARD_LEFT/RIGHT` = "stacks left/right",
 - Sliding: no pivot group, no rotation; `mirror` from the §2.2 rule; `slide = { travel, dir }` with the §2.1 travel. The existing hinged branch and `openingProductMirror.test.tsx:92-103` stay unchanged.
 - `Model` (`PlacedItemMesh.tsx:806`) gets an optional `slide` prop. After cloning, it collects the nodes whose name starts with `Slide` (three sanitises names: no dots or spaces, so `Slide_Leaf`) and a `useFrame` sets `node.position.x = base + dx·ease(t)` in model space, **inside the mirror group**, so mirroring flips the direction for free.
   - Without `Slide*` nodes: SURFACE and POCKET move the whole model; IN_FRAME and NULL stay closed (never wrong, just static).
-  - `t` eases to 1 over 280 ms when `openDoors[id]` is set. `prefers-reduced-motion` and test environments snap. The hinged swing stays instant (out of scope, §9).
+  - `t` eases to 1 over 280 ms when `openDoors[id]` is set. `prefers-reduced-motion` and test environments snap. The hinged swing stays instant (out of scope, §10).
 - Pocket: the moving leaf is z-inside the wall (|z| ≤ 0.04), so the opaque wall body hides it. No change to wall meshes. Seen through a faded wall, it shows, which is acceptable.
 - Collision with the room mesh is not needed for SURFACE: the leaf is drawn at z ≥ wall face + 0.03.
 
@@ -88,15 +89,15 @@ Keep CV2-16d0b: for a SLIDING product `INWARD_LEFT/RIGHT` = "stacks left/right",
 
 ### 2.5 The barn rail is drawn by the engine
 - The GLB holds the leaf, two hanger straps and a floor guide (min y = 0 satisfies the origin rule). The **rail bar, two wall standoffs and end stops** are procedural meshes (`SlideRail`, shared `Part` style so they fade with the wall, `OpeningMesh.tsx:15`) placed in model space:
-  - x from `-(clear.w/2 + outer.w + 0.03)` to `+(clear.w/2 + 0.03)` for stack-left, then mirrored with the model;
-  - bar 40 × 8 mm, top at `outer.height` (the GLB top), front face at `T/2 + slide_depth`;
+  - x from `-(C/2 + W + 0.03)` to `+(W/2 + 0.03)` for stack-left (C = `clear.w`, W = `outer.w`), then mirrored with the model (rev 2: rev 1 had `W/2` and `C/2` swapped);
+  - bar 40 × 8 mm; `outer.height` is the **GLB top** (it equals the measured bounds, `gate.ts:460`), the bar top is `outer.height + 0.008`, and TOO_TALL uses that value; front face at wall face + `slide_depth`;
   - black steel (`#1a1a1c`, roughness 0.45).
 - The generator and the engine share the constants (`packages/scene-engine/src/slidingTrack.ts`, mirrored in `params-16g-g1b.json`); a test pins them equal and a Python test asserts the hanger tops stop at the bar's underside.
 - Why not in the GLB: §1.1 (x-centring, outer−nominal, hole). The alternative with three gate exceptions is §8 Q1.
 
 ### 2.6 Hole, fit and the size lock
 One helper `openingHoleOf(spec)` in scene-engine (`SURFACE`: clear size; otherwise outer) replaces `product.width/height` in: `effectiveFit` (state, patch, `unchanged`), `openingProductIssues` MISFIT (`validation.ts:1375`), the sheet's misfit hint (`StyleSheets.tsx:1003`), `productFitsOpening` callers (`useOpeningResize.ts:93`, `candidate-fit.ts:70`; AI then treats a barn as a RESIZE candidate and never mis-sets it). `OpeningFitSpec`/`productDimsOf` gain `clearWidth`, `clearHeight`, `slideMode`.
-- SURFACE also checks `sill + outer.height ≤ ceiling` (the rail top), as a `TOO_TALL`.
+- SURFACE also checks `sill + outer.height + 0.008 ≤ ceiling` (the rail top), as a `TOO_TALL`.
 - New blocks in `OpeningFitBlock`: `NO_STACK_SPACE`, `WALL_TOO_THIN` (POCKET; `OpeningFitContext` gains `wallDepth`, filled by the sheet from the room wall = 0.1 or `host.depth`). i18n for `BLOCK_KEY` (`OpeningProductPicker.tsx:21`).
 
 ### 2.7 Clearance and validation
@@ -116,9 +117,9 @@ One helper `openingHoleOf(spec)` in scene-engine (`SURFACE`: clear size; otherwi
 
 ### 2.8 Editor UI
 - **Toolbar/sheet:** when the fitted product is SLIDING, replace the three hinge buttons by two **stack-side buttons** ("Sola toplan" / "Sağa toplan", `ArrowLeftToLine`/`ArrowRightToLine`), same `ToolbarButton` and `setSwing` flow with `INWARD_LEFT/RIGHT`; hide "içe/dışa/yok". The sheet's `DoorSwingControls` (`StyleSheets.tsx:517`) gets the same two chips. The aç/kapat button stays. i18n tr/en keys `editor.slideSide.*`.
-- **Picker:** category stays `kapi`. Add facet chips **Tümü / Açılır / Sürgülü** (client-side on `product.opening.operation`, labelled by `slide_mode`: "Ray (barn)", "Duvar içi", "Çerçeve içi"). The list is paged at 40 (`OpeningProductPicker.tsx:17`); g1a 15 + g2a 6 + g1b 21 = 42 doors, so "Daha fazla" is needed and a facet over loaded pages only is acceptable; a server `operation` filter is §8 Q8. Cards: `stackSet` note exists (`:164-171`); add the "needs N cm free wall" note and the block texts.
-- **Interior-wall SURFACE, two steps.** Step 1 (this task): face 0 only; `OUTWARD` is disabled for SURFACE on interior walls with a reason. Step 2 (follow-up G1b-1c, only if the owner wants it): `OUTWARD` = face 1; needs the face-1 frame (`interiorWallFaces(host)[1]`) and a mirror matrix test, because LEFT/RIGHT stays "seen from face 0".
-- **Vendors:** the vendor spec form (`vendor/OpeningSpecFields.tsx`) shows `slide_mode` only for SLIDING and offers IN_FRAME; SURFACE and POCKET are importer-only (their GLB, rail and hole contract is not something a vendor upload can meet). DTO rule in `apps/api/src/catalog/dto/surface-spec.dto.ts`/`surface-spec.ts`.
+- **Picker:** category stays `kapi`. Add facet chips **Tümü / Açılır / Sürgülü** (client-side on `product.opening.operation`, labelled by `slide_mode`: "Ray (barn)", "Duvar içi", "Çerçeve içi"). The list is paged at 40 (`OpeningProductPicker.tsx:17`); g1a 15 + g2a 6 + g1b 21 = 42 doors, so "Daha fazla" is needed and a facet over loaded pages only is acceptable; a server `operation` filter is deferred (§9.11). Cards: `stackSet` note exists (`:164-171`); add the "needs N cm free wall" note and the block texts.
+- **Interior-wall SURFACE:** face 0 first; `OUTWARD` is disabled for SURFACE on interior walls until G1b-1c adds face 1 (`OUTWARD` = face 1, the face-1 frame `interiorWallFaces(host)[1]`, a mirror matrix test, LEFT/RIGHT stays "seen from face 0"). G1b-1c is required before the barn goes live (§9.10).
+- **Vendors:** `slide_mode` is importer-only. Vendors never send it and the vendor form gets no such field (NULL ≡ IN_FRAME); the vendor DTO refuses it (§9.6).
 
 ### 2.9 Curtain rail for doors (G1b-3)
 - **Eligible:** an outer-wall DOOR (rails are keyed by room `wallIndex`; interior-wall openings are excluded as for windows, `StyleSheets.tsx:1076`) whose fitted product is not SURFACE. Not conditioned on glass (a curtain on a solid door is the user's choice; daylight only changes for glazed doors, below).
@@ -143,7 +144,7 @@ Vendor `renoda-studyo`, source `renoda-fixture`, licence `CC0 1.0 (generated by 
 
 Reasoning:
 - Barn: CV2-16g §5 band 9,000–14,000 including rail. Beyaz lake sits at the hinged lake band (8,000–11,000) plus the kit; çıtalı is melamin-class wood plus kit; camlı adds the 1,000–2,000 glass uplift. All stay inside the band.
-- Cep kapı: no market line in CV2-16g §5. Derived as lake leaf (≈ 9,500) + pocket hardware and kaset set. **The kaset is not modelled; the description must say it is included or not, the owner decides** (§8 Q5).
+- Cep kapı: no market line in CV2-16g §5. Derived as lake leaf (≈ 9,500) + pocket hardware and kaset set. **The kaset is not modelled but the price includes it; the description says "kaset dahil" (pending owner, §9.8).**
 - Sürme: g2a's hinged balcony door is about 5,100 TRY/m² (9,000 for 0.8 × 2.2). Sürme at 5,050–5,200/m² (3.3, 3.96, 4.62 m²) with the g2a colour premiums, exact multiples of 50 with no rounding. Per CV2-16g2a §8.8 these are low for large sizes.
 - The kapi band of the g1a defaults file (4,000–12,000) is exceeded. Use the registry's per-set `priceBand`: g1b = 9,000–30,000. The g1a overlay and pin stay byte-identical (g2a §8.3 precedent: per-set defaults file `seed-import-defaults-openings-g1b.json`).
 
@@ -153,7 +154,7 @@ Counts: 9 barn + 3 pocket + 9 sürme = **21 assets**, 84 objects (GLB, mobile GL
 ## 4. Generator, import set, gate, mobile
 
 ### 4.1 Generator `gen_sliding.py` (dispatched from `gen_opening.py` by `"set": "cv216-16g-g1b"`, as g2a does)
-- Shared: `gen_common.py` pipeline (bake, patch, receipt, determinism), glass naming, budgets (barn ≤ 20k triangles, pocket ≤ 15k, sürme ≤ 30k; the mobile cap 25k, `derive-mobile.ts:20`, applies to the derivative so sürme needs a simplification check or a 25k budget; §8 Q9).
+- Shared: `gen_common.py` pipeline (bake, patch, receipt, determinism), glass naming, budgets (barn ≤ 10k triangles, pocket ≤ 8k, sürme ≤ 20k, all under the mobile cap 25k of `derive-mobile.ts:20`; §9 Q9).
 - **Node contract:** `merge_by_material` takes a group function; static parts export as node `Body`, movable parts as `Slide_*`. Names carry no dots or spaces. The receipt records each node's bounds and the measured travel (`measured.slide`), and `opening-sources` drift refuses a mismatch with the §2.1 formula (±5 mm).
 - Authored **stack-LEFT**, `stack_hint = LEFT`, `slide_depth` measured: `max z − T/2` (floored at 0.01 for in-frame because the DB needs > 0).
 - Barn: leaf 40 mm at z ∈ [0.08, 0.12], bottom at y 0.02, hanger straps up to the rail underside, flat pull to z ≤ 0.145, floor guide at y 0 (so min y = 0), z ∈ [0.07, 0.145] and `slide_depth` 0.10. Looks: slatted oak (baked wood bake, g1a), black-frame glazed (`GlassFrosted`, frame `BlackMatt`), white lake (g1a lake material).
@@ -188,7 +189,7 @@ Counts: 9 barn + 3 pocket + 9 sürme = **21 assets**, 84 objects (GLB, mobile GL
 | **G1b-2** generator and import set | `gen_sliding.py`, `params-16g-g1b.json`, tests, 21 assets, set `g1b`, freeze, live runbook | 1a for the manifest field; 1b only to look at renders in the editor |
 | **G1b-3** door curtain rails | §2.9 | 1a (SURFACE exclusion); otherwise independent |
 
-G1b-1c (interior-wall face 1) is optional (§2.8).
+The part list and order of §5 are **replaced by the table in §9.10** (G1b-0 first; G1b-1c required before the barn goes live).
 
 ## 6. Tests (headline list)
 - scene-engine: `effectiveFit` per mode (hole, patch, EXACT/FIT/RESIZE, side keep/flip/`NO_STACK_SPACE`, `WALL_TOO_THIN`, SURFACE TOO_TALL); mirror rule with `stackHint` LEFT/RIGHT; `effectiveDoorClearance` on outer and interior faces; **sliding product with `INWARD_*` no longer yields `DOOR_SWING`** (regression); `DOOR_SLIDE_CLEARANCE` BLOCK vs WARNING; `OPENING_SLIDE_NO_SPACE` when a window is added; editor/server parity on one scene.
@@ -222,9 +223,78 @@ G1b-1c (interior-wall face 1) is optional (§2.8).
 10. Rail for any outer-wall door, or only glazed ones (needs a spec flag or the loaded model's glass, `useOpeningGlass`)? Default wall height `ceiling − 0.05` for doors acceptable?
 11. Should the hinged swing also animate (shared `useOpenProgress`)? Cheap once sliding has it; kept out of scope here.
 
-## 9. Out of scope
+## 9. Rev 2: architect review applied (overrides §1–§8 where they conflict)
+
+Verdict APPROVE WITH CHANGES. Numbers refer to the review's list.
+
+1. **Rail geometry.** For stack-left the bar runs from `-(C/2 + W + 0.03)` to `+(W/2 + 0.03)` (C = `clear.w`, W = `outer.w`). `outer.height` is the GLB top and must equal the measured bounds (`gate.ts:460`); the bar top is `outer.height + 0.008`, and `TOO_TALL` for SURFACE is `sill + outer.height + 0.008 ≤ ceiling`. The engine constants come from `params-16g-g1b.json`; a drift test pins `slidingTrack.ts` to it. (§2.5 and §2.6 are fixed inline.)
+2. **SURFACE anchoring.** A SURFACE model anchors to the **room wall face**: the group sits at z = −0.05 relative to the face for any wall thickness T, so the leaf stands at the same distance from the face on a 0.05–0.50 m interior wall (`RoomShell.tsx:213-217,261`; `structures.ts:22-24`). The `slide_depth`/z numbers of §4.1 are then relative to the face (barn z ∈ [0.07, 0.145] from the wall centre of a 0.10 wall equals [0.02, 0.095] from the face; the gate sees the 0.10 reference). POCKET and IN_FRAME stay wall-centred. `OpeningProduct` gets the anchor from the spec's `slideMode`, not from the GLB.
+3. **Curtain generalisation (G1b-3), extra sites**, each with a test:
+   - `validation.ts:646-663` `CURTAIN_NOT_ON_WINDOW` (a WARNING when the span overlaps no WINDOW): counts an outer-wall DOOR that is not SURFACE;
+   - `openingBindings.ts:40` `windowOfRail` and the `:77` `oldWindows` filter (plus the `:101` type check): doors are eligible, so the rail follows a door;
+   - `layout/solve.ts:90` (the AI's soft-code list containing `CURTAIN_NOT_ON_WINDOW`): consistent with the change above.
+   - **Snapshot test:** the existing window rails and the 33 g3a curtains (heights, offsets, lengths, normalisation output, daylight factors, validation issues) are identical before and after. Rails over doors only appear for doors.
+4. **Missed call sites for the hole/spec change (§2.6, §4.2).**
+   - `apps/web/src/editor/newRoomDefaults.ts:82-94` `openingFitContext` (add `wallDepth`: 0.1 for outer walls, `host.depth` for interior);
+   - `newRoomDefaults.ts:123-131` `chooseDefaultDoor` (uses `effectiveFit`; test that a barn never wins a default and the 15 g1a doors behave as before);
+   - `apps/api/src/rooms/designs.service.ts` ~983-988 (server dims are built from `p.opening`): carry `clearWidth`, `clearHeight`, `slideMode` so the atomic pick and the editor judge alike (parity test);
+   - web types `apps/web/src/editor/surfaceProducts.ts:32` and `apps/web/src/vendor/products.api.ts:84` (`OpeningSpec` gains `slideMode`).
+5. **New part G1b-0, shipped first: the floor-arc fix.** §1.4's defect is reachable on live today (vendors can create SLIDING products), so it ships alone before any feature: `doorArcs`/`itemIssues`/overlays use the sliding clearance (or nothing) for a SLIDING product, `FloorPlanView` hides the quarter arc for a sliding product (`FloorPlanSvg` keeps it, no product knowledge). **Bit-identity tests** stand in for the 15 live g1a doors: `effectiveFit` and `openingProductPose` are asserted identical for every hinged case (SINGLE_LEAF/DOUBLE_LEAF, all five swings, open/shut, mirrored/not) against golden values generated from main before the change.
+6. **DB.**
+   - Migration CHECK: `slide_mode = 'SURFACE'` requires non-null `clear_width` and `clear_height`.
+   - `CREATE OR REPLACE FUNCTION opening_spec_content_touch()` to include `slide_mode` (8 columns); the commented inverse restores the 7-column body of `20261107140000`.
+   - Update the "display and sort only" wording for `clear_*` in the migration header comment and in `schema.prisma:650-662`: "hole size for SURFACE, otherwise display and sort".
+   - `slide_mode` is importer-only: vendors never send it, the vendor DTO refuses it, **the vendor-form field is dropped** (NULL ≡ IN_FRAME). §2.8's vendor paragraph is replaced accordingly.
+   - `openingHoleOf` is the only code path that may read `clear_*` as the hole.
+7. **Dependencies and registry.**
+   - G1b-2 depends on both g2a branches: `feat/cv2-16g2a-windows` (`gen_window.py`, foil bakes, glass conventions) and `feat/cv2-16g2a-imp` (registry, widened types, `effectiveFit` §9). G1b-1a-i and G1b-1a-ii do not.
+   - The `g1b` registry entry sets `defaultsFile` (`seed-import-defaults-openings-g1b.json`), `defaultsSha256`, `mobileGlass: 'merged'` (as g2a) and a `recordCheck` (pinned outer size, `slide_depth`, travel, bounds per asset, from the receipts).
+   - The expectation union gains `slideMode`, `slideDepth`, `stackHint`.
+8. **Prices: pending owner.**
+   - Sürme, two options (white / antrasit +15 % / altın meşe +20 %, multiples of 50, increasing with width):
+     - **(a)** ~5,100 TRY/m² (the table in §3): beyaz 17,000 / 20,000 / 24,000; antrasit 19,550 / 23,000 / 27,600; meşe 20,400 / 24,000 / 28,800; band to 30,000.
+     - **(b)** ~6,000 TRY/m² (the g2a window market line): beyaz 20,000 / 24,000 / 28,000; antrasit 23,000 / 27,600 / 32,200; meşe 24,000 / 28,800 / 33,600; band to 35,000.
+   - Pocket price (14,500 / 15,500 / 16,500) **includes the kaset**; the description says "kaset dahil" (pending owner).
+   - The pocket run gets a **WARNING for WALL items over the pocket run** (the cassette wall cannot take fixings), in addition to §2.7's checks.
+9. **Clearance and travel.** The SURFACE clearance strip follows the leaf's real extents: from the leaf's shut extent on the non-stack side, `(W − C)/2` outward of the hole edge, to the open leaf's far edge `stack edge + W`. (Rev 1 used a fixed 0.05.) The stack-space requirement is `W` beyond the hole edge plus 0.02. IN_FRAME travel is `outer.w/2`, or the generator asserts `clear = outer`.
+10. **Re-split and order.**
+
+| Part | Scope |
+|---|---|
+| **G1b-0** | floor-arc fix and the hinged bit-identity tests (item 5). Ships first, alone |
+| **G1b-3** | door curtain rails (§2.9 + item 3): any outer-wall door that is not SURFACE |
+| **G1b-1a-i** | migration, manifest field and gate codes, registry shell, API DTO/response/OpenAPI/api-client, worker spec writer, web types. **No behaviour change** |
+| **G1b-1a-ii** | engine: `openingHoleOf`, `effectiveFit`, clearance on a face, new codes, `wallDepth`, the call sites of item 4 |
+| **G1b-1b-render** | pose, `Slide_*` nodes, mirror rule, animation (`useOpenProgress`), `SlideRail`, `bare` caster, anchoring (item 2) |
+| **G1b-1b-UI** | toolbar and sheet stack-side buttons, picker facets and notes, i18n, Playwright |
+| **G1b-2** | generator `gen_sliding.py` + set `g1b` (item 7), freeze |
+| **G1b-1c** | interior-wall face 1: required **before the barn goes live, not before merge** |
+| live import | runbook of CV2-16g1a §3.7 |
+
+   G1b-3 needs the SURFACE exclusion only as a stub (`slideMode` comes in 1a-i): until then the exclusion is "no fitted SLIDING product".
+
+### Answers to the §8 questions (recorded)
+1. Engine-drawn rail; constants from `params-16g-g1b.json`, with a drift test.
+2. Yes: the `slide_mode` column.
+3. Travel by formula; the receipt records `measured.slide`; no column.
+4. `clear_*` is the hole for SURFACE only, behind `openingHoleOf`, with the CHECK (item 6).
+5. Kaset included in the price and the description (pending owner, item 8).
+6. `POCKET_MIN_WALL_DEPTH` stays 0.125. `DEFAULT_INTERIOR_WALL_THICKNESS` is 0.10 (`structures.ts:28`), so `WALL_TOO_THIN` carries the minimum and offers a one-tap, undoable "duvarı 12,5 cm yap" patch of that wall's depth.
+7. Face 1 is required before the barn import goes live (G1b-1c).
+8. Client-side facets; revisit above about 100 doors.
+9. Triangle budgets: barn 10k, pocket 8k, sürme 20k (all under the 25k mobile cap, so no simplification). §4.1's 20k/15k/30k are replaced.
+10. Rails for any outer-wall door that is not SURFACE; default wall height `ceiling − 0.05`; CEILING korniş stays the first choice.
+11. Hinged-swing animation is out of scope; the hook is named `useOpenProgress`.
+
+### Notes
+- `useFrame` early-outs once the slide has settled (no per-frame work for a static door).
+- No shadow-caster rebuild on `openDoors` for sliding doors beyond the existing `fullLeaf` flag.
+- Sürme daylight is scaled by the fixed glazed share (`lighting.ts:857` path, the glass bounds of the shut model).
+- §4.4 gets an explicit **node-translation test**: after `buildMobileDerivative`, translating a `Slide_*` node by Δ in its parent space moves exactly that node's vertices by Δ in world space, for a quantised (meshopt) node.
+
+## 10. Out of scope
 - Double barn (bypass), folding (katlanır), accordion, shutters, sliding windows, roof windows.
 - Hinged-swing animation; sound/physics; door collision with the room mesh beyond the clearance zone.
-- Face 1 of interior walls (G1b-1c), a rail "owner/id" on `CurtainRail` (a rail still belongs to the opening it overlaps most).
+- A rail "owner/id" on `CurtainRail` (a rail still belongs to the opening it overlaps most).
 - AI proposals for sliding doors or door curtains (the AI paths keep windows only and treat a barn as a RESIZE candidate).
 - Sold curtain rails and per-product heading offsets (G4), skirting changes, a `GET /products` operation filter (§8 Q8).
