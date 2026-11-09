@@ -447,19 +447,41 @@ export interface ItemCheckContext {
   wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
 }
 
+/**
+ * CV2-16g1b-0: the ids of the door openings whose fitted product slides. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT on a
+ * SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing (its own area is the
+ * sliding clearance, judged by `DOOR_SLIDE_CLEARANCE`). A product of the wrong opening type is ignored, as `openingProductIssues` ignores it.
+ */
+export function slidingDoorIds(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: ReadonlyMap<string, ProductDims>,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!scene.openings?.length) return ids;
+  const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
+  for (const finish of scene.openings) {
+    const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;
+    if (spec?.operation === 'SLIDING' && spec.openingType === 'DOOR' && byId.get(finish.openingId)?.type === 'DOOR') ids.add(finish.openingId);
+  }
+  return ids;
+}
+
 function itemCheckContext(
   room: RoomDocument,
   scene: SceneDocument,
   polygon: Vec2[],
   opt: { walkwayWidth: number; wallTolerance: number },
   layout?: RunsLayout,
+  products: ReadonlyMap<string, ProductDims> = new Map(),
 ): ItemCheckContext {
   const walls = wallsOf(polygon);
+  const sliding = slidingDoorIds(room, scene, products);
   // Columns and interior walls (task 40) are solid from floor to ceiling.
   const structures = (room.structures ?? []).map((s) => ({ id: s.id, corners: structureCorners(s) }));
 
   const doorArcs = room.openings
-    .filter((o) => o.type === 'DOOR')
+    .filter((o) => o.type === 'DOOR' && !sliding.has(o.id))
     .map((o) => ({ id: o.id, poly: doorSwingPolygon(polygon, o) }))
     .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
   // The strip just inside every door (any swing direction): keep it free so the door stays usable.
@@ -495,7 +517,7 @@ function itemCheckContext(
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
     }
     // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
-    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+    if (o.type === 'DOOR' && o.swing !== 'NONE' && !sliding.has(o.id)) {
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
     }
@@ -822,7 +844,7 @@ export function runGeometryBaselineOf(
   const scope = runScopeOf(scene, layout);
   const polygon = ensureCounterClockwise(room.floorPolygon);
   // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
-  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout);
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout, products);
   const surfaceIndex = surfaceItemIndex(scene);
   for (const item of scene.items) {
     if (!scope.has(item.id)) continue;
@@ -953,7 +975,7 @@ export function validateScene(
       }),
     }));
 
-  const ctx = itemCheckContext(room, scene, polygon, opt, layout);
+  const ctx = itemCheckContext(room, scene, polygon, opt, layout, products);
   const { structures } = ctx;
 
   // Task 61 (B1): items taller than the room that rest at their lowest legal y (`selfTooTall`); 61-H: a BLOCK like every
