@@ -16,6 +16,7 @@ import { LocationPicker } from '../components/LocationPicker';
 import { ToastViewport } from '../components/ui/Toast';
 import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
+import { FloatingAssistant } from '../assistant/FloatingAssistant';
 import { useUnreadCount } from '../messaging/messaging.api';
 
 // Phone tab bar = the mobile app's tabs (owner, 2026-11-04): Keşfet · Odalarım · Mesajlar · Profil. Search is reached
@@ -168,6 +169,7 @@ export function AppLayout() {
           ))}
         </ul>
       </nav>
+      <FloatingAssistant />
       <ToastViewport />
     </div>
   );

@@ -147,6 +147,10 @@ export class ProductsService {
           SELECT c.id, c.parent_id FROM categories c JOIN ancestors a ON a.parent_id = c.id
         ) SELECT id FROM descendants UNION SELECT id FROM ancestors)`);
     }
+    // Chat dimensions arrive in centimetres; catalogue dimensions are metres (CON-07).
+    if (q.maxWidthCm !== undefined) conditions.push(Prisma.sql`p.width <= ${q.maxWidthCm / 100}`);
+    if (q.maxDepthCm !== undefined) conditions.push(Prisma.sql`p.depth <= ${q.maxDepthCm / 100}`);
+    if (q.maxHeightCm !== undefined) conditions.push(Prisma.sql`p.height <= ${q.maxHeightCm / 100}`);
     if (q.priceMin !== undefined) conditions.push(Prisma.sql`p.price >= ${q.priceMin}`);
     if (q.priceMax !== undefined) conditions.push(Prisma.sql`p.price <= ${q.priceMax}`);
     if (q.colour?.length) conditions.push(Prisma.sql`p.colours && ${q.colour}::text[]`);
@@ -476,6 +480,15 @@ export class ProductsService {
     return this.detailOf(p, viewerUserId);
   }
 
+  /** Public AI detail lookup. It intentionally records neither a view nor a user interaction. */
+  async detailForAiById(id: string) {
+    const p = await this.loadDetail({ id, ...PUBLIC_PRODUCT_INPUT });
+    if (!p || (!this.config.get('RECESS_ENABLED') && hasCeilingRecess(p.assets))) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    }
+    return { ...await this.detailOf(p, undefined, false), stock: p.stock, leadTimeDays: p.leadTimeDays, brand: p.brand };
+  }
+
   private loadDetail(where: Prisma.ProductWhereInput) {
     return this.prisma.product.findFirst({
       where,
@@ -542,7 +555,7 @@ export class ProductsService {
     });
   }
 
-  private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string) {
+  private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string, recordView = true) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
     const [otherCards, family, modular] = await Promise.all([
@@ -552,10 +565,10 @@ export class ProductsService {
     ]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
-    void this.prisma.product
+    if (recordView) void this.prisma.product
       .update({ where: { id: p.id }, data: { viewCount: { increment: 1 } } })
       .catch(() => undefined);
-    if (viewerUserId) {
+    if (recordView && viewerUserId) {
       void this.prisma.interactionEvent
         .create({ data: { userId: viewerUserId, productId: p.id, type: InteractionType.VIEW } })
         .catch(() => undefined);

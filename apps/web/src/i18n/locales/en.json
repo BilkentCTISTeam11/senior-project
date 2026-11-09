@@ -2258,7 +2258,11 @@
         "aiAllowance": "AI allowance",
         "captureEnabled": "Room scan",
         "aiDailyAttempts": "AI attempts / day",
-        "aiMonthlyCostCapCents": "AI cost cap / month (US cents)"
+        "aiMonthlyCostCapCents": "AI cost cap / month (US cents)",
+        "chatEnabled": "Chat enabled",
+        "chatTiers": "Chat tiers",
+        "chatMonthlyCredits": "Chat credits / month",
+        "chatDailyMessages": "Chat messages / day"
       },
       "on": "On",
       "off": "Off",
@@ -2305,7 +2309,12 @@
       "saved": "Plan updated.",
       "confirmTitle": "Update {{name}}?",
       "confirmBody_one": "{{changes}} change; {{count}} member is affected. The change applies at once and is logged.",
-      "confirmBody_other": "{{changes}} change; {{count}} members are affected. The change applies at once and is logged."
+      "confirmBody_other": "{{changes}} change; {{count}} members are affected. The change applies at once and is logged.",
+      "tiers": {
+        "fast": "Fast",
+        "balanced": "Balanced",
+        "strong": "Strong"
+      }
     },
     "costs": {
       "title": "Costs & Infrastructure",
@@ -5921,5 +5930,77 @@
       "from-unknown": "This product is not part of this system; started from the first layout.",
       "compose-unavailable": "This layout cannot be carried to a room."
     }
+  },
+  "assistant": {
+    "title": "Assistant",
+    "subtitle": "Find your next piece with Renoda",
+    "new": "New chat",
+    "history": "Chat history",
+    "untitled": "New chat",
+    "delete": "Delete",
+    "deleteTitle": "Delete chat: {{title}}",
+    "noHistory": "No conversations yet.",
+    "more": "Load more",
+    "messages": "Assistant conversation",
+    "loading": "Loading…",
+    "welcome": "What are you looking for at home?",
+    "intro": "Find products, compare options and explore ideas within your budget.",
+    "prompts": {
+      "chairs": "Find comfortable sofas for a small living room.",
+      "compare": "I would like to compare two dining tables.",
+      "budget": "Help me plan a workspace with a 20,000 TRY budget."
+    },
+    "you": "You",
+    "partial": "The answer was interrupted. Send a new message to continue.",
+    "priceUnavailable": "Price unavailable",
+    "viewProduct": "View product",
+    "thinking": "The assistant is preparing an answer…",
+    "tools": {
+      "search_products": "Searching the catalogue…",
+      "get_product": "Checking product details…",
+      "compare_products": "Comparing…"
+    },
+    "toolStatus": {
+      "started": "Working",
+      "done": "Done",
+      "error": "No result"
+    },
+    "notices": {
+      "tier_capped": "A stronger mode is recommended for this question; the best mode in your plan was used.",
+      "refusal": "I cannot help with this request. Try another question about your home or furniture.",
+      "max_tokens": "I shortened the answer. Ask me to continue if you need more."
+    },
+    "errors": {
+      "CHAT_UPGRADE_REQUIRED": "Upgrade your plan to use this mode.",
+      "CHAT_CREDITS_EXHAUSTED": "Your monthly chat credits have run out.",
+      "CHAT_DAILY_LIMIT": "You have reached your daily message limit. Try again tomorrow.",
+      "CHAT_TOO_LONG": "This conversation is getting long. Start a new chat.",
+      "AI_NOT_CONFIGURED": "The assistant is currently unavailable.",
+      "AI_BUDGET_EXCEEDED": "The assistant has reached its usage limit. Please try again later.",
+      "CHAT_FAILED": "The answer could not be completed. Send a new message to try again.",
+      "CHAT_DISABLED": "Chat is unavailable on your plan.",
+      "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
+      "TOKEN_INVALID": "Your session has expired. Please sign in again."
+    },
+    "upgrade": "Your current plan: {{plan}}. Explore plans for more chat access.",
+    "plans": "View plans",
+    "continueFast": "Continue with Fast",
+    "disabled": "The assistant is currently unavailable.",
+    "signIn": "Sign in to chat",
+    "mode": "Answer mode",
+    "modes": {
+      "auto": "Automatic",
+      "fast": "Fast",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "soon": "Coming soon",
+    "credits": "{{credits}} credits · {{daily}} messages left today",
+    "input": "Write a message to the assistant…",
+    "keyboard": "Enter: send · Shift+Enter: new line",
+    "stop": "Stop",
+    "send": "Send",
+    "close": "Close assistant",
+    "fullPage": "Open full page"
   }
 }

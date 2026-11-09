@@ -22,17 +22,18 @@ type Tab = 'matrix' | 'ai' | 'visual';
 const ROWS: Record<Audience, Record<Tab, LimitKey[]>> = {
   VENDOR: { matrix: ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'], ai: ['aiEnabled', 'aiAllowance'], visual: ['visualSearchQuota'] },
   END_USER: {
-    matrix: ['roomQuota', 'designQuota', 'placementQuota', 'captureEnabled', 'aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
-    ai: ['aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
+    matrix: ['roomQuota', 'designQuota', 'placementQuota', 'captureEnabled', 'aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'],
+    ai: ['aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'],
     visual: [],
   },
 };
-const BOOLEAN_KEYS: LimitKey[] = ['aiEnabled', 'captureEnabled'];
+const BOOLEAN_KEYS: LimitKey[] = ['aiEnabled', 'captureEnabled', 'chatEnabled'];
 /** Limits stored as "null = unlimited". */
 const NULLABLE_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota'];
 /** AI-12 F5: NOT NULL plan columns with a minimum of 1; an empty field is invalid, never "unlimited". */
 const MIN_ONE_KEYS: LimitKey[] = ['aiDailyAttempts', 'aiMonthlyCostCapCents'];
 const invalidMinOne = (key: LimitKey, value: unknown) => MIN_ONE_KEYS.includes(key) && !(typeof value === 'number' && Number.isInteger(value) && value >= 1);
+const equalLimit = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const USAGE_OF: Partial<Record<LimitKey, 'products' | 'models' | 'visual' | 'ai'>> = { listingQuota: 'products', modelQuota: 'models', visualSearchQuota: 'visual', aiAllowance: 'ai' };
 
 /**
@@ -164,13 +165,13 @@ function LimitCell({
   limitKey: LimitKey;
   editable: boolean;
   draft: Partial<Limits>;
-  onChange: (v: number | boolean | null) => void;
+  onChange: (v: number | boolean | string[] | null) => void;
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
   const current = plan.limits[limitKey];
   const value = editable && limitKey in draft ? draft[limitKey]! : current;
-  const changed = editable && limitKey in draft && draft[limitKey] !== current;
+  const changed = editable && limitKey in draft && !equalLimit(draft[limitKey], current);
   const minOne = MIN_ONE_KEYS.includes(limitKey);
   const invalid = editable && limitKey in draft && invalidMinOne(limitKey, draft[limitKey]);
   const usageKey = USAGE_OF[limitKey];
@@ -179,7 +180,24 @@ function LimitCell({
   const label = `${planName(t, plan)} · ${t(`admin.plans.keys.${limitKey}`)}`;
 
   let control;
-  if (BOOLEAN_KEYS.includes(limitKey)) {
+  if (limitKey === 'chatTiers') {
+    const tiers = Array.isArray(value) ? value : [];
+    control = editable ? (
+      <fieldset id={id} aria-label={label} className="space-y-1">
+        {(['fast', 'balanced', 'strong'] as const).map((tier) => (
+          <label key={tier} className="flex items-center gap-2">
+            <input type="checkbox" checked={tiers.includes(tier)} aria-label={`${label} · ${t(`admin.plans.tiers.${tier}`)}`}
+              onChange={(e) => onChange((['fast', 'balanced', 'strong'] as const).filter((item) => item === tier ? e.target.checked : tiers.includes(item)))} className="size-4 accent-copper-500" />
+            {t(`admin.plans.tiers.${tier}`)}
+          </label>
+        ))}
+      </fieldset>
+    ) : (
+      <button type="button" onClick={onSelect} className="rounded-md px-1 py-0.5 hover:bg-ink-100">
+        {tiers.length ? tiers.map((tier) => t(`admin.plans.tiers.${tier}`)).join(', ') : t('admin.plans.off')}
+      </button>
+    );
+  } else if (BOOLEAN_KEYS.includes(limitKey)) {
     control = editable ? (
       <label className="inline-flex items-center gap-2">
         <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} aria-label={label} className="size-4 accent-copper-500" />
@@ -231,7 +249,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
   const update = useUpdatePlan();
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const changes = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([k, v]) => plan.limits[k as LimitKey] !== v)) as Partial<Limits>, [draft, plan.limits]);
+  const changes = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([k, v]) => !equalLimit(plan.limits[k as LimitKey], v))) as Partial<Limits>, [draft, plan.limits]);
   const keys = Object.keys(changes) as LimitKey[];
   const invalid = keys.some((k) => invalidMinOne(k, changes[k]));
   const preview = usePlanPreview(keys.length && !invalid ? plan.id : undefined, changes);

@@ -122,6 +122,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, Component: DiscoverPage },
       { path: 'search', Component: SearchPage },
+      { path: 'assistant', lazy: async () => ({ Component: (await import('./assistant/AssistantPage')).AssistantPage }) },
       { path: 'p/:slug', Component: ProductPage },
       { path: 'v/:slug', Component: VendorPage },
       { path: 'credits', Component: CreditsPage },

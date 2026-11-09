@@ -1,0 +1,140 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiClient } from './ai.client';
+import { AiChatCreditsError, AiError } from './ai.errors';
+import type { AiChatRequest } from './ai.types';
+import { envSchema } from '../config/env.schema';
+import { AppConfigService } from '../config/app-config.service';
+
+const mock = vi.hoisted(() => {
+  class APIError extends Error { status?: number }
+  class APIUserAbortError extends APIError {}
+  class APIConnectionError extends APIError {}
+  class APIConnectionTimeoutError extends APIConnectionError {}
+  return { count: vi.fn(), stream: vi.fn(), errors: { APIError, APIUserAbortError, APIConnectionError,
+    APIConnectionTimeoutError, RateLimitError: class extends APIError {}, AuthenticationError: class extends APIError {},
+    PermissionDeniedError: class extends APIError {}, BadRequestError: class extends APIError {} } };
+});
+vi.mock('@anthropic-ai/sdk', () => {
+  class SDK { messages = { countTokens: mock.count, stream: mock.stream }; }
+  Object.assign(SDK, mock.errors);
+  return { default: SDK };
+});
+const request = (): AiChatRequest => ({ feature: 'chat', operationId: 'turn-1', model: 'claude-haiku-5-5',
+  userId: 'u1', system: [{ type: 'text', text: 'Frozen instructions' }],
+  messages: [{ role: 'user', content: 'Find a chair' }], effort: 'low',
+  tools: [{ name: 'search_products', input_schema: { type: 'object', properties: {} }, strict: true }] });
+const message = () => ({ id: 'm1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
+  content: [{ type: 'text', text: 'Answer' }], usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 20, cache_creation_input_tokens: 30 } });
+
+describe('AiClient streaming chat boundary', () => {
+  let client: AiClient;
+  let record: ReturnType<typeof vi.fn>;
+  let spend: ReturnType<typeof vi.fn>;
+  let renew: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  let release: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  let acquire: ReturnType<typeof vi.fn>;
+  let answer: ReturnType<typeof message>;
+  let textListener: (text: string) => void;
+  let final: ReturnType<typeof vi.fn>;
+  let abort: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.count.mockResolvedValue({ input_tokens: 100 });
+    record = vi.fn().mockResolvedValue('call-1');
+    spend = vi.fn().mockResolvedValue(0n);
+    renew = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    release = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    acquire = vi.fn().mockResolvedValue({ subject: 'user:u1', renew, release });
+    answer = message(); final = vi.fn().mockImplementation(async () => { textListener('Answer'); return answer; });
+    abort = vi.fn();
+    mock.stream.mockImplementation(() => ({ on: (_event: string, listener: typeof textListener) => { textListener = listener; }, finalMessage: final, abort }));
+    client = new AiClient({ ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n },
+      chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' } } as never,
+    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never);
+  });
+  it('streams provisional text, passes SDK-native tools and stable cache boundaries, records exact usage', async () => {
+    let finish!: (value: unknown) => void;
+    final.mockImplementation(() => { textListener('An'); return new Promise((resolve) => { finish = resolve; }); });
+    const onText = vi.fn();
+    const input = request(); const before = JSON.stringify(input);
+    const pending = client.streamChat({ ...input, onText });
+    await vi.waitFor(() => expect(onText).toHaveBeenCalledWith('An'));
+    expect(record).not.toHaveBeenCalled(); finish(answer);
+    await expect(pending).resolves.toMatchObject({ callId: 'call-1', costMicroUsd: 7n, usage: { inputTokens: 10 }, message: answer });
+    const body = mock.stream.mock.calls[0]![0];
+    expect(body).toMatchObject({ max_tokens: 4000, thinking: { type: 'adaptive' }, output_config: { effort: 'low' },
+      tools: input.tools, tool_choice: { type: 'auto' }, system: [{ cache_control: { type: 'ephemeral' } }],
+      messages: [{ content: [{ type: 'text', text: 'Find a chair', cache_control: { type: 'ephemeral' } }] }] });
+    const { max_tokens: _cap, ...countBody } = body;
+    expect(mock.count.mock.calls[0]![0]).toEqual(countBody);
+    expect(mock.stream.mock.calls[0]![1]).toMatchObject({ maxRetries: 0, signal: expect.any(AbortSignal) });
+    expect(JSON.stringify(input)).toBe(before); expect(release).toHaveBeenCalledOnce();
+  });
+  it('allows caller-owned lease only for the same user and never releases it', async () => {
+    const lease = { subject: 'user:u1', renew, release };
+    await client.streamChat({ ...request(), lease });
+    expect(acquire).not.toHaveBeenCalled(); expect(renew).toHaveBeenCalledOnce(); expect(release).not.toHaveBeenCalled();
+    await expect(client.streamChat({ ...request(), userId: 'u2', lease })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+  });
+  it.each(['tool_use', 'max_tokens'])('returns %s for the agent to inspect after accounting', async (reason) => {
+    answer.stop_reason = reason;
+    await expect(client.streamChat(request())).resolves.toMatchObject({ message: { stop_reason: reason } });
+    expect(record.mock.lastCall![0].outcome).toBe(reason === 'max_tokens' ? 'truncated' : 'success');
+  });
+  it('records refusal before throwing a safe refusal error', async () => {
+    answer.stop_reason = 'refusal';
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_REFUSAL' });
+    expect(record.mock.lastCall![0]).toMatchObject({ outcome: 'refusal', usage: { inputTokens: 10 } });
+  });
+  it('retains provisional text on abort and estimates incomplete billed usage', async () => {
+    const onText = vi.fn();
+    final.mockImplementation(async () => { textListener('Partial'); throw new mock.errors.APIUserAbortError('PRIVATE'); });
+    await expect(client.streamChat({ ...request(), onText })).rejects.toMatchObject({ code: 'AI_ABORTED', message: 'AI_ABORTED' });
+    expect(onText).toHaveBeenCalledWith('Partial'); expect(abort).toHaveBeenCalledOnce();
+    expect(record.mock.lastCall![0]).toMatchObject({ usage: null, estimatedCostMicroUsd: 2013n, outcome: 'aborted' });
+  });
+  it('does not estimate explicitly rejected provider requests', async () => {
+    final.mockRejectedValue(new mock.errors.BadRequestError('PRIVATE'));
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_PROVIDER_REQUEST' });
+    expect(record.mock.lastCall![0]).not.toHaveProperty('estimatedCostMicroUsd');
+  });
+  it('blocks counted input exceeding the prompt or remaining credit budget before streaming', async () => {
+    const error: unknown = await client.streamChat({ ...request(), maxCostMicroUsd: 2012n }).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(AiChatCreditsError);
+    expect(error).toBeInstanceOf(AiError);
+    expect(error).toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+    spend.mockResolvedValue(20_000_000n);
+    const globalError: unknown = await client.streamChat(request()).catch((failure: unknown) => failure);
+    expect(globalError).toBeInstanceOf(AiError);
+    expect(globalError).not.toBeInstanceOf(AiChatCreditsError);
+    expect(globalError).toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+    spend.mockResolvedValue(0n);
+    mock.count.mockResolvedValue({ input_tokens: 80001 });
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+    expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+  });
+  it('fails closed on invalid final usage while booking the conservative estimate', async () => {
+    answer.usage.input_tokens = -1;
+    await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+    expect(record.mock.lastCall![0]).toMatchObject({ usage: null, estimatedCostMicroUsd: 2013n });
+  });
+  it('enforces feature caps and rejects unconfigured model overrides before counting', async () => {
+    await expect(client.streamChat({ ...request(), feature: 'chat-router', maxTokens: 257 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    await expect(client.streamChat({ ...request(), model: 'other' })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(mock.count).not.toHaveBeenCalled();
+  });
+  it('sends router output schemas and prices the configured balanced model', async () => {
+    const outputSchema = { type: 'object' };
+    await client.streamChat({ ...request(), feature: 'chat-router', maxTokens: 256, tools: [], outputSchema, model: 'claude-sonnet-5-5', effort: 'medium' });
+    expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-sonnet-5-5', output_config: { effort: 'medium', format: { type: 'json_schema', schema: outputSchema } } });
+    expect(mock.stream.mock.calls[0]![0]).not.toHaveProperty('tool_choice');
+  });
+  it('defaults all chat environment flags and exposes typed chat config', () => {
+    const names = ['AI_CHAT_ENABLED', 'AI_CHAT_ANON_ENABLED', 'AI_CHAT_MODEL_FAST', 'AI_CHAT_MODEL_BALANCED', 'AI_CHAT_MODEL_STRONG'] as const;
+    const values = Object.fromEntries(names.map((name) => [name, envSchema.shape[name].parse(undefined)]));
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).chat).toEqual({ enabled: true, anonEnabled: false,
+      fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' });
+    expect(envSchema.shape.AI_CHAT_ENABLED.parse('false')).toBe(false);
+    expect(() => envSchema.shape.AI_CHAT_MODEL_FAST.parse(' ')).toThrow();
+  });
+});

@@ -1,3 +1,4 @@
+import type { Message, MessageParam, TextBlockParam, Tool } from '@anthropic-ai/sdk/resources/messages';
 import type { AiLease } from './ai-lease.service';
 
 /**
@@ -20,6 +21,9 @@ export const AI_TOKEN_CAPS = {
   // AI-20a: existing-item suggestions, one best-effort call in parallel with the notes (no retry, so first = cap; the first attempt
   // scales with the eligible rows, `existingMaxTokens`, and never exceeds this).
   existing: 4096,
+  chat: 4000,
+  'chat-router': 256,
+  'chat-worker': 4000,
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;
@@ -108,5 +112,32 @@ export interface AiOperationUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costMicroUsd: bigint;
+  durationMs: number;
+}
+
+/** SDK-native tool history; one caller-owned lease can cover every call in a chat turn. */
+export interface AiChatRequest {
+  feature: 'chat' | 'chat-router' | 'chat-worker';
+  model: string;
+  userId?: string;
+  operationId: string;
+  system: TextBlockParam[];
+  messages: MessageParam[];
+  tools: Tool[];
+  effort: 'low' | 'medium';
+  maxTokens?: number;
+  lease?: AiLease;
+  signal?: AbortSignal;
+  /** Provisional text deltas; callers must clear them on refusal. Thinking is never exposed. */
+  onText?: (text: string) => void;
+  outputSchema?: Record<string, unknown>;
+  maxCostMicroUsd?: bigint;
+}
+
+export interface AiChatResult {
+  message: Message;
+  callId: string;
+  costMicroUsd: bigint;
+  usage: AiUsage;
   durationMs: number;
 }

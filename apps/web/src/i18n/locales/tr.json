@@ -2258,7 +2258,11 @@
         "aiAllowance": "AI kullanım hakkı",
         "captureEnabled": "Oda tarama",
         "aiDailyAttempts": "Günlük AI denemesi",
-        "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)"
+        "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)",
+        "chatEnabled": "Sohbet erişimi",
+        "chatTiers": "Sohbet seviyeleri",
+        "chatMonthlyCredits": "Aylık sohbet kredisi",
+        "chatDailyMessages": "Günlük sohbet mesajı"
       },
       "on": "Açık",
       "off": "Kapalı",
@@ -2305,7 +2309,12 @@
       "saved": "Plan güncellendi.",
       "confirmTitle": "{{name}} güncellensin mi?",
       "confirmBody_one": "{{changes}} değişiyor; {{count}} üye etkilenir. Değişiklik hemen geçerli olur ve işlem geçmişine yazılır.",
-      "confirmBody_other": "{{changes}} değişiyor; {{count}} üye etkilenir. Değişiklik hemen geçerli olur ve işlem geçmişine yazılır."
+      "confirmBody_other": "{{changes}} değişiyor; {{count}} üye etkilenir. Değişiklik hemen geçerli olur ve işlem geçmişine yazılır.",
+      "tiers": {
+        "fast": "Hızlı",
+        "balanced": "Dengeli",
+        "strong": "Güçlü"
+      }
     },
     "costs": {
       "title": "Maliyet ve Altyapı",
@@ -5915,5 +5924,77 @@
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
       "compose-unavailable": "Bu düzen odaya aktarılamıyor."
     }
+  },
+  "assistant": {
+    "title": "Asistan",
+    "subtitle": "Renoda kataloğundan birlikte seçelim",
+    "new": "Yeni sohbet",
+    "history": "Sohbet geçmişi",
+    "untitled": "Yeni sohbet",
+    "delete": "Sil",
+    "deleteTitle": "Sohbeti sil: {{title}}",
+    "noHistory": "Henüz bir sohbet yok.",
+    "more": "Daha fazla",
+    "messages": "Asistan sohbeti",
+    "loading": "Yükleniyor…",
+    "welcome": "Evin için ne arıyorsun?",
+    "intro": "Ürün bulabilir, seçenekleri karşılaştırabilir ve bütçene uygun öneriler alabilirsin.",
+    "prompts": {
+      "chairs": "Küçük bir salon için rahat koltuklar bul.",
+      "compare": "İki yemek masasını karşılaştırmak istiyorum.",
+      "budget": "20.000 TL bütçeyle bir çalışma köşesi hazırlayalım."
+    },
+    "you": "Sen",
+    "partial": "Yanıt kesildi. Devam etmek için yeni bir mesaj gönderebilirsin.",
+    "priceUnavailable": "Fiyat bilgisi yok",
+    "viewProduct": "Ürüne git",
+    "thinking": "Asistan yanıt hazırlıyor…",
+    "tools": {
+      "search_products": "Katalogda arıyor…",
+      "get_product": "Ürün detayına bakıyor…",
+      "compare_products": "Karşılaştırıyor…"
+    },
+    "toolStatus": {
+      "started": "Çalışıyor",
+      "done": "Tamamlandı",
+      "error": "Sonuç alınamadı"
+    },
+    "notices": {
+      "tier_capped": "Bu soru için daha güçlü bir mod önerilir; planındaki en uygun mod kullanıldı.",
+      "refusal": "Bu isteğe yardımcı olamıyorum. Ev ve mobilyayla ilgili başka bir soru sorabilirsin.",
+      "max_tokens": "Yanıtı kısalttım. İstersen devamını sorabilirsin."
+    },
+    "errors": {
+      "CHAT_UPGRADE_REQUIRED": "Bu mod için planını yükseltmen gerekiyor.",
+      "CHAT_CREDITS_EXHAUSTED": "Bu ayki sohbet kredilerin tükendi.",
+      "CHAT_DAILY_LIMIT": "Günlük mesaj sınırına ulaştın. Yarın tekrar deneyebilirsin.",
+      "CHAT_TOO_LONG": "Bu sohbet uzadı. Yeni bir sohbet başlatabilirsin.",
+      "AI_NOT_CONFIGURED": "Asistan şu an kullanılamıyor.",
+      "AI_BUDGET_EXCEEDED": "Asistanın kullanım sınırına ulaşıldı. Daha sonra tekrar deneyebilirsin.",
+      "CHAT_FAILED": "Yanıt alınamadı. Yeni bir mesajla tekrar deneyebilirsin.",
+      "CHAT_DISABLED": "Planında sohbet kullanılamıyor.",
+      "AI_RATE_LIMITED": "Çok fazla istek gönderdin. Biraz sonra tekrar deneyebilirsin.",
+      "TOKEN_INVALID": "Oturumun sona erdi. Tekrar giriş yap."
+    },
+    "upgrade": "Mevcut planın: {{plan}}. Daha fazla sohbet için planları incele.",
+    "plans": "Planları gör",
+    "continueFast": "Hızlı ile devam et",
+    "disabled": "Asistan şu an kullanılamıyor.",
+    "signIn": "Sohbet etmek için giriş yap",
+    "mode": "Yanıt modu",
+    "modes": {
+      "auto": "Otomatik",
+      "fast": "Hızlı",
+      "balanced": "Dengeli",
+      "strong": "Güçlü"
+    },
+    "soon": "Yakında",
+    "credits": "{{credits}} kredi · Bugün {{daily}} mesaj kaldı",
+    "input": "Asistana bir mesaj yaz…",
+    "keyboard": "Enter: gönder · Shift+Enter: yeni satır",
+    "stop": "Durdur",
+    "send": "Gönder",
+    "close": "Asistanı kapat",
+    "fullPage": "Tam sayfada aç"
   }
 }

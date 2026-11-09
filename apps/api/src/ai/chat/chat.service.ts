@@ -1,0 +1,323 @@
+import type { ContentBlock, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { AppConfigService } from '../../config/app-config.service';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AiClient } from '../ai.client';
+import { AiHttpException } from '../ai-http';
+import { AiError, AiChatCreditsError } from '../ai.errors';
+import { AiLeaseService, type AiLease } from '../ai-lease.service';
+import { AiUsageService } from '../ai-usage.service';
+import { AiUserLimitsService } from '../ai-user-limits.service';
+import { aiCostMicroUsd } from '../ai-pricing';
+import type { AiChatResult } from '../ai.types';
+import { ChatCreditsService } from './credits.service';
+import { ChatError, type ChatEvent, type ChatTier, type ProductCard } from './chat.events';
+import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
+import { CHAT_SYSTEM } from './chat.prompt';
+import { ChatRouter } from './router';
+import { ChatTools } from './tools';
+
+const HISTORY_LIMIT = 40;
+const TOOL_ROUNDS = 6;
+const REFUSAL = 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.';
+const TOO_LONG = 'Bu konuşma uzadı. Devam etmek için yeni bir konuşma başlatın.';
+const cardSchema = z.object({
+  id: z.string().uuid(), slug: z.string(), name: z.string(), price: z.number(), currency: z.string(),
+  vendor: z.string(), category: z.string(), dimsCm: z.object({ width: z.number(), depth: z.number(), height: z.number() }),
+  colours: z.array(z.string()), styleTags: z.array(z.string()), image: z.string().nullable(),
+});
+const cutoff = () => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+const blocks = (content: unknown): ContentBlock[] => Array.isArray(content) ? content as ContentBlock[] : [];
+const textOf = (content: unknown) => blocks(content).filter((block) => block.type === 'text').map((block) => block.text).join('');
+const json = (content: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(content)) as Prisma.InputJsonValue;
+const reservation = (model: string) => aiCostMicroUsd(model, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 80_000, outputTokens: 4000 });
+
+/** Rebuild only allowlisted product references, never raw tool results, thinking or signatures, for HTTP history. */
+export function productsFromHistory(content: unknown): ProductCard[] {
+  const out: ProductCard[] = [];
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string') continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const value = JSON.parse(match[1]!) as { items?: unknown[] };
+      for (const candidate of Array.isArray(value.items) ? value.items : [value]) {
+        const result = cardSchema.safeParse(candidate);
+        if (result.success) out.push(result.data);
+      }
+    } catch { /* Historical invalid tool payloads are never rendered. */ }
+  }
+  return out.slice(0, 10);
+}
+export function referencedProducts(text: string, products: Iterable<ProductCard>): ProductCard[] {
+  return [...products].filter((product) => text.includes(product.id)).slice(0, 10);
+}
+
+/** A crash must never cause unmatched tool_use blocks to be replayed or silently discarded. */
+export function completeToolHistory(messages: { role: string; content: unknown }[]): boolean {
+  let pending = new Set<string>();
+  for (const message of messages) {
+    const content = Array.isArray(message.content) ? message.content as Record<string, unknown>[] : [];
+    if (content.some((block) => !['text', 'thinking', 'redacted_thinking', 'tool_use', 'tool_result'].includes(String(block.type)))) return false;
+    const results = content.filter((block) => block.type === 'tool_result');
+    if (pending.size) {
+      if (message.role !== 'user' || results.length !== pending.size || content.length !== results.length) return false;
+      const ids = new Set(results.map((block) => block.tool_use_id));
+      if (ids.size !== pending.size || [...pending].some((id) => !ids.has(id))) return false;
+      pending = new Set();
+    } else if (results.length) return false;
+    const calls = content.filter((block) => block.type === 'tool_use');
+    if (calls.length) {
+      if (message.role !== 'assistant' || calls.some((call) => typeof call.id !== 'string')) return false;
+      pending = new Set(calls.map((call) => String(call.id)));
+      if (pending.size !== calls.length) return false;
+    }
+  }
+  return pending.size === 0;
+}
+
+@Injectable()
+export class ChatService {
+  private readonly logger = new Logger(ChatService.name);
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly credits: ChatCreditsService,
+    private readonly router: ChatRouter,
+    private readonly tools: ChatTools,
+    private readonly ai: AiClient,
+    private readonly leases: AiLeaseService,
+    private readonly limits: AiUserLimitsService,
+    private readonly usage: AiUsageService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  private configured() {
+    if (!this.config.chat.enabled) throw new ChatError('CHAT_DISABLED');
+    if (!this.config.ai.key.trim()) throw new ChatError('AI_NOT_CONFIGURED');
+  }
+  async owned(userId: string, id: string) {
+    const row = await this.prisma.aiConversation.findFirst({ where: { id, userId, deletedAt: null, updatedAt: { gte: cutoff() } } });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    return row;
+  }
+  async status(userId: string) {
+    const { monthlyCostCapMicroUsd: _cap, remainingMicroUsd: _remaining, ...status } = await this.credits.status(userId);
+    return { ...status, enabled: status.enabled && this.config.chat.enabled };
+  }
+  async create(userId: string) {
+    if (!this.config.chat.enabled) throw new NotFoundException({ code: 'CHAT_DISABLED', message: 'Chat is disabled.' });
+    return this.prisma.aiConversation.create({ data: { userId, title: 'Yeni konuşma' }, select: { id: true } });
+  }
+  async list(userId: string, page = 1) {
+    const items = await this.prisma.aiConversation.findMany({
+      where: { userId, deletedAt: null, updatedAt: { gte: cutoff() } }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * 20, take: 21, select: { id: true, title: true, createdAt: true, updatedAt: true },
+    });
+    return { items: items.slice(0, 20), page, hasMore: items.length > 20 };
+  }
+  async detail(userId: string, id: string) {
+    const conversation = await this.owned(userId, id);
+    const rows = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT });
+    const products = new Map<string, ProductCard>();
+    return { id, title: conversation.title, messages: rows.flatMap((row) => {
+      for (const product of productsFromHistory(row.content)) products.set(product.id, product);
+      const text = textOf(row.content);
+      // Only real user text and assistant text are exposed; internal tool rounds remain private.
+      return text ? [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], createdAt: row.createdAt }] : [];
+    }) };
+  }
+  async remove(userId: string, id: string) {
+    const lease = await this.leases.acquire(`user:${userId}`);
+    try {
+      await this.owned(userId, id);
+      await this.prisma.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: new Date() } });
+    } finally { await lease.release(); }
+  }
+
+  async send(userId: string, id: string, dto: ChatMessageDto, emit: (event: ChatEvent) => void, signal: AbortSignal) {
+    let lease: AiLease | undefined;
+    try {
+      this.configured();
+      const text = dto.text.trim();
+      if (!text) throw new ChatError('CHAT_FAILED');
+      lease = await this.leases.acquire(`user:${userId}`);
+      // Recheck ownership under the lease; no stale deleted conversation may start a paid turn.
+      const conversation = await this.owned(userId, id);
+      const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
+      const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
+      if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
+      if (history.length + 2 > HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
+      await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
+      if (signal.aborted) throw new AiError('AI_ABORTED');
+      await this.prisma.$transaction(async (tx) => {
+        await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text }] } });
+        await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
+      });
+      const operationId = `chat-${randomUUID()}`;
+      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal });
+      emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
+      if (route.notice) emit({ event: 'notice', data: route.notice });
+      const messages: MessageParam[] = history.map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content as unknown as ContentBlock[] }));
+      messages.push({ role: 'user', content: [{ type: 'text', text }] });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal });
+    } catch (error) {
+      if (!signal.aborted) emit(this.errorEvent(error));
+    } finally { await lease?.release(); }
+  }
+
+  /** Authenticated identity never comes from a tool argument. Anonymous history is ephemeral text only. */
+  async anonymous(dto: AnonymousChatDto, emit: (event: ChatEvent) => void, signal: AbortSignal) {
+    if (!this.config.chat.anonEnabled || !this.config.chat.enabled) throw new NotFoundException();
+    try {
+      this.configured();
+      if (dto.mode && !['auto', 'fast'].includes(dto.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { requiredTier: dto.mode });
+      if (!dto.text.trim()) throw new ChatError('CHAT_FAILED');
+      const history = dto.history ?? [];
+      if (history.length > 20 || history.some((row, index) => row.role !== (index % 2 ? 'assistant' : 'user')) || history.length % 2 !== 0) throw new ChatError('CHAT_FAILED');
+      const messages: MessageParam[] = history.map((row) => ({ role: row.role, content: [{ type: 'text', text: row.text }] }));
+      messages.push({ role: 'user', content: [{ type: 'text', text: dto.text.trim() }] });
+      emit({ event: 'tier', data: { tier: 'fast', model: this.config.chat.fast, reason: 'anonymous' } });
+      await this.loop({ operationId: `chat-anon-${randomUUID()}`, tier: 'fast', model: this.config.chat.fast, messages, emit, signal });
+    } catch (error) { if (!signal.aborted) emit(this.errorEvent(error)); }
+  }
+
+  private async loop(ctx: {
+    userId?: string; conversationId?: string; operationId: string; tier: 'fast' | 'balanced'; model: string;
+    messages: MessageParam[]; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+  }) {
+    const products = new Map<string, ProductCard>();
+    for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
+    let rounds = 0;
+    let outputTokens = 0;
+    for (;;) {
+      if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
+      if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
+      let partial = '';
+      let result: AiChatResult;
+      try {
+        const status = ctx.userId ? await this.credits.status(ctx.userId) : undefined;
+        if (status && status.remainingMicroUsd <= 0n) throw new ChatError('CHAT_CREDITS_EXHAUSTED', { currentPlan: status.currentPlan });
+        if (ctx.userId && status) await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), status.monthlyCostCapMicroUsd);
+        result = await this.ai.streamChat({
+          feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
+          system: CHAT_SYSTEM, messages: ctx.messages, tools: this.tools.definitions, effort: ctx.tier === 'fast' ? 'low' : 'medium',
+          maxTokens: Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
+          onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
+        });
+      } catch (error) {
+        if (error instanceof AiError && error.code === 'AI_REFUSAL') {
+          this.logger.log({ code: 'CHAT_REFUSAL', category: 'provider' });
+          ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+          ctx.emit({ event: 'notice', data: { code: 'refusal' } });
+          ctx.emit({ event: 'delta', data: { text: REFUSAL } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], undefined, false);
+          await this.finish(ctx, lastMessageId);
+          return;
+        }
+        if (partial || ctx.signal.aborted) {
+          await this.save(ctx, [{ type: 'text', text: partial || 'Yanıt kesildi.' }], undefined, true);
+        }
+        throw error;
+      }
+      outputTokens += result.usage.outputTokens;
+      const reason = result.message.stop_reason;
+      if (reason === 'refusal') { // Fake/alternate clients may return refusals instead of throwing.
+        ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        ctx.emit({ event: 'notice', data: { code: 'refusal' } });
+        ctx.emit({ event: 'delta', data: { text: REFUSAL } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], result, false);
+        await this.finish(ctx, lastMessageId); return;
+      }
+      if (reason === 'max_tokens' || outputTokens >= 4000) {
+        ctx.emit({ event: 'notice', data: { code: 'max_tokens' } });
+        const text = textOf(result.message.content) || 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.';
+        if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, true);
+        ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+        await this.finish(ctx, lastMessageId); return;
+      }
+      if (!['end_turn', 'tool_use'].includes(reason ?? '')) throw new ChatError('CHAT_FAILED');
+      const calls = result.message.content.filter((block) => block.type === 'tool_use');
+      if (reason === 'tool_use' && calls.length) {
+        if (rounds >= TOOL_ROUNDS || ctx.messages.length + 3 > HISTORY_LIMIT) {
+          ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+          ctx.emit({ event: 'delta', data: { text: TOO_LONG } });
+          await this.save(ctx, [{ type: 'text', text: TOO_LONG }], result, true);
+          throw new ChatError(rounds >= TOOL_ROUNDS ? 'CHAT_FAILED' : 'CHAT_TOO_LONG');
+        }
+        await this.save(ctx, result.message.content, result, false);
+        ctx.messages.push({ role: 'assistant', content: result.message.content });
+        const results: ToolResultBlockParam[] = [];
+        for (const call of calls) {
+          const toolName = this.tools.definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
+          ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
+          let output: import('./tools').ChatToolResult;
+          try {
+            output = ctx.signal.aborted || calls.length > 10
+              ? { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_CANCELLED"}\n</UNTRUSTED_DATA>', is_error: true }
+              : await this.tools.execute(call.name, call.input);
+          } catch { output = { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_FAILED"}\n</UNTRUSTED_DATA>', is_error: true }; }
+          results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
+          for (const product of output.products ?? []) products.set(product.id, product);
+          ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
+        }
+        await this.save(ctx, results, undefined, false, 'user');
+        ctx.messages.push({ role: 'user', content: results });
+        if (ctx.signal.aborted) {
+          await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
+          return;
+        }
+        rounds += 1; continue;
+      }
+      if (calls.length) throw new ChatError('CHAT_FAILED');
+      const text = textOf(result.message.content);
+      if (!text.trim()) throw new ChatError('CHAT_FAILED');
+      if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
+      const lastMessageId = await this.save(ctx, result.message.content, result, false);
+      ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+      await this.finish(ctx, lastMessageId); return;
+    }
+  }
+
+  private async save(ctx: { conversationId?: string; tier: ChatTier; model: string; operationId: string }, content: unknown, result: AiChatResult | undefined, truncated: boolean, role = 'assistant') {
+    if (!ctx.conversationId) return randomUUID();
+    let measured = result;
+    if (!measured && role === 'assistant') {
+      // The streaming client accounts failures before throwing. Only the ledger's value-free last row is copied.
+      try {
+        const rows = (await this.usage.operationUsage(ctx.operationId)).rows;
+        const last = rows.at(-1);
+        if (last) measured = { usage: { inputTokens: last.inputTokens ?? 0, outputTokens: last.outputTokens ?? 0, cacheReadTokens: last.cacheReadTokens ?? 0, cacheWriteTokens: last.cacheWriteTokens ?? 0 }, costMicroUsd: last.costMicroUsd ?? 0n } as AiChatResult;
+      } catch { /* Keep the partial text even when ledger inspection is unavailable. */ }
+    }
+    const row = await this.prisma.aiChatMessage.create({ data: {
+      conversationId: ctx.conversationId, role, content: json(content), tier: ctx.tier, model: ctx.model, truncated,
+      inputTokens: measured?.usage.inputTokens ?? 0, outputTokens: measured?.usage.outputTokens ?? 0,
+      cacheReadTokens: measured?.usage.cacheReadTokens ?? 0, cacheWriteTokens: measured?.usage.cacheWriteTokens ?? 0,
+      costMicroUsd: measured?.costMicroUsd ?? 0n,
+    } });
+    await this.prisma.aiConversation.updateMany({ where: { id: ctx.conversationId, deletedAt: null }, data: { updatedAt: new Date() } });
+    return row.id;
+  }
+  private async finish(ctx: { userId?: string; emit: (event: ChatEvent) => void; signal: AbortSignal }, messageId: string) {
+    if (ctx.signal.aborted) return;
+    if (ctx.userId) {
+      const status = await this.credits.status(ctx.userId);
+      ctx.emit({ event: 'usage', data: { creditsUsed: status.creditsUsed, creditsLeft: status.creditsLeft, dailyLeft: status.dailyLeft } });
+    }
+    ctx.emit({ event: 'done', data: { messageId } });
+  }
+  private errorEvent(error: unknown): ChatEvent {
+    if (error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED') return { event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } };
+    if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } };
+    if (error instanceof ChatError) return { event: 'error', data: { code: error.code, ...error.details } } as ChatEvent;
+    if (error instanceof AiError) {
+      const code = error.code === 'AI_BUDGET_EXCEEDED' || error.code === 'AI_NOT_CONFIGURED' ? error.code : error.code === 'AI_INPUT_TOO_LARGE' ? 'CHAT_TOO_LONG' : 'CHAT_FAILED';
+      return { event: 'error', data: { code } };
+    }
+    return { event: 'error', data: { code: 'CHAT_FAILED' } };
+  }
+}

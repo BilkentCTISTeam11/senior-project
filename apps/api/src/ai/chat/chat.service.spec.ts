@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from 'vitest';
+import { NotFoundException } from '@nestjs/common';
+import { ChatService } from './chat.service';
+import { ChatError, type ChatEvent, type ChatStatus, type ProductCard } from './chat.events';
+import { AiHttpException } from '../ai-http';
+import { AiChatCreditsError, AiError } from '../ai.errors';
+import type { AiChatRequest, AiChatResult } from '../ai.types';
+import { untrustedData } from './tools';
+
+const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
+const text = (value: string) => ({ type: 'text', text: value });
+const call = (id = 't1', name = 'search_products', input: unknown = { limit: 2 }) => ({ type: 'tool_use', id, name, input });
+const result = (content: unknown[] = [text('Merhaba')], stop_reason = 'end_turn', outputTokens = 10) => ({ message: { content, stop_reason }, callId: 'a', costMicroUsd: 100n, usage: { inputTokens: 10, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }, durationMs: 1 } as unknown as AiChatResult);
+function setup(history: { role: string; content: unknown }[] = []) {
+  const events: ChatEvent[] = [];
+  const saved: Record<string, unknown>[] = [];
+  const db = {
+    aiConversation: { findFirst: vi.fn().mockResolvedValue({ id: 'c', title: 'Yeni konuşma' }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    aiChatMessage: { findMany: vi.fn().mockResolvedValue(history), create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { saved.push(data); return { id: `m${saved.length}` }; }) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
+  };
+  const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 1, creditsLeft: 299, dailyLeft: 29, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 299000n };
+  const credits = { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status) };
+  const router = { choose: vi.fn().mockResolvedValue({ tier: 'fast', model: 'claude-haiku-5-5', reason: 'score_simple' }) };
+  const tools = { definitions: [{ name: 'search_products' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ items: [card] }), products: [card] }) };
+  const ai = { streamChat: vi.fn<(request: AiChatRequest) => Promise<AiChatResult>>().mockResolvedValue(result()) };
+  const lease = { renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined), subject: 'user:u' };
+  const leases = { acquire: vi.fn().mockResolvedValue(lease) };
+  const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
+  const usage = { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) };
+  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5' }, ai: { key: 'test-key' } };
+  type Args = ConstructorParameters<typeof ChatService>;
+  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8]);
+  const abort = new AbortController();
+  const emit = (event: ChatEvent) => events.push(event);
+  return { limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
+}
+describe('chat agent loop', () => {
+  it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
+    const h = setup();
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('Arıyorum'); return result([call()], 'tool_use'); });
+    h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.(`Önerim ${card.id}`); return result([text(`Önerim ${card.id}`)]); });
+    await h.send();
+    expect(h.events.map((e) => e.event)).toEqual(['tier', 'delta', 'tool', 'tool', 'delta', 'products', 'usage', 'done']);
+    expect(h.events.find((e) => e.event === 'products')?.data).toEqual({ items: [card] });
+    expect(h.lease.release).toHaveBeenCalledOnce();
+  });
+  it('returns two tool results together in one user message and reuses operation identity', async () => {
+    const h = setup(); let second: AiChatRequest | undefined;
+    h.ai.streamChat.mockResolvedValueOnce(result([call('one'), call('two')], 'tool_use'));
+    h.ai.streamChat.mockImplementationOnce(async (request) => { second = structuredClone({ ...request, onText: undefined, signal: undefined, lease: undefined }); return result(); });
+    await h.send();
+    const messages = second!.messages;
+    expect(messages.at(-1)?.role).toBe('user');
+    expect(messages.at(-1)?.content).toEqual([expect.objectContaining({ type: 'tool_result', tool_use_id: 'one' }), expect.objectContaining({ type: 'tool_result', tool_use_id: 'two' })]);
+    expect(new Set(h.ai.streamChat.mock.calls.map(([r]) => r.operationId)).size).toBe(1);
+  });
+  it('propagates invalid tool inputs as is_error results and sanitizes unknown tool names in events', async () => {
+    const h = setup(); h.tools.execute.mockResolvedValue({ content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true } as never);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('x', 'secret\nevent: done', { limit: 999 })], 'tool_use'));
+    await h.send();
+    expect(h.saved.find((row) => row.role === 'user' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_result'))?.content).toEqual([expect.objectContaining({ is_error: true })]);
+    expect(h.events.filter((e) => e.event === 'tool').map((e) => e.data)).toEqual([{ name: 'unknown', status: 'started' }, { name: 'unknown', status: 'error' }]);
+  });
+  it('executes at most six tool rounds and refuses the seventh', async () => {
+    const h = setup(); h.ai.streamChat.mockResolvedValue(result([call()], 'tool_use'));
+    await h.send();
+    expect(h.tools.execute).toHaveBeenCalledTimes(6); expect(h.ai.streamChat).toHaveBeenCalledTimes(7);
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_FAILED' } });
+  });
+  it.each(['returned', 'thrown'])('resets provisional text before a %s refusal', async (mode) => {
+    const h = setup(); h.ai.streamChat.mockImplementationOnce(async (request) => {
+      request.onText?.('provisional');
+      if (mode === 'thrown') throw new AiError('AI_REFUSAL');
+      return result([text('unsafe')], 'refusal');
+    });
+    await h.send();
+    expect(h.events.slice(1, 5)).toEqual([{ event: 'delta', data: { text: 'provisional' } }, { event: 'notice', data: { code: 'reset_text' } }, { event: 'notice', data: { code: 'refusal' } }, { event: 'delta', data: { text: expect.stringContaining('yardımcı olamıyorum') } }]);
+    expect(h.saved.map((row) => JSON.stringify(row.content)).join('')).not.toContain('unsafe');
+    expect(h.events.at(-1)?.event).toBe('done');
+  });
+  it('marks a max_tokens response truncated and finishes with a notice', async () => {
+    const h = setup(); h.ai.streamChat.mockResolvedValue(result([text('short')], 'max_tokens'));
+    await h.send();
+    expect(h.events).toContainEqual({ event: 'notice', data: { code: 'max_tokens' } });
+    expect(h.saved.at(-1)).toMatchObject({ truncated: true, content: [text('short')] });
+    expect(h.events.at(-1)?.event).toBe('done');
+  });
+  it('stores an aborted partial response as truncated without done', async () => {
+    const h = setup(); h.ai.streamChat.mockImplementationOnce(async (request) => { request.onText?.('partial'); h.abort.abort(); throw new AiError('AI_ABORTED'); });
+    await h.send();
+    expect(h.saved.at(-1)).toMatchObject({ truncated: true, content: [text('partial')] });
+    expect(h.events.some((e) => e.event === 'done' || e.event === 'error')).toBe(false);
+    expect(h.lease.release).toHaveBeenCalledOnce();
+  });
+  it.each(['length', 'unmatched'])('refuses %s history before provider calls', async (mode) => {
+    const h = setup(mode === 'length' ? Array.from({ length: 39 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: [text('old')] })) : [{ role: 'assistant', content: [call()] }]);
+    await h.send(); expect(h.ai.streamChat).not.toHaveBeenCalled();
+    expect(h.events).toEqual([{ event: 'error', data: { code: 'CHAT_TOO_LONG' } }]);
+    expect(h.saved).toHaveLength(0);
+  });
+  it.each(['CHAT_CREDITS_EXHAUSTED', 'CHAT_DAILY_LIMIT', 'AI_NOT_CONFIGURED'])('rejects %s before routing or model calls', async (code) => {
+    const h = setup();
+    if (code === 'AI_NOT_CONFIGURED') h.config.ai.key = ''; else h.credits.assertTurn.mockRejectedValue(new ChatError(code));
+    await h.send(); expect(h.events).toEqual([{ event: 'error', data: { code } }]);
+    expect(h.router.choose).not.toHaveBeenCalled(); expect(h.ai.streamChat).not.toHaveBeenCalled();
+  });
+  it('deletes only an owned conversation under the user lease', async () => {
+    const h = setup(); await h.service.remove('u', 'c');
+    expect(h.leases.acquire).toHaveBeenCalledWith('user:u');
+    expect(h.db.aiConversation.updateMany).toHaveBeenCalledWith({ where: { id: 'c', userId: 'u', deletedAt: null }, data: { deletedAt: expect.any(Date) } });
+    expect(h.lease.release).toHaveBeenCalledOnce();
+    h.db.aiConversation.findFirst.mockResolvedValueOnce(null);
+    await expect(h.service.remove('u', 'other')).rejects.toBeInstanceOf(NotFoundException);
+    expect(h.db.aiConversation.updateMany).toHaveBeenCalledTimes(1);
+  });
+  it('returns text and referenced grounded cards without private thinking or raw tool inputs', async () => {
+    const h = setup([
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'secret-thought', signature: 'private' }, call('t', 'search_products', { query: 'private-query' })] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: untrustedData({ items: [card, { id: 'invalid' }] }) }] },
+      { role: 'assistant', content: [text(`Product ${card.id}`)] },
+      { role: 'assistant', content: [text('No reference')] },
+    ]);
+    const detail = await h.service.detail('u', 'c');
+    expect(detail.messages).toHaveLength(2); expect(detail.messages[0]?.products).toEqual([card]); expect(detail.messages[1]?.products).toEqual([]);
+    expect(JSON.stringify(detail)).not.toMatch(/secret-thought|private-query|tool_use|signature/);
+  });
+});
+describe('anonymous chat boundaries', () => {
+  it('uses text-only history at fast tier without touching storage', async () => {
+    const h = setup(); await h.service.anonymous({ text: ' Hi ', history: [{ role: 'user', text: 'Hello' }, { role: 'assistant', text: 'Hi' }] }, h.emit, h.abort.signal);
+    expect(h.ai.streamChat).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined, model: 'claude-haiku-5-5', messages: [{ role: 'user', content: [text('Hello')] }, { role: 'assistant', content: [text('Hi')] }, { role: 'user', content: [text('Hi')] }] }));
+    expect(h.saved).toHaveLength(0); expect(h.db.aiChatMessage.findMany).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
+  });
+  it('hides the endpoint when disabled', async () => {
+    const h = setup(); h.config.chat.anonEnabled = false;
+    await expect(h.service.anonymous({ text: 'hi' }, h.emit, h.abort.signal)).rejects.toBeInstanceOf(NotFoundException);
+    expect(h.ai.streamChat).not.toHaveBeenCalled();
+  });
+  it.each(['whitespace', 'unpaired', 'too-long', 'strong'])('rejects invalid anonymous %s before spending', async (kind) => {
+    const h = setup();
+    const dto = kind === 'whitespace' ? { text: '   ' } : kind === 'strong' ? { text: 'hi', mode: 'strong' as const } : { text: 'hi', history: Array.from({ length: kind === 'too-long' ? 22 : 1 }, (_, i) => ({ role: (i % 2 ? 'assistant' : 'user') as 'assistant' | 'user', text: 'old' })) };
+    await h.service.anonymous(dto, h.emit, h.abort.signal);
+    expect(h.ai.streamChat).not.toHaveBeenCalled(); expect(h.saved).toHaveLength(0); expect(h.events.at(-1)?.event).toBe('error');
+  });
+});
+
+it('keeps total chat output within 4000 tokens across tool rounds', async () => {
+  const h = setup();
+  h.ai.streamChat.mockResolvedValueOnce(result([call()], 'tool_use', 3000));
+  await h.send();
+  expect(h.ai.streamChat.mock.calls[0]![0].maxTokens).toBe(4000);
+  expect(h.ai.streamChat.mock.calls[1]![0].maxTokens).toBe(1000);
+});
+it('distinguishes credit exhaustion and the existing per-user budget cap without sending model requests', async () => {
+  const h = setup(); h.ai.streamChat.mockRejectedValueOnce(new AiChatCreditsError());
+  await h.send();
+  expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } });
+  const monthly = setup(); monthly.limits.assertUserMonthlyBudget.mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+  await monthly.send(); expect(monthly.ai.streamChat).not.toHaveBeenCalled();
+  expect(monthly.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+});

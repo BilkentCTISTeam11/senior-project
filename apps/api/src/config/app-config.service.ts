@@ -29,6 +29,16 @@ export class AppConfigService {
     };
   }
 
+  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string } {
+    return {
+      enabled: this.get('AI_CHAT_ENABLED'),
+      anonEnabled: this.get('AI_CHAT_ANON_ENABLED'),
+      fast: this.get('AI_CHAT_MODEL_FAST'),
+      balanced: this.get('AI_CHAT_MODEL_BALANCED'),
+      strong: this.get('AI_CHAT_MODEL_STRONG'),
+    };
+  }
+
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
   get layoutCaptureDir(): string | null {
     const dir = this.get('AI_CAPTURE_LAYOUT_DIR')?.trim();

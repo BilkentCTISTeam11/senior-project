@@ -55,6 +55,11 @@ export const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
+  AI_CHAT_ENABLED: bool.default(true),
+  AI_CHAT_ANON_ENABLED: bool.default(false),
+  AI_CHAT_MODEL_FAST: z.string().trim().min(1).default('claude-haiku-5-5'),
+  AI_CHAT_MODEL_BALANCED: z.string().trim().min(1).default('claude-sonnet-5-5'),
+  AI_CHAT_MODEL_STRONG: z.string().trim().min(1).default('claude-opus-5-5'),
   AI_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */

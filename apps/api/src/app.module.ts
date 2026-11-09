@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ChatModule } from './ai/chat/chat.module';
 import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -41,7 +42,7 @@ import { VendorModule } from './vendor/vendor.module';
           transport: config.isProduction
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
-          redact: ['req.headers.authorization', 'req.headers.cookie'],
+          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body', 'req.raw.body'],
           serializers: {
             req: (req) => {
               const url = redactUrl(req.url);
@@ -61,6 +62,7 @@ import { VendorModule } from './vendor/vendor.module';
     StorageModule,
     EntitlementsModule,
     AiModule,
+    ChatModule,
     // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
     AuthModule,
     TenancyModule,

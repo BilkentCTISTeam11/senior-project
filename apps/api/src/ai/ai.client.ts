@@ -1,12 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
+import type { Message, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/resources/messages';
+import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import { Injectable, Logger } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { AppConfigService } from '../config/app-config.service';
 import { parseFailureIssues } from './ai-parse-diagnostics';
 import { aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
-import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
-import { AI_TOKEN_CAPS, type AiOutcome, type AiRequest, type AiResult, type AiUsage } from './ai.types';
+import { AiChatCreditsError, AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
+import { AI_TOKEN_CAPS, type AiChatRequest, type AiChatResult, type AiOutcome, type AiRequest, type AiResult, type AiUsage } from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
@@ -85,6 +87,116 @@ export class AiClient {
     } finally {
       await ownLease?.release();
     }
+  }
+
+  /** Streams provisional text, while keeping signed thinking/tool blocks in the SDK message for the agent loop. */
+  async streamChat(request: AiChatRequest): Promise<AiChatResult> {
+    const maxTokens = request.maxTokens ?? 4000;
+    if (!['chat', 'chat-router', 'chat-worker'].includes(request.feature)
+      || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.operationId)
+      || (request.userId !== undefined && (request.userId.length < 1 || request.userId.length > 128))
+      || !['low', 'medium'].includes(request.effort)
+      || !Number.isSafeInteger(maxTokens) || maxTokens <= 0 || maxTokens > AI_TOKEN_CAPS[request.feature]
+      || !Array.isArray(request.system) || request.system.length < 1
+      || request.system.some((block) => block.type !== 'text' || !block.text.trim())
+      || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 64
+      || request.messages.some((message) => !['user', 'assistant'].includes(message.role)
+        || (typeof message.content !== 'string' && (!Array.isArray(message.content) || message.content.length === 0
+          || message.content.some((block) => !['text', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'].includes(block.type)))))
+      || request.messages[0]?.role !== 'user' || request.messages.at(-1)?.role !== 'user'
+      || !Array.isArray(request.tools)
+      || (request.maxCostMicroUsd !== undefined && (typeof request.maxCostMicroUsd !== 'bigint' || request.maxCostMicroUsd < 0n))) {
+      throw new AiError('AI_REQUEST_INVALID');
+    }
+    // Do not serialise signals, callbacks or the lease; only provider-bound data belongs in the byte envelope.
+    const payload = { system: request.system, messages: request.messages, tools: request.tools, outputSchema: request.outputSchema };
+    let bytes: number;
+    try { bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8'); } catch { throw new AiError('AI_REQUEST_INVALID'); }
+    if (bytes > 1_048_576) throw new AiError('AI_INPUT_TOO_LARGE');
+    const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
+    if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
+    if (![this.config.chat.fast, this.config.chat.balanced, this.config.chat.strong].includes(request.model)) throw new AiError('AI_REQUEST_INVALID');
+    assertAiModelPriced(request.model);
+    if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    const subject = request.userId ? `user:${request.userId}` : undefined;
+    if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
+    const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
+    const endAt = Date.now() + DEFAULT_CALL_MS;
+    try {
+      await (request.lease ?? ownLease)?.renew();
+      await this.assertWithinMonthlyBudget(request.model, maxTokens, monthlyBudgetMicroUsd);
+      // Freeze two stable cache breakpoints without mutating stored history or accumulating old markers.
+      const system = request.system.map(({ cache_control: _cache, ...block }, index) => ({
+        ...block, ...(index === request.system.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
+      }));
+      const messages = request.messages.map((message, index) => {
+        if (message.role === 'system') throw new AiError('AI_REQUEST_INVALID');
+        const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content;
+        return { ...message, content: content.map((block, blockIndex) => {
+          const { cache_control: _cache, ...rest } = block as typeof block & { cache_control?: unknown };
+          return { ...rest, ...(index === request.messages.length - 1 && blockIndex === content.length - 1
+            ? { cache_control: { type: 'ephemeral' as const } } : {}) };
+        }) };
+      });
+      const body: MessageCreateParamsNonStreaming = {
+        model: request.model, system, messages, max_tokens: maxTokens,
+        thinking: { type: 'adaptive' }, output_config: {
+          effort: request.effort,
+          ...(request.outputSchema ? { format: { type: 'json_schema', schema: request.outputSchema } } : {}),
+        },
+        ...(request.tools.length ? { tools: request.tools, tool_choice: { type: 'auto' } } : {}),
+      };
+      const sdk = this.client(key, baseUrl);
+      let counted: number;
+      try {
+        const { max_tokens: _maxTokens, ...countBody } = body;
+        const count = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS,
+          (options) => sdk.messages.countTokens(countBody, options));
+        counted = count.input_tokens;
+        if (!Number.isSafeInteger(counted) || counted < 0) throw new AiError('AI_PROVIDER_ERROR');
+        if (counted > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
+      } catch (error) { throw this.mapError(error, request.signal); }
+      const estimate = this.worstCaseCost(request.model, counted, maxTokens);
+      if (request.maxCostMicroUsd !== undefined && estimate > request.maxCostMicroUsd) throw new AiChatCreditsError();
+      if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+      const started = performance.now();
+      let stream: MessageStream | undefined;
+      let response: Message;
+      try {
+        response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
+          stream = sdk.messages.stream(body, options);
+          stream.on('text', (text) => request.onText?.(text));
+          return stream.finalMessage();
+        });
+      } catch (error) {
+        stream?.abort();
+        const mapped = this.mapError(error, request.signal);
+        // A snapshot is incomplete until message_delta supplies final output usage. Book the conservative full estimate.
+        try {
+          await this.usage.record({ operationId: request.operationId, userId: request.userId,
+            feature: request.feature, model: request.model, usage: null, stopReason: null,
+            ...(this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: estimate } : {}),
+            outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
+            durationMs: Math.max(0, Math.round(performance.now() - started)) });
+        } catch { this.logger.error({ code: 'AI_ACCOUNTING_FAILED', operationId: request.operationId, providerCode: mapped.code }); }
+        throw mapped;
+      }
+      const durationMs = Math.max(0, Math.round(performance.now() - started));
+      const raw = response.usage;
+      const tokens = [raw?.input_tokens, raw?.output_tokens, raw?.cache_read_input_tokens ?? 0, raw?.cache_creation_input_tokens ?? 0];
+      const usage: AiUsage | null = tokens.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+        ? { inputTokens: tokens[0]!, outputTokens: tokens[1]!, cacheReadTokens: tokens[2]!, cacheWriteTokens: tokens[3]! } : null;
+      const outcome: AiOutcome = response.stop_reason === 'refusal' ? 'refusal'
+        : response.stop_reason === 'max_tokens' ? 'truncated'
+        : ['end_turn', 'tool_use'].includes(response.stop_reason ?? '') ? 'success' : 'invalid_output';
+      const callId = await this.usage.record({ operationId: request.operationId, userId: request.userId,
+        feature: request.feature, model: request.model, usage, stopReason: response.stop_reason, outcome, durationMs,
+        ...(!usage ? { estimatedCostMicroUsd: estimate } : {}) });
+      if (!usage) throw new AiError('AI_ACCOUNTING_FAILED');
+      if (outcome === 'refusal') throw new AiRefusalError();
+      if (outcome === 'invalid_output') throw new AiInvalidOutputError(['$:stop_reason']);
+      return { message: response, callId, costMicroUsd: aiCostMicroUsd(request.model, usage), usage, durationMs };
+    } finally { await ownLease?.release(); }
   }
 
   /**

@@ -1,8 +1,14 @@
 import { AiError } from './ai.errors';
 import type { AiUsage } from './ai.types';
 
-export const AI_PRICING_VERSION = 'haiku-5-5-2026-10-29';
+export const AI_PRICING_VERSION = 'haiku-sonnet-5-5-2026-11-09';
+// Anthropic first-party global standard rates, verified 2026-11-09:
+// https://platform.claude.com/docs/en/about-claude/pricing (5-minute cache writes).
 export const AI_PRICES = {
+  'claude-sonnet-5-5': {
+    short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+    long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+  },
   'claude-haiku-5-5': {
     short: { input: 100n, output: 500n, cacheWrite: 125n, cacheRead: 10n },
     long: { input: 500n, output: 2500n, cacheWrite: 625n, cacheRead: 50n },

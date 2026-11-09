@@ -1,0 +1,104 @@
+import { useAuthStore } from '../auth/auth.store';
+import { api, ApiError } from '../api/client';
+import { purgeAllResume } from '../editor/ai/aiResume';
+
+export type ChatMode = 'auto' | 'fast' | 'balanced' | 'strong';
+export interface ProductCard {
+  id: string;
+  slug: string;
+  name: string;
+  price: number | string | null;
+  currency: string;
+  vendor: string;
+  category: string;
+  dimsCm: unknown;
+  colours: string[];
+  styleTags: string[];
+  image: string | null;
+}
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  products: ProductCard[];
+  truncated?: boolean;
+  tier?: string;
+  createdAt?: string;
+}
+export interface Conversation {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ChatStatus {
+  currentPlan: { id: string; code: string; name: string };
+  enabled: boolean;
+  tiers: string[];
+  creditsUsed: number;
+  creditsLeft: number;
+  dailyLeft: number;
+}
+export class ChatApiError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+/** Match the shared API session revocation policy without replaying a spending POST. */
+export function endChatSessionIfRevoked(code: string): void {
+  if (['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED'].includes(code)) {
+    purgeAllResume();
+    useAuthStore.getState().clear();
+  }
+}
+
+/** Spending POSTs intentionally bypass the shared refresh/retry wrapper. */
+export async function chatFetch(
+  path: string,
+  signal: AbortSignal,
+  body?: unknown,
+  method = body === undefined ? 'GET' : 'POST',
+): Promise<Response> {
+  const token = useAuthStore.getState().accessToken;
+  const response = await fetch(`/api/v1/chat${path}`, {
+    method,
+    signal,
+    credentials: 'include',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    let code = 'CHAT_FAILED';
+    try {
+      const data = (await response.json()) as { code?: unknown };
+      if (typeof data.code === 'string') code = data.code;
+    } catch {
+      /* fixed, content-free error */
+    }
+    endChatSessionIfRevoked(code);
+    throw new ChatApiError(code);
+  }
+  return response;
+}
+export async function chatJson<T>(
+  path: string,
+  signal: AbortSignal,
+  body?: unknown,
+  method?: string,
+): Promise<T> {
+  try {
+    return await api<T>(`/chat${path}`, {
+      signal,
+      body,
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      auth: path !== '/config',
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw new ChatApiError(error.code);
+    throw error;
+  }
+}

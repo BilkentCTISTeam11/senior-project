@@ -14,6 +14,10 @@ describe('AI token pricing', () => {
     expect(cost(0, 1000, 50_000, 50_000)).toBe(7250n);
     expect(cost(1, 1000, 50_000, 50_000)).toBe(36251n);
   });
+  it('prices Sonnet 5.5 standard rates including the 5% cache read across the full context', () => {
+    expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 1000, cacheWriteTokens: 1000 })).toBe(14600n);
+    expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 100001, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe(200002n);
+  });
   it('refuses unknown models and invalid usage', () => {
     expect(() => aiCostMicroUsd('unknown', { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toThrow('AI_MODEL_UNPRICED');
     for (const n of [-1, 0.1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {

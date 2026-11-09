@@ -1,0 +1,292 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { I18nextProvider } from 'react-i18next';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testI18n } from '../test-i18n';
+import { useAuthStore } from '../auth/auth.store';
+import { Assistant } from './Assistant';
+import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
+import { ChatText } from './ChatText';
+import type { ProductCard } from './chat.api';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('../components/catalog/FavoriteButton', () => ({
+  FavoriteToggleButton: ({ productId }: { productId: string }) => (
+    <button data-favorite={productId}>Favorite</button>
+  ),
+}));
+let root: Root;
+let container: HTMLDivElement;
+let control: ReadableStreamDefaultController<Uint8Array>;
+let fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
+let requestSignal: AbortSignal | null | undefined;
+const summary = { id: 'c1', title: 'Chairs', createdAt: '', updatedAt: '' };
+const status = {
+  currentPlan: { id: 'p1', code: 'free', name: 'Free' },
+  enabled: true,
+  tiers: ['fast', 'balanced', 'strong'],
+  creditsUsed: 0,
+  creditsLeft: 300,
+  dailyLeft: 30,
+};
+const product: ProductCard = {
+  id: 'p1',
+  slug: 'oak-chair',
+  name: 'Oak chair',
+  price: 100,
+  currency: 'TRY',
+  vendor: 'Shop',
+  category: 'chair',
+  dimsCm: null,
+  colours: [],
+  styleTags: [],
+  image: '/chair.jpg',
+};
+const json = (data: unknown) =>
+  new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+async function mount(child = <Assistant />, path = '/') {
+  const i18n = await testI18n('en');
+  await act(async () =>
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter initialEntries={[path]}>{child}</MemoryRouter>
+      </I18nextProvider>,
+    ),
+  );
+}
+const buttons = (text: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.includes(text),
+  );
+async function click(text: string) {
+  const target = buttons(text)[0];
+  expect(target).toBeTruthy();
+  await act(async () => target!.click());
+}
+async function emit(event: string, data: unknown, close = false) {
+  await act(async () => {
+    control.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+    if (close) control.close();
+  });
+}
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  useAuthStore.setState({
+    accessToken: 'test-token',
+    principal: { id: 'u1', email: 'user@example.test', role: 'END_USER' },
+  });
+  fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    const path = String(url);
+    if (path.endsWith('/config')) return json({ enabled: true, anonymousEnabled: false });
+    if (path.endsWith('/status')) return json(status);
+    if (path.includes('/conversations?page='))
+      return json({ items: [summary], page: 1, hasMore: false });
+    if (path.endsWith('/conversations') && init?.method === 'POST') return json({ id: 'c2' });
+    if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+    if (path.endsWith('/messages')) {
+      requestSignal = init?.signal;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(value) {
+            control = value;
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+    return json({
+      id: 'c1',
+      title: 'Chairs',
+      messages: [{ id: 'old', role: 'assistant', text: 'Previous answer', products: [] }],
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  useAuthStore.setState({ accessToken: null, principal: null });
+});
+
+describe('Assistant', () => {
+  it('streams text, tool chips, grounded cards, notices and usage with one authenticated spending POST', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    expect(document.body.textContent).toContain('preparing an answer');
+    await emit('tool', { name: 'search_products', status: 'started' });
+    expect(document.body.textContent).toContain('Searching the catalogue');
+    await emit('tier', { tier: 'balanced', model: 'claude-sonnet-5-5' });
+    await emit('delta', { text: 'A **great** [chair](/p/oak-chair)' });
+    expect(container.querySelector('strong')?.textContent).toBe('great');
+    await emit('products', { items: [product] });
+    expect(container.querySelector('[data-favorite="p1"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/p/oak-chair"]')).not.toBeNull();
+    await emit('tool', { name: 'search_products', status: 'done' });
+    await emit('notice', { code: 'max_tokens' });
+    await emit('usage', { creditsLeft: 299, creditsUsed: 1, dailyLeft: 29 });
+    await emit('done', { messageId: 'a1' }, true);
+    expect(document.body.textContent).toContain('299 credits');
+    expect(document.body.textContent).toContain('I shortened');
+    const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      headers: { Authorization: 'Bearer test-token' },
+    });
+  });
+  it('clears provisional text on refusal and shows the canonical answer', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'Discard this provisional answer' });
+    await emit('notice', { code: 'reset_text' });
+    await emit('notice', { code: 'refusal' });
+    await emit('delta', { text: 'Canonical refusal' });
+    await emit('done', { messageId: 'a2' }, true);
+    expect(document.body.textContent).not.toContain('Discard this');
+    expect(document.body.textContent).toContain('Canonical refusal');
+  });
+  it('shows an upgrade card, locks Strong for P1 and can switch to Fast', async () => {
+    await mount();
+    const strong = container.querySelector<HTMLOptionElement>('option[value="strong"]');
+    expect(strong?.disabled).toBe(true);
+    expect(strong?.textContent).toContain('Coming soon');
+    await click('Find comfortable sofas');
+    await emit('error', { code: 'CHAT_CREDITS_EXHAUSTED' }, true);
+    expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
+    await click('Continue with Fast');
+    expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('fast');
+  });
+  it('loads and deletes conversations and aborts a stream on identity changes', async () => {
+    await mount();
+    await click('Chairs');
+    expect(document.body.textContent).toContain('Previous answer');
+    await click('Delete');
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'Private answer' });
+    await act(async () => useAuthStore.setState({ accessToken: null, principal: null }));
+    expect(requestSignal?.aborted).toBe(true);
+    expect(document.body.textContent).not.toContain('Private answer');
+    expect(document.body.textContent).toContain('Sign in to chat');
+  });
+  it('does not retry a failed spending POST and reports a typed error', async () => {
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/messages')
+        ? new Response(JSON.stringify({ code: 'AI_BUDGET_EXCEEDED' }), { status: 429 })
+        : implementation(url, init),
+    );
+    await mount();
+    await click('Find comfortable sofas');
+    expect(document.body.textContent).toContain('usage limit');
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
+  });
+  it('clears private history when a spending POST revokes the session after status succeeds', async () => {
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/messages')
+        ? new Response(JSON.stringify({ code: 'ACCOUNT_SUSPENDED' }), { status: 403 })
+        : implementation(url, init),
+    );
+    await mount();
+    expect(document.body.textContent).toContain('Chairs');
+    await click('Find comfortable sofas');
+    expect(useAuthStore.getState().principal).toBeNull();
+    expect(document.body.textContent).not.toContain('Chairs');
+    expect(document.body.textContent).toContain('Sign in to chat');
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
+  });
+  it('uses anonymous fast-only requests without persistent history', async () => {
+    useAuthStore.setState({ accessToken: null, principal: null });
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/config')
+        ? json({ enabled: true, anonymousEnabled: true })
+        : implementation(url, init),
+    );
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'Guest answer' });
+    await emit('done', { messageId: null }, true);
+    const call = fetcher.mock.calls.find(([url]) => String(url).endsWith('/anonymous/messages'))!;
+    expect(JSON.parse(String(call[1]?.body))).toMatchObject({ mode: 'fast', history: [] });
+    expect(call[1]?.headers).not.toHaveProperty('Authorization');
+    expect(container.querySelector('details')).toBeNull();
+    expect(localStorage.getItem('assistant')).toBeNull();
+  });
+  it('traps dialog focus and handles Escape', async () => {
+    const onClose = vi.fn();
+    await mount(<AssistantDialog onClose={onClose} />);
+    const dialog = document.querySelector('dialog')!;
+    const first = dialog.querySelector<HTMLButtonElement>('button')!;
+    first.focus();
+    await act(async () =>
+      first.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }),
+      ),
+    );
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+    await act(async () =>
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('aborts and restores launcher focus when a streaming panel closes', async () => {
+    await mount(<FloatingAssistant />, '/p/oak-chair');
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    await act(async () => trigger.click());
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'Partial answer' });
+    const close = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close assistant"]',
+    )!;
+    await act(async () => close.click());
+    expect(requestSignal?.aborted).toBe(true);
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+  it.each(['/editor/design-1', '/rooms', '/assistant', '/vendor'])(
+    'does not show a floating assistant on %s',
+    async (path) => {
+      await mount(<FloatingAssistant />, path);
+      expect(container.querySelector('button[aria-haspopup="dialog"]')).toBeNull();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it('caps modes to the plan and shows the typed daily limit', async () => {
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/status')
+        ? json({ ...status, tiers: ['fast'] })
+        : implementation(url, init),
+    );
+    await mount();
+    const balanced = container.querySelector<HTMLOptionElement>('option[value="balanced"]')!;
+    expect(balanced.disabled).toBe(true);
+    expect(balanced.textContent).toContain('Free');
+    await click('Find comfortable sofas');
+    await emit('notice', { code: 'tier_capped' });
+    await emit('error', { code: 'CHAT_DAILY_LIMIT' }, true);
+    expect(document.body.textContent).toContain('daily message limit');
+    expect(document.body.textContent).toContain('best mode in your plan');
+  });
+  it('renders markdown text safely and only links grounded products', async () => {
+    await mount(
+      <ChatText
+        products={[product]}
+        text={
+          '<img src=x onerror=alert(1)>\n- **Good**\n[bad](javascript:alert) [external](https://evil.test) [chair](/p/oak-chair)'
+        }
+      />,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(container.querySelector('li strong')?.textContent).toBe('Good');
+  });
+});
