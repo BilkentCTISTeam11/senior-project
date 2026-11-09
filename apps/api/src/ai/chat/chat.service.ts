@@ -20,7 +20,15 @@ import { CHAT_SYSTEM } from './chat.prompt';
 import { ChatRouter } from './router';
 import { ChatTools } from './tools';
 
-const HISTORY_LIMIT = 40;
+/**
+ * Stored rows include every tool round (an assistant tool_use row and a user tool_result row), so a few searches used to
+ * fill a 40-row cap after six questions. The conversation limit is on the user's own turns; the row cap only bounds a
+ * worst case of many tool rounds per turn.
+ */
+const USER_TURN_LIMIT = 20;
+const HISTORY_LIMIT = 240;
+const userTurns = (rows: readonly { role: string; content: unknown }[]) =>
+  rows.filter((row) => row.role === 'user' && Array.isArray(row.content) && (row.content as { type?: string }[]).some((block) => block?.type === 'text')).length;
 const TOOL_ROUNDS = 6;
 const REFUSAL = 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.';
 const TOO_LONG = 'Bu konuşma uzadı. Devam etmek için yeni bir konuşma başlatın.';
@@ -149,7 +157,7 @@ export class ChatService {
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
       const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
       if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
-      if (history.length + 2 > HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
+      if (history.length + 2 > HISTORY_LIMIT || userTurns(history) >= USER_TURN_LIMIT) throw new ChatError('CHAT_TOO_LONG');
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       if (signal.aborted) throw new AiError('AI_ABORTED');
       await this.prisma.$transaction(async (tx) => {

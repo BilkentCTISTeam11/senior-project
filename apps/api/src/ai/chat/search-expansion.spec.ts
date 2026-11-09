@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { fold, searchVariants } from './search-expansion';
+
+describe('chat search expansion (Turkish requests over an English-named catalogue)', () => {
+  it('folds Turkish letters', () => {
+    expect(fold('Kitaplık  Çalışma')).toBe('kitaplik calisma');
+  });
+  it('tries the request as given first, then English words with the colour moved into the text', () => {
+    const variants = searchVariants({ query: 'bej berjer' });
+    expect(variants[0]).toEqual({ query: 'bej berjer', category: true, tags: true, reason: 'as_given' });
+    expect(variants.map((v) => v.query)).toContain('accent chair beige');
+    expect(variants.find((v) => v.query === 'accent chair beige')).toMatchObject({ category: false, tags: false });
+  });
+  it('moves tag colours into the text and turns a category slug into words', () => {
+    const variants = searchVariants({ category: 'berjer', colours: ['bej'] });
+    expect(variants.map((v) => v.reason)).toEqual(['as_given', 'colour_in_text', 'category_as_words', 'category_as_words']);
+    expect(variants.slice(2).map((v) => v.query)).toEqual(['accent chair beige', 'armchair beige']);
+  });
+  it('adds nothing for an English request without known words', () => {
+    expect(searchVariants({ query: 'oak' })).toHaveLength(1);
+  });
+});

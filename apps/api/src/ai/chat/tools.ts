@@ -3,6 +3,7 @@ import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { z } from 'zod';
 import { ProductsService, type ProductCard as CatalogCard } from '../../catalog/products.service';
 import { providerSchema } from '../provider-schema';
+import { searchVariants } from './search-expansion';
 import type { ProductCard } from './chat.events';
 
 const label = z.string().trim().min(1).max(120);
@@ -31,7 +32,7 @@ function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] })
 @Injectable()
 export class ChatTools {
   readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
-    name, description: ({ search_products: 'Search publicly visible catalogue products with optional filters. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.' })[name],
+    name, description: ({ search_products: 'Search publicly visible catalogue products. Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.' })[name],
     input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: true,
   }));
   constructor(private readonly products: ProductsService) {}
@@ -44,14 +45,26 @@ export class ChatTools {
       if (name === 'search_products') {
         const q = search.parse(parsed.data);
         if (q.priceMin !== undefined && q.priceMax !== undefined && q.priceMin > q.priceMax) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
-        const page = await this.products.list({ q: q.query, category: q.category, priceMin: q.priceMin, priceMax: q.priceMax, colour: q.colours, style: q.styles,
-          maxWidthCm: q.maxWidthCm, maxDepthCm: q.maxDepthCm, maxHeightCm: q.maxHeightCm, page: 1, pageSize: q.limit }, { skipFacets: true });
-        const limited = page.items.slice(0, q.limit);
+        // Price and size limits always hold; the wider variants only relax wording, tags and category (see search-expansion).
+        const found: CatalogCard[] = [];
+        const widened: string[] = [];
+        let total = 0;
+        for (const variant of searchVariants(q)) {
+          if (found.length >= q.limit) break;
+          const page = await this.products.list({ q: variant.query, category: variant.category ? q.category : undefined, priceMin: q.priceMin, priceMax: q.priceMax,
+            colour: variant.tags ? q.colours : undefined, style: variant.tags ? q.styles : undefined,
+            maxWidthCm: q.maxWidthCm, maxDepthCm: q.maxDepthCm, maxHeightCm: q.maxHeightCm, page: 1, pageSize: q.limit }, { skipFacets: true });
+          if (variant.reason === 'as_given') total = page.total;
+          const fresh = page.items.filter((p) => !found.some((f) => f.id === p.id));
+          if (fresh.length && variant.reason !== 'as_given') widened.push(variant.reason);
+          found.push(...fresh);
+        }
+        const limited = found.slice(0, q.limit);
         const tags = await this.products.aiCandidateTagsByIds(limited.map((p) => p.id));
         const byId = new Map(tags.map((p) => [p.id, p]));
         // The tag read repeats visibility: never return an item withdrawn between the two reads.
         const items = limited.filter((p) => byId.has(p.id)).map((p) => card(p, byId.get(p.id)));
-        return { content: untrustedData({ items, total: page.total }), products: items };
+        return { content: untrustedData({ items, total, ...(widened.length ? { widenedSearch: [...new Set(widened)] } : {}) }), products: items };
       }
       const ids = name === 'get_product' ? [get.parse(parsed.data).id] : compare.parse(parsed.data).ids;
       const details = await Promise.all(ids.map((productId) => this.products.detailForAiById(productId)));

@@ -33,4 +33,14 @@ describe('read-only chat catalogue tools', () => {
     expect(tools.definitions).toHaveLength(3);
     expect(tools.definitions.every((t) => t.strict && t.input_schema.additionalProperties === false)).toBe(true);
   });
+  it('widens a Turkish search that finds nothing, keeping the price limit, and says so', async () => {
+    const { products, tools } = setup();
+    products.list.mockImplementation(async (q: { q?: string }) => (q.q === 'accent chair beige' ? { items: [item], total: 1 } : { items: [], total: 0 }));
+    const result = await tools.execute('search_products', { query: 'bej berjer', priceMax: 5000, limit: 5 });
+    expect(products.list.mock.calls[0]![0]).toMatchObject({ q: 'bej berjer', priceMax: 5000 });
+    expect(products.list).toHaveBeenCalledWith(expect.objectContaining({ q: 'accent chair beige', priceMax: 5000, category: undefined, colour: undefined }), { skipFacets: true });
+    expect(products.list.mock.calls.every(([q]) => q.priceMax === 5000)).toBe(true);
+    expect(result.products?.map((p) => p.id)).toEqual([id]);
+    expect(result.content).toContain('widenedSearch');
+  });
 });
