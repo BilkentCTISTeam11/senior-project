@@ -18,6 +18,7 @@ import { openingFamilyIds } from './opening-g1a';
 import { G3A_RECEIPT_LIMITS } from './opening-g3a';
 import {
   OPENING_SETS,
+  openingMobileGlassMismatch,
   openingSetOf,
   type OpeningKindSet,
   type OpeningSet,
@@ -25,7 +26,11 @@ import {
   type TextileKindSet,
 } from './opening-sets';
 import { OPENING_KIND_CATEGORY, type OpeningFixtureExpectation } from './fixture-policy';
-import { OPENING_DEFAULTS_BYTES, OPENING_DEFAULTS_G3A_BYTES } from './opening-delta-data';
+import {
+  OPENING_DEFAULTS_BYTES,
+  OPENING_DEFAULTS_G2A_BYTES,
+  OPENING_DEFAULTS_G3A_BYTES,
+} from './opening-delta-data';
 import {
   CategoryRolesSchema,
   ManifestSchema,
@@ -53,6 +58,7 @@ import {
 } from './opening-schemas';
 export * from './opening-schemas';
 export * from './opening-g1a';
+export * from './opening-g2a';
 export * from './opening-g3a';
 export * from './opening-sets';
 
@@ -105,11 +111,32 @@ export const OPENING_DELTA_PINS_G3A: Readonly<OpeningDeltaPins> = Object.freeze(
   handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
   uploadPlanSha256: '2a9e09f36289986d535425103b6ca3c6888f8bc81ba29606e2df78d64e4933be',
 });
+/**
+ * CV2-16g2a: the pins of the G2a PVC window and balcony door set. The sources file and the price overlay are generated from reviewed tables and are
+ * pinned now; the freeze data (selection, manifest, freeze report, receipts, handoff, upload plan) is `null` until the real generator receipts exist and
+ * the Mac freeze fills them in ONE commit (like g1a and g3a); until then `verifyOpeningDelta({ set: 'g2a' })` with the default pins fails closed with
+ * `opening_delta_unpinned`.
+ */
+export const OPENING_DELTA_PINS_G2A: Readonly<OpeningDeltaPins> = Object.freeze({
+  openingsSourcesSha256: '12e2b6d668d70267b2a421acc0b625037230d832897beea71fe65b13ca70b434',
+  defaultsSha256: 'dc3f9907f8c6bf8916836268de6bd71c2e895791e2405be0b1a5784332cb3ad8',
+  selectionSha256: null,
+  manifestSha256: null,
+  freezeReportSha256: null,
+  fixReceiptsSha256: null,
+  handoffSha256: null,
+  uploadPlanSha256: null,
+});
 /** The pins and price overlay bytes of each registered set (`OPENING_SETS`). */
 export const OPENING_SET_PINS: Readonly<Record<OpeningSetName, Readonly<OpeningDeltaPins>>> =
-  Object.freeze({ g1a: OPENING_DELTA_PINS, g3a: OPENING_DELTA_PINS_G3A });
+  Object.freeze({
+    g1a: OPENING_DELTA_PINS,
+    g2a: OPENING_DELTA_PINS_G2A,
+    g3a: OPENING_DELTA_PINS_G3A,
+  });
 export const OPENING_SET_DEFAULTS_BYTES: Readonly<Record<OpeningSetName, string>> = Object.freeze({
   g1a: OPENING_DEFAULTS_BYTES,
+  g2a: OPENING_DEFAULTS_G2A_BYTES,
   g3a: OPENING_DEFAULTS_G3A_BYTES,
 });
 /** 15 primary GLBs + 15 mobile GLBs + 30 images (g1a; `OPENING_SETS[set].objectCount` for any set: g3a is 132). */
@@ -464,18 +491,14 @@ export function verifyOpeningDelta(
         staged.mobile.bytes === (record.mobile as { bytes: number }).bytes,
       'stage_mobile_mismatch',
     );
-    // The mobile file must carry the same glass as the primary (a simplified derivative that lost its pane would render opaque).
-    const mobileFacts = record.mobile as {
-      primitiveMaterialNames?: string[];
-      glassPrimitiveCount?: number;
-    };
+    // The mobile file must carry the glass of the primary (a derivative that lost its pane would render opaque). g1a and g3a: identical names and
+    // glass count; g2a (spec rev 2 section 8.6): the panes of a glass material merged into one primitive, `Spacer` dropped.
     need(
-      !!mobileFacts.primitiveMaterialNames &&
-        mobileFacts.glassPrimitiveCount !== undefined &&
-        record.primary!.glassPrimitiveCount !== undefined &&
-        stableJson(mobileFacts.primitiveMaterialNames) ===
-          stableJson(record.primary!.primitiveMaterialNames) &&
-        mobileFacts.glassPrimitiveCount === record.primary!.glassPrimitiveCount,
+      !openingMobileGlassMismatch(
+        set.mobileGlass,
+        record.primary as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
+        record.mobile as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
+      ),
       'opening_mobile_glass_mismatch',
     );
     for (const image of record.images)
