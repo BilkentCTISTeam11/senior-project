@@ -516,8 +516,9 @@ On "Evim":
   - `flightSplit` counts the risers before the first winder.
   - `winderCount` is per quarter turn (2–4). U has two quarters.
   - Pivot:
-    - L: the inner corner offset by `innerRadius` (0.10–0.40 m, default 0.15) along both flights, so the narrow end is
-      never zero.
+    - L: the true inner corner, with a core of radius `innerRadius` (0.10–0.40 m, default 0.15) left out of the
+      wedges, so the narrow end is never zero (implemented in efd20444; the earlier "offset pivot" wording gave
+      zero-width winders).
     - U: the well centre with radius `flightGap / 2`. For winders `flightGap` ≥ 0.20.
   - Angles: equal angles per quarter in v1.
   - Balanced winders (balansman, where the adjacent flight treads are skewed so the walking-line going stays even) are a
