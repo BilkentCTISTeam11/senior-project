@@ -135,10 +135,10 @@ export function freeEdgeIntervals(poly: readonly Vec2[], outline: readonly Vec2[
   });
 }
 
-/** Chamfer face angle limits (degrees) and the shortest run (metres). */
-const CHAMFER_MIN_ANGLE = 5;
-const CHAMFER_MAX_ANGLE = 85;
-const CHAMFER_MIN_RUN = 0.02;
+/** Chamfer face angle limits (degrees) and the shortest run (metres). Exported so the editor can explain them. */
+export const CHAMFER_MIN_ANGLE = 5;
+export const CHAMFER_MAX_ANGLE = 85;
+export const CHAMFER_MIN_RUN = 0.02;
 
 /**
  * Pair `flat[i]` with `outline[i]` of THIS result, never with the stored `area.polygon`: the outline is
@@ -217,9 +217,9 @@ export function chamferGeometry(
   return { ok: true, outline, flat, freeEdge };
 }
 
-/** FULL slope limits. */
-const FULL_MIN_DEPTH = 0.1;
-const FULL_MIN_ANGLE = 2;
+/** FULL slope limits (metres, degrees). Exported so the editor can explain them. */
+export const FULL_MIN_DEPTH = 0.1;
+export const FULL_MIN_ANGLE = 2;
 /** Tolerance (metres) for a vertex on the step line / behind it. */
 const FULL_SIGN_EPS = 1e-5;
 
