@@ -1,0 +1,363 @@
+// @vitest-environment jsdom
+import type * as ReactI18next from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
+import type * as HomesApi from '../rooms/homes.api';
+import { HomeDetailPage } from './HomeDetailPage';
+
+const state = vi.hoisted(() => ({
+  home: undefined as unknown,
+  error: undefined as unknown,
+  pending: false,
+  designsOk: true,
+  designs: [] as { id: string; roomId: string; updatedAt: string }[],
+  renameHome: undefined as unknown,
+  renameLevel: undefined as unknown,
+  updateRoom: undefined as unknown,
+  createDesign: undefined as unknown,
+  refetch: undefined as unknown,
+}));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReactI18next>()),
+  useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
+}));
+vi.mock('../rooms/homes.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof HomesApi>()),
+  useHome: () => ({ data: state.home, error: state.error, isError: Boolean(state.error), isPending: state.pending, refetch: state.refetch }),
+  renameHome: (...args: unknown[]) => (state.renameHome as (...a: unknown[]) => unknown)(...args),
+  renameHomeLevel: (...args: unknown[]) => (state.renameLevel as (...a: unknown[]) => unknown)(...args),
+}));
+vi.mock('../rooms/rooms.api', () => ({
+  useDesigns: () => ({ data: state.designs, isSuccess: state.designsOk }),
+  useCreateDesign: () => ({ mutateAsync: (input: unknown) => (state.createDesign as (i: unknown) => unknown)(input), isPending: false }),
+  useUpdateRoom: () => ({ mutateAsync: (input: unknown) => (state.updateRoom as (i: unknown) => unknown)(input) }),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
+const space = (id: string, levelId: string, name: string, extra: Record<string, unknown> = {}, invalid = false) => ({
+  id, levelId, kind: 'ROOM', roomType: 'LIVING', x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
+  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: invalid ? [] : square, invalid, openings: [], structureOpenings: [], structures: [] },
+  ...extra,
+});
+const level = (id: string, name: string, sortOrder: number) => ({ id, name, elevation: sortOrder * 3, sortOrder });
+const twoLevels = () => ({
+  id: 'h1', name: 'My flat', customName: null, updatedAt: '2026-10-10T00:00:00Z',
+  levels: [level('l1', 'Ground', 0), level('l2', 'First', 1)],
+  spaces: [space('s-a', 'l1', 'Salon'), space('s-b', 'l1', 'Bad', { roomType: 'BATHROOM', x: 5 }), space('s-c', 'l2', 'Attic'), space('s-bad', 'l1', 'Broken', {}, true), space('s-free', 'l1', 'Floating', { placed: false })],
+  connections: [{ id: 'c1', kind: 'DOOR', spaceAId: 's-a', spaceBId: 's-b', openingAId: null, openingBId: null, stale: false, params: null, source: 'CAPTURE' }],
+});
+const oneLevel = () => ({ ...twoLevels(), levels: [level('l1', 'Ground', 0)], spaces: [space('s-a', 'l1', 'Salon')], connections: [] });
+
+async function render(search = '') {
+  const router = createMemoryRouter(
+    [
+      { path: '/homes/:id', element: <HomeDetailPage /> },
+      { path: '/editor/:id', element: <p>editor</p> },
+      { path: '/plans', element: <p>plans</p> },
+      { path: '/rooms', element: <p>rooms</p> },
+    ],
+    { initialEntries: [`/homes/h1${search}`] },
+  );
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  const client = new QueryClient();
+  await act(async () => { root.render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>); });
+  return { element, router, client, done: () => { act(() => root.unmount()); element.remove(); } };
+}
+const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }); };
+const type = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+const room = (el: Element, id: string) => el.querySelector<SVGGElement>(`[data-space-id="${id}"]`);
+const button = (el: Element, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text) || b.getAttribute('aria-label') === text);
+const pointer = (el: Element, type: string, x: number, y: number, buttons = 1) => { el.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0, buttons })); };
+
+beforeEach(() => {
+  state.home = twoLevels(); state.error = undefined; state.pending = false; state.designsOk = true; state.designs = [];
+  state.renameHome = vi.fn().mockResolvedValue({}); state.renameLevel = vi.fn().mockResolvedValue({});
+  state.updateRoom = vi.fn().mockResolvedValue({}); state.createDesign = vi.fn().mockResolvedValue({ id: 'd-new' });
+  state.refetch = vi.fn();
+});
+
+it('shows tabs only with two or more levels and switching changes the drawn rooms', async () => {
+  const { element, done } = await render();
+  expect(element.querySelector('h1')?.textContent).toBe('My flat');
+  expect(element.textContent).toContain('homes.meta');
+  const tabs = element.querySelectorAll('[role="tab"]');
+  expect(tabs).toHaveLength(2);
+  expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+  expect(tabs[0]!.getAttribute('tabindex')).toBe('0');
+  expect(tabs[1]!.getAttribute('tabindex')).toBe('-1');
+  expect(tabs[0]!.getAttribute('aria-controls')).toBe(element.querySelector('[role="tabpanel"]')!.id);
+  expect(room(element, 's-a')).toBeTruthy();
+  expect(room(element, 's-c')).toBeNull();
+  await key(tabs[0]!, 'ArrowRight');
+  expect(element.querySelectorAll('[role="tab"]')[1]!.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(element.querySelectorAll('[role="tab"]')[1]);
+  expect(room(element, 's-a')).toBeNull();
+  expect(room(element, 's-c')).toBeTruthy();
+  await key(element.querySelectorAll('[role="tab"]')[1]!, 'Home');
+  expect(room(element, 's-a')).toBeTruthy();
+  await key(element.querySelectorAll('[role="tab"]')[0]!, 'End');
+  expect(room(element, 's-c')).toBeTruthy();
+  done();
+});
+
+it('renders a one-level, one-space home without tabs', async () => {
+  state.home = oneLevel();
+  const { element, done } = await render();
+  expect(element.querySelector('[role="tablist"]')).toBeNull();
+  expect(room(element, 's-a')).toBeTruthy();
+  done();
+});
+
+it('draws valid rooms as labelled focusable buttons, skips invalid ones and tags unplaced ones', async () => {
+  const { element, done } = await render();
+  const salon = room(element, 's-a')!;
+  expect(salon.getAttribute('role')).toBe('button');
+  expect(salon.getAttribute('tabindex')).toBe('0');
+  expect(salon.getAttribute('aria-label')).toBe('homes.roomLabel');
+  expect(room(element, 's-bad')).toBeNull();
+  expect(element.querySelector('[data-testid="home-plan"]')!.getAttribute('role')).toBe('group');
+  expect(element.querySelector('[data-testid="home-plan-tag-s-free"]')?.textContent).toBe('homes.plan.notPlaced');
+  expect(element.querySelector('[data-testid="home-plan-tag-s-a"]')).toBeNull();
+  // The invalid room is in the list as a disabled row.
+  const rows = [...element.querySelectorAll('[data-testid="home-room-list"] button')];
+  expect(rows.find((b) => b.textContent?.includes('Broken'))?.hasAttribute('disabled')).toBe(true);
+  done();
+});
+
+it('opens the panel with Enter and Space, and Escape closes it and returns focus to the room', async () => {
+  const { element, done } = await render();
+  const salon = room(element, 's-a')!;
+  salon.focus();
+  expect(element.querySelector('[data-testid="home-room-panel"]')!.textContent).toContain('homes.panel.empty');
+  await key(salon, 'Enter');
+  const panel = element.querySelector('[data-testid="home-room-panel"]')!;
+  expect(panel.textContent).toContain('Salon');
+  expect(panel.textContent).toContain('homes.openInEditor');
+  expect(document.activeElement).toBe(panel);
+  await key(panel, 'Escape');
+  expect(panel.textContent).toContain('homes.panel.empty');
+  expect(document.activeElement).toBe(salon);
+  const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  await act(async () => { room(element, 's-b')!.dispatchEvent(space); });
+  expect(space.defaultPrevented).toBe(true);
+  expect(element.querySelector('[data-testid="home-room-panel"]')!.textContent).toContain('Bad');
+  done();
+});
+
+it('selects a room from the list and shows its door links', async () => {
+  const { element, done } = await render();
+  const row = [...element.querySelectorAll('[data-testid="home-room-list"] button')].find((b) => b.textContent?.includes('Salon'))!;
+  expect(row.textContent).toContain('homes.doorLinks');
+  await click(row);
+  expect(element.querySelector('[data-testid="home-room-panel"]')!.textContent).toContain('Salon');
+  done();
+});
+
+it('Editörde aç goes to the latest design and carries the place parameter', async () => {
+  const placeId = '0192f0a1-7c3e-7000-8000-000000000000';
+  state.designs = [{ id: 'd-old', roomId: 'room-s-a', updatedAt: '2026-01-01' }, { id: 'd-new', roomId: 'room-s-a', updatedAt: '2026-02-01' }, { id: 'd-x', roomId: 'other', updatedAt: '2026-03-01' }];
+  const { element, router, done } = await render(`?place=${placeId}`);
+  await click(room(element, 's-a'));
+  await click(button(element, 'homes.openInEditor'));
+  expect(router.state.location.pathname).toBe('/editor/d-new');
+  expect(router.state.location.search).toBe(`?place=${placeId}`);
+  done();
+});
+
+it('Editörde aç asks for a design name when the room has none, creates it and opens the editor', async () => {
+  const { element, router, done } = await render();
+  await click(room(element, 's-a'));
+  await click(button(element, 'homes.openInEditor'));
+  const dialog = element.querySelector('[role="dialog"]')!;
+  const input = dialog.querySelector('input')!;
+  expect(input.value).toBe('Salon');
+  await type(input, 'My design');
+  await click(button(dialog, 'common.save'));
+  expect(state.createDesign).toHaveBeenCalledWith({ roomId: 'room-s-a', name: 'My design' });
+  expect(router.state.location.pathname).toBe('/editor/d-new');
+  done();
+});
+
+it('sends QUOTA_EXCEEDED to the plans page', async () => {
+  state.createDesign = vi.fn().mockRejectedValue(new ApiError({ statusCode: 402, code: 'QUOTA_EXCEEDED', message: 'x' }));
+  const { element, router, done } = await render();
+  await click(room(element, 's-a'));
+  await click(button(element, 'homes.openInEditor'));
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(router.state.location.pathname).toBe('/plans');
+  done();
+});
+
+it('renames the home and a level with the stale-guard timestamp, then invalidates', async () => {
+  const { element, client, done } = await render();
+  const spy = vi.spyOn(client, 'invalidateQueries');
+  await click(button(element, 'homes.renameHome'));
+  await type(element.querySelector<HTMLInputElement>('[role="dialog"] input')!, '  Villa ');
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(state.renameHome).toHaveBeenCalledWith('h1', 'Villa', '2026-10-10T00:00:00Z');
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['homes'] });
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['rooms'] });
+  expect(element.querySelector('[role="dialog"]')).toBeNull();
+  await click(button(element, 'homes.renameLevelNamed'));
+  await type(element.querySelector<HTMLInputElement>('[role="dialog"] input')!, 'Basement');
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(state.renameLevel).toHaveBeenCalledWith('h1', 'l1', 'Basement', '2026-10-10T00:00:00Z');
+  done();
+});
+
+it('a 409 HOME_CHANGED reloads the home and shows the changed message', async () => {
+  state.renameHome = vi.fn().mockRejectedValue(new ApiError({ statusCode: 409, code: 'HOME_CHANGED', message: 'x' }));
+  const { element, client, done } = await render();
+  const spy = vi.spyOn(client, 'invalidateQueries');
+  await click(button(element, 'homes.renameHome'));
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
+  expect(element.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('homes.changed');
+  done();
+});
+
+it('renames the selected room through the room update', async () => {
+  const { element, done } = await render();
+  await click(room(element, 's-a'));
+  await click(button(element, 'homes.renameRoom'));
+  await type(element.querySelector<HTMLInputElement>('[role="dialog"] input')!, 'Lounge');
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(state.updateRoom).toHaveBeenCalledWith({ id: 'room-s-a', input: { name: 'Lounge' } });
+  done();
+});
+
+it('shows not found for 404 and 403, and an error with retry otherwise', async () => {
+  state.home = undefined;
+  for (const statusCode of [404, 403]) {
+    state.error = new ApiError({ statusCode, code: 'NOT_FOUND', message: 'x' });
+    const { element, done } = await render();
+    expect(element.textContent).toContain('homes.notFound');
+    done();
+  }
+  state.error = new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'x' });
+  const { element, done } = await render();
+  expect(element.textContent).not.toContain('homes.notFound');
+  await click(button(element, 'common.retry'));
+  expect(state.refetch).toHaveBeenCalled();
+  done();
+});
+
+it('zoom buttons change the camera transform and reset restores it', async () => {
+  const { element, done } = await render();
+  const camera = () => element.querySelector('[data-testid="home-plan-camera"]')!.getAttribute('transform');
+  const initial = camera();
+  await click(button(element, 'homes.plan.zoomIn'));
+  expect(camera()).not.toBe(initial);
+  await click(button(element, 'homes.plan.reset'));
+  expect(camera()).toBe(initial);
+  await key(room(element, 's-a')!, '+');
+  expect(camera()).not.toBe(initial);
+  await key(room(element, 's-a')!, '0');
+  expect(camera()).toBe(initial);
+  for (let i = 0; i < 12; i++) await click(button(element, 'homes.plan.zoomIn'));
+  expect(camera()).toContain('scale(4)');
+  done();
+});
+
+it('ctrl-wheel zooms through a non-passive listener and a plain wheel does not', async () => {
+  const { element, done } = await render();
+  const svg = element.querySelector('[data-testid="home-plan"]')!;
+  const camera = () => element.querySelector('[data-testid="home-plan-camera"]')!.getAttribute('transform');
+  const initial = camera();
+  const plain = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+  await act(async () => { svg.dispatchEvent(plain); });
+  expect(plain.defaultPrevented).toBe(false);
+  expect(camera()).toBe(initial);
+  const ctrl = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+  await act(async () => { svg.dispatchEvent(ctrl); });
+  expect(ctrl.defaultPrevented).toBe(true);
+  expect(camera()).not.toBe(initial);
+  done();
+});
+
+it('a drag under 4 px still selects, a longer drag pans and does not select', async () => {
+  const { element, done } = await render();
+  const svg = element.querySelector('[data-testid="home-plan"]')!;
+  const salon = room(element, 's-a')!;
+  const camera = () => element.querySelector('[data-testid="home-plan-camera"]')!.getAttribute('transform');
+  const initial = camera();
+  await act(async () => { pointer(svg, 'pointerdown', 10, 10); pointer(svg, 'pointermove', 12, 11); pointer(svg, 'pointerup', 12, 11, 0); });
+  await click(salon);
+  expect(camera()).toBe(initial);
+  expect(element.querySelector('[data-testid="home-room-panel"]')!.textContent).toContain('Salon');
+  await key(element.querySelector('[data-testid="home-room-panel"]')!, 'Escape');
+  await act(async () => { pointer(svg, 'pointerdown', 10, 10); pointer(svg, 'pointermove', 40, 30); pointer(svg, 'pointerup', 40, 30, 0); });
+  expect(camera()).not.toBe(initial);
+  await click(salon);
+  expect(element.querySelector('[data-testid="home-room-panel"]')!.textContent).toContain('homes.panel.empty');
+  done();
+});
+
+it('keeps the page and shows an inline retry banner when data is present and a refetch failed', async () => {
+  state.error = new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'x' });
+  const { element, done } = await render();
+  expect(element.querySelector('h1')?.textContent).toBe('My flat');
+  expect(room(element, 's-a')).toBeTruthy();
+  await click(button(element, 'common.retry'));
+  expect(state.refetch).toHaveBeenCalled();
+  done();
+});
+
+it('does not open a room until the designs have loaded', async () => {
+  state.designsOk = false;
+  const { element, router, done } = await render();
+  await click(room(element, 's-a'));
+  const openButton = button(element, 'homes.openInEditor')!;
+  expect(openButton.getAttribute('aria-disabled')).toBe('true');
+  await click(openButton);
+  expect(element.querySelector('[role="dialog"]')).toBeNull();
+  expect(router.state.location.pathname).toBe('/homes/h1');
+  done();
+});
+
+it('a drag whose button was released outside the plan ends on the next move', async () => {
+  const { element, done } = await render();
+  const svg = element.querySelector('[data-testid="home-plan"]')!;
+  const camera = () => element.querySelector('[data-testid="home-plan-camera"]')!.getAttribute('transform');
+  await act(async () => { pointer(svg, 'pointerdown', 10, 10); pointer(svg, 'pointermove', 40, 30); });
+  const panned = camera();
+  await act(async () => { pointer(svg, 'pointermove', 80, 80, 0); });
+  expect(camera()).toBe(panned);
+  done();
+});
+
+it('zoom buttons stay focusable at the limit (aria-disabled, not disabled)', async () => {
+  const { element, done } = await render();
+  for (let i = 0; i < 12; i++) await click(button(element, 'homes.plan.zoomIn'));
+  const zoomIn = button(element, 'homes.plan.zoomIn')!;
+  expect(zoomIn.getAttribute('aria-disabled')).toBe('true');
+  expect(zoomIn.hasAttribute('disabled')).toBe(false);
+  done();
+});
+
+it('returns focus to the trigger when a rename dialog is cancelled and clears a stale conflict message', async () => {
+  state.renameHome = vi.fn().mockRejectedValue(new ApiError({ statusCode: 409, code: 'HOME_CHANGED', message: 'x' }));
+  const { element, done } = await render();
+  const trigger = button(element, 'homes.renameHome')!;
+  trigger.focus();
+  await click(trigger);
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.save'));
+  await click(button(element.querySelector('[role="dialog"]')!, 'common.cancel'));
+  expect(element.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(element.textContent).not.toContain('homes.changed');
+  done();
+});

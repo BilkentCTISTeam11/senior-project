@@ -4747,5 +4747,58 @@
     "placements": "placed products",
     "plans": "Compare plans",
     "accepted": "Design copied to your account"
+  },
+  "homes": {
+    "roomCount_one": "{{count}} room",
+    "roomCount_other": "{{count}} rooms",
+    "levelCount_one": "{{count}} level",
+    "levelCount_other": "{{count}} levels",
+    "meta": "{{rooms}} · {{levels}}",
+    "open": "Open home",
+    "changed": "The home changed elsewhere and was reloaded. Try again.",
+    "notFound": "Home not found",
+    "back": "Back to My Rooms",
+    "area": "{{area}} m²",
+    "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "renameHome": "Rename home",
+    "renameLevel": "Rename level",
+    "renameLevelNamed": "Rename level {{name}}",
+    "renameRoom": "Rename room",
+    "openInEditor": "Open in editor",
+    "doorLinks_one": "{{count}} door link",
+    "doorLinks_other": "{{count}} door links",
+    "noRooms": "No rooms on this level.",
+    "invalidRoom": "This room cannot be opened",
+    "roomsHeading": "Rooms on this level",
+    "kind": {
+      "ROOM": "Room",
+      "CORRIDOR": "Corridor",
+      "STAIR_HALL": "Stair hall",
+      "OUTDOOR": "Outdoor",
+      "OTHER": "Other"
+    },
+    "dialogs": {
+      "home": "Rename home",
+      "level": "Rename level",
+      "room": "Rename room"
+    },
+    "panel": {
+      "label": "Selected room",
+      "empty": "Select a room on the plan or in the list.",
+      "close": "Close panel"
+    },
+    "plan": {
+      "label": "Level plan: {{level}}, {{count}} rooms",
+      "labelOne": "Level plan: {{level}}, 1 room",
+      "labelNotPlaced": ", {{count}} not placed",
+      "hint": "Use the room list below, or Tab to a room and press Enter. Plus, minus and 0 zoom the plan.",
+      "levels": "Levels",
+      "notPlaced": "Not placed",
+      "empty": "No rooms to draw on this level.",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "reset": "Reset"
+    },
+    "openNamed": "Open home: {{name}}"
   }
 }

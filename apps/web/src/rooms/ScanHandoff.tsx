@@ -33,7 +33,10 @@ export function ScanHandoff({ placeId }: { placeId?: string }) {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') cancel();
       // Back from the app: show a newly saved scan without a manual reload.
-      else if (handedOff.current) void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      else if (handedOff.current) {
+        void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+        void queryClient.invalidateQueries({ queryKey: ['homes'] });
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
     // Not on blur: Safari's "invalid address" alert blurs the page, and that is the case the hint is for.

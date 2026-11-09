@@ -1,0 +1,317 @@
+import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { homePlan, type PlanBounds, type PlanDoor, type PlanRoom } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
+import { cn } from '../lib/cn';
+import type { HomeDetail } from './homes.api';
+
+/** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
+const W = 800;
+const H = 520;
+const PADDING = 0.1;
+const FONT = 14;
+const DASH = '8 5';
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 4;
+const STEP = 1.25;
+const DRAG_THRESHOLD = 4;
+
+export interface Camera {
+  scale: number;
+  x: number;
+  y: number;
+}
+export const HOME_CAMERA: Camera = { scale: 1, x: 0, y: 0 };
+const clampScale = (s: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s));
+/** Keeps at least part of the plan in view: the pan may not exceed the half-extents of view and scaled plan together. */
+const clampCamera = (c: Camera): Camera => {
+  const limitX = ((W / 2) * (1 + c.scale)) * 0.9, limitY = ((H / 2) * (1 + c.scale)) * 0.9;
+  return { scale: c.scale, x: Math.min(limitX, Math.max(-limitX, c.x)), y: Math.min(limitY, Math.max(-limitY, c.y)) };
+};
+/** Zooms by `factor` keeping the viewBox point `p` fixed on screen (`p` = centre for the buttons). */
+const zoomAt = (c: Camera, factor: number, p: [number, number] = [W / 2, H / 2]): Camera => {
+  const scale = clampScale(c.scale * factor);
+  const k = scale / c.scale;
+  return clampCamera({ scale, x: p[0] - W / 2 - k * (p[0] - c.x - W / 2), y: p[1] - H / 2 - k * (p[1] - c.y - H / 2) });
+};
+/** Scale about the viewBox centre, then translate (in viewBox units). */
+const cameraTransform = (c: Camera) => `translate(${c.x} ${c.y}) translate(${W / 2} ${H / 2}) scale(${c.scale}) translate(${-W / 2} ${-H / 2})`;
+
+/** Metres → viewBox units so the extent (min 1 m each way) fits with 10 % padding each side, centred. */
+function fit(extent: PlanBounds) {
+  const w = Math.max(1, extent.maxX - extent.minX), h = Math.max(1, extent.maxZ - extent.minZ);
+  const ppm = Math.min((W * (1 - 2 * PADDING)) / w, (H * (1 - 2 * PADDING)) / h);
+  const cx = (extent.minX + extent.maxX) / 2, cz = (extent.minZ + extent.maxZ) / 2;
+  return { ppm, project: ([x, z]: Vec2): Vec2 => [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm] };
+}
+
+const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => {
+  if (room.kind === 'OUTDOOR' || room.roomType === 'OUTDOOR') return 'fill-emerald-100/50';
+  if (room.kind === 'CORRIDOR' || room.kind === 'STAIR_HALL' || room.roomType === 'HALLWAY') return 'fill-ink-100';
+  if (room.kind === 'OTHER') return 'fill-ink-50';
+  if (['BATHROOM', 'WC', 'LAUNDRY', 'KITCHEN'].includes(room.roomType ?? '')) return 'fill-copper-100';
+  return 'fill-emerald-100';
+};
+
+const points = (polygon: readonly Vec2[], project: (p: Vec2) => Vec2) => polygon.map((p) => project(p).join(',')).join(' ');
+
+function DoorMarks({ door, project }: { door: PlanDoor; project: (p: Vec2) => Vec2 }) {
+  const a = project(door.a), b = project(door.b);
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy);
+  if (!(length > 0)) return null;
+  const nx = -dy / length, ny = dx / length;
+  if (door.type === 'WINDOW') {
+    const o = 3;
+    return (
+      <g aria-hidden>
+        <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-white" strokeWidth={6} />
+        <line x1={a[0] + nx * o} y1={a[1] + ny * o} x2={b[0] + nx * o} y2={b[1] + ny * o} className="stroke-ink-700" strokeWidth={1.2} />
+        <line x1={a[0] - nx * o} y1={a[1] - ny * o} x2={b[0] - nx * o} y2={b[1] - ny * o} className="stroke-ink-700" strokeWidth={1.2} />
+      </g>
+    );
+  }
+  const tick = 4;
+  return (
+    <g aria-hidden>
+      <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-white" strokeWidth={7} />
+      {[a, b].map((p, i) => (
+        <line key={i} x1={p[0] + nx * tick} y1={p[1] + ny * tick} x2={p[0] - nx * tick} y2={p[1] - ny * tick} className="stroke-ink-700" strokeWidth={1.8} />
+      ))}
+    </g>
+  );
+}
+
+function RoomLabel({ room, project, tag, area, notPlaced }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: boolean; area: string; notPlaced: string }) {
+  if (!room.labelPoint) return null;
+  const xs = room.polygon.map((p) => project(p)[0]), ys = room.polygon.map((p) => project(p)[1]);
+  const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+  const showName = width >= room.name.length * FONT * 0.6 + 6 && height >= FONT * 1.8;
+  const showArea = showName && height >= FONT * 3.2 && width >= area.length * FONT * 0.6 + 6;
+  const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
+  if (showName) lines.push({ key: 'label', text: room.name, size: FONT });
+  if (showArea) lines.push({ key: 'area', text: area, size: FONT - 1, muted: true });
+  if (tag) lines.push({ key: 'tag', text: notPlaced, size: FONT - 2, muted: true });
+  if (lines.length === 0) return null;
+  const [cx, cy] = project(room.labelPoint);
+  const lineHeight = FONT * 1.3;
+  const top = cy - ((lines.length - 1) * lineHeight) / 2;
+  return (
+    <>
+      {lines.map((line, i) => (
+        <text
+          key={line.key}
+          data-testid={`home-plan-${line.key}-${room.spaceId}`}
+          x={cx}
+          y={top + i * lineHeight}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={line.size}
+          className={cn('pointer-events-none select-none', line.muted ? 'fill-ink-700' : 'fill-ink-950')}
+        >
+          {line.text}
+        </text>
+      ))}
+    </>
+  );
+}
+
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
+  home: HomeDetail;
+  levelId: string;
+  selectedSpaceId?: string | null;
+  onSelect?: (spaceId: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const plan = useMemo(() => homePlan(home, levelId), [home, levelId]);
+  const level = home.levels.find((l) => l.id === levelId);
+  const [camera, setCamera] = useState<Camera>(HOME_CAMERA);
+  const hintId = useId();
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ x: number; y: number; camX: number; camY: number; moved: boolean; pointerId: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  // React's onWheel is passive, so ctrl/⌘-wheel (and a trackpad pinch, which sends ctrl+wheel) is a native listener.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const p: [number, number] = rect.width > 0 && rect.height > 0
+        ? [((event.clientX - rect.left) * W) / rect.width, ((event.clientY - rect.top) * H) / rect.height]
+        : [W / 2, H / 2];
+      setCamera((c) => zoomAt(c, Math.exp(-event.deltaY * 0.01), p));
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = (factor: number) => setCamera((c) => zoomAt(c, factor));
+  const reset = () => setCamera(HOME_CAMERA);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '+' || event.key === '=') zoomBy(STEP);
+    else if (event.key === '-' || event.key === '_') zoomBy(1 / STEP);
+    else if (event.key === '0') reset();
+  };
+
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) return;
+    drag.current = { x: event.clientX, y: event.clientY, camX: camera.x, camY: camera.y, moved: false, pointerId: event.pointerId };
+    suppressClick.current = false;
+  };
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    // The button was released outside the plan (no pointerup reached us): the drag is over.
+    if (event.buttons === 0) {
+      endDrag();
+      return;
+    }
+    const dx = event.clientX - d.x, dy = event.clientY - d.y;
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      d.moved = true;
+      // Capture only once it is a drag, so a plain click still reaches the room under the pointer.
+      try { svgRef.current?.setPointerCapture?.(d.pointerId); } catch { /* not capturable */ }
+    }
+    const rect = svgRef.current?.getBoundingClientRect();
+    const unit = rect && rect.width > 0 ? W / rect.width : 1;
+    setCamera((c) => clampCamera({ ...c, x: d.camX + dx * unit, y: d.camY + dy * unit }));
+  };
+  const endDrag = () => {
+    if (drag.current?.moved) suppressClick.current = true;
+    drag.current = null;
+  };
+
+  const rooms = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3);
+  const placedCount = rooms.filter((r) => r.placed).length;
+  const notPlacedCount = rooms.length - placedCount;
+  const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
+    + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '');
+  const { ppm, project } = plan.extent ? fit(plan.extent) : { ppm: 1, project: (p: Vec2): Vec2 => p };
+  const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+  const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
+  const entranceOwner = (linkId: string) => {
+    const connection = home.connections.find((c) => c.id === linkId);
+    return plan.rooms.find((r) => r.spaceId === connection?.spaceAId);
+  };
+  const changed = camera.scale !== 1 || camera.x !== 0 || camera.y !== 0;
+  const btn = 'inline-flex size-9 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-950 hover:bg-ink-100 aria-disabled:text-ink-300 focus-visible:outline-2 focus-visible:outline-emerald-600';
+
+  return (
+    <div className="relative overflow-hidden rounded-xl border border-ink-200 bg-white" onKeyDown={onKeyDown}>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${W} ${H}`}
+        role="group"
+        aria-label={label}
+        aria-describedby={hintId}
+        data-testid="home-plan"
+        className="block h-auto w-full touch-none select-none"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onPointerLeave={endDrag}
+        onClickCapture={(event) => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            event.stopPropagation();
+          }
+        }}
+      >
+        <g data-testid="home-plan-camera" transform={cameraTransform(camera)}>
+          {rooms.map((room) => {
+            const selected = room.spaceId === selectedSpaceId;
+            const activate = () => onSelect?.(room.spaceId);
+            return (
+              <g
+                key={room.spaceId}
+                role="button"
+                tabIndex={0}
+                data-space-id={room.spaceId}
+                data-testid={`home-plan-room-${room.spaceId}`}
+                aria-label={t('homes.roomLabel', { name: room.name, type: typeOf(room), area: t('homes.area', { area: fmtArea(room.area) }) })}
+                aria-pressed={selected}
+                className="group cursor-pointer outline-none"
+                onClick={activate}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    if (event.key === ' ') event.preventDefault();
+                    activate();
+                  }
+                }}
+              >
+                <polygon
+                  points={points(room.polygon, project)}
+                  strokeLinejoin="round"
+                  strokeWidth={selected || room.overlaps ? 3.5 : 2.5}
+                  strokeDasharray={room.placed ? undefined : DASH}
+                  className={cn(
+                    selected ? 'fill-copper-100' : cn(roomFill(room), 'group-hover:fill-emerald-400/40'),
+                    selected ? 'stroke-copper-600' : room.overlaps ? 'stroke-warning-600' : 'stroke-ink-700 group-hover:stroke-emerald-600',
+                    'group-focus-visible:stroke-emerald-600 group-focus-visible:[stroke-width:4.5px]',
+                  )}
+                />
+                <RoomLabel room={room} project={project} tag={!room.placed} area={t('homes.area', { area: fmtArea(room.area) })} notPlaced={t('homes.plan.notPlaced')} />
+              </g>
+            );
+          })}
+          {plan.walls.map((wall) => {
+            const a = project(wall.a), b = project(wall.b);
+            return (
+              <line
+                key={`${wall.spaceId}-${wall.structureId}`}
+                x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
+                className="pointer-events-none stroke-ink-950"
+                strokeOpacity={wall.hanging ? 0.5 : 1}
+                strokeWidth={Math.max(3, wall.thickness * ppm)}
+                strokeDasharray={wall.hanging ? DASH : undefined}
+                aria-hidden
+              />
+            );
+          })}
+          <g className="pointer-events-none">
+            {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
+            {plan.links.map((link) => {
+              if (link.kind === 'link') {
+                const a = project(link.a), b = project(link.b);
+                return <circle key={link.id} cx={(a[0] + b[0]) / 2} cy={(a[1] + b[1]) / 2} r={4.5} className="fill-emerald-600 stroke-white" strokeWidth={1.2} aria-hidden />;
+              }
+              const tip = project(link.point);
+              const owner = entranceOwner(link.id);
+              const from = owner?.labelPoint ? project(owner.labelPoint) : ([tip[0], tip[1] + 1] as Vec2);
+              const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+              const dir: Vec2 = [(tip[0] - from[0]) / length, (tip[1] - from[1]) / length];
+              const base: Vec2 = [tip[0] + dir[0] * 18, tip[1] + dir[1] * 18];
+              const head = [
+                [tip[0] + dir[0] * 8, tip[1] + dir[1] * 8],
+                [base[0] - dir[1] * 6, base[1] + dir[0] * 6],
+                [base[0] + dir[1] * 6, base[1] - dir[0] * 6],
+              ];
+              return (
+                <g key={link.id} data-testid={`home-plan-entrance-${link.id}`} aria-hidden>
+                  <line x1={tip[0]} y1={tip[1]} x2={tip[0] + dir[0] * 8} y2={tip[1] + dir[1] * 8} className="stroke-emerald-600" strokeWidth={2.5} />
+                  <polygon points={head.map((p) => p.join(',')).join(' ')} className="fill-emerald-600" />
+                </g>
+              );
+            })}
+          </g>
+        </g>
+        {!plan.extent && (
+          <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-ink-500" fontSize={16}>{t('homes.plan.empty')}</text>
+        )}
+      </svg>
+      <div className="absolute right-2 top-2 flex gap-1">
+        <button type="button" className={btn} aria-label={t('homes.plan.zoomIn')} aria-disabled={camera.scale >= MAX_ZOOM || undefined} onClick={() => camera.scale < MAX_ZOOM && zoomBy(STEP)}><Plus className="size-4" aria-hidden /></button>
+        <button type="button" className={btn} aria-label={t('homes.plan.zoomOut')} aria-disabled={camera.scale <= MIN_ZOOM || undefined} onClick={() => camera.scale > MIN_ZOOM && zoomBy(1 / STEP)}><Minus className="size-4" aria-hidden /></button>
+        <button type="button" className={cn(btn, 'w-auto gap-1 px-2 text-xs font-semibold')} aria-disabled={!changed || undefined} onClick={() => changed && reset()}><RotateCcw className="size-3.5" aria-hidden />{t('homes.plan.reset')}</button>
+      </div>
+      <p id={hintId} className="sr-only">{t('homes.plan.hint')}</p>
+    </div>
+  );
+}

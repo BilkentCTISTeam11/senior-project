@@ -8,6 +8,7 @@ import { RoomsPage } from './RoomsPage';
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { onboardingSeen: true, entitlements: {} } }) }));
 vi.mock('../editor/editor.api', () => ({ fetchProductsBatch: async () => [{ name: 'Chair' }] }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof ReactI18next>(), useTranslation: () => ({ t: (key: string, vars?: { name?: string }) => key === 'placement.choose' ? `Choose where to place ${vars?.name}` : key, i18n: {} }) }));
+vi.mock('../rooms/homes.api', () => ({ useHomes: () => ({ data: undefined, isError: true }), useHome: () => ({ data: undefined }) }));
 vi.mock('../rooms/rooms.api', () => ({
   useRooms: () => ({ data: [] }), useDesigns: () => ({ data: [] }),
   useCreateDesign: () => ({}), useUpdateRoom: () => ({}), useRenameDesign: () => ({}),

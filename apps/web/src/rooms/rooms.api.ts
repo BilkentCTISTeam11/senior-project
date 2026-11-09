@@ -19,6 +19,8 @@ export interface RoomView {
   name: string;
   source: RoomSource;
   originClass: 'A' | 'B' | 'C';
+  homeId: string | null;
+  spaceId: string | null;
   isTemplate: boolean;
   templateKey: string | null;
   area: number;
@@ -88,6 +90,8 @@ function useRoomMutation<TData, TVariables>(mutationFn: (variables: TVariables) 
     mutationFn,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: roomsKey });
+      // A room write bumps its home (list and details share the ['homes'] prefix).
+      void queryClient.invalidateQueries({ queryKey: ['homes'] });
       void queryClient.invalidateQueries({ queryKey: meQueryKey });
     },
   });

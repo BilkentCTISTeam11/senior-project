@@ -4745,5 +4745,58 @@
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
     "accepted": "Tasarım hesabınıza kopyalandı"
+  },
+  "homes": {
+    "roomCount_one": "{{count}} oda",
+    "roomCount_other": "{{count}} oda",
+    "levelCount_one": "{{count}} kat",
+    "levelCount_other": "{{count}} kat",
+    "meta": "{{rooms}} · {{levels}}",
+    "open": "Evi aç",
+    "changed": "Ev başka bir yerde değişti, yeniden yüklendi. Tekrar dene.",
+    "notFound": "Ev bulunamadı",
+    "back": "Odalarıma dön",
+    "area": "{{area}} m²",
+    "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "renameHome": "Evi yeniden adlandır",
+    "renameLevel": "Katı yeniden adlandır",
+    "renameLevelNamed": "Katı yeniden adlandır: {{name}}",
+    "renameRoom": "Yeniden adlandır",
+    "openInEditor": "Editörde aç",
+    "doorLinks_one": "{{count}} kapı bağlantısı",
+    "doorLinks_other": "{{count}} kapı bağlantısı",
+    "noRooms": "Bu katta oda yok.",
+    "invalidRoom": "Bu oda açılamıyor",
+    "roomsHeading": "Bu kattaki odalar",
+    "kind": {
+      "ROOM": "Oda",
+      "CORRIDOR": "Koridor",
+      "STAIR_HALL": "Merdiven holü",
+      "OUTDOOR": "Dış mekan",
+      "OTHER": "Diğer"
+    },
+    "dialogs": {
+      "home": "Evi yeniden adlandır",
+      "level": "Katı yeniden adlandır",
+      "room": "Odayı yeniden adlandır"
+    },
+    "panel": {
+      "label": "Seçili oda",
+      "empty": "Planda veya listede bir oda seç.",
+      "close": "Paneli kapat"
+    },
+    "plan": {
+      "label": "Kat planı: {{level}}, {{count}} oda",
+      "labelOne": "Kat planı: {{level}}, 1 oda",
+      "labelNotPlaced": ", {{count}} yerleşmedi",
+      "hint": "Aşağıdaki oda listesini kullan veya bir odaya Tab ile gelip Enter'a bas. Artı, eksi ve 0 planı yakınlaştırır.",
+      "levels": "Katlar",
+      "notPlaced": "Yerleşmedi",
+      "empty": "Bu katta çizilecek oda yok.",
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "reset": "Sıfırla"
+    },
+    "openNamed": "Evi aç: {{name}}"
   }
 }
