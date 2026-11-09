@@ -61,7 +61,8 @@ afterEach(() => {
 });
 
 type Apply = (product: EditorProduct | null, patch: unknown) => Promise<boolean>;
-async function renderPicker(apply: Apply, target = opening, ctx = context, name = 'Ahşap kapı') {
+type PickerOpening = Omit<typeof opening, 'type'> & { type: 'DOOR' | 'WINDOW' };
+async function renderPicker(apply: Apply, target: PickerOpening = opening, ctx = context, name = 'Ahşap kapı') {
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
