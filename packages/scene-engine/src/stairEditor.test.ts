@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import type { HomePlanInput } from './homePlan';
+import {
+  createStairEditorState, stairEditorDirty, stairEditorDuplicatePair, stairEditorPlacement, stairEditorReducer,
+  stairEditorRise, stairEditorSavePayload, stairEditorStepsSum, stairEditorValidation, stairEditorWarnings,
+  type StairEditorAction, type StairEditorContext, type StairEditorState,
+} from './stairEditor';
+import { stairFits } from './stairDefaults';
+
+const room = (w: number, d: number) => ({
+  id: 'r', name: 'r', floorPolygon: [[0, 0], [w, 0], [w, d], [0, d]] as [number, number][], openings: [], structureOpenings: [],
+  structures: [], invalid: false,
+});
+const sp = (id: string, levelId: string, w = 3, d = 1.64, over: Record<string, unknown> = {}) => ({
+  id, levelId, kind: 'STAIR_HALL', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: room(w, d), ...over,
+});
+const ctx = (over: Partial<HomePlanInput> = {}): StairEditorContext => ({
+  levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }],
+  spaces: [sp('a', 'L0'), sp('b', 'L1')] as unknown as HomePlanInput['spaces'],
+  connections: [],
+  ...over,
+});
+const run = (s: StairEditorState, c: StairEditorContext, ...a: StairEditorAction[]) => a.reduce((st, x) => stairEditorReducer(st, x, c), s);
+const fresh = (c = ctx()) => createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+
+describe('createStairEditorState', () => {
+  it('new stair: defaults for the rise, fitted in the lower space, dirty, no stored', () => {
+    const c = ctx();
+    const s = fresh(c);
+    expect(s.stored).toBeNull();
+    expect(s.draft).toMatchObject({ type: 'STRAIGHT', riserCount: 16, treadDepth: 0.27, width: 0.9 });
+    expect(stairEditorRise(s, c)).toEqual({ lowerY: 0, upperY: 2.8, rise: 2.8 });
+    expect(stairEditorDirty(s)).toBe(true);
+    // 16 risers x 0.27 = 4.05 m does not fit a 3 m hall
+    expect(stairEditorPlacement(s, c).fitsLower).toBe(false);
+  });
+  it('a STAIR row without params opens on defaults and is dirty', () => {
+    const c = ctx();
+    const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: undefined } });
+    expect(s.stored!.params).toBeNull();
+    expect(s.draft.riserCount).toBe(16);
+    expect(stairEditorDirty(s)).toBe(true);
+  });
+  it('a row with valid params starts on them (no auto fit), not dirty', () => {
+    const c = ctx();
+    const params = { version: 1, type: 'STRAIGHT', origin: [0.4, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+    const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+    expect(s.draft.origin).toEqual([0.4, 0.5]);
+    expect(stairEditorDirty(s)).toBe(false);
+  });
+});
+
+describe('reducer: dirty and undo to stored', () => {
+  const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 0.4], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+  const c = ctx();
+  const stored = () => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+  it('changing a value and back is not dirty; nudge back is not dirty', () => {
+    const s = run(stored(), c, { type: 'setWidth', value: 1 });
+    expect(stairEditorDirty(s)).toBe(true);
+    expect(stairEditorDirty(run(s, c, { type: 'setWidth', value: 0.9 }))).toBe(false);
+    const n = run(stored(), c, { type: 'nudge', dx: 0.1, dz: 0 }, { type: 'nudge', dx: -0.1, dz: 0 });
+    expect(n.draft.origin[0]).toBeCloseTo(0.1, 12);
+  });
+  it('changing the spaces is dirty; reset restores the stored row', () => {
+    const s = run(stored(), c, { type: 'setType', value: 'U' }, { type: 'setWidth', value: 2 });
+    expect(stairEditorDirty(s)).toBe(true);
+    const r = run(s, c, { type: 'reset' });
+    expect(r.draft).toEqual(stored().draft);
+    expect(stairEditorDirty(r)).toBe(false);
+    expect(stairEditorDirty({ ...stored(), upperSpaceId: 'x' })).toBe(true);
+  });
+  it('save payload only when dirty and valid', () => {
+    expect(stairEditorSavePayload(stored(), c)).toBeNull();
+    const p = stairEditorSavePayload(run(stored(), c, { type: 'setWidth', value: 1 }), c);
+    expect(p).toMatchObject({ spaceAId: 'a', spaceBId: 'b' });
+    expect(p!.params.width).toBe(1);
+  });
+});
+
+describe('reducer: type switches', () => {
+  const c = ctx();
+  it('STRAIGHT -> U adds L/U fields keeping width and risers, then fits; U -> STRAIGHT removes them', () => {
+    const s0 = run(fresh(c), c, { type: 'setWidth', value: 0.75 }, { type: 'setRiserCount', value: 14 });
+    const u = run(s0, c, { type: 'setType', value: 'U' });
+    expect(u.draft).toMatchObject({ type: 'U', width: 0.75, riserCount: 14, flightSplit: 7, turn: 'LEFT', landingDepth: 0.75 });
+    expect(stairEditorPlacement(u, c).fitsLower).toBe(true);
+    const back = run(u, c, { type: 'setType', value: 'STRAIGHT' });
+    expect('turn' in back.draft || 'flightSplit' in back.draft || 'landingDepth' in back.draft).toBe(false);
+    expect(back.draft.riserCount).toBe(14);
+  });
+  it('switching to L drops steps', () => {
+    const s = run(fresh(c), c, { type: 'toggleSteps', value: true }, { type: 'setType', value: 'L' });
+    expect(s.draft.steps).toBeUndefined();
+    expect(s.draft.riserCount).toBe(16);
+  });
+  it('same type is a no-op', () => {
+    const s = fresh(c);
+    expect(run(s, c, { type: 'setType', value: 'STRAIGHT' })).toBe(s);
+  });
+});
+
+describe('reducer: clamps', () => {
+  const c = ctx();
+  it('steppers clamp to schema limits', () => {
+    let s = fresh(c);
+    expect(run(s, c, { type: 'setWidth', value: 0.1 }).draft.width).toBe(0.5);
+    expect(run(s, c, { type: 'setWidth', value: 9 }).draft.width).toBe(3);
+    expect(run(s, c, { type: 'setRiserCount', value: 1 }).draft.riserCount).toBe(2);
+    expect(run(s, c, { type: 'setRiserCount', value: 99 }).draft.riserCount).toBe(40);
+    expect(run(s, c, { type: 'setTreadDepth', value: 0.9 }).draft.treadDepth).toBe(0.5);
+    expect(run(s, c, { type: 'setTreadDepth', value: 0.01 }).draft.treadDepth).toBe(0.15);
+    expect(run(s, c, { type: 'setWidth', value: NaN })).toEqual(s);
+    s = run(s, c, { type: 'setType', value: 'L' });
+    expect(run(s, c, { type: 'setFlightSplit', value: 99 }).draft.flightSplit).toBe(15);
+    expect(run(s, c, { type: 'setFlightSplit', value: 0 }).draft.flightSplit).toBe(1);
+    expect(run(s, c, { type: 'setLandingDepth', value: 9 }).draft.landingDepth).toBe(3);
+    expect(run(s, c, { type: 'setRiserCount', value: 4 }).draft.flightSplit).toBe(3); // 8 re-clamped to n-1
+    expect(run(s, c, { type: 'setTurn', value: 'RIGHT' }).draft.turn).toBe('RIGHT');
+  });
+  it('L/U fields on a STRAIGHT stair are ignored', () => {
+    const s = fresh(c);
+    expect(run(s, c, { type: 'setFlightSplit', value: 3 })).toBe(s);
+    expect(run(s, c, { type: 'setTurn', value: 'RIGHT' })).toBe(s);
+    expect(run(s, c, { type: 'flip' }).draft).toEqual(s.draft);
+  });
+});
+
+describe('reducer: steps', () => {
+  const c = ctx();
+  it('toggle on: uniform rows, last without going; sum matches the rise', () => {
+    const s = run(fresh(c), c, { type: 'toggleSteps', value: true });
+    expect(s.draft.steps).toHaveLength(16);
+    expect(s.draft.steps![0]).toEqual({ rise: 0.175, going: 0.27 });
+    expect(s.draft.steps![15]).toEqual({ rise: 0.175 });
+    const sum = stairEditorStepsSum(s, c)!;
+    expect(sum.sum).toBeCloseTo(2.8, 9);
+    expect(stairEditorValidation(s, c).ok).toBe(true);
+  });
+  it('toggle off keeps the count and mean going; only STRAIGHT', () => {
+    let s = run(fresh(c), c, { type: 'toggleSteps', value: true }, { type: 'editStep', index: 0, patch: { going: 0.3 } }, { type: 'removeStep', index: 3 });
+    s = run(s, c, { type: 'toggleSteps', value: false });
+    expect(s.draft.steps).toBeUndefined();
+    expect(s.draft.riserCount).toBe(15);
+    const u = run(fresh(c), c, { type: 'setType', value: 'U' });
+    expect(run(u, c, { type: 'toggleSteps', value: true })).toBe(u);
+  });
+  it('add/remove/edit: max 40, min 1, last going optional and the previous last gets one', () => {
+    let s = run(fresh(c), c, { type: 'setRiserCount', value: 3 }, { type: 'toggleSteps', value: true });
+    s = run(s, c, { type: 'addStep' });
+    expect(s.draft.steps).toHaveLength(4);
+    expect(s.draft.steps![2]!.going).toBe(0.27);
+    expect(s.draft.steps![3]!.going).toBeUndefined();
+    expect(stairEditorValidation(s, c).ok).toBe(true);
+    for (let i = 0; i < 50; i++) s = run(s, c, { type: 'addStep' });
+    expect(s.draft.steps).toHaveLength(40);
+    for (let i = 0; i < 50; i++) s = run(s, c, { type: 'removeStep', index: 0 });
+    expect(s.draft.steps).toHaveLength(1);
+    expect(run(s, c, { type: 'removeStep', index: 9 })).toBe(s);
+  });
+  it('edit clamps and only the last going may be cleared', () => {
+    let s = run(fresh(c), c, { type: 'setRiserCount', value: 3 }, { type: 'toggleSteps', value: true });
+    s = run(s, c, { type: 'editStep', index: 0, patch: { rise: 1, going: 0.01, flatAfter: 99 } });
+    expect(s.draft.steps![0]).toEqual({ rise: 0.4, going: 0.15, flatAfter: 10 });
+    s = run(s, c, { type: 'editStep', index: 0, patch: { going: null, flatAfter: null } });
+    expect(s.draft.steps![0]).toEqual({ rise: 0.4, going: 0.15 }); // going kept, flat removed
+    s = run(s, c, { type: 'editStep', index: 2, patch: { going: 0.3 } });
+    s = run(s, c, { type: 'editStep', index: 2, patch: { going: null } });
+    expect(s.draft.steps![2]!.going).toBeUndefined();
+    expect(run(s, c, { type: 'editStep', index: 7, patch: { rise: 0.2 } })).toBe(s);
+  });
+  it('riser count, tread depth are inert while steps are on', () => {
+    const s = run(fresh(c), c, { type: 'toggleSteps', value: true });
+    expect(run(s, c, { type: 'setRiserCount', value: 5 })).toBe(s);
+    expect(run(s, c, { type: 'setTreadDepth', value: 0.3 })).toBe(s);
+  });
+  it('uneven sum shows in the steps sum and as RISER_COUNT warning', () => {
+    const s = run(fresh(c), c, { type: 'toggleSteps', value: true }, { type: 'editStep', index: 0, patch: { rise: 0.4 } });
+    expect(stairEditorStepsSum(s, c)!.sum).toBeGreaterThan(3);
+    expect(stairEditorWarnings(s, c).map((w) => w.code)).toContain('RISER_COUNT');
+  });
+});
+
+describe('reducer: placement', () => {
+  const c = ctx();
+  it('fit places and reports fits; nudge/rotate/flip/moveCentreTo keep consistency', () => {
+    const base = run(fresh(c), c, { type: 'setWidth', value: 0.75 }, { type: 'setRiserCount', value: 14 }, { type: 'setType', value: 'U' });
+    const poly = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]] as [number, number][];
+    expect(stairFits(base.draft, poly, 0, 2.8)).toBe(true);
+    const moved = run(base, c, { type: 'nudge', dx: 0, dz: 1 });
+    expect(stairEditorPlacement(moved, c).fitsLower).toBe(false);
+    expect(stairEditorPlacement(run(moved, c, { type: 'fit' }), c).fitsLower).toBe(true);
+    const rot = run(base, c, { type: 'rotate', quarterTurns: 1 });
+    expect(rot.draft.direction).not.toBe(base.draft.direction);
+    const flipped = run(base, c, { type: 'flip' });
+    expect(flipped.draft.turn).toBe('RIGHT');
+    const mc = run(base, c, { type: 'moveCentreTo', point: [2, 1] });
+    expect(mc.draft.origin).not.toEqual(base.draft.origin);
+  });
+  it('top edge outside the upper polygon is reported', () => {
+    // upper room only 1 m x 1 m: the top edge of a stair fitted in the 3 m hall lies outside
+    const c2 = ctx({ spaces: [sp('a', 'L0'), sp('b', 'L1', 1, 1)] as unknown as HomePlanInput['spaces'] });
+    const s = run(createStairEditorState(c2, { lowerSpaceId: 'a', upperSpaceId: 'b' }), c2, { type: 'setRiserCount', value: 10 });
+    const s2 = run(s, c2, { type: 'fit' });
+    expect(stairEditorPlacement(s2, c2).topEdgeInUpper).toBe(false);
+    expect(stairEditorPlacement(fresh(c), c).topEdgeInUpper).not.toBeNull();
+  });
+  it('fit without a polygon is a no-op', () => {
+    const s = createStairEditorState(c, { lowerSpaceId: null, upperSpaceId: null });
+    expect(run(s, c, { type: 'fit' })).toBe(s);
+    expect(stairEditorPlacement(s, c).fitsLower).toBeNull();
+  });
+  it('setSpaces on a new stair re-defaults the riser count for the new rise and refits', () => {
+    const c3 = ctx({
+      levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }, { id: 'L2', sortOrder: 2, elevation: 5.6 }],
+      spaces: [sp('a', 'L0'), sp('b', 'L1'), sp('c', 'L2')] as unknown as HomePlanInput['spaces'],
+    });
+    const s = createStairEditorState(c3, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    const s2 = run(s, c3, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'c' });
+    expect(s2.draft.riserCount).toBe(32);
+    expect(s2.upperSpaceId).toBe('c');
+  });
+  it('setSpaces on a stored stair keeps the params', () => {
+    const params = { version: 1, type: 'STRAIGHT', origin: [0.1, 0.4], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+    const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+    const s2 = run(s, c, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'a' });
+    expect(s2.draft).toEqual(s.draft);
+  });
+});
+
+describe('selectors', () => {
+  const c = ctx();
+  it('validation: schema issues carry a path', () => {
+    const s = fresh(c);
+    const bad = { ...s, draft: { ...s.draft, width: 9, steps: [{ rise: 0.2 }, { rise: 0.2 }] } };
+    const v = stairEditorValidation(bad, c);
+    expect(v.ok).toBe(false);
+    const paths = v.issues.filter((i) => i.code === 'SCHEMA').map((i) => i.path.join('.'));
+    expect(paths).toContain('width');
+    expect(paths).toContain('steps.0.going');
+    const badL = { ...s, draft: { ...s.draft, type: 'L' as const } };
+    expect(stairEditorValidation(badL, c).issues.map((i) => i.path.join('.'))).toEqual(expect.arrayContaining(['turn', 'flightSplit']));
+  });
+  it('validation: missing spaces and wrong floor order', () => {
+    const none = createStairEditorState(c, {});
+    expect(stairEditorValidation(none, c).issues.map((i) => i.code)).toContain('SPACES_MISSING');
+    const flipped = { ...fresh(c), lowerSpaceId: 'b', upperSpaceId: 'a' };
+    expect(stairEditorValidation(flipped, c).issues.map((i) => i.code)).toContain('FLOOR_HEIGHT');
+    expect(stairEditorWarnings(createStairEditorState(c, {}), c)).toEqual([]);
+  });
+  it('validation: 40 risers with a riser above 0.25 m is an error, 39 is not', () => {
+    const tall = ctx({
+      levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 10.4 }],
+    });
+    const s = fresh(tall);
+    expect(s.draft.riserCount).toBe(40); // 10.4 / 0.175 = 59 -> clamped
+    const v = stairEditorValidation(s, tall);
+    expect(v.issues.find((i) => i.code === 'RISER_LIMIT')).toMatchObject({ path: ['riserCount'] });
+    expect(stairEditorSavePayload(s, tall)).toBeNull();
+    const ok = ctx();
+    expect(stairEditorValidation(run(fresh(ok), ok, { type: 'setRiserCount', value: 40 }), ok).issues.map((i) => i.code)).not.toContain('RISER_LIMIT');
+  });
+  it('warnings come from stairWarnings (high riser)', () => {
+    const s = run(fresh(c), c, { type: 'setRiserCount', value: 10 });
+    expect(stairEditorWarnings(s, c).map((w) => w.code)).toContain('RISER_HIGH');
+  });
+  it('duplicate pair: another STAIR row, either order; the edited row itself does not count', () => {
+    const conn = (id: string, a: string, b: string, kind = 'STAIR') => ({ id, spaceAId: a, spaceBId: b, openingAId: null, openingBId: null, stale: false, kind });
+    const withDup = ctx({ connections: [conn('c9', 'a', 'b')] });
+    expect(stairEditorDuplicatePair(fresh(withDup), withDup)).toBe(true);
+    const rev = ctx({ connections: [conn('c9', 'b', 'a')] });
+    expect(stairEditorDuplicatePair(fresh(rev), rev)).toBe(true);
+    const self = ctx({ connections: [conn('c1', 'a', 'b')] });
+    expect(stairEditorDuplicatePair(createStairEditorState(self, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b' } }), self)).toBe(false);
+    const door = ctx({ connections: [conn('c2', 'a', 'b', 'DOOR')] });
+    expect(stairEditorDuplicatePair(fresh(door), door)).toBe(false);
+    expect(stairEditorDuplicatePair(fresh(c), c)).toBe(false);
+  });
+  it('rotated and offset spaces use home-frame polygons and heights', () => {
+    const c4 = ctx({
+      spaces: [sp('a', 'L0', 3, 1.64, { x: 10, z: 5 }), sp('b', 'L1', 3, 1.64, { x: 10, z: 5, elevation: 0.2 })] as unknown as HomePlanInput['spaces'],
+    });
+    const s = run(createStairEditorState(c4, { lowerSpaceId: 'a', upperSpaceId: 'b' }), c4, { type: 'setWidth', value: 0.75 }, { type: 'setRiserCount', value: 14 }, { type: 'setType', value: 'U' });
+    expect(stairEditorRise(s, c4)!.rise).toBeCloseTo(3.0, 9);
+    expect(s.draft.origin[0]).toBeGreaterThan(9);
+    expect(stairEditorPlacement(s, c4).fitsLower).toBe(true);
+  });
+});

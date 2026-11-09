@@ -183,3 +183,77 @@ export function wallsOf(polygon: readonly Vec2[]): WallSegment[] {
   }
   return walls;
 }
+
+export interface MinAreaRect {
+  centre: Vec2;
+  /** Direction of the long axis in plan (atan2(dz, dx)), in (-π/2, π/2]. */
+  angle: number;
+  /** Extent along the long axis (>= width). */
+  length: number;
+  width: number;
+}
+
+function convexHull(points: readonly Vec2[]): Vec2[] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o: Vec2, a: Vec2, b: Vec2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: Vec2[] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: Vec2[] = [];
+  for (const p of [...pts].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+/**
+ * Minimum-area bounding rectangle (rotating-edge method over the convex hull; one side lies on a hull edge). Works for
+ * concave polygons too (the hull bounds them). Degenerate input (fewer than 3 distinct points) gives a zero-size rect.
+ */
+export function minAreaRect(polygon: readonly Vec2[]): MinAreaRect {
+  const hull = convexHull(polygon);
+  if (hull.length < 3) {
+    const p = hull[0] ?? [0, 0];
+    return { centre: [p[0], p[1]], angle: 0, length: 0, width: 0 };
+  }
+  let best: { area: number; ux: number; uz: number; e1: number; e2: number; centre: Vec2 } | null = null;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!;
+    const b = hull[(i + 1) % hull.length]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-12) continue;
+    const ux = (b[0] - a[0]) / len;
+    const uz = (b[1] - a[1]) / len;
+    const vx = -uz;
+    const vz = ux;
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (const p of hull) {
+      const pu = p[0] * ux + p[1] * uz;
+      const pv = p[0] * vx + p[1] * vz;
+      if (pu < minU) minU = pu;
+      if (pu > maxU) maxU = pu;
+      if (pv < minV) minV = pv;
+      if (pv > maxV) maxV = pv;
+    }
+    const e1 = maxU - minU;
+    const e2 = maxV - minV;
+    const area = e1 * e2;
+    if (best === null || area < best.area - 1e-12) {
+      const cu = (minU + maxU) / 2;
+      const cv = (minV + maxV) / 2;
+      best = { area, ux, uz, e1, e2, centre: [cu * ux + cv * vx, cu * uz + cv * vz] };
+    }
+  }
+  if (best === null) return { centre: [hull[0]![0], hull[0]![1]], angle: 0, length: 0, width: 0 };
+  let angle = best.e1 >= best.e2 ? Math.atan2(best.uz, best.ux) : Math.atan2(best.ux, -best.uz);
+  if (angle > Math.PI / 2 + 1e-12) angle -= Math.PI;
+  else if (angle <= -Math.PI / 2 + 1e-12) angle += Math.PI;
+  if (Math.abs(angle) < 1e-12) angle = 0;
+  return { centre: best.centre, angle, length: Math.max(best.e1, best.e2), width: Math.min(best.e1, best.e2) };
+}

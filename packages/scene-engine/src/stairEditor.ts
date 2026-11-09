@@ -1,0 +1,370 @@
+import { spaceToHome, StairParamsSchema, type StairParams, type StairStep, type Vec2 } from '@keyif/scene-schema';
+import type { HomePlanInput, HomePlanSpace } from './homePlan';
+import {
+  STAIR_MAX_RISERS,
+  STAIR_MIN_RISERS,
+  defaultStairParams,
+  fitStair,
+  flipTurn,
+  nudgeStair,
+  pointInOrNearPolygon,
+  rotateStair,
+  stairFits,
+  stairWithCentre,
+  type StairType,
+} from './stairDefaults';
+import { stairLayout, stairWarnings, type StairWarning } from './stairs';
+
+/**
+ * P3-6c c1: the shared stair-editor state machine (pure; mobile and web both use it). The reducer takes the home
+ * (levels, spaces, connections; structural types) as its context, because fit / rise depend on it. Nothing is saved
+ * here: the draft lives in the state and `stored` is the row it came from (null for a new stair).
+ */
+export interface StairEditorStored {
+  /** The row's params as stored; null for a STAIR capture row without params (the editor then opens on defaults). */
+  params: unknown | null;
+  lowerSpaceId: string;
+  upperSpaceId: string | null;
+}
+export interface StairEditorState {
+  draft: StairParams;
+  lowerSpaceId: string | null;
+  upperSpaceId: string | null;
+  /** The connection being edited; null for a new stair. */
+  connectionId: string | null;
+  stored: StairEditorStored | null;
+}
+export type StairEditorContext = HomePlanInput;
+
+export type StairStepPatch = { rise?: number; going?: number | null; flatAfter?: number | null };
+export type StairEditorAction =
+  | { type: 'setType'; value: StairType }
+  | { type: 'setWidth'; value: number }
+  | { type: 'setRiserCount'; value: number }
+  | { type: 'setTreadDepth'; value: number }
+  | { type: 'setFlightSplit'; value: number }
+  | { type: 'setLandingDepth'; value: number }
+  | { type: 'setTurn'; value: 'LEFT' | 'RIGHT' }
+  | { type: 'toggleSteps'; value: boolean }
+  | { type: 'addStep' }
+  | { type: 'removeStep'; index: number }
+  | { type: 'editStep'; index: number; patch: StairStepPatch }
+  | { type: 'setSpaces'; lowerSpaceId: string | null; upperSpaceId: string | null }
+  | { type: 'fit' }
+  | { type: 'nudge'; dx: number; dz: number }
+  | { type: 'rotate'; quarterTurns: number }
+  | { type: 'flip' }
+  | { type: 'moveCentreTo'; point: Vec2 }
+  | { type: 'reset' };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const num = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
+
+// ---- context lookups -----------------------------------------------------------------------------------------------
+
+function spaceById(ctx: StairEditorContext, id: string | null): HomePlanSpace | undefined {
+  return id === null ? undefined : ctx.spaces.find((s) => s.id === id);
+}
+/** Floor height in the home frame: level.elevation + space.elevation; null when unknown or not finite. */
+export function stairSpaceFloorY(ctx: StairEditorContext, id: string | null): number | null {
+  const s = spaceById(ctx, id);
+  const l = s && ctx.levels.find((x) => x.id === s.levelId);
+  if (!s || !l) return null;
+  const y = l.elevation + s.elevation;
+  return Number.isFinite(y) ? y : null;
+}
+/** The space's room polygon in the home frame (spaceToHome); null when the space is unknown or has no polygon. */
+export function stairSpacePolygon(ctx: StairEditorContext, id: string | null): Vec2[] | null {
+  const s = spaceById(ctx, id);
+  const l = s && ctx.levels.find((x) => x.id === s.levelId);
+  if (!s || !l || s.room.floorPolygon.length < 3) return null;
+  return s.room.floorPolygon.map((p) => {
+    const h = spaceToHome(s, l.elevation, [p[0], p[1]]);
+    return [h.x, h.z] as Vec2;
+  });
+}
+
+export interface StairEditorRise {
+  lowerY: number;
+  upperY: number;
+  rise: number;
+}
+/** The level difference of the chosen spaces; null when a space or level is missing. */
+export function stairEditorRise(state: StairEditorState, ctx: StairEditorContext): StairEditorRise | null {
+  const lowerY = stairSpaceFloorY(ctx, state.lowerSpaceId);
+  const upperY = stairSpaceFloorY(ctx, state.upperSpaceId);
+  if (lowerY === null || upperY === null) return null;
+  return { lowerY, upperY, rise: upperY - lowerY };
+}
+const heights = (state: StairEditorState, ctx: StairEditorContext): { lowerY: number; upperY: number } => {
+  const r = stairEditorRise(state, ctx);
+  return r ? { lowerY: r.lowerY, upperY: r.upperY } : { lowerY: 0, upperY: 1 };
+};
+const validRise = (r: StairEditorRise | null) => r !== null && r.rise >= 0.1;
+
+// ---- init ----------------------------------------------------------------------------------------------------------
+
+export interface StairEditorInit {
+  /** The STAIR connection to edit; omit for a new stair. */
+  connection?: { id: string; spaceAId: string; spaceBId: string | null; params?: unknown };
+  /** New stair: the spaces to start with. */
+  lowerSpaceId?: string | null;
+  upperSpaceId?: string | null;
+}
+
+function placeDefault(state: StairEditorState, ctx: StairEditorContext): StairEditorState {
+  const rise = stairEditorRise(state, ctx);
+  let draft = state.draft;
+  const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
+  if (rise && validRise(rise) && poly) {
+    const f = fitStair(draft, poly, rise.lowerY, rise.upperY);
+    draft = { ...draft, origin: f.origin, direction: f.direction };
+  }
+  return { ...state, draft };
+}
+
+/**
+ * Opens the editor. New stair, or a row without (valid) params: defaults for the level difference, placed with
+ * `fitStair` in the lower space. A row with valid params starts on them (no automatic fit).
+ */
+export function createStairEditorState(ctx: StairEditorContext, init: StairEditorInit = {}): StairEditorState {
+  const c = init.connection;
+  const lowerSpaceId = c ? c.spaceAId : (init.lowerSpaceId ?? null);
+  const upperSpaceId = c ? c.spaceBId : (init.upperSpaceId ?? null);
+  const base = { lowerSpaceId, upperSpaceId, connectionId: c?.id ?? null };
+  const stored: StairEditorStored | null = c ? { params: c.params ?? null, lowerSpaceId: c.spaceAId, upperSpaceId: c.spaceBId } : null;
+  const parsed = c ? StairParamsSchema.safeParse(c.params) : null;
+  if (parsed?.success) return { ...base, draft: parsed.data, stored };
+  const rise = stairEditorRise({ ...base, draft: defaultStairParams('STRAIGHT', 0), stored }, ctx);
+  const draft = defaultStairParams('STRAIGHT', rise ? rise.rise : 2.8);
+  return placeDefault({ ...base, draft, stored }, ctx);
+}
+
+// ---- reducer -------------------------------------------------------------------------------------------------------
+
+const clampStep = (s: StairStep): StairStep => {
+  const out: StairStep = { rise: clamp(s.rise, 0.05, 0.4) };
+  if (s.going !== undefined) out.going = clamp(s.going, 0.15, 0.6);
+  if (s.flatAfter !== undefined && s.flatAfter > 0) out.flatAfter = clamp(s.flatAfter, 0, 10);
+  return out;
+};
+
+export function stairEditorReducer(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
+  const d = state.draft;
+  const { lowerY, upperY } = heights(state, ctx);
+  const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft });
+  const hasSteps = d.steps !== undefined;
+  switch (action.type) {
+    case 'reset':
+      return createStairEditorState(ctx, {
+        connection: state.stored
+          ? { id: state.connectionId ?? '', spaceAId: state.stored.lowerSpaceId, spaceBId: state.stored.upperSpaceId, params: state.stored.params }
+          : undefined,
+        lowerSpaceId: state.stored ? undefined : state.lowerSpaceId,
+        upperSpaceId: state.stored ? undefined : state.upperSpaceId,
+      });
+    case 'setType': {
+      if (action.value === d.type) return state;
+      const rise = stairEditorRise(state, ctx);
+      const keep: Partial<StairParams> = { ...d };
+      delete keep.steps; // switching type drops the per-step list (STRAIGHT -> L/U by schema; L/U -> STRAIGHT starts uniform)
+      if (d.steps) keep.riserCount = clamp(d.steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
+      const next = defaultStairParams(action.value, rise ? rise.rise : 2.8, keep);
+      return placeDefault({ ...state, draft: next }, ctx);
+    }
+    case 'setWidth': {
+      const width = clamp(num(action.value, d.width), 0.5, 3);
+      return withDraft({ ...d, width });
+    }
+    case 'setRiserCount': {
+      if (hasSteps) return state;
+      const n = clamp(Math.round(num(action.value, d.riserCount)), STAIR_MIN_RISERS, STAIR_MAX_RISERS);
+      const next: StairParams = { ...d, riserCount: n };
+      if (d.type !== 'STRAIGHT') next.flightSplit = clamp(d.flightSplit ?? Math.round(n / 2), 1, n - 1);
+      return withDraft(next);
+    }
+    case 'setTreadDepth':
+      return hasSteps ? state : withDraft({ ...d, treadDepth: clamp(num(action.value, d.treadDepth), 0.15, 0.5) });
+    case 'setFlightSplit':
+      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, flightSplit: clamp(Math.round(num(action.value, d.flightSplit ?? 1)), 1, d.riserCount - 1) });
+    case 'setLandingDepth':
+      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, landingDepth: clamp(num(action.value, d.landingDepth ?? d.width), 0.5, 3) });
+    case 'setTurn':
+      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, turn: action.value });
+    case 'toggleSteps': {
+      if (d.type !== 'STRAIGHT') return state;
+      if (action.value) {
+        if (hasSteps) return state;
+        const r = stairEditorRise(state, ctx);
+        const each = r && validRise(r) ? r.rise / d.riserCount : 0.175;
+        const steps: StairStep[] = Array.from({ length: d.riserCount }, (_, i) =>
+          clampStep(i < d.riserCount - 1 ? { rise: each, going: d.treadDepth } : { rise: each }),
+        );
+        return withDraft({ ...d, steps });
+      }
+      if (!d.steps) return state;
+      const goings = d.steps.slice(0, -1).map((s) => s.going ?? d.treadDepth);
+      const next: StairParams = { ...d, riserCount: clamp(d.steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS) };
+      if (goings.length > 0) next.treadDepth = clamp(goings.reduce((a, b) => a + b, 0) / goings.length, 0.15, 0.5);
+      delete next.steps;
+      return withDraft(next);
+    }
+    case 'addStep': {
+      if (!d.steps || d.steps.length >= 40) return state;
+      const steps = d.steps.map((s) => ({ ...s }));
+      const last = steps[steps.length - 1]!;
+      if (last.going === undefined) last.going = d.treadDepth;
+      steps.push({ rise: last.rise });
+      return withDraft({ ...d, steps });
+    }
+    case 'removeStep': {
+      if (!d.steps || d.steps.length <= 1 || action.index < 0 || action.index >= d.steps.length) return state;
+      return withDraft({ ...d, steps: d.steps.filter((_, i) => i !== action.index) });
+    }
+    case 'editStep': {
+      if (!d.steps || action.index < 0 || action.index >= d.steps.length) return state;
+      const isLast = action.index === d.steps.length - 1;
+      const cur = d.steps[action.index]!;
+      const next: StairStep = { ...cur };
+      const p = action.patch;
+      if (p.rise !== undefined && Number.isFinite(p.rise)) next.rise = p.rise;
+      if (p.going === null) {
+        if (isLast) delete next.going; // only the last step may have no going
+      } else if (p.going !== undefined && Number.isFinite(p.going)) next.going = p.going;
+      if (p.flatAfter === null) delete next.flatAfter;
+      else if (p.flatAfter !== undefined && Number.isFinite(p.flatAfter)) next.flatAfter = p.flatAfter;
+      const steps = d.steps.map((s, i) => (i === action.index ? clampStep(next) : s));
+      return withDraft({ ...d, steps });
+    }
+    case 'setSpaces': {
+      const next: StairEditorState = { ...state, lowerSpaceId: action.lowerSpaceId, upperSpaceId: action.upperSpaceId };
+      // A new stair (or a row without params) follows the new level difference: defaults for it, kept type/width/tread/turn, refitted.
+      if (state.stored === null || state.stored.params === null) {
+        const rise = stairEditorRise(next, ctx);
+        if (rise && validRise(rise)) {
+          const keep: Partial<StairParams> = { ...d };
+          delete keep.steps;
+          delete keep.riserCount;
+          delete keep.flightSplit;
+          return placeDefault({ ...next, draft: defaultStairParams(d.type, rise.rise, keep) }, ctx);
+        }
+      }
+      return next;
+    }
+    case 'fit': {
+      const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
+      if (!poly) return state;
+      const f = fitStair(d, poly, lowerY, upperY);
+      return withDraft({ ...d, origin: f.origin, direction: f.direction });
+    }
+    case 'nudge':
+      return withDraft(nudgeStair(d, num(action.dx, 0), num(action.dz, 0)));
+    case 'rotate':
+      return withDraft(rotateStair(d, Math.round(num(action.quarterTurns, 0)), lowerY, upperY));
+    case 'flip':
+      return withDraft(flipTurn(d, lowerY, upperY));
+    case 'moveCentreTo':
+      return Number.isFinite(action.point[0]) && Number.isFinite(action.point[1])
+        ? withDraft(stairWithCentre(d, action.point, lowerY, upperY))
+        : state;
+  }
+}
+
+// ---- selectors -----------------------------------------------------------------------------------------------------
+
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => {
+    if (x && typeof x === 'object' && !Array.isArray(x)) {
+      return Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([, y]) => y !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+    }
+    return x;
+  });
+}
+
+/**
+ * True when Save has something to send: always for a new stair or a row without params; otherwise when the draft or
+ * the spaces differ from the stored row (changing a value and changing it back is not dirty).
+ */
+export function stairEditorDirty(state: StairEditorState): boolean {
+  const s = state.stored;
+  if (s === null || s.params === null) return true;
+  if (s.lowerSpaceId !== state.lowerSpaceId || s.upperSpaceId !== state.upperSpaceId) return true;
+  const parsed = StairParamsSchema.safeParse(s.params);
+  return !parsed.success || stable(parsed.data) !== stable(state.draft);
+}
+
+export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT';
+export interface StairEditorIssue {
+  code: StairEditorErrorCode;
+  /** Field path into the params for SCHEMA issues (as StairParamsSchema reports it), else []. */
+  path: (string | number)[];
+  message: string;
+}
+
+export function stairEditorValidation(state: StairEditorState, ctx: StairEditorContext): { ok: boolean; issues: StairEditorIssue[] } {
+  const issues: StairEditorIssue[] = [];
+  const parsed = StairParamsSchema.safeParse(state.draft);
+  if (!parsed.success) for (const i of parsed.error.issues) issues.push({ code: 'SCHEMA', path: i.path.map((p) => (typeof p === 'symbol' ? String(p) : p)), message: i.message });
+  const r = stairEditorRise(state, ctx);
+  if (r === null) issues.push({ code: 'SPACES_MISSING', path: [], message: 'Choose both spaces' });
+  else if (r.rise < 0.1) issues.push({ code: 'FLOOR_HEIGHT', path: [], message: 'The upper floor must be at least 0.10 m above the lower one' });
+  else if (state.draft.steps === undefined && state.draft.riserCount >= STAIR_MAX_RISERS && r.rise / state.draft.riserCount > 0.25 + 1e-9)
+    issues.push({ code: 'RISER_LIMIT', path: ['riserCount'], message: 'Even 40 risers leave a riser above 0.25 m' });
+  return { ok: issues.length === 0, issues };
+}
+
+/** Comfort warnings for the draft (empty while the spaces or the rise are not usable). */
+export function stairEditorWarnings(state: StairEditorState, ctx: StairEditorContext): StairWarning[] {
+  const r = stairEditorRise(state, ctx);
+  if (!r) return [];
+  if (!StairParamsSchema.safeParse(state.draft).success) return [];
+  return stairWarnings(state.draft, r.lowerY, r.upperY);
+}
+
+export interface StairEditorPlacement {
+  /** Footprint inside the lower space's polygon; null when that polygon is unknown. */
+  fitsLower: boolean | null;
+  /** The top edge (vertices and midpoint) inside the upper space's polygon; null when unknown. */
+  topEdgeInUpper: boolean | null;
+}
+export function stairEditorPlacement(state: StairEditorState, ctx: StairEditorContext): StairEditorPlacement {
+  const r = stairEditorRise(state, ctx);
+  const lowerPoly = stairSpacePolygon(ctx, state.lowerSpaceId);
+  const upperPoly = stairSpacePolygon(ctx, state.upperSpaceId);
+  const { lowerY, upperY } = heights(state, ctx);
+  const fitsLower = lowerPoly ? stairFits(state.draft, lowerPoly, lowerY, upperY) : null;
+  let topEdgeInUpper: boolean | null = null;
+  if (upperPoly && r && validRise(r)) {
+    const e = stairLayout(state.draft, lowerY, upperY).topEdge;
+    topEdgeInUpper = e
+      ? [e[0], e[1], [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2] as Vec2].every((p) => pointInOrNearPolygon(p, upperPoly))
+      : null;
+  }
+  return { fitsLower, topEdgeInUpper };
+}
+
+/** Another STAIR connection already links the same two spaces (either order): a warning, never blocking. */
+export function stairEditorDuplicatePair(state: StairEditorState, ctx: StairEditorContext): boolean {
+  if (state.lowerSpaceId === null || state.upperSpaceId === null) return false;
+  const a = state.lowerSpaceId;
+  const b = state.upperSpaceId;
+  return ctx.connections.some(
+    (c) =>
+      c.kind === 'STAIR' &&
+      c.id !== state.connectionId &&
+      ((c.spaceAId === a && c.spaceBId === b) || (c.spaceAId === b && c.spaceBId === a)),
+  );
+}
+
+/** Sum of the steps' rises vs the level difference (steps mode); null outside steps mode or without spaces. */
+export function stairEditorStepsSum(state: StairEditorState, ctx: StairEditorContext): { sum: number; rise: number } | null {
+  const r = stairEditorRise(state, ctx);
+  if (!state.draft.steps || !r) return null;
+  return { sum: state.draft.steps.reduce((a, s) => a + s.rise, 0), rise: r.rise };
+}
+
+/** The request body for save, or null while the draft is invalid or unchanged. */
+export function stairEditorSavePayload(state: StairEditorState, ctx: StairEditorContext): { params: StairParams; spaceAId: string; spaceBId: string } | null {
+  if (!stairEditorDirty(state) || !stairEditorValidation(state, ctx).ok) return null;
+  return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId! };
+}
