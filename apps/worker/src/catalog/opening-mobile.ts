@@ -139,5 +139,11 @@ export async function buildOpeningMobileGlb(
 ): Promise<Buffer> {
   const doc = await readGlb(primary);
   if (mode === 'merged') mergeGlassPanes(doc);
-  return (await buildMobileDerivative(doc, MOBILE_BUDGET, primary.length)).buffer;
+  // `merged` keeps material identities: `dedup` would otherwise merge distinct materials with identical factors (white Frame, Sash, Panel, Hinge) into
+  // one and drop their names, which the merged glass rule (`openingMobileGlassMismatch`) reads as a lost material.
+  return (
+    await buildMobileDerivative(doc, MOBILE_BUDGET, primary.length, undefined, {
+      keepMaterials: mode === 'merged',
+    })
+  ).buffer;
 }

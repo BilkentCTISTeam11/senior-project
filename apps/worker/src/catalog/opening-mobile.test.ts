@@ -5,6 +5,7 @@ import { readGlb, writeGlb } from '../glb.js';
 import { inspectModelBuffer } from './inspect-core.js';
 import { buildOpeningMobileGlb, mergeGlassPanes } from './opening-mobile.js';
 import { buildOpeningGlb, windowParts } from './testing/opening-fixtures.js';
+import { openingMobileGlassMismatch } from '@keyif/catalog-manifest/opening-sets';
 
 /** CV2-16g2a rev 2 section 8.6: the mobile derivative merges the two Glass panes into one Glass primitive and drops Spacer. */
 const NAME = 'pencere-vasistas-beyaz-90x120';
@@ -130,6 +131,49 @@ describe('opening mobile derivative: glass merge (CV2-16g2a)', () => {
       mixed.createAccessor().setType('VEC2').setArray(new Float32Array(48)),
     );
     expect(() => mergeGlassPanes(mixed)).toThrow('opening_mobile_glass_merge_failed');
+  });
+
+  describe('white-style models: distinct materials with identical factors (beyaz Frame, Sash, Panel, Hinge)', () => {
+    const WHITE = [0.8, 0.8, 0.78, 1] as [number, number, number, number];
+    const NAMES = ['Frame', 'Sash', 'Panel', 'Hinge'];
+    /** Four distinct material objects, same colour, roughness and metallic: what `dedup` merges into one in the generic derivation. */
+    async function whiteWindow() {
+      const extra = windowParts(NAME);
+      const frame = extra.find((p) => p.material === 'Frame')!;
+      for (const [i, material] of ['Sash', 'Panel', 'Hinge'].entries())
+        extra.push({
+          material,
+          min: [frame.min[0] + 0.02 * (i + 1), 0.3, 0.036],
+          max: [frame.min[0] + 0.02 * (i + 1) + 0.01, 0.4, 0.04],
+        });
+      const doc = await readGlb(await buildOpeningGlb(extra));
+      for (const material of doc.getRoot().listMaterials())
+        if (NAMES.includes(material.getName()))
+          material.setBaseColorFactor(WHITE).setRoughnessFactor(0.38).setMetallicFactor(0);
+      return writeGlb(doc);
+    }
+    it('merged mode keeps the four materials with their names, and the merged glass rule passes', async () => {
+      const primary = await whiteWindow();
+      const p = await names(primary);
+      expect(p.primitiveMaterialNames).toEqual(expect.arrayContaining(NAMES));
+      const mobile = await names(await buildOpeningMobileGlb(primary, 'merged'));
+      expect(mobile.primitiveMaterialNames).toEqual([
+        'Frame',
+        'Glass',
+        'Handle',
+        'Hinge',
+        'Panel',
+        'Sash',
+        'Sill',
+      ]);
+      expect(mobile.glassPrimitiveCount).toBe(1);
+      expect(openingMobileGlassMismatch('merged', p, mobile)).toBe(false);
+    });
+    it('identical mode (g1a, g3a) stays exactly as today: the generic dedup still merges them', async () => {
+      const primary = await whiteWindow();
+      const mobile = await names(await buildOpeningMobileGlb(primary, 'identical'));
+      expect(mobile.primitiveMaterialNames!.filter((n) => NAMES.includes(n))).toHaveLength(1);
+    });
   });
 
   describe('two distinct Glass materials', () => {
