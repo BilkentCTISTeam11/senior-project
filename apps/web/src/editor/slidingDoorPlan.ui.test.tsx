@@ -20,18 +20,20 @@ const room: RoomDocument = {
   ],
   capturedObjects: [], raisedAreas: [], ceilingAreas: [],
 };
-const product = (id: string, operation: 'SINGLE_LEAF' | 'SLIDING', openingType: 'DOOR' | 'WINDOW' = 'DOOR', available = true): EditorProduct =>
+const product = (id: string, operation: 'SINGLE_LEAF' | 'SLIDING', openingType: 'DOOR' | 'WINDOW' = 'DOOR', available = true, slideDepth: number | null = operation === 'SLIDING' ? 0.1 : null): EditorProduct =>
   ({
     id, slug: id, name: id, price: 0, currency: 'TRY', width: 0.9, depth: 0.1, height: 2.1, anchorType: 'WALL', allowedAnchors: ['WALL'],
     categorySlug: 'kapi', fixtureType: 'NONE', thumbnailUrl: null, available, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
     asset: null, assetVersions: [],
-    opening: { productId: id, openingType, operation, slideDepth: operation === 'SLIDING' ? 0.1 : null, stackHint: operation === 'SLIDING' ? 'LEFT' : null },
+    opening: { productId: id, openingType, operation, slideDepth, stackHint: operation === 'SLIDING' ? 'LEFT' : null },
   }) as unknown as EditorProduct;
 const products = {
   slider: product('slider', 'SLIDING'),
   hinged: product('hinged', 'SINGLE_LEAF'),
   windowSlider: product('windowSlider', 'SLIDING', 'WINDOW'),
   delisted: product('delisted', 'SLIDING', 'DOOR', false),
+  noDepth: product('noDepth', 'SLIDING', 'DOOR', true, null),
+  zeroDepth: product('zeroDepth', 'SLIDING', 'DOOR', true, 0),
 };
 const sceneWith = (openings: SceneDocument['openings']): SceneDocument => ({ ...emptyScene('room'), openings });
 
@@ -71,6 +73,11 @@ describe('FloorPlanView door arc (CV2-16g1b-0)', () => {
     expect(arcCount([{ openingId: 'door', productId: 'windowSlider' }])).toBe(1);
     expect(arcCount([{ openingId: 'door', productId: 'delisted' }])).toBe(1);
   });
+
+  it('keeps the arc of a sliding product with no slide depth (no clearance zone)', () => {
+    expect(arcCount([{ openingId: 'door', productId: 'noDepth' }])).toBe(1);
+    expect(arcCount([{ openingId: 'door', productId: 'zeroDepth' }])).toBe(1);
+  });
 });
 
 describe('isSlidingDoor', () => {
@@ -81,5 +88,6 @@ describe('isSlidingDoor', () => {
     expect(isSlidingDoor(sceneWith([{ openingId: 'door', productId: 'hinged' }]), door, products)).toBe(false);
     expect(isSlidingDoor(sceneWith([]), door, products)).toBe(false);
     expect(isSlidingDoor(sceneWith([{ openingId: 'win', productId: 'slider' }]), win, products)).toBe(false);
+    expect(isSlidingDoor(sceneWith([{ openingId: 'door', productId: 'noDepth' }]), door, products)).toBe(false);
   });
 });

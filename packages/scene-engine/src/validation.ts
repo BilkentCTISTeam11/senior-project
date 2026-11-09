@@ -448,9 +448,13 @@ export interface ItemCheckContext {
 }
 
 /**
- * CV2-16g1b-0: the ids of the door openings whose fitted product slides. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT on a
- * SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing (its own area is the
- * sliding clearance, judged by `DOOR_SLIDE_CLEARANCE`). A product of the wrong opening type is ignored, as `openingProductIssues` ignores it.
+ * CV2-16g1b-0: the ids of the outer-wall door openings whose fitted product slides. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT
+ * on a SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing; its own area is the
+ * sliding clearance (`effectiveDoorClearance`), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
+ * - an interior-wall door (`openingProductIssues` builds the zone for outer-wall openings only, until G1b-1) and
+ * - a sliding product with no `slideDepth` (the zone is empty).
+ * A product of the wrong opening type is ignored, as `openingProductIssues` ignores it. Like the editor's `find`, the first finish of an opening wins
+ * (the schema does not forbid two).
  */
 export function slidingDoorIds(
   room: RoomDocument,
@@ -460,9 +464,20 @@ export function slidingDoorIds(
   const ids = new Set<string>();
   if (!scene.openings?.length) return ids;
   const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
+  const seen = new Set<string>();
   for (const finish of scene.openings) {
+    if (seen.has(finish.openingId)) continue;
+    seen.add(finish.openingId);
     const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;
-    if (spec?.operation === 'SLIDING' && spec.openingType === 'DOOR' && byId.get(finish.openingId)?.type === 'DOOR') ids.add(finish.openingId);
+    const opening = byId.get(finish.openingId);
+    if (
+      spec?.operation === 'SLIDING' &&
+      spec.openingType === 'DOOR' &&
+      (spec.slideDepth ?? 0) > 0 &&
+      opening?.type === 'DOOR' &&
+      'wallIndex' in opening
+    )
+      ids.add(finish.openingId);
   }
   return ids;
 }
@@ -517,7 +532,7 @@ function itemCheckContext(
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
     }
     // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
-    if (o.type === 'DOOR' && o.swing !== 'NONE' && !sliding.has(o.id)) {
+    if (o.type === 'DOOR' && o.swing !== 'NONE') {
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
     }

@@ -292,6 +292,16 @@ Verdict APPROVE WITH CHANGES. Numbers refer to the review's list.
 - Sürme daylight is scaled by the fixed glazed share (`lighting.ts:857` path, the glass bounds of the shut model).
 - §4.4 gets an explicit **node-translation test**: after `buildMobileDerivative`, translating a `Slide_*` node by Δ in its parent space moves exactly that node's vertices by Δ in world space, for a quantised (meshopt) node.
 
+### 9.11 G1b-0 known gaps (as built, after the review)
+
+What G1b-0 removes is the quarter arc of an **outer-wall** door whose fitted product is SLIDING **with `slideDepth` > 0** (`slidingDoorIds`, `isSlidingDoor`): no arc, no `DOOR_SWING`, in validation, the editor 3D overlay and the editor plan. The arc stays wherever no clearance zone stands in for it:
+- **Interior-wall sliding doors keep the arc.** `openingProductIssues` builds the `DOOR_SLIDE_CLEARANCE` zone for outer-wall openings only; G1b-1 adds a structure clearance and then drops the arc for them too (validation, `RoomShell` interior `ArcOverlay`).
+- **A sliding product with no `slideDepth`** (null or <= 0) keeps the arc: `effectiveDoorClearance` is empty for it.
+- **`validateStructures` / `STRUCTURE_DOOR_SWING`** still uses the quarter arc for sliding doors. It moves to G1b-1 with a signature change (it needs the products map); pocket doors need it.
+- **A delisted sliding product:** the editor keeps the arc (the procedural swinging leaf is drawn), but validation has no availability flag and skips it. Fix in G1b-1a-i: an availability flag on `ProductDims`/`openingSpec` from `productDimsOf`.
+- **The AI pipeline's `validateScene`** has no opening products, so it keeps the arc. Conservative and accepted.
+- **Duplicate finishes:** the schema allows two finishes with one `openingId`; `slidingDoorIds` uses the first, like the web `find` (`openingProductIssues` still judges every finish).
+
 ## 10. Out of scope
 - Double barn (bypass), folding (katlanır), accordion, shutters, sliding windows, roof windows.
 - Hinged-swing animation; sound/physics; door collision with the room mesh beyond the clearance zone.

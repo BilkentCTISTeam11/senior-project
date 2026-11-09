@@ -578,12 +578,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     const walls = new Map((room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
     return (room.structureOpenings ?? []).flatMap((o) => {
       const host = walls.get(o.structureId);
-      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host || isSlidingDoor({ openings: openingFinishes }, o, products)) return [];
+      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host) return [];
       const faces = interiorWallFaces(host);
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       return [{ id: o.id, points: swingArc(face, o, face.inwardNormal) as [number, number][] }];
     });
-  }, [room, openingFinishes, products]);
+  }, [room]);
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({
