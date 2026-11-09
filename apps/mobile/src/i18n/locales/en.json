@@ -574,7 +574,12 @@
           "RISER_UNEVEN": "Risers differ by {{cm}} cm; even risers are safer.",
           "RISER_COUNT": "The risers add up to {{cm}} cm, which does not match the floor difference.",
           "RISE_INVALID": "The two spaces need floor heights at least 10 cm apart.",
-          "STAIRWELL_UNDER_WALL": "The stairwell opening lies under an upper-floor wall; consult a structural engineer."
+          "STAIRWELL_UNDER_WALL": "The stairwell opening lies under an upper-floor wall; consult a structural engineer.",
+          "WINDER_NARROW": "A winder's narrow end is {{cm}} cm; below 10 cm is unsafe.",
+          "WINDER_GOING": "A winder is {{cm}} cm deep on the walking line; below 27 cm is tight.",
+          "WINDERS_UNFIT": "Winders need {{count}} risers and do not fit; a flat landing is drawn instead.",
+          "WELL_COLUMN_CLAMPED": "The column was reduced to {{cm}} cm so it does not touch the winder steps.",
+          "STRUCTURAL_NOTE": "A column or full infill reaches the upper floor slab; a structural engineer's opinion is needed."
         },
         "issues": {
           "SPACES_MISSING": "Choose both spaces.",
@@ -599,7 +604,8 @@
           "params": "The server refused the {{field}}. Change it and save again.",
           "floorHeight": "The two spaces need floor heights at least 10 cm apart.",
           "invalid": "This staircase can't be saved with these values.",
-          "conflict": "The home changed elsewhere. It was reloaded and your changes are kept; check them and save again."
+          "conflict": "The home changed elsewhere. It was reloaded and your changes are kept; check them and save again.",
+          "downgrade": "This staircase was saved with a newer version; update the app."
         },
         "save": "Save",
         "cancel": "Cancel",
@@ -640,6 +646,102 @@
           "title": "Discard your changes?",
           "keep": "Keep editing",
           "discard": "Discard"
+        },
+        "v2": {
+          "readOnly": {
+            "NEWER_VERSION": "This staircase was edited in a newer version; update the app. It is view-only for now.",
+            "INVALID": "This staircase's saved measurements could not be read. You can replace them with defaults.",
+            "replace": "Replace with defaults"
+          },
+          "merdiven": {
+            "title": "Staircase turn",
+            "landing": "Turn type",
+            "landingFlat": "Landing",
+            "landingWinders": "Winders",
+            "winderCount": "Winders per quarter turn",
+            "innerRadius": "Inner core radius",
+            "flightGap": "Flight gap"
+          },
+          "goz": {
+            "title": "Well",
+            "needsGap": "The well needs a flight gap.",
+            "mode": "Well",
+            "open": "Open",
+            "column": "Column",
+            "infill": "Filled",
+            "shape": "Column shape",
+            "square": "Square",
+            "round": "Round",
+            "size": "Column size",
+            "infillKind": "Infill",
+            "lowWall": "Low wall",
+            "full": "Full",
+            "height": "Wall height",
+            "handrailOnTop": "Handrail on top",
+            "columnNeedsGap": "Increase the gap between flights to add a column (at least 11 cm)."
+          },
+          "korkuluk": {
+            "title": "Railings",
+            "inner": "Inner side",
+            "outer": "Outer side",
+            "type": "Type",
+            "kinds": {
+              "NONE": "None",
+              "BALUSTER": "Balusters",
+              "GLASS": "Glass",
+              "BAR": "Bars"
+            },
+            "height": "Height",
+            "spacing": "Baluster spacing",
+            "edgeHeight": "Edge height",
+            "wallHandrail": "Wall handrail",
+            "wall": {
+              "NONE": "None",
+              "LEFT": "Left",
+              "RIGHT": "Right",
+              "BOTH": "Both sides"
+            },
+            "newels": "Newel posts",
+            "newelAt": {
+              "NONE": "None",
+              "START": "At the start",
+              "TURNS": "At the turns",
+              "START_TURNS": "Start and turns"
+            },
+            "finial": "Finial",
+            "finialFlat": "Flat",
+            "finialBall": "Ball",
+            "guard": "Guard around the upper stairwell"
+          },
+          "yonetmelik": {
+            "show": "Regulations",
+            "hide": "Hide regulations",
+            "hasLift": "There is a lift",
+            "empty": "Nothing to measure yet.",
+            "note": "This is a guide only; verify against the regulation text.",
+            "status": {
+              "OK": "Compliant",
+              "FAIL": "Non-compliant",
+              "UNKNOWN": "Unknown"
+            },
+            "value": "Measured: {{cm}} cm",
+            "valueBlondel": "Measured: {{cm}} cm",
+            "limit": "Limit: {{limit}}",
+            "measuredAt": "Measured at: {{at}}",
+            "items": {
+              "RISER_MAX": "Riser height",
+              "GOING_MIN": "Tread depth",
+              "BLONDEL": "2 × riser + tread",
+              "WIDTH_MIN": "Stair width",
+              "NOSING": "Nosing",
+              "WINDER_NARROW": "Winder narrow end",
+              "WINDER_WALKLINE": "Winder walking line",
+              "EDGE_RAILING": "Landing and well guard",
+              "FLIGHT_RAILING": "Flight railing",
+              "BALUSTER_GAP": "Railing gap",
+              "WALL_HANDRAIL": "Wall handrail"
+            }
+          }
         }
       }
     }
@@ -1709,17 +1811,38 @@
       "MOVED_TOO_FAST": "You moved quickly at times. Slower scans are more accurate."
     },
     "sections": {
-      "livingRoom": "living room", "bedroom": "bedroom", "bathroom": "bathroom",
-      "kitchen": "kitchen", "diningRoom": "dining room", "unidentified": "unidentified"
+      "livingRoom": "living room",
+      "bedroom": "bedroom",
+      "bathroom": "bathroom",
+      "kitchen": "kitchen",
+      "diningRoom": "dining room",
+      "unidentified": "unidentified"
     },
     "categories": {
-      "storage": "cabinet", "refrigerator": "refrigerator", "stove": "stove", "bed": "bed",
-      "sink": "sink", "washerdryer": "washer/dryer", "toilet": "toilet", "bathtub": "bathtub",
-      "oven": "oven", "dishwasher": "dishwasher", "table": "table", "sofa": "sofa",
-      "chair": "chair", "fireplace": "fireplace", "television": "television", "stairs": "stairs",
-      "unknown": "unknown item", "lShapedSofa": "L-shaped sofa", "armchair": "armchair",
-      "coffeeTable": "coffee table", "diningTable": "dining table", "shelf": "shelf",
-      "cabinet": "cabinet", "stool": "stool"
+      "storage": "cabinet",
+      "refrigerator": "refrigerator",
+      "stove": "stove",
+      "bed": "bed",
+      "sink": "sink",
+      "washerdryer": "washer/dryer",
+      "toilet": "toilet",
+      "bathtub": "bathtub",
+      "oven": "oven",
+      "dishwasher": "dishwasher",
+      "table": "table",
+      "sofa": "sofa",
+      "chair": "chair",
+      "fireplace": "fireplace",
+      "television": "television",
+      "stairs": "stairs",
+      "unknown": "unknown item",
+      "lShapedSofa": "L-shaped sofa",
+      "armchair": "armchair",
+      "coffeeTable": "coffee table",
+      "diningTable": "dining table",
+      "shelf": "shelf",
+      "cabinet": "cabinet",
+      "stool": "stool"
     },
     "level": {
       "title": "Level change",

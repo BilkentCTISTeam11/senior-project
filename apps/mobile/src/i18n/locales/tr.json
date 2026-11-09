@@ -571,7 +571,12 @@
           "RISER_UNEVEN": "Rıhtlar arasında {{cm}} cm fark var; eşit rıht daha güvenli.",
           "RISER_COUNT": "Rıhtların toplamı {{cm}} cm; kat farkıyla uyuşmuyor.",
           "RISE_INVALID": "İki alanın kat yüksekliği en az 10 cm farklı olmalı.",
-          "STAIRWELL_UNDER_WALL": "Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir."
+          "STAIRWELL_UNDER_WALL": "Merdiven boşluğu üst kattaki bir duvarın altına denk geliyor; statik mühendis görüşü gerekir.",
+          "WINDER_NARROW": "Balansman basamağının dar ucu {{cm}} cm; 10 cm altı tehlikeli.",
+          "WINDER_GOING": "Balansman basamağı yürüme hattında {{cm}} cm; 27 cm altı dar.",
+          "WINDERS_UNFIT": "Balansman için {{count}} basamak gerekir; sığmadığı için düz sahanlık çizildi.",
+          "WELL_COLUMN_CLAMPED": "Kolon, balansman basamaklarına değmemesi için {{cm}} cm'ye küçültüldü.",
+          "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir."
         },
         "issues": {
           "SPACES_MISSING": "İki alanı da seç.",
@@ -596,7 +601,8 @@
           "params": "Sunucu şu değeri kabul etmedi: {{field}}. Değiştirip tekrar kaydet.",
           "floorHeight": "İki alanın kat yüksekliği en az 10 cm farklı olmalı.",
           "invalid": "Bu merdiven bu değerlerle kaydedilemiyor.",
-          "conflict": "Ev başka bir yerde değişti. Yeniden yüklendi, değişikliklerin korundu; kontrol edip tekrar kaydet."
+          "conflict": "Ev başka bir yerde değişti. Yeniden yüklendi, değişikliklerin korundu; kontrol edip tekrar kaydet.",
+          "downgrade": "Bu merdiven daha yeni bir sürümle kaydedilmiş; uygulamayı güncelleyin."
         },
         "save": "Kaydet",
         "cancel": "Vazgeç",
@@ -637,6 +643,102 @@
           "title": "Değişiklikler atılsın mı?",
           "keep": "Düzenlemeye devam",
           "discard": "At"
+        },
+        "v2": {
+          "readOnly": {
+            "NEWER_VERSION": "Bu merdiven yeni bir sürümde düzenlenmiş; güncelleyin. Şimdilik yalnızca görüntülenebilir.",
+            "INVALID": "Bu merdivenin kayıtlı ölçüleri okunamadı. İstersen varsayılanlarla değiştirebilirsin.",
+            "replace": "Varsayılanla değiştir"
+          },
+          "merdiven": {
+            "title": "Merdiven",
+            "landing": "Dönüş türü",
+            "landingFlat": "Sahanlık",
+            "landingWinders": "Balansman",
+            "winderCount": "Çeyrek başına balansman",
+            "innerRadius": "İç çekirdek yarıçapı",
+            "flightGap": "Kol aralığı"
+          },
+          "goz": {
+            "title": "Göz",
+            "needsGap": "Göz için kol aralığı gerekir.",
+            "mode": "Göz",
+            "open": "Açık",
+            "column": "Kolon",
+            "infill": "Dolu",
+            "shape": "Kolon şekli",
+            "square": "Kare",
+            "round": "Yuvarlak",
+            "size": "Kolon boyu",
+            "infillKind": "Dolgu",
+            "lowWall": "Alçak duvar",
+            "full": "Tam",
+            "height": "Duvar yüksekliği",
+            "handrailOnTop": "Üstünde küpeşte",
+            "columnNeedsGap": "Kolon için kollar arası boşluğu artırın (en az 11 cm)."
+          },
+          "korkuluk": {
+            "title": "Korkuluk",
+            "inner": "İç taraf",
+            "outer": "Dış taraf",
+            "type": "Tür",
+            "kinds": {
+              "NONE": "Yok",
+              "BALUSTER": "Dikme",
+              "GLASS": "Cam",
+              "BAR": "Çubuk"
+            },
+            "height": "Yükseklik",
+            "spacing": "Dikme aralığı",
+            "edgeHeight": "Kenar yüksekliği",
+            "wallHandrail": "Duvar küpeşte",
+            "wall": {
+              "NONE": "Yok",
+              "LEFT": "Sol",
+              "RIGHT": "Sağ",
+              "BOTH": "İki taraf"
+            },
+            "newels": "Babalar",
+            "newelAt": {
+              "NONE": "Yok",
+              "START": "Başta",
+              "TURNS": "Dönüşlerde",
+              "START_TURNS": "Başta ve dönüşlerde"
+            },
+            "finial": "Topuz",
+            "finialFlat": "Düz",
+            "finialBall": "Top",
+            "guard": "Üst kat boşluğunda korkuluk"
+          },
+          "yonetmelik": {
+            "show": "Yönetmelik",
+            "hide": "Yönetmeliği gizle",
+            "hasLift": "Asansör var",
+            "empty": "Ölçülecek veri yok.",
+            "note": "Rehber niteliğindedir; yönetmelik metninden doğrulayın.",
+            "status": {
+              "OK": "Uyumlu",
+              "FAIL": "Uyumsuz",
+              "UNKNOWN": "Bilinmiyor"
+            },
+            "value": "Ölçülen: {{cm}} cm",
+            "valueBlondel": "Ölçülen: {{cm}} cm",
+            "limit": "Sınır: {{limit}}",
+            "measuredAt": "Ölçüm yeri: {{at}}",
+            "items": {
+              "RISER_MAX": "Rıht yüksekliği",
+              "GOING_MIN": "Basamak derinliği",
+              "BLONDEL": "2 × rıht + basamak",
+              "WIDTH_MIN": "Merdiven genişliği",
+              "NOSING": "Basamak burnu",
+              "WINDER_NARROW": "Balansman dar ucu",
+              "WINDER_WALKLINE": "Balansman yürüme hattı",
+              "EDGE_RAILING": "Sahanlık ve boşluk korkuluğu",
+              "FLIGHT_RAILING": "Kol korkuluğu",
+              "BALUSTER_GAP": "Korkuluk boşluğu",
+              "WALL_HANDRAIL": "Duvar küpeşte"
+            }
+          }
         }
       }
     }
@@ -1701,17 +1803,38 @@
       "MOVED_TOO_FAST": "Zaman zaman hızlı hareket ettin. Yavaş tarama daha doğru olur."
     },
     "sections": {
-      "livingRoom": "salon", "bedroom": "yatak odası", "bathroom": "banyo",
-      "kitchen": "mutfak", "diningRoom": "yemek alanı", "unidentified": "tanımlanamayan"
+      "livingRoom": "salon",
+      "bedroom": "yatak odası",
+      "bathroom": "banyo",
+      "kitchen": "mutfak",
+      "diningRoom": "yemek alanı",
+      "unidentified": "tanımlanamayan"
     },
     "categories": {
-      "storage": "dolap", "refrigerator": "buzdolabı", "stove": "ocak", "bed": "yatak",
-      "sink": "lavabo", "washerdryer": "çamaşır/kurutma makinesi", "toilet": "klozet", "bathtub": "küvet",
-      "oven": "fırın", "dishwasher": "bulaşık makinesi", "table": "masa", "sofa": "kanepe",
-      "chair": "sandalye", "fireplace": "şömine", "television": "televizyon", "stairs": "merdiven",
-      "unknown": "bilinmeyen eşya", "lShapedSofa": "L kanepe", "armchair": "tekli koltuk",
-      "coffeeTable": "orta sehpa", "diningTable": "yemek masası", "shelf": "raf",
-      "cabinet": "dolap", "stool": "tabure"
+      "storage": "dolap",
+      "refrigerator": "buzdolabı",
+      "stove": "ocak",
+      "bed": "yatak",
+      "sink": "lavabo",
+      "washerdryer": "çamaşır/kurutma makinesi",
+      "toilet": "klozet",
+      "bathtub": "küvet",
+      "oven": "fırın",
+      "dishwasher": "bulaşık makinesi",
+      "table": "masa",
+      "sofa": "kanepe",
+      "chair": "sandalye",
+      "fireplace": "şömine",
+      "television": "televizyon",
+      "stairs": "merdiven",
+      "unknown": "bilinmeyen eşya",
+      "lShapedSofa": "L kanepe",
+      "armchair": "tekli koltuk",
+      "coffeeTable": "orta sehpa",
+      "diningTable": "yemek masası",
+      "shelf": "raf",
+      "cabinet": "dolap",
+      "stool": "tabure"
     },
     "level": {
       "title": "Seviye farkı",

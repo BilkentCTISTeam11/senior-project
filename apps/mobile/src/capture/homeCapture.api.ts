@@ -117,6 +117,7 @@ export type StairWriteError =
   | { kind: 'invalid' }
   | { kind: 'gone' }
   | { kind: 'conflict' }
+  | { kind: 'downgrade' }
   | { kind: 'other' };
 /** R5 error mapping: 422 STAIR_PARAMS (field path), 422 STAIR_FLOOR_HEIGHT, 400, 404 (close + reload), 409 (reload, keep the draft). */
 export function stairWriteError(error: unknown): StairWriteError {
@@ -130,6 +131,7 @@ export function stairWriteError(error: unknown): StairWriteError {
   if (error.statusCode === 422 && error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
   if (error.statusCode === 400) return { kind: 'invalid' };
   if (error.statusCode === 404) return { kind: 'gone' };
+  if (error.statusCode === 409 && error.code === 'STAIR_VERSION_DOWNGRADE') return { kind: 'downgrade' };
   if (error.statusCode === 409) return { kind: 'conflict' };
   return { kind: 'other' };
 }

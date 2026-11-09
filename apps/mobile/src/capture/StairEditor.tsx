@@ -1,6 +1,6 @@
 import {
   createStairEditorState, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
-  stairEditorPlacement, stairEditorStepsSum, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
+  stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
   type StairEditorAction, type StairEditorState, type StairType, type StairWarning,
 } from '@keyif/scene-engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,42 +20,16 @@ import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
 import { defaultStairSpaces, stairContext, stairEligible } from './homeStairList';
+import { EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
+import { GozSection } from './stairEditor/GozSection';
+import { KorkulukSection } from './stairEditor/KorkulukSection';
+import { MerdivenSection } from './stairEditor/MerdivenSection';
+import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 
 const TYPES: StairType[] = ['STRAIGHT', 'L', 'U'];
-const EPS = 1e-9;
 const COLLAPSED_ROWS = 4;
-const round3 = (v: number) => Math.round(v * 1000) / 1000;
 const cmText = (m: number) => String(Math.round(m * 1000) / 10);
 const fieldOf = (path: string | number | undefined) => (['width', 'riserCount', 'treadDepth', 'flightSplit', 'landingDepth', 'turn', 'steps', 'origin', 'direction'].includes(String(path)) ? String(path) : 'other');
-
-function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc }: {
-  id: string; name: string; valueText: string; canDec: boolean; canInc: boolean; onDec: () => void; onInc: () => void;
-}) {
-  const { t } = useTranslation();
-  return <View testID={`stair-stepper-${id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
-    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{name}</Text>
-    <Button testID={`stair-${id}-dec`} size="sm" variant="secondary" disabled={!canDec} accessibilityLabel={t('homes.stairs.editor.decrease', { name })} onPress={onDec}>−</Button>
-    <Text testID={`stair-${id}-value`} accessible accessibilityRole="adjustable" accessibilityLabel={name} accessibilityValue={{ text: valueText }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'increment' && canInc) onInc();
-        if (event.nativeEvent.actionName === 'decrement' && canDec) onDec();
-      }}
-      maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ minWidth: 64, textAlign: 'center', color: colors.ink[950], fontWeight: typography.weights.semibold }}>{valueText}</Text>
-    <Button testID={`stair-${id}-inc`} size="sm" variant="secondary" disabled={!canInc} accessibilityLabel={t('homes.stairs.editor.increase', { name })} onPress={onInc}>+</Button>
-  </View>;
-}
-
-function Radio({ testID, label, checked, disabled, onPress, hint }: {
-  testID: string; label: string; checked: boolean; disabled?: boolean; onPress: () => void; hint?: string;
-}) {
-  return <Pressable testID={testID} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.md, borderWidth: checked ? 2 : 1,
-      borderColor: checked ? colors.copper[600] : colors.ink[200], backgroundColor: colors.white, opacity: disabled ? 0.55 : pressed ? 0.75 : 1 })}>
-    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{label}</Text>
-    {!!hint && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{hint}</Text>}
-  </Pressable>;
-}
 
 function SpacePicker({ id, title, home, selectedId, otherId, onPick }: {
   id: 'lower' | 'upper'; title: string; home: HomeDetail; selectedId: string | null; otherId: string | null; onPick: (spaceId: string) => void;
@@ -98,7 +72,7 @@ function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: (
 }
 
 function warningText(t: (k: string, o?: Record<string, unknown>) => string, w: StairWarning) {
-  return t(`homes.stairs.editor.warn.${w.code}`, { cm: cmText(w.value) });
+  return t(`homes.stairs.editor.warn.${w.code}`, { cm: cmText(w.value), count: Math.round(w.value) });
 }
 
 /**
@@ -119,6 +93,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [view, setView] = useState<'lower' | 'upper'>('lower');
   const [allSteps, setAllSteps] = useState(false);
+  const [hasLift, setHasLift] = useState(false);
   const [initial] = useState(() => JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]));
   const planScroll = usePlanScrollLock();
   const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
@@ -144,6 +119,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const rise = stairEditorRise(state, ctx);
   const validation = stairEditorValidation(state, ctx);
   const warnings = stairEditorWarnings(state, ctx);
+  const readOnly = stairEditorReadOnly(state);
+  const v2 = stairEditorV2View(state);
+  const compliance = stairEditorCompliance(state, ctx, { hasLift });
   const payload = stairEditorSavePayload(state, ctx);
   const duplicate = stairEditorDuplicatePair(state, ctx);
   const excluded = home.spaces.filter((s) => !stairEligible(s)).length;
@@ -181,6 +159,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       try {
         if (mapped.kind === 'gone') gone();
         else if (mapped.kind === 'conflict') await rebase();
+        else if (mapped.kind === 'downgrade') setError(L('errors.downgrade'));
         else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
       } catch { if (mounted.current) setError(t('common.error')); }
     } finally {
@@ -224,6 +203,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       </View>}
       <ScrollView testID="stair-editor-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
         {!showPanel && planView}
+        {readOnly && <View testID="stair-readonly-banner" accessibilityRole="alert" style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.md, backgroundColor: colors.copper[100] }}>
+          <Text testID="stair-readonly-text" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L(`v2.readOnly.${readOnly.reason}`)}</Text>
+          {readOnly.reason === 'INVALID' && <Button testID="stair-replace-defaults" variant="secondary" onPress={() => dispatch({ type: 'replaceWithDefaults' })}>{L('v2.readOnly.replace')}</Button>}
+        </View>}
+        <StairDisabledContext.Provider value={!!readOnly}>
         <SpacePicker id="lower" title={L('lowerSpace')} home={home} selectedId={state.lowerSpaceId} otherId={state.upperSpaceId}
           onPick={(id) => dispatch({ type: 'setSpaces', lowerSpaceId: id, upperSpaceId: state.upperSpaceId })} />
         <SpacePicker id="upper" title={L('upperSpace')} home={home} selectedId={state.upperSpaceId} otherId={state.lowerSpaceId}
@@ -305,6 +289,13 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           </>}
         </View>}
 
+        {!readOnly && <>
+          <MerdivenSection view={v2} dispatch={dispatch} />
+          <GozSection view={v2} dispatch={dispatch} />
+          <KorkulukSection view={v2} dispatch={dispatch} />
+          <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
+        </>}
+
         <View testID="stair-warnings" accessibilityLiveRegion="polite" style={{ gap: spacing[1] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('notes')}</Text>
           {placement.fitsLower === false && <Text testID="stair-warning-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.noFit')}</Text>}
@@ -312,6 +303,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           {warnings.length === 0 && placement.fitsLower !== false && placement.topEdgeInUpper !== false && <Text testID="stair-no-warnings" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('noNotes')}</Text>}
           {warnings.map((w) => <Text key={w.code} testID={`stair-warning-${w.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{warningText(t, w)}</Text>)}
         </View>
+        </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
         {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
           {L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
