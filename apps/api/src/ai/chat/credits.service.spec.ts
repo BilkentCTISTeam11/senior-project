@@ -44,7 +44,8 @@ describe('chat credit ledger', () => {
   it.each([['CHAT_CREDITS_EXHAUSTED', 300000n, 0, {}], ['CHAT_DAILY_LIMIT', 0n, 30, {}], ['CHAT_UPGRADE_REQUIRED', 0n, 0, { chatEnabled: false }]])('rejects %s before spending', async (code, cost, count, overrides) => {
     await expect(setup(cost, count, true, overrides).service.assertTurn('u', 'auto')).rejects.toMatchObject({ code });
   });
-  it('rejects strong even when a premium plan includes it in P1', async () => {
-    await expect(setup(0n, 0, true, { chatTiers: ['fast', 'balanced', 'strong'] }).service.assertTurn('u', 'strong')).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED', details: { requiredTier: 'strong' } });
+  it('admits strong for an entitled premium plan and rejects it for free', async () => {
+    await expect(setup(0n, 0, true, { chatTiers: ['fast', 'balanced', 'strong'] }).service.assertTurn('u', 'strong')).resolves.toMatchObject({ tiers: ['fast', 'balanced', 'strong'] });
+    await expect(setup(0n, 0).service.assertTurn('u', 'strong')).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED', details: { requiredTier: 'strong' } });
   });
 });

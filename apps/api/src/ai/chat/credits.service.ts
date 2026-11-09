@@ -39,7 +39,7 @@ export class ChatCreditsService {
 
   async assertTurn(userId: string, mode: ChatMode): Promise<ChatStatus> {
     const status = await this.status(userId);
-    if (!status.enabled || status.tiers.length === 0 || (mode !== 'auto' && (!status.tiers.includes(mode) || mode === 'strong'))) {
+    if (!status.enabled || status.tiers.length === 0 || (mode !== 'auto' && !status.tiers.includes(mode))) {
       throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: status.currentPlan, ...(mode === 'auto' ? {} : { requiredTier: mode }) });
     }
     if (status.creditsLeft <= 0) throw new ChatError('CHAT_CREDITS_EXHAUSTED', { currentPlan: status.currentPlan });

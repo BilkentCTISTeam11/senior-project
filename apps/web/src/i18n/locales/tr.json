@@ -5966,7 +5966,8 @@
       "get_my_design": "Tasarımını inceliyor…",
       "check_fit": "Sığmasını kontrol ediyor…",
       "propose_placement": "Yerleşim kartını hazırlıyor…",
-      "plan_budget": "Bütçeyi paylaştırıyor…"
+      "plan_budget": "Bütçeyi paylaştırıyor…",
+      "delegate": "Ürünleri değerlendiriyor…"
     },
     "toolStatus": {
       "started": "Çalışıyor",
@@ -5994,6 +5995,7 @@
     "upgrade": "Mevcut planın: {{plan}}. Daha fazla sohbet için planları incele.",
     "plans": "Planları gör",
     "continueFast": "Hızlı ile devam et",
+    "requiredMode": "İstenen mod: {{mode}}",
     "disabled": "Asistan şu an kullanılamıyor.",
     "signIn": "Sohbet etmek için giriş yap",
     "mode": "Yanıt modu",
@@ -6003,7 +6005,7 @@
       "balanced": "Dengeli",
       "strong": "Güçlü"
     },
-    "soon": "Yakında",
+    "upgradeMode": "Planını yükselt",
     "credits": "{{credits}} kredi · Bugün {{daily}} mesaj kaldı",
     "input": "Asistana bir mesaj yaz…",
     "keyboard": "Enter: gönder · Shift+Enter: yeni satır",

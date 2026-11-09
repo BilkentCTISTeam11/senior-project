@@ -5972,7 +5972,8 @@
       "get_my_design": "Reading your design…",
       "check_fit": "Checking fit…",
       "propose_placement": "Preparing a placement card…",
-      "plan_budget": "Splitting the budget…"
+      "plan_budget": "Splitting the budget…",
+      "delegate": "Shortlisting products…"
     },
     "toolStatus": {
       "started": "Working",
@@ -6000,6 +6001,7 @@
     "upgrade": "Your current plan: {{plan}}. Explore plans for more chat access.",
     "plans": "View plans",
     "continueFast": "Continue with Fast",
+    "requiredMode": "Requested mode: {{mode}}",
     "disabled": "The assistant is currently unavailable.",
     "signIn": "Sign in to chat",
     "mode": "Answer mode",
@@ -6009,7 +6011,7 @@
       "balanced": "Balanced",
       "strong": "Strong"
     },
-    "soon": "Coming soon",
+    "upgradeMode": "Upgrade plan",
     "credits": "{{credits}} credits · {{daily}} messages left today",
     "input": "Write a message to the assistant…",
     "keyboard": "Enter: send · Shift+Enter: new line",

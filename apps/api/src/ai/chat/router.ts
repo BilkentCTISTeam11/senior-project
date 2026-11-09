@@ -4,18 +4,19 @@ import { AppConfigService } from '../../config/app-config.service';
 import { AiClient } from '../ai.client';
 import type { AiLease } from '../ai-lease.service';
 import { providerSchema } from '../provider-schema';
-import { ChatError, type ChatMode, type ChatStatus } from './chat.events';
+import { ChatError, type ChatMode, type ChatStatus, type ChatTier } from './chat.events';
 
 const classification = z.object({ level: z.enum(['simple', 'standard', 'complex']), confidence: z.number().min(0).max(1) }).strict();
 export interface ChatRouteRequest {
   text: string; conversationLength: number; designId?: string; mode: ChatMode; status: ChatStatus;
   userId?: string; operationId: string; lease?: AiLease; signal?: AbortSignal;
 }
-export interface ChatRoute { tier: 'fast' | 'balanced'; model: string; reason: string; notice?: { code: 'tier_capped'; message: string } }
+export interface ChatRoute { tier: ChatTier; model: string; reason: string; notice?: { code: 'tier_capped'; message: string } }
 /** Deterministic evidence first; only genuinely ambiguous requests need a paid classifier. */
-export function scoreChat(text: string, conversationLength = 0, designId?: string): 'simple' | 'middle' | 'standard' {
+export function scoreChat(text: string, conversationLength = 0, designId?: string): 'simple' | 'middle' | 'standard' | 'complex' {
   const t = text.toLocaleLowerCase('tr');
   const constraints = [/(fiyat|bütçe|budget|price|₺|tl\b)/, /(boyut|ölçü|geniş|dar|\bcm\b|size)/, /(renk|beyaz|siyah|mavi|colour|color)/, /(stil|modern|klasik|style)/].filter((r) => r.test(t)).length;
+  if (/(tüm|bütün|komple)\s+(odayı|oda|salonu|salon|evi|ev)|(?:full|entire|whole)[ -]+(?:room|home)|multi[ -]step|adım adım.*(?:plan|döşe|tasarla)/.test(t)) return 'complex';
   if (designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';
   const products = t.match(/\b(koltuk|sandalye|masa|yatak|dolap|sofa|chair|table|bed)\b/g) ?? [];
@@ -28,10 +29,11 @@ export class ChatRouter {
   private readonly logger = new Logger(ChatRouter.name);
   constructor(private readonly client: AiClient, private readonly config: AppConfigService) {}
   async choose(input: ChatRouteRequest): Promise<ChatRoute> {
-    let tier: 'fast' | 'balanced';
+    let tier: ChatTier;
     let reason: string;
+    if (!input.status.enabled || !input.status.tiers.length) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan });
     if (input.mode !== 'auto') {
-      if (input.mode === 'strong' || !input.status.tiers.includes(input.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan, requiredTier: input.mode });
+      if (!input.status.tiers.includes(input.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan, requiredTier: input.mode });
       tier = input.mode; reason = 'explicit';
     } else {
       let level: string = scoreChat(input.text, input.conversationLength, input.designId);
@@ -51,12 +53,17 @@ export class ChatRouter {
         if (!parsed.success) throw new ChatError('CHAT_FAILED');
         level = parsed.data.level; reason = `classifier_${level}`;
       }
-      tier = level === 'simple' ? 'fast' : 'balanced';
+      tier = level === 'simple' ? 'fast' : level === 'complex' ? 'strong' : 'balanced';
     }
     let notice: ChatRoute['notice'];
     if (!input.status.tiers.includes(tier)) {
-      if (input.mode !== 'auto' || !input.status.tiers.includes('fast')) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan, requiredTier: tier });
-      tier = 'fast'; notice = { code: 'tier_capped', message: "Bu soru için Dengeli önerilir; planın Hızlı'yı kapsıyor." };
+      const order: ChatTier[] = ['fast', 'balanced', 'strong'];
+      const requested = tier;
+      const selected = order.slice(0, order.indexOf(requested) + 1).reverse().find((candidate) => input.status.tiers.includes(candidate));
+      if (input.mode !== 'auto' || !selected) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan, requiredTier: requested });
+      tier = selected;
+      const names = { fast: 'Hızlı', balanced: 'Dengeli', strong: 'Güçlü' };
+      notice = { code: 'tier_capped', message: `Bu soru için ${names[requested]} önerilir; planınızla ${names[selected]} kullanılıyor.` };
     }
     this.logger.log({ level: reason.endsWith('complex') ? 'complex' : reason.endsWith('simple') || tier === 'fast' && reason === 'explicit' ? 'simple' : 'standard', tier, reason, ...(notice ? { notice: notice.code } : {}) });
     return { tier, model: this.config.chat[tier], reason, ...(notice ? { notice } : {}) };

@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router';
+import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
@@ -37,6 +38,22 @@ import {
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
 
+const upgradeDetailsSchema = z.object({
+  currentPlan: z
+    .object({
+      id: z.string().min(1).max(128),
+      code: z.string().min(1).max(128),
+      name: z.string().min(1).max(200),
+    })
+    .strict()
+    .optional(),
+  requiredTier: z.enum(['fast', 'balanced', 'strong']).optional(),
+});
+type UpgradeDetails = z.infer<typeof upgradeDetailsSchema>;
+function upgradeDetails(data: unknown): UpgradeDetails {
+  const parsed = upgradeDetailsSchema.safeParse(data);
+  return parsed.success ? parsed.data : {};
+}
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
 const toolNames = [
   'search_products',
@@ -48,6 +65,7 @@ const toolNames = [
   'check_fit',
   'propose_placement',
   'plan_budget',
+  'delegate',
 ];
 interface ConversationPage {
   items: Conversation[];
@@ -95,6 +113,7 @@ function AssistantSession({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [upgradeInfo, setUpgradeInfo] = useState<UpgradeDetails>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [tools, setTools] = useState<Record<string, string>>({});
   const [tier, setTier] = useState<string | null>(null);
@@ -162,6 +181,7 @@ function AssistantSession({
     setMessages([]);
     setInput('');
     setError(null);
+    setUpgradeInfo({});
     setNotice(null);
     setTools({});
     setTier(null);
@@ -173,6 +193,7 @@ function AssistantSession({
     setMessages([]);
     setConversation(id);
     setError(null);
+    setUpgradeInfo({});
     setNotice(null);
     setTools({});
     setTier(null);
@@ -215,6 +236,11 @@ function AssistantSession({
     event?.preventDefault();
     const text = (prompt ?? input).trim();
     if (!text || text.length > 4000 || busy || loading || !allowed) return;
+    if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
+      setError('CHAT_UPGRADE_REQUIRED');
+      setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
+      return;
+    }
     const run = start();
     const assistantId = crypto.randomUUID();
     // Failed requests can leave an empty assistant bubble; only complete pairs form anonymous model history.
@@ -233,6 +259,7 @@ function AssistantSession({
     }
     setBusy(true);
     setError(null);
+    setUpgradeInfo({});
     setNotice(null);
     setTools({});
     setInput('');
@@ -342,6 +369,7 @@ function AssistantSession({
           if (typeof data.code === 'string') endChatSessionIfRevoked(data.code);
           terminal = true;
           setError(typeof data.code === 'string' ? data.code : 'CHAT_FAILED');
+          setUpgradeInfo(upgradeDetails(data));
           update((row) => ({ ...row, truncated: Boolean(row.text) }));
         }
         if (name === 'done') terminal = true;
@@ -384,8 +412,16 @@ function AssistantSession({
     (authenticated && status?.enabled === false);
   const promptIcons = { chairs: Sofa, compare: Scale, budget: Wallet } as const;
   const lockedMode = (value: ChatMode) =>
-    value === 'strong' ||
-    (!authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value));
+    !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
+  const canContinueFast =
+    authenticated &&
+    status?.enabled &&
+    status.tiers.includes('fast') &&
+    status.creditsLeft > 0 &&
+    status.dailyLeft > 0 &&
+    (!upgradeInfo.currentPlan || upgradeInfo.currentPlan.id === status.currentPlan.id) &&
+    error !== 'CHAT_CREDITS_EXHAUSTED' &&
+    error !== 'CHAT_DAILY_LIMIT';
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
       <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2.5">
@@ -631,8 +667,17 @@ function AssistantSession({
             <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4">
               <p className="flex items-start gap-2 text-sm text-ink-800">
                 <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-emerald-700" />
-                {t('assistant.upgrade', { plan: status?.currentPlan.name ?? '' })}
+                {t('assistant.upgrade', {
+                  plan: upgradeInfo.currentPlan?.name ?? status?.currentPlan.name ?? '',
+                })}
               </p>
+              {upgradeInfo.requiredTier && (
+                <p className="mt-2 text-sm text-ink-700">
+                  {t('assistant.requiredMode', {
+                    mode: t(`assistant.modes.${upgradeInfo.requiredTier}`),
+                  })}
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link
                   to="/plans"
@@ -640,12 +685,13 @@ function AssistantSession({
                 >
                   {t('assistant.plans')}
                 </Link>
-                {status?.enabled && status.tiers.includes('fast') && (
+                {canContinueFast && (
                   <button
                     className="rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-800 hover:bg-ink-50"
                     onClick={() => {
                       setMode('fast');
                       setError(null);
+                      setUpgradeInfo({});
                       editor.current?.focus();
                     }}
                   >
@@ -709,16 +755,30 @@ function AssistantSession({
                       value={mode}
                       disabled={busy}
                       className="h-8 cursor-pointer appearance-none rounded-full border border-ink-200 bg-ink-50 pl-3 pr-7 text-xs font-medium text-ink-800 hover:bg-ink-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:opacity-50"
-                      onChange={(event) => setMode(event.target.value as ChatMode)}
+                      onChange={(event) => {
+                        const next = event.target.value as ChatMode;
+                        setMode(next);
+                        setError(lockedMode(next) ? 'CHAT_UPGRADE_REQUIRED' : null);
+                        setUpgradeInfo(
+                          lockedMode(next)
+                            ? upgradeDetails({
+                                currentPlan: status?.currentPlan,
+                                requiredTier: next,
+                              })
+                            : {},
+                        );
+                      }}
                     >
                       {modes.map((value) => {
                         const locked = lockedMode(value);
                         return (
-                          <option key={value} value={value} disabled={locked}>
+                          <option key={value} value={value} disabled={!authenticated && locked}>
                             {t(`assistant.modes.${value}`)}
                             {locked
-                              ? ` 🔒 ${value === 'strong' ? t('assistant.soon') : (status?.currentPlan.name ?? t('assistant.signIn'))}`
-                              : ''}
+                              ? ` 🔒 ${authenticated ? t('assistant.upgradeMode') : t('assistant.signIn')}`
+                              : value !== 'auto' && status
+                                ? ` · ${status.currentPlan.name}`
+                                : ''}
                           </option>
                         );
                       })}

@@ -1,10 +1,14 @@
 import { AiError } from './ai.errors';
 import type { AiUsage } from './ai.types';
 
-export const AI_PRICING_VERSION = 'haiku-sonnet-5-5-2026-11-09';
+export const AI_PRICING_VERSION = 'haiku-sonnet-opus-5-5-2026-11-09';
 // Anthropic first-party global standard rates, verified 2026-11-09:
 // https://platform.claude.com/docs/en/about-claude/pricing (5-minute cache writes).
 export const AI_PRICES = {
+  'claude-opus-5-5': {
+    short: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
+    long: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
+  },
   'claude-sonnet-5-5': {
     short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
     long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
@@ -25,9 +29,13 @@ export function aiCostMicroUsd(model: string, usage: AiUsage): bigint {
   for (const value of Object.values(usage)) {
     if (!Number.isSafeInteger(value) || value < 0) throw new AiError('AI_ACCOUNTING_FAILED');
   }
-  const prompt = BigInt(usage.inputTokens) + BigInt(usage.cacheReadTokens) + BigInt(usage.cacheWriteTokens);
+  const prompt =
+    BigInt(usage.inputTokens) + BigInt(usage.cacheReadTokens) + BigInt(usage.cacheWriteTokens);
   const rates = AI_PRICES[model][prompt > 100_000n ? 'long' : 'short'];
-  const total = BigInt(usage.inputTokens) * rates.input + BigInt(usage.outputTokens) * rates.output
-    + BigInt(usage.cacheWriteTokens) * rates.cacheWrite + BigInt(usage.cacheReadTokens) * rates.cacheRead;
+  const total =
+    BigInt(usage.inputTokens) * rates.input +
+    BigInt(usage.outputTokens) * rates.output +
+    BigInt(usage.cacheWriteTokens) * rates.cacheWrite +
+    BigInt(usage.cacheReadTokens) * rates.cacheRead;
   return (total + 999n) / 1000n;
 }

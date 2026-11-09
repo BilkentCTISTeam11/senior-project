@@ -10,10 +10,11 @@ import { ChatRouter } from './router';
 import { RoomsModule } from '../../rooms/rooms.module';
 import { ChatDesignTools } from './design-tools';
 import { ChatTools } from './tools';
+import { ChatDelegate } from './delegate';
 
 @Module({
   imports: [AiModule, CatalogModule, RateLimitModule, RoomsModule],
   controllers: [ChatController, AnonymousChatController],
-  providers: [ChatService, ChatCreditsService, ChatRouter, ChatTools, ChatDesignTools, AiUserThrottlerGuard],
+  providers: [ChatService, ChatCreditsService, ChatRouter, ChatTools, ChatDesignTools, ChatDelegate, AiUserThrottlerGuard],
 })
 export class ChatModule {}

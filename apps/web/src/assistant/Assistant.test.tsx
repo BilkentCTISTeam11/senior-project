@@ -61,7 +61,7 @@ const summary = { id: 'c1', title: 'Chairs', createdAt: '', updatedAt: '' };
 const status = {
   currentPlan: { id: 'p1', code: 'free', name: 'Free' },
   enabled: true,
-  tiers: ['fast', 'balanced', 'strong'],
+  tiers: ['fast', 'balanced'],
   creditsUsed: 0,
   creditsLeft: 300,
   dailyLeft: 30,
@@ -99,6 +99,13 @@ async function click(text: string) {
   const target = buttons(text)[0];
   expect(target).toBeTruthy();
   await act(async () => target!.click());
+}
+async function chooseMode(mode: string) {
+  const select = container.querySelector<HTMLSelectElement>('#assistant-mode')!;
+  await act(async () => {
+    select.value = mode;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 }
 async function emit(event: string, data: unknown, close = false) {
   await act(async () => {
@@ -186,17 +193,98 @@ describe('Assistant', () => {
     expect(document.body.textContent).not.toContain('Discard this');
     expect(document.body.textContent).toContain('Canonical refusal');
   });
-  it('shows an upgrade card, locks Strong for P1 and can switch to Fast', async () => {
+  it('offers an upgrade for a locked mode without spending, and switches to Fast explicitly', async () => {
     await mount();
     const strong = container.querySelector<HTMLOptionElement>('option[value="strong"]');
-    expect(strong?.disabled).toBe(true);
-    expect(strong?.textContent).toContain('Coming soon');
+    expect(strong?.disabled).toBe(false);
+    expect(strong?.textContent).toContain('Upgrade plan');
+    await chooseMode('strong');
+    expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('Requested mode: Strong');
+    await click('Find comfortable sofas');
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(0);
+    await click('Continue with Fast');
+    expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('fast');
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(0);
+    await click('Find comfortable sofas');
+    const spending = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
+    expect(JSON.parse(String(spending[1]?.body))).toMatchObject({ mode: 'fast' });
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('allows premium Strong and sends the explicit mode, with delegate progress', async () => {
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) =>
+      String(url).endsWith('/status')
+        ? json({
+            ...status,
+            currentPlan: { id: 'premium', code: 'premium', name: 'Premium' },
+            tiers: ['fast', 'balanced', 'strong'],
+          })
+        : implementation(url, init),
+    );
+    await mount();
+    expect(
+      container.querySelector<HTMLOptionElement>('option[value="strong"]')?.textContent,
+    ).toContain('Premium');
+    await chooseMode('strong');
+    expect(container.querySelector('a[href="/plans"]')).toBeNull();
+    await click('Find comfortable sofas');
+    const spending = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
+    expect(JSON.parse(String(spending[1]?.body))).toMatchObject({ mode: 'strong' });
+    await emit('tool', { name: 'delegate', status: 'started' });
+    expect(document.body.textContent).toContain('Shortlisting products');
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('shows validated SSE plan and required-mode details rather than stale plan status', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit(
+      'error',
+      {
+        code: 'CHAT_UPGRADE_REQUIRED',
+        currentPlan: { id: 'server-plan', code: 'limited', name: 'Server Plan' },
+        requiredTier: 'strong',
+      },
+      true,
+    );
+    expect(document.body.textContent).toContain('Your current plan: Server Plan');
+    expect(document.body.textContent).toContain('Requested mode: Strong');
+    expect(buttons('Continue with Fast')).toHaveLength(0);
+  });
+  it.each([
+    { currentPlan: { id: 'p', code: 'x', name: { html: 'bad' } }, requiredTier: 'strong' },
+    { currentPlan: { id: 'p', code: 'x', name: 'Unvalidated Plan' }, requiredTier: 'bogus' },
+  ])('ignores malformed SSE upgrade details: %j', async (details) => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('error', { code: 'CHAT_UPGRADE_REQUIRED', ...details }, true);
+    expect(document.body.textContent).toContain('Your current plan: Free');
+    expect(document.body.textContent).not.toContain('Requested mode:');
+    expect(document.body.textContent).not.toContain('Unvalidated Plan');
+  });
+  it('does not offer Fast after the server reports exhausted credits, even with stale status', async () => {
+    await mount();
     await click('Find comfortable sofas');
     await emit('error', { code: 'CHAT_CREDITS_EXHAUSTED' }, true);
     expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
-    await click('Continue with Fast');
-    expect(container.querySelector<HTMLSelectElement>('select')?.value).toBe('fast');
+    expect(buttons('Continue with Fast')).toHaveLength(0);
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
   });
+  it.each([{ creditsLeft: 0 }, { dailyLeft: 0 }, { tiers: ['balanced'] }])(
+    'does not offer Fast without entitlement or remaining allowance: %j',
+    async (limits) => {
+      const implementation = fetcher.getMockImplementation()!;
+      fetcher.mockImplementation(async (url, init) =>
+        String(url).endsWith('/status')
+          ? json({ ...status, ...limits })
+          : implementation(url, init),
+      );
+      await mount();
+      await chooseMode('strong');
+      expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
+      expect(buttons('Continue with Fast')).toHaveLength(0);
+    },
+  );
   it('loads and deletes conversations and aborts a stream on identity changes', async () => {
     await mount();
     await click('Chairs');
@@ -310,8 +398,8 @@ describe('Assistant', () => {
     );
     await mount();
     const balanced = container.querySelector<HTMLOptionElement>('option[value="balanced"]')!;
-    expect(balanced.disabled).toBe(true);
-    expect(balanced.textContent).toContain('Free');
+    expect(balanced.disabled).toBe(false);
+    expect(balanced.textContent).toContain('Upgrade plan');
     await click('Find comfortable sofas');
     await emit('notice', { code: 'tier_capped' });
     await emit('error', { code: 'CHAT_DAILY_LIMIT' }, true);

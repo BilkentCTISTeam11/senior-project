@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
-import { ChatService } from './chat.service';
+import { ChatService, completeToolHistory } from './chat.service';
 import { ChatError, type ChatEvent, type ChatStatus, type ProductCard } from './chat.events';
 import { AiHttpException } from '../ai-http';
 import { AiChatCreditsError, AiError } from '../ai.errors';
@@ -28,12 +28,13 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const leases = { acquire: vi.fn().mockResolvedValue(lease) };
   const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
   const usage = { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) };
-  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5' }, ai: { key: 'test-key' } };
+  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' } };
+  const delegate = { definition: { name: 'delegate' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ summary: 'Worker private output', items: [card] }), products: [card] }) };
   type Args = ConstructorParameters<typeof ChatService>;
-  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8]);
+  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9]);
   const abort = new AbortController();
   const emit = (event: ChatEvent) => events.push(event);
-  return { limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
+  return { delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
 }
 describe('chat agent loop', () => {
   it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
@@ -204,5 +205,83 @@ describe('P2 design context boundary', () => {
     expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData(data) }])).toEqual({ placement: { designId: card.id, products: [card] } });
     expect(designCardsFromHistory([{ type: 'text', text: JSON.stringify(data) }])).toEqual({});
     expect(designCardsFromHistory([{ type: 'tool_result', is_error: true, content: untrustedData(data) }])).toEqual({});
+  });
+});
+
+describe('P3 delegate and strong orchestration', () => {
+  function balanced() {
+    const h = setup();
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    return h;
+  }
+  it('uses configured strong model and medium effort for an admitted route', async () => {
+    const h = balanced(); h.router.choose.mockResolvedValue({ tier: 'strong', model: 'claude-opus-5-5', reason: 'explicit' });
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledWith(expect.objectContaining({ model: 'claude-opus-5-5', effort: 'medium', tools: expect.arrayContaining([h.delegate.definition]) }));
+    expect(h.saved.at(-1)).toMatchObject({ tier: 'strong', model: 'claude-opus-5-5' });
+  });
+  it('keeps one operation, user lease and abort signal when delegating without streaming worker prose', async () => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', { task: 'Shortlist', productIds: [card.id] })], 'tool_use'));
+    await h.send();
+    expect(h.delegate.execute).toHaveBeenCalledWith({ task: 'Shortlist', productIds: [card.id] }, { userId: 'u', operationId: h.ai.streamChat.mock.calls[0]![0].operationId, lease: h.lease, signal: h.abort.signal });
+    expect(h.tools.execute).not.toHaveBeenCalled();
+    expect(h.events.filter((e) => e.event === 'delta').map((e) => e.data)).not.toContainEqual(expect.objectContaining({ text: expect.stringContaining('Worker private output') }));
+    expect(h.credits.status).toHaveBeenCalledTimes(3); // parent before, parent after worker, final usage
+  });
+  it.each(['fast', 'anonymous'])('does not advertise or execute delegate in %s calls', async (kind) => {
+    const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', {})], 'tool_use'));
+    if (kind === 'anonymous') await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal); else await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual(h.delegate.definition);
+    expect(h.delegate.execute).not.toHaveBeenCalled(); expect(h.tools.execute).not.toHaveBeenCalled();
+  });
+  it('rejects forged names absent from definitions instead of forwarding them to the executor', async () => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'hidden_tool', {})], 'tool_use'));
+    await h.send();
+    expect(h.tools.execute).not.toHaveBeenCalled(); expect(h.delegate.execute).not.toHaveBeenCalled();
+    expect(h.saved.find((row) => row.role === 'user' && JSON.stringify(row.content).includes('UNKNOWN_TOOL'))).toBeDefined();
+  });
+  it('limits delegates to two calls for the whole parent turn, including multiple rounds', async () => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('one', 'delegate', {}), call('two', 'delegate', {})], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([call('three', 'delegate', {})], 'tool_use'));
+    await h.send();
+    expect(h.delegate.execute).toHaveBeenCalledTimes(2);
+    const rejected = h.saved.find((row) => row.role === 'user' && JSON.stringify(row.content).includes('DELEGATE_UNAVAILABLE'));
+    expect(rejected?.content).toEqual([expect.objectContaining({ tool_use_id: 'three', is_error: true })]);
+  });
+  it.each([
+    [new ChatError('CHAT_CREDITS_EXHAUSTED'), 'CHAT_CREDITS_EXHAUSTED'],
+    [new AiChatCreditsError(), 'CHAT_CREDITS_EXHAUSTED'],
+    [new AiError('AI_BUDGET_EXCEEDED'), 'AI_BUDGET_EXCEEDED'],
+    [new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'), 'AI_BUDGET_EXCEEDED'],
+  ])('propagates delegate cap failure without resuming or executing more tools: %s', async (error, code) => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', {}), call('lookup')], 'tool_use'));
+    h.delegate.execute.mockRejectedValueOnce(error);
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1); expect(h.tools.execute).not.toHaveBeenCalled();
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code } });
+    expect(completeToolHistory(h.saved.map((row) => ({ role: String(row.role), content: row.content })))).toBe(true);
+    expect(h.lease.release).toHaveBeenCalledOnce();
+  });
+  it('stops after a delegate abort and saves paired errors before releasing the lease', async () => {
+    const h = balanced(); h.ai.streamChat.mockResolvedValueOnce(result([call('w', 'delegate', {})], 'tool_use'));
+    h.delegate.execute.mockImplementationOnce(async () => { h.abort.abort(); throw new AiError('AI_ABORTED'); });
+    await h.send();
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(h.events.some((e) => e.event === 'done' || e.event === 'error')).toBe(false);
+    expect(completeToolHistory(h.saved.map((row) => ({ role: String(row.role), content: row.content })))).toBe(true);
+    expect(h.lease.release).toHaveBeenCalledOnce();
+  });
+  it('drops prior-turn bound thinking once but replays current tool-loop thinking intact', async () => {
+    const old = { type: 'thinking', thinking: 'old private reasoning', signature: 'old-bound-signature' };
+    const h = setup([{ role: 'user', content: [text('Earlier')] }, { role: 'assistant', content: [old] }, { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'old-hidden' }, text('Answer')] }]);
+    const current = { type: 'thinking', thinking: 'current private reasoning', signature: 'current-signature' };
+    h.ai.streamChat.mockResolvedValueOnce(result([current, call()], 'tool_use'));
+    await h.send();
+    const first = h.ai.streamChat.mock.calls[0]![0].messages;
+    expect(JSON.stringify(first)).not.toMatch(/old private reasoning|old-bound-signature|old-hidden/);
+    expect(first.some((message) => Array.isArray(message.content) && message.content.length === 0)).toBe(false);
+    const second = h.ai.streamChat.mock.calls[1]![0].messages;
+    expect(second).toContainEqual({ role: 'assistant', content: [current, call()] });
+    expect(h.saved.flatMap((row) => Array.isArray(row.content) ? row.content : [])).toContainEqual(current);
   });
 });

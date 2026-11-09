@@ -18,7 +18,8 @@ import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreM
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { CHAT_SYSTEM } from './chat.prompt';
 import { ChatRouter } from './router';
-import { ChatTools } from './tools';
+import { ChatTools, untrustedData } from './tools';
+import { ChatDelegate } from './delegate';
 
 /**
  * Stored rows include every tool round (an assistant tool_use row and a user tool_result row), so a few searches used to
@@ -147,6 +148,7 @@ export class ChatService {
     private readonly limits: AiUserLimitsService,
     private readonly usage: AiUsageService,
     private readonly config: AppConfigService,
+    private readonly delegate: ChatDelegate,
   ) {}
 
   private configured() {
@@ -227,7 +229,12 @@ export class ChatService {
       const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
-      const messages: MessageParam[] = history.map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content as unknown as ContentBlock[] }));
+      // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
+      // bound to its original prefix; drop it here only. Current tool-loop thinking below stays byte-for-byte intact.
+      const messages: MessageParam[] = history.flatMap((row) => {
+        const content = blocks(row.content).filter((block) => block.type !== 'thinking' && block.type !== 'redacted_thinking');
+        return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
+      });
       messages.push({ role: 'user', content: [{ type: 'text', text }] });
       await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId });
     } catch (error) {
@@ -253,16 +260,18 @@ export class ChatService {
   }
 
   private async loop(ctx: {
-    userId?: string; conversationId?: string; operationId: string; tier: 'fast' | 'balanced'; model: string;
+    userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
     messages: MessageParam[]; designId?: string; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
     let rounds = 0;
+    let delegated = 0;
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
     const turnCards: ReturnType<typeof designCardsFromHistory> = {};
-    const definitions = this.tools.definitionsFor(ctx.userId);
+    const canDelegate = Boolean(ctx.userId && ctx.tier !== 'fast');
+    const definitions = [...this.tools.definitionsFor(ctx.userId), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
@@ -322,15 +331,30 @@ export class ChatService {
         await this.save(ctx, result.message.content, result, false);
         ctx.messages.push({ role: 'assistant', content: result.message.content });
         const results: ToolResultBlockParam[] = [];
+        let fatalToolError: unknown;
         for (const call of calls) {
           const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
           ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
           let output: import('./tools').ChatToolResult;
           try {
-            output = ctx.signal.aborted || calls.length > 10
-              ? { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_CANCELLED"}\n</UNTRUSTED_DATA>', is_error: true }
-              : await this.tools.execute(call.name, call.input, ctx.userId);
-          } catch { output = { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_FAILED"}\n</UNTRUSTED_DATA>', is_error: true }; }
+            if (ctx.signal.aborted || calls.length > 10 || fatalToolError) {
+              output = { content: untrustedData({ error: 'TOOL_CANCELLED' }), is_error: true };
+            } else if (toolName === 'unknown') {
+              output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
+            } else if (call.name === 'delegate') {
+              if (!canDelegate || !ctx.userId || delegated >= 2) {
+                output = { content: untrustedData({ error: 'DELEGATE_UNAVAILABLE' }), is_error: true };
+              } else {
+                delegated += 1;
+                output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal });
+              }
+            } else {
+              output = await this.tools.execute(call.name, call.input, ctx.userId);
+            }
+          } catch (error) {
+            if (error instanceof AiError || error instanceof AiChatCreditsError || error instanceof AiHttpException || error instanceof ChatError) fatalToolError = error;
+            output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
+          }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
           for (const product of output.products ?? []) products.set(product.id, product);
           if (output.map) turnMap = output.map;
@@ -343,6 +367,7 @@ export class ChatService {
         }
         await this.save(ctx, results, undefined, false, 'user');
         ctx.messages.push({ role: 'user', content: results });
+        if (fatalToolError) throw fatalToolError;
         if (ctx.signal.aborted) {
           await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
           return;
