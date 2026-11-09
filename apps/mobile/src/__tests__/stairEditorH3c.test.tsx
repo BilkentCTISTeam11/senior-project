@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -588,6 +589,107 @@ describe('TR / EN key parity (h3.6)', () => {
         expect(get(ed(mobile), k)).toBe(get(webEd(web).editor, k));
       for (const k of ['floorMismatch.lowerBelow', 'floorMismatch.upperAbove', 'autoWall']) expect(get(ed(mobile), `info.${k}`)).toBe(get(webEd(web).info, k));
       expect(get(ed(mobile), 'warn.STAIR_OVERLAP')).toBe(get(webEd(web).warnings, 'STAIR_OVERLAP'));
+    }
+  });
+});
+
+describe('notes summary under the plan and inline placement notes', () => {
+  const scrollTo = () => jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  /** A stair that does not fit a small hall recorded 1 m below its level (another room on the level gives the reference floor). */
+  const badHome = () => homeOf({
+    spaces: [space('s-a', 'l1', { kind: 'STAIR_HALL', elevation: -1 }, square(2)), space('s-b', 'l2'), space('s-k', 'l1', { elevation: 0.02 })],
+    connections: [stairRow('c9', 's-a', 's-b', { ...uParams, origin: [0.5, 0.5], riserCount: 22 })],
+  });
+  /** Only the floor-mismatch info row (the same home the info-row tests use). */
+  const infoOnly = () => homeOf({
+    spaces: [space('s-a', 'l1', { kind: 'STAIR_HALL', elevation: -1 }), space('s-b', 'l2'), space('s-k', 'l1', { elevation: 0.02 })],
+    connections: [stairRow('c9', 's-a', 's-b', { ...uParams, origin: [3, 3], riserCount: 22 })],
+  });
+  const quiet = () => homeOf({ connections: [stairRow('cs1', 's-a', 's-b', { ...uParams, origin: [3, 3] })] });
+  const textOf = (screen: Screen, id: string) => (screen.getByTestId(id).props.children as string);
+
+  it('shows the count with the not-fit note first, in TR and EN', async () => {
+    const screen = await open(badHome(), 'c9');
+    const text = textOf(screen, 'stair-summary-text');
+    expect(text).toMatch(/^⚠ [2-9] not · Merdiven bu alana sığmıyor$/);
+    const bottom = within(screen.getByTestId('stair-warnings'));
+    const count = 1 + (screen.queryByTestId('stair-warning-TOP_OUTSIDE') ? 1 : 0) + screen.queryAllByTestId(/^stair-warning-(?!NO_FIT|TOP_OUTSIDE)/).length + screen.queryAllByTestId(/^stair-info-STAIR/).length;
+    expect(text).toContain(`${count} not`);
+    expect(bottom.getByTestId('stair-warning-NO_FIT')).toBeTruthy();
+    const summary = screen.getByTestId('stair-summary');
+    expect(summary.props.accessibilityRole).toBe('button');
+    expect(summary.props.accessibilityLabel).toBe(`Bu merdiven için ${count} not. İlki: Merdiven bu alana sığmıyor.`);
+    await cleanup();
+    await i18n.changeLanguage('en');
+    const en = await open(badHome(), 'c9');
+    expect(textOf(en, 'stair-summary-text')).toBe(`⚠ ${count} notes · The staircase does not fit in this space`);
+    expect(en.getByTestId('stair-summary').props.accessibilityLabel).toBe(`${count} notes about this staircase. First: The staircase does not fit in this space.`);
+  });
+
+  it('a single floor-mismatch info row is counted and named; it is also the first note when nothing else is wrong', async () => {
+    const screen = await open(infoOnly(), 'c9');
+    expect(textOf(screen, 'stair-summary-text')).toBe('⚠ 1 not · Alt oda katın zemininden 1,02 m aşağıda kayıtlı');
+  });
+
+  it('sits under the pinned plan panel, before the scroll content; in landscape it is the first scroll item', async () => {
+    const screen = await open(badHome(), 'c9');
+    expect(within(screen.getByTestId('stair-editor-scroll')).queryByTestId('stair-summary')).toBeNull();
+    await cleanup();
+    mockLayout.pinned = false;
+    const landscape = await open(badHome(), 'c9');
+    expect(within(landscape.getByTestId('stair-editor-scroll')).getByTestId('stair-summary')).toBeTruthy();
+  });
+
+  it('tapping it scrolls the ScrollView to the notes box', async () => {
+    const spy = scrollTo();
+    const screen = await open(badHome(), 'c9');
+    await fireEvent(screen.getByTestId('stair-warnings'), 'layout', { nativeEvent: { layout: { y: 1234, x: 0, width: 300, height: 100 } } });
+    await press(screen, 'stair-summary');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenLastCalledWith({ y: 1234 - 8, animated: true });
+  });
+
+  it('is hidden when there are no warnings and no info rows', async () => {
+    const screen = await open(quiet());
+    expect(screen.getByTestId('stair-no-warnings')).toBeTruthy();
+    expect(screen.queryByTestId('stair-summary')).toBeNull();
+    expect(screen.queryByTestId('stair-placement-notes')).toBeNull();
+  });
+
+  it('shows the not-fit, top-outside and floor-mismatch lines inline in the placement section, with the Zemine hizala button', async () => {
+    const screen = await open(badHome(), 'c9');
+    const placement = within(screen.getByTestId('stair-placement'));
+    expect(placement.getByTestId('stair-place-NO_FIT').props.children).toBe('⚠ Merdiven bu alana sığmıyor.');
+    expect(within(placement.getByTestId('stair-place-info-STAIR_FLOOR_MISMATCH')).getByText('Alt oda katın zemininden 1,02 m aşağıda kayıtlı.')).toBeTruthy();
+    expect(placement.getByTestId('stair-align-lower')).toBeTruthy();
+    await press(screen, 'stair-align-lower'); // the same handler as before: opens the confirm
+    expect(screen.getByTestId('stair-align-dialog')).toBeTruthy();
+  });
+
+  it('shows the top-outside line inline too', async () => {
+    const home = homeOf({ spaces: [space('s-a', 'l1'), space('s-b', 'l2', {}, [[20, 20], [22, 20], [22, 22], [20, 22]])], connections: [stairRow('cs1', 's-a', 's-b', { ...uParams, riserCount: 22 })] });
+    const screen = await open(home);
+    expect(within(screen.getByTestId('stair-placement')).getByTestId('stair-place-TOP_OUTSIDE')).toBeTruthy();
+    expect(screen.getByTestId('stair-warning-TOP_OUTSIDE')).toBeTruthy(); // the bottom box keeps it
+  });
+
+  it('keeps the bottom notes box and the info text, but renders the Align button only once (in placement)', async () => {
+    const screen = await open(badHome(), 'c9');
+    expect(screen.getAllByTestId('stair-align-lower')).toHaveLength(1);
+    expect(screen.getAllByText('Zemine hizala')).toHaveLength(1);
+    expect(within(screen.getByTestId('stair-placement')).getAllByTestId('stair-align-lower')).toHaveLength(1);
+    expect(within(screen.getByTestId('stair-info')).queryByTestId('stair-align-lower')).toBeNull();
+    expect(within(screen.getByTestId('stair-info-STAIR_FLOOR_MISMATCH')).getByText('Alt oda katın zemininden 1,02 m aşağıda kayıtlı.')).toBeTruthy();
+    expect(within(screen.getByTestId('stair-warnings')).getByTestId('stair-warning-NO_FIT')).toBeTruthy();
+  });
+
+  it('the summary keys exist in TR and EN with the same placeholders and plural forms', () => {
+    const ed = (o: unknown) => (o as { homes: { stairs: { editor: Record<string, string> } } }).homes.stairs.editor;
+    const ph = (s: string) => [...s.matchAll(/{{\s*(\w+)\s*}}/g)].map((m) => m[1]).sort();
+    for (const k of ['summary_one', 'summary_other', 'summaryLabel_one', 'summaryLabel_other', 'summaryHint']) {
+      expect(typeof ed(tr)[k]).toBe('string');
+      expect(typeof ed(en)[k]).toBe('string');
+      expect(ph(ed(tr)[k]!)).toEqual(ph(ed(en)[k]!));
     }
   });
 });

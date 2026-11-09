@@ -6,7 +6,7 @@ import {
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { Component, lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
@@ -166,6 +166,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const removing = useRef(false);
+  /** The notes summary row jumps here: the ScrollView and the y of the `stair-warnings` box inside its content. */
+  const scrollRef = useRef<ScrollView | null>(null);
+  const notesY = useRef<number | null>(null);
 
   // Drag bookkeeping (dragStart / dragEnd) bypasses the busy guard: a pending drag snapshot must always be closed, or it leaks into undo.
   const dispatch = (action: StairEditorAction) => { if (busy && action.type !== 'dragStart' && action.type !== 'dragEnd') return; setState((s) => stairEditorReducer(s, action, ctx)); };
@@ -275,6 +278,17 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const isNew = state.connectionId === null;
   const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
   const field = (path: string | number | undefined) => L(`fields.${fieldOf(path)}`);
+  const noFit = placement.fitsLower === false;
+  const topOutside = placement.topEdgeInUpper === false;
+  const mismatchText = (w: StairWarning) => L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) });
+  // The notes summary under the plan: how many notes there are and the most important one (does not fit / floor mismatch first).
+  const noteCount = (noFit ? 1 : 0) + (topOutside ? 1 : 0) + (overlaps ? 1 : 0) + comfort.length + infos.length;
+  const firstNote = (noFit ? L('placement.noFit') : infos[0] ? mismatchText(infos[0]) : topOutside ? L('placement.topOutside') : overlaps ? L('warn.STAIR_OVERLAP') : comfort[0] ? warningText(t, comfort[0]) : '').replace(/[.\u3002]$/, '');
+  const jumpToNotes = () => { if (notesY.current !== null) scrollRef.current?.scrollTo({ y: Math.max(0, notesY.current - spacing[2]), animated: true }); };
+  const notesSummary = noteCount > 0 ? <Pressable testID="stair-summary" accessibilityRole="button" accessibilityLabel={L('summaryLabel', { count: noteCount, first: firstNote })} accessibilityHint={L('summaryHint')} onPress={jumpToNotes}
+    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], paddingVertical: spacing[2], borderRadius: radii.md, borderWidth: 1, borderColor: colors.warning, backgroundColor: colors.copper[100] }}>
+    <Text testID="stair-summary-text" numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('summary', { count: noteCount, first: firstNote })}</Text>
+  </Pressable> : null;
 
   function gone() {
     toast.show(t('homes.stairs.gone'));
@@ -423,7 +437,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       {showPanel && <View testID="stair-plan-panel" style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
         <View style={{ width: '100%', maxWidth: planMaxWidth }}>{planView}</View>
       </View>}
-      <ScrollView testID="stair-editor-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
+      {showPanel && notesSummary && <View style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
+        <View style={{ width: '100%', maxWidth: planMaxWidth }}>{notesSummary}</View>
+      </View>}
+      <ScrollView ref={scrollRef} testID="stair-editor-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
+        {!showPanel && notesSummary}
         {!showPanel && planView}
         {readOnly && <View testID="stair-readonly-banner" accessibilityRole="alert" style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.md, backgroundColor: colors.copper[100] }}>
           <Text testID="stair-readonly-text" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L(`v2.readOnly.${readOnly.reason}`)}</Text>
@@ -479,6 +497,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L(radial ? 'placement.rotate15' : 'placement.rotate')}</Button>
             {d.type !== 'STRAIGHT' && <Button testID="stair-flip" size="sm" variant="secondary" onPress={() => dispatch({ type: 'flip' })}>{L('placement.flip')}</Button>}
           </View>
+          {(noFit || topOutside || infos.length > 0) && <View testID="stair-placement-notes" style={{ gap: spacing[2] }}>
+            {noFit && <Text testID="stair-place-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('placement.noFit')}`}</Text>}
+            {topOutside && <Text testID="stair-place-TOP_OUTSIDE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('placement.topOutside')}`}</Text>}
+            {infos.map((w) => <View key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} testID={`stair-place-info-${w.code}`} style={{ gap: spacing[1] }}>
+              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{mismatchText(w)}</Text>
+              {w.spaceId && !readOnly && canAlign(w.spaceId) && <Button testID={`stair-align-${w.side ?? 'lower'}`} size="sm" variant="secondary" disabled={busy} onPress={() => setAlign(w.spaceId!)}>{L('alignButton')}</Button>}
+            </View>)}
+          </View>}
         </View>
 
         {d.type === 'STRAIGHT' && <View testID="stair-steps" style={{ gap: spacing[3] }}>
@@ -518,7 +544,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
         </>}
 
-        <View testID="stair-warnings" accessibilityLiveRegion="polite" style={{ gap: spacing[1] }}>
+        <View testID="stair-warnings" accessibilityLiveRegion="polite" onLayout={(event) => { notesY.current = event.nativeEvent.layout.y; }} style={{ gap: spacing[1] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('notes')}</Text>
           {placement.fitsLower === false && <Text testID="stair-warning-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.noFit')}</Text>}
           {placement.topEdgeInUpper === false && <Text testID="stair-warning-TOP_OUTSIDE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.topOutside')}</Text>}
@@ -528,8 +554,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </View>
         {(infos.length > 0 || hasAutoWall) && <View testID="stair-info" style={{ gap: spacing[2] }}>
           {infos.map((w) => <View key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} testID={`stair-info-${w.code}`} style={{ gap: spacing[1] }}>
-            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) })}</Text>
-            {w.spaceId && !readOnly && canAlign(w.spaceId) && <Button testID={`stair-align-${w.side ?? 'lower'}`} size="sm" variant="secondary" disabled={busy} onPress={() => setAlign(w.spaceId!)}>{L('alignButton')}</Button>}
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{mismatchText(w)}</Text>
           </View>)}
           {hasAutoWall && <Text testID="stair-info-autoWall" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('info.autoWall')}</Text>}
         </View>}

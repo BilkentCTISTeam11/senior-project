@@ -565,6 +565,11 @@
         "stepsMode": "The steps are entered one by one ({{count}} steps). Width and spaces can still be changed.",
         "notes": "Comfort notes",
         "noNotes": "No comfort warnings.",
+        "summary_one": "⚠ {{count}} note · {{first}}",
+        "summary_other": "⚠ {{count}} notes · {{first}}",
+        "summaryLabel_one": "{{count}} note about this staircase. First: {{first}}.",
+        "summaryLabel_other": "{{count}} notes about this staircase. First: {{first}}.",
+        "summaryHint": "Scrolls down to the notes.",
         "warn": {
           "RISER_HIGH": "Riser height is {{cm}} cm; above 20 cm is tiring.",
           "RISER_LOW": "Riser height is {{cm}} cm; below 13 cm is easy to trip on.",

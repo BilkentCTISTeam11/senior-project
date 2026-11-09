@@ -562,6 +562,11 @@
         "stepsMode": "Basamaklar tek tek girilmiş ({{count}} basamak). Genişlik ve alanlar yine de değiştirilebilir.",
         "notes": "Konfor notları",
         "noNotes": "Konfor uyarısı yok.",
+        "summary_one": "⚠ {{count}} not · {{first}}",
+        "summary_other": "⚠ {{count}} not · {{first}}",
+        "summaryLabel_one": "Bu merdiven için {{count}} not. İlki: {{first}}.",
+        "summaryLabel_other": "Bu merdiven için {{count}} not. İlki: {{first}}.",
+        "summaryHint": "Notların olduğu yere kaydırır.",
         "warn": {
           "RISER_HIGH": "Rıht yüksekliği {{cm}} cm; 20 cm üstü yorucu.",
           "RISER_LOW": "Rıht yüksekliği {{cm}} cm; 13 cm altı takılmaya yol açar.",
