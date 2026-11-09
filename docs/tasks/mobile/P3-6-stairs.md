@@ -509,3 +509,67 @@ On "Evim":
 2. Switch the well to a column, then to open.
 3. Check that the upper stairwell has a 1.10 m guard.
 4. Open "Yönetmelik": the owner's 20 cm risers show as non-compliant.
+
+## e5. Rev 2 (building-architect review, Sonnet) — overrides e1–e4
+- **R1 Winders (v1).**
+  - Riser accounting: `n1 + winders + n2 = riserCount`.
+  - `flightSplit` counts the risers before the first winder.
+  - `winderCount` is per quarter turn (2–4). U has two quarters.
+  - Pivot:
+    - L: the inner corner offset by `innerRadius` (0.10–0.40 m, default 0.15) along both flights, so the narrow end is
+      never zero.
+    - U: the well centre with radius `flightGap / 2`. For winders `flightGap` ≥ 0.20.
+  - Angles: equal angles per quarter in v1.
+  - Balanced winders (balansman, where the adjacent flight treads are skewed so the walking-line going stays even) are a
+    follow-up and noted in the code.
+  - The walking line is 0.5 × width from the inner edge. It is used for the comfort warnings and stated as the
+    measurement point.
+- **R2 Railing heights by role.**
+  - `flight` (along flights): 0.90–1.30, default 0.90.
+  - `edge` (landing, well and stairwell guard): 1.10–1.30, default 1.10.
+  - Compliance: a landing, well or stairwell edge under 1.10 is "uyumsuz". Flight rail heights are "bilinmiyor"
+    (verify PAİY 38) unless the text is confirmed.
+- **R3 Compliance labels.**
+  - These items are "bilinmiyor / metinden doğrula", each with its measurement point:
+    - winder thresholds;
+    - wall handrail (Md. 30 is a ramp rule);
+    - BAR and GLASS gaps.
+  - Baluster gap = spacing − baluster width.
+  - "Uyumsuz" is always a note, never an error (as-built).
+- **R4 Compatibility.** Params get `version: 2` (`version: 1 | 2`; v1 is read as v2 with defaults).
+  - `createStairEditorState` must not silently replace params it cannot parse. It shows "Bu merdiven yeni bir sürümde
+    düzenlenmiş; güncelleyin" and opens read-only.
+  - Test: an old reader with v2 params does not overwrite them.
+- **R5 Size.**
+  - The reducer rounds lengths to mm.
+  - A worst-case test (40 steps plus every field) must stay under 4096 B. If it is tight, raise the limit to 6144 in the
+    rules and the DTO note.
+- **R6** `hasLift` is not stored. It lives in the editor's compliance context (a toggle in the Yönetmelik section).
+- **R7 superRefine.**
+  - Winders only for L/U.
+  - `well` only for U with `flightGap` > 0.
+  - Column size < `flightGap`.
+  - Infill height range by kind.
+  - Railing heights by role.
+  - The well default is OPEN.
+- **R8 Stairwell.**
+  - Winder polygons join the opening union.
+  - The U gap fill follows the well mode:
+    - OPEN / COLUMN: the gap is in the opening;
+    - INFILL FULL: the gap is excluded;
+    - INFILL LOW_WALL: the gap is in the opening (the wall stands in it).
+- **R9 Engine files.** `stairWinders.ts`, `stairWell.ts`, `stairRailings.ts`, `stairCompliance.ts`. The UI sections
+  (Merdiven/Göz/Korkuluk/Yönetmelik) are separate components on web and mobile.
+- **R10** A "statik mühendis görüşü" note for INFILL FULL and for any column or wall at the opening edge.
+- **Parts (rev 2):**
+
+| Part | Content |
+|---|---|
+| e1 | schema v2 + superRefine + tolerant read + size test + API e2e |
+| e2a | winders layout (L, U) + warnings + stairwell union |
+| e2b | well column / infill geometry + opening rule by mode |
+| e3a | railing paths and meshes (flights, landings, newels, wall handrail) |
+| e3b | stairwell guard + plan lines |
+| e3c | `stairCompliance` |
+| e4a | web editor sections + dollhouse rendering |
+| e4b | mobile editor sections + plan |
