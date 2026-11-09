@@ -18,6 +18,8 @@ import {
   OPENING_SET_DEFAULTS_BYTES,
   OPENING_SET_PINS,
   OPENING_SETS,
+  g2aAssetParts,
+  g2aOuterSize,
   openingReceiptSha256,
   type OpeningSetName,
   verifyOpeningDelta,
@@ -172,6 +174,44 @@ export function textileParts(name: string, options: { material?: string } = {}):
   ];
 }
 
+/**
+ * CV2-16g2a: parts of a G2a PVC window or balcony door that passes the gate: bottom-centre (x centre, min y 0, z centre 0 = the wall centre), the
+ * reviewed outer size (width = nominal, height = nominal + 0.02), the 70 mm frame at z in [-0.035, +0.035] and the denizlik reaching z = -0.08 and
+ * +0.08. Two `Glass` panes (4 mm each) with a `Spacer` between them, like the real model; the mobile derivative merges the panes and drops the spacer.
+ */
+export function windowParts(
+  name: string,
+  options: { zShift?: number; spacer?: boolean } = {},
+): GlbPart[] {
+  const { size } = g2aAssetParts(name)!;
+  const outer = g2aOuterSize(size);
+  const w = outer.width;
+  const h = outer.height;
+  const dz = options.zShift ?? 0;
+  const parts: GlbPart[] = [
+    // the frame ring is one slab here; the denizlik slab under it carries the outer height and the +-0.08 reach
+    { material: 'Frame', min: [-w / 2, 0.02, -0.035 + dz], max: [w / 2, h, 0.035 + dz] },
+    { material: 'Sill', min: [-w / 2, 0, -0.08 + dz], max: [w / 2, 0.02, 0.08 + dz] },
+    {
+      material: 'Glass',
+      min: [-w / 2 + 0.06, 0.1, -0.012 + dz],
+      max: [w / 2 - 0.06, h - 0.06, -0.008 + dz],
+    },
+    {
+      material: 'Glass',
+      min: [-w / 2 + 0.06, 0.1, 0.008 + dz],
+      max: [w / 2 - 0.06, h - 0.06, 0.012 + dz],
+    },
+  ];
+  if (options.spacer !== false)
+    parts.push({
+      material: 'Spacer',
+      min: [-w / 2 + 0.06, 0.1, -0.008 + dz],
+      max: [w / 2 - 0.06, h - 0.06, 0.008 + dz],
+    });
+  return parts;
+}
+
 export const TEST_HANDOFF: HandoffAttestations = {
   sha256: sha256('synthetic-handoff'),
   abo: 'ABO GLBs: front +Z',
@@ -232,7 +272,12 @@ export async function openingScenario(
     glbs.set(
       name,
       await buildOpeningGlb(
-        tweak[name] ?? (set === 'g3a' ? textileParts(name) : openingParts(name)),
+        tweak[name] ??
+          (set === 'g3a'
+            ? textileParts(name)
+            : set === 'g2a'
+              ? windowParts(name)
+              : openingParts(name)),
       ),
     );
     images.set(name, {
@@ -248,7 +293,7 @@ export async function openingScenario(
     handoff: TEST_HANDOFF,
     roles: testRoles(),
     leaves: testLeaves(),
-    revision: set === 'g3a' ? 'cv2-16g3a-test' : 'cv2-16g1a-test',
+    revision: `cv2-16${set}-test`,
     set,
   };
 }

@@ -14,6 +14,7 @@ import {
   receiptsBytes,
   testRoles,
   textileParts,
+  windowParts,
 } from './testing/opening-fixtures.js';
 
 describe('CV2-16g1a convertOpeningFixtures (synthetic GLBs)', () => {
@@ -282,5 +283,65 @@ describe('CV2-16g3a convertOpeningFixtures: the textile set (g3a)', () => {
       ),
     );
     expect(out.admissible).toBe(false);
+  });
+});
+
+describe('CV2-16g2a convertOpeningFixtures: PVC windows and balcony doors (g2a)', () => {
+  it('builds an admissible delta of 33 products with the measured outer size, the opening block and the merged mobile glass', async () => {
+    const out = await convertOpeningFixtures(await openingScenario({}, 'g2a'));
+    expect(out.admissible).toBe(true);
+    expect(out.manifest.records).toHaveLength(33);
+    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 33 });
+    const windows = out.manifest.records.filter((r) => r.categorySlug === 'pencere');
+    const doors = out.manifest.records.filter((r) => r.categorySlug === 'kapi');
+    expect([windows.length, doors.length]).toEqual([27, 6]);
+    for (const record of out.manifest.records) {
+      expect(record.role).toBe('opening');
+      expect(record.mount).toBe('wall');
+      expect(record.sourceMetadata).toMatchObject({ mount: 'opening' });
+      expect(record.modifications?.[0]?.receipt.path).toBe(
+        `out-16g2a/${record.modelId}/receipt.json`,
+      );
+      expect(record.nameTr).toMatch(/^PVC (Pencere|Balkon Kapısı), /);
+      // outer width = nominal, outer height = nominal + 0.02, the denizlik reaches z = -0.08 / +0.08
+      const nominal = record.opening!.nominal;
+      expect(record.dimensions!.width).toBeCloseTo(nominal.width, 4);
+      expect(record.dimensions!.height).toBeCloseTo(nominal.height + 0.02, 4);
+      expect(record.primary!.bounds.min[2]).toBeCloseTo(-0.08, 5);
+      expect(record.primary!.bounds.max[2]).toBeCloseTo(0.08, 5);
+      expect(record.primary!.bounds.min[1]).toBeCloseTo(0, 5);
+      // glass: two panes in the primary, one merged pane and no spacer in the mobile GLB
+      expect(record.opening!.glassMeshes).toEqual(['Glass']);
+      expect(record.primary!.glassPrimitiveCount).toBe(2);
+      const mobile = record.mobile as {
+        primitiveMaterialNames: string[];
+        glassPrimitiveCount: number;
+      };
+      expect(mobile.glassPrimitiveCount).toBe(1);
+      expect(mobile.primitiveMaterialNames).not.toContain('Spacer');
+    }
+    expect(
+      windows.every((r) => r.opening!.type === 'WINDOW' && r.opening!.sillHeight === 0.9),
+    ).toBe(true);
+    expect(doors.every((r) => r.opening!.type === 'DOOR' && r.opening!.sillHeight === 0)).toBe(
+      true,
+    );
+    expect(new Set(windows.map((r) => r.opening!.operation))).toEqual(
+      new Set(['FIXED', 'TILT_TURN', 'DOUBLE_LEAF']),
+    );
+    expect(Object.keys(out.freezeReport.stage)).toHaveLength(33);
+  });
+
+  it('refuses the same opening data when the pane count or the glass flag differs from the table', async () => {
+    const id = 'pencere-sabit-beyaz-90x120';
+    // no pane at all: the table says every g2a model is glazed
+    await expect(
+      convertOpeningFixtures(
+        await openingScenario(
+          { [id]: windowParts(id).filter((p) => !p.material.startsWith('Glass')) },
+          'g2a',
+        ),
+      ),
+    ).rejects.toThrow('opening_glass_expectation');
   });
 });
