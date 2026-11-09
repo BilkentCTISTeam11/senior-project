@@ -51,3 +51,22 @@ Not run: Playwright and the e2e files (they need servers), the worker and catalo
 4. **The procedural fallback** (no GLB loaded, or a product with no `glbUrl`) still draws on both faces as before; only the loaded product follows the face.
 5. **Interior-wall daylight and the sun caster** are unchanged: the barn caster is built on face 0 and the shut leaf is hole-sized, so its position does not depend on the face; glass bounds are in the along frame on both faces.
 6. **Open items (not in this part):** the Playwright run (needs the isolated 3101/5274 servers) and the catalogue product viewer's rail (1b-render note 9) are still open; the interior architect's confirmation of `POCKET_MIN_WALL_DEPTH` and the pocket run (1a-ii) is unchanged.
+
+## Review round (independent review: no blocker; items applied as new commits)
+
+1. **Viewer-relative stack-side labels on face 1.** The stored LEFT/RIGHT stays "seen from face 0" (engine, render, saved swing: unchanged). On face 1 the toolbar and the sheet label the buttons as the viewer at that face sees them: "Sola topla" is the stored RIGHT, "Sağa topla" the stored LEFT (`flipSideForFace`, an involution, identity on face 0 and without the face choice). The pressed state, the `NO_STACK_SPACE` block (button title and the sheet's visible text, which names the viewer's side) and the saved swing all use the stored side. The sheet shows the hint `editor.slideFace.hint` under the face chips (tr "Diğer yüz: duvarın öbür tarafı; sol/sağ o taraftan bakınca.", en "Other face: the far side of the wall; left and right as seen from that side."); the toolbar has no room for it. Tests: toolbar matrix (`OUTWARD_LEFT` presses "Sağa topla"), pressing "Sola topla" on `OUTWARD_LEFT` saves `OUTWARD_RIGHT`, blocked side under the viewer's label (toolbar and sheet), tr and en sheet texts, `flipSideForFace` unit test.
+2. **Face buttons: one rule.** A face button is pressed exactly when pressing it is a no-op (`faceButtonPressed`: a side is set and the swing is already on that face). With `swing = NONE` neither face is pressed (the leaf is drawn on face 0, but no face is chosen); "Bu yüz" saves `INWARD_<effective side>`, "Diğer yüz" `OUTWARD_<effective side>`. Previously "Bu yüz" looked pressed with NONE and still saved. Tests (toolbar, sheet, helpers) assert pressed iff no save for all five swings and both faces. The stack-side buttons keep the 1b-UI behaviour (with NONE the effective side shows pressed and a press sets it); not changed here.
+3. **A hinged OUTWARD interior door swapped to a barn lands on face 1** (OUTWARD = the other room): `effectiveFit` keeps `OUTWARD_<side>` for an interior SURFACE door, so the pick carries no swing change and `slideFaceOf` is 1. Kept on purpose. A barn swapped back to a hinged door keeps its swing as well. Test in `slidingFace1.test.ts`. An INWARD hinged door stays on face 0.
+4. **Comments and naming:** the two stale comments in `validation.ts` (the `slidingDoorSpecs` header and the `itemCheckContext` note) now say the clearance is on the face the leaf hangs on; the `flatMap` parameter that shadowed `face` is `hostFace`.
+5. **Tests:** (a) a wall turned 90 degrees (`rotationY` = pi/2): the clearance strip numbers on both faces and the validation hits for face x side (`slidingFace1.test.ts`), and the render matrix in world space (leaf, rail, face, `openingProductSlide.test.tsx`); (b) the `effectiveFit` golden has two new contexts with `interiorWall: true` (`interior`, `interiorTight`; 1056 cases over every hinged, window and NULL-mode shape). The golden was regenerated on `feat/cv2-16g1b-2-gen` head (7b66272c, which has no scene-engine or web difference from this branch's parent 8d219730) in a detached worktree (removed): every earlier entry is byte-identical, only the new keys are added, and the test passes at HEAD, so the flag changes nothing for those shapes.
+6. **Not done (optional):** growing the selection outline toward face 1. The outline is a box over the wall's thickness (+2 cm a side) and does not cover a face-0 leaf or rail either, so a face-1 only change would be inconsistent; left as is.
+
+### Checks after the review round
+
+| Check | Result |
+|---|---|
+| scene-engine `tsc --noEmit` | clean |
+| scene-engine `vitest run` | 105 files, 2107 tests passed |
+| web `tsc --noEmit -p tsconfig.app.json` | clean |
+| web `vitest run` (all) | 227 files, 2679 passed, 1 skipped |
+| eslint `--max-warnings 0` on every changed or new .ts/.tsx file | clean |
