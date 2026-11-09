@@ -158,6 +158,39 @@ describe('HomeFloorPlan drawing', () => {
   });
 });
 
+describe('HomeFloorPlan onPlanPress and levelId', () => {
+  it('reports the tapped plan point in metres instead of a room press, and not during a multi-touch', async () => {
+    const onPlanPress = jest.fn(), onRoomPress = jest.fn();
+    await render(<HomeFloorPlan home={home} onPlanPress={onPlanPress} onRoomPress={onRoomPress} />);
+    await tapAt(screenOf([1, 1]));
+    expect(onPlanPress).toHaveBeenCalledTimes(1);
+    expect(onPlanPress.mock.calls[0]![0][0]).toBeCloseTo(1, 6);
+    expect(onPlanPress.mock.calls[0]![0][1]).toBeCloseTo(1, 6);
+    await tapAt(screenOf([2.5, 0.75]));
+    expect(onPlanPress.mock.calls[1]![0][0]).toBeCloseTo(2.5, 6);
+    expect(onPlanPress.mock.calls[1]![0][1]).toBeCloseTo(0.75, 6);
+    expect(onRoomPress).not.toHaveBeenCalled();
+    onPlanPress.mockClear();
+    await act(() => { tapHandler().onTouchesDown!({ numberOfTouches: 2 }); });
+    await tapAt(screenOf([1, 1]));
+    expect(onPlanPress).not.toHaveBeenCalled();
+  });
+  it('a controlled levelId shows that level and hides the level tabs', async () => {
+    const screen = await render(<HomeFloorPlan home={home} levelId="l2" />);
+    expect(screen.queryByTestId('home-plan-level-l1')).toBeNull();
+    expect(screen.queryByTestId('home-plan-level-l2')).toBeNull();
+    expect(screen.getByTestId('home-plan-room-s-u')).toBeTruthy();
+    expect(screen.queryByTestId('home-plan-room-s-a')).toBeNull();
+  });
+  it('without the props the tabs and room taps behave as before', async () => {
+    const onRoomPress = jest.fn();
+    const screen = await render(<HomeFloorPlan home={home} onRoomPress={onRoomPress} />);
+    expect(screen.getByTestId('home-plan-level-l1')).toBeTruthy();
+    await tapAt(screenOf([1, 1]));
+    expect(onRoomPress).toHaveBeenCalledWith('s-a');
+  });
+});
+
 describe('HomeFloorPlan gestures', () => {
   it('reports a tap through the hit test: the room under the point, the smaller one when nested, nothing on empty space or an invalid room', async () => {
     const onRoomPress = jest.fn();

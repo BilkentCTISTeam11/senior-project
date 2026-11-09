@@ -5,6 +5,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { doorLinkCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { HomeStairsCard } from '../../capture/HomeStairsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
 import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
 import { usePlanScrollLock } from '../../rooms/planScrollLock';
@@ -44,6 +45,7 @@ export default function HomeScreen() {
         <HomeFloorPlan home={data} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
           onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />
       </Card>
+      <HomeStairsCard home={data} />
       {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>

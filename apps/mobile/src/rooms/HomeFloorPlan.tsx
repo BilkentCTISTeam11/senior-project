@@ -135,8 +135,12 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
     textAnchor="middle" alignmentBaseline="central" fontSize={line.size} fill={line.muted ? colors.ink[700] : colors.ink[950]}>{line.text}</SvgText>)}</G>;
 }
 
-export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch }: {
+export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, levelId: controlledLevelId, onPlanPress }: {
   home: HomeDetail; selectedSpaceId?: string | null; onRoomPress?: (spaceId: string) => void;
+  /** P3-6c: a controlled level (the level tabs are then hidden; the caller shows its own toggle). */
+  levelId?: string;
+  /** P3-6c: a tap on the plan reports its point in the home frame (metres). Not called while a pinch or second finger is down. */
+  onPlanPress?: (point: Vec2) => void;
   /** True when a second finger lands on the plan, false when a finger lifts or the touch ends (see `usePlanScrollLock`). */
   onMultiTouch?: (active: boolean) => void;
 }) {
@@ -146,7 +150,8 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const height = Math.round(Math.min(width * 0.8, window.height * 0.4));
   const [picked, setPicked] = useState<string | null>(null);
   const input = planInput(home);
-  const levelId = picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
+  const levelId = controlledLevelId && home.levels.some((l) => l.id === controlledLevelId) ? controlledLevelId
+    : picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
   const level = home.levels.find((l) => l.id === levelId);
   const plan: HomePlan | null = useMemo(() => (levelId ? homePlan(input, levelId) : null), [input, levelId]);
   const levels = useMemo(() => [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder), [home.levels]);
@@ -177,6 +182,7 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
       if (!success || multiTouch.get() || pinching.get() || !plan) return;
       if (cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
+      if (onPlanPress) { onPlanPress(point); return; }
       const spaceId = planHitTest(plan, point);
       if (spaceId) onRoomPress?.(spaceId);
     });
@@ -227,7 +233,7 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   };
 
   return <View style={{ gap: spacing[3] }}>
-    {levels.length >= 2 && <View accessibilityRole="tablist" accessibilityLabel={t('homes.plan.levels')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+    {levels.length >= 2 && !controlledLevelId && <View accessibilityRole="tablist" accessibilityLabel={t('homes.plan.levels')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
       {levels.map((l) => {
         const selected = l.id === levelId;
         return <Pressable key={l.id} testID={`home-plan-level-${l.id}`} accessibilityRole="tab" accessibilityLabel={l.name} accessibilityState={{ selected }} onPress={() => setPicked(l.id)}

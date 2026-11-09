@@ -1,4 +1,4 @@
-import { unwrap, type ApiPaths } from '@keyif/api-client';
+import { ApiError, unwrap, type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -89,4 +89,47 @@ export async function saveRoomOpenings(
   const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } }));
   await afterHomeEdit(homeId);
   return room;
+}
+
+// ---- P3-6c c2a: stairs (STAIR connections) ------------------------------------------------------------------------
+export type AddStairBody = Omit<JsonBody<ApiPaths['/api/v1/homes/{id}/connections']['post']>, 'kind' | 'openingAId' | 'openingBId'>;
+export type UpdateStairBody = JsonBody<ApiPaths['/api/v1/homes/{id}/connections/{connectionId}']['patch']>;
+
+/** POST: the API orders the pair lower → A / upper → B by floor height. The home is refetched after the write. */
+export async function addStair(homeId: string, body: AddStairBody): Promise<void> {
+  await unwrap(client.POST('/api/v1/homes/{id}/connections', { params: { path: { id: homeId } }, body: { ...body, kind: 'STAIR' } }));
+  await afterHomeEdit(homeId);
+}
+/** PATCH params and/or spaces (a CAPTURE stair becomes USER); a stale `baseUpdatedAt` answers 409 HOME_CHANGED. */
+export async function updateStair(homeId: string, connectionId: string, body: UpdateStairBody): Promise<void> {
+  await unwrap(client.PATCH('/api/v1/homes/{id}/connections/{connectionId}', { params: { path: { id: homeId, connectionId } }, body }));
+  await afterHomeEdit(homeId);
+}
+/** DELETE takes the home lock but no `baseUpdatedAt` (last write wins). */
+export async function deleteStair(homeId: string, connectionId: string): Promise<void> {
+  await unwrap(client.DELETE('/api/v1/homes/{id}/connections/{connectionId}', { params: { path: { id: homeId, connectionId } } }));
+  await afterHomeEdit(homeId);
+}
+
+export type StairWriteError =
+  | { kind: 'params'; path: (string | number)[] }
+  | { kind: 'floorHeight' }
+  | { kind: 'invalid' }
+  | { kind: 'gone' }
+  | { kind: 'conflict' }
+  | { kind: 'other' };
+/** R5 error mapping: 422 STAIR_PARAMS (field path), 422 STAIR_FLOOR_HEIGHT, 400, 404 (close + reload), 409 (reload, keep the draft). */
+export function stairWriteError(error: unknown): StairWriteError {
+  if (!(error instanceof ApiError)) return { kind: 'other' };
+  if (error.statusCode === 422 && error.code === 'STAIR_PARAMS') {
+    // The API sends a dotted string ("steps.2.rise"); an array is accepted too. Numeric parts become numbers.
+    const raw = (error.details as { path?: unknown } | undefined)?.path;
+    const parts = typeof raw === 'string' ? (raw === '' ? [] : raw.split('.')) : Array.isArray(raw) ? raw : [];
+    return { kind: 'params', path: parts.map((p) => (typeof p === 'string' && /^\d+$/.test(p) ? Number(p) : p)) as (string | number)[] };
+  }
+  if (error.statusCode === 422 && error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
+  if (error.statusCode === 400) return { kind: 'invalid' };
+  if (error.statusCode === 404) return { kind: 'gone' };
+  if (error.statusCode === 409) return { kind: 'conflict' };
+  return { kind: 'other' };
 }
