@@ -901,6 +901,23 @@
           "derivedGoing": "Yürüme çizgisinde basamak derinliği"
         },
         "previewFailed": "3B önizleme açılamadı"
+      },
+      "diagram": {
+        "plan": "Plan",
+        "side": "Yandan görünüş",
+        "anatomyAlt": "Korkuluk parçaları: {{parts}}",
+        "part": {
+          "inner": "İç korkuluk (boşluk tarafı)",
+          "outer": "Dış korkuluk (duvar/oda tarafı)",
+          "left": "Sol",
+          "right": "Sağ",
+          "wall": "Duvar tutamağı",
+          "handrail": "Küpeşte",
+          "baluster": "Dikme",
+          "newel": "Başlangıç direği",
+          "guard": "Kat boşluğu korkuluğu",
+          "well": "Göz (iki kol arası boşluk)"
+        }
       }
     }
   },

@@ -904,6 +904,23 @@
           "derivedGoing": "Going on the walking line"
         },
         "previewFailed": "3D preview could not open"
+      },
+      "diagram": {
+        "plan": "Plan",
+        "side": "Side view",
+        "anatomyAlt": "Railing parts: {{parts}}",
+        "part": {
+          "inner": "Inner railing (well side)",
+          "outer": "Outer railing (wall/room side)",
+          "left": "Left",
+          "right": "Right",
+          "wall": "Wall handrail",
+          "handrail": "Handrail (top rail)",
+          "baluster": "Baluster",
+          "newel": "Newel post",
+          "guard": "Stairwell guard",
+          "well": "Well (gap between the two flights)"
+        }
       }
     }
   },

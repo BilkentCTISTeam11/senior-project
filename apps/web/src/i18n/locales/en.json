@@ -5159,6 +5159,23 @@
           "WALL_HANDRAIL": "Wall handrail",
           "ESCAPE_HEADROOM": "Escape stair headroom (BYKHY 43/5, verify against the text)"
         }
+      },
+      "diagram": {
+        "plan": "Plan",
+        "side": "Side view",
+        "anatomyAlt": "Railing parts: {{parts}}",
+        "part": {
+          "inner": "Inner railing (well side)",
+          "outer": "Outer railing (wall/room side)",
+          "left": "Left",
+          "right": "Right",
+          "wall": "Wall handrail",
+          "handrail": "Handrail (top rail)",
+          "baluster": "Baluster",
+          "newel": "Newel post",
+          "guard": "Stairwell guard",
+          "well": "Well (gap between the two flights)"
+        }
       }
     },
     "openNamed": "Open home: {{name}}",
