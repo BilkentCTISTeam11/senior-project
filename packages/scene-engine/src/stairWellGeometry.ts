@@ -1,0 +1,235 @@
+import type { StairWell, Vec2 } from '@keyif/scene-schema';
+import type { MeshData } from './extrude';
+import { ensureCounterClockwise } from './polygon';
+import { MeshBuilder, type StairFlight, type StairInput, type StairLayout } from './stairs';
+
+/**
+ * P3-6e e2b: the well between the two flights of a U stair (rev 2 R7, R8, R10): the region, and per mode a column, a low
+ * wall or a full infill. Pure; home frame (x, z in metres, y up). Only U stairs with a gap between the flights have a well.
+ *
+ * Region: the gap strip between the flights over the span where both run side by side (from the flights' overlap to the
+ * turn), plus, with winders, the core the winders fan around (the polygon through the winders' inner chords; it is convex
+ * and closes the strip at the turn). With a flat landing the strip ends where the landing begins.
+ *
+ * Modes (`params.well`, default OPEN = nothing):
+ * - COLUMN: a column (square box or 16-segment cylinder) centred in the strip (flat landing: mid-span; winders: on the
+ *   pivot, the turn centre), from the lower floor to the upper floor `upperY` (it passes through the opening).
+ * - INFILL LOW_WALL: the well filled with a wall from the lower floor up to a top that follows the nosing line plus
+ *   `height`. Each flight's half of the gap steps with that flight (a flight's nosing line differs from the other
+ *   flight's at the same distance along the stair, so the two halves are two parapets); the winder core steps with the
+ *   winders (walking surface plus `height`, no nosing). `topPaths` are the stepped centre lines of the wall top for the
+ *   railing part: with winders one continuous path (flight 1, around the core, flight 2), with a landing two paths.
+ * - INFILL FULL: solid from the lower floor to `upperY`; `exclude` is the region, which stairwellOpening takes out of
+ *   the opening.
+ *
+ * `structuralNote` (R10) is true for COLUMN and FULL: a structural engineer should check them.
+ */
+export type Vec3 = [number, number, number];
+export type StairWellKind = 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL';
+
+export interface StairWellGeometry {
+  kind: StairWellKind;
+  /** The well region, counter-clockwise (plan). */
+  region: Vec2[];
+  /** Gap between the flights, m. */
+  gap: number;
+  /** Rings the stairwell opening must exclude (FULL only; else empty). */
+  exclude: Vec2[][];
+  /** Plan outline: the column ring, or the well region for LOW_WALL / FULL; empty for OPEN. */
+  outline: Vec2[][];
+  /** Mesh of the column / wall / solid, null for OPEN. */
+  mesh: MeshData | null;
+  /** LOW_WALL: stepped centre line(s) of the wall top (x, y, z). Empty otherwise. */
+  topPaths: Vec3[][];
+  /** LOW_WALL: a handrail goes on top of the wall (the railing part draws it along `topPaths`). */
+  handrailOnTop: boolean;
+  /** COLUMN: centre, shape and size. */
+  column: { center: Vec2; shape: 'SQUARE' | 'ROUND'; size: number } | null;
+  /** R10: a structural engineer's opinion is wanted (COLUMN, FULL). */
+  structuralNote: boolean;
+}
+
+export const COLUMN_SEGMENTS = 16;
+const DEFAULT_LOW_WALL = 0.9;
+const EPS = 1e-9;
+
+/** The rings the stairwell opening must exclude for these params: the well region of an INFILL FULL, else none. */
+export function wellExclusion(layout: StairLayout, params: StairInput): Vec2[][] {
+  const w = params.well;
+  if (!w || w.mode !== 'INFILL' || w.infill?.kind !== 'FULL') return [];
+  const g = stairWellGeometry(layout, params, 0, 1);
+  return g ? g.exclude : [];
+}
+
+interface Frame {
+  f1: StairFlight;
+  f2: StairFlight;
+  uL: number;
+  u0: number;
+  gap: number;
+  hw: number;
+  at: (u: number, lat: number) => Vec2;
+}
+
+function frameOf(layout: StairLayout, width: number): Frame | null {
+  if (layout.flights.length !== 2) return null;
+  const [f1, f2] = layout.flights as [StairFlight, StairFlight];
+  if (f1.dir[0] * f2.dir[0] + f1.dir[1] * f2.dir[1] > -0.999) return null; // U: the flights run opposite ways
+  const dx = f2.start[0] - f1.start[0];
+  const dz = f2.start[1] - f1.start[1];
+  const gap = dx * f1.perp[0] + dz * f1.perp[1] - width;
+  const r1 = f1.risers[f1.risers.length - 1];
+  const r2 = f2.risers[f2.risers.length - 1];
+  if (!r1 || !r2 || !(gap > 1e-6)) return null;
+  const uL = r1.u;
+  const u0 = Math.max(0, uL - r2.u);
+  if (!(uL - u0 > 1e-6)) return null;
+  const hw = width / 2;
+  const at = (u: number, lat: number): Vec2 => [f1.start[0] + u * f1.dir[0] + lat * f1.perp[0], f1.start[1] + u * f1.dir[1] + lat * f1.perp[1]];
+  return { f1, f2, uL, u0, gap, hw, at };
+}
+
+/** Surface height of a flight at distance u along it, nosing included (the highest covering step), or null. */
+function surface(f: StairFlight, u: number, nosing: number): number | null {
+  let y: number | null = null;
+  for (const s of f.profile) if (u >= s.u0 - nosing - EPS && u <= s.u1 + EPS && (y === null || s.y > y)) y = s.y;
+  return y;
+}
+
+export function mergeMeshes(parts: readonly MeshData[]): MeshData {
+  let nv = 0;
+  let ni = 0;
+  for (const p of parts) {
+    nv += p.positions.length / 3;
+    ni += p.indices.length;
+  }
+  const positions = new Float32Array(nv * 3);
+  const normals = new Float32Array(nv * 3);
+  const uvs = new Float32Array(nv * 2);
+  const indices = new Uint32Array(ni);
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    positions.set(p.positions, vo * 3);
+    normals.set(p.normals, vo * 3);
+    uvs.set(p.uvs, vo * 2);
+    for (let i = 0; i < p.indices.length; i++) indices[io + i] = p.indices[i]! + vo;
+    vo += p.positions.length / 3;
+    io += p.indices.length;
+  }
+  return { positions, normals, uvs, indices };
+}
+
+/**
+ * The well of a U stair. Null when the layout is not a U with a gap (the schema allows `well` only there). OPEN returns
+ * the region and nothing else. `lowerY` is the floor the column / wall / solid stands on, `upperY` the upper floor.
+ */
+export function stairWellGeometry(layout: StairLayout, params: StairInput, lowerY: number, upperY: number): StairWellGeometry | null {
+  if (params.type !== 'U') return null;
+  const fr = frameOf(layout, params.width);
+  if (!fr) return null;
+  const { f1, f2, uL, u0, gap, hw, at } = fr;
+  const nosing = params.nosing ?? 0;
+  const winders = layout.winders;
+  // Region: strip (+ the core polygon with winders), closed with the strip's far end.
+  const ring: Vec2[] = [at(u0, hw)];
+  if (winders.length > 0) {
+    ring.push(winders[0]!.inner[0]);
+    for (const wd of winders) ring.push(wd.inner[1]);
+  } else ring.push(at(uL, hw), at(uL, hw + gap));
+  ring.push(at(u0, hw + gap));
+  const region = ensureCounterClockwise(ring);
+  const w: StairWell = params.well ?? { mode: 'OPEN' };
+  const base: StairWellGeometry = {
+    kind: 'OPEN', region, gap, exclude: [], outline: [], mesh: null, topPaths: [], handrailOnTop: false, column: null, structuralNote: false,
+  };
+  if (!Number.isFinite(lowerY) || !Number.isFinite(upperY) || upperY <= lowerY) return base;
+
+  if (w.mode === 'COLUMN') {
+    const shape = w.column?.shape ?? 'SQUARE';
+    const size = w.column?.size ?? Math.min(0.2, gap * 0.8);
+    const center = winders.length > 0 ? winders[0]!.pivot : at((u0 + uL) / 2, hw + gap / 2);
+    const r = size / 2;
+    const e1 = f1.dir;
+    const e2 = f1.perp;
+    const pts: Vec2[] =
+      shape === 'ROUND'
+        ? Array.from({ length: COLUMN_SEGMENTS }, (_, i) => {
+            const a = (2 * Math.PI * i) / COLUMN_SEGMENTS;
+            return [center[0] + r * Math.cos(a), center[1] + r * Math.sin(a)] as Vec2;
+          })
+        : ([[-r, -r], [r, -r], [r, r], [-r, r]] as const).map(([a, b]) => [center[0] + a * e1[0] + b * e2[0], center[1] + a * e1[1] + b * e2[1]] as Vec2);
+    const ccw = ensureCounterClockwise(pts);
+    const mb = new MeshBuilder();
+    mb.convexSlab(ccw, upperY, upperY - lowerY);
+    return { ...base, kind: 'COLUMN', mesh: mb.build(), outline: [ccw], column: { center, shape, size }, structuralNote: true };
+  }
+
+  if (w.mode === 'INFILL' && w.infill?.kind === 'FULL') {
+    const mb = new MeshBuilder();
+    mb.convexSlab(region, upperY, upperY - lowerY);
+    return { ...base, kind: 'FULL', mesh: mb.build(), outline: [region], exclude: [region], structuralNote: true };
+  }
+
+  if (w.mode === 'INFILL' && w.infill?.kind === 'LOW_WALL') {
+    const h = w.infill.height ?? DEFAULT_LOW_WALL;
+    const mb = new MeshBuilder();
+    // Breakpoints along the strip, from both flights' steps (in world u along flight 1).
+    const cuts = new Set<number>([u0, uL]);
+    for (const s of f1.profile) for (const u of [s.u0 - nosing, s.u1]) if (u > u0 + EPS && u < uL - EPS) cuts.add(u);
+    for (const s of f2.profile) for (const u of [uL - s.u1, uL - s.u0 + nosing]) if (u > u0 + EPS && u < uL - EPS) cuts.add(u);
+    const us = [...cuts].sort((a, b) => a - b).filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-7);
+    const half = gap / 2;
+    const rect = (ua: number, ub: number, la: number, lb: number): Vec2[] => ensureCounterClockwise([at(ua, la), at(ub, la), at(ub, lb), at(ua, lb)]);
+    const stepY = { f1: [] as number[], f2: [] as number[] };
+    for (let i = 0; i + 1 < us.length; i++) {
+      const ua = us[i]!;
+      const ub = us[i + 1]!;
+      const mid = (ua + ub) / 2;
+      const y1 = (surface(f1, mid, nosing) ?? lowerY) + h;
+      const y2 = (surface(f2, uL - mid, nosing) ?? lowerY) + h;
+      stepY.f1.push(y1);
+      stepY.f2.push(y2);
+      if (Math.abs(y1 - y2) < EPS) mb.convexSlab(rect(ua, ub, hw, hw + gap), y1, y1 - lowerY);
+      else {
+        mb.convexSlab(rect(ua, ub, hw, hw + half), y1, y1 - lowerY);
+        mb.convexSlab(rect(ua, ub, hw + half, hw + gap), y2, y2 - lowerY);
+      }
+    }
+    // Stepped centre line of one half: u runs from `from` to `to` through the intervals.
+    const stepped = (lat: number, ys: number[], reverse: boolean): Vec3[] => {
+      const pts: Vec3[] = [];
+      const order = reverse ? [...ys.keys()].reverse() : [...ys.keys()];
+      for (const i of order) {
+        const [a, b] = reverse ? [us[i + 1]!, us[i]!] : [us[i]!, us[i + 1]!];
+        const pa = at(a, lat);
+        const pb = at(b, lat);
+        const last = pts[pts.length - 1];
+        if (last && Math.abs(last[1] - ys[i]!) > EPS) pts.push([last[0], ys[i]!, last[2]]);
+        else if (!last) pts.push([pa[0], ys[i]!, pa[1]]);
+        pts.push([pb[0], ys[i]!, pb[1]]);
+      }
+      return pts;
+    };
+    const path1 = stepped(hw + gap / 4, stepY.f1, false);
+    const path2 = stepped(hw + (3 * gap) / 4, stepY.f2, true);
+    let topPaths: Vec3[][];
+    if (winders.length > 0) {
+      const core: Vec3[] = [];
+      for (const wd of winders) {
+        const y = wd.y + h;
+        const a: Vec2 = [(wd.pivot[0] + wd.inner[0][0]) / 2, (wd.pivot[1] + wd.inner[0][1]) / 2];
+        const b: Vec2 = [(wd.pivot[0] + wd.inner[1][0]) / 2, (wd.pivot[1] + wd.inner[1][1]) / 2];
+        core.push([a[0], y, a[1]], [b[0], y, b[1]]);
+        // The core's own wedge: pivot, the two chord ends, from the lower floor to the top.
+        mb.convexSlab(ensureCounterClockwise([wd.pivot, wd.inner[0], wd.inner[1]]), y, y - lowerY);
+      }
+      // Flight 1's centre line ends on the core path's first point (angle 0) and the core path ends on flight 2's first point
+      // (angle pi), same plan position, so the joins are vertical steps only.
+      const path = [...path1, ...core, ...path2];
+      topPaths = [path.filter((p, i) => i === 0 || p[0] !== path[i - 1]![0] || p[1] !== path[i - 1]![1] || p[2] !== path[i - 1]![2])];
+    } else topPaths = [path1, path2];
+    return { ...base, kind: 'LOW_WALL', mesh: mb.build(), outline: [region], topPaths, handrailOnTop: w.infill.handrailOnTop === true };
+  }
+  return base;
+}

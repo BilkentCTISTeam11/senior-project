@@ -86,6 +86,8 @@ export type StairWarningCode =
   | 'WINDER_NARROW'
   /** P3-6e: a winder's going on the walking line is under 0.27 m (value = m). */
   | 'WINDER_GOING'
+  /** P3-6e R10: an INFILL FULL or a COLUMN in the well; a structural engineer should be consulted (value unused, 0). */
+  | 'STRUCTURAL_NOTE'
   /** P3-6d: the derived stairwell opening overlaps a wall body or structure of an upper room (value = m²); a structural engineer must check. */
   | 'STAIRWELL_UNDER_WALL';
 export interface StairWarning {
@@ -336,6 +338,13 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
   return { flights, landings, footprint, arrow, topEdge, rises, winders };
 }
 
+/** True when the params ask for a well mode that needs a structural note (COLUMN or INFILL FULL) on a U stair with a gap. */
+export function wellNeedsStructuralNote(p: Pick<StairInput, 'type' | 'flightGap' | 'well'>): boolean {
+  const w = p.well;
+  if (!w || p.type !== 'U' || (p.flightGap ?? 0.1) <= 0) return false;
+  return w.mode === 'COLUMN' || (w.mode === 'INFILL' && w.infill?.kind === 'FULL');
+}
+
 /**
  * Comfort guides, not regulation. Stricter residential limits (PAIY: e.g. riser <= 0.18 m, tread >= 0.28 m, clear
  * width >= 0.90 m inside dwellings) are added in the architecture phase (P3-00 section 4) as a separate rule set.
@@ -404,6 +413,7 @@ export function stairWarnings(params: StairInput, lowerY: number, upperY: number
       if (going < 0.27 - EPS) out.push({ code: 'WINDER_GOING', value: going });
     }
   }
+  if (wellNeedsStructuralNote(params)) out.push({ code: 'STRUCTURAL_NOTE', value: 0 });
   return out;
 }
 
@@ -414,7 +424,7 @@ const LANDING_THICKNESS = 0.15;
 
 type V3 = [number, number, number];
 
-class MeshBuilder {
+export class MeshBuilder {
   positions: number[] = [];
   normals: number[] = [];
   uvs: number[] = [];

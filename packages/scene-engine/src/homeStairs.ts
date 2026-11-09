@@ -1,6 +1,7 @@
 import { StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { HomePlanConnection, HomePlanLevel, HomePlanSpace } from './homePlan';
 import { stairwellObstruction, stairwellOpening } from './stairwell';
+import { stairWellGeometry, type StairWellGeometry } from './stairWellGeometry';
 import { stairLayout, stairWarnings, type StairLayout, type StairWarning } from './stairs';
 
 /**
@@ -25,6 +26,8 @@ export interface HomeStair {
   layout: StairLayout | null;
   /** P3-6d: the opening this stair makes in the upper floor at `upperY` (home frame rings, derived); empty without a layout. */
   stairwell: Vec2[][];
+  /** P3-6e: the well of a U stair (region, mode geometry, derived); null without a layout or well (not a U with a gap). */
+  well: StairWellGeometry | null;
   warnings: StairWarning[];
 }
 
@@ -66,6 +69,7 @@ export function homeStairs<S extends HomePlanSpace>(
       params: null,
       layout: null,
       stairwell: [],
+      well: null,
       warnings: [],
     };
     out.push(stair);
@@ -86,7 +90,9 @@ export function homeStairs<S extends HomePlanSpace>(
       if (!ok) continue;
       stair.params = parsed.data;
       stair.layout = layout;
-      stair.stairwell = stairwellOpening(layout, upperY);
+      stair.well = stairWellGeometry(layout, parsed.data, lowerY, upperY);
+      const exclude = stair.well?.exclude ?? [];
+      stair.stairwell = stairwellOpening(layout, upperY, { exclude });
       // R5: each upper room measures the opening at its own floor height.
       let under = 0;
       const byY = new Map<number, Vec2[][]>();
@@ -95,7 +101,7 @@ export function homeStairs<S extends HomePlanSpace>(
         if (sp.room.floorPolygon.length < 3 || !drawable(sp)) continue;
         const y = lb.elevation + sp.elevation;
         let o = byY.get(y);
-        if (!o) byY.set(y, (o = y === upperY ? stair.stairwell : stairwellOpening(layout, y)));
+        if (!o) byY.set(y, (o = y === upperY ? stair.stairwell : stairwellOpening(layout, y, { exclude })));
         under += stairwellObstruction(o, sp);
       }
       if (under > 0) stair.warnings.push({ code: 'STAIRWELL_UNDER_WALL', value: under });
@@ -103,6 +109,7 @@ export function homeStairs<S extends HomePlanSpace>(
       stair.layout = null;
       stair.params = null;
       stair.stairwell = [];
+      stair.well = null;
     }
   }
   return out;
@@ -132,6 +139,8 @@ export type PlanStair =
       arrow: Vec2[];
       /** The arrow's tail, where the "Yukarı" label goes. */
       labelPoint: Vec2;
+      /** P3-6e: the column / low wall / full infill in the well (outline rings, home frame); absent for OPEN or no well. */
+      well?: PlanStairWell;
     }
   | {
       connectionId: string;
@@ -146,7 +155,19 @@ export type PlanStair =
       arrow: Vec2[];
       /** The arrow's tail (the top edge), where the "Aşağı" label goes. */
       labelPoint: Vec2;
+      /** P3-6e: only COLUMN and FULL, which pass through this floor (a low wall stops below it). */
+      well?: PlanStairWell;
     };
+
+export interface PlanStairWell {
+  mode: 'COLUMN' | 'LOW_WALL' | 'FULL';
+  outline: Vec2[][];
+}
+const planWell = (s: HomeStair, upper: boolean): PlanStairWell | undefined => {
+  const w = s.well;
+  if (!w || w.kind === 'OPEN' || w.outline.length === 0 || (upper && w.kind === 'LOW_WALL')) return undefined;
+  return { mode: w.kind, outline: w.outline };
+};
 
 /** The stair as drawn on its lower level. The break follows P3-6b R1: first step at or above 1.20 m. */
 function lowerPlanStair(s: HomeStair): PlanStair | null {
@@ -192,6 +213,7 @@ function lowerPlanStair(s: HomeStair): PlanStair | null {
     breakLine,
     arrow: layout.arrow,
     labelPoint: layout.arrow[0]!,
+    ...(planWell(s, false) ? { well: planWell(s, false)! } : {}),
   };
 }
 
@@ -206,6 +228,7 @@ function upperPlanStair(s: HomeStair): PlanStair {
     topEdge: layout.topEdge,
     arrow,
     labelPoint: arrow[0]!,
+    ...(planWell(s, true) ? { well: planWell(s, true)! } : {}),
   };
 }
 

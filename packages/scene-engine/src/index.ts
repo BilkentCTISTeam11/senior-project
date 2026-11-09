@@ -50,5 +50,6 @@ export * from './homeDollhouse';
 export * from './homeStairs';
 export * from './stairs';
 export * from './stairwell';
+export * from './stairWellGeometry';
 export * from './stairDefaults';
 export * from './stairEditor';

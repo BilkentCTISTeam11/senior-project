@@ -33,6 +33,8 @@ export interface StairwellOptions {
   slab?: number;
   headroom?: number;
   margin?: number;
+  /** P3-6e R8: rings (home frame) taken out of the opening, the well of an INFILL FULL (`wellExclusion`). */
+  exclude?: readonly (readonly Vec2[])[];
 }
 
 type Ring = [number, number][];
@@ -167,6 +169,13 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   } catch (e) {
     stairwellWarn('opening union failed; the pieces are returned unmerged', e);
     return pieces.map((p) => ensureCounterClockwise(openRing(p[0]!)));
+  }
+  if (opts.exclude && opts.exclude.length > 0) {
+    try {
+      merged = pc.difference(merged, ...opts.exclude.map((r): Poly => [toRing(r)]));
+    } catch (e) {
+      stairwellWarn('well exclusion failed; the opening keeps the well', e);
+    }
   }
   // Holes of the union (rings after the first of each polygon) are dropped on purpose: none exist for STRAIGHT / L / U.
   return merged

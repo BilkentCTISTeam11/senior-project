@@ -9,6 +9,7 @@ import {
   type WallMesh,
 } from './extrude';
 import { stairMesh } from './stairs';
+import { mergeMeshes } from './stairWellGeometry';
 import { boxesApart, boxOf, cutRoomFloor, roomBox, stairwellOpening, stairwellWarn } from './stairwell';
 import { homeStairs } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
@@ -184,6 +185,8 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
     let mesh: MeshData;
     try {
       mesh = stairMesh(s.layout, s.params);
+      // P3-6e: the column / wall / solid of the well is merged into the stair mesh (one draw, no UI change).
+      if (s.well?.mesh) mesh = mergeMeshes([mesh, s.well.mesh]);
     } catch {
       continue;
     }
@@ -221,7 +224,7 @@ function cutStairwells(
     const rings: Vec2[][] = [];
     for (const s of usable) {
       if (s.upperLevelId !== room.levelId) continue;
-      const o = room.transform.y === s.upperY ? s.stairwell : stairwellOpening(s.layout!, room.transform.y);
+      const o = room.transform.y === s.upperY ? s.stairwell : stairwellOpening(s.layout!, room.transform.y, { exclude: s.well?.exclude ?? [] });
       // Cheap reject before any clipping: skip rooms whose box is more than 10 cm from the opening's box.
       if (boxesApart(boxOf(o.flat()), roomBox(space))) continue;
       for (const ring of o) rings.push(ring.map((p) => homeToSpace(space, p) as Vec2));
