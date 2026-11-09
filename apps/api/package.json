@@ -30,7 +30,8 @@
     "proxy-meshes:convert": "tsx prisma/seed/convertProxyMeshes.ts",
     "test:product-family:reviewed": "node test/run-product-family.cjs",
     "test:catalog-family-provenance:reviewed": "node test/run-catalog-family-provenance.cjs",
-    "eval:db": "tsx test/live/eval/eval-db.ts"
+    "eval:db": "tsx test/live/eval/eval-db.ts",
+    "eval:chat": "node --import tsx test/live/chat-eval/runner.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.3.0",

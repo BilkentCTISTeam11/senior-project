@@ -1,3 +1,4 @@
+import { cachedChatMessages, cachedChatSystem, sortedChatTools } from './chat-cache';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Message, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/resources/messages';
 import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
@@ -108,6 +109,7 @@ export class AiClient {
       || !Number.isSafeInteger(maxTokens) || maxTokens <= 0 || maxTokens > AI_TOKEN_CAPS[request.feature]
       || !Array.isArray(request.system) || request.system.length < 1
       || request.system.some((block) => block.type !== 'text' || !block.text.trim())
+      || (request.stableSystemBlocks !== undefined && (!Number.isInteger(request.stableSystemBlocks) || request.stableSystemBlocks < 1 || request.stableSystemBlocks > request.system.length))
       || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 64
       || request.messages.some((message) => !['user', 'assistant'].includes(message.role)
         || (typeof message.content !== 'string' && (!Array.isArray(message.content) || message.content.length === 0
@@ -137,26 +139,16 @@ export class AiClient {
     try {
       await (request.lease ?? ownLease)?.renew();
       await this.assertWithinMonthlyBudget(request.model, maxTokens, monthlyBudgetMicroUsd);
-      // Freeze two stable cache breakpoints without mutating stored history or accumulating old markers.
-      const system = request.system.map(({ cache_control: _cache, ...block }, index) => ({
-        ...block, ...(index === request.system.length - 1 ? { cache_control: { type: 'ephemeral' as const } } : {}),
-      }));
-      const messages = request.messages.map((message, index) => {
-        if (message.role === 'system') throw new AiError('AI_REQUEST_INVALID');
-        const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content;
-        return { ...message, content: content.map((block, blockIndex) => {
-          const { cache_control: _cache, ...rest } = block as typeof block & { cache_control?: unknown };
-          return { ...rest, ...(rest.type !== 'image' && index === request.messages.length - 1 && blockIndex === content.length - 1
-            ? { cache_control: { type: 'ephemeral' as const } } : {}) };
-        }) };
-      });
+      const system = cachedChatSystem(request.system, request.stableSystemBlocks);
+      const messages = cachedChatMessages(request.messages);
+      const tools = sortedChatTools(request.tools);
       const body: MessageCreateParamsNonStreaming = {
         model: request.model, system, messages, max_tokens: maxTokens,
         thinking: { type: 'adaptive' }, output_config: {
           effort: request.effort,
           ...(request.outputSchema ? { format: { type: 'json_schema', schema: request.outputSchema } } : {}),
         },
-        ...(request.tools.length ? { tools: request.tools, tool_choice: { type: 'auto' } } : {}),
+        ...(tools.length ? { tools, tool_choice: { type: 'auto' } } : {}),
       };
       const sdk = this.client(key, baseUrl);
       let counted: number;

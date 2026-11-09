@@ -187,6 +187,7 @@ describe('P2 design context boundary', () => {
   });
   it('passes verified context to routing and system, and auth identity to tools', async () => {
     const h = setup();
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
     const placement = { designId: card.id, products: [card] };
     h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_placement', { designId: card.id, productIds: [card.id] })], 'tool_use'));
     h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, ...placement }), placement } as never);
@@ -328,7 +329,7 @@ describe('P4 request-only photos and pending commerce cards', () => {
   const inquiry = { productId: card.id, productSlug: card.slug, productName: card.name, vendorName: card.vendor, body: 'Teslimat süresi nedir?' };
   const modular = { systemId: card.id, systemSlug: 'sofa-system', systemName: 'Sofa system', url: '/configure/sofa-system', summary: 'İki modül' };
   it.each(['draft_inquiry', 'configure_modular'])('emits %s card only after successful final answer', async (name) => {
-    const h = setup(); const kind = name === 'draft_inquiry' ? 'inquiry' : 'modular';
+    const h = setup(); h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' }); const kind = name === 'draft_inquiry' ? 'inquiry' : 'modular';
     const value = kind === 'inquiry' ? inquiry : modular;
     h.commerce.execute.mockResolvedValue({ content: untrustedData({ kind, ...value }), [kind]: value } as never);
     h.ai.streamChat.mockResolvedValueOnce(result([call('commerce', name)], 'tool_use'));
@@ -339,7 +340,7 @@ describe('P4 request-only photos and pending commerce cards', () => {
     expect(h.commerce.execute).toHaveBeenCalledWith(name, { limit: 2 }, 'u');
   });
   it.each(['refusal', 'max_tokens'])('suppresses actionable cards after %s', async (reason) => {
-    const h = setup(); h.commerce.execute.mockResolvedValue({ content: untrustedData({ kind: 'inquiry', ...inquiry }), inquiry } as never);
+    const h = setup(); h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' }); h.commerce.execute.mockResolvedValue({ content: untrustedData({ kind: 'inquiry', ...inquiry }), inquiry } as never);
     h.ai.streamChat.mockResolvedValueOnce(result([call('draft', 'draft_inquiry')], 'tool_use')).mockResolvedValueOnce(result([text('partial')], reason));
     await h.send(); expect(h.events.some((e) => e.event === 'inquiry')).toBe(false);
   });
@@ -355,7 +356,7 @@ describe('P4 request-only photos and pending commerce cards', () => {
   });
   it('keeps every inquiry draft of a turn, capped at three, in order', async () => {
     const drafts = [1, 2, 3, 4].map((n) => ({ ...inquiry, body: `Soru ${n}` }));
-    const h = setup(); drafts.forEach((value) => h.commerce.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'inquiry', ...value }), inquiry: value } as never));
+    const h = setup(); h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' }); drafts.forEach((value) => h.commerce.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'inquiry', ...value }), inquiry: value } as never));
     h.ai.streamChat.mockResolvedValueOnce(result(drafts.map((_, n) => call(`d${n}`, 'draft_inquiry')), 'tool_use'));
     await h.send();
     expect(h.events.filter((e) => e.event === 'inquiry').map((e) => e.data)).toEqual(drafts.slice(0, 3));

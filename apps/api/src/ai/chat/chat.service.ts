@@ -316,8 +316,11 @@ export class ChatService {
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
     const turnCards: DesignCards = {};
-    const canDelegate = Boolean(ctx.userId && ctx.tier !== 'fast');
-    const definitions = [...this.tools.definitionsFor(ctx.userId), ...(ctx.userId ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
+    const canUseOwnerTools = Boolean(ctx.userId && ctx.tier !== 'fast');
+    const canDelegate = canUseOwnerTools;
+    const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
+    const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
+    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
@@ -329,6 +332,7 @@ export class ChatService {
         if (ctx.userId && status) await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), status.monthlyCostCapMicroUsd);
         result = await this.ai.streamChat({
           feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
+          stableSystemBlocks: CHAT_SYSTEM.length,
           system: ctx.designId ? [...CHAT_SYSTEM, { type: 'text', text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : CHAT_SYSTEM, messages: ctx.messages, tools: definitions, effort: ctx.tier === 'fast' ? 'low' : 'medium',
           maxTokens: Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },

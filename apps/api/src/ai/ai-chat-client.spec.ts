@@ -70,6 +70,18 @@ describe('AiClient streaming chat boundary', () => {
     expect(mock.stream.mock.calls[0]![1]).toMatchObject({ maxRetries: 0, signal: expect.any(AbortSignal) });
     expect(JSON.stringify(input)).toBe(before); expect(release).toHaveBeenCalledOnce();
   });
+  it('uses sorted native SDK tools and keeps dynamic context outside the explicit frozen boundary', async () => {
+    const input = request();
+    input.tools.push({ name: 'compare_products', input_schema: { type: 'object', properties: {} }, strict: true });
+    input.system.push({ type: 'text', text: 'Verified design id a' });
+    input.stableSystemBlocks = 1;
+    await client.streamChat(input);
+    const body = mock.stream.mock.calls[0]![0];
+    expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(['compare_products', 'search_products']);
+    expect(body.system).toEqual([{ type: 'text', text: 'Frozen instructions', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'Verified design id a' }]);
+    expect(input.tools[0]?.name).toBe('search_products');
+    await expect(client.streamChat({ ...request(), stableSystemBlocks: 0 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+  });
   it('allows caller-owned lease only for the same user and never releases it', async () => {
     const lease = { subject: 'user:u1', renew, release };
     await client.streamChat({ ...request(), lease });

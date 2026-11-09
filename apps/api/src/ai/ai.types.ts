@@ -122,6 +122,8 @@ export interface AiChatRequest {
   userId?: string;
   operationId: string;
   system: TextBlockParam[];
+  /** Number of frozen prefix blocks; volatile context follows this cache boundary. Defaults to all blocks. */
+  stableSystemBlocks?: number;
   messages: MessageParam[];
   tools: Tool[];
   effort: 'low' | 'medium';
