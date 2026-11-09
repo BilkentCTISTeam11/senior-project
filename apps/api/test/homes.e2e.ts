@@ -572,6 +572,43 @@ describe('homes', () => {
     expect(unnamed).toMatchObject({ name: 'A', customName: null });
   });
 
+  it('home DTO validation: null, "" and booleans are a 400 (never a 500 or a spurious 409), stale baseUpdatedAt is HOME_CHANGED, auth is required', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const base = `${api}/homes/${a.homeId}`;
+    const auth = bearer(u.accessToken);
+    const level = (await home(u, a.homeId)).levels[0].id;
+    const space = (body: Record<string, unknown>) => t.http().patch(`${base}/spaces/${a.spaceId}`).set(auth).send(body);
+    const lvl = (body: Record<string, unknown>) => t.http().patch(`${base}/levels/${level}`).set(auth).send(body);
+    for (const body of [
+      { x: null }, { z: null }, { rotationY: null }, { elevation: null }, { levelId: null }, { kind: null },
+      { elevation: '' }, { x: '' }, { x: true }, { rotationY: false }, { baseUpdatedAt: null }, { baseUpdatedAt: '' },
+    ]) {
+      await space(body).expect(400);
+    }
+    for (const body of [{ name: null }, { elevation: null }, { elevation: '' }, { sortOrder: true }, { sortOrder: null }, { baseUpdatedAt: null }]) {
+      await lvl(body).expect(400);
+    }
+    await t.http().post(`${base}/levels`).set(auth).send({ name: 'K', elevation: '' }).expect(400);
+    await t.http().post(`${base}/levels`).set(auth).send({ name: 'K', elevation: 3, baseUpdatedAt: null }).expect(400);
+    await t.http().patch(base).set(auth).send({ name: 'Ev', baseUpdatedAt: null }).expect(400);
+    // Nothing above reached the database: the space and the level are unchanged.
+    const unchanged = await home(u, a.homeId);
+    expect(unchanged.spaces[0]).toMatchObject({ id: a.spaceId, levelId: level });
+    expect(unchanged.levels).toHaveLength(1);
+    // A documented nullable field still works.
+    await space({ roomType: null }).expect(200);
+    // Stale baseUpdatedAt on a space and on a level: 409 HOME_CHANGED; the current one passes.
+    const stale = (await home(u, a.homeId)).updatedAt;
+    await space({ x: 1, baseUpdatedAt: stale }).expect(200);
+    expect((await space({ x: 2, baseUpdatedAt: stale }).expect(409)).body.code).toBe('HOME_CHANGED');
+    expect((await lvl({ name: 'Zemin', baseUpdatedAt: stale }).expect(409)).body.code).toBe('HOME_CHANGED');
+    expect((await home(u, a.homeId)).spaces[0].x).toBe(1);
+    // Unauthenticated.
+    await t.http().get(`${api}/homes`).expect(401);
+    await t.http().get(base).expect(401);
+  });
+
   it('B4: a polygon edit that moves the origin (negative X) keeps the room still in the home frame', async () => {
     const u = await premium();
     const a = await rect(u, 'A');
