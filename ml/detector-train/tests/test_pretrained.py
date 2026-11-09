@@ -162,8 +162,9 @@ def test_pin_must_be_64_lowercase_hex(sha, monkeypatch):
         pretrained_registry.pinned_sha(NAME)
 
 
-def test_shipped_registry_is_a_placeholder():
-    assert PRETRAINED[NAME]['sha256'] == 'UNPINNED'
+def test_shipped_registry_is_pinned_to_the_verified_download():
+    assert PRETRAINED[NAME]['sha256'] == 'f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30'
+    assert pretrained_registry.pinned_sha(NAME) == PRETRAINED[NAME]['sha256']
 
 
 # -- 4.3 incompatible ---------------------------------------------------------------------------

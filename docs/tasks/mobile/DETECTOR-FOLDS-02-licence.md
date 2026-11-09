@@ -12,7 +12,7 @@ after the download on ai-server.
 | Release | tag `0.1.1rc0`, published 2021-08-18 |
 | Size | 72,089,125 bytes (GitHub API) |
 | Official checksum | none published (README, release page, API digest null) |
-| sha256 (computed on server) | _pending download_ |
+| sha256 (computed on server) | `f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30` (downloaded 2026-11-09 16:30 UTC to `~/renoda/weights/`, mode 600; size matches the API) |
 | Reference quality | COCO val mAP50-95 40.5, 9.0M params, 26.8 GFLOPs (README model zoo) |
 
 Do not use the legacy checkpoint
@@ -42,3 +42,7 @@ Do not use the legacy checkpoint
 - **The A/B is an internal experiment.** Shipping a COCO-initialised model needs the owner's explicit
   decision after reading this note. Record the weight sha256 and the COCO attribution in the asset
   register.
+
+## Normalisation gate (spec 9.9)
+
+Checked 2026-11-09 on the server: the pinned YOLOX 6ddff48 `preproc` pads with 114 and applies no mean/std, the same BGR 0–255 path as the trainer `letterbox` and the 0.1.1rc0 weights. No mismatch, so the gate passes.

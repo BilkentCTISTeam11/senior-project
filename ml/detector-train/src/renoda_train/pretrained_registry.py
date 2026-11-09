@@ -13,7 +13,7 @@ UNPINNED = "UNPINNED"
 PRETRAINED = {
     "yolox_s_coco": dict(
         file="yolox_s.pth",
-        sha256=UNPINNED,  # Filled by the orchestrator after the verified server download.
+        sha256="f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",  # Downloaded 2026-11-09 from the official 0.1.1rc0 release; 72,089,125 bytes.
         source="official YOLOX GitHub release (yolox_s.pth)",
         licence="Apache-2.0 (YOLOX); see DETECTOR-FOLDS-02 spec section 5"),
 }
