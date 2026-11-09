@@ -23,6 +23,8 @@ uploads/
 
 # tooling
 .eslintcache
+__pycache__/
+*.pyc
 .DS_Store
 *.log
 playwright-report/
@@ -40,4 +42,7 @@ test-results/
 apps/mobile/modules/capabilities/ios/Detector/
 
 # P3-1c probe run files hold the owner's home geometry: never committed (tools/p3/README.md)
-tools/p3/*.json
+# (any depth; the tracked test fixtures stay)
+tools/p3/**/*.json
+!tools/p3/fixtures/
+!tools/p3/fixtures/**

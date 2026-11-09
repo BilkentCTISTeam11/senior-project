@@ -4,6 +4,8 @@ Date 2026-10-30. Branch `feature/p3-0-home-model`, worktree `renoda-roomplan`. S
 [P3-2-multi-room-capture.md](P3-2-multi-room-capture.md) rev 3 (§5, §8.2, §9 P3-2a, owner decisions §10).
 Nothing is committed. `apps/mobile` was not touched (P3-2b runs in parallel there).
 
+*Update 2026-11-10: committed in `71b16354` (2026-10-30).*
+
 ## Files changed
 
 **Database**

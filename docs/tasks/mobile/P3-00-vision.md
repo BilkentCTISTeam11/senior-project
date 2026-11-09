@@ -5,6 +5,11 @@ design principles; specs come later, one per phase. It builds on [P3-multi-room-
 whose open team decisions still stand. Owner-facing presentation (Turkish, illustrative):
 https://claude.ai/artifact/VvG1xhLaRL9SKU7h591nCv
 
+**Status update, 2026-11-10:** P3-0, P3-1, P3-2 (except P3-2d), P3-3a–c and P3-6a–h are built and committed on
+`feature/p3-0-home-model` (pushed to origin as a backup on 2026-11-10; no PR). P3-3d, P3-3e, P3-4, P3-5, P3-7, P3-8 and
+P3-9 are not built. Per-phase status is in the table in §8, the decisions in §9, and the open items with an owner each in
+[P3-open-items.md](P3-open-items.md). The goal and principles below are unchanged.
+
 ## 1. Goal (owner, 2026-10-29)
 - **Today:** the user designs one room.
 - **Homes and floors:** separately scanned closed rooms combine into a whole flat, or into one floor of a villa,
@@ -141,34 +146,45 @@ Candidates, ordered in the phase specs:
 - **Rendering:** the exterior follows §4. Entering the building drops the city; the city is a low-detail backdrop.
 
 ## 8. Phases (proposed; each is spec → architect review → implement → review → phone test)
-| Phase | Content |
-|---|---|
-| P3-0 | Data model: home / level / space graph with per-space elevation and connections ([spec](P3-0-home-model.md)); building/unit/voids are additive later. Today's rooms become one-room homes |
-| P3-1 | Measurement spike on the owner's home: rooms per session, drift, thermal. Nothing leaves the phone |
-| P3-2 | Multi-room capture (one session, `StructureBuilder`), save per room, door matching |
-| P3-3 | Home view: 2D plan and 3D dollhouse on phone and web; **plan-based onboarding** and My Rooms |
-| P3-4 | Open plan, zones, partitions, "separate room?" |
-| P3-5 | Resume later: relocalisation or snap at a shared door |
-| P3-6 | Levels and parametric stairs, voids, split levels (villa, duplex) |
-| P3-7 | Home-wide design (items across rooms) with the web editor team |
-| P3-8 | Buildings and units: copy a level, apartment block, mall; architect path (§6) |
-| P3-9 | Exterior envelope and surroundings (§7) |
+Status as of 2026-11-10 (done = built, committed, and the owner's phone test passed where one was run).
+| Phase | Content | Status |
+|---|---|---|
+| P3-0 | Data model: home / level / space graph with per-space elevation and connections ([spec](P3-0-home-model.md)); building/unit/voids are additive later. Today's rooms become one-room homes | **Done** (`90d8d1b7`). `HomeVoid` is not built |
+| P3-1 | Measurement spike on the owner's home: rooms per session, drift, thermal. Nothing leaves the phone | **Done**: probe and runs 1–3 ([results](P3-1-results.md)). The P3-1c exterior probe is built; no run result is recorded |
+| P3-2 | Multi-room capture (one session, `StructureBuilder`), save per room, door matching | **Partly.** Done: 2a–c, 2e, 2f0–f8, 2g a/b/c/f/g/h/i, 2h, 2i, 2k, 2l. Not built: 2d (validation doc), 2g-d (home door matching), 2g-e (web plan and kind label). Room quota is the interim rule (P3-2 §5.6) |
+| P3-3 | Home view: 2D plan and 3D dollhouse on phone and web; **plan-based onboarding** and My Rooms | **Partly.** Done: 3a (phone plan), 3b (web home page), 3c (dollhouse, web and phone). Not built: 3d (manual placement), 3e (onboarding; waits for the owner's decision Q7) |
+| P3-4 | Open plan, zones, partitions, "separate room?" | Not started |
+| P3-5 | Resume later: relocalisation or snap at a shared door | Not started |
+| P3-6 | Levels and parametric stairs, voids, split levels (villa, duplex) | **Partly.** Done: 6a–h (stairs: straight, L, U, winders, spiral, helical; railings; stairwell opening; regulation check; live 3D preview; editor feedback). Not built: seeding a stair from the scan, double-height voids (`HomeVoid`) |
+| P3-7 | Home-wide design (items across rooms) with the web editor team | Not started |
+| P3-8 | Buildings and units: copy a level, apartment block, mall; architect path (§6) | Not started; the P3-8 spec is not written |
+| P3-9 | Exterior envelope and surroundings (§7) | Not started (the P3-1c probe is its first step) |
 
-The golden corridor corpus (§3.7) and the performance budget (§4) are acceptance gates from P3-2 onwards.
+The golden corridor corpus (§3.7) and the performance budget (§4) are acceptance gates from P3-2 onwards. As of
+2026-11-10 neither gate is met: there is no golden corpus of real multi-room scans and no performance budget check
+(see [P3-open-items.md](P3-open-items.md)).
 
-## 9. Open decisions
-From the presentation, still open:
-1. Design scope: per room or per home.
-2. Who scans a building: each owner their own flat, or a developer or architect the whole building.
-3. The architect's first output: plan PDF, DXF or IFC.
-4. Whether resuming across days is required for the first release.
-5. Who owns the multi-room web editor: the editor team or this window.
-6. Whether image models (SAM 3D) wait for M9's legal review. CON-12 applies.
+## 9. Decisions
+### Still open (2026-11-10)
+- **6. Image models.** Whether image models (SAM 3D) wait for M9's legal review. CON-12 applies.
+- **7. Onboarding scope** (from §5): whether onboarding means the introduction screens, the create-a-room routes, or
+  both. P3-3e waits for this.
 
-New, from §5 and §7:
-
-7. Onboarding scope: whether onboarding means the introduction screens, the create-a-room routes, or both.
-8. Surroundings: generic only, or real map context as an opt-in. Licence and KVKK apply.
+### Decided
+Questions 1–5 and 8 were put to the owner in the presentation and decided on 2026-11-04; each outcome is in the
+"Decided (owner, 2026-11-04)" block below.
+1. Design scope: per room or per home. **Decided: all scopes.**
+2. Who scans a building: each owner their own flat, or a developer or architect the whole building. **Decided:
+   buildings from the outside only; each home from its own scan.**
+3. The architect's first output: plan PDF, DXF or IFC. **Decided as a proposal: DXF first, with a PDF made from it;
+   IFC later.**
+4. Whether resuming across days is required for the first release. **Decided: wanted, unless it makes the work much
+   harder.**
+5. Who owns the multi-room web editor: the editor team or this window. **Decided: the RoomPlan window.**
+8. Surroundings (from §7): generic only, or real map context as an opt-in. Licence and KVKK apply. **Decided
+   (2026-11-04): navigation zooms in rather than walking; the facade and its surroundings are shown; the view from a
+   window must look real but stay light.** The decided block does not say whether real map context is an opt-in, so
+   that part of the question is not settled.
 
 Decided (owner, 2026-10-30):
 - **Resume map (Q-C in P3-0 §8):** the phone's room map (ARWorldMap) may be stored so a scan can resume later.
@@ -218,7 +234,7 @@ Decided (owner, 2026-11-04):
 - **Balconies are required.** Someone stepping onto the balcony, or looking out from an upper residence floor, should
   be able to say "this is my home".
 - **Architect output (decision 3).** The owner asked for the decision to be taken from an architect's point of view.
-  The proposal is recorded in P3-8:
+  The proposal is recorded here and in `docs/agents/building-architect.md`; the P3-8 doc is not written yet:
   - DXF plans first, with a PDF sheet made from them;
   - IFC later.
 - **Multi-room web editor (decision 5).** The RoomPlan window owns it (owner, 2026-11-04).

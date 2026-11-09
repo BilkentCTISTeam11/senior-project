@@ -2,6 +2,8 @@
 
 Status: spec rev 1, 2026-11-09. Branch `feature/p3-0-home-model`. Overview for P3-6, with full detail for **P3-6a**.
 
+**Status (2026-11-10): P3-6a–h are implemented and committed** (6a `774eedce`; 6b `3ca1ed84`, `a41faa01`; 6c `8d771125`–`f1358550`; 6d `5b6b7e24`, `ee0d73bd`; 6e `fd6e3744`–`4d193f44`; 6f `04094cba`–`f2dc3d7f`; 6g `85ad572a`–`222f5874`; 6h see [P3-6h-stair-feedback.md](P3-6h-stair-feedback.md)). The part table in §2 below is the rev 1 plan: its P3-6d row ("HomeVoid") became the derived stairwell opening, and winders, spiral and helical types, railings, the regulation check and the live 3D preview came later (sections e–g). Not built: seeding a stair from the scan (LV-6) and the stair hall's floor elevation from the scan (LV-7). Open items: [P3-open-items.md](P3-open-items.md).
+
 **Origin.**
 - The owner, after E19 (2026-11-09): "merdivenler yapılacak mı?". The owner's priority call: proceed with the
   recommendation (stairs first, manual input; automatic measuring joins after LV-0b).
@@ -374,7 +376,9 @@ flight. The upper plan shows the opening outline. Editing the stair moves the ho
   `@keyif/scene-engine`: `polygon-clipping` 0.15.7 (MIT) for difference/intersection and `earcut` 3.x (ISC, already
   in the tree via three) for triangulation with holes, both bundled into dist (`noExternal`). Transitives:
   `splaytree` 3.2.3 (MIT), `robust-predicates` 3.0.3 (Unlicense, public domain). Licences recorded here; all permissive
-  (no GPL/AGPL).
+  (no GPL/AGPL). Added 2026-11-10: versions, copyright lines and licence texts are recorded in
+  `apps/web/THIRD_PARTY.md` (earcut 3.0.2 is also pulled in by `@cesium/engine`, not by three; the 3.2.3 copy comes from
+  `maplibre-gl`).
 - **R7** Openings are home frame; convert with `homeToSpace` per room before clipping. Rooms not touched are
   byte-identical.
 - **R8 Parts.** Cut `floor`, `floorBottom` (plane meshes, UVs = x/z stay continuous), `raisedTops` and

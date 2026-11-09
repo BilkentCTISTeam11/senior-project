@@ -5,6 +5,8 @@ Implemented on `feature/p3-0-home-model` (HEAD `7a075a6`) on 2026-10-29 against
 Metro/server start, no process kills, no commits. Files under `apps/api`, `packages/*` and API tests (edited
 concurrently by another agent) were not touched.
 
+*Update 2026-11-10: committed in `f79497d8` (2026-10-29). The probe was then run on the owner's phone; see [P3-1-results.md](P3-1-results.md).*
+
 ## Files
 
 New (native, each wrapped whole in `#if DEBUG … #endif`):

@@ -5,6 +5,8 @@ Date: 2026-10-30. Branch `feature/p3-0-home-model`. Nothing is committed, nothin
 `pod install` was run. The iOS/RoomPlan and privacy reviews both returned APPROVE WITH CHANGES; every fix is applied
 (see "Review fixes" below).
 
+*Update 2026-11-10: committed in `7e0d28c3` (2026-10-30).*
+
 ## Files
 New, production (not DEBUG), in `apps/mobile/modules/capabilities/ios/`:
 - `HomeCaptureHost.swift`: `HomeCaptureHost` (scanner) and `HomeCapturePresenter` (camera permission, scene

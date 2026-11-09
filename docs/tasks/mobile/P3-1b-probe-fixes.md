@@ -1,6 +1,6 @@
 # P3-1b — multi-room probe fixes before run 2 (dev-only)
 
-Status: implemented 2026-10-30 (uncommitted); verification in [P3-1b-verification.md](P3-1b-verification.md).
+Status: implemented 2026-10-30 (committed in `38584f25`, 2026-10-30); verification in [P3-1b-verification.md](P3-1b-verification.md).
 Architect review 2026-10-30: APPROVE WITH CHANGES; all findings are applied (§12). Parent: [P3-1-multi-room-probe.md](P3-1-multi-room-probe.md);
 evidence: [P3-1-results.md](P3-1-results.md) (run 1, 17 rooms, 4 storeys) and
 [P3-1-verification.md](P3-1-verification.md). Paths below are under `apps/mobile/` unless stated; line numbers are

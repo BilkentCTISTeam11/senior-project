@@ -1,6 +1,6 @@
 # P3-prep — merge-readiness fixes from the 2026-11-10 audit
 
-Status: spec, 2026-11-10. Branch `feature/p3-0-home-model` (pushed to origin as a backup on 2026-11-10 with the
+Status: implemented 2026-11-10 (parts A–G, plus the `validateStructures` optional fields and the bulkhead-link fix, which the LV window handed back). The migration renames and the merge itself stay deferred, see the end. Branch `feature/p3-0-home-model` (pushed to origin as a backup on 2026-11-10 with the
 owner's go; no PR yet). Source: the full audit of the branch against `origin/main` (167ab54c) — unit suites,
 typechecks, lint, API e2e, a trial merge, and four independent audits (plan vs delivery, API/security,
 privacy/licences, merge readiness).
@@ -84,14 +84,13 @@ of the source is enough).
 - New `docs/tasks/mobile/P3-open-items.md`: the open items from the audit with an owner each — golden corpus,
   performance budget, P3-3d, P3-3e (owner decision Q7), P3-4, P3-5, P3-2g-d/e, room quota 10 vs a 17-room home (Q-A),
   P3-1c run result, stair seeding from the scan, stair hall elevation (LV-7), `RoomType.STORAGE`, server-side
-  retention of soft-deleted room geometry, home rename not bumping `homes.updated_at`, raw-scan share in Release
+  retention of soft-deleted room geometry, a room-only rename not bumping `homes.updated_at`, raw-scan share in Release
   (owner decision), browser/device e2e for homes and stairs.
 
 ## Deferred to the merge step (after M9 lands on main)
 
 - Renaming the three branch migrations to a date after main's latest and updating `run-migration-chain.cjs`
   (needs main's final list; also needs the `_prisma_migrations` rows in the two local DBs updated).
-- `validateStructures` optional fields (LV window, asked 2026-11-10).
 - The merge itself in a separate worktree, api-client regeneration, migration-chain run, native rebuild.
 - Migration `20261031090000_homes` lock duration on live: check `designs` and `rooms` row counts before deploy.
 

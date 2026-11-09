@@ -4,6 +4,8 @@ Status: spec **rev 2**, 2026-11-01. The rev 1 architect review was **APPROVE WIT
 code-claim fixes), all applied here. Decisions: Q1 host walls only, Q7 synthetic fixtures until the owner consents
 (asked). The other defaults are kept (§12).
 
+**Status (2026-11-10):** parts 2g-a, 2g-b and 2g-c are committed (`4b58f69c`, `1604e2d7`); **2g-d** (home door matching, §6.5) and **2g-e** (web plan, kind label, extrude test, §7) are not built. See [P3-open-items.md](P3-open-items.md).
+
 Branch `feature/p3-0-home-model`, base `0e9a07d0`. Follow-up to:
 - [P3-2f7-review-ux-2.md](P3-2f7-review-ux-2.md) (§8 drop details, §10.2 interior partial walls);
 - [P3-1-results.md](P3-1-results.md) §3f follow-up 1 ("keep doors that sit on interior or partition walls: map them

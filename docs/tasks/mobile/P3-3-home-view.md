@@ -2,6 +2,8 @@
 
 Status: spec rev 2, 2026-11-09 (§6 architect review applied; it overrides §3–§5). Branch `feature/p3-0-home-model`. Overview for all of P3-3, with full detail for **P3-3a** only.
 
+**Status (2026-11-10):** P3-3a (phone home plan, `bb7eb33a`, `18d2b419`), P3-3b (web home page and plan, `207e30cc`) and P3-3c (dollhouse on web `7559a0d4` and in the phone embed `f023ec96`; no back-swipe fix `d04b98c3`) are implemented and committed; the owner's phone tests through E20 passed (E13–E20 on 8–9 Nov 2026, recorded in this window's test page). **P3-3d** (manual placement) is not built. **P3-3e** (onboarding) is not built and waits for the owner's decision on Q7. Open items: [P3-open-items.md](P3-open-items.md).
+
 **Origin.**
 - P3-00 §8: "P3-3 Home view: 2D plan and 3D dollhouse on phone and web; plan-based onboarding and My Rooms".
 - P3-2e (E16 passed 2026-11-09) delivered the list half: My Rooms by home and the home screen `homes/[id].tsx`.

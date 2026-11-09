@@ -6,6 +6,8 @@ finding to its section. Parent:
 [P3-00-vision.md](P3-00-vision.md) §3.6, §8. Builds on [P3-0-home-model.md](P3-0-home-model.md) (model, endpoints, §8
 decisions) and on [P3-1-results.md](P3-1-results.md). Branch: off `feature/p3-0-home-model` (P3-0 merged or stacked).
 
+**Status (2026-11-10): implemented, except P3-2d.** Built and committed on `feature/p3-0-home-model` (branch pushed to origin as a backup on 2026-11-10, no PR): P3-2a API (`71b16354`), P3-2b native host (`7e0d28c3`), P3-2c JS flow (`f9261a83`), P3-2e reopen saved homes (`8e8427ca`), and the field-driven follow-ups P3-2f0–f8 (opening review), P3-2g a/b/c/f/g/h/i (interior walls and hanging walls), P3-2h (door width mismatch), P3-2i (start a scan from the web), P3-2k (merged 3D preview) and P3-2l (E13/E14 fixes); each has its own spec file in this folder. Not built: **P3-2d** (the owner phone protocol and `P3-2-validation.md`; the file does not exist. Phone tests of the built parts ran in this window's test page, E13–E20 passed on 8–9 Nov 2026; the home probe runs are in [P3-1-results.md](P3-1-results.md)), **P3-2g-d** (home door matching) and **P3-2g-e** (web plan and kind label). The room quota (§5.6, Q-A) is still the interim rule D1. Open items: [P3-open-items.md](P3-open-items.md).
+
 ## 1. Goal, non-goals, measured basis
 **Goal:** the user scans several rooms on several storeys in one RoomPlan session.
 - Every room is saved as soon as it is built.

@@ -4,6 +4,8 @@ Spec: [P3-1c-exterior-probe.md](P3-1c-exterior-probe.md) (rev 3, architect-appro
 REQUESTED, all ten items applied, spec §0). Date: 2026-10-31. Branch `feature/p3-0-home-model`. Nothing is committed,
 nothing is installed on the phone, no `pod install` was run, and the detector model was not copied.
 
+*Update 2026-11-10: committed in `32854541` (2026-10-31). No run result of the P3-1c exterior probe is recorded in the repo docs; see [P3-open-items.md](P3-open-items.md).*
+
 ## Files changed
 - `apps/mobile/modules/capabilities/ios/MultiRoomProbeHost.swift` (DEBUG):
   - phase `.exterior`, `MultiRoomProbeExteriorOptions` (`startWith`, `overlay`) through presenter → host;

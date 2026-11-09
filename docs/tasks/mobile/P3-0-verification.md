@@ -3,6 +3,8 @@
 Date 2026-10-29. Branch `feature/p3-0-home-model`, worktree `renoda-roomplan`. Spec: [P3-0-home-model.md](P3-0-home-model.md).
 Nothing has been committed or pushed; every change is in the working tree.
 
+*Update 2026-11-10: committed in `90d8d1b7` on `feature/p3-0-home-model` (2026-10-29). The branch was pushed to origin as a backup on 2026-11-10; there is no PR yet.*
+
 ## Files changed
 
 **Database**

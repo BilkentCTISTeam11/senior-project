@@ -3,6 +3,8 @@
 Spec: [P3-1b-probe-fixes.md](P3-1b-probe-fixes.md) (architect review APPROVE WITH CHANGES; every finding applied, §12).
 Date: 2026-10-30. Branch `feature/p3-0-home-model`. Nothing is committed and nothing is installed on the phone.
 
+*Update 2026-11-10: committed in `38584f25` (2026-10-30). Runs 2 and 3 used this probe; see [P3-1-results.md](P3-1-results.md).*
+
 ## Files changed
 - `apps/mobile/modules/capabilities/ios/MultiRoomProbeHost.swift`:
   - the chips (balcony, storage, garden);

@@ -7,6 +7,8 @@ committed. `apps/api`, `packages/api-client` and `apps/mobile/modules` were not 
 installed on the phone. The code review and the mobile UX / accessibility review both returned APPROVE WITH CHANGES
 (no blockers); every item is applied (see "Review fixes" at the end).
 
+*Update 2026-11-10: committed in `f9261a83` (2026-10-30). The "Nothing is committed" sentence above is the state at writing time.*
+
 ## Files
 New, in `apps/mobile/src/`:
 - `capture/homeCapture.ts`: the native wrapper (`requireOptionalNativeModule`, all seven bridge functions required),

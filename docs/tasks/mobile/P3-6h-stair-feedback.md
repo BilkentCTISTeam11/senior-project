@@ -2,6 +2,8 @@
 
 Status: spec rev 1 (2026-11-09). Branch `feature/p3-0-home-model`. Builds on P3-6a–g (`P3-6-stairs.md`).
 
+**Status (2026-11-10): implemented** on `feature/p3-0-home-model` (committed; branch pushed to origin as a backup on 2026-11-10, no PR). Rev 1 and Rev 2 landed from 2026-11-09 to 2026-11-10 as h1a–h1c, h2a–h2c and h3a–h3c (commits `19fbb8de`, `5cc8c69a`, `aca0adc9`, `4efc1527`, `72fb5971`, `b75e4615`, `6905ba6c`, `8ac28703`, `380e0cc9`, `c8a2eb2a`). Rev 3 (below) followed on 2026-11-10 after the owner's first look at the build. Device test E25 is pending; no result is recorded here yet.
+
 ## Source
 
 Owner phone + web test of E21–E24 (2026-11-09):
@@ -277,3 +279,27 @@ Reference for the owner's home: frames from the owner's own home video, viewed u
   - h2c: the diagrams and the `StairEditorPanel` integration;
   - h3a: both protocol copies and `EmbedHomeView`.
 - **Wave 4:** h3c, the mobile `StairEditor` integration and diagrams.
+
+## Rev 3 — after the owner's first look (2026-11-10)
+
+Four follow-up commits on top of Rev 2, each from what the owner saw on the phone and on the web. None changes the stored stair data; there is no version bump.
+
+| Commit | Change |
+|---|---|
+| `a083cbb7` | **Notes summary row (phone).** A tappable row under the plan/3B preview shows the number of notes and the most important one ("does not fit" and floor mismatch first, then "top outside", overlap, comfort warnings); tapping scrolls to the notes box. "Does not fit", "top outside" and the floor-mismatch note with its "Align to floor" button also show inline under Placement, so they are not hidden below the fold. Files: `apps/mobile/src/capture/StairEditor.tsx`, i18n. |
+| `ab5baa68` | **Camera-relative arrows, hold to repeat, embed refetch.** The four placement arrows move the stair the way they point on screen: in 3B the page posts `homeStair/camera` (azimuth, throttled to 100 ms) and `nudgeFor` (`packages/scene-engine/src/screenNudge.ts`) snaps the screen axes to the home axes; on the plan they keep their plan meaning. Holding an arrow repeats every 120 ms (web after 400 ms, phone after 350 ms; `useHoldRepeat` on web). A draft message may carry `homeUpdatedAt`; when it differs from the page's cached home the embed refetches the home once, so "Align to floor" shows in 3B at once. Both protocol copies gain `homeStair/camera` and the optional `homeUpdatedAt`. |
+| `db973ea9` | **`RAILING_IN_WALL` and "Detect walls automatically".** New warning when a side railing, baluster or newel stands more than 3 cm outside every room polygon of the stair's lower level, sampled every 5 cm (`stairRailingWall.ts`, wired in `homeStairs` and `stairEditorWarnings`). New reducer action `useAutoWall` drops `wallSide` and `railings.wallHandrail` so the automatic wall detection (h1.1/h1.2) takes over; one undo entry; not offered for spiral and helical stairs. Web and phone each show a "Detect walls automatically" button next to the note, only while the stair has an explicit `wallSide` or `wallHandrail`. |
+| `db37bec8` | **Wall-aligned plan and 3B drag.** `homeViewAngle` (`packages/scene-engine/src/homeView.ts`) finds the dominant wall direction of the placed rooms (edge angles weighted by length, ignored under 1 degree). The home plans (web `HomePlanSvg`, phone `HomeFloorPlan`), the stair editor plans and the default 3B camera turn by that angle, and the arrows follow the wall axes. The stair can be dragged in 3B: a press on the draft stair's mesh pauses the orbit controls, the pointer is raycast onto the plane at the stair's lower floor, and the page posts `homeStair/drag` (`start`, `move` once per frame, `end`, `cancel`); the phone editor applies it like the plan drag. |
+
+## Device test (E25) — pending
+
+Owner phone and web test, numbered E25 in this window's test page. (The P3-6g section of `P3-6-stairs.md` uses the same label for the edit-by-seeing check; the repo records no result for either.) Run it on "Evim".
+
+1. Open a stair. A note row appears under the plan/3B preview with a count and the main note; tapping it scrolls to the notes.
+2. Open Placement. Turn the 3B view around the home, then press the arrows: the stair moves the way each arrow points on screen. Hold an arrow: it repeats.
+3. In Placement, "Align to floor" (when the floor-mismatch note shows) updates 3B without leaving the editor.
+4. Pick a stair with an explicit wall setting whose railing runs into a wall: the "railing runs into or behind a wall" note shows. Tap "Detect walls automatically": the note goes and the wall handrail appears; undo brings the old settings back.
+5. The home plan and the 3B start view show the walls straight, not slanted.
+6. Drag the stair in 3B: it follows the finger and the orbit does not move; a second finger cancels the drag.
+7. Repeat steps 2 and 6 on the web editor.
+
