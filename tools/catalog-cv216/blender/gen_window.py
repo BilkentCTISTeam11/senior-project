@@ -15,8 +15,8 @@ Model (PVC, 70 mm 5-chamber look, double glazing 4+16+4), rev 2 of the spec (sec
   aluminium look) project only in z (inner to +0.08, outer to -0.08). Outer height = frame height + 0.02 (the sill slab, so min y = 0).
 * Frame 70 mm deep centred on the wall centre, visible face 6 cm (incl. a 4 mm grey gasket line), sash face 7.5 cm sitting 1 cm proud of the frame,
   glazing beads, 2 mm rounded edges, grey gasket lines, drainage caps, hinge covers on the left, handle on the right (seen from the room).
-* Glazing: two 4 mm clear panes (`Glass` toward the outside, `GlassInner` toward the room: two names so the exporter keeps two primitives) and a
-  16 mm grey `Spacer` frame between them. Only the panes start with `Glass`.
+* Glazing: two 4 mm clear panes that share ONE `Glass` material (one primitive, two slabs 16 mm apart) and a 16 mm grey `Spacer` frame between them.
+  Only `Glass` starts with `Glass`. The GLB is one node / one mesh with one primitive per material; no material name carries a Blender `.001` suffix.
 * Foil colours (antrasit, altin-mese) are baked textures (the g1a oak bake): vertical members grain along Z (`Frame`, `Sash`), horizontal members the twin
   `FrameH` / `SashH`, the balcony's lower panel `Panel`. Beyaz is factor materials only.
 * Balcony door: SINGLE_LEAF sash with a mid rail, an opaque `Panel` below (top of the panel zone 42 cm) and glass above, a 2 cm threshold, no denizlik.
@@ -52,7 +52,7 @@ TYPE_SIZES_CM = {
 MAX_TRIANGLES = {"window": 15000, "balcony": 20000}
 MAX_BYTES = 5 * 1024 * 1024
 # every material of a g2a GLB (the foil colours add the H twins and a baked Panel); only the two panes start with Glass
-GLASS_NAMES = ("Glass", "GlassInner")
+GLASS_NAMES = ("Glass",)  # ONE shared material for both panes (one primitive); the panes are two slabs of it
 BASE_MATERIALS = ("Frame", "Sash", "Bead", "Spacer", "Gasket", "Sill", "Handle", "Hinge", "Panel")
 WOOD_TWINS = ("FrameH", "SashH")
 
@@ -229,7 +229,7 @@ def validate_params(p):
 
 def material_names(colour_kind, type_name):
     """Material names a g2a GLB carries (pure; the tests compare it with the exported file)."""
-    names = {"Frame", "Bead", "Spacer", "Gasket", "Hinge", "Glass", "GlassInner"}  # Hinge: hinge covers and the outer drip / threshold
+    names = {"Frame", "Bead", "Spacer", "Gasket", "Hinge", "Glass"}  # Hinge: hinge covers and the outer drip / threshold
     if type_name != "sabit":
         names |= {"Sash", "Handle"}
     if type_name == "balkon":
@@ -298,8 +298,7 @@ def make_materials(params, colour, anchor, seed):
         f = c[key]
         M[key] = C.factor_mat(name, f["color"], f["roughness"], f["metallic"])
     clear = (0.98, 1.0, 0.99)
-    M["glassO"] = C.factor_mat("Glass", clear, gv["roughness"], 0.0, 1.0, gv["ior"])
-    M["glassI"] = C.factor_mat("GlassInner", clear, gv["roughness"], 0.0, 1.0, gv["ior"])
+    M["glass"] = C.factor_mat("Glass", clear, gv["roughness"], 0.0, 1.0, gv["ior"])
     return M
 
 
@@ -310,8 +309,8 @@ def light_zone(g, rect, kind, c, d_front, d_back, M, tag):
     half = g["spacerGap"] / 2
     G = inset(rect, -reb, -reb, -reb, -reb)
     if kind == "glass":
-        box_d(f"paneO{tag}", G[0], G[1], G[2], G[3], c - half - pt, c - half, M["glassO"], 0)
-        box_d(f"paneI{tag}", G[0], G[1], G[2], G[3], c + half, c + half + pt, M["glassI"], 0)
+        box_d(f"paneO{tag}", G[0], G[1], G[2], G[3], c - half - pt, c - half, M["glass"], 0)
+        box_d(f"paneI{tag}", G[0], G[1], G[2], G[3], c + half, c + half + pt, M["glass"], 0)
         ring_d(f"spacer{tag}", G, inset(G, g["spacerFace"], g["spacerFace"], g["spacerFace"], g["spacerFace"]), c - half, c + half, M["spacer"], M["spacer"], 0.0007)
         # thin seal line on the room pane next to the bead
         ring_d(f"seal{tag}", inset(rect, bf, bf, bf, bf), inset(rect, bf + 0.003, bf + 0.003, bf + 0.003, bf + 0.003), c + half + pt, c + half + pt + 0.003,
@@ -475,6 +474,29 @@ def render_studio(params, asset, hole, seed, samples, path, three_q):
     C.clear_non_products()
 
 
+def join_copies(objs, name):
+    """One object holding copies of `objs` (identity transforms, one material slot each, in the given order); the originals stay for the renders."""
+    bpy = _bpy()
+    copies = []
+    for k, ob in enumerate(objs):
+        c = ob.copy()
+        c.data = ob.data.copy()
+        if "product" in c:
+            del c["product"]
+        c.name = f"join{k:02d}"
+        bpy.context.scene.collection.objects.link(c)
+        copies.append(c)
+    bpy.ops.object.select_all(action="DESELECT")
+    for c in copies:
+        c.select_set(True)
+    bpy.context.view_layer.objects.active = copies[0]
+    bpy.ops.object.join()
+    joined = bpy.context.view_layer.objects.active
+    joined.name = name
+    joined.data.name = name
+    return joined
+
+
 def write_exclusive(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     with os.fdopen(fd, "wb") as fh:
@@ -520,9 +542,11 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
         else:
             ob.name = key
         export_objs.append(ob)
-    tris = C.tri_count(export_objs)
+    joined = join_copies(export_objs, "BalconyDoor" if asset["kind"] == "balcony" else "Window")  # one node, one mesh, a primitive per material
+    tris = C.tri_count([joined])
     raw_glb = os.path.join(directory, "_raw.glb")
-    C.export_glb(export_objs, raw_glb)
+    C.export_glb([joined], raw_glb)
+    bpy.data.objects.remove(joined, do_unlink=True)
     with open(raw_glb, "rb") as fh:
         raw = fh.read()
     os.remove(raw_glb)

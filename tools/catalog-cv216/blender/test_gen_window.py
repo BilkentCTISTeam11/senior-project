@@ -157,10 +157,10 @@ class NameAgreementTest(unittest.TestCase):
             self.assertNotEqual(is_glass(bad), bad.startswith("Glass"), bad)
 
     def test_material_names_by_type(self):
-        self.assertEqual(W.material_names("paint", "sabit"), sorted(["Frame", "Bead", "Spacer", "Gasket", "Hinge", "Glass", "GlassInner", "Sill"]))
+        self.assertEqual(W.material_names("paint", "sabit"), sorted(["Frame", "Bead", "Spacer", "Gasket", "Hinge", "Glass", "Sill"]))
         self.assertIn("Panel", W.material_names("paint", "balkon"))
         self.assertNotIn("Sill", W.material_names("paint", "balkon"))
-        self.assertEqual(W.material_names("wood", "vasistas"), sorted(["Frame", "FrameH", "Sash", "SashH", "Bead", "Spacer", "Gasket", "Handle", "Hinge", "Glass", "GlassInner", "Sill"]))
+        self.assertEqual(W.material_names("wood", "vasistas"), sorted(["Frame", "FrameH", "Sash", "SashH", "Bead", "Spacer", "Gasket", "Handle", "Hinge", "Glass", "Sill"]))
 
 
 @unittest.skipUnless(BLENDER, "no local Blender")
@@ -216,7 +216,7 @@ class GenerationTest(unittest.TestCase):
                 data = (Path(self.dirs[0]) / aid / o["path"]).read_bytes()
                 self.assertEqual((o["sha256"], o["bytes"]), (C.sha256_bytes(data), len(data)))
             self.assertEqual(rec["operation"], params()["types"][rec["type"]]["operation"])
-            self.assertEqual(rec["measured"]["glassMeshes"], ["Glass", "GlassInner"])
+            self.assertEqual(rec["measured"]["glassMeshes"], ["Glass"])
 
     def test_bounds_origin_z_layout_and_nominal(self):
         for aid in self.IDS:
@@ -261,28 +261,48 @@ class GenerationTest(unittest.TestCase):
             self.assertAlmostEqual(frame_hi[1] - frame_lo[1], H_, places=4)
             self.assertAlmostEqual(frame_hi[0] - frame_lo[0], W_, places=4)
 
-    def test_glazing_two_panes_and_a_spacer(self):
+    def test_glazing_two_panes_one_glass_material_and_a_spacer(self):
         for aid in self.IDS:
             st = C.glb_stats(self.glb(aid))
             mats = st["primitiveMaterials"]
-            self.assertEqual([m for m in mats if m.startswith("Glass")], ["Glass", "GlassInner"], aid)
+            self.assertEqual([m for m in mats if m.startswith("Glass")], ["Glass"], aid)
             self.assertIn("Spacer", mats, aid)
             doc, binary = C.parse_glb(self.glb(aid))
-            go, gi, sp = (prim_bounds(doc, binary, n) for n in ("Glass", "GlassInner", "Spacer"))
-            self.assertAlmostEqual(go[1][2] - go[0][2], 0.004, places=4, msg=aid)  # 4 mm panes
-            self.assertAlmostEqual(gi[1][2] - gi[0][2], 0.004, places=4, msg=aid)
-            self.assertAlmostEqual(gi[0][2] - go[1][2], 0.016, places=4, msg=aid)  # 16 mm cavity, the spacer fills it
-            self.assertAlmostEqual(sp[1][2] - sp[0][2], 0.016, places=4, msg=aid)
-            self.assertLess(go[1][2], gi[0][2], aid)  # `Glass` faces the outside, `GlassInner` the room
+            # two 4 mm panes of the ONE Glass material: four distinct z planes, a 16 mm cavity between the panes, which the spacer fills
+            zs = sorted({round(v[2], 4) for mesh in doc["meshes"] for prim in mesh["primitives"] if doc["materials"][prim["material"]]["name"] == "Glass"
+                         for v in T16.read_accessor(doc, binary, prim["attributes"]["POSITION"])})
+            self.assertEqual(len(zs), 4, (aid, zs))
+            self.assertAlmostEqual(zs[1] - zs[0], 0.004, places=4, msg=aid)
+            self.assertAlmostEqual(zs[2] - zs[1], 0.016, places=4, msg=aid)
+            self.assertAlmostEqual(zs[3] - zs[2], 0.004, places=4, msg=aid)
+            sp = prim_bounds(doc, binary, "Spacer")
+            self.assertAlmostEqual(sp[0][2], zs[1], places=4, msg=aid)
+            self.assertAlmostEqual(sp[1][2], zs[2], places=4, msg=aid)
             self.assertIn("KHR_materials_transmission", st["extensionsUsed"], aid)
             self.assertIn("KHR_materials_volume", st["extensionsUsed"], aid)
-            for name in ("Glass", "GlassInner"):
-                mat = next(m for m in doc["materials"] if m["name"] == name)
-                self.assertEqual(mat["extensions"]["KHR_materials_transmission"]["transmissionFactor"], 1.0)
-                self.assertAlmostEqual(mat["pbrMetallicRoughness"]["roughnessFactor"], 0.02, places=3)
-                self.assertAlmostEqual(mat["extensions"].get("KHR_materials_ior", {"ior": 1.5})["ior"], 1.5, places=3)  # 1.5 is the glTF default
-                self.assertGreater(mat["extensions"]["KHR_materials_volume"]["thicknessFactor"], 0)
-            self.assertFalse([m for m in mats if m.startswith("Glass") and m not in ("Glass", "GlassInner")])
+            mat = next(m for m in doc["materials"] if m["name"] == "Glass")
+            self.assertEqual(mat["extensions"]["KHR_materials_transmission"]["transmissionFactor"], 1.0)
+            self.assertAlmostEqual(mat["pbrMetallicRoughness"]["roughnessFactor"], 0.02, places=3)
+            self.assertAlmostEqual(mat["extensions"].get("KHR_materials_ior", {"ior": 1.5})["ior"], 1.5, places=3)  # 1.5 is the glTF default
+            self.assertGreater(mat["extensions"]["KHR_materials_volume"]["thicknessFactor"], 0)
+
+    def test_one_shared_glass_material_one_mesh_and_no_blender_suffixes(self):
+        import re  # noqa: PLC0415
+
+        for aid in self.IDS:
+            doc, _ = C.parse_glb(self.glb(aid))
+            names = [m["name"] for m in doc["materials"]]
+            self.assertEqual(len(names), len(set(names)), aid)  # no duplicate material objects
+            self.assertEqual(names.count("Glass"), 1, aid)  # both panes use the one shared Glass material
+            glass_index = names.index("Glass")
+            self.assertEqual(len(doc["nodes"]), 1, aid)  # every part lives in the same mesh
+            self.assertEqual(len(doc["meshes"]), 1, aid)
+            prims = doc["meshes"][0]["primitives"]
+            self.assertEqual(len(prims), len(names), aid)  # one primitive per material, none unused
+            self.assertEqual(sum(p["material"] == glass_index for p in prims), 1, aid)  # both panes in ONE Glass primitive
+            self.assertEqual({p["material"] for p in prims}, set(range(len(names))), aid)
+            for n in names + [m["name"] for m in doc["meshes"]] + [n["name"] for n in doc["nodes"]]:
+                self.assertIsNone(re.search(r"\.\d{3}$|\.\d+$", n), f"{aid}: Blender suffix in {n!r}")
 
     def test_materials_per_type_and_name_agreement(self):
         is_glass, _ = TT.web_is_glass_name()
@@ -313,8 +333,10 @@ class GenerationTest(unittest.TestCase):
                 for prim in mesh["primitives"]:
                     mat = doc["materials"][prim["material"]]
                     has_uv = "TEXCOORD_0" in prim["attributes"]
-                    self.assertEqual(has_uv, "baseColorTexture" in mat["pbrMetallicRoughness"], (aid, mat["name"]))
-                    if has_uv:
+                    textured = "baseColorTexture" in mat["pbrMetallicRoughness"]
+                    if textured:  # one joined mesh: the factor primitives carry (zero) UVs too, the textured ones must carry real ones
+                        self.assertTrue(has_uv, (aid, mat["name"]))
+                    if textured:
                         for u, v in T16.read_accessor(doc, binary, prim["attributes"]["TEXCOORD_0"]):
                             self.assertTrue(-0.001 <= u <= 1.001 and -0.001 <= v <= 1.001, (aid, mat["name"]))
 
@@ -434,7 +456,7 @@ class WholeSetTest(unittest.TestCase):
             self.assertAlmostEqual(lo[1], 0.0, places=5, msg=aid)
             self.assertAlmostEqual(hi[1], a["height"] + 0.02, places=4, msg=aid)
             self.assertTrue(Z_MIN_ABS < lo[2] and hi[2] < Z_MAX_ABS and hi[2] - lo[2] < 0.375, aid)
-            self.assertEqual([m for m in st["materials"] if m.startswith("Glass")], ["Glass", "GlassInner"], aid)
+            self.assertEqual([m for m in st["materials"] if m.startswith("Glass")], ["Glass"], aid)
             self.assertIn("Spacer", st["materials"], aid)
             self.assertTrue(all(is_glass(n) == n.startswith("Glass") for n in st["materials"]), aid)
             rec = json.loads((Path(self.tmp) / aid / "receipt.json").read_text("utf-8"))
