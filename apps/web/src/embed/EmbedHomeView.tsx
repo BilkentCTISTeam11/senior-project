@@ -143,7 +143,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const wantedAt = editor ? draft?.homeUpdatedAt : undefined;
   const refetchedFor = useRef<string | null>(null);
   const refetchHome = useRef(query.refetch);
-  refetchHome.current = query.refetch;
+  useEffect(() => { refetchHome.current = query.refetch; });
   useEffect(() => {
     if (!wantedAt || !fetched || fetched.updatedAt === wantedAt || refetchedFor.current === wantedAt) return;
     refetchedFor.current = wantedAt;

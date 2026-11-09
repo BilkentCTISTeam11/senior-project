@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeFps } from './PerfMeter';
-import { parseHostToWeb, parseWebToHost } from './protocol';
+import { MAX_SHARE_IMAGE_MESSAGE_CHARS, MAX_WEB_MESSAGE_CHARS, parseHostToWeb, parseWebToHost } from './protocol';
 
 describe('embed protocol', () => {
   it('accepts every host → web message, as object or JSON string', () => {
@@ -130,5 +130,45 @@ describe('homeStair draft messages (P3-6g)', () => {
     expect(parseWebToHost('{"type":"homeStair/draftApplied","rev":2}')).toEqual({ type: 'homeStair/draftApplied', rev: 2 });
     expect(parseWebToHost({ type: 'homeStair/draftApplied', rev: -1 })).toBeNull();
     expect(parseWebToHost({ type: 'homeStair/draftApplied' })).toBeNull();
+  });
+});
+
+describe('web → host message limits (P3-prep B)', () => {
+  const nav = { type: 'nav', path: '/rooms' };
+  it('rejects a raw page message over 32 KB before parsing (string and object); the same message under it passes', () => {
+    const big = { ...nav, state: { pad: 'x'.repeat(33 * 1024) } };
+    expect(parseWebToHost(JSON.stringify(big))).toBeNull();
+    expect(parseWebToHost(big)).toBeNull();
+    expect(parseWebToHost('x'.repeat(33 * 1024))).toBeNull();
+    const ok = { ...nav, state: { pad: 'x'.repeat(20 * 1024) } };
+    expect(parseWebToHost(ok)).toEqual(ok);
+    expect(parseWebToHost(JSON.stringify(ok))).toEqual(ok);
+    expect(MAX_WEB_MESSAGE_CHARS).toBe(32 * 1024);
+  });
+  it('rejects an unserialisable object', () => {
+    const cyclic: Record<string, unknown> = { type: 'ready' };
+    cyclic.self = cyclic;
+    expect(parseWebToHost(cyclic)).toBeNull();
+  });
+  it('limits free strings: nav.path 2048, error.message 2000, requestId 128, share/image filename 256', () => {
+    expect(parseWebToHost({ type: 'nav', path: `/${'a'.repeat(2047)}` })).not.toBeNull();
+    expect(parseWebToHost({ type: 'nav', path: `/${'a'.repeat(2048)}` })).toBeNull();
+    expect(parseWebToHost({ type: 'error', message: 'e'.repeat(2000) })).not.toBeNull();
+    expect(parseWebToHost({ type: 'error', message: 'e'.repeat(2001) })).toBeNull();
+    expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(128) })).not.toBeNull();
+    expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(129) })).toBeNull();
+    const image = { type: 'share/image', filename: 'a.png', mimeType: 'image/png', dataBase64: 'iVBORw==' };
+    expect(parseWebToHost({ ...image, filename: `${'a'.repeat(252)}.png` })).not.toBeNull();
+    expect(parseWebToHost({ ...image, filename: `${'a'.repeat(253)}.png` })).toBeNull();
+  });
+  it('share/image (a PNG as base64) is the one message allowed over 32 KB, up to its own limit', () => {
+    const image = (n: number) => ({ type: 'share/image', filename: 'a.png', mimeType: 'image/png', dataBase64: 'A'.repeat(n) });
+    expect(parseWebToHost(image(4 * 1024 * 1024))).toEqual(image(4 * 1024 * 1024));
+    expect(parseWebToHost(JSON.stringify(image(4 * 1024 * 1024)))).toEqual(image(4 * 1024 * 1024));
+    expect(parseWebToHost(image(MAX_SHARE_IMAGE_MESSAGE_CHARS))).toBeNull();
+    expect(parseWebToHost(JSON.stringify(image(MAX_SHARE_IMAGE_MESSAGE_CHARS)))).toBeNull();
+    // any other message type stays under 32 KB, even when it is below the image limit
+    expect(parseWebToHost({ type: 'error', message: 'e', pad: 'x'.repeat(40 * 1024) })).toBeNull();
+    expect(parseWebToHost({ ...nav, state: { pad: 'x'.repeat(40 * 1024) } })).toBeNull();
   });
 });

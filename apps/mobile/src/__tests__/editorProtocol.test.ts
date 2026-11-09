@@ -1,4 +1,4 @@
-import { parseHostToWeb, parseWebToHost } from '../editor/protocol';
+import { MAX_WEB_MESSAGE_CHARS, parseHostToWeb, parseWebToHost } from '../editor/protocol';
 
 const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { version: 2, type: 'L' }, spaceAId: 'a', spaceBId: 'b' };
 
@@ -46,4 +46,27 @@ it('accepts the 3B stair drag and rejects bad shapes (same samples as the web co
 it('accepts an optional homeUpdatedAt on the stair draft and rejects bad values', () => {
   expect(parseHostToWeb({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' })).toEqual({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' });
   for (const bad of ['', 'x'.repeat(65), 5, null]) expect(parseHostToWeb({ ...draft, homeUpdatedAt: bad })).toBeNull();
+});
+
+it('ignores a page message over 32 KB before parsing (string and object), and an unserialisable one', () => {
+  const nav = { type: 'nav', path: '/vendor/products' };
+  const big = { ...nav, state: { pad: 'x'.repeat(33 * 1024) } };
+  expect(parseWebToHost(JSON.stringify(big))).toBeNull();
+  expect(parseWebToHost(big)).toBeNull();
+  expect(parseWebToHost('x'.repeat(33 * 1024))).toBeNull();
+  expect(parseWebToHost({ ...nav, state: { pad: 'x'.repeat(20 * 1024) } })).not.toBeNull();
+  expect(parseWebToHost(JSON.stringify({ ...nav, state: { pad: 'x'.repeat(20 * 1024) } }))).not.toBeNull();
+  const cyclic: Record<string, unknown> = { type: 'ready' };
+  cyclic.self = cyclic;
+  expect(parseWebToHost(cyclic)).toBeNull();
+  expect(MAX_WEB_MESSAGE_CHARS).toBe(32 * 1024);
+});
+
+it('limits the free strings of page messages: nav.path 2048, error.message 2000, requestId 128', () => {
+  expect(parseWebToHost({ type: 'nav', path: `/${'a'.repeat(2047)}` })).not.toBeNull();
+  expect(parseWebToHost({ type: 'nav', path: `/${'a'.repeat(2048)}` })).toBeNull();
+  expect(parseWebToHost({ type: 'error', message: 'e'.repeat(2000) })).not.toBeNull();
+  expect(parseWebToHost({ type: 'error', message: 'e'.repeat(2001) })).toBeNull();
+  expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(128) })).not.toBeNull();
+  expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(129) })).toBeNull();
 });

@@ -141,3 +141,16 @@ it('reports homeStair/drag to onStairDrag with the point and phase, ignores bad 
   expect(plain.options.fail).not.toHaveBeenCalled();
   await plain.hook.unmount();
 });
+it('ignores an oversize page message (string or object) without acting on it', async () => {
+  const { hook, options, send } = await setup();
+  const pad = 'x'.repeat(33 * 1024);
+  await act(async () => { hook.result.current.onMessage(JSON.stringify({ type: 'nav', path: '/', state: { pad } })); });
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/', state: { pad } }); });
+  await act(async () => { hook.result.current.onMessage(JSON.stringify({ type: 'error', message: 'e'.repeat(2001) })); });
+  expect(options.close).not.toHaveBeenCalled();
+  expect(options.fail).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => { hook.result.current.onMessage({ type: 'error', message: 'page failed' }); });
+  expect(options.fail).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+});

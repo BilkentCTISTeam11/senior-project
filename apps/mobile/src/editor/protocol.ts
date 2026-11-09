@@ -41,13 +41,16 @@ const FpsSchema = z.object({
   avg: z.number().nonnegative(),
 });
 
+/** Page → host messages larger than this (raw, before any JSON parse) are ignored. */
+export const MAX_WEB_MESSAGE_CHARS = 32 * 1024;
+
 /** Web → host. */
 export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
-  z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1) }),
+  z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1).max(128) }),
   z.object({
     type: z.literal('nav'),
-    path: z.string().startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),
+    path: z.string().max(2048).startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),
     state: z.unknown().optional(),
   }),
   z.object({
@@ -72,7 +75,7 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
    * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
    */
   z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
-  z.object({ type: z.literal('error'), message: z.string() }),
+  z.object({ type: z.literal('error'), message: z.string().max(2000) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 
@@ -89,13 +92,18 @@ function decode(raw: unknown): unknown {
 /** Host messages larger than this (raw, before any JSON parse) are ignored. */
 export const MAX_HOST_MESSAGE_CHARS = 32 * 1024;
 
-function tooLarge(raw: unknown): boolean {
-  if (typeof raw === 'string') return raw.length > MAX_HOST_MESSAGE_CHARS;
+/** Size of a raw message in characters (a string as it is; an object as its JSON). Unserialisable objects are infinitely large. */
+function rawChars(raw: unknown): number {
+  if (typeof raw === 'string') return raw.length;
   try {
-    return (JSON.stringify(raw) ?? '').length > MAX_HOST_MESSAGE_CHARS;
+    return (JSON.stringify(raw) ?? '').length;
   } catch {
-    return true;
+    return Number.POSITIVE_INFINITY;
   }
+}
+
+function tooLarge(raw: unknown): boolean {
+  return rawChars(raw) > MAX_HOST_MESSAGE_CHARS;
 }
 
 export function parseHostToWeb(raw: unknown): HostToWeb | null {
@@ -105,6 +113,7 @@ export function parseHostToWeb(raw: unknown): HostToWeb | null {
 }
 
 export function parseWebToHost(raw: unknown): WebToHost | null {
+  if (rawChars(raw) > MAX_WEB_MESSAGE_CHARS) return null;
   const result = WebToHostSchema.safeParse(decode(raw));
   return result.success ? result.data : null;
 }

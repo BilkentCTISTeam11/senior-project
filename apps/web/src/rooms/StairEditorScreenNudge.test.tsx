@@ -7,8 +7,6 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as HomesApi from './homes.api';
 import type { HomeDetail } from './homes.api';
-import en from '../i18n/locales/en.json';
-import tr from '../i18n/locales/tr.json';
 import { StairEditorPanel, type StairEditorCloseReason } from './StairEditorPanel';
 import type { HomeDollhouseProps } from './HomeDollhouse';
 
@@ -66,8 +64,6 @@ beforeEach(() => {
 
 const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = async (target: Element | null | undefined) => { await act(async () => { target!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
-const stepper = (id: string, which: 0 | 1) => q(`stair-stepper-${id}`)!.querySelectorAll('button')[which]!;
-const radio = (id: string) => q(`stair-${id}`) as HTMLInputElement;
 const saved = () => api.add.mock.calls.at(-1)![2].params;
 
 

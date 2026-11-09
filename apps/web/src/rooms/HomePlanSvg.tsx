@@ -248,7 +248,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const [stairDragging, setStairDragging] = useState(false);
   const lastStairPoint = useRef<Vec2 | null>(null);
   const onStairDragRef = useRef(onStairDrag);
-  onStairDragRef.current = onStairDrag;
+  useEffect(() => { onStairDragRef.current = onStairDrag; });
   useEffect(() => () => {
     const raf = stairDrag.current?.raf;
     if (raf != null) cancelAnimationFrame(raf);

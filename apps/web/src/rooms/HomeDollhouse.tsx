@@ -198,15 +198,21 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selec
 
   // The camera azimuth (camera-to-target direction on XZ) goes to the host throttled while orbiting, and at once when a frame or fly-to settles.
   const azimuthCallback = useRef(onAzimuth);
-  azimuthCallback.current = onAzimuth;
-  const azimuthOut = useMemo(() => throttle((azimuth: number) => azimuthCallback.current?.(azimuth), AZIMUTH_THROTTLE_MS), []);
-  useEffect(() => () => azimuthOut.cancel(), [azimuthOut]);
+  const azimuthOut = useRef<ReturnType<typeof throttle<[number]>> | null>(null);
+  useEffect(() => { azimuthCallback.current = onAzimuth; });
+  // The throttle is created on first use (a child's effect can report before this component's effects run), keeps its timer across
+  // renders, reads the latest callback when it sends, and is dropped on unmount.
+  const azimuthThrottle = useCallback(() => {
+    azimuthOut.current ??= throttle((azimuth: number) => azimuthCallback.current?.(azimuth), AZIMUTH_THROTTLE_MS);
+    return azimuthOut.current;
+  }, []);
+  useEffect(() => () => { azimuthOut.current?.cancel(); azimuthOut.current = null; }, []);
   const currentAzimuth = useCallback(() => {
     const target = controls.current?.target;
     return cameraAzimuth(camera.position, target ?? { x: frame.target[0], z: frame.target[2] });
   }, [camera, frame]);
-  const reportAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthOut.call(currentAzimuth()); }, [azimuthOut, currentAzimuth]);
-  const settleAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthOut.flush(currentAzimuth()); }, [azimuthOut, currentAzimuth]);
+  const reportAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthThrottle().call(currentAzimuth()); }, [azimuthThrottle, currentAzimuth]);
+  const settleAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthThrottle().flush(currentAzimuth()); }, [azimuthThrottle, currentAzimuth]);
 
   const applyVisibility = useCallback(() => {
     for (const room of rooms) {

@@ -10,7 +10,7 @@ export const HOLD_REPEAT_MS = 120;
  */
 export function useHoldRepeat(fire: () => void) {
   const latest = useRef(fire);
-  latest.current = fire;
+  useEffect(() => { latest.current = fire; });
   const delayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const interval = useRef<ReturnType<typeof setInterval> | null>(null);
   const repeated = useRef(false);

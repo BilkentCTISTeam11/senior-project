@@ -73,8 +73,6 @@ export const TURNED_SECTORS = 8;
 /** P3-6h: a chain segment is sampled in steps of at most this when it is cut by the wall contact (the cut itself is found by bisection). */
 const WALL_SPLIT_STEP = 0.05;
 const BAR_SIZE = 0.02;
-const EPS = 1e-9;
-
 export type RailingStyle = 'BALUSTER' | 'GLASS' | 'BAR' | 'HANDRAIL';
 export type BalusterStyle = 'SQUARE' | 'TURNED';
 
@@ -435,7 +433,6 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         const t = 1 - remain / len;
         P = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
         idx = i - 1;
-        remain = 0;
         break;
       }
       remain -= len;

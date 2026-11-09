@@ -46,7 +46,6 @@ const EPS = 1e-9;
 /** Dev-only diagnostic for the fallbacks that keep the home drawable (the geometry is left uncut). */
 export function stairwellWarn(msg: string, err?: unknown): void {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
-  // eslint-disable-next-line no-console
   console.warn(`[stairwell] ${msg}`, err ?? '');
 }
 
@@ -190,12 +189,10 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
     // Rotated stairs leave the well's edges and the opening's edges equal only to ~1e-16; polygon-clipping can fail on such
     // near-coincident edges, so both sides are snapped to a 0.1 micrometre grid first (then 1 micrometre as a retry).
     const exclude = opts.exclude;
-    let done = false;
     for (const q of [1e-7, 1e-6]) {
       const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
       try {
         merged = pc.difference(merged.map((poly) => poly.map(snap)), ...exclude.map((r): Poly => [snap(toRing(r))]));
-        done = true;
         break;
       } catch (e) {
         if (q === 1e-6) stairwellWarn('well exclusion failed; the opening keeps the well', e);

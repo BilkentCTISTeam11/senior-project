@@ -1,5 +1,5 @@
 /** Expo web QA host. The iframe uses the same bridge, with token delivery on every ready. */
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { WEB_URL } from '../config';
 import { originOf } from '../embed/bridge';
@@ -7,15 +7,13 @@ import type { HostToWeb } from '../editor/protocol';
 import { AppBar } from '../ui';
 import { colors } from '../theme';
 import i18next from '../i18n';
-import { panelUrl, type PanelPrefix } from './model';
+import { panelUrl } from './model';
+import type { PanelWebViewProps } from './PanelWebView';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
-import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
-export function PanelWebView({ prefix, path, title, close, onDraftApplied, onReady, onNotReady, handleRef, bare }: {
-  prefix: PanelPrefix; path: string; title: string; close: () => void; onDraftApplied?: (rev: number) => void; onReady?: () => void; onNotReady?: () => void; handleRef?: Ref<PanelHandle>; bare?: boolean;
-}) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare }: PanelWebViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [mount, setMount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +22,7 @@ export function PanelWebView({ prefix, path, title, close, onDraftApplied, onRea
   const leave = useCallback(() => { send({ type: 'auth/token', accessToken: null }); close(); }, [send, close]);
   const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
   const reload = useCallback(() => setMount((value) => value + 1), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, onDraftApplied });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag });
   const { onMessage, ready, resetReady } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);

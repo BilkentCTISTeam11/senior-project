@@ -1,6 +1,6 @@
 import { normalizeStairParams, STAIR_TURNED_NECK_WIDTH, type StairParams } from '@keyif/scene-schema';
 import { radialHeadroom } from './stairRadial';
-import { stairLayout, type StairInput, type StairLayout } from './stairs';
+import { stairLayout, type StairInput } from './stairs';
 
 /**
  * P3-6e e3c: Turkish stair regulation check (Planlı Alanlar İmar Yönetmeliği, Md. 31 stairs, Md. 38 railings, Md. 30 ramps).
