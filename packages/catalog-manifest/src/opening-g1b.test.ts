@@ -25,6 +25,9 @@ import {
   g1bDescriptionTr,
   g1bExpectedSourcesBytes,
   g1bFamilies,
+  g1bGlassPrimitiveCount,
+  G1B_SURME_INNER_EDGE_M,
+  g1bSlideNodeMatches,
   g1bFamilyKey,
   g1bHoleSize,
   g1bNameTr,
@@ -90,6 +93,34 @@ const params = JSON.parse(
 type Tuple = [number, number, number];
 const partsOf = (id: string) => g1bAssetParts(id)!;
 
+/** The measured nodes of a g1b GLB as the inspector reports them: `Body` and the moving node, identity transforms (the mobile file's are quantised, `identity` false). */
+function nodeFactsOf(id: string, mobile = false) {
+  const { type, size } = partsOf(id);
+  const o = g1bOuterSize(type, size);
+  const [zMin, zMax] = G1B_TYPE_FACTS[type].zRange;
+  const slide = type === 'surme' ? 'Slide_Panel' : 'Slide_Leaf';
+  const moving =
+    type === 'surme'
+      ? {
+          min: [G1B_SURME_INNER_EDGE_M, 0.1, zMin + 0.05],
+          max: [o.width / 2 - G1B_SURME_INNER_EDGE_M, o.height - 0.06, zMax],
+        }
+      : type === 'barn'
+        ? { min: [-o.width / 2, 0.02, 0.08], max: [o.width / 2, o.height, zMax] }
+        : { min: [-o.width / 2, 0.011, zMin], max: [o.width / 2, o.height, zMax] };
+  const body =
+    type === 'barn'
+      ? { min: [-0.05, 0, zMin], max: [0.05, 0.07, zMax] }
+      : {
+          min: [-o.width / 2, 0, zMin],
+          max: [o.width / 2, o.height, type === 'surme' ? 0.06 : zMax],
+        };
+  return [
+    { name: 'Body', mesh: 'Body', identity: !mobile, ...body },
+    { name: slide, mesh: slide, identity: !mobile, ...moving },
+  ];
+}
+
 /** The record of a g1b product as the loader builds it: measured bounds of the table, the sliding columns of the expectation. */
 function g1bRecord(id: string, overrides: Partial<CatalogRecord> = {}): CatalogRecord {
   const { type, look, size } = partsOf(id);
@@ -136,9 +167,10 @@ function g1bRecord(id: string, overrides: Partial<CatalogRecord> = {}): CatalogR
     primary: {
       ...asset('primary.glb'),
       triangles: 1500,
-      meshNames: ['Body', type === 'surme' ? 'Slide_Panel' : 'Slide_Leaf'],
+      glassPrimitiveCount: g1bGlassPrimitiveCount(type, look),
+      nodeFacts: nodeFactsOf(id),
     },
-    mobile: asset('mobile.glb'),
+    mobile: { ...asset('mobile.glb'), nodeFacts: nodeFactsOf(id, true) },
     images: [1, 2].map((n) => ({
       path: `${n}.png`,
       bytes: 100,
@@ -330,6 +362,8 @@ describe('CV2-16g1b tables', () => {
       const { type, size } = partsOf(id);
       if (type === 'barn') {
         expect(text).toContain('Siyah ray ve montaj seti dahil');
+        expect(text).toContain('iki yanını 5 cm kapatır');
+        expect(text).not.toContain('her yanını');
         expect(text).toContain(`en az ${size[0] + 12} cm`);
         expect(text).toContain('toplanma yönü editörde seçilir');
       } else if (type === 'cep') {
@@ -462,7 +496,7 @@ function receipt(id: string, over: (r: G1bGeneratorReceipt) => void = () => unde
       ? [-outer.width / 2, 0.02, 0.08]
       : type === 'cep'
         ? [-outer.width / 2, 0.011, zMin]
-        : [0.02, 0.1, zMin + 0.05];
+        : [G1B_SURME_INNER_EDGE_M, 0.1, zMin + 0.05];
   const slideMax: Tuple =
     type === 'barn'
       ? [outer.width / 2, outer.height, zMax]
@@ -683,6 +717,43 @@ describe('CV2-16g1b sources and receipts', () => {
     ).toThrow(mismatch);
   });
 
+  it('refuses a receipt of another type or look than its asset id, a missing outputs list (coded, no TypeError), and a moving node off the width / travel formula', () => {
+    const mismatch = 'opening_receipt_mismatch';
+    expect(bad(CANARY, (r) => (r.type = 'cep'))).toThrow(mismatch);
+    expect(bad(CANARY, (r) => (r.look = 'citali'))).toThrow(mismatch);
+    expect(bad(SURME, (r) => (r.look = 'beyaz'))).toThrow(mismatch);
+    expect(bad(CANARY, (r) => delete r.type)).toThrow(mismatch);
+    expect(bad(CANARY, (r) => delete r.look)).toThrow(mismatch);
+    expect(bad(CANARY, (r) => ((r as { outputs?: unknown }).outputs = undefined))).toThrow(
+      mismatch,
+    );
+    const noOutputs = receipts();
+    (noOutputs[0] as { outputs?: unknown }).outputs = undefined;
+    expect(() => g1bOpeningReceipts(noOutputs)).toThrow(mismatch);
+    // the moving node's own bounds imply the width and the travel: a sürme panel 1 cm too far right, a barn leaf 10 cm narrower (and the slide block agreeing)
+    const shift = (r: G1bGeneratorReceipt, name: string, dx: number) => {
+      const n = r.measured.nodes[name]!;
+      n.min = [n.min[0] + dx, n.min[1], n.min[2]];
+      n.max = [n.max[0] + dx, n.max[1], n.max[2]];
+      r.measured.slide.nodes[name] = { min: n.min, max: n.max };
+    };
+    expect(bad(SURME, (r) => shift(r, 'Slide_Panel', 0.01))).toThrow(mismatch);
+    expect(bad(POCKET, (r) => shift(r, 'Slide_Leaf', 0.01))).toThrow(mismatch);
+    expect(bad(CANARY, (r) => shift(r, 'Slide_Leaf', -0.01))).toThrow(mismatch);
+    expect(bad(SURME, (r) => shift(r, 'Slide_Panel', 0.003))).not.toThrow();
+    // the constant behind the sürme rule is the generator's frameFace + panelGap
+    const g = JSON.parse(
+      readFileSync(
+        new URL('../../../tools/catalog-cv216/blender/params-16g-g1b.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { geometry: { surme: { frameFace: number; panelGap: number } } };
+    expect(G1B_SURME_INNER_EDGE_M).toBeCloseTo(
+      g.geometry.surme.frameFace + g.geometry.surme.panelGap,
+      9,
+    );
+  });
+
   it('guards a missing or malformed measured block, the set of ids and ties outer to the bounds', () => {
     const broken = (fn: (r: G1bGeneratorReceipt) => unknown) => {
       const list = receipts();
@@ -850,7 +921,9 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
       dx?: number;
       y?: number;
       triangles?: number;
-      meshNames?: string[];
+      glass?: number;
+      nodeFacts?: unknown[];
+      mobileNodes?: unknown[];
       opening?: Record<string, unknown>;
     } = {},
   ) => {
@@ -868,8 +941,11 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
       primary: {
         bounds: { min: [-w / 2 + dx, y, zMin], max: [w / 2 + dx, y + h, zMax] },
         triangles: over.triangles ?? 1500,
-        meshNames: over.meshNames ?? [...G1B_TYPE_FACTS[type].nodes],
+        glassPrimitiveCount:
+          over.glass ?? g1bGlassPrimitiveCount(partsOf(id).type, partsOf(id).look),
+        nodeFacts: over.nodeFacts ?? nodeFactsOf(id),
       },
+      mobile: { nodeFacts: over.mobileNodes ?? nodeFactsOf(id, true) },
       opening: {
         nominal: g1bHoleSize(size),
         slideDepth: G1B_TYPE_FACTS[type].slideDepth,
@@ -903,26 +979,210 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
     expect(g1bRecordViolation(SURME, facts(SURME, { triangles: 20_001 }))).toBe(bad);
     expect(g1bRecordViolation(SURME, facts(SURME, { triangles: 20_000 }))).toBeNull();
   });
-  it("refuses a GLB whose meshes are not exactly Body and the type's Slide_* node (opening_slide_nodes_mismatch)", () => {
-    const nodes = 'opening_slide_nodes_mismatch';
-    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Body', 'Leaf'] }))).toBe(nodes);
-    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Body'] }))).toBe(nodes);
-    expect(g1bRecordViolation(CANARY, facts(CANARY, { meshNames: ['Cube'] }))).toBe(nodes);
-    expect(g1bRecordViolation(SURME, facts(SURME, { meshNames: ['Body', 'Slide_Leaf'] }))).toBe(
-      nodes,
-    );
+  it('refuses a glass primitive count off the table (sürme 2, camli barn 1, the rest 0)', () => {
     expect(
-      g1bRecordViolation(POCKET, facts(POCKET, { meshNames: ['Body', 'Slide_Leaf', 'Extra'] })),
-    ).toBe(nodes);
+      [SURME, BARN_GLASS, CANARY, POCKET].map((id) => facts(id).primary.glassPrimitiveCount),
+    ).toEqual([2, 1, 0, 0]);
+    for (const [id, wrong] of [
+      [SURME, 1],
+      [SURME, 4],
+      [SURME, 0],
+      [BARN_GLASS, 0],
+      [BARN_GLASS, 2],
+      [CANARY, 1],
+      [POCKET, 1],
+    ] as const)
+      expect(g1bRecordViolation(id, facts(id, { glass: wrong })), `${id} ${wrong}`).toBe(bad);
+    const f = facts(CANARY);
     expect(
       g1bRecordViolation(CANARY, {
-        ...facts(CANARY),
-        primary: { ...facts(CANARY).primary, meshNames: undefined },
+        ...f,
+        primary: { ...f.primary, glassPrimitiveCount: undefined },
       }),
+    ).toBe(bad);
+    expect(g1bGlassPrimitiveCount('barn', 'lake')).toBe(0);
+  });
+  it("refuses a GLB whose real NODES are not exactly Body and the type's Slide_* node (opening_slide_nodes_mismatch)", () => {
+    const nodes = 'opening_slide_nodes_mismatch';
+    const named = (id: string, rename: Record<string, string>) =>
+      nodeFactsOf(id).map((n) => ({ ...n, name: rename[n.name] ?? n.name }));
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, { nodeFacts: named(CANARY, { Slide_Leaf: 'Leaf' }) }),
+      ),
+    ).toBe(nodes);
+    // a node called Cube holding a mesh called Slide_Leaf: the NODE name counts, not the mesh name
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, {
+          nodeFacts: nodeFactsOf(CANARY).map((n) =>
+            n.name === 'Slide_Leaf' ? { ...n, name: 'Cube', mesh: 'Slide_Leaf' } : n,
+          ),
+        }),
+      ),
     ).toBe(nodes);
     expect(
-      g1bRecordViolation(SURME, facts(SURME, { meshNames: ['Slide_Panel', 'Body'] })),
+      g1bRecordViolation(CANARY, facts(CANARY, { nodeFacts: nodeFactsOf(CANARY).slice(0, 1) })),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        SURME,
+        facts(SURME, { nodeFacts: named(SURME, { Slide_Panel: 'Slide_Leaf' }) }),
+      ),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        POCKET,
+        facts(POCKET, {
+          nodeFacts: [...nodeFactsOf(POCKET), { ...nodeFactsOf(POCKET)[0]!, name: 'Extra' }],
+        }),
+      ),
+    ).toBe(nodes);
+    // no node facts at all (the loader did not measure them) is refused too
+    const f = facts(CANARY);
+    expect(
+      g1bRecordViolation(CANARY, { ...f, primary: { ...f.primary, nodeFacts: undefined } }),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(SURME, facts(SURME, { nodeFacts: [...nodeFactsOf(SURME)].reverse() })),
     ).toBeNull();
+  });
+  it('refuses a node with a transform, a moving node whose width or travel is off the formula, and node bounds that are not the model bounds', () => {
+    const nodes = 'opening_slide_nodes_mismatch';
+    const moving = (id: string, patch: (n: ReturnType<typeof nodeFactsOf>[number]) => void) =>
+      nodeFactsOf(id).map((n) => {
+        const copy = { ...n, min: [...n.min], max: [...n.max] };
+        if (n.name.startsWith('Slide_')) patch(copy);
+        return copy;
+      });
+    // not the identity
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, { nodeFacts: moving(CANARY, (n) => (n.identity = false)) }),
+      ),
+    ).toBe(nodes);
+    // width: a barn leaf 10 cm narrower than the outer size, a sürme panel as wide as the opening half (the 8 % overestimate would be 0.05 here), a short pocket leaf
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, { nodeFacts: moving(CANARY, (n) => (n.max[0] = 0.4)) }),
+      ),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        SURME,
+        facts(SURME, { nodeFacts: moving(SURME, (n) => (n.min[0] = 0.01)) }),
+      ),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        POCKET,
+        facts(POCKET, { nodeFacts: moving(POCKET, (n) => (n.min[0] = -0.4)) }),
+      ),
+    ).toBe(nodes);
+    // travel: the same width but shifted by 1 cm (the open leaf would stop 1 cm off)
+    expect(
+      g1bRecordViolation(
+        SURME,
+        facts(SURME, {
+          nodeFacts: moving(SURME, (n) => {
+            n.min[0] += 0.01;
+            n.max[0] += 0.01;
+          }),
+        }),
+      ),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, {
+          nodeFacts: moving(CANARY, (n) => {
+            n.min[0] += 0.01;
+            n.max[0] += 0.01;
+          }),
+        }),
+      ),
+    ).toBe(nodes);
+    // within the 3 mm width tolerance
+    expect(
+      g1bRecordViolation(
+        SURME,
+        facts(SURME, { nodeFacts: moving(SURME, (n) => (n.max[0] -= 0.0015)) }),
+      ),
+    ).toBeNull();
+    // the union of the nodes is not the model bounds (the moving node reaches 5 cm past the model)
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        facts(CANARY, { nodeFacts: moving(CANARY, (n) => (n.max[1] += 0.05)) }),
+      ),
+    ).toBe(nodes);
+    // the pure rule behind it
+    expect(g1bSlideNodeMatches('barn', [90, 210], [-0.5, 0.02, 0.08], [0.5, 2.2, 0.145])).toBe(
+      true,
+    );
+    expect(g1bSlideNodeMatches('barn', [90, 210], [-0.5, 0.02, 0.08], [0.45, 2.2, 0.145])).toBe(
+      false,
+    );
+    expect(g1bSlideNodeMatches('cep', [90, 210], [-0.45, 0.011, -0.02], [0.45, 2.1, 0.021])).toBe(
+      true,
+    );
+    expect(g1bSlideNodeMatches('surme', [180, 220], [0.06, 0.1, 0], [0.84, 2.14, 0.075])).toBe(
+      true,
+    );
+    expect(
+      g1bSlideNodeMatches('surme', [180, 220], [0.06, 0.1, 0], [Number.NaN, 2.14, 0.075]),
+    ).toBe(false);
+  });
+  it('refuses a mobile GLB that lost, renamed or moved a node', () => {
+    const nodes = 'opening_slide_nodes_mismatch';
+    const f = (id: string, mobileNodes: unknown[]) => facts(id, { mobileNodes });
+    expect(g1bRecordViolation(CANARY, f(CANARY, nodeFactsOf(CANARY, true).slice(0, 1)))).toBe(
+      nodes,
+    ); // Slide_* missing
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        f(
+          CANARY,
+          nodeFactsOf(CANARY, true).map((n) =>
+            n.name === 'Slide_Leaf' ? { ...n, name: 'Leaf' } : n,
+          ),
+        ),
+      ),
+    ).toBe(nodes);
+    expect(
+      g1bRecordViolation(
+        SURME,
+        f(
+          SURME,
+          nodeFactsOf(SURME, true).map((n) =>
+            n.name === 'Slide_Panel' ? { ...n, mesh: null } : n,
+          ),
+        ),
+      ),
+    ).toBe(nodes);
+    // the same node 5 cm off: the quantised file moved the geometry
+    expect(
+      g1bRecordViolation(
+        CANARY,
+        f(
+          CANARY,
+          nodeFactsOf(CANARY, true).map((n) =>
+            n.name === 'Slide_Leaf' ? { ...n, min: [n.min[0]! + 0.05, n.min[1]!, n.min[2]!] } : n,
+          ),
+        ),
+      ),
+    ).toBe(nodes);
+    // no mobile node facts at all
+    const base = facts(CANARY);
+    expect(g1bRecordViolation(CANARY, { ...base, mobile: {} })).toBe(nodes);
+    expect(g1bRecordViolation(CANARY, { ...base, mobile: undefined })).toBe(nodes);
+    // a mobile GLB whose nodes carry a quantisation transform (identity false) is fine
+    expect(g1bRecordViolation(CANARY, f(CANARY, nodeFactsOf(CANARY, true)))).toBeNull();
   });
   it('refuses a clear size, slide depth, stack side or mode off the table', () => {
     for (const opening of [
@@ -952,7 +1212,7 @@ describe('CV2-16g1b record check (the measured record against the table)', () =>
     expect(
       g1bRecordViolation(CANARY, {
         ...f,
-        primary: { bounds: f.primary.bounds, meshNames: f.primary.meshNames },
+        primary: { bounds: f.primary.bounds, nodeFacts: f.primary.nodeFacts },
       }),
     ).toBe(bad); // no triangle count
     expect(g1bRecordViolation('kapi-barn-lake-95', f)).toBe(bad);

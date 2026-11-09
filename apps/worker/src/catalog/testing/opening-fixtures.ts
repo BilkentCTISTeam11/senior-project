@@ -49,10 +49,16 @@ export interface GlbPart {
    * with its own mesh (identity transform), in first-seen order, and a material used by two groups is ONE glTF material (like the real `Body` / `Slide_*` GLB).
    */
   node?: string;
+  /** The mesh name of that node's group when it differs from the node name (a node `Cube` holding a mesh `Slide_Leaf`). */
+  mesh?: string;
 }
 
 /** A GLB with one mesh (materials get distinct colours so the mobile derivative's dedup keeps them apart, like real materials) and one box primitive per part, each with its own named PBR material. */
-export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Promise<Buffer> {
+export async function buildOpeningGlb(
+  parts: GlbPart[],
+  meshName = 'Cube',
+  options: { translations?: Readonly<Record<string, Vec>> } = {},
+): Promise<Buffer> {
   const doc = new Document();
   const buffer = doc.createBuffer();
   const meshes = new Map<string, ReturnType<Document['createMesh']>>();
@@ -61,7 +67,7 @@ export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Prom
     const groupName = part.node ?? meshName;
     let mesh = meshes.get(groupName);
     if (!mesh) {
-      mesh = doc.createMesh(groupName);
+      mesh = doc.createMesh(part.mesh ?? groupName);
       meshes.set(groupName, mesh);
     }
     const [x0, y0, z0] = part.min;
@@ -139,7 +145,12 @@ export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Prom
     );
   }
   const scene = doc.createScene('scene');
-  for (const [name, mesh] of meshes) scene.addChild(doc.createNode(name).setMesh(mesh));
+  for (const [name, mesh] of meshes) {
+    const node = doc.createNode(name).setMesh(mesh);
+    const t = options.translations?.[name];
+    if (t) node.setTranslation(t);
+    scene.addChild(node);
+  }
   return writeGlb(doc);
 }
 
@@ -243,7 +254,7 @@ export function windowParts(
  */
 export function slidingParts(
   name: string,
-  options: { widthExtra?: number; zShift?: number; slideNode?: string } = {},
+  options: { widthExtra?: number; zShift?: number; slideNode?: string; leafNarrow?: number } = {},
 ): GlbPart[] {
   const { type, look, size } = g1bAssetParts(name)!;
   const o = g1bOuterSize(type, size);
@@ -274,7 +285,7 @@ export function slidingParts(
   if (type === 'cep')
     return [
       P('Body', 'SatinChrome', [-w / 2, 0, zMin], [w / 2, 0.008, zMax]),
-      P(slide, 'LakeWhite', [-w / 2, 0.011, -0.02], [w / 2, h, 0.02]),
+      P(slide, 'LakeWhite', [-w / 2 + (options.leafNarrow ?? 0), 0.011, -0.02], [w / 2, h, 0.02]),
       P(slide, 'SatinChrome', [w / 2 - 0.07, 0.94, 0.02], [w / 2 - 0.035, 1.06, zMax]),
       P(slide, 'SatinChrome', [w / 2 - 0.07, 0.94, zMin], [w / 2 - 0.035, 1.06, -0.02]),
     ];
@@ -284,10 +295,10 @@ export function slidingParts(
     P('Body', 'Sash', [-w / 2 + 0.06, 0.1, -0.045], [0.03, h - 0.06, -0.005]),
     P('Body', 'Glass', [-w / 2 + 0.12, 0.16, -0.03], [0.0, h - 0.12, -0.02]),
     P('Body', 'Spacer', [-w / 2 + 0.12, 0.16, -0.02], [0.0, h - 0.12, -0.01]),
-    P(slide, 'Sash', [0.02, 0.1, 0.005], [w / 2 - 0.06, h - 0.06, 0.045]),
+    P(slide, 'Sash', [0.06, 0.1, 0.005], [w / 2 - 0.06, h - 0.06, 0.045]),
     P(slide, 'Glass', [0.08, 0.16, 0.02], [w / 2 - 0.12, h - 0.12, 0.03]),
     P(slide, 'Spacer', [0.08, 0.16, 0.01], [w / 2 - 0.12, h - 0.12, 0.02]),
-    P(slide, 'Handle', [0.05, 1.0, 0.045], [0.07, 1.1, zMax]),
+    P(slide, 'Handle', [0.09, 1.0, 0.045], [0.11, 1.1, zMax]),
   ];
 }
 

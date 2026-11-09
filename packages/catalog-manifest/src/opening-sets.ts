@@ -112,6 +112,11 @@ interface OpeningSetBase {
    * the primary's glass primitive count. Only meaningful with `mobileGlass: 'merged'`; absent = false (g1a, g2a, g3a).
    */
   mobileGlassPerNode?: boolean;
+  /**
+   * CV2-16g1b: the set's record check reads the glTF NODES of the primary and the mobile GLB (`nodeFacts`); the loader then asks the inspector for them. Absent
+   * = false (g1a, g2a, g3a keep their facts byte-identical).
+   */
+  nodeContract?: boolean;
   familyAxis: 'SIZE';
   assetIds: readonly string[];
   canaryModelIds: readonly string[];
@@ -125,14 +130,25 @@ interface OpeningSetBase {
   families: () => OpeningSetFamily[];
   priceViolations: (prices: Readonly<Record<string, number>>) => string[];
 }
+/** A measured glTF node (`AssetFacts.nodeFacts`). */
+export interface OpeningRecordNode {
+  name: string;
+  mesh?: string | null;
+  identity?: boolean;
+  min: readonly number[];
+  max: readonly number[];
+}
 /** The measured facts a set's record check reads (a `CatalogRecord` satisfies it). */
 export interface OpeningRecordFacts {
   dimensions?: { width: number; height: number; depth: number };
   primary?: {
     bounds: { min: readonly number[]; max: readonly number[] };
     triangles?: number;
-    meshNames?: readonly string[];
+    glassPrimitiveCount?: number;
+    nodeFacts?: readonly OpeningRecordNode[];
   };
+  /** CV2-16g1b: the mobile GLB's measured nodes (a set with a node contract compares them with the primary's). */
+  mobile?: { nodeFacts?: readonly OpeningRecordNode[] } | object;
   /** CV2-16g1b: the record's opening block (the sliding columns a set may pin). */
   opening?: {
     nominal?: { width: number; height: number };
@@ -203,6 +219,7 @@ export const OPENING_SETS: Readonly<{
     defaultsSha256: '8e88ca6ebcc4762364a90871f3a88bb0aa729dc16b8fdf7e706bc1f3ffde34c3',
     mobileGlass: 'merged',
     mobileGlassPerNode: true,
+    nodeContract: true,
     familyAxis: 'SIZE',
     assetIds: G1B_ASSET_IDS,
     canaryModelIds: G1B_CANARY_ASSET_IDS,

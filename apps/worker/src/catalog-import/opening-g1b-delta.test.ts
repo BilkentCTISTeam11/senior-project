@@ -46,6 +46,13 @@ vi.setConfig({ testTimeout: 60_000 });
 const CANARY = 'kapi-barn-lake-90';
 const POCKET = 'kapi-cep-lake-90';
 const SURME = 'kapi-surme-antrasit-180x220';
+interface NodeFact {
+  name: string;
+  mesh: string | null;
+  identity: boolean;
+  min: number[];
+  max: number[];
+}
 const BARN_GLASS = 'kapi-barn-camli-90';
 
 /** The loader and the verifier are separate bundles of the registry: the loader's record check can be switched off alone (as the g2a test does). */
@@ -232,30 +239,29 @@ describe('g1b verifyOpeningDelta (synthetic receipts and GLBs with Body and Slid
     expect(delta.descriptions[byId(CANARY).s.modelKey]).toContain('Siyah ray ve montaj seti dahil');
   });
 
-  it('keeps the Body and Slide_* nodes in the mobile GLB and keeps the sürme glass in both nodes, no Spacer', async () => {
+  it('keeps the Body and Slide_* nodes (real node names) in the mobile GLB and keeps the sürme glass in both nodes, no Spacer', async () => {
     const input = await openingScenario({}, 'g1b');
     const out = await convertOpeningFixtures(input);
     expect(out.admissible).toBe(true);
     for (const record of out.manifest.records) {
-      const primary = record.primary as { meshNames: string[]; glassPrimitiveCount: number };
+      const primary = record.primary as { nodeFacts: NodeFact[]; glassPrimitiveCount: number };
       const mobile = record.mobile as {
-        meshNames: string[];
+        nodeFacts: NodeFact[];
         primitiveMaterialNames: string[];
         glassPrimitiveCount: number;
       };
       const slide = record.modelId.includes('surme') ? 'Slide_Panel' : 'Slide_Leaf';
-      expect(primary.meshNames).toEqual(['Body', slide]);
-      expect(mobile.meshNames).toEqual(['Body', slide]);
+      expect(primary.nodeFacts.map((n) => n.name)).toEqual(['Body', slide]);
+      expect(mobile.nodeFacts.map((n) => n.name)).toEqual(['Body', slide]);
+      // the primary's nodes are scene roots with the identity transform; the quantised mobile ones carry a scale and a translation
+      expect(primary.nodeFacts.every((n) => n.identity && n.mesh === n.name)).toBe(true);
+      expect(mobile.nodeFacts.some((n) => !n.identity)).toBe(true);
       expect(mobile.primitiveMaterialNames).not.toContain('Spacer');
       expect(mobile.glassPrimitiveCount).toBe(primary.glassPrimitiveCount);
-      if (record.modelId.includes('surme')) {
-        expect(primary.glassPrimitiveCount).toBe(2);
-        expect(mobile.glassPrimitiveCount).toBe(2);
-      }
+      expect(primary.glassPrimitiveCount).toBe(
+        record.modelId.includes('surme') ? 2 : record.modelId.includes('camli') ? 1 : 0,
+      );
     }
-    // the mobile GLB file itself keeps the node names under the scene root
-    const staged = [...input.glbs.keys()].slice(0, 1);
-    expect(staged).toHaveLength(1);
   });
 
   it('refuses a mobile GLB that lost one node of its glass (opening_mobile_glass_mismatch in the loader and the verifier)', async () => {
@@ -320,7 +326,7 @@ describe('g1b verifyOpeningDelta (synthetic receipts and GLBs with Body and Slid
     );
   });
 
-  it('refuses a GLB whose moving node is not named Slide_* (opening_slide_nodes_mismatch): the engine would never slide it', async () => {
+  it('refuses a GLB whose moving NODE is not named Slide_* (opening_slide_nodes_mismatch): the engine would never slide it', async () => {
     const renamed = await openingScenario(
       { [POCKET]: slidingParts(POCKET, { slideNode: 'Leaf' }) },
       'g1b',
@@ -328,12 +334,122 @@ describe('g1b verifyOpeningDelta (synthetic receipts and GLBs with Body and Slid
     await expect(convertOpeningFixtures(renamed)).rejects.toThrow('opening_slide_nodes_mismatch');
     const out = await convertWithoutRecordCheck(renamed);
     const record = out.manifest.records.find((r) => r.modelId === POCKET)!;
-    expect((record.primary as { meshNames: string[] }).meshNames).toEqual(['Body', 'Leaf']);
+    expect((record.primary as { nodeFacts: NodeFact[] }).nodeFacts.map((n) => n.name)).toEqual([
+      'Body',
+      'Leaf',
+    ]);
     // a single-node GLB (the g1a/g2a shape) is refused too
     const flat = slidingParts(CANARY).map(({ node: _node, ...part }) => (void _node, part));
     await expect(
       convertOpeningFixtures(await openingScenario({ [CANARY]: flat }, 'g1b')),
     ).rejects.toThrow('opening_slide_nodes_mismatch');
+    // the NODE name counts, not the mesh name: a node "Cube" holding a mesh "Slide_Leaf" is refused
+    const cube = slidingParts(CANARY).map((p) =>
+      p.node === 'Slide_Leaf' ? { ...p, node: 'Cube', mesh: 'Slide_Leaf' } : p,
+    );
+    const cubed = await openingScenario({ [CANARY]: cube }, 'g1b');
+    await expect(convertOpeningFixtures(cubed)).rejects.toThrow('opening_slide_nodes_mismatch');
+    const measured = await convertWithoutRecordCheck(cubed);
+    const facts = (
+      measured.manifest.records.find((r) => r.modelId === CANARY)!.primary as {
+        nodeFacts: NodeFact[];
+      }
+    ).nodeFacts;
+    expect(facts.map((n) => [n.name, n.mesh])).toEqual([
+      ['Body', 'Body'],
+      ['Cube', 'Slide_Leaf'],
+    ]);
+  });
+
+  it('refuses a mobile GLB that lost the Slide_* node or renamed it (frozen --mobile-dir derivative, and a re-pinned manifest in the verifier)', async () => {
+    const input = await openingScenario({}, 'g1b');
+    const mobileGlbs = new Map<string, Buffer>();
+    for (const name of input.glbs.keys())
+      mobileGlbs.set(
+        name,
+        await buildOpeningGlb(
+          // the pocket door's leaf folded into the Body node: same materials and bounds, no Slide_* node
+          slidingParts(name)
+            .filter((p) => !p.material.startsWith('Spacer'))
+            .map((p) => (name === POCKET ? { ...p, node: 'Body' } : p)),
+        ),
+      );
+    await expect(convertOpeningFixtures({ ...input, mobileGlbs })).rejects.toThrow(
+      'opening_slide_nodes_mismatch',
+    );
+    const renamed = new Map(mobileGlbs);
+    renamed.set(POCKET, await buildOpeningGlb(slidingParts(POCKET, { slideNode: 'Leaf' })));
+    await expect(convertOpeningFixtures({ ...input, mobileGlbs: renamed })).rejects.toThrow(
+      'opening_slide_nodes_mismatch',
+    );
+    // the verifier: a re-pinned manifest whose mobile facts lost the Slide_* node
+    const { bytes, pins, out } = await verifiedOpeningScenario({}, 'g1b');
+    const manifest = JSON.parse(out.files.manifest) as {
+      records: { modelId: string; mobile: { nodeFacts: NodeFact[] } }[];
+    }[];
+    const mobile = manifest[0]!.records.find((r) => r.modelId === CANARY)!.mobile;
+    mobile.nodeFacts = mobile.nodeFacts.filter((n) => n.name !== 'Slide_Leaf');
+    const file = Buffer.from(stableJson(manifest));
+    expect(
+      code(() =>
+        verifyOpeningDelta(
+          { ...bytes, manifest: file },
+          { ...pins, manifestSha256: sha(file) },
+          undefined,
+          {
+            set: 'g1b',
+          },
+        ),
+      ),
+    ).toBe('opening_slide_nodes_mismatch');
+  });
+
+  it('measures the nodes per node: a node with a transform, a narrower moving leaf and a wrong glass count are refused (loader and verifier)', async () => {
+    // a non-identity node transform (the engine and the travel measurement assume identity)
+    const moved = await openingScenario({}, 'g1b', {
+      [POCKET]: await buildOpeningGlb(slidingParts(POCKET), 'Cube', {
+        translations: { Slide_Leaf: [0.001, 0, 0] }, // inside every size tolerance: only the identity rule sees it
+      }),
+    });
+    await expect(convertOpeningFixtures(moved)).rejects.toThrow('opening_slide_nodes_mismatch');
+    const measuredMoved = await convertWithoutRecordCheck(moved);
+    expect(
+      (
+        measuredMoved.manifest.records.find((r) => r.modelId === POCKET)!.primary as {
+          nodeFacts: NodeFact[];
+        }
+      ).nodeFacts.map((n) => [n.name, n.identity]),
+    ).toEqual([
+      ['Body', true],
+      ['Slide_Leaf', false],
+    ]);
+    // the moving leaf 10 cm narrower than the outer size: the model bounds (the static strip) stay the table's, only the node says so
+    const narrow = await openingScenario(
+      { [POCKET]: slidingParts(POCKET, { leafNarrow: 0.1 }) },
+      'g1b',
+    );
+    await expect(convertOpeningFixtures(narrow)).rejects.toThrow('opening_slide_nodes_mismatch');
+    const measuredNarrow = await convertWithoutRecordCheck(narrow);
+    expect(measuredNarrow.admissible).toBe(true); // the gate alone does not see it
+    const bytes = deltaBytes(measuredNarrow, narrow);
+    expect(
+      code(() =>
+        verifyOpeningDelta(bytes, deltaPins(bytes, null, 'g1b'), undefined, {
+          freeze: true,
+          set: 'g1b',
+        }),
+      ),
+    ).toBe('opening_slide_nodes_mismatch');
+    // a sürme with one pane only (the fixed panel's glass gone): glazed still, but the table says two glass primitives
+    const oneGlass = await openingScenario(
+      {
+        [SURME]: slidingParts(SURME).filter(
+          (p) => !(p.node === 'Body' && /^Glass|^Spacer/.test(p.material)),
+        ),
+      },
+      'g1b',
+    );
+    await expect(convertOpeningFixtures(oneGlass)).rejects.toThrow('opening_dimensions_mismatch');
   });
 
   it('refuses the g1a openings file under g1b and a g1b file under any other set', async () => {
@@ -434,8 +550,31 @@ describe('g1b on real generator output (the real gate, the real record check and
       expect(record.primary!.triangles).toBe(receipt.measured.triangles);
       // the node contract survives the mobile derivative
       const slide = id.includes('surme') ? 'Slide_Panel' : 'Slide_Leaf';
-      expect((record.primary as { meshNames: string[] }).meshNames).toEqual(['Body', slide]);
-      expect((record.mobile as { meshNames: string[] }).meshNames).toEqual(['Body', slide]);
+      const primaryNodes = (record.primary as { nodeFacts: NodeFact[] }).nodeFacts;
+      expect(primaryNodes.map((n) => n.name)).toEqual(['Body', slide]);
+      expect((record.mobile as { nodeFacts: NodeFact[] }).nodeFacts.map((n) => n.name)).toEqual([
+        'Body',
+        slide,
+      ]);
+      // the per-node bounds the loader measured from the bytes equal the ones the generator wrote into its receipt
+      const nodes = (
+        JSON.parse(output(`${id}.receipt.json`).toString('utf8')) as {
+          measured: { nodes: Record<string, { min: number[]; max: number[] }> };
+        }
+      ).measured.nodes;
+      for (const node of primaryNodes) {
+        expect(node.identity, `${id} ${node.name}`).toBe(true);
+        for (let i = 0; i < 3; i++) {
+          expect(node.min[i]!, `${id} ${node.name} min${i}`).toBeCloseTo(
+            nodes[node.name]!.min[i]!,
+            4,
+          );
+          expect(node.max[i]!, `${id} ${node.name} max${i}`).toBeCloseTo(
+            nodes[node.name]!.max[i]!,
+            4,
+          );
+        }
+      }
     }
     // the sürme: Glass in both nodes of the real GLB, kept per node in the mobile one
     const surme = out.manifest.records.find((r) => r.modelId === 'kapi-surme-beyaz-180x220')!;

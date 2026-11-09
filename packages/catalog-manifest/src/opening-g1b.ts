@@ -30,6 +30,11 @@ export const G1B_POCKET_PULL_KEEP_M = 0.04;
 /** The barn leaf overhangs the hole by 5 cm per side and 10 cm in height (leaf bottom 2 cm, hanger rise 8 cm). */
 export const G1B_BARN_OVERHANG_M = 0.05;
 export const G1B_BARN_OUTER_HEIGHT_M = 2.2;
+/**
+ * Mirrors `geometry.surme.frameFace + panelGap` of `params-16g-g1b.json` (a test pins it): the left inner edge of the sürme frame, from the left jamb, where the
+ * open moving panel stops (`measure_slide` of the generator). The moving panel is `outer / 2 - 2 * this` wide, so its travel is exactly `outer / 2`.
+ */
+export const G1B_SURME_INNER_EDGE_M = 0.06;
 /** The stack side every g1b GLB is authored for. */
 export const G1B_STACK_HINT = 'LEFT' as const;
 /** The gate floors `slide_depth` at 0.01 (`slide_depth = max(0.01, max z - 0.05)` on its 0.10 m reference wall). */
@@ -133,10 +138,19 @@ export function g1bAssetParts(assetId: string): G1bAssetParts | null {
   return null;
 }
 const metres = (cm: number): number => cm / 100;
+const finite = (values: readonly unknown[]): boolean =>
+  values.every((n) => typeof n === 'number' && Number.isFinite(n));
+const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
 /** `glazed`: the camli barn (frosted pane) and every PVC sürme. */
 export const g1bGlazed = (type: G1bTypeKey, look: G1bLookKey): boolean =>
   type === 'surme' || (type === 'barn' && look === 'camli');
+/**
+ * Glass primitives of the primary GLB: the generator writes one primitive per material and node, so the camli barn has one (`GlassFrosted` in `Slide_Leaf`),
+ * the sürme two (`Glass` in `Body` and in `Slide_Panel`) and every other product none. The record's `glassPrimitiveCount` must equal it.
+ */
+export const g1bGlassPrimitiveCount = (type: G1bTypeKey, look: G1bLookKey): number =>
+  type === 'surme' ? 2 : type === 'barn' && look === 'camli' ? 1 : 0;
 /** The hole (`clear_*`, the record's `nominal`): the hole of a barn, the outer size otherwise. */
 export function g1bHoleSize(size: G1bSizeCm): { width: number; height: number } {
   return { width: metres(size[0]), height: metres(size[1]) };
@@ -155,6 +169,37 @@ export function g1bTravel(type: G1bTypeKey, size: G1bSizeCm): number {
   if (type === 'barn') return round4((outer + hole) / 2);
   if (type === 'cep') return round4(Math.max(0, outer - G1B_POCKET_PULL_KEEP_M));
   return round4(outer / 2);
+}
+/**
+ * The moving node's width and travel from its OWN bounds, exactly as the generator measures them (`measure_slide`): the barn leaf and the pocket leaf are as
+ * wide as the outer size, the sürme's moving panel is `outer / 2 - 2 * 0.06`; the travel is how far toward -x the open leaf moves until it stands where the
+ * mode puts it. `true` when both agree with the table within the receipt tolerances.
+ */
+export function g1bSlideNodeMatches(
+  type: G1bTypeKey,
+  size: G1bSizeCm,
+  min: readonly number[],
+  max: readonly number[],
+): boolean {
+  const L = G1B_RECEIPT_LIMITS;
+  const outer = g1bOuterSize(type, size);
+  const hole = metres(size[0]);
+  if (min.length !== 3 || max.length !== 3 || !finite([...min, ...max])) return false;
+  const width = max[0]! - min[0]!;
+  if (type === 'barn')
+    return (
+      near(width, outer.width, L.outerTolM) &&
+      near(max[0]! + hole / 2, g1bTravel(type, size), L.travelTolM)
+    );
+  if (type === 'cep')
+    return (
+      near(width, outer.width, L.outerTolM) &&
+      near(max[0]! + outer.width / 2 - G1B_POCKET_PULL_KEEP_M, g1bTravel(type, size), L.travelTolM)
+    );
+  return (
+    near(width, outer.width / 2 - 2 * G1B_SURME_INNER_EDGE_M, L.outerTolM) &&
+    near(min[0]! - (-outer.width / 2 + G1B_SURME_INNER_EDGE_M), g1bTravel(type, size), L.travelTolM)
+  );
 }
 /** Free wall the product needs beside the hole on its stack side (spec 9.9: `outer.w + 0.02`), in whole cm for the copy. */
 const freeRunCm = (type: G1bTypeKey, size: G1bSizeCm): number =>
@@ -241,7 +286,7 @@ export function g1bDescriptionTr(assetId: string): string {
   if (type === 'barn') {
     const leaf = size[0] + 2 * G1B_BARN_OVERHANG_M * 100;
     return [
-      `${BARN_LOOK_DESCRIPTION_TR[look]} ${size[0]} cm açıklık için ${leaf} × 220 cm kanat, açıklığın her yanını 5 cm kapatır.`,
+      `${BARN_LOOK_DESCRIPTION_TR[look]} ${size[0]} cm açıklık için ${leaf} × 220 cm kanat, açıklığın iki yanını 5 cm kapatır.`,
       'Siyah ray ve montaj seti dahil.',
       `Açıklığın yanında kanat boyu kadar boş duvar gerekir (en az ${freeRunCm(type, size)} cm); toplanma yönü editörde seçilir.`,
       NOTE_TR,
@@ -467,9 +512,6 @@ export const G1B_RECEIPT_LIMITS = Object.freeze({
   travelTolM: 0.005,
   nodeTolM: 0.001,
 });
-const finite = (values: readonly unknown[]): boolean =>
-  values.every((n) => typeof n === 'number' && Number.isFinite(n));
-const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
 /**
  * The measured outer size, bounds and triangle count against the reviewed table, whichever way the numbers arrive (a receipt or a record): outer = the
  * table and = the bounds, min y 0, x centred, z extent = the type's `zRange`, the type's triangle cap.
@@ -536,9 +578,11 @@ function receiptPlausible(r: G1bGeneratorReceipt, id: string): boolean {
   if (!m || !m.outer || !Array.isArray(m.min) || !Array.isArray(m.max) || !m.clear) return false;
   if (!m.nodes || typeof m.nodes !== 'object' || !m.slide || typeof m.slide !== 'object')
     return false;
-  const { type, size } = parts(id);
+  const { type, look, size } = parts(id);
   const table = G1B_TYPE_FACTS[type];
   const L = G1B_RECEIPT_LIMITS;
+  // the receipt names the same type and look as its asset id, and lists its outputs (the aggregated receipts read the GLB sha from them)
+  if (r.type !== type || r.look !== look || !Array.isArray(r.outputs)) return false;
   if (!outerPlausible(id, m.outer, m.min, m.max, m.triangles)) return false;
   // clear (the hole) = the table; the receipt's own slide facts = the table
   if (
@@ -594,10 +638,10 @@ function receiptPlausible(r: G1bGeneratorReceipt, id: string): boolean {
     )
       return false;
   }
-  // the barn leaf IS the outer width
-  if (type === 'barn') {
-    const leaf = m.nodes.Slide_Leaf!;
-    if (!near(leaf.max[0]! - leaf.min[0]!, m.outer.width, L.outerTolM)) return false;
+  // the moving node's width and the travel its bounds imply agree with the table, as the generator measured them (the barn leaf IS the outer width)
+  for (const name of moving) {
+    const node = m.nodes[name]!;
+    if (!g1bSlideNodeMatches(type, size, node.min, node.max)) return false;
   }
   return (
     m.slide.mode === table.slideMode &&
@@ -606,11 +650,64 @@ function receiptPlausible(r: G1bGeneratorReceipt, id: string): boolean {
     near(m.slide.travel, g1bTravel(type, size), L.travelTolM)
   );
 }
+interface G1bRecordNode {
+  name: string;
+  mesh?: string | null;
+  identity?: boolean;
+  min: readonly number[];
+  max: readonly number[];
+}
+/**
+ * The node contract on the loader's measured glTF NODES (real node names, not mesh names): exactly `Body` and the type's `Slide_*` node, every node a scene root
+ * with the identity transform (the engine moves the node in its parent space and the travel is measured from identity bounds), the moving node's width and
+ * travel from its own bounds against the formula (`g1bSlideNodeMatches`, the same rule as the receipts reader), the union of the node bounds = the model
+ * bounds, and the mobile GLB keeping the same node names with the same world bounds (within 2 mm: quantisation).
+ */
+function nodeContractPlausible(
+  id: string,
+  primaryNodes: readonly G1bRecordNode[] | undefined,
+  mobileNodes: readonly G1bRecordNode[] | undefined,
+  bounds: { min: readonly number[]; max: readonly number[] },
+): boolean {
+  const { type, size } = parts(id);
+  const table = G1B_TYPE_FACTS[type];
+  const L = G1B_RECEIPT_LIMITS;
+  const sorted = (nodes: readonly G1bRecordNode[]) => nodes.map((n) => n.name).sort();
+  if (!primaryNodes || !mobileNodes) return false;
+  if (JSON.stringify(sorted(primaryNodes)) !== JSON.stringify([...table.nodes].sort()))
+    return false;
+  if (JSON.stringify(sorted(mobileNodes)) !== JSON.stringify(sorted(primaryNodes))) return false;
+  const lo = [1e9, 1e9, 1e9];
+  const hi = [-1e9, -1e9, -1e9];
+  for (const node of primaryNodes) {
+    if (node.identity !== true || !node.mesh || !finite([...node.min, ...node.max])) return false;
+    for (let i = 0; i < 3; i++) {
+      lo[i] = Math.min(lo[i]!, node.min[i]!);
+      hi[i] = Math.max(hi[i]!, node.max[i]!);
+    }
+    const twin = mobileNodes.find((m) => m.name === node.name);
+    if (
+      !twin ||
+      !twin.mesh ||
+      !finite([...twin.min, ...twin.max]) ||
+      [0, 1, 2].some(
+        (i) => !near(twin.min[i]!, node.min[i]!, 0.002) || !near(twin.max[i]!, node.max[i]!, 0.002),
+      )
+    )
+      return false;
+  }
+  for (let i = 0; i < 3; i++)
+    if (!near(lo[i]!, bounds.min[i]!, L.nodeTolM) || !near(hi[i]!, bounds.max[i]!, L.nodeTolM))
+      return false;
+  const moving = primaryNodes.find((n) => n.name.startsWith('Slide_'))!;
+  return g1bSlideNodeMatches(type, size, moving.min, moving.max);
+}
 /**
  * The set's record check (`OPENING_SETS.g1b.recordCheck`, run next to `assertOpeningRecordMatchesSet` by `verifyOpeningDelta` and by the loader): the
- * measured outer size, bounds, z layout and triangles against the reviewed table, and the record's sliding columns (clear size = the hole, slide depth,
- * stack side, mode). A model off the table is refused with `opening_dimensions_mismatch`, a GLB whose meshes are not exactly `Body` and the type's `Slide_*` node
- * with `opening_slide_nodes_mismatch`; `null` when the record is fine.
+ * measured outer size, bounds, z layout, triangles and glass primitive count against the reviewed table, and the record's sliding columns (clear size = the
+ * hole, slide depth, stack side, mode). A model off the table is refused with `opening_dimensions_mismatch`; a GLB whose real NODES are not exactly `Body` and
+ * the type's `Slide_*` node, a node with a transform, a moving node whose width or travel is off the formula, or a mobile GLB that lost or renamed a node is
+ * refused with `opening_slide_nodes_mismatch`; `null` when the record is fine.
  */
 export function g1bRecordViolation(
   modelId: string,
@@ -619,9 +716,11 @@ export function g1bRecordViolation(
     primary?: {
       bounds: { min: readonly number[]; max: readonly number[] };
       triangles?: number;
-      /** Measured mesh names (one mesh per node in the generator output): the node contract. */
-      meshNames?: readonly string[];
+      glassPrimitiveCount?: number;
+      /** Measured glTF nodes (`AssetFacts.nodeFacts`, requested by the loader for a set with a node contract). */
+      nodeFacts?: readonly G1bRecordNode[];
     };
+    mobile?: { nodeFacts?: readonly G1bRecordNode[] } | object;
     opening?: {
       nominal?: { width: number; height: number };
       slideDepth?: number;
@@ -630,25 +729,26 @@ export function g1bRecordViolation(
     };
   },
 ): string | null {
-  if (!g1bAssetParts(modelId)) return 'opening_dimensions_mismatch';
+  const id = g1bAssetParts(modelId);
+  if (!id) return 'opening_dimensions_mismatch';
   const { dimensions, primary, opening } = record;
   if (!dimensions || !primary?.bounds || !opening) return 'opening_dimensions_mismatch';
-  // The node contract (spec section 4.1): the engine moves the nodes named `Slide*`; a GLB without them would never slide (IN_FRAME stays static).
-  const nodes = G1B_TYPE_FACTS[g1bAssetParts(modelId)!.type].nodes;
   if (
-    !primary.meshNames ||
-    JSON.stringify([...primary.meshNames].sort()) !== JSON.stringify([...nodes].sort())
+    !outerPlausible(
+      modelId,
+      dimensions,
+      primary.bounds.min,
+      primary.bounds.max,
+      primary.triangles ?? Number.NaN,
+    ) ||
+    !slidingFactsPlausible(modelId, opening) ||
+    primary.glassPrimitiveCount !== g1bGlassPrimitiveCount(id.type, id.look)
   )
-    return 'opening_slide_nodes_mismatch';
-  return outerPlausible(
-    modelId,
-    dimensions,
-    primary.bounds.min,
-    primary.bounds.max,
-    primary.triangles ?? Number.NaN,
-  ) && slidingFactsPlausible(modelId, opening)
+    return 'opening_dimensions_mismatch';
+  const mobile = record.mobile as { nodeFacts?: readonly G1bRecordNode[] } | undefined;
+  return nodeContractPlausible(modelId, primary.nodeFacts, mobile?.nodeFacts, primary.bounds)
     ? null
-    : 'opening_dimensions_mismatch';
+    : 'opening_slide_nodes_mismatch';
 }
 /** The rows from generator receipts: exactly the 21 ids, each receipt plausible against the reviewed table (`opening_receipt_mismatch`); dry-run receipts are refused. */
 export function g1bSourceRowsFromReceipts(
@@ -705,7 +805,7 @@ export function g1bOpeningReceipts(receipts: readonly G1bGeneratorReceipt[]): {
   const rows = [...receipts]
     .sort((a, b) => (a.assetId < b.assetId ? -1 : 1))
     .map((r): OpeningReceipt => {
-      const glb = r.outputs.filter((o) => o.path === `${r.assetId}.glb`);
+      const glb = (r.outputs ?? []).filter((o) => o.path === `${r.assetId}.glb`);
       if (glb.length !== 1) throw new Error('opening_receipt_mismatch');
       const body = {
         assetId: r.assetId,

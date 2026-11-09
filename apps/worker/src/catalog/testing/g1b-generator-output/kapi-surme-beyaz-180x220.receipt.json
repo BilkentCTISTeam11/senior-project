@@ -125,9 +125,9 @@
   "triangles": 5448
  },
  "operation": "SLIDING",
- "paramsSha256": "8323357a8de1db66953e67bd613e82ef3f570332abf151cc676476f8f3b3292f",
+ "paramsSha256": "c54b331cf978f692d2b49d6c9fa367e2da71bc96bc421c7f281d67b4f86cb35c",
  "priceTry": 24000,
- "scriptSha256": "4b8effd3109c2472a3204a59ed0ab38689e935ea9147164a6f0670a61d978ee9",
+ "scriptSha256": "43a8497b89138cc7d5da43070ced4a77ff8780c8667098204851e28b21cd22bd",
  "seed": 1755388630,
  "slideDepth": 0.025,
  "slideMode": "IN_FRAME",

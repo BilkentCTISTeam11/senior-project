@@ -210,8 +210,10 @@ export async function convertOpeningFixtures(
     const receipt = receiptByAsset.get(row.name)!;
     if (receipt.outputGlbSha256 !== sha256(glb)) throw new Error('opening_receipt_mismatch');
     const { front, modelProvenance } = fixtureProvenance(input.handoff, row.licence);
+    // CV2-16g1b: a set with a node contract (g1b) also measures the glTF nodes (real names, identity, world bounds) of both GLBs.
+    const nodes = set.kind === 'opening' && set.nodeContract === true;
     const primary = {
-      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'), { names: true })),
+      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'), { names: true, nodes })),
       front,
     };
     keep(glb);
@@ -224,6 +226,7 @@ export async function convertOpeningFixtures(
     const mobile = {
       ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'), {
         names: true,
+        nodes,
       })),
       front,
     };
