@@ -939,23 +939,27 @@ describe('windowFillLights (task 57-A)', () => {
     expect(fill(0.05, true).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full);
   });
 
-  it("an open sliding door that keeps a fixed glazed pane is scaled by that share (CV2-16g1b-1b-render), every other open door stays full", () => {
-    const r = { ...box, openings: [opening('d', 'DOOR', 0, 1, 1, 2), opening('w', 'WINDOW', 0, 3, 1, 2)] };
+  it("an open sliding door never gets less fill than the shut one, for every mode (CV2-16g1b-1b-render)", () => {
+    const r = { ...box, openings: [opening('d', 'DOOR', 0, 1, 1.8, 2), opening('w', 'WINDOW', 0, 3, 1, 2)] };
     const s = sc({ openings: [{ openingId: 'd', productId: '00000000-0000-4000-8000-000000000001' }] });
-    const fill = (open: boolean, openShare?: number) =>
-      windowFillLights(r, s, sun, {
-        max: 4,
-        glazedOpenings: new Map([['d', 0.8]]),
-        ...(openShare === undefined ? {} : { openGlazedOpenings: new Map([['d', openShare]]) }),
-        openDoors: { d: open },
-      });
+    const fill = (open: boolean, extra: Partial<Parameters<typeof windowFillLights>[3]> = {}) =>
+      windowFillLights(r, s, sun, { max: 4, glazedOpenings: new Map([['d', 0.8]]), ...extra, openDoors: { d: open } });
     const of = (fills: ReturnType<typeof fill>, id: string) => fills.find((f) => f.openingId === id)!.intensity;
     const full = of(fill(false), 'w');
-    // Open and listed: the open (fixed pane) share, floored; shut keeps its own share.
-    expect(of(fill(true, 0.4), 'd')).toBeCloseTo(full * 0.4);
-    expect(of(fill(true, 0.01), 'd')).toBeCloseTo(full * GLAZED_DOOR_MIN_FILL);
-    expect(of(fill(false, 0.4), 'd')).toBeCloseTo(full * 0.8);
-    // Open and not listed (a hinged door, a barn, a pocket): the full fill, as before.
+    // Hinged, barn and pocket (no open share): open is the full fill, above the shut 0.8 share.
+    expect(of(fill(true), 'd')).toBeGreaterThanOrEqual(of(fill(false), 'd'));
     expect(of(fill(true), 'd')).toBeCloseTo(full);
+    // A sürme: the open share (`openGlazedShare` = 0.9 here) is between the shut share and full.
+    const open = { openGlazedOpenings: new Map([['d', 0.9]]) };
+    expect(of(fill(true, open), 'd')).toBeCloseTo(full * 0.9);
+    expect(of(fill(true, open), 'd')).toBeGreaterThanOrEqual(of(fill(false, open), 'd'));
+    expect(of(fill(false, open), 'd')).toBeCloseTo(full * 0.8);
+    // A caller's open share below the shut one is lifted to it: opening never lowers the fill.
+    const low = { openGlazedOpenings: new Map([['d', 0.4]]) };
+    expect(of(fill(true, low), 'd')).toBeCloseTo(full * 0.8);
+    expect(of(fill(true, low), 'd')).toBeGreaterThanOrEqual(of(fill(false, low), 'd'));
+    // The floor still applies when both are tiny, and stays under the shut fill.
+    const tiny = windowFillLights(r, s, sun, { max: 4, glazedOpenings: new Map([['d', 0.01]]), openGlazedOpenings: new Map([['d', 0.02]]), openDoors: { d: true } });
+    expect(of(tiny, 'd')).toBeCloseTo(full * GLAZED_DOOR_MIN_FILL);
   });
 });

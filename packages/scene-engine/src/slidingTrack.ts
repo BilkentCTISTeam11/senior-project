@@ -8,7 +8,7 @@
  * centre of a 0.10 m reference wall. Every g1b model is authored stack-LEFT, so the open leaf travels toward -x; a RIGHT stack mirrors the whole
  * model about x = 0 (the renderer's mirror group), which flips the rail with it.
  */
-import { POCKET_PULL_KEEP, SURFACE_RAIL_TOP, type SlideMode } from './slidingDoors';
+import { POCKET_PULL_KEEP, SLIDE_RUN_MARGIN, SURFACE_RAIL_TOP, type SlideMode } from './slidingDoors';
 
 /** The wall thickness the GLBs are authored for (the gate's z reference, `opening.ts`): half of it is the wall face's model z. */
 export const SLIDE_REFERENCE_WALL_THICKNESS = 0.1;
@@ -26,8 +26,12 @@ export const SLIDING_TRACK = {
   barThickness: SURFACE_RAIL_TOP,
   /** Bar depth (z, m). */
   barDepth: 0.04,
-  /** The bar runs this far (m) past the open leaf's far edge and past the shut leaf's edge on the other side. */
-  overshoot: 0.03,
+  /**
+   * The bar (and with it the end stop, which sits inside the bar's end) runs this far (m) past the open leaf's far edge and past the shut leaf's
+   * edge on the other side. It is `SLIDE_RUN_MARGIN`, the free wall `effectiveFit` keeps beyond a stacked leaf (`W + SLIDE_RUN_MARGIN`), so a barn
+   * fitted into a corner at the minimum run never pushes its rail into the adjoining wall.
+   */
+  overshoot: SLIDE_RUN_MARGIN,
   /** The two wall standoffs: square section (m) and distance from each bar end (m). */
   standoffSize: 0.03,
   standoffInset: 0.1,
@@ -51,7 +55,7 @@ export function slideTravel(mode: SlideMode, outerWidth: number, holeWidth: numb
   return outerWidth / 2;
 }
 
-/** The bar's x range (model space, stack-left): `-(C/2 + W + overshoot)` to `+(W/2 + overshoot)` (spec section 9.1). */
+/** The bar's x range (model space, stack-left): `-(C/2 + W + overshoot)` to `+(W/2 + overshoot)` (spec section 9.1, overshoot = `SLIDE_RUN_MARGIN`). */
 export function barnRailSpan(holeWidth: number, outerWidth: number): { minX: number; maxX: number } {
   return {
     minX: -(holeWidth / 2 + outerWidth + SLIDING_TRACK.overshoot),
@@ -108,4 +112,15 @@ export function barnRailBoxes(input: {
       size: [t.endStopWidth, t.endStopHeight, t.barDepth],
     });
   return boxes;
+}
+
+/**
+ * The glazed share (0..1) of an OPEN sliding door that keeps a fixed pane (a sürme), for the daylight scale. The moving pane slides over the fixed one
+ * and leaves a clear strip `travel` wide: that strip lets the full light through, the rest keeps its shut glazed share. So
+ * `open = shut * (1 - cleared) + cleared` with `cleared = travel / width` clamped to 0..1, and opening never lowers the fill (`open >= shut`).
+ */
+export function openGlazedShare(shutShare: number, travel: number, openingWidth: number): number {
+  const shut = Math.min(1, Math.max(0, shutShare));
+  const cleared = openingWidth > 0 ? Math.min(1, Math.max(0, travel / openingWidth)) : 0;
+  return shut * (1 - cleared) + cleared;
 }

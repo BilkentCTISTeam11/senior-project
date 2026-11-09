@@ -779,8 +779,8 @@ export interface WindowFillOptions {
   glazedOpenings?: ReadonlyMap<string, number>;
   /**
    * CV2-16g1b-1b-render: for a sliding door that keeps glass while open (a sürme's fixed pane), the share of the opening still glazed when it is
-   * open (0..1, from the loaded model). An open door listed here is scaled like a shut one, by that share (floored at `GLAZED_DOOR_MIN_FILL`);
-   * every other open door gets the full fill.
+   * open (0..1; `openGlazedShare`: the clear strip the moving pane leaves counts as full light). An open door listed here is scaled by that share
+   * (floored at `GLAZED_DOOR_MIN_FILL`, never below its shut share, so opening never lowers the fill); every other open door gets the full fill.
    */
   openGlazedOpenings?: ReadonlyMap<string, number>;
   /** Doors currently standing open (the editor's `openDoors`). */
@@ -822,11 +822,14 @@ export function windowFillLights(
     const sunny = sunXZ >= 1e-3 && outward > 0;
     const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains, room.openings);
     // An open door admits full daylight, except a sliding one that keeps a fixed glazed part (`openGlazedOpenings`).
+    const shutShare = opening.type === 'DOOR' ? options.glazedOpenings?.get(opening.id) : undefined;
+    const openShare = options.openDoors?.[opening.id] ? options.openGlazedOpenings?.get(opening.id) : undefined;
+    // Opening never lowers the fill: an open share below the shut one (a caller's rounding) is lifted to it.
     const glassShare = opening.type !== 'DOOR'
       ? undefined
       : options.openDoors?.[opening.id]
-        ? options.openGlazedOpenings?.get(opening.id)
-        : options.glazedOpenings?.get(opening.id);
+        ? openShare === undefined ? undefined : Math.max(openShare, shutShare ?? 0)
+        : shutShare;
     const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
     const along = opening.offset + opening.width / 2;
     const position: [number, number, number] = [
