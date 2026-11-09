@@ -32,8 +32,7 @@ export const G1B_BARN_OVERHANG_M = 0.05;
 export const G1B_BARN_OUTER_HEIGHT_M = 2.2;
 /** The stack side every g1b GLB is authored for. */
 export const G1B_STACK_HINT = 'LEFT' as const;
-/** The wall the gate measures `z` around (the gate reference wall is 0.10 m; `slide_depth = max z - 0.05`, floored at 0.01). */
-const REFERENCE_HALF_WALL_M = 0.05;
+/** The gate floors `slide_depth` at 0.01 (`slide_depth = max(0.01, max z - 0.05)` on its 0.10 m reference wall). */
 const SLIDE_DEPTH_FLOOR_M = 0.01;
 
 export type G1bTypeKey = 'barn' | 'cep' | 'surme';
