@@ -143,3 +143,29 @@ describe('the vendor DTO refuses slideMode, the response carries it (CV2-16g1b-1
     expect(declared(OpeningSpecDto)).toContain('stackHint');
   });
 });
+
+describe('a real PATCH body through the ValidationPipe, then surfaceUpdateData (CV2-16g1b-1a-i)', () => {
+  // As main.ts: the DTO instance gets own keys set to `undefined` for every omitted field.
+  const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, transformOptions: { enableImplicitConversion: true } });
+  const patch = (body: Record<string, unknown>) => pipe.transform(body, { type: 'body', metatype: UpdateProductDto }) as Promise<UpdateProductDto>;
+  const stored = (opening: Record<string, unknown>) =>
+    ({ kind: 'OBJECT', anchorType: 'WALL', width: 1, height: 2.2, isBundle: false, status: 'ACTIVE', surface: null, opening: { productId: 'p', ...opening } }) as never;
+  const barn = { openingType: 'DOOR', operation: 'SLIDING', clearWidth: 0.9, clearHeight: 2.1, sillHeight: 0, slideDepth: 0.1, stackHint: 'LEFT', slideMode: 'SURFACE' };
+
+  it('a partial PATCH of a SURFACE row keeps its stored hole (no false SURFACE_NEEDS_HOLE)', async () => {
+    const dto = await patch({ opening: { openingType: 'DOOR', operation: 'SLIDING', stackHint: 'RIGHT' } });
+    expect(Object.hasOwn(dto.opening as object, 'clearWidth')).toBe(true);
+    expect(code(() => surfaceUpdateData(stored(barn), dto))).toBeNull();
+    // and an explicit null still clears the hole and is refused
+    const cleared = await patch({ opening: { openingType: 'DOOR', operation: 'SLIDING', clearWidth: null } });
+    expect(code(() => surfaceUpdateData(stored(barn), cleared))).toMatchObject({ code: 'OPENING_SPEC_INVALID', field: 'clearWidth' });
+  });
+
+  it('SLIDING to SINGLE_LEAF without slideDepth/stackHint in the body answers 400 for the stored slide columns, not a CHECK 500', async () => {
+    const dto = await patch({ opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF' } });
+    expect(code(() => surfaceUpdateData(stored({ ...barn, slideMode: null }), dto))).toMatchObject({ code: 'OPENING_SPEC_INVALID', field: 'slideDepth' });
+    // an importer row with a stored mode is refused on the mode too once the slide columns are cleared explicitly
+    const clearing = await patch({ opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF', slideDepth: null, stackHint: null } });
+    expect(code(() => surfaceUpdateData(stored(barn), clearing))).toMatchObject({ code: 'OPENING_SPEC_INVALID', field: 'operation' });
+  });
+});

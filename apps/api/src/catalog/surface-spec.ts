@@ -104,7 +104,10 @@ export function surfaceUpdateData(
     throw new BadRequestException({ code: 'OPENING_SPEC_INVALID' });
   if (opening || (opening !== null && product.opening && (dto.width !== undefined || dto.height !== undefined))) {
     // The row as it will be stored: the stored spec with the patch laid over it (a null in the patch clears the column).
-    const next = { ...(product.opening ?? {}), ...(opening ?? {}) } as ProductOpeningSpec;
+    // A DTO instance carries own keys set to `undefined` for every field the body omitted (class fields); they mean "unchanged", as
+    // Prisma reads them, so they must not overwrite the stored values here.
+    const patch = Object.fromEntries(Object.entries(opening ?? {}).filter(([, v]) => v !== undefined));
+    const next = { ...(product.opening ?? {}), ...patch } as ProductOpeningSpec;
     if (next.openingType && next.operation)
       assertOpeningSpec(next, { width: dto.width ?? product.width, height: dto.height ?? product.height });
   }
