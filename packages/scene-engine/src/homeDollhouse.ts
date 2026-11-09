@@ -8,6 +8,8 @@ import {
   type StructureMesh,
   type WallMesh,
 } from './extrude';
+import { stairMesh } from './stairs';
+import { homeStairs } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 
@@ -61,9 +63,19 @@ export interface DollhouseBounds {
   maxY: number;
   maxZ: number;
 }
+/** P3-6b: a stair mesh in the home frame (no extra transform). Shown when its lower level is shown. */
+export interface DollhouseStair {
+  connectionId: string;
+  lowerLevelId: string;
+  upperLevelId: string;
+  lowerY: number;
+  upperY: number;
+  mesh: MeshData;
+}
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
-  /** Home-frame bounds of the drawn rooms (floor polygons and heights); null when none are drawn. */
+  stairs: DollhouseStair[];
+  /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
 
@@ -160,5 +172,27 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       ? { minX: Math.min(b.minX, minX), maxX: Math.max(b.maxX, maxX), minZ: Math.min(b.minZ, minZ), maxZ: Math.max(b.maxZ, maxZ), minY: Math.min(b.minY, y0), maxY: Math.max(b.maxY, y1) }
       : { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 };
   }
-  return { rooms, bounds: b };
+  const stairs: DollhouseStair[] = [];
+  for (const s of homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels))) {
+    if (!s.layout || !s.params) continue;
+    let mesh: MeshData;
+    try {
+      mesh = stairMesh(s.layout, s.params);
+    } catch {
+      continue;
+    }
+    if (mesh.positions.length === 0 || !mesh.positions.every(finite)) continue;
+    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh });
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const pos = mesh.positions;
+    for (let i = 0; i < pos.length; i += 3) {
+      minX = Math.min(minX, pos[i]!); maxX = Math.max(maxX, pos[i]!);
+      minY = Math.min(minY, pos[i + 1]!); maxY = Math.max(maxY, pos[i + 1]!);
+      minZ = Math.min(minZ, pos[i + 2]!); maxZ = Math.max(maxZ, pos[i + 2]!);
+    }
+    b = b
+      ? { minX: Math.min(b.minX, minX), maxX: Math.max(b.maxX, maxX), minZ: Math.min(b.minZ, minZ), maxZ: Math.max(b.maxZ, maxZ), minY: Math.min(b.minY, minY), maxY: Math.max(b.maxY, maxY) }
+      : { minX, maxX, minZ, maxZ, minY, maxY };
+  }
+  return { rooms, stairs, bounds: b };
 }

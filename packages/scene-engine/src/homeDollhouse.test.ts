@@ -92,7 +92,7 @@ describe('homeDollhouse', () => {
   });
 
   it('returns bounds in the home frame, null when nothing is drawn', () => {
-    expect(homeDollhouse(home([space('x', { placed: false })]))).toEqual({ rooms: [], bounds: null });
+    expect(homeDollhouse(home([space('x', { placed: false })]))).toEqual({ rooms: [], stairs: [], bounds: null });
     const s = space('a', { x: 5, z: 2, rotationY: Math.PI / 2 });
     const upper = space('b', { levelId: 'L1' });
     const { bounds } = homeDollhouse(home([s, upper]));

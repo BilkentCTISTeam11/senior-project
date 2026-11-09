@@ -1,0 +1,192 @@
+import { StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import type { HomePlanConnection, HomePlanLevel, HomePlanSpace } from './homePlan';
+import { stairLayout, stairWarnings, type StairLayout, type StairWarning } from './stairs';
+
+/**
+ * P3-6b: the STAIR connections of a home resolved to a layout in the home frame (pure).
+ *
+ * Stairs drawn from params are a DESIGN representation, not a survey, until the scan seeds them: the plan and the
+ * dollhouse show what the owner (or the editor) entered, never measured geometry.
+ *
+ * Heights (P3-6 R3): lowerY = level(A).elevation + A.elevation, upperY likewise for B. Space A is the lower space,
+ * B the upper one. `layout` is null (never a throw) when a space or level is missing, B is null, an elevation is not
+ * finite, both spaces share a level, the space is not drawable under the caller's rule, the params do not parse as
+ * `StairParams`, or the rise is invalid (the empty layout comes back, `RISE_INVALID`).
+ */
+export interface HomeStair {
+  connectionId: string;
+  lowerLevelId: string | null;
+  upperLevelId: string | null;
+  lowerY: number | null;
+  upperY: number | null;
+  /** Parsed params; null when missing or invalid. */
+  params: StairParams | null;
+  layout: StairLayout | null;
+  warnings: StairWarning[];
+}
+
+export interface HomeStairsInput<S extends HomePlanSpace = HomePlanSpace> {
+  levels: readonly HomePlanLevel[];
+  spaces: readonly S[];
+  connections: readonly HomePlanConnection[];
+}
+
+const finite = (n: number) => Number.isFinite(n);
+
+/** Plan rule (P3-6 R4): placed, with a finite space elevation; its level must be known with a finite elevation. */
+export const planStairDrawable = (s: HomePlanSpace): boolean => s.placed && finite(s.elevation);
+
+const level = (levels: readonly HomePlanLevel[], id: string) => levels.find((l) => l.id === id);
+
+/**
+ * @param drawable decides whether a space may host a stair end; defaults to the plan rule. The dollhouse passes
+ * `isDollhouseDrawable`.
+ */
+export function homeStairs<S extends HomePlanSpace>(
+  input: HomeStairsInput<S>,
+  drawable: (space: S) => boolean = planStairDrawable,
+): HomeStair[] {
+  const out: HomeStair[] = [];
+  for (const c of input.connections) {
+    if (c.kind !== 'STAIR') continue;
+    const a = input.spaces.find((s) => s.id === c.spaceAId);
+    const b = c.spaceBId === null ? undefined : input.spaces.find((s) => s.id === c.spaceBId);
+    const la = a && level(input.levels, a.levelId);
+    const lb = b && level(input.levels, b.levelId);
+    const stair: HomeStair = {
+      connectionId: c.id,
+      lowerLevelId: a?.levelId ?? null,
+      upperLevelId: b?.levelId ?? null,
+      lowerY: null,
+      upperY: null,
+      params: null,
+      layout: null,
+      warnings: [],
+    };
+    out.push(stair);
+    try {
+      if (!a || !b || !la || !lb || a.levelId === b.levelId) continue;
+      if (!finite(la.elevation) || !finite(lb.elevation) || !drawable(a) || !drawable(b)) continue;
+      const parsed = StairParamsSchema.safeParse(c.params);
+      if (!parsed.success) continue;
+      const lowerY = la.elevation + a.elevation;
+      const upperY = lb.elevation + b.elevation;
+      if (!finite(lowerY) || !finite(upperY)) continue;
+      stair.lowerY = lowerY;
+      stair.upperY = upperY;
+      const layout = stairLayout(parsed.data, lowerY, upperY);
+      stair.warnings = stairWarnings(parsed.data, lowerY, upperY);
+      if (layout.flights.length === 0) continue;
+      const ok = [...layout.footprint, ...layout.arrow].every((p) => finite(p[0]) && finite(p[1]));
+      if (!ok) continue;
+      stair.params = parsed.data;
+      stair.layout = layout;
+    } catch {
+      stair.layout = null;
+      stair.params = null;
+    }
+  }
+  return out;
+}
+
+// ---- plan drawing --------------------------------------------------------------------------------------------------
+
+/** Height above the lower floor where the plan cuts the flight (ISO 128 / common plan convention), metres. */
+export const STAIR_BREAK_HEIGHT = 1.2;
+
+export interface PlanStairLine {
+  a: Vec2;
+  b: Vec2;
+  /** True for treads beyond the break line (above the cut). */
+  dashed: boolean;
+}
+export type PlanStair =
+  | {
+      connectionId: string;
+      role: 'up';
+      footprint: Vec2[];
+      /** Front edge of every tread (nosing included), in walking order. */
+      treadLines: PlanStairLine[];
+      /** Where the plan cuts the stair, across its width; null when no step reaches 1.20 m. */
+      breakLine: [Vec2, Vec2] | null;
+      /** Polyline along the walking line, from the bottom upward. */
+      arrow: Vec2[];
+      /** The arrow's tail, where the "Yukarı" label goes. */
+      labelPoint: Vec2;
+    }
+  | {
+      connectionId: string;
+      role: 'down';
+      /** Draw dashed: the stair seen from above through the opening. */
+      footprint: Vec2[];
+      /** Where the stair meets this floor; draw solid. */
+      topEdge: [Vec2, Vec2] | null;
+      /** Reversed: from the top edge down. */
+      arrow: Vec2[];
+      /** The arrow's tail (the top edge), where the "Aşağı" label goes. */
+      labelPoint: Vec2;
+    };
+
+/** The stair as drawn on its lower level. The break follows P3-6b R1: first step at or above 1.20 m. */
+function lowerPlanStair(s: HomeStair): PlanStair | null {
+  const layout = s.layout!;
+  const nosing = s.params!.nosing ?? 0;
+  const hw = s.params!.width / 2;
+  const edge = (f: StairLayout['flights'][number], u: number): [Vec2, Vec2] => [
+    [f.start[0] + u * f.dir[0] - hw * f.perp[0], f.start[1] + u * f.dir[1] - hw * f.perp[1]],
+    [f.start[0] + u * f.dir[0] + hw * f.perp[0], f.start[1] + u * f.dir[1] + hw * f.perp[1]],
+  ];
+  const limit = s.lowerY! + STAIR_BREAK_HEIGHT - 1e-9;
+  const treadLines: PlanStairLine[] = [];
+  let breakLine: [Vec2, Vec2] | null = null;
+  layout.flights.forEach((f, fi) => {
+    // Between two flights sits the mid landing, at the height flight 1 ends on.
+    if (fi > 0 && breakLine === null) {
+      const prev = layout.flights[fi - 1]!;
+      const last = prev.risers[prev.risers.length - 1]!;
+      if (last.y1 >= limit) breakLine = edge(prev, last.u);
+    }
+    for (const t of f.treads) {
+      // The tread whose front is the break line stays solid; only treads after it are dashed.
+      const dashed = breakLine !== null;
+      const [a, b] = edge(f, t.u0 - nosing);
+      if (breakLine === null && t.y >= limit) breakLine = [a, b];
+      treadLines.push({ a, b, dashed });
+    }
+  });
+  return {
+    connectionId: s.connectionId,
+    role: 'up',
+    footprint: layout.footprint,
+    treadLines,
+    breakLine,
+    arrow: layout.arrow,
+    labelPoint: layout.arrow[0]!,
+  };
+}
+
+function upperPlanStair(s: HomeStair): PlanStair {
+  const layout = s.layout!;
+  const arrow = [...layout.arrow].reverse();
+  return {
+    connectionId: s.connectionId,
+    role: 'down',
+    footprint: layout.footprint,
+    topEdge: layout.topEdge,
+    arrow,
+    labelPoint: arrow[0]!,
+  };
+}
+
+/** The stairs drawn on `levelId`: 'up' on the lower level, 'down' on the upper one, nothing in between. */
+export function planStairsFor(stairs: readonly HomeStair[], levelId: string): PlanStair[] {
+  const out: PlanStair[] = [];
+  for (const s of stairs) {
+    if (!s.layout || !s.params) continue;
+    if (s.lowerLevelId === levelId) {
+      const p = lowerPlanStair(s);
+      if (p) out.push(p);
+    } else if (s.upperLevelId === levelId) out.push(upperPlanStair(s));
+  }
+  return out;
+}

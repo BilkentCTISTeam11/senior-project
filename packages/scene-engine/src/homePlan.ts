@@ -10,6 +10,7 @@ import {
 } from '@keyif/scene-schema';
 import { pointInPolygon, polygonArea, signedArea } from './polygon';
 import { interiorWallAxis } from './structureOpenings';
+import { homeStairs, planStairsFor, type PlanStair } from './homeStairs';
 
 /**
  * P3-3a home plan geometry (pure). Everything is in the home frame, metres; x maps straight to SVG x and z to SVG y.
@@ -51,6 +52,10 @@ export interface HomePlanConnection {
   openingAId: string | null;
   openingBId: string | null;
   stale: boolean;
+  /** P3-6b: 'STAIR' connections are drawn as stairs, never as links. */
+  kind?: string;
+  /** P3-6b: parsed inside the engine with `StairParamsSchema.safeParse`; invalid params omit the stair. */
+  params?: unknown;
 }
 export interface HomePlanInput {
   levels: readonly HomePlanLevel[];
@@ -109,7 +114,9 @@ export interface HomePlan {
   walls: PlanWall[];
   doors: PlanDoor[];
   links: PlanLink[];
-  /** Placed, valid rooms only; null when there are none. */
+  /** P3-6b: stairs of this level (up on the lower level, down on the upper one; none in between). */
+  stairs: PlanStair[];
+  /** Placed, valid rooms and this level's stair footprints; null when there are none. */
   bounds: PlanBounds | null;
   /** Bounds of the unplaced strip; null when no unplaced room is drawn. */
   stripBounds: PlanBounds | null;
@@ -222,7 +229,8 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
   for (const s of spaces) {
     if (s.placed && hasPolygon(s)) placedPolys.set(s.id, s.room.floorPolygon.map((p) => toHome(s, p)));
   }
-  const bounds = boundsOf([...placedPolys.values()].flat());
+  const stairs = planStairsFor(homeStairs(input), levelId);
+  const bounds = boundsOf([...placedPolys.values(), ...stairs.map((s) => s.footprint)].flat());
 
   // Overlap flags between placed rooms.
   const overlaps = new Set<string>();
@@ -311,7 +319,7 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
   const onLevel = new Set(spaces.map((s) => s.id));
   const links: PlanLink[] = [];
   for (const c of input.connections) {
-    if (c.stale || !onLevel.has(c.spaceAId) || c.openingAId === null) continue;
+    if (c.kind === 'STAIR' || c.stale || !onLevel.has(c.spaceAId) || c.openingAId === null) continue;
     const a = centres.get(`${c.spaceAId}:${c.openingAId}`);
     if (!a) continue;
     if (c.spaceBId === null) {
@@ -323,7 +331,7 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
     if (b) links.push({ id: c.id, kind: 'link', a, b });
   }
 
-  return { rooms, walls, doors, links, bounds, stripBounds, extent: mergeBounds(bounds, stripBounds) };
+  return { rooms, walls, doors, links, stairs, bounds, stripBounds, extent: mergeBounds(bounds, stripBounds) };
 }
 
 /**

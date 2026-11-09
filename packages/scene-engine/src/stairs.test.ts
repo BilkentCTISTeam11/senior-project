@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '@keyif/scene-schema';
-import { homeDollhouse, type DollhouseInput } from './homeDollhouse';
-import { homePlan, type HomePlanConnection, type HomePlanInput } from './homePlan';
 import { signedArea } from './polygon';
 import { stairLayout, stairMesh, stairWarnings, type StairInput, type StairStepInput } from './stairs';
 
@@ -295,32 +293,5 @@ describe('the owner\'s measured outdoor stair (P3-6 section 1 and 5 R1)', () => 
     const longest = Math.max(...flats.map((f) => bbox(f.polygon).maxX - bbox(f.polygon).minX));
     expect(longest).toBeCloseTo(1.22, 9);
     near(l.flights[0]!.risers[13]!.at, [12.33, 0]);
-  });
-});
-
-describe('homePlan and homeDollhouse ignore STAIR links (until P3-6b)', () => {
-  const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
-  const room = (id: string) => ({
-    id: `r-${id}`, name: id, floorPolygon: rect(4, 3), ceilingHeight: 2.6, openings: [], structureOpenings: [],
-    structures: [], raisedAreas: [], invalid: false,
-  });
-  const sp = (id: string, levelId: string) => ({
-    id, levelId, kind: 'STAIR_HALL', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: room(id),
-  });
-  const levels = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }];
-  const spaces = [sp('a', 'L0'), sp('b', 'L1')];
-  const stair = {
-    id: 'c1', kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', openingAId: null, openingBId: null, stale: false,
-    params: { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 },
-  } as unknown as HomePlanConnection;
-  it('homePlan output is unchanged', () => {
-    const without: HomePlanInput = { levels, spaces, connections: [] };
-    const withStair: HomePlanInput = { levels, spaces, connections: [stair] };
-    for (const id of ['L0', 'L1']) expect(homePlan(withStair, id)).toEqual(homePlan(without, id));
-  });
-  it('homeDollhouse output is unchanged', () => {
-    const without: DollhouseInput = { levels, spaces, connections: [] };
-    const withStair: DollhouseInput = { levels, spaces, connections: [stair] };
-    expect(homeDollhouse(withStair)).toEqual(homeDollhouse(without));
   });
 });
