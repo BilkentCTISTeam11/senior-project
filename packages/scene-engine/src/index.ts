@@ -47,6 +47,7 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+export * from './capturedPairs';
 export * from './layout';
 export * from './openingCasters';
 

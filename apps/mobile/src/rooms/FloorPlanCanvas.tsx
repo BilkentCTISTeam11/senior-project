@@ -26,6 +26,8 @@ type PlanProps = {
   highlightCorner?: number;
   highlightOpeningId?: string;
   highlightObjectId?: string;
+  /** A second highlighted box (an overlap check marks both boxes of the pair). */
+  highlightOtherObjectId?: string;
   highlightStructureId?: string;
   highlightCeilingAreaId?: string;
   structures?: RoomDocument['structures'];
@@ -170,13 +172,14 @@ const PlanGrid = memo(function PlanGrid({ scale, ox, oz, fromX, toX, fromZ, toZ 
   </G>;
 });
 
-const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, highlightCorner, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, objects = [], suggestedObjectIds = [], structures = [], ceilingAreas = [], raisedAreas = [] }: Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed'> & {
+const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, highlightCorner, highlightOpeningId, highlightObjectId, highlightOtherObjectId, highlightStructureId, highlightCeilingAreaId, objects = [], suggestedObjectIds = [], structures = [], ceilingAreas = [], raisedAreas = [] }: Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed'> & {
   closed: boolean; scale: number; ox: number; oz: number; labelFontSize: number;
 }) {
   const { t } = useTranslation();
   const points = document.floorPolygon;
   const project = ([x, z]: Vec2): Vec2 => [ox + x * scale, oz + z * scale];
   const walls = planWalls(points, closed);
+  const highlighted = (id: string) => id === highlightObjectId || id === highlightOtherObjectId;
   return <>
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
             {raisedAreas.map((area) => <G key={area.id}>
@@ -187,15 +190,15 @@ const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges =
                 {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
               </SvgText>
             </G>)}
-            {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => {
+            {objects.filter((o) => o.visible || highlighted(o.id)).map((o) => {
               const suggested = suggestedObjectIds.includes(o.id);
               return <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
                 fill={o.visible && !suggested ? colors.ink[500] : 'none'} fillOpacity={0.4}
-                stroke={o.id === highlightObjectId || suggested ? colors.copper[600] : colors.ink[700]}
-                strokeWidth={o.id === highlightObjectId ? 4 : suggested ? 2 : 1} strokeDasharray={suggested ? '4 3' : !o.visible ? '6 4' : undefined} />;
+                stroke={highlighted(o.id) || suggested ? colors.copper[600] : colors.ink[700]}
+                strokeWidth={highlighted(o.id) ? 4 : suggested ? 2 : 1} strokeDasharray={suggested ? '4 3' : !o.visible ? '6 4' : undefined} />;
             })}
             {/* A wall item's footprint is too thin to see: the selected one also gets a 6 px segment along its width. */}
-            {objects.filter((o) => o.id === highlightObjectId && o.anchor === 'WALL').map((o) => {
+            {objects.filter((o) => highlighted(o.id) && o.anchor === 'WALL').map((o) => {
               const half = o.width / 2;
               const c = Math.cos(o.rotationY);
               const s = Math.sin(o.rotationY);

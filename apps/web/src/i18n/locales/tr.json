@@ -3606,6 +3606,8 @@
       "ITEM_OVERLAP": "İki eşya çakışıyor.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
+      "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
+      "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",

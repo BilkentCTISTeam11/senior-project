@@ -1574,6 +1574,10 @@
       "OBJECT_ANCHOR_CEILING": "{{name}} is {{gap}} cm from the {{ceiling}} m ceiling. Is its type right?",
       "OBJECT_ANCHOR_BOTH": "{{name}} is centred {{wallGap}} cm from the wall and {{gap}} cm from the {{ceiling}} m ceiling. Is its type right?",
       "OBJECT_ANCHOR_WALL": "{{name}} is centred {{gap}} cm from the wall. Is its type right?",
+      "OBJECT_OVERLAP": "These two boxes look nested: {{a}} and {{b}}. One of them may be wrong.",
+      "OBJECT_OVERLAP_DUPLICATE": "{{a}} and {{b}} appear twice in the same place. One may be extra.",
+      "OBJECT_OVERLAP_CLUSTER": "{{count}} boxes of the same kind overlap, including {{a}} and {{b}}. Some may be extra.",
+      "OBJECT_OVERLAP_MORE": "{{count}} more overlapping boxes are not listed here. Check them in the editor.",
       "SPOT_CEILING_GAP": "{{name}} is {{gap}} cm from the ceiling.",
       "unknown": "Part of this scan needs a check. Does it look right?"
     }

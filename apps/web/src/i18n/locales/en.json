@@ -3606,6 +3606,8 @@
       "ITEM_OVERLAP": "Two items overlap.",
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
+      "CAPTURED_PAIR_OVERLAP": "Two scanned boxes overlap: {{nameEnA}} and {{nameEnB}}. One of them may be wrong.",
+      "CAPTURED_PAIR_DUPLICATE": "{{nameEnA}} and {{nameEnB}} sit in the same place in the scan. One may be a duplicate.",
       "WALL_PENETRATION": "This item goes through the wall.",
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",

@@ -5,6 +5,7 @@
  */
 import {
   effectiveAnchor,
+  getCaptureKeyDef,
   toCaptureKey,
   type CapturedObject,
   type CurtainRail,
@@ -44,6 +45,7 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
+import { capturedPairOverlaps } from './capturedPairs';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
@@ -202,6 +204,8 @@ export type IssueCode =
   | 'WALKWAY_CLEARANCE'
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
+  // M9-1d C3: two captured boxes overlap each other (no placed item involved). Advisory only.
+  | 'CAPTURED_PAIR_OVERLAP'
   | 'STRUCTURE_COLLISION'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
@@ -1277,6 +1281,37 @@ export function validateScene(
         RUN_GEOMETRIC_CODES.has(issue.code) ||
         (RUN_SOFTENED_ITEM_CODES.has(issue.code) && issue.itemIds.length > 0 && issue.itemIds.every((id) => scope.has(id)));
       if (softenable && geometry?.has(geometryKey(issue, signatures))) issues[k] = { ...issue, severity: 'WARNING' };
+    }
+  }
+
+  // M9-1d C3: captured box against captured box, on the effective boxes (moves applied, hidden and replaced dropped).
+  // Advisory: scan truth must stay saveable, so this is never a BLOCK. It names no placed item (`itemIds` is empty).
+  {
+    const effective = effectiveCapturedObjects(room, scene);
+    for (const pair of capturedPairOverlaps(effective)) {
+      const small = effective[pair.small]!;
+      const other = effective[pair.other]!;
+      const [first, second] = [small, other].sort((a, b) => a.id.localeCompare(b.id));
+      const defOf = (o: typeof small) => getCaptureKeyDef(toCaptureKey(o.category, undefined, o.rawCategory));
+      issues.push({
+        code: 'CAPTURED_PAIR_OVERLAP',
+        severity: 'WARNING',
+        itemIds: [],
+        message: pair.duplicate
+          ? 'Two captured boxes sit in the same place; one may be a duplicate.'
+          : 'Two captured boxes overlap; one of them may be wrong.',
+        details: {
+          key: `${first!.id}:${second!.id}`,
+          a: small.id,
+          b: other.id,
+          sharePct: Math.round(pair.share * 100),
+          nameEnA: defOf(small)?.nameEn ?? small.category,
+          nameEnB: defOf(other)?.nameEn ?? other.category,
+          nameTrA: defOf(small)?.nameTr ?? small.category,
+          nameTrB: defOf(other)?.nameTr ?? other.category,
+          ...(pair.duplicate ? { duplicate: 1 } : {}),
+        },
+      });
     }
   }
 

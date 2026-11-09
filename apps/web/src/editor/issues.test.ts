@@ -78,7 +78,7 @@ describe('groupIssues', () => {
 const ISSUE_CODES = {
   ROOM_BOUNDARY: true, VERTICAL_BOUNDARY: true, STEP_STRADDLE: true, ANCHOR_SURFACE: true, ANCHOR_NO_LONGER_ALLOWED: true,
   SURFACE_HOST_NO_LONGER_ALLOWED: true, DOOR_SWING: true, DOOR_CLEARANCE: true, WALKWAY_CLEARANCE: true, ITEM_OVERLAP: true,
-  CAPTURED_OVERLAP: true, STRUCTURE_COLLISION: true, WALL_PENETRATION: true, OPENING_FRAME_COLLISION: true,
+  CAPTURED_OVERLAP: true, CAPTURED_PAIR_OVERLAP: true, STRUCTURE_COLLISION: true, WALL_PENETRATION: true, OPENING_FRAME_COLLISION: true,
   CURTAIN_NOT_ON_WINDOW: true, WALL_ITEM_DETACHED: true, WALL_TOO_SHORT: true, CURTAIN_NOT_ON_RAIL: true, UNKNOWN_PRODUCT: true,
   RUN_UNKNOWN: true, RUN_ITEM_UNCONFIGURED: true, SLOT_HOST_INVALID: true, CORNER_NOT_RECIPROCAL: true, RUN_DUPLICATE_ID: true,
   RUN_ITEM_LIMIT: true, SLOT_DUPLICATE: true, SLOT_LIMIT: true, ITEM_DUPLICATE_ID: true, CONFIG_REQUIRED: true,
@@ -110,6 +110,7 @@ describe('issue texts (CV3-03c phone round 2)', () => {
     'SLOT_LIMIT_DESIGN',
     'VERTICAL_BOUNDARY_ABOVE',
     'CURTAIN_LEGACY_ANCHOR',
+    'CAPTURED_PAIR_DUPLICATE',
   ].map((code) => `editor.issues.${code}`);
   // A plural text (OPENING_ABOVE_CEILING) is looked up by its `_other` form.
   const text = (locale: Record<string, unknown>, key: string) => resolve(locale, key) ?? resolve(locale, `${key}_other`);
@@ -117,6 +118,19 @@ describe('issue texts (CV3-03c phone round 2)', () => {
   it.each([['tr', tr], ['en', en]] as const)('every engine issue code has a %s text', (_, locale) => {
     const missing = keys.filter((key) => typeof text(locale, key) !== 'string' || !(text(locale, key) as string).trim());
     expect(missing).toEqual([]);
+  });
+
+  it('shows a captured pair overlap with both names in the active language, the duplicate wording apart (M9-1d C3)', () => {
+    const pair: PlacementIssue = {
+      code: 'CAPTURED_PAIR_OVERLAP', severity: 'WARNING', itemIds: [], message: 'Two captured boxes overlap; one of them may be wrong.',
+      details: { key: 'a:b', a: 'a', b: 'b', sharePct: 80, nameEnA: 'Plant', nameEnB: 'Cabinet', nameTrA: 'Bitki', nameTrB: 'Dolap' },
+    };
+    expect(issueText(t, pair)).toBe('editor.issues.CAPTURED_PAIR_OVERLAP|Two captured boxes overlap; one of them may be wrong.');
+    expect(issueText(t, { ...pair, details: { ...pair.details!, duplicate: 1 } })).toContain('editor.issues.CAPTURED_PAIR_DUPLICATE|');
+    const interpolate = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(pair.details![k]));
+    const at = (locale: Record<string, unknown>, key: string) => resolve(locale, `editor.issues.${key}`) as string;
+    expect(interpolate(at(en, 'CAPTURED_PAIR_OVERLAP'))).toBe('Two scanned boxes overlap: Plant and Cabinet. One of them may be wrong.');
+    expect(interpolate(at(tr, 'CAPTURED_PAIR_OVERLAP'))).toBe('Taramadaki iki kutu iç içe: Bitki ve Dolap. Biri yanlış olabilir.');
   });
 
   it('localises the kitchen corner gap with its width, and a low window sill apart from a door', () => {

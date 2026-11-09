@@ -264,19 +264,42 @@ over the AC and a plant, a plant inside the 1.95 m TV cabinet, a plant against t
 standing on its unit (a 5 cm contact, legitimate). Six of seven pairs have a detector box on one side, so A1c/B mostly remove them; C3 makes the rest
 visible instead of silent.
 
-- New rule `OBJECT_OVERLAP` in `captureChecks`, severity `ASK` (the user confirms or fixes; never `REJECT`), one check per pair, target the smaller box
-  (`{kind:'object', id}`), params `{otherId, otherCategory, sharePct}`; `CAPTURE_RULES_VERSION` bumps to 2.
-- A pair counts when both objects are visible, not `role: 'structure'`, the footprint intersection is >= 25 % of the smaller footprint, and the vertical
-  intersection is > 0.05 m. Exempt: support contact (the upper box's bottom within 0.05 m of the lower box's top: a TV on its unit, a plant on a table),
-  `textiles.rug` under anything, wall-mounted flat items (`decor.wall_art`, `decor.mirror`, `electronics.television`) whose bottom is within 0.10 m of a
-  lower box's top (a mirror above a console, with RoomPlan's inflated cabinet heights), and two boxes of the same category with IoU >= 0.8 (reported once as
-  a duplicate, params `duplicate: true`).
+- New rule `OBJECT_OVERLAP` in `captureChecks`, severity `ASK` (the user confirms or fixes; never `REJECT`); `CAPTURE_RULES_VERSION` bumps to 2. The
+  pair logic is shared with the editor in `packages/scene-engine/src/capturedPairs.ts` (`capturedPairOverlaps`, `capturedOverlapGroups`); the numbers
+  live in `CAPTURE_CHECK_THRESHOLDS` (`pair*` keys) and `CAPTURED_PAIR_THRESHOLDS`.
+- A pair counts when both objects are visible, not `role: 'structure'`, the footprint intersection (rotated boxes, exact polygon clip) is >= 25 % of the
+  smaller footprint, and the vertical intersection is > 0.05 m. Exempt:
+  - support contact: the upper box's bottom within **0.08 m** of the lower box's top (a TV on its unit is 5.2 cm inside in the owner room, a plant on a table);
+  - `textiles.rug` (and `textiles.rug.*`) against anything;
+  - wall-mounted flat items (`decor.wall_art`, `decor.mirror`, `electronics.television`) whose bottom is within 0.10 m of a lower box's top (a mirror
+    just above a console); a mirror 25 cm inside a 1.30 m console is not exempt;
+  - a chair or stool (`seating.chair`, `seating.stool`, `seating.bar_stool`) against a table (`tables`, `tables.*`): tucked in is normal. The editor's
+    `ITEM_OVERLAP` rule objects only when the chair centre is inside the table top; RoomPlan chair boxes include the backrest (the owner's chairs have the
+    centre 9.5 cm inside the table), so the test is the chair footprint's share inside the table: only more than 90 % inside (`chairInsideMax`) is reported;
+  - two boxes of one category with IoU >= 0.8 are not exempt but one duplicate: reported once with params `duplicate: 1`.
+- Questions, not pairs. Same-category pairs that are not IoU duplicates (chandelier against chandelier, plant against plant) are grouped by connected
+  overlap into one cluster check: target = the first box (lowest index), params `{otherIndex (lowest other member), sharePct (strongest pair), count (boxes)}`,
+  key `OBJECT_OVERLAP:object:<firstId>:cluster`. Every other pair is its own check on the smaller box, params `{otherIndex, sharePct, duplicate?}`.
+  `otherIndex` is the other box's position in `capturedObjects`: report `params` are numbers only (no ids or raw labels), the mobile text resolves the
+  name from the document. The pair key is `OBJECT_OVERLAP:object:<idA>:<idB>` with the two ids sorted, because one box can overlap several others.
+- Cap: the capture check lists at most **8** `OBJECT_OVERLAP` items, ordered by `sharePct` descending (ties by key), plus one INFO `OBJECT_OVERLAP_MORE`
+  `{count}` (key `OBJECT_OVERLAP_MORE:room:room`) when more exist. The editor warning below keeps every pair: the editor is not a questionnaire.
 - Surfaces: the mobile scan summary / room check card (`apps/mobile/src/rooms/RoomCheckCard.tsx`, `captureCheckText.ts`): Turkish text
-  "Bu iki kutu iç içe görünüyor: {a} ve {b}. Biri yanlış olabilir." with the existing confirm action; the review screen plan highlights both boxes. The
-  editor gets the same pair as an advisory `CAPTURED_PAIR_OVERLAP` WARNING in `validateScene` over the effective (moved/hidden/replaced-aware) captured
-  objects, so a user who moves a box out of the other sees it clear; never a BLOCK (scan truth must stay saveable).
-- Tests: the owner-room fixture yields exactly the expected pairs (the TV/unit contact and the mirror-above-console exempt), rotated boxes, the duplicate
-  case, a hidden/replaced box drops its pair, rule versioning.
+  "Bu iki kutu iç içe görünüyor: {a} ve {b}. Biri yanlış olabilir." (separate wording for a duplicate, a cluster and the "more" note) with the existing confirm
+  action; the review screen plan highlights both boxes (`highlightObjectId` + `highlightOtherObjectId` in `FloorPlanCanvas`). The
+  editor gets every pair as an advisory `CAPTURED_PAIR_OVERLAP` WARNING in `validateScene` over the effective (moved/hidden/replaced-aware) captured
+  objects (`effectiveCapturedObjects`), `itemIds: []`, details `key, a, b, sharePct, nameEn*/nameTr*, duplicate?` so the web messages name both categories; a user
+  who moves a box out of the other sees it clear; never a BLOCK (scan truth must stay saveable). Web texts: `editor.issues.CAPTURED_PAIR_OVERLAP` /
+  `CAPTURED_PAIR_DUPLICATE` (tr/en).
+- Rules version and stored reports: `captureReport` carries a confirmation over by `key` and `fingerprint`, independent of the rules version, so existing
+  confirmations of unchanged rules stay. Bumping to 2 makes the worker rewrite reports and `room-capture-backfill --rules-version 2` re-check old rooms;
+  **a room that was VALIDATED (or NEEDS_USER with every question confirmed) becomes NEEDS_USER after that backfill when it has an unconfirmed overlap.**
+  Run the backfill deliberately, not as a side effect of a deploy.
+- Owner room 01a1bd1f result with these numbers: 22 box pairs, 19 questions after clustering (the four-pair chandelier chain is one), 8 listed (all strongest
+  overlaps, all detector against RoomPlan except one detector/detector) and one INFO "11 more". The chairs against the dining table are gone. The spec's own
+  targets with weak shares (curtain over bookcase 39 %, mirror over AC 28 %) fall under the cap and appear in the editor warning only.
+- Tests: the owner-room fixture yields exactly the pinned pair set (TV on its unit exempt, mirror over console flagged), rotated boxes, the duplicate and
+  cluster cases, chair under table, the cap and INFO, a hidden/replaced box drops its pair, rule versioning and confirmation carry-over.
 
 ## 7. Data contract
 

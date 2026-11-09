@@ -1568,6 +1568,10 @@
       "OBJECT_ANCHOR_CEILING": "{{name}}, {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
       "OBJECT_ANCHOR_BOTH": "{{name}} merkezinin duvara uzaklığı {{wallGap}} cm; {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
       "OBJECT_ANCHOR_WALL": "{{name}} merkezinin duvara uzaklığı {{gap}} cm. Türü doğru mu?",
+      "OBJECT_OVERLAP": "Bu iki kutu iç içe görünüyor: {{a}} ve {{b}}. Biri yanlış olabilir.",
+      "OBJECT_OVERLAP_DUPLICATE": "{{a}} ve {{b}} aynı yerde iki kez görünüyor. Biri fazla olabilir.",
+      "OBJECT_OVERLAP_CLUSTER": "Aynı türden {{count}} kutu iç içe, {{a}} ve {{b}} dahil. Bazıları fazla olabilir.",
+      "OBJECT_OVERLAP_MORE": "{{count}} iç içe kutu daha burada listelenmedi. Düzenleyicide kontrol et.",
       "SPOT_CEILING_GAP": "{{name}} tavandan {{gap}} cm uzakta.",
       "unknown": "Taramanın bir bölümünü kontrol etmen gerekiyor. Doğru görünüyor mu?"
     }
