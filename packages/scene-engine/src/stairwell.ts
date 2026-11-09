@@ -33,7 +33,7 @@ export interface StairwellOptions {
   slab?: number;
   headroom?: number;
   margin?: number;
-  /** P3-6e R8: rings (home frame) taken out of the opening, the well of an INFILL FULL (`wellExclusion`). */
+  /** P3-6e R8: rings (home frame) taken out of the opening, the well of an INFILL FULL (`StairWellGeometry.exclude`). */
   exclude?: readonly (readonly Vec2[])[];
 }
 
@@ -167,14 +167,38 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   try {
     merged = pc.union(pieces[0]!, ...pieces.slice(1));
   } catch (e) {
-    stairwellWarn('opening union failed; the pieces are returned unmerged', e);
-    return pieces.map((p) => ensureCounterClockwise(openRing(p[0]!)));
+    // Rotated stairs: pieces that meet along shared edges can differ by ~1e-16 and break polygon-clipping; retry on a coarse grid.
+    let retry: MP | null = null;
+    for (const q of [1e-7, 1e-6]) {
+      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+      try {
+        const sp = pieces.map((p): Poly => p.map(snap));
+        retry = pc.union(sp[0]!, ...sp.slice(1));
+        break;
+      } catch {
+        /* next grid */
+      }
+    }
+    if (!retry) {
+      stairwellWarn('opening union failed; the pieces are returned unmerged', e);
+      return pieces.map((p) => ensureCounterClockwise(openRing(p[0]!)));
+    }
+    merged = retry;
   }
   if (opts.exclude && opts.exclude.length > 0) {
-    try {
-      merged = pc.difference(merged, ...opts.exclude.map((r): Poly => [toRing(r)]));
-    } catch (e) {
-      stairwellWarn('well exclusion failed; the opening keeps the well', e);
+    // Rotated stairs leave the well's edges and the opening's edges equal only to ~1e-16; polygon-clipping can fail on such
+    // near-coincident edges, so both sides are snapped to a 0.1 micrometre grid first (then 1 micrometre as a retry).
+    const exclude = opts.exclude;
+    let done = false;
+    for (const q of [1e-7, 1e-6]) {
+      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+      try {
+        merged = pc.difference(merged.map((poly) => poly.map(snap)), ...exclude.map((r): Poly => [snap(toRing(r))]));
+        done = true;
+        break;
+      } catch (e) {
+        if (q === 1e-6) stairwellWarn('well exclusion failed; the opening keeps the well', e);
+      }
     }
   }
   // Holes of the union (rings after the first of each polygon) are dropped on purpose: none exist for STRAIGHT / L / U.

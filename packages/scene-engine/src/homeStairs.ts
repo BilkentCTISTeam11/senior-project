@@ -27,8 +27,8 @@ export interface HomeStair {
   layout: StairLayout | null;
   /** P3-6d: the opening this stair makes in the upper floor at `upperY` (home frame rings, derived); empty without a layout. */
   stairwell: Vec2[][];
-  /** P3-6e: the well of a U stair (region, mode geometry, derived); null without a layout or well (not a U with a gap). */
-  well: StairWellGeometry | null;
+  /** P3-6e: the well of a U stair (region, mode geometry, derived); absent without a layout or a well (not a U with a gap). */
+  well?: StairWellGeometry;
   /** P3-6e e3: railings, newels, wall handrail and the upper stairwell guard (derived); null without railings. */
   railings: StairRailingsGeometry | null;
   warnings: StairWarning[];
@@ -72,7 +72,6 @@ export function homeStairs<S extends HomePlanSpace>(
       params: null,
       layout: null,
       stairwell: [],
-      well: null,
       railings: null,
       warnings: [],
     };
@@ -94,7 +93,7 @@ export function homeStairs<S extends HomePlanSpace>(
       if (!ok) continue;
       stair.params = parsed.data;
       stair.layout = layout;
-      stair.well = stairWellGeometry(layout, parsed.data, lowerY, upperY);
+      stair.well = stairWellGeometry(layout, parsed.data, lowerY, upperY) ?? undefined;
       const exclude = stair.well?.exclude ?? [];
       stair.stairwell = stairwellOpening(layout, upperY, { exclude });
       // R5: each upper room measures the opening at its own floor height.
@@ -119,7 +118,7 @@ export function homeStairs<S extends HomePlanSpace>(
           });
           poly.forEach((q, i) => upperWalls.push([q, poly[(i + 1) % poly.length]!]));
         }
-        stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well, stairwell: stair.stairwell, upperWalls });
+        stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well ?? null, stairwell: stair.stairwell, upperWalls });
       } catch (e) {
         stairwellWarn('railings failed; the stair keeps none', e);
         stair.railings = null;
@@ -129,7 +128,7 @@ export function homeStairs<S extends HomePlanSpace>(
       stair.layout = null;
       stair.params = null;
       stair.stairwell = [];
-      stair.well = null;
+      delete stair.well;
       stair.railings = null;
     }
   }

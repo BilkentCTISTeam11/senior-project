@@ -185,13 +185,24 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
     let mesh: MeshData;
     try {
       mesh = stairMesh(s.layout, s.params);
-      // P3-6e: the column / wall / solid of the well is merged into the stair mesh (one draw, no UI change).
-      if (s.well?.mesh) mesh = mergeMeshes([mesh, s.well.mesh]);
-      // P3-6e e3: railings, newels, wall handrail and the stairwell guard likewise.
-      const rail = s.railings?.mesh;
-      if (rail) mesh = mergeMeshes([mesh, rail]);
     } catch {
       continue;
+    }
+    // P3-6e: the well (column / wall / solid) and the railings (balusters, handrails, newels, guard) are merged into the stair
+    // mesh (one draw, no UI change). Each has its own try, so a failure there still renders the plain stair.
+    if (s.well?.mesh) {
+      try {
+        mesh = mergeMeshes([mesh, s.well.mesh]);
+      } catch (e) {
+        stairwellWarn('well mesh merge failed; the stair is drawn without it', e);
+      }
+    }
+    if (s.railings?.mesh) {
+      try {
+        mesh = mergeMeshes([mesh, s.railings.mesh]);
+      } catch (e) {
+        stairwellWarn('railings mesh merge failed; the stair is drawn without them', e);
+      }
     }
     if (mesh.positions.length === 0 || !mesh.positions.every(finite)) continue;
     stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh });

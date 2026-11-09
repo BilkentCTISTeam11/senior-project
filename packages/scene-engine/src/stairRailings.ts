@@ -1,8 +1,9 @@
 import { normalizeStairParams, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
-import { MeshBuilder, type StairFlight, type StairInput, type StairLayout } from './stairs';
-import type { StairWellGeometry, Vec3 } from './stairWellGeometry';
+import { MeshBuilder } from './meshBuilder';
+import type { StairFlight, StairInput, StairLayout } from './stairs';
+import type { StairWellGeometry, WellVec3 } from './stairWellGeometry';
 
 /**
  * P3-6e e3a/e3b: railings of a stair (rev 2 R2: flight height vs edge height), newels, the wall handrail, the handrail on
@@ -53,19 +54,19 @@ export type RailingRole = 'flight' | 'edge';
 
 export interface RailingBaluster {
   /** Foot: x, walking surface y, z. */
-  foot: Vec3;
+  foot: WellVec3;
   /** Top of the baluster (underside of the handrail). */
   top: number;
 }
 export interface RailingNewel {
   /** Foot: x, y, z. */
-  foot: Vec3;
+  foot: WellVec3;
   top: number;
   finial: 'FLAT' | 'BALL';
 }
 export interface RailingBracket {
   /** The handrail point the bracket holds (top of the rail). */
-  at: Vec3;
+  at: WellVec3;
   /** Unit plan direction from the rail to the wall. */
   toWall: Vec2;
 }
@@ -75,7 +76,7 @@ export interface RailingPath {
   /** Baluster spacing (BALUSTER); 1.2 for BAR posts; 0 otherwise. */
   spacing: number;
   /** Top of the handrail, bottom to top of the stair (guard: along the opening). */
-  points: Vec3[];
+  points: WellVec3[];
   /** Walking surface y under the segment that starts at each point (the foot of balusters and glass). */
   surface: number[];
   role: RailingRole[];
@@ -84,7 +85,7 @@ export interface RailingPath {
   /** BALUSTER balusters; BAR posts; else empty. */
   balusters: RailingBaluster[];
   /** BAR: the three horizontal bars as polylines of the same length as `points`. */
-  bars: Vec3[][];
+  bars: WellVec3[][];
   /** The path is a closed loop (a guard around the whole opening). */
   closed: boolean;
 }
@@ -111,7 +112,7 @@ export interface StairRailingsInput {
   upperWalls?: readonly (readonly [Vec2, Vec2])[];
 }
 
-type V3 = Vec3;
+type V3 = WellVec3;
 const dot2 = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
 const leftOf = (f: StairFlight): Vec2 => [f.dir[1], -f.dir[0]];
 const at2 = (f: StairFlight, u: number, lat: number): Vec2 => [f.start[0] + u * f.dir[0] + lat * f.perp[0], f.start[1] + u * f.dir[1] + lat * f.perp[1]];

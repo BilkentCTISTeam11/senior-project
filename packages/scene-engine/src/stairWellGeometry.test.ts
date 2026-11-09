@@ -4,13 +4,13 @@ import pc from 'polygon-clipping';
 import { signedArea } from './polygon';
 import { stairLayout, stairWarnings, type StairInput } from './stairs';
 import { stairwellOpening } from './stairwell';
-import { stairWellGeometry, wellExclusion, COLUMN_SEGMENTS } from './stairWellGeometry';
+import { stairWellGeometry, mergeMeshes, COLUMN_SEGMENTS } from './stairWellGeometry';
 import { homeStairs, planStairsFor } from './homeStairs';
 import { homeDollhouse } from './homeDollhouse';
 
 const H = 3.2;
 const area = (p: Vec2[]) => Math.abs(signedArea(p));
-const ringOf = (p: Vec2[]): [number, number][] => p.map((q) => [q[0], q[1]]);
+const ringOf = (p: Vec2[]): [number, number][] => p.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]);
 const overlap = (rs: Vec2[][], region: Vec2[]) =>
   pc.intersection(pc.union([ringOf(rs[0]!)], ...rs.slice(1).map((r) => [ringOf(r)] as [[number, number][]])), [ringOf(region)]).reduce((s, poly) => s + area(poly[0]!.map((q) => [q[0], q[1]] as Vec2)), 0);
 const inside = (r: Vec2[], x: number, z: number) => {
@@ -206,7 +206,6 @@ describe('INFILL FULL', () => {
       expect(b.y1).toBeCloseTo(H, 6);
       meshOk(g.mesh!);
       expect(g.exclude).toEqual([g.region]);
-      expect(wellExclusion(l, p)).toEqual([g.region]);
       expect(g.structuralNote).toBe(true);
       const open = stairwellOpening(l, H);
       const cut = stairwellOpening(l, H, { exclude: g.exclude });
@@ -218,7 +217,7 @@ describe('INFILL FULL', () => {
     for (const w of [undefined, COL, LOW]) {
       const p = U(false, w);
       const l = stairLayout(p, 0, H);
-      expect(wellExclusion(l, p)).toEqual([]);
+      expect(stairWellGeometry(l, p, 0, H)!.exclude).toEqual([]);
     }
   });
 });
@@ -287,5 +286,146 @@ describe('dollhouse: well mesh merged into the stair mesh', () => {
       expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
     }
     expect(count(U(true, { mode: 'OPEN' })).indices.length).toBe(open.indices.length);
+  });
+});
+
+describe('review fixes (e2b)', () => {
+  const column = (p: StairInput, lo = 0, hi = H) => stairWellGeometry(stairLayout(p, lo, hi), p, lo, hi)!;
+  const allInside = (g: ReturnType<typeof column>) => g.outline[0]!.every((q) => inside(g.region, q[0], q[1]) || g.region.some((r) => Math.hypot(r[0] - q[0], r[1] - q[1]) < 1e-6) || onEdge(g.region, q));
+  const onEdge = (reg: Vec2[], q: Vec2) =>
+    reg.some((a, i) => {
+      const b = reg[(i + 1) % reg.length]!;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return Math.abs((b[0] - a[0]) * (a[1] - q[1]) - (b[1] - a[1]) * (a[0] - q[0])) / l < 1e-9 && (q[0] - a[0]) * (q[0] - b[0]) + (q[1] - a[1]) * (q[1] - b[1]) <= 1e-9;
+    });
+  it('square column with winders stays inside the well: size 0.28 in a 0.30 gap is turned and clamped, with a warning', () => {
+    const p = U(true, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.28 } });
+    const g = column(p);
+    expect(g.column!.rotated).toBe(true);
+    expect(g.column!.clamped).toBe(true);
+    expect(g.column!.size).toBeCloseTo(0.15 * Math.SQRT2, 9);
+    expect(allInside(g)).toBe(true);
+    const w = stairWarnings(p, 0, H).find((x) => x.code === 'WELL_COLUMN_CLAMPED');
+    expect(w?.value).toBeCloseTo(0.15 * Math.SQRT2, 9);
+  });
+  it('a size that fits keeps its size: 0.20 stays aligned, 0.21 is turned without a clamp or warning', () => {
+    const a = column(U(true, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.2 } }));
+    expect([a.column!.rotated, a.column!.clamped, a.column!.size]).toEqual([false, false, 0.2]);
+    const b = column(U(true, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.21 } }));
+    expect([b.column!.rotated, b.column!.clamped]).toEqual([true, false]);
+    expect(allInside(b)).toBe(true);
+    expect(stairWarnings(U(true, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.21 } }), 0, H).map((x) => x.code)).not.toContain('WELL_COLUMN_CLAMPED');
+    const r = column(U(true, { mode: 'COLUMN', column: { shape: 'ROUND', size: 0.29 } }));
+    expect(r.column!.clamped).toBe(true);
+    expect(allInside(r)).toBe(true);
+  });
+  it('landing: a square of 0.28 in the 0.30 gap fits as asked', () => {
+    const g = column(U(false, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.28 } }));
+    expect([g.column!.clamped, g.column!.size]).toEqual([false, 0.28]);
+  });
+  it('FULL has no top face (it would be coplanar with the upper floor)', () => {
+    for (const w of [false, true]) {
+      const m = column(U(w, FULL)).mesh!;
+      for (let i = 0; i < m.positions.length / 3; i++) expect(m.normals[3 * i + 1]! > 0.5 && Math.abs(m.positions[3 * i + 1]! - H) < 1e-6).toBe(false);
+      expect(Math.max(...Array.from(m.positions).filter((_, i) => i % 3 === 1))).toBeCloseTo(H, 6); // side walls still reach the floor
+    }
+  });
+  for (const [turn, direction] of [['RIGHT', 0], ['LEFT', 0.7], ['RIGHT', 2.4]] as const) {
+    for (const winders of [false, true]) {
+      it(`${turn} turn, direction ${direction}, ${winders ? 'winders' : 'landing'}: same well shape, modes behave`, () => {
+        const ref = column(U(winders));
+        const at = { turn, direction } as const;
+        const g0 = column(U(winders, undefined, at));
+        expect(area(g0.region)).toBeCloseTo(area(ref.region), 6);
+        const c = column(U(winders, { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.28 } }, at));
+        expect(allInside(c)).toBe(true);
+        meshOk(c.mesh!);
+        const lw = column(U(winders, LOW, at));
+        meshOk(lw.mesh!);
+        expect(lw.topPaths.length).toBe(winders ? 1 : 2);
+        const f = column(U(winders, FULL, at));
+        meshOk(f.mesh!);
+        const l = stairLayout(U(winders, FULL, at), 0, H);
+        const cut = stairwellOpening(l, H, { exclude: f.exclude });
+        expect(overlap(cut, f.region)).toBeLessThan(1e-6);
+      });
+    }
+  }
+  it('non-zero lowerY: column, wall and solid stand on the lower floor', () => {
+    const lo = 1.5;
+    const hi = lo + H;
+    const c = column(U(true, COL), lo, hi);
+    expect([bounds(c.mesh!).y0, bounds(c.mesh!).y1]).toEqual([expect.closeTo(lo, 5), expect.closeTo(hi, 5)]);
+    const f = column(U(false, FULL), lo, hi);
+    expect([bounds(f.mesh!).y0, bounds(f.mesh!).y1]).toEqual([expect.closeTo(lo, 5), expect.closeTo(hi, 5)]);
+    const w = column(U(false, LOW), lo, hi);
+    const w0 = column(U(false, LOW));
+    expect(bounds(w.mesh!).y0).toBeCloseTo(lo, 5);
+    expect(bounds(w.mesh!).y1 - lo).toBeCloseTo(bounds(w0.mesh!).y1, 5);
+    for (const p of w.topPaths.flat()) expect(p[1]).toBeGreaterThan(lo);
+  });
+  it('bottom and top landings do not change the well', () => {
+    for (const winders of [false, true]) {
+      const a = column(U(winders, LOW));
+      const b = column(U(winders, LOW, { bottomLanding: 0.6, topLanding: 0.5 }));
+      expect(area(b.region)).toBeCloseTo(area(a.region), 9);
+      expect(b.topPaths.length).toBe(a.topPaths.length);
+      expect(bounds(b.mesh!).y1).toBeCloseTo(bounds(a.mesh!).y1, 9);
+      meshOk(b.mesh!);
+    }
+  });
+  it('LOW_WALL top path is continuous: every segment is horizontal or a pure vertical step', () => {
+    for (const winders of [false, true]) {
+      for (const at of [{}, { turn: 'RIGHT' as const, direction: 0.7 }]) {
+        for (const path of column(U(winders, LOW, at)).topPaths) {
+          expect(path.length).toBeGreaterThan(2);
+          for (let i = 1; i < path.length; i++) {
+            const a = path[i - 1]!;
+            const b = path[i]!;
+            if (Math.abs(a[1] - b[1]) > 1e-9) expect(Math.hypot(a[0] - b[0], a[2] - b[2])).toBeLessThan(1e-6);
+          }
+        }
+      }
+    }
+  });
+  it('mergeMeshes offsets the indices of every part and concatenates the arrays', () => {
+    const a = column(U(false, COL)).mesh!;
+    const b = column(U(false, FULL)).mesh!;
+    const m = mergeMeshes([a, b]);
+    const na = a.positions.length / 3;
+    expect(m.positions.length).toBe(a.positions.length + b.positions.length);
+    expect(m.normals.length).toBe(a.normals.length + b.normals.length);
+    expect(m.uvs.length).toBe(a.uvs.length + b.uvs.length);
+    expect(Array.from(m.indices.slice(0, a.indices.length))).toEqual(Array.from(a.indices));
+    expect(Array.from(m.indices.slice(a.indices.length))).toEqual(Array.from(b.indices, (i) => i + na));
+    expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
+    expect(mergeMeshes([]).indices.length).toBe(0);
+  });
+  it('dollhouse: an upper room whose floor y differs from upperY gets the FULL well excluded from its own opening', () => {
+    const room = (id: string, poly: Vec2[]) => ({ id: `r-${id}`, name: id, floorPolygon: poly, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false });
+    const sp = (id: string, levelId: string, elevation: number) =>
+      ({ id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation, placed: true, room: room(id, [[-4, -4], [8, -4], [8, 8], [-4, 8]]) });
+    const mk = (p: StairInput, elev: number) =>
+      homeDollhouse({
+        levels: [{ id: 'l0', sortOrder: 0, elevation: 0 }, { id: 'l1', sortOrder: 1, elevation: H }],
+        spaces: [sp('a', 'l0', 0), sp('b', 'l1', elev)],
+        connections: [{ id: 'c', kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', openingAId: null, openingBId: null, stale: false, params: p }],
+      } as never);
+    const floorArea = (d: ReturnType<typeof mk>) => {
+      const m = d.rooms.find((r) => r.levelId === 'l1')!.parts.floor;
+      let a = 0;
+      for (let i = 0; i < m.indices.length; i += 3) {
+        const P = (k: number) => [m.positions[3 * m.indices[i + k]!]!, m.positions[3 * m.indices[i + k]! + 2]!] as const;
+        const [p0, p1, p2] = [P(0), P(1), P(2)];
+        a += Math.abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])) / 2;
+      }
+      return a;
+    };
+    for (const elev of [0, 0.1]) {
+      const open = mk(U(true), elev);
+      const full = mk(U(true, FULL), elev);
+      expect(open.rooms.find((r) => r.levelId === 'l1')!.transform.y).toBeCloseTo(H + elev, 9);
+      expect(floorArea(full)).toBeGreaterThan(floorArea(open) + 0.01); // the well region stays floor
+    }
   });
 });

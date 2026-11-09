@@ -1,7 +1,8 @@
 import type { StairWell, Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { ensureCounterClockwise } from './polygon';
-import { MeshBuilder, type StairFlight, type StairInput, type StairLayout } from './stairs';
+import { MeshBuilder } from './meshBuilder';
+import type { StairFlight, StairInput, StairLayout } from './stairs';
 
 /**
  * P3-6e e2b: the well between the two flights of a U stair (rev 2 R7, R8, R10): the region, and per mode a column, a low
@@ -24,7 +25,7 @@ import { MeshBuilder, type StairFlight, type StairInput, type StairLayout } from
  *
  * `structuralNote` (R10) is true for COLUMN and FULL: a structural engineer should check them.
  */
-export type Vec3 = [number, number, number];
+export type WellVec3 = [number, number, number];
 export type StairWellKind = 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL';
 
 export interface StairWellGeometry {
@@ -40,11 +41,12 @@ export interface StairWellGeometry {
   /** Mesh of the column / wall / solid, null for OPEN. */
   mesh: MeshData | null;
   /** LOW_WALL: stepped centre line(s) of the wall top (x, y, z). Empty otherwise. */
-  topPaths: Vec3[][];
+  topPaths: WellVec3[][];
   /** LOW_WALL: a handrail goes on top of the wall (the railing part draws it along `topPaths`). */
   handrailOnTop: boolean;
   /** COLUMN: centre, shape and size. */
-  column: { center: Vec2; shape: 'SQUARE' | 'ROUND'; size: number } | null;
+  /** COLUMN: centre, shape, size built (`size`), size asked for (`requested`; larger when the column had to be clamped to fit the winders' core) and whether the square is turned 45 degrees. */
+  column: { center: Vec2; shape: 'SQUARE' | 'ROUND'; size: number; requested: number; clamped: boolean; rotated: boolean } | null;
   /** R10: a structural engineer's opinion is wanted (COLUMN, FULL). */
   structuralNote: boolean;
 }
@@ -52,14 +54,6 @@ export interface StairWellGeometry {
 export const COLUMN_SEGMENTS = 16;
 const DEFAULT_LOW_WALL = 0.9;
 const EPS = 1e-9;
-
-/** The rings the stairwell opening must exclude for these params: the well region of an INFILL FULL, else none. */
-export function wellExclusion(layout: StairLayout, params: StairInput): Vec2[][] {
-  const w = params.well;
-  if (!w || w.mode !== 'INFILL' || w.infill?.kind !== 'FULL') return [];
-  const g = stairWellGeometry(layout, params, 0, 1);
-  return g ? g.exclude : [];
-}
 
 interface Frame {
   f1: StairFlight;
@@ -147,11 +141,35 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
 
   if (w.mode === 'COLUMN') {
     const shape = w.column?.shape ?? 'SQUARE';
-    const size = w.column?.size ?? Math.min(0.2, gap * 0.8);
+    const requested = w.column?.size ?? Math.min(0.2, gap * 0.8);
     const center = winders.length > 0 ? winders[0]!.pivot : at((u0 + uL) / 2, hw + gap / 2);
-    const r = size / 2;
-    const e1 = f1.dir;
-    const e2 = f1.perp;
+    let r = requested / 2;
+    let rotated = false;
+    let clamped = false;
+    if (winders.length > 0) {
+      // With winders the column stands on the pivot and must not poke into the winder treads: it has to stay inside the
+      // core polygon (nearest chord at `apo`, corners at most `rho` = gap / 2 away, which is also the lateral limit).
+      const rho = gap / 2;
+      let apo = rho;
+      for (const wd of winders) {
+        const [a, b] = wd.inner;
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len > 1e-9) apo = Math.min(apo, Math.abs((b[0] - a[0]) * (a[1] - center[1]) - (b[1] - a[1]) * (a[0] - center[0])) / len);
+      }
+      if (shape === 'ROUND') {
+        if (r > apo) { r = apo; clamped = true; }
+      } else if (r * Math.SQRT2 > apo + EPS) {
+        // Turn the square 45 degrees (a diagonal along the strip); its corners then reach r * sqrt 2 <= rho.
+        rotated = true;
+        if (r * Math.SQRT2 > rho) { r = rho / Math.SQRT2; clamped = true; }
+      }
+    }
+    let e1: Vec2 = f1.dir;
+    let e2: Vec2 = f1.perp;
+    if (rotated) {
+      e1 = [(f1.dir[0] + f1.perp[0]) / Math.SQRT2, (f1.dir[1] + f1.perp[1]) / Math.SQRT2];
+      e2 = [(f1.perp[0] - f1.dir[0]) / Math.SQRT2, (f1.perp[1] - f1.dir[1]) / Math.SQRT2];
+    }
     const pts: Vec2[] =
       shape === 'ROUND'
         ? Array.from({ length: COLUMN_SEGMENTS }, (_, i) => {
@@ -162,12 +180,13 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
     const ccw = ensureCounterClockwise(pts);
     const mb = new MeshBuilder();
     mb.convexSlab(ccw, upperY, upperY - lowerY);
-    return { ...base, kind: 'COLUMN', mesh: mb.build(), outline: [ccw], column: { center, shape, size }, structuralNote: true };
+    return { ...base, kind: 'COLUMN', mesh: mb.build(), outline: [ccw], column: { center, shape, size: 2 * r, requested, clamped, rotated }, structuralNote: true };
   }
 
   if (w.mode === 'INFILL' && w.infill?.kind === 'FULL') {
     const mb = new MeshBuilder();
-    mb.convexSlab(region, upperY, upperY - lowerY);
+    // No top face: it would be coplanar with the upper floor (the opening excludes the well, so the floor ends at its edge).
+    mb.convexSlab(region, upperY, upperY - lowerY, false);
     return { ...base, kind: 'FULL', mesh: mb.build(), outline: [region], exclude: [region], structuralNote: true };
   }
 
@@ -197,8 +216,8 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
       }
     }
     // Stepped centre line of one half: u runs from `from` to `to` through the intervals.
-    const stepped = (lat: number, ys: number[], reverse: boolean): Vec3[] => {
-      const pts: Vec3[] = [];
+    const stepped = (lat: number, ys: number[], reverse: boolean): WellVec3[] => {
+      const pts: WellVec3[] = [];
       const order = reverse ? [...ys.keys()].reverse() : [...ys.keys()];
       for (const i of order) {
         const [a, b] = reverse ? [us[i + 1]!, us[i]!] : [us[i]!, us[i + 1]!];
@@ -213,9 +232,9 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
     };
     const path1 = stepped(hw + gap / 4, stepY.f1, false);
     const path2 = stepped(hw + (3 * gap) / 4, stepY.f2, true);
-    let topPaths: Vec3[][];
+    let topPaths: WellVec3[][];
     if (winders.length > 0) {
-      const core: Vec3[] = [];
+      const core: WellVec3[] = [];
       for (const wd of winders) {
         const y = wd.y + h;
         const a: Vec2 = [(wd.pivot[0] + wd.inner[0][0]) / 2, (wd.pivot[1] + wd.inner[0][1]) / 2];
