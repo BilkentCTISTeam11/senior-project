@@ -43,6 +43,10 @@ export type ReasonCode =
   | 'SLOT_PENDING'
   | 'CORNER_TRIMMED'
   | 'SINK_AS_HOST'
+  /** A wall cabinet box was split around a range hood (the gap is left free). */
+  | 'HOOD_GAP'
+  /** A range hood box that duplicates another hood box on the same wall (its span carved no gap). */
+  | 'DUPLICATE_HOOD'
   // partial (an inferred, assumed or approximated element)
   | 'SINK_INFERRED'
   | 'OVEN_TYPE_ASSUMED'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CapturedEdit, CapturedObject, KitchenRun, PlacedItem, RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { rectRoom, rng, roomOf } from '../runs/runs.testkit';
+import { wallsOf } from '../polygon';
 import { kitchenFromScan } from './index';
 import type { KitchenFromScanInput } from './types';
 import { expectCleanKitchen } from './expectClean.testkit';
@@ -31,16 +32,24 @@ describe('straight kitchen', () => {
   ];
   const { input, result } = run(room, boxes);
 
-  it('is one BASE run and one WALL run without gaps, as long as the scan', () => {
+  it('is one BASE run without gaps, as long as the scan, and one WALL run that leaves only the hood span free', () => {
     expectCleanKitchen(room, input, result);
     expect(result.kitchenRuns.map((r) => [r.id, r.kind])).toEqual([['kit-w0-base', 'BASE'], ['kit-w0-wall', 'WALL']]);
-    expect(result.validation.warnings.filter((w) => w.code === 'RUN_GAP')).toEqual([]);
+    const gaps = result.validation.warnings.filter((w) => w.code === 'RUN_GAP');
+    expect(gaps.map((w) => w.details?.runId)).toEqual(['kit-w0-wall']);
     const base = itemsOf(result, 'kit-w0-base');
     const length = Math.max(...base.map((i) => i.runOffset! + i.config!.width)) - Math.min(...base.map(offsetFrom));
     expect(Math.abs(length - 4.2)).toBeLessThanOrEqual(0.05);
     const wall = itemsOf(result, 'kit-w0-wall');
-    expect(wall.map((i) => i.config!.width)).toEqual([1.2, 1.2]);
     expect(wall.every((i) => i.config!.height === 0.72)).toBe(true);
+    // The wall cabinets (scanned 0..2.4 m) stop at the hood (0.9..1.8 m) and resume behind it.
+    const wallRun = result.kitchenRuns.find((r) => r.id === 'kit-w0-wall')!;
+    expect(wallRun.inset).toBe(0);
+    const spans = wall.map((i) => [i.runOffset!, i.runOffset! + i.config!.width]);
+    for (const [a, b] of spans) expect(b <= 0.9 + 1e-6 || a >= 1.8 - 1e-6).toBe(true);
+    expect(spans.some(([, b]) => b > 0.8)).toBe(true);
+    expect(spans.some(([a]) => a < 1.9 && a >= 1.8 - 1e-6)).toBe(true);
+    expect(reasonsOf(result, 'w0').reasons).toContain('HOOD_GAP');
   });
 
   it('puts the oven in firin-alti and the drawers under the hood centre', () => {
@@ -154,6 +163,87 @@ describe('negatives and edge cases', () => {
     expect(reasonsOf(result, 'thin')).toMatchObject({ status: 'unmatched' });
     expect(reasonsOf(result, 'thin').reasons).toContain('TOO_SHALLOW');
     for (const id of ['off', 'yaw', 'isl', 'tallish', 'thin']) expect(result.capturedEdits.find((e) => e.capturedId === id)).toBeUndefined();
+  });
+
+  describe('range hood gap in the wall band', () => {
+    const r = rectRoom(6, 5);
+    const base = [0, 0.6, 1.2, 1.8, 2.4].map((a, i) => cab(r, 0, `b${i}`, a));
+    const hood = (id: string, along: number, width = 0.9) =>
+      boxOnWall(r, 0, { id, category: 'appliances.range_hood', along, width, depth: 0.45, height: 0.7, y: 1.6 });
+    const wallSpans = (res: ReturnType<typeof run>['result']) =>
+      itemsOf(res, 'kit-w0-wall').map((i) => [i.runOffset!, i.runOffset! + i.config!.width] as const);
+    const free = (spans: readonly (readonly [number, number])[], a: number, b: number) => spans.every(([x, y]) => y <= a + 1e-6 || x >= b - 1e-6);
+
+    it('splits a wall cabinet box around the hood, with a small clearance, and has no hood template', () => {
+      const { input: inp, result: res } = run(r, [...base, hood('h1', 1.0), wallCab(r, 0, 'w0', 0, 3.0)]);
+      expectCleanKitchen(r, inp, res);
+      const spans = wallSpans(res);
+      expect(free(spans, 0.97, 1.93)).toBe(true);
+      // Both sides keep cabinets, up to the clearance (3 cm) of the hood.
+      expect(Math.max(...spans.filter(([, y]) => y <= 1).map(([, y]) => y))).toBeGreaterThan(0.9);
+      expect(Math.min(...spans.filter(([x]) => x >= 1.9).map(([x]) => x))).toBeLessThan(2.0);
+      expect(Math.max(...spans.map(([, y]) => y))).toBeGreaterThan(2.7);
+      expect(res.items.every((i) => !i.productId.includes('hood'))).toBe(true);
+      expect(reasonsOf(res, 'h1')).toMatchObject({ status: 'unmatched', reasons: ['NO_TEMPLATE'], moduleIds: [] });
+    });
+
+    it('treats two overlapping hood boxes as one hood: one gap, the one over the oven wins, the other is a reported duplicate', () => {
+      const oven = boxOnWall(r, 0, { id: 'oven', category: 'appliances.oven', along: 1.2, width: 0.6, depth: 0.6, height: 0.85 });
+      const boxes = [...[0, 0.6, 1.8, 2.4].map((a, k) => cab(r, 0, `b${k}`, a)), oven, hood('h2', 1.55), hood('h1', 0.7), wallCab(r, 0, 'w0', 0, 3.0)];
+      const { input: inp, result: res } = run(r, boxes);
+      expectCleanKitchen(r, inp, res);
+      const spans = wallSpans(res);
+      // h1 (0.7..1.6) is over the oven centre (1.5): the gap is its span only, so cabinets stand where only h2 (1.55..2.45) is.
+      expect(free(spans, 0.67, 1.63)).toBe(true);
+      expect(spans.some(([x, y]) => x >= 1.63 - 1e-6 && y > 2.0)).toBe(true);
+      expect(reasonsOf(res, 'h1').reasons).toEqual(['NO_TEMPLATE']);
+      expect(reasonsOf(res, 'h2').reasons).toEqual(['NO_TEMPLATE', 'DUPLICATE_HOOD']);
+      expect(res.validation.warnings.filter((w) => w.code === 'RUN_GAP')).toHaveLength(1);
+    });
+
+    it('takes the union of overlapping hoods when no cooker supports either, in any box order', () => {
+      const boxes = [...base, hood('h1', 0.9, 0.6), hood('h2', 1.4, 0.6), wallCab(r, 0, 'w0', 0, 3.0)];
+      const a = run(r, boxes).result;
+      const b = run(r, [...boxes].reverse()).result;
+      expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+      expect(free(wallSpans(a), 0.87, 2.03)).toBe(true);
+      expect(reasonsOf(a, 'h1').reasons).toEqual(['NO_TEMPLATE']);
+      expect(reasonsOf(a, 'h2').reasons).toEqual(['NO_TEMPLATE']);
+    });
+
+    it('keeps separate hoods (not touching) as separate gaps', () => {
+      const { result: res } = run(r, [...base, hood('h1', 0.5, 0.6), hood('h2', 2.0, 0.6), wallCab(r, 0, 'w0', 0, 3.0)]);
+      const spans = wallSpans(res);
+      expect(free(spans, 0.47, 1.13)).toBe(true);
+      expect(free(spans, 1.97, 2.63)).toBe(true);
+      expect(reasonsOf(res, 'h2').reasons).toEqual(['NO_TEMPLATE']);
+    });
+
+    it('leaves the gap where an existing item replaced the hood box (its position, not the scan\'s)', () => {
+      const h = hood('h1', 0.5);
+      const w = wallsOf(r.floorPolygon)[0]!;
+      const along = 1.7;
+      const item: PlacedItem = {
+        id: 'hood-product', productId: 'cat-hood', variantId: null, assetVersion: 1,
+        position: { x: w.start[0] + w.dir[0] * along + w.inwardNormal[0] * 0.2, y: 1.6, z: w.start[1] + w.dir[1] * along + w.inwardNormal[1] * 0.2 },
+        rotationY: 0, anchor: 'WALL', origin: 'MANUAL',
+      };
+      const { result: res } = run(r, [...base, h, wallCab(r, 0, 'w0', 0, 3.0)], {
+        existing: { items: [item], capturedEdits: [{ capturedId: 'h1', replacedByItemId: 'hood-product' }] },
+      });
+      expect(res.ok).toBe(true);
+      const spans = wallSpans(res);
+      expect(free(spans, 1.22, 2.18)).toBe(true);
+      expect(spans.some(([x]) => x < 0.5)).toBe(true);
+      expect(reasonsOf(res, 'h1').reasons).toEqual(['ALREADY_REPLACED']);
+    });
+
+    it('ignores a hood that is not on a wall', () => {
+      const away = boxOnWall(r, 0, { id: 'h1', category: 'appliances.range_hood', along: 1, width: 0.9, depth: 0.45, height: 0.7, y: 1.6, gap: 1.5 });
+      const { result: res } = run(r, [...base, away, wallCab(r, 0, 'w0', 0, 2.4)]);
+      expect(wallSpans(res).map((s) => s[1] - s[0]).reduce((x, y) => x + y, 0)).toBeGreaterThan(2.3);
+      expect(reasonsOf(res, 'w0').reasons).not.toContain('HOOD_GAP');
+    });
   });
 
   it('a hood alone is no kitchen: nothing placed, still ok', () => {

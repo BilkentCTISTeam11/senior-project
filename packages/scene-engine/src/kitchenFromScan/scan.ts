@@ -68,9 +68,20 @@ export interface ScanResult {
   /** Boxes attached to a wall and sorted into the run groups, before the joiner and evidence rules. */
   attached: ScanBox[];
   hoods: ScanBox[];
+  /** Every range hood on a wall, including one an existing item already replaced (its span, for the wall band gap). */
+  hoodSpans: HoodSpan[];
   sinks: ScanBox[];
   countertops: ScanBox[];
   unmatched: Unmatched[];
+}
+
+/** A hood on a wall: its extent along the wall, and whether a placed item (not just the scan) stands for it. */
+export interface HoodSpan {
+  boxId: string;
+  wall: number;
+  a: number;
+  b: number;
+  replaced: boolean;
 }
 
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -138,9 +149,11 @@ export function scanBoxes(
   labels: ReadonlyMap<string, KitchenLabel>,
   o: KitchenScanOptions,
   replaced: ReadonlySet<string> = new Set(),
+  /** World x and z of the item that replaced a box: a replaced hood is where its item stands. */
+  replacedAt: ReadonlyMap<string, { x: number; z: number }> = new Map(),
 ): ScanResult {
   const walls = wallsOf(room.floorPolygon);
-  const out: ScanResult = { walls, attached: [], hoods: [], sinks: [], countertops: [], unmatched: [] };
+  const out: ScanResult = { walls, attached: [], hoods: [], hoodSpans: [], sinks: [], countertops: [], unmatched: [] };
   const fail = (box: CapturedObject, category: string, ...reasons: ReasonCode[]) =>
     out.unmatched.push({ box, category, reasons });
 
@@ -153,7 +166,15 @@ export function scanBoxes(
       continue;
     }
     if (!kind) continue; // not a kitchen class: not part of the report
+    const fit = bestWall(box, walls);
     if (replaced.has(box.id)) {
+      if (kind === 'hood' && attachReasons(fit, box.depth, kind, o).length === 0) {
+        // The item that replaced the hood stands where the item is, not where the scan saw the box.
+        const at = replacedAt.get(box.id);
+        const w = walls[fit.wall]!;
+        const along = at ? (at.x - w.start[0]) * w.dir[0] + (at.z - w.start[1]) * w.dir[1] : (fit.a + fit.b) / 2;
+        out.hoodSpans.push({ boxId: box.id, wall: fit.wall, a: along - box.width / 2, b: along + box.width / 2, replaced: true });
+      }
       fail(box, category, 'ALREADY_REPLACED');
       continue;
     }
@@ -161,14 +182,16 @@ export function scanBoxes(
       fail(box, category, 'ISLAND_NOT_IN_V1');
       continue;
     }
-    const fit = bestWall(box, walls);
     const sb = (): ScanBox => ({
       box, category, kind, wall: fit.wall, a: fit.a, b: fit.b, gap: fit.gap, band: bandOf(box, room.ceilingHeight, o),
       evidence: kind !== 'storage' && kind !== 'hood' && kind !== 'noTemplate' && kind !== 'sink' && kind !== 'countertop',
     });
     if (kind === 'hood') {
       // A hood is evidence for the cooking position only, never placed.
-      if (attachReasons(fit, box.depth, kind, o).length === 0) out.hoods.push(sb());
+      if (attachReasons(fit, box.depth, kind, o).length === 0) {
+        out.hoods.push(sb());
+        out.hoodSpans.push({ boxId: box.id, wall: fit.wall, a: fit.a, b: fit.b, replaced: false });
+      }
       fail(box, category, 'NO_TEMPLATE');
       continue;
     }

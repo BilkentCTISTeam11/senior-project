@@ -10,6 +10,7 @@ import type { WallSegment } from '../polygon';
 import { decompose, steppedGridCm, widthGridCm, type Decomposition } from './decompose';
 import type { GroupBox } from './group';
 import { nearestStandard, offersFinish, round2, round3, snapToRange, type LineInfo, type Tpl } from './lineInfo';
+import type { HoodGap } from './hoods';
 import type { RunPlan } from './plan';
 import type { KitchenScanFinishes, KitchenScanOptions, ReasonCode, SeedKey } from './types';
 
@@ -19,6 +20,8 @@ export interface Ctx {
   finishes: KitchenScanFinishes;
   /** Hood centres along each wall, from the wall start. */
   hoodAlong: ReadonlyMap<number, readonly number[]>;
+  /** Range hood gaps per wall (along the wall, clearance included): the wall band leaves them free. */
+  hoodGaps: ReadonlyMap<number, readonly HoodGap[]>;
   sinkBoxId?: string;
   sinkInferred: boolean;
   /** Room ceiling height (the wall run top clamp is the engine's job; kept for heights). */
@@ -65,6 +68,8 @@ export interface BoxOutcome {
   scanA: number;
   scanB: number;
   sumM: number;
+  /** Wall length left free for a range hood inside this box (not an error of the fit). */
+  gapM: number;
 }
 
 export interface RunBuild {
@@ -87,7 +92,12 @@ interface Bm {
   h: number;
   filler: boolean;
   opts: Opts;
+  /** Free wall length left for a range hood: no module, only advances the cursor. */
+  skip?: true;
 }
+
+/** Narrowest wall piece worth decomposing beside a hood gap, in metres. */
+const MIN_PIECE = 0.27;
 
 /** Decomposition candidates per box (spec note 1): the repair pass tries them in rank order, then removes the box. */
 export const RETRY_CANDIDATES = 3;
@@ -170,7 +180,7 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
   for (const b of ordered) {
     const [tA, tB] = tOf(b);
     const [scanA, scanB] = tOf(original.get(b.box.id) ?? b);
-    const outcome: BoxOutcome = { box: original.get(b.box.id) ?? b, modules: [], candidates: 1, reasons: new Set(), startT: tA, scanA, scanB, sumM: 0 };
+    const outcome: BoxOutcome = { box: original.get(b.box.id) ?? b, modules: [], candidates: 1, reasons: new Set(), startT: tA, scanA, scanB, sumM: 0, gapM: 0 };
     outcomes.push(outcome);
     const fail = (reason: ReasonCode) => {
       outcome.failed = reason;
@@ -222,7 +232,8 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
     const need = (seed: SeedKey) => info.tpl(seed);
     const carry: ReasonCode[] = [];
 
-    const decomposed = (role: 'cabinet' | 'tall' | 'wall'): Bm[] | null => {
+    /** A window decomposes just a piece of the box (beside a hood gap); no fit there is an empty piece, not a failure. */
+    const decomposed = (role: 'cabinet' | 'tall' | 'wall', win?: { target: number; max: number }): Bm[] | null => {
       const seed: SeedKey = role === 'cabinet' ? 'alt-dolap' : role === 'tall' ? 'boy-dolap' : b.box.height < 0.45 ? 'ust-dolap-kisa' : 'ust-dolap';
       const tpl = need(seed);
       if (!tpl) {
@@ -243,12 +254,13 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
       const cands = decompose({
         modules: widthGridCm(tpl.payload.params.width, o.widthPolicy),
         fillers: fillerTpl ? steppedGridCm(fillerTpl.payload.params.width) : [],
-        targetCm,
-        maxCm,
+        targetCm: win?.target ?? targetCm,
+        maxCm: win?.max ?? maxCm,
         limit: RETRY_CANDIDATES,
       });
-      outcome.candidates = cands.length;
+      outcome.candidates = Math.max(win ? outcome.candidates : 0, cands.length);
       const pick: Decomposition | undefined = cands[rank];
+      if (win && !pick) return [];
       if (!pick) {
         fail(rank > 0 ? 'REMOVED_BY_REPAIR' : maxCm < 25 ? 'RUN_OVERFLOW' : 'TOO_NARROW');
         return null;
@@ -322,9 +334,43 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
       switch (b.role) {
         case 'cabinet':
         case 'tall':
-        case 'wall':
           parts = decomposed(b.role);
           break;
+        case 'wall': {
+          // Hood spans (t from the fixed end) this box would run through.
+          const cuts = wallRun
+            ? (ctx.hoodGaps.get(plan.wall) ?? [])
+                .map((g) => (sigma === 1 ? [g.a - fixedAlong, g.b - fixedAlong] : [fixedAlong - g.b, fixedAlong - g.a]) as [number, number])
+                .filter(([c0, c1]) => c0 < end - RUN_EPS && c1 > start + RUN_EPS)
+                .sort((x, y) => x[0] - y[0])
+            : [];
+          if (!cuts.length) {
+            parts = decomposed('wall');
+            break;
+          }
+          carry.push('HOOD_GAP');
+          const pieces: Bm[] = [];
+          let tt = start;
+          const piece = (to: number, cap: number) => {
+            const room = Math.floor((to - tt) * 100 + 1e-6);
+            if (to - tt < MIN_PIECE - RUN_EPS || room < 1) return;
+            const got = decomposed('wall', { target: Math.min(cmOf(to - tt), room), max: Math.min(room, cap) });
+            if (!got?.length) return;
+            pieces.push(...got);
+            tt = round3(tt + got.reduce((acc, p) => acc + p.w, 0));
+          };
+          for (const [c0, c1] of cuts) {
+            piece(c0, Math.floor((tMax - tt) * 100 + 1e-6));
+            if (c1 > tt + RUN_EPS) {
+              pieces.push({ seed: 'ust-dolap', w: round3(c1 - tt), h: 0, filler: false, opts: {}, skip: true });
+              tt = round3(c1);
+            }
+          }
+          piece(end, Math.floor((tMax - tt) * 100 + 1e-6));
+          parts = pieces.some((p) => !p.skip) ? pieces : null;
+          if (!parts) fail(rank > 0 ? 'REMOVED_BY_REPAIR' : 'HOOD_GAP');
+          break;
+        }
         case 'oven': {
           const t = need('firin-alti');
           const m = t && single('firin-alti', t.payload.params.width.min, t.payload.params.height.min);
@@ -392,8 +438,13 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
 
     // Place the parts from the box start, sequentially.
     let t = gapFiller ? start - gapFiller.w : start;
-    outcome.startT = gapFiller ? start : start;
+    outcome.startT = start;
     for (const p of parts) {
+      if (p.skip) {
+        t = round3(t + p.w);
+        outcome.gapM = round3(outcome.gapM + p.w);
+        continue;
+      }
       const tpl = need(p.seed)!;
       const opts = HINGED.has(p.seed) ? withHinge(tpl, p.opts, t, p.w) : p.opts;
       mods.push({ m: { ...p, opts }, boxId: b.box.id });
@@ -404,7 +455,7 @@ export function assembleRun(plan: RunPlan, ctx: Ctx, st: State): RunBuild {
       });
       t = round3(t + p.w);
     }
-    outcome.sumM = round3(parts.filter((p) => p !== gapFiller).reduce((s, p) => s + p.w, 0));
+    outcome.sumM = round3(parts.filter((p) => p !== gapFiller && !p.skip).reduce((s, p) => s + p.w, 0));
     cursor = t;
     first = false;
   }

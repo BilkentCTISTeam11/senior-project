@@ -35,8 +35,8 @@ describe('owner room 01a1bd1f (real scan, owner labels of 2026-11-09)', () => {
     expect(byId.get('kit-w7-wall')).toMatchObject({ kind: 'WALL', fixedEnd: 'START', inset: 0 });
     expect(byId.get('kit-w7-wall')!.corners).toBeUndefined();
     const members = Object.fromEntries(result.report.runs.map((r) => [r.id, r.members]));
-    expect(members).toEqual({ 'kit-w6-base': 5, 'kit-w6-wall': 2, 'kit-w7-base': 6, 'kit-w7-wall': 2 });
-    expect(result.items).toHaveLength(15);
+    expect(members).toEqual({ 'kit-w6-base': 5, 'kit-w6-wall': 4, 'kit-w7-base': 6, 'kit-w7-wall': 2 });
+    expect(result.items).toHaveLength(17);
   });
 
   it('chooses grey-light fronts, the first visible worktop and flags it', () => {
@@ -75,14 +75,17 @@ describe('owner room 01a1bd1f (real scan, owner labels of 2026-11-09)', () => {
     expect(box('09e17de1')).toMatchObject({ status: 'partial', hidden: true });
     expect(box('09e17de1').reasons).toContain('WALL_BOTTOM_FIXED');
     expect(box('09e17de1').errCm.wallBottom).toBeCloseTo(-26.3, 1);
-    expect(modulesOf('09e17de1')).toEqual(['ust-dolap:1.2', 'ust-dolap:1.2']);
+    // The 2.4 m scanned wall box is split around the range hood (1.29..2.16 m): 0.85 m before it, 0.62 m after it.
+    expect(modulesOf('09e17de1')).toEqual(['ust-dolap:0.45', 'ust-dolap:0.4', 'ust-dolap:0.5', 'ust-dolgu:0.12']);
     expect(box('e98c442e')).toMatchObject({ status: 'partial', hidden: true });
     expect(modulesOf('e98c442e')).toEqual(['ust-dolap:0.6', 'ust-dolgu:0.11']);
-    expect(result.items.filter((i) => i.config!.height === 0.9 && i.productId === 'tpl-ust-dolap')).toHaveLength(3);
+    expect(result.items.filter((i) => i.config!.height === 0.9 && i.productId === 'tpl-ust-dolap')).toHaveLength(4);
   });
 
   it('keeps the non-kitchen and unmatched boxes visible with their reasons', () => {
-    for (const id of ['37ccc975', '64f101c1']) expect(box(id)).toMatchObject({ status: 'unmatched', reasons: ['NO_TEMPLATE'], hidden: false });
+    // The two hood boxes are one hood: the first is the one over the oven, the second a shifted duplicate (reported as such).
+    expect(box('37ccc975')).toMatchObject({ status: 'unmatched', reasons: ['NO_TEMPLATE'], hidden: false });
+    expect(box('64f101c1')).toMatchObject({ status: 'unmatched', reasons: ['NO_TEMPLATE', 'DUPLICATE_HOOD'], hidden: false });
     expect(box('f9e351dd')).toMatchObject({ status: 'unmatched', reasons: ['ISLAND_NOT_IN_V1'], hidden: false });
     expect(box('aad23b5f')).toMatchObject({ status: 'unmatched', hidden: false });
     expect(box('aad23b5f').reasons).toEqual(expect.arrayContaining(['TOO_SHALLOW', 'OFF_WALL_END']));
@@ -96,6 +99,22 @@ describe('owner room 01a1bd1f (real scan, owner labels of 2026-11-09)', () => {
     const hidden = result.capturedEdits.filter((e) => e.hidden).map((e) => e.capturedId).sort();
     expect(hidden).toEqual(['09e17de1', '09f4abf0', '58c8a757', '73262603', '995bb992', 'e98c442e']);
     for (const id of ['f0e88667', 'ecf05882', '802ed723', 'f9e351dd', 'aad23b5f']) expect(result.capturedEdits.find((e) => e.capturedId === id)).toBeUndefined();
+  });
+
+  it('leaves the range hood span free in the back-wall wall band (the shifted duplicate carves no second gap)', () => {
+    const hood = room.capturedObjects.find((b) => b.id === '37ccc975')!;
+    const [h0, h1] = [hood.position.x - hood.width / 2, hood.position.x + hood.width / 2];
+    const spans = result.items
+      .filter((i) => i.runId === 'kit-w6-wall')
+      .map((i) => [i.position.x - i.config!.width / 2, i.position.x + i.config!.width / 2] as const)
+      .sort((a, b) => a[0] - b[0]);
+    expect(spans).toHaveLength(4);
+    for (const [a, b] of spans) expect(b <= h0 + 1e-6 || a >= h1 - 1e-6, `module ${a}..${b} overlaps the hood ${h0}..${h1}`).toBe(true);
+    // Modules on both sides of the hood; the second hood box (x 2.08..3.00) has wall cabinets in front of it: no second gap.
+    expect(spans.filter(([, b]) => b <= h0 + 1e-6)).toHaveLength(2);
+    expect(spans.filter(([a]) => a >= h1 - 1e-6)).toHaveLength(2);
+    expect(box('09e17de1').reasons).toContain('HOOD_GAP');
+    expect(result.validation.warnings.filter((w) => w.code === 'RUN_GAP').map((w) => w.details?.runId)).toEqual(['kit-w6-wall']);
   });
 
   it('accepts the visible slot boxes: they overlap their modules as warnings only (implementation note 2)', () => {

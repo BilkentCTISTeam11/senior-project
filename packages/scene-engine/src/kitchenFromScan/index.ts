@@ -16,6 +16,7 @@ import { repair } from './repair';
 import { chooseFinishes, type ColourVote } from './finish';
 import { buildGroups } from './group';
 import { chooseSink } from './hints';
+import { hoodGapsOf, type HoodGap } from './hoods';
 import { lineInfoOf } from './lineInfo';
 import { planRuns } from './plan';
 import { scanBoxes, type Unmatched } from './scan';
@@ -98,7 +99,18 @@ export function kitchenFromScan(input: KitchenFromScanInput): KitchenFromScanRes
   // ───── clustering ─────
   // A box another design edit already replaced with an item of its own is not touched.
   const replaced = new Set((existing?.capturedEdits ?? []).filter((e) => e.replacedByItemId !== undefined).map((e) => e.capturedId));
-  const scan = scanBoxes(room, boxes, labels, o, replaced);
+  const itemById = new Map((existing?.items ?? []).map((i) => [i.id, i] as const));
+  const replacedAt = new Map<string, { x: number; z: number }>();
+  for (const e of existing?.capturedEdits ?? []) {
+    const item = e.replacedByItemId !== undefined ? itemById.get(e.replacedByItemId) : undefined;
+    if (item) replacedAt.set(e.capturedId, { x: item.position.x, z: item.position.z });
+  }
+  const scan = scanBoxes(room, boxes, labels, o, replaced, replacedAt);
+  // Range hoods: one gap per physical hood in the wall band; a duplicate hood box is reported, not carved.
+  const hood = hoodGapsOf(scan.hoodSpans, scan.attached.filter((s) => s.kind === 'oven' || s.kind === 'range'));
+  for (const u of scan.unmatched) if (hood.duplicates.has(u.box.id)) u.reasons.push('DUPLICATE_HOOD');
+  const hoodGaps = new Map<number, HoodGap[]>();
+  for (const g of hood.gaps) hoodGaps.set(g.wall, [...(hoodGaps.get(g.wall) ?? []), g]);
   const grouped = buildGroups(scan, o);
   const unmatched: Unmatched[] = [...scan.unmatched, ...grouped.unmatched];
   const refusal = new Map<string, ReasonCode>();
@@ -140,7 +152,7 @@ export function kitchenFromScan(input: KitchenFromScanInput): KitchenFromScanRes
 
   // ───── kitchen-wide hints: hoods, sink, colours ─────
   const hoodAlong = new Map<number, number[]>();
-  for (const h of scan.hoods) hoodAlong.set(h.wall, [...(hoodAlong.get(h.wall) ?? []), (h.a + h.b) / 2]);
+  for (const h of scan.hoods.filter((x) => !hood.duplicates.has(x.box.id))) hoodAlong.set(h.wall, [...(hoodAlong.get(h.wall) ?? []), (h.a + h.b) / 2]);
   const sink = chooseSink(groups, scan.sinks, room, o);
 
   const hexOf = (id: string, fallback: string | undefined) => input.colorHints?.get(id) ?? fallback;
@@ -157,7 +169,7 @@ export function kitchenFromScan(input: KitchenFromScanInput): KitchenFromScanRes
   const choice = chooseFinishes(lineOptions, votes, counter ? { boxId: counter.boxId, hex: counter.hex! } : null, o);
 
   const ctx: Ctx = {
-    o, info, finishes: choice.finishes, hoodAlong, ...(sink.hostBoxId ? { sinkBoxId: sink.hostBoxId } : {}),
+    o, info, finishes: choice.finishes, hoodAlong, hoodGaps, ...(sink.hostBoxId ? { sinkBoxId: sink.hostBoxId } : {}),
     sinkInferred: sink.inferred, ceilingHeight: room.ceilingHeight,
   };
 
@@ -354,7 +366,7 @@ function buildReport(x: ReportInput): Finished {
     if (choice.lowConfidence.has(box.id)) reasons.add('COLOUR_LOW_CONFIDENCE');
     const wallRole = out.box.role === 'wall';
     const err = {
-      widthSpan: r1((out.sumM - box.width) * 100),
+      widthSpan: r1((out.sumM + out.gapM - box.width) * 100),
       position: r1((out.startT - out.scanA) * 100),
       height: r1((Math.max(...body.map((m) => m.height), main.height) - box.height) * 100),
       depth: r1((main.depth - box.depth) * 100),
