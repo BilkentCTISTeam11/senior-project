@@ -113,6 +113,25 @@ export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id
  * with the transform that places it in the home frame. A room whose extrusion throws is skipped.
  */
 export function homeDollhouse(input: DollhouseInput): Dollhouse {
+  return homeDollhouseStairs(input, homeDollhouseRooms(input));
+}
+
+/** P3-6g R3: the stair-independent half of the dollhouse: uncut rooms (memoise on home.updatedAt), their spaces and bounds. */
+export interface DollhouseRooms {
+  rooms: DollhouseRoomGeometry[];
+  /** The space of each room, index-aligned with `rooms`. */
+  spaces: DollhouseSpace[];
+  /** Bounds of the rooms alone; null when none are drawn. */
+  bounds: DollhouseBounds | null;
+}
+
+const unionBounds = (b: DollhouseBounds | null, n: DollhouseBounds): DollhouseBounds =>
+  b
+    ? { minX: Math.min(b.minX, n.minX), maxX: Math.max(b.maxX, n.maxX), minZ: Math.min(b.minZ, n.minZ), maxZ: Math.max(b.maxZ, n.maxZ), minY: Math.min(b.minY, n.minY), maxY: Math.max(b.maxY, n.maxY) }
+    : n;
+
+/** Every placed, valid room extruded once (no stair, no floor cuts). Pure; the result is never mutated by `homeDollhouseStairs`. */
+export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const rooms: DollhouseRoomGeometry[] = [];
   const roomSpaces: DollhouseSpace[] = [];
@@ -174,10 +193,18 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       if (h.z > maxZ) maxZ = h.z;
     }
     minX -= WALL_THICKNESS; maxX += WALL_THICKNESS; minZ -= WALL_THICKNESS; maxZ += WALL_THICKNESS;
-    b = b
-      ? { minX: Math.min(b.minX, minX), maxX: Math.max(b.maxX, maxX), minZ: Math.min(b.minZ, minZ), maxZ: Math.max(b.maxZ, maxZ), minY: Math.min(b.minY, y0), maxY: Math.max(b.maxY, y1) }
-      : { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 };
+    b = unionBounds(b, { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
   }
+  return { rooms, spaces: roomSpaces, bounds: b };
+}
+
+/**
+ * P3-6g R3: the stair-dependent half: the stair meshes and the floor cuts they make. Rooms not touched by a stairwell keep
+ * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
+ * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
+ */
+export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms): Dollhouse {
+  let b = roomsCtx.bounds;
   const stairs: DollhouseStair[] = [];
   const homeStairList = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
   for (const s of homeStairList) {
@@ -213,11 +240,9 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       minY = Math.min(minY, pos[i + 1]!); maxY = Math.max(maxY, pos[i + 1]!);
       minZ = Math.min(minZ, pos[i + 2]!); maxZ = Math.max(maxZ, pos[i + 2]!);
     }
-    b = b
-      ? { minX: Math.min(b.minX, minX), maxX: Math.max(b.maxX, maxX), minZ: Math.min(b.minZ, minZ), maxZ: Math.max(b.maxZ, maxZ), minY: Math.min(b.minY, minY), maxY: Math.max(b.maxY, maxY) }
-      : { minX, maxX, minZ, maxZ, minY, maxY };
+    b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
-  cutStairwells(rooms, roomSpaces, homeStairList);
+  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
   return { rooms, stairs, bounds: b };
 }
 
@@ -230,10 +255,10 @@ function cutStairwells(
   rooms: DollhouseRoomGeometry[],
   spaces: readonly DollhouseSpace[],
   stairs: readonly ReturnType<typeof homeStairs>[number][],
-): void {
+): DollhouseRoomGeometry[] {
   const usable = stairs.filter((s) => s.layout && s.params && s.upperLevelId !== null);
-  if (usable.length === 0) return;
-  rooms.forEach((room, i) => {
+  if (usable.length === 0) return rooms.slice();
+  return rooms.map((room, i) => {
     const space = spaces[i]!;
     const rings: Vec2[][] = [];
     for (const s of usable) {
@@ -243,7 +268,7 @@ function cutStairwells(
       if (boxesApart(boxOf(o.flat()), roomBox(space))) continue;
       for (const ring of o) rings.push(ring.map((p) => homeToSpace(space, p) as Vec2));
     }
-    if (rings.length === 0) return;
+    if (rings.length === 0) return room;
     const r = space.room;
     let cut;
     try {
@@ -256,13 +281,12 @@ function cutStairwells(
       });
     } catch (e) {
       stairwellWarn(`floor cut failed for room ${room.roomId}; its floor stays uncut`, e);
-      return;
+      return room;
     }
-    if (!cut || !cut.floor.positions.every(finite)) return;
-    room.parts.floor = cut.floor;
-    room.parts.floorBottom = cut.floorBottom;
-    room.parts.raisedTops = cut.raisedTops;
-    room.parts.raisedRisers = cut.raisedRisers;
-    room.parts.floorHoleSides = cut.floorHoleSides;
+    if (!cut || !cut.floor.positions.every(finite)) return room;
+    return {
+      ...room,
+      parts: { ...room.parts, floor: cut.floor, floorBottom: cut.floorBottom, raisedTops: cut.raisedTops, raisedRisers: cut.raisedRisers, floorHoleSides: cut.floorHoleSides },
+    };
   });
 }

@@ -54,3 +54,5 @@ export * from './stairWellGeometry';
 export * from './stairRailings';
 export * from './stairDefaults';
 export * from './stairEditor';
+export * from './stairPresets';
+export * from './stairFocus';

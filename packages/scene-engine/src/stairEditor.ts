@@ -25,6 +25,10 @@ import {
 } from './stairDefaults';
 import { stairCompliance, type StairComplianceContext, type StairComplianceItem } from './stairCompliance';
 import { stairLayout, stairWarnings, type StairWarning } from './stairs';
+import { stairPresetDraft, type StairPresetId } from './stairPresets';
+
+/** P3-6g R6: how many preset applications `undo` can walk back. */
+export const STAIR_EDITOR_HISTORY_MAX = 10;
 
 /**
  * P3-6c c1: the shared stair-editor state machine (pure; mobile and web both use it). The reducer takes the home
@@ -51,6 +55,8 @@ export interface StairEditorState {
   readOnly?: true;
   /** Why `readOnly`: params of a newer schema version, or params that are invalid. */
   readOnlyReason?: StairEditorReadOnlyReason;
+  /** P3-6g R6: drafts from before each applied preset, oldest first (max 10). Other edits are not recorded. */
+  history?: StairParams[];
 }
 export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
 export type StairEditorContext = HomePlanInput;
@@ -87,6 +93,8 @@ export type StairEditorAction =
   | { type: 'flip' }
   | { type: 'moveCentreTo'; point: Vec2 }
   | { type: 'replaceWithDefaults' } // leaves read-only INVALID params for fresh defaults (never for NEWER_VERSION)
+  | { type: 'applyPreset'; id: StairPresetId }
+  | { type: 'undo' }
   | { type: 'reset' };
 
 const V2_KEYS = ['landing', 'well', 'railings'] as const;
@@ -253,6 +261,18 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
   switch (action.type) {
     case 'replaceWithDefaults':
       return state;
+    case 'applyPreset': {
+      const next = applyStairPreset(state, action.id, ctx);
+      if (next === state) return state;
+      return { ...next, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
+    }
+    case 'undo': {
+      const h = state.history;
+      if (!h || h.length === 0) return state;
+      const { history: _h, ...rest } = state;
+      const left = h.slice(0, -1);
+      return { ...rest, draft: h[h.length - 1]!, ...(left.length > 0 ? { history: left } : {}) };
+    }
     case 'reset': // back to the stored row (or to fresh defaults for a new stair), so undo-to-stored needs no history
       return createStairEditorState(ctx, {
         connection: state.stored
@@ -446,6 +466,27 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
         ? withDraft(stairWithCentre(d, action.point, lowerY, upperY))
         : state;
   }
+}
+
+/**
+ * P3-6g G3: the state with the preset's draft (spaces, width, riser count while valid, placement kept, fitted into the
+ * lower space). The same state object when the preset is unknown or disabled, or the editor is read-only. No history here.
+ */
+export function applyStairPreset(state: StairEditorState, presetId: string, ctx: StairEditorContext): StairEditorState {
+  if (state.readOnly) return state;
+  const rise = stairEditorRise(state, ctx);
+  const draft = stairPresetDraft(presetId, state.draft, {
+    rise: rise ? rise.rise : null,
+    lowerY: rise ? rise.lowerY : 0,
+    upperY: rise ? rise.upperY : 1,
+    lowerPolygon: stairSpacePolygon(ctx, state.lowerSpaceId),
+  });
+  return draft ? { ...state, draft } : state;
+}
+
+/** True when `undo` has a preset to walk back. */
+export function stairEditorCanUndo(state: StairEditorState): boolean {
+  return !state.readOnly && (state.history?.length ?? 0) > 0;
 }
 
 // ---- selectors -----------------------------------------------------------------------------------------------------
