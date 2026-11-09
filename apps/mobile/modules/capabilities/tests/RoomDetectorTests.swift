@@ -258,7 +258,8 @@ struct RoomDetectorTests {
         return c
       }
       assert(detectorMarkReasons([floorAt(plantClass, score: 0.9), floorAt(stove, score: 0.8)], manual: [], liveWalls: []) == ["eligible", "eligible"])
-      assert(detectorMarkReasons([floorAt(plantClass, score: 0.9), floorAt(plantClass, score: 0.8)], manual: [], liveWalls: []) == ["eligible", "duplicate"])
+      // M9-1d A1b: two same-key floor clusters at one spot are one split object now, not a duplicate: the weaker is absorbed.
+      assert(detectorMarkReasons([floorAt(plantClass, score: 0.9), floorAt(plantClass, score: 0.8)], manual: [], liveWalls: []) == ["eligible", "merged"])
       // A5: three adjacent boxes become one union box; absorbed ones are `merged` and the plan carries the merged cluster.
       let trio = [wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5), wallBox(glass, wallA, x: 1)]
       let plan = detectorMarkPlan(trio, manual: [], liveWalls: [wallA])
@@ -368,6 +369,89 @@ struct RoomDetectorTests {
       assert(badThreshold?.count == 2 && badThreshold?[0].threshold == nil && badThreshold?[0].markThreshold == 0.7 && badThreshold?[1].threshold == nil)
       assert(typed.count == 3 && typed[0].glassProne == true && typed[1].glassProne == nil && typed[2].glassProne == nil && typed[2].threshold == 0.6 && typed[1].key == nil)
       assert(detectorMarkReasons([wallBox(typed[0], wallA, x: 0.2, score: 0.69)], manual: [], liveWalls: [wallA]) == ["score"])
+    }
+    // M9-1d Part A: ground re-merge (A1b), size gate, wall containment, RoomPlan classes, vote matrix decoding.
+    do {
+      let plant = RoomDetectorClass(cls: "potted_plant", key: "decor.plant", name: "Bitki", anchors: ["FLOOR"], roomPlanDuplicate: false)
+      let chandelier = RoomDetectorClass(cls: "chandelier", key: "lighting.chandelier", name: "Avize", anchors: ["CEILING"], roomPlanDuplicate: false)
+      let spotlight = RoomDetectorClass(cls: "spotlight", key: "lighting.spotlight", name: "Spot", anchors: ["CEILING"], roomPlanDuplicate: false)
+      let curtain = RoomDetectorClass(cls: "curtain", key: "textiles.curtain", name: "Perde", anchors: ["WALL", "CEILING"], roomPlanDuplicate: false)
+      let sofaClass = RoomDetectorClass(cls: "sofa", key: "seating.sofa", name: "Koltuk", anchors: ["FLOOR"], roomPlanDuplicate: true)
+      func ground(_ e: RoomDetectorClass, _ surface: String, _ p: SIMD3<Float>, size: SIMD2<Float>, n: Int, score: Float = 0.9) -> DetectorCluster {
+        var c = DetectorCluster(cls: e.cls, entry: e, surface: surface, surfaceId: nil)
+        for i in 0..<n { c.add(point: p, size: size, score: i == 0 ? score : 0.3) }
+        return c
+      }
+      // The owner's scan: a plant n=20 (0.71 x 0.89) and an n=5 (0.39 x 1.01) 0.69 m away are one plant; the lead keeps its id and position.
+      let big = ground(plant, "floor", SIMD3(5.54, 0, -4.85), size: SIMD2(0.71, 0.89), n: 20, score: 0.94)
+      let small = ground(plant, "floor", SIMD3(6.23, 0, -4.85), size: SIMD2(0.39, 1.01), n: 5, score: 0.8)
+      let split = detectorMarkPlan([small, big], manual: [], liveWalls: [])
+      assert(split.reasons == ["merged", "eligible"])
+      let lead = split.clusters[1]
+      assert(lead.merged && lead.n == 25 && lead.mergedFrom == 2 && lead.clusterId == big.clusterId)
+      // The merged box is centred on the union extent (x 5.185 .. 6.425, z -5.205 .. -4.495), at the lead's height.
+      assert(simd_distance(lead.position, SIMD3(5.805, 0, -4.85)) < 1e-4)
+      assert(abs(lead.size.x - 1.24) < 1e-4 && abs(lead.size.y - 1.01) < 1e-4) // union of the footprints (x 5.185 .. 6.425 is wider than 0.71 alone), tallest member
+      // Two n=3 plants 0.61 m apart (just past the 0.6 radius) are one plant as well.
+      let pair = [ground(plant, "floor", SIMD3(1.56, 0, -5.89), size: SIMD2(0.7, 1.0), n: 3, score: 0.8), ground(plant, "floor", SIMD3(1.86, 0, -5.36), size: SIMD2(0.66, 1.0), n: 3, score: 0.79)]
+      let pairPlan = detectorMarkPlan(pair, manual: [], liveWalls: [])
+      assert(pairPlan.reasons == ["eligible", "merged"] && pairPlan.clusters[0].n == 6)
+      // Far apart plants stay two; footprints 0.2 m apart (beyond the 0.15 gap) and further than the radius stay two.
+      let apart = [ground(plant, "floor", SIMD3(0, 0, 0), size: SIMD2(0.4, 1), n: 5), ground(plant, "floor", SIMD3(1.0, 0, 0), size: SIMD2(0.4, 1), n: 5)]
+      assert(detectorMarkReasons(apart, manual: [], liveWalls: []) == ["eligible", "eligible"])
+      // Levels apart (0.8 m in y) never merge; a different key never merges.
+      let stairs = [ground(plant, "floor", SIMD3(0, -1.8, 0), size: SIMD2(0.5, 1), n: 5), ground(plant, "floor", SIMD3(0.1, -1.0, 0), size: SIMD2(0.5, 1), n: 5)]
+      assert(detectorMarkReasons(stairs, manual: [], liveWalls: []) == ["eligible", "eligible"])
+      // Weak fragments (n = 1 each) that together reach n >= 3 become one eligible cluster.
+      let fragments = (0..<3).map { ground(plant, "floor", SIMD3(Float($0) * 0.1, 0, 0), size: SIMD2(0.5, 0.9), n: 1, score: 0.9) }
+      let fragmentPlan = detectorMarkPlan(fragments, manual: [], liveWalls: [])
+      assert(fragmentPlan.reasons.filter { $0 == "merged" }.count == 2 && fragmentPlan.reasons.filter { $0 == "eligible" }.count == 1 && fragmentPlan.clusters.first(where: { $0.merged })!.n == 3)
+      // Five chandeliers in a chain of 0.4 m (union 2.2 m, over the 1.5 m cap) split greedily instead of merging into one fixture.
+      let chain = (0..<5).map { ground(chandelier, "ceiling", SIMD3(Float($0) * 0.4, 2.7, 0), size: SIMD2(0.6, 0.7), n: 4, score: 0.95) }
+      let chainPlan = detectorMarkPlan(chain, manual: [], liveWalls: [], keyLimits: ["lighting.chandelier": 10])
+      assert(chainPlan.reasons == ["eligible", "merged", "eligible", "merged", "eligible"])
+      assert(chainPlan.clusters.indices.allSatisfy { chainPlan.clusters[$0].size.x <= 1.5 + 1e-4 })
+      // Flat keys merge by their width x depth footprint; RoomPlan classes are never touched.
+      let spots = [ground(spotlight, "ceiling", SIMD3(0, 2.7, 0), size: SIMD2(0.12, 0.12), n: 4), ground(spotlight, "ceiling", SIMD3(0.1, 2.7, 0), size: SIMD2(0.12, 0.12), n: 4)]
+      assert(detectorMarkReasons(spots, manual: [], liveWalls: []) == ["eligible", "merged"])
+      let sofas = [ground(sofaClass, "floor", SIMD3(0, 0, 0), size: SIMD2(1, 1), n: 9), ground(sofaClass, "floor", SIMD3(0.1, 0, 0), size: SIMD2(1, 1), n: 9)]
+      assert(detectorMarkReasons(sofas, manual: [], liveWalls: []) == ["roomPlanDuplicate", "roomPlanDuplicate"])
+      assert(!detectorFusesDetection(sofaClass) && detectorFusesDetection(plant) && detectorFusesDetection(nil))
+      // Size gate: the 2 x 6 cm curtain (n = 14), a 10 cm plant, but not a 12 cm ceiling spot.
+      var needle = DetectorCluster(cls: curtain.cls, entry: curtain, surface: "wall", surfaceId: UUID().uuidString)
+      for _ in 0..<14 { needle.add(point: SIMD3(0, 1.5, 0), size: SIMD2(0.02, 0.06), score: 0.9) }
+      let needleWall = RoomWallSnapshot(identifier: needle.surfaceId!, x: 0, y: 1.35, z: 0, yaw: 0, width: 4, height: 2.7, depth: 0.1)
+      assert(detectorIsTiny(needle) && detectorMarkReasons([needle], manual: [], liveWalls: [needleWall]) == ["tiny"])
+      assert(detectorIsTiny(ground(plant, "floor", .zero, size: SIMD2(0.1, 0.5), n: 3)) && !detectorIsTiny(ground(plant, "floor", .zero, size: SIMD2(0.2, 0.5), n: 3)))
+      assert(!detectorIsTiny(ground(spotlight, "ceiling", SIMD3(0, 2.7, 0), size: SIMD2(0.12, 0.08), n: 3)))
+      assert(detectorIsTiny(ground(chandelier, "ceiling", SIMD3(0, 2.7, 0), size: SIMD2(0.09, 0.5), n: 3)))
+      assert(detectorMarkReasons([ground(plant, "floor", .zero, size: SIMD2(0.1, 0.5), n: 3)], manual: [], liveWalls: []) == ["tiny"])
+      // A tiny cluster takes no slot and suppresses no neighbour.
+      assert(detectorMarkReasons([ground(plant, "floor", .zero, size: SIMD2(0.1, 0.5), n: 3, score: 0.99), ground(plant, "floor", SIMD3(2, 0, 0), size: SIMD2(0.6, 0.9), n: 3)], manual: [], liveWalls: []) == ["tiny", "eligible"])
+      // Wall pass containment: a weak fragment whose centre lies inside a whole joins, one that bridges two wholes does not.
+      let curtainWall = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: 0, yaw: 0, width: 6, height: 2.7, depth: 0.1)
+      func curtainAt(_ x: Float, size: SIMD2<Float>, n: Int) -> DetectorCluster {
+        var c = DetectorCluster(cls: curtain.cls, entry: curtain, surface: "wall", surfaceId: curtainWall.identifier)
+        for i in 0..<n { c.add(point: SIMD3(x, 1.5, 0), size: size, score: i == 0 ? 0.9 : 0.3) }
+        return c
+      }
+      let hugging = detectorMarkPlan([curtainAt(0, size: SIMD2(1, 1), n: 6), curtainAt(0.45, size: SIMD2(0.6, 0.6), n: 1)], manual: [], liveWalls: [curtainWall])
+      assert(hugging.reasons == ["eligible", "merged"] && hugging.clusters[0].n == 7)
+      // Vote matrix: decoded, lenient on wrong types, absent means no votes.
+      let classes = detectorClassesFromJSON(#"[{"cls":"wardrobe","key":"storage.wardrobe","name":"Gardirop","anchors":["FLOOR"],"roomPlanDuplicate":true,"roomPlanCategories":["storage"]},"# +
+        #"{"cls":"sofa","key":"seating.sofa","name":"Koltuk","anchors":["FLOOR"],"roomPlanDuplicate":true,"roomPlanCategories":"storage"},"# +
+        #"{"cls":"plant","key":"decor.plant","name":"Bitki","anchors":["FLOOR"],"roomPlanDuplicate":false}]"#)!
+      assert(classes.count == 3 && classes[0].roomPlanCategories == ["storage"] && classes[1].roomPlanCategories == nil && classes[2].roomPlanCategories == nil)
+      // A detected mark carries the A1c tier and overlap into the raw-scan mark; an ordinary one carries neither.
+      var overlapped = ground(plant, "floor", SIMD3(1, 0, 1), size: SIMD2(0.5, 0.9), n: 5)
+      let markWall = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: -5, yaw: 0, width: 4, height: 2.7, depth: 0.1)
+      assert(detectorRoomMark(overlapped, liveWalls: [markWall])!.json["tier"] == nil)
+      overlapped.tier = "low"; overlapped.overlap = "roomPlan"
+      let markJSON = detectorRoomMark(overlapped, liveWalls: [markWall])!.json
+      assert(markJSON["tier"] as? String == "low" && markJSON["overlap"] as? String == "roomPlan")
+      overlapped.overlap = "somethingElse"
+      assert(detectorRoomMark(overlapped, liveWalls: [markWall])!.json["overlap"] == nil)
+      print("RoomDetector M9-1d Part A tests passed (ground re-merge, size gate, wall containment, RoomPlan classes, vote matrix, mark tier)")
     }
     // A finite synthesised SurfaceHit per surface, with the new `detector` method.
     let liveWall = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: -2, yaw: 0, width: 4, height: 2.7, depth: 0.1)

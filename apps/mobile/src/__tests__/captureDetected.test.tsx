@@ -8,7 +8,7 @@ import { markSize } from '../capture/markDefaults';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { ObjectCorrections, SuggestedObjects } from '../capture/ObjectCorrections';
 import { ObjectTypePicker } from '../capture/ObjectTypePicker';
-import { sampleScanV2 } from '../capture/sample';
+import { captureTransform, sampleScanV2 } from '../capture/sample';
 import {
   acceptSuggestions, applyObjectCorrection, discardCapture, removeObject, reviewCapture, setObjectVisible,
   suggestedObjectIndices, useCaptureStore,
@@ -178,6 +178,44 @@ describe('normalizer: detected marks', () => {
     expect(input.capturedObjects.some((object) => object.source === 'DETECTOR')).toBe(false);
     expect(warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
     expect(warnings.some((warning) => warning.code === 'OBJECTS_DROPPED' || warning.code === 'MARKS_DROPPED')).toBe(false);
+  });
+});
+
+describe('normalizer: RoomPlan overlap tier (M9-1d A1c)', () => {
+  it('marks a detector floor item inside a RoomPlan footprint as low tier but keeps it', () => {
+    const { input, meta } = normalizeCapture(scan([
+      detected('decor.plant', 'FLOOR', [2.5, 0, 3], [0.5, 0.8]), // the RoomPlan sofa (2 x 0.8 m) stands at x 2.5, z 3
+      detected('decor.plant', 'FLOOR', [0.8, 0, 1], [0.5, 0.8]),
+    ]));
+    const plants = input.capturedObjects.map((object, index) => ({ object, entry: meta.objects[index]! })).filter(({ object }) => object.source === 'DETECTOR');
+    expect(plants).toHaveLength(2);
+    expect(plants[0]!.entry).toMatchObject({ detected: true, suggested: true, tier: 'low', overlap: 'roomPlan' });
+    expect(plants[1]!.entry).not.toHaveProperty('tier');
+  });
+
+  it('tests the footprint in the RoomPlan box\'s own frame (rotation sign): a point along its long axis is inside, its mirror image is not', () => {
+    const raw = scan([
+      detected('decor.plant', 'FLOOR', [3.19, 0, 2.6], [0.5, 0.8]), // 0.8 m along the box's long axis (cos 30 deg, -sin 30 deg)
+      detected('decor.plant', 'FLOOR', [3.19, 0, 3.4], [0.5, 0.8]), // the mirror image across the x axis: outside the 0.4 m deep box
+    ]);
+    raw.objects[0] = { ...raw.objects[0]!, transform: captureTransform(2.5, 0.45, 3, Math.PI / 6), dimensions: { x: 2, y: 0.9, z: 0.4 } };
+    const { input, meta } = normalizeCapture(raw);
+    expect(input.capturedObjects[0]!.rotationY).toBeCloseTo(Math.PI / 6, 5);
+    const plants = input.capturedObjects.map((object, index) => ({ object, entry: meta.objects[index]! })).filter(({ object }) => object.source === 'DETECTOR');
+    expect(plants[0]!.entry).toMatchObject({ tier: 'low', overlap: 'roomPlan' });
+    expect(plants[1]!.entry).not.toHaveProperty('tier');
+  });
+
+  it('exempts flat keys (rug) and carries the native low tier through', () => {
+    const { input, meta } = normalizeCapture(scan([
+      detected('textiles.rug', 'FLOOR', [2.5, 0, 3], [1.8, 1.0]),
+      { ...detected('decor.plant', 'FLOOR', [0.8, 0, 1], [0.5, 0.8]), tier: 'low', overlap: 'roomPlanEdge' },
+      { ...detected('decor.plant', 'FLOOR', [1.2, 0, 1], [0.5, 0.8]), tier: 'high' as unknown as 'low' },
+    ]));
+    const entries = input.capturedObjects.map((object, index) => ({ object, entry: meta.objects[index]! })).filter(({ object }) => object.source === 'DETECTOR');
+    expect(entries[0]!.entry).not.toHaveProperty('tier');
+    expect(entries[1]!.entry).toMatchObject({ tier: 'low', overlap: 'roomPlanEdge' });
+    expect(entries[2]!.entry).not.toHaveProperty('tier');
   });
 });
 

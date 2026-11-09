@@ -322,7 +322,7 @@ private let detectorBoxSpecs: [String: [String: DetectorBoxSpec]] = [
   "climate.radiator": ["ANY": DetectorBoxSpec(width: 0.3...2.5, height: 0.2...1, depth: 0.1)],
   "lighting.chandelier": ["ANY": DetectorBoxSpec(width: 0.25...1.5, height: 0.2...1.5, depth: 0.6)],
 ]
-let detectorFlatBoxKeys: Set<String> = ["textiles.rug", "lighting.ceiling", "lighting.spotlight", "lighting.track"]
+// Flat keys are shared with the detector maths: `detectorFlatKeys` (RoomDetectorMath.swift).
 
 /// The provisional world box of a fused cluster. `position` is the fused surface point (a floor item's front-bottom edge,
 /// a wall item's centre on the wall, a ceiling item's anchor), `size` its measured upright (width, height) or, for flat
@@ -337,7 +337,7 @@ func detectorClusterBox(clusterId: String, key: String, surface: String, positio
   let ceiling = ceilingHeight.isFinite && ceilingHeight > 1.5 ? ceilingHeight : 2.6
   func within(_ value: Float, _ range: ClosedRange<Float>) -> Float { max(0.05, min(range.upperBound, max(range.lowerBound, value))) }
   var width: Float, height: Float, depth: Float
-  if detectorFlatBoxKeys.contains(key) {
+  if detectorFlatKeys.contains(key) {
     width = max(0.05, min(6, size.x)); depth = max(0.05, min(6, size.y)); height = key == "textiles.rug" ? 0.02 : 0.05
   } else if let spec = detectorBoxSpecs[key]?[anchor] ?? detectorBoxSpecs[key]?["ANY"] {
     width = within(size.x, spec.width); height = min(within(size.y, spec.height), ceiling); depth = max(0.05, spec.depth)
@@ -356,7 +356,7 @@ func detectorClusterBox(clusterId: String, key: String, surface: String, positio
     center.y = position.y - height / 2
   default:
     center.y = position.y + height / 2
-    if !detectorFlatBoxKeys.contains(key), let view, simd_length(view) > 1e-3 {
+    if !detectorFlatKeys.contains(key), let view, simd_length(view) > 1e-3 {
       // The fused point is the front-bottom edge, so the centre lies half a depth further along the viewing direction;
       // the item's front (+z) faces the camera.
       let unit = simd_normalize(view)

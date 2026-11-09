@@ -94,6 +94,9 @@ export interface CaptureMark {
   view?: [number, number];
   /** Detected only: the on-device cluster's stable id (a UUID); the saved object's `sourceId` is `det:<clusterId>`. */
   clusterId?: string;
+  /** Detected only (M9-1d A1c): `low` when the point lies inside (`roomPlan`) or within 0.15 m of (`roomPlanEdge`) a live RoomPlan box. */
+  tier?: 'low';
+  overlap?: 'roomPlan' | 'roomPlanEdge';
 }
 export interface ManualMarkMeta {
   manual?: true;
@@ -132,6 +135,9 @@ export interface CapturedObjectMeta extends ManualMarkMeta {
   detected?: true;
   /** Still a suggestion: left out of save, structure, level and counts until the user adds it. */
   suggested?: true;
+  /** Detector items only: `low` (kept, listed apart once Part C2 lands) for an overlap with a RoomPlan box (M9-1d A1c). */
+  tier?: 'high' | 'low';
+  overlap?: 'roomPlan' | 'roomPlanEdge';
   classification?: Classification;
   sourceId?: string;
   confidence?: Confidence;

@@ -135,7 +135,7 @@ Per tap frame, after decode, on the detector queue, with the `LiveRoomMailbox` r
 
 Label decision at snapshot: winner = compatible key with the largest weight; `share` = winner weight / weight of all matched keys (conflicts included, so a
 noisy object cannot win). Commit when `n >= 3`, `bins >= 2`, `share >= 0.6`, mean score >= 0.6. Tier `high` when `share >= 0.75 && n >= 5 && bins >= 3`, else
-`low`. Starting numbers; tune on 2 to 3 scans. If the committed key equals the classifier's output, record `agrees` and suggest nothing.
+`low`. Starting numbers; tune on 2 to 3 scans. If the committed key equals the classifier's output, nothing is suggested. The classifier runs in TypeScript, so `agrees` is computed by the C1 join in `normalizeCapture`, not by native code and not stored in the raw scan (decided in Part A).
 
 ### A3 Live to processed ids
 Votes are keyed by live `CapturedObject` ids; the saved `objects[i].identifier` are the processed room's. Reuse the mapping the recorder builds at Done
@@ -314,7 +314,7 @@ Raw scan `version` stays 2; all new members are optional and ignored by older re
 | Where | Member | Content |
 |---|---|---|
 | `detector.settings` | `vote`, `depth` | the A2/B2 thresholds used, so a replay uses the scan's own numbers |
-| `detector.roomPlanVotes[]` | `id` (processed identifier), `category`, `frames`, `bins`, `keys[{key,n,weight,maxScore}]`, `conflicts[{key,n,weight}]`, `winner{key,share,n,bins,tier}`/`null`, `visibleFrames`, `reason` (incl. `noSupport`), `agrees` | label vote per RoomPlan object |
+| `detector.roomPlanVotes[]` | `id` (processed identifier), `category`, `frames`, `bins`, `keys[{key,n,weight,maxScore}]`, `conflicts[{key,n,weight}]`, `winner{key,share,n,bins,tier}`/`null`, `visibleFrames`, `reason` (incl. `noSupport`), `liveId` (the live object id kept next to `id` for replay; `agrees` is not stored, see A2 and C1) | label vote per RoomPlan object |
 | `detector.clusters[]` | RoomPlan classes no longer appear. New: `placement` (`depth`/`triangulation`/`plane`), `evidence{views,spreadDeg,baselineM,residualM,depthNear,q50,nearShare,depthValid,hang}`, reasons `views`,`residual`,`beyondWall`,`outside`,`offWall`,`tiny`,`insideRoomPlan`,`reflection`,`tooLow`,`floating` | track result |
 | `detector.observations[]` | `{t,cls,score,position,d,q50,nearShare,validShare,cam}` (`position` = world point, so the fit applies) | numeric depth evidence, <= 1000 rows |
 | `detector.poses`, `camera`, `liveObjects`, `voteRows` | see A4 | replay inputs |
@@ -356,7 +356,7 @@ Swift host tests (standalone `xcrun swiftc`, no UIKit; command shape as in `docs
 the tests):
 - `tests/RoomObjectVoteTests.swift` compiled with `RoomObjectVoteMath.swift`, `RoomColorMath.swift`, `RoomCropSelection.swift`, `SurfacePlacement.swift` (non-RoomPlan part), `CaptureUtilities.swift`:
   projection of a known box, partial-view match, IoU/containment edge cases, occluded object gets no vote, one detection votes for one object, compatibility filter, conflict denominator,
-  mirror guard, winner thresholds and tiers, `agrees`.
+  mirror guard, winner thresholds and tiers (`agrees` is a C1/TS test).
 - `RoomDetectorTests.swift`: a RoomPlan-class detection creates no cluster (A1); non-RoomPlan clusters unchanged; bounded JSON stays < 1 MB with the new members; live->processed vote mapping with a fit.
 - Part B (synthetic): depth median with holes/low confidence, back-projection round trip with `placementImageRay` (`SurfacePlacement.swift:89`), track admission by viewpoint, residual
   limit, footprint reject for a point 0.3 m behind a wall, triangulated virtual point behind a mirror (`T` converges behind the wall, rejected; the depth point `P` on the wall is NOT rejected by the footprint), ceiling hang, triangulation fallback, plane fallback forced `low`.

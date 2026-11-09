@@ -24,10 +24,13 @@ struct RoomDetectorClass: Decodable {
   var threshold: Float? = nil
   /// Reflects the room through glass (mirror, frame, air conditioner, chandelier): inside a live door or window it is a reflection.
   var glassProne: Bool? = nil
+  /// RoomPlan object categories whose box this class may label (M9-1d A2 compatibility matrix), e.g. wardrobe -> `storage`.
+  /// Only meaningful for `roomPlanDuplicate` classes; missing means the class casts no label vote.
+  var roomPlanCategories: [String]? = nil
 }
 extension RoomDetectorClass {
-  private enum CodingKeys: String, CodingKey { case cls, key, name, anchors, roomPlanDuplicate, threshold, glassProne }
-  /// `threshold` and `glassProne` decode leniently: a wrong type means absent and must never switch the detector off.
+  private enum CodingKeys: String, CodingKey { case cls, key, name, anchors, roomPlanDuplicate, threshold, glassProne, roomPlanCategories }
+  /// `threshold`, `glassProne` and `roomPlanCategories` decode leniently: a wrong type means absent and must never switch the detector off.
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     cls = try c.decode(String.self, forKey: .cls)
@@ -37,6 +40,7 @@ extension RoomDetectorClass {
     roomPlanDuplicate = try c.decode(Bool.self, forKey: .roomPlanDuplicate)
     threshold = (try? c.decodeIfPresent(Float.self, forKey: .threshold)) ?? nil
     glassProne = (try? c.decodeIfPresent(Bool.self, forKey: .glassProne)) ?? nil
+    roomPlanCategories = (try? c.decodeIfPresent([String].self, forKey: .roomPlanCategories)) ?? nil
   }
 }
 let detectorDefaultMarkScore: Float = 0.7
@@ -275,6 +279,9 @@ struct DetectorCluster {
   var positionOverride: SIMD3<Float>?
   var sizeOverride: SIMD2<Float>?
   var viewOverride: SIMD2<Float>?
+  /// A1c, set at snapshot only: `roomPlan` (point inside a live RoomPlan box) or `roomPlanEdge` (within 0.15 m of one), with tier `low`.
+  var overlap: String?
+  var tier: String?
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
   var clusterId = UUID().uuidString.lowercased()
   var position: SIMD3<Float> {
@@ -410,7 +417,10 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
       // Weak fragments outside the wholes' extent drop out; connectivity is rebuilt without them, so two wholes joined
       // only through a dropped fragment stay apart.
       let extent = wholes.dropFirst().reduce(wholes[0].rect) { $0.union($1.rect) }.insetBy(dx: -tolerance, dy: -tolerance)
-      members += connected(component.filter { $0.whole || extent.contains($0.rect) }).filter { $0.count > 1 && $0.contains(where: \.whole) }
+      // M9-1d A1b: a weak fragment whose centre lies inside one whole's own rectangle joins too, even where it sticks out of
+      // the extent (the small curtain against the large one). A bridge between two wholes (centre in neither) still drops out.
+      members += connected(component.filter { c in c.whole || extent.contains(c.rect)
+        || wholes.contains { $0.rect.contains(CGPoint(x: c.rect.midX, y: c.rect.midY)) } }).filter { $0.count > 1 && $0.contains(where: \.whole) }
     }
     for member in members {
       let ordered = member.sorted { position[$0.index]! < position[$1.index]! }
@@ -436,6 +446,139 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
     }
   }
 }
+let detectorFlatKeys: Set<String> = ["textiles.rug", "lighting.ceiling", "lighting.spotlight", "lighting.track"]
+/// M9-1d A1b size gate: the smallest (width, height) a measured cluster may have, (width, depth) for flat keys. Below it the cluster is `tiny`.
+let detectorDefaultMinSize = SIMD2<Float>(0.10, 0.10)
+let detectorMinSizes: [String: SIMD2<Float>] = ["textiles.curtain": SIMD2(0.3, 0.5), "decor.plant": SIMD2(0.15, 0.2),
+  "lighting.ceiling": SIMD2(0.05, 0.05), "lighting.spotlight": SIMD2(0.05, 0.05), "lighting.track": SIMD2(0.05, 0.05)]
+func detectorIsTiny(_ cluster: DetectorCluster) -> Bool {
+  guard let key = cluster.entry.key else { return false }
+  let minimum = detectorMinSizes[key] ?? detectorDefaultMinSize, size = cluster.size
+  return size.x < minimum.x || size.y < minimum.y
+}
+/// Largest footprint extent (m) a ground merge may reach, per key; the upper widths of `detectorBoxSpecs` / `markDefaults.ts`.
+let detectorGroundCaps: [String: Float] = ["decor.plant": 1.5, "lighting.chandelier": 1.5, "textiles.rug": 4, "decor.mirror": 1,
+  "climate.air_conditioner": 0.8, "climate.radiator": 2.5]
+let detectorGroundCapDefault: Float = 2
+let detectorGroundGap: Float = 0.15
+/// Horizontal footprint (x extent, z extent): size x size for an upright key, width x depth for a flat one.
+func detectorFootprint(_ cluster: DetectorCluster) -> SIMD2<Float> {
+  let size = cluster.size
+  return detectorFlatKeys.contains(cluster.entry.key ?? "") ? SIMD2(size.x, size.y) : SIMD2(size.x, size.x)
+}
+/// Same-key ground clusters are one object when the centre distance is within max(class radius, half the larger footprint
+/// diagonal), their footprints overlap or lie within 0.15 m, or one's centre lies inside the other's footprint; levels apart
+/// (> 0.5 m in y) never relate.
+func detectorGroundRelated(_ a: DetectorCluster, _ b: DetectorCluster) -> Bool {
+  let pa = a.position, pb = b.position
+  guard abs(pa.y - pb.y) <= 0.5 else { return false }
+  let fa = detectorFootprint(a), fb = detectorFootprint(b)
+  let dx = abs(pa.x - pb.x), dz = abs(pa.z - pb.z)
+  let diagonal = max(simd_length(fa), simd_length(fb))
+  if hypot(dx, dz) <= max(detectorClusterRadius(a.surface), diagonal / 2) { return true }
+  let tolerance = detectorGroundGap + 1e-4
+  if dx - (fa.x + fb.x) / 2 <= tolerance && dz - (fa.y + fb.y) / 2 <= tolerance { return true }
+  return (dx <= fb.x / 2 && dz <= fb.y / 2) || (dx <= fa.x / 2 && dz <= fa.y / 2)
+}
+/// Transitive components of `count` items under `related`, each in input order, ordered by their first item.
+func detectorComponents(count: Int, related: (Int, Int) -> Bool) -> [[Int]] {
+  var parent = Array(0..<count)
+  func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+  for i in 0..<count { for j in (i + 1)..<max(i + 1, count) where related(i, j) { parent[root(j)] = root(i) } }
+  var components: [Int: [Int]] = [:]
+  for i in 0..<count { components[root(i), default: []].append(i) }
+  return components.values.sorted { $0[0] < $1[0] }
+}
+/// M9-1d A1b: re-merges split floor and ceiling clusters of one key (the n=20 / n=5 plant, five chandelier marks for two
+/// fixtures). Same candidate rules as the wall pass: eligible clusters always join, a fragment that failed only `observations`
+/// or `score` joins when the merged n >= 3 and the merged max score reaches the threshold. The lead (best-ranked eligible
+/// member) keeps its `clusterId` and height; the box is centred on the union extent; n sums, the size is the union of the footprints (height: the tallest member)
+/// and must stay within `detectorGroundCaps`, otherwise the component splits greedily around its best members. Absorbed
+/// members are `merged`. Never touches RoomPlan classes.
+func detectorMergeGroundClusters(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint]) {
+  struct Candidate { let index: Int; let whole: Bool }
+  var groups: [String: [Candidate]] = [:], order: [String] = []
+  for index in clusters.indices where !absorbed.contains(index) {
+    let c = clusters[index]
+    guard let key = c.entry.key, c.surface == "floor" || c.surface == "ceiling", !c.entry.roomPlanDuplicate,
+      (0..<3).allSatisfy({ c.position[$0].isFinite }), c.size.x.isFinite, c.size.y.isFinite else { continue }
+    let base = c.reason(manual: manual, slots: 1)
+    let whole = base == "eligible"
+    if !whole {
+      var probe = c; probe.n = max(3, probe.n); probe.maxScore = 1
+      guard base == "observations" || base == "score", probe.reason(manual: manual, slots: 1) == "eligible" else { continue }
+    }
+    let id = "\(key)|\(c.surface)"
+    if groups[id] == nil { order.append(id) }
+    groups[id, default: []].append(Candidate(index: index, whole: whole))
+  }
+  let rank = detectorRankOrder(clusters)
+  let position = Dictionary(uniqueKeysWithValues: rank.enumerated().map { ($1, $0) })
+  func extent(_ indices: [Int]) -> (min: SIMD2<Float>, max: SIMD2<Float>) {
+    var lo = SIMD2<Float>(repeating: .infinity), hi = SIMD2<Float>(repeating: -.infinity)
+    for i in indices {
+      let p = clusters[i].position, f = detectorFootprint(clusters[i])
+      lo = simd_min(lo, SIMD2(p.x - f.x / 2, p.z - f.y / 2)); hi = simd_max(hi, SIMD2(p.x + f.x / 2, p.z + f.y / 2))
+    }
+    return (lo, hi)
+  }
+  for id in order {
+    let items = groups[id] ?? []
+    guard items.count > 1 else { continue }
+    let cap = items.first.flatMap { clusters[$0.index].entry.key.flatMap { detectorGroundCaps[$0] } } ?? detectorGroundCapDefault
+    func fits(_ indices: [Int]) -> Bool { let e = extent(indices); let d = e.max - e.min; return max(d.x, d.y) <= cap + 1e-4 }
+    var parts: [[Int]] = []
+    for component in detectorComponents(count: items.count, related: { detectorGroundRelated(clusters[items[$0].index], clusters[items[$1].index]) }) where component.count > 1 {
+      let indices = component.map { items[$0].index }.sorted { position[$0]! < position[$1]! }
+      if fits(indices) { parts.append(indices); continue }
+      // Over the cap: best-ranked members each gather the unassigned ones directly related to them while the union fits.
+      var taken = Set<Int>()
+      for lead in indices where !taken.contains(lead) {
+        var part = [lead]; taken.insert(lead)
+        for other in indices where !taken.contains(other) && detectorGroundRelated(clusters[lead], clusters[other]) && fits(part + [other]) {
+          part.append(other); taken.insert(other)
+        }
+        if part.count > 1 { parts.append(part) }
+      }
+    }
+    let wholes = Set(items.filter(\.whole).map(\.index))
+    for part in parts {
+      let n = part.reduce(0) { $0 + clusters[$1].n }, score = part.map { clusters[$0].maxScore }.max() ?? 0
+      let lead = part.first(where: { wholes.contains($0) }) ?? part[0]
+      guard n >= 3, score >= clusters[lead].entry.markThreshold else { continue }
+      let e = extent(part), d = e.max - e.min
+      var viewSum = SIMD2<Float>.zero
+      for i in part { if let v = clusters[i].view { viewSum += v * Float(clusters[i].n) } }
+      var m = clusters[lead]
+      // Centred on the union extent, as the wall pass does; the height stays the lead's.
+      let centre = (e.min + e.max) / 2
+      m.positionOverride = SIMD3(centre.x, m.position.y, centre.y)
+      m.n = n; m.maxScore = score; m.merged = true; m.mergedFrom = part.count
+      let flat = detectorFlatKeys.contains(m.entry.key ?? "")
+      m.sizeOverride = flat ? SIMD2(d.x, d.y) : SIMD2(max(d.x, d.y), part.map { clusters[$0].size.y }.max() ?? m.size.y)
+      m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
+      clusters[lead] = m
+      for i in part where i != lead { absorbed.insert(i) }
+    }
+  }
+}
+/// M9-1d A1c: how a point relates to live RoomPlan boxes. `inside`: within the box grown by 0.05 m; `edge`: outside that but within 0.15 m.
+enum DetectorOverlap: String { case inside = "roomPlan", edge = "roomPlanEdge" }
+func detectorRoomPlanOverlap(_ point: SIMD3<Float>, objects: [RoomColorObject]) -> (overlap: DetectorOverlap, objectId: String)? {
+  guard (0..<3).allSatisfy({ point[$0].isFinite }) else { return nil }
+  var best: (DetectorOverlap, String, Float)?
+  for object in objects where (0..<3).allSatisfy({ object.size[$0].isFinite && object.size[$0] > 0 }) {
+    let l = object.inverse * SIMD4(point, 1)
+    let outside = SIMD3(max(0, abs(l.x) - object.size.x / 2), max(0, abs(l.y) - object.size.y / 2), max(0, abs(l.z) - object.size.z / 2))
+    let grown = SIMD3(max(0, outside.x - 0.05), max(0, outside.y - 0.05), max(0, outside.z - 0.05))
+    let found: DetectorOverlap?
+    if simd_length(grown) == 0 { found = .inside } else if simd_length(outside) <= 0.15 { found = .edge } else { found = nil }
+    guard let found else { continue }
+    let distance = simd_length(outside)
+    if best == nil || (found == .inside && best!.0 == .edge) || (found == best!.0 && distance < best!.2) { best = (found, object.id, distance) }
+  }
+  return best.map { ($0.0, $0.1) }
+}
 /// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
 struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster] }
 /// Reasons in input order. First the wall boxes of box-like keys merge (`merged` for the absorbed ones). Clusters are then
@@ -453,6 +596,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
                       liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit) -> DetectorMarkPlan {
   var clusters = input, absorbed = Set<Int>()
   detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
+  detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual)
   var reasons = Array(repeating: "", count: clusters.count)
   for index in absorbed { reasons[index] = "merged" }
   // Walls compare by the resolved live wall, not the id of the first observation (RoomPlan re-identifies walls).
@@ -479,6 +623,8 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
         } else if key == detectorReflectionKey, let wall = hit.surfaceId,
           mirrorBoxes.contains(where: { $0.wall == wall && $0.box.contains(CGPoint(x: CGFloat(hit.local.x), y: CGFloat(hit.local.y))) }) {
           reason = "reflection"
+        } else if detectorIsTiny(cluster) {
+          reason = "tiny"
         } else if kept.contains(where: { other in
           other.kind == hit.kind && other.wall == hit.surfaceId && simd_distance(other.position, position) <= radius
             && (other.family == family || ((other.box.flatMap { a in box.map { detectorIoU(a, $0) } } ?? 0) >= 0.5))
@@ -528,7 +674,8 @@ func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot])
   guard let key = cluster.entry.key,
     let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: cluster.position, liveWalls: liveWalls) else { return nil }
   let mark = RoomMark(key: key, hit: hit, position: hit.worldPoint, arDeltaCm: nil, origin: .detected,
-    size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view, clusterId: cluster.clusterId)
+    size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view, clusterId: cluster.clusterId,
+    tier: cluster.tier, overlap: cluster.overlap)
   return mark.isFinite ? mark : nil
 }
 func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomDetectorClass,
@@ -573,34 +720,82 @@ func detectorApplyFit(rows: [[String: Any]], fit: RoomRigidFit?) -> [[String: An
     return result
   }
 }
+/// Decimals kept per member at the JSON boundary (M9-1d A4): 3 by default (metres, seconds, scores), 4 for quaternions and
+/// matrices, 6 for the rigid fit. Children inherit their parent's rule.
+let detectorJSONDecimals: [String: Int] = ["q": 4, "transform": 4, "fit": 6]
+/// M9-1d A1c at snapshot: every eligible, non-wall, non-flat cluster whose point lies inside (or within 0.15 m of) a live
+/// RoomPlan box gets tier `low` and the overlap kind; nothing is dropped. Wall items (curtains, art) are tested against
+/// their wall only, flat keys (rug, ceiling lights, spots) are exempt. Returns the number flagged.
+@discardableResult
+func detectorFlagRoomPlanOverlaps(_ clusters: inout [DetectorCluster], reasons: [String], objects: [RoomColorObject]) -> Int {
+  var flagged = 0
+  for index in clusters.indices where reasons[index] == "eligible" {
+    guard let key = clusters[index].entry.key, clusters[index].surface != "wall", !detectorFlatKeys.contains(key),
+      let hit = detectorRoomPlanOverlap(clusters[index].position, objects: objects) else { continue }
+    clusters[index].overlap = hit.overlap.rawValue; clusters[index].tier = "low"; flagged += 1
+  }
+  return flagged
+}
+/// M9-1d A1: a detection of a RoomPlan category is never ray-cast or fused into a cluster; it only votes a label (A2) and is logged.
+func detectorFusesDetection(_ entry: RoomDetectorClass?) -> Bool { entry?.roomPlanDuplicate != true }
 /// Strict numeric/string-only whitelist at the JSON boundary; never accepts arbitrary objects or buffers.
-func detectorJSONValue(_ value: Any) -> Any? {
-  if let n = value as? NSNumber { return n.doubleValue.isFinite ? n : nil }
+/// Non-integer floating values are rounded (`detectorJSONDecimals`); integers and booleans are untouched.
+func detectorJSONValue(_ value: Any, decimals: Int = 3) -> Any? {
+  if let n = value as? NSNumber {
+    guard n.doubleValue.isFinite else { return nil }
+    guard CFGetTypeID(n) != CFBooleanGetTypeID(), CFNumberIsFloatType(n as CFNumber) else { return n }
+    let scale = pow(10, Double(decimals)), rounded = (n.doubleValue * scale).rounded() / scale
+    return rounded.isFinite ? NSNumber(value: rounded) : nil
+  }
   if let s = value as? String { return String(s.prefix(256)) }
   if value is NSNull { return NSNull() }
-  if let array = value as? [Any] { return array.compactMap(detectorJSONValue) }
-  if let dict = value as? [String: Any] { return dict.compactMapValues(detectorJSONValue) }
+  if let array = value as? [Any] { return array.compactMap { detectorJSONValue($0, decimals: decimals) } }
+  if let dict = value as? [String: Any] {
+    var result: [String: Any] = [:]
+    for (key, child) in dict { if let kept = detectorJSONValue(child, decimals: detectorJSONDecimals[key] ?? decimals) { result[key] = kept } }
+    return result
+  }
   return nil
 }
+/// Row-array members the byte budget may thin, with their row caps and the stats counter that records dropped rows.
+let detectorThinnable: [(key: String, limit: Int, counter: String?)] = [
+  ("frames", 1500, "frameRowsDropped"), ("detections", 3000, "detectionRowsDropped"), ("clusters", 3000, nil),
+  ("voteRows", 2000, "voteRowsDropped"), ("poses", 1200, "poseRowsDropped"), ("observations", 1000, "observationRowsDropped"),
+  ("liveObjects", 11, nil)]  // 10 periodic snapshots plus the final one
+/// Optional members the byte budget may shed before the block is ever refused: the row arrays above thin to nothing, the rest drop whole.
+let detectorOptionalMembers = ["liveObjects", "observations", "poses", "voteRows", "roomPlanVotes", "liveWalls", "placementDebug"]
+let detectorByteCeiling = 1_000_000
 func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
   guard var result = detectorJSONValue(value) as? [String: Any] else { return nil }
   func thin(_ key: String, limit: Int) {
     guard let rows = result[key] as? [Any], rows.count > limit else { return }
     result[key] = detectorThinRows(rows, limit: limit)
-    if key == "frames" || key == "detections" {
+    if let counter = detectorThinnable.first(where: { $0.key == key })?.counter {
       var stats = result["stats"] as? [String: Any] ?? [:]
-      let counter = key == "frames" ? "frameRowsDropped" : "detectionRowsDropped"
       stats[counter] = (stats[counter] as? Int ?? 0) + rows.count - limit
       result["stats"] = stats
     }
   }
-  for key in ["frames", "detections", "clusters"] { thin(key, limit: key == "frames" ? 1500 : 3000) }
-  // Truncate rows before refusing; leave ample room below the 1 MB ceiling.
-  while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= 1_000_000 {
-    let keys = ["detections", "frames", "clusters"]
-    guard let key = keys.max(by: { ((result[$0] as? [Any])?.count ?? 0) < ((result[$1] as? [Any])?.count ?? 0) }),
-      let rows = result[key] as? [Any], !rows.isEmpty else { return nil }
-    thin(key, limit: rows.count / 2)
+  for item in detectorThinnable { thin(item.key, limit: item.limit) }
+  // The member with the most bytes goes first: row arrays lose half their rows, optional members that are not row arrays
+  // (votes, walls, placement diagnostics) are dropped whole. Only when nothing is left to shrink is the block refused.
+  let wholeOnly = detectorOptionalMembers.filter { name in !detectorThinnable.contains { $0.key == name } }
+  while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= detectorByteCeiling {
+    var candidates: [(key: String, thin: Bool, rows: Int, bytes: Int)] = []
+    for item in detectorThinnable {
+      if let rows = result[item.key] as? [Any], !rows.isEmpty, let bytes = try? JSONSerialization.data(withJSONObject: rows).count {
+        candidates.append((item.key, true, rows.count, bytes))
+      }
+    }
+    for name in wholeOnly {
+      if let value = result[name], let bytes = try? JSONSerialization.data(withJSONObject: [value]).count { candidates.append((name, false, 0, bytes)) }
+    }
+    guard let largest = candidates.max(by: { $0.bytes < $1.bytes }) else { return nil }
+    if largest.thin { thin(largest.key, limit: largest.rows / 2); continue }
+    result.removeValue(forKey: largest.key)
+    var stats = result["stats"] as? [String: Any] ?? [:]
+    stats["membersDropped"] = ((stats["membersDropped"] as? [Any]) ?? []) + [largest.key]
+    result["stats"] = stats
   }
   return JSONSerialization.isValidJSONObject(result) ? result : nil
 }

@@ -442,7 +442,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard let detector else { captureView.captureSession.stop(); return }
     let token = UUID()
     detectorSnapshotToken = token
-    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls, liveOpenings: liveOpenings) { [weak self] snapshot in
+    let liveObjects = frozenLiveRoom.map(roomCropObjects) ?? []
+    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls, liveOpenings: liveOpenings, liveObjects: liveObjects) { [weak self] snapshot in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.phase == .processing || self.phase == .preview else { return }
         var json = snapshot.json
@@ -486,13 +487,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     if var detectorResult {
       let matches = matchRoomWalls(live: liveWalls, processed: PlacementRoom(room).walls)
       let fit = fitRoomWalls(matches)
-      for key in ["clusters", "detections"] {
-        if let rows = detectorResult[key] as? [[String: Any]] {
-          detectorResult[key] = detectorApplyFit(rows: rows, fit: fit)
-        }
-      }
-      detectorResult["fit"] = ["matchedWalls": matches.count,
-        "byIdentifier": matches.filter { $0.byIdentifier }.count, "applied": fit != nil]
+      let mapping = frozenLiveRoom.map { roomCropProcessedIds(live: roomCropObjects($0), processed: roomCropObjects(room), liveWalls: liveWalls, processedWalls: placementWalls(room)) } ?? [:]
+      detectorResult = detectorFinishBlock(detectorResult, matches: matches, fit: fit, liveToProcessed: mapping)
       result["detector"] = detectorBoundedJSON(detectorResult)
     } else if detector != nil {
       // Confirm came before a late snapshot: say so instead of leaving the block silently empty.

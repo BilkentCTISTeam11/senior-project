@@ -345,6 +345,7 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   }
 }
 
-private func roomCropObjects(_ room: CapturedRoom) -> [RoomColorObject] {
+/// Shared with the vote board (M9-1d A2) and the detector snapshot: the live RoomPlan objects as numeric boxes.
+func roomCropObjects(_ room: CapturedRoom) -> [RoomColorObject] {
   room.objects.map { RoomColorObject(id: $0.identifier.uuidString, category: RoomCaptureSerializer.category($0.category), transform: $0.transform, size: $0.dimensions) }
 }

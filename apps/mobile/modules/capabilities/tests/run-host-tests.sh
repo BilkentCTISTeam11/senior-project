@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote crop surface color util scanstore  (default: all)
+# `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
+# (see docs/tasks/mobile/M8-01b-verification.md); it is skipped here.
+set -e
+here="$(cd "$(dirname "$0")" && pwd)"; ios="$here/../ios"; out="${TMPDIR:-/tmp}/keyif-host-tests"; mkdir -p "$out"
+cache="$out/module-cache"
+build() { # name, sources...
+  local name="$1"; shift
+  xcrun swiftc -Onone -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
+  "$out/$name"
+}
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+for t in "${want[@]}"; do
+  case $t in
+    detector)
+      build RoomDetectorTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomDetectorInput.swift" "$ios/DetectorModelStore.swift" "$here/RoomDetectorTests.swift" ;;
+    vote)
+      build RoomObjectVoteTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$here/RoomObjectVoteTests.swift" ;;
+    crop)
+      build RoomCropTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomCropStore.swift" "$ios/RoomScanStore.swift" \
+        "$here/RoomCropTests.swift" "$here/RoomCropGenTests.swift" ;;
+    surface)
+      build SurfacePlacementTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$here/SurfacePlacementTests.swift" ;;
+    color)
+      build RoomColorTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$here/RoomColorTests.swift" ;;
+    util)
+      build CaptureUtilitiesTests "$ios/CaptureUtilities.swift" "$here/CaptureUtilitiesTests.swift" ;;
+    scanstore)
+      build RoomScanStoreTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$here/RoomScanStoreTests.swift" ;;
+    *) echo "unknown test $t"; exit 2 ;;
+  esac
+done

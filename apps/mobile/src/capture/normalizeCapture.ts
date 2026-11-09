@@ -483,7 +483,10 @@ export function normalizeCapture(raw: CaptureResult): {
         category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false });
       // `det:<clusterId>` ties the saved object to the GEN photos the phone took of that cluster (M9-1c2).
       const clusterId = typeof mark.clusterId === 'string' && CLUSTER_ID.test(mark.clusterId) ? mark.clusterId.toLowerCase() : undefined;
-      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}) });
+      // Native A1c (M9-1d): the mark's point lies inside, or within 0.15 m of, a live RoomPlan box; kept, but low tier.
+      const lowTier = mark.tier === 'low';
+      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}),
+        ...(lowTier ? { tier: 'low' as const, ...(mark.overlap === 'roomPlan' || mark.overlap === 'roomPlanEdge' ? { overlap: mark.overlap } : {}) } : {}) });
       continue;
     }
     capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
@@ -541,6 +544,19 @@ export function normalizeCapture(raw: CaptureResult): {
           }
         : {}),
     });
+  }
+  // Safety net (M9-1d A1c): a detector floor item whose footprint centre lies inside a RoomPlan box is low tier, never dropped.
+  // Flat keys (rugs) lie under furniture legitimately; walls and ceilings are not furniture footprints.
+  for (const [index, object] of detectedObjects.entries()) {
+    const entry = detectedMeta[index];
+    if (!entry || entry.tier || object.anchor !== 'FLOOR' || FLAT_DETECTED_KEYS.includes(object.category)) continue;
+    const inside = capturedObjects.some((other) => {
+      if (other.source !== 'ROOMPLAN') return false;
+      const dx = object.position.x - other.position.x, dz = object.position.z - other.position.z;
+      const cos = Math.cos(other.rotationY), sin = Math.sin(other.rotationY);
+      return Math.abs(dx * cos - dz * sin) <= other.width / 2 && Math.abs(dx * sin + dz * cos) <= other.depth / 2;
+    });
+    if (inside) { entry.tier = 'low'; entry.overlap = 'roomPlan'; }
   }
   capturedObjects.push(...detectedObjects);
   meta.objects.push(...detectedMeta);

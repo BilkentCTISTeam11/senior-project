@@ -285,6 +285,9 @@ struct RoomMark {
   var view: SIMD2<Float>? = nil
   /// Detected only: the fused cluster's stable id (the saved object's sourceId is `det:<clusterId>`).
   var clusterId: String? = nil
+  /// Detected only (M9-1d A1c): `low` with `overlap` = `roomPlan` / `roomPlanEdge` when the point lies inside / within 0.15 m of a live RoomPlan box.
+  var tier: String? = nil
+  var overlap: String? = nil
   var isFinite: Bool {
     let numbers = position.array + hit.worldPoint.array + hit.normal.array
       + [hit.local.x, hit.local.y, hit.distance] + (arDeltaCm.map { [$0] } ?? [])
@@ -304,6 +307,8 @@ struct RoomMark {
       if let observations { value["n"] = observations }
       if let view, view.x.isFinite, view.y.isFinite { value["view"] = [view.x, view.y] }
       if let clusterId, UUID(uuidString: clusterId) != nil { value["clusterId"] = clusterId }
+      if tier == "low" { value["tier"] = "low" }
+      if let overlap, overlap == "roomPlan" || overlap == "roomPlanEdge" { value["overlap"] = overlap }
     }
     return value
   }

@@ -67,6 +67,17 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   smoke_detector: null,
 };
 const duplicates = new Set(["sofa", "armchair", "chair", "table", "bed", "wardrobe", "shelf", "cabinet", "tv_unit", "refrigerator", "oven", "dishwasher", "washing_machine", "dryer", "toilet", "bathtub", "television"]);
+/**
+ * Vote compatibility (M9-1d A2): the RoomPlan categories (`RoomCaptureSerializer.category`) whose box a RoomPlan-class detection may
+ * label. A detection of another category on that box is conflict evidence, not a label. Every `duplicates` class is listed;
+ * wardrobe, shelf, cabinet and tv_unit are the sub-types RoomPlan calls `storage`.
+ */
+export const ROOM_PLAN_CATEGORIES: Readonly<Record<string, readonly string[]>> = {
+  sofa: ['sofa'], armchair: ['sofa', 'chair'], chair: ['chair'], table: ['table'], bed: ['bed'],
+  wardrobe: ['storage'], shelf: ['storage'], cabinet: ['storage'], tv_unit: ['storage'],
+  refrigerator: ['refrigerator'], oven: ['oven'], dishwasher: ['dishwasher'], washing_machine: ['washerdryer'], dryer: ['washerdryer'],
+  toilet: ['toilet'], bathtub: ['bathtub'], television: ['television'],
+};
 /** Minimum max-score for a detected cluster to become a suggestion (M9-1a §7). */
 export const DETECTOR_DEFAULT_THRESHOLD = 0.7;
 /** Thresholds are clamped to [0.5, 1] here and in native: below the 0.5 placement score nothing is fused. */
@@ -111,6 +122,7 @@ export function detectorClassesJSON(locale: 'tr' | 'en'): string {
     const def = CAPTURE_REGISTRY.find((entry) => entry.key === key);
     return { cls, key, name: key ? captureKeyLabel(key, locale) : cls,
       anchors: def?.allowedAnchors ?? [], roomPlanDuplicate: duplicates.has(cls),
+      ...(duplicates.has(cls) && ROOM_PLAN_CATEGORIES[cls] ? { roomPlanCategories: ROOM_PLAN_CATEGORIES[cls] } : {}),
       threshold: detectorThreshold(cls), ...(GLASS_PRONE_CLASSES.includes(cls) ? { glassProne: true } : {}) };
   }));
 }

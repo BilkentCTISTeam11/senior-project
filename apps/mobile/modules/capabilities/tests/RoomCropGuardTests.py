@@ -116,6 +116,23 @@ class RoomCropGuardTests(unittest.TestCase):
             if re.search(r'result\[', line):
                 self.assertNotRegex(line, r'(?i)gen|cluster')
 
+    def test_vote_board_and_replay_log_hold_no_depth_or_pixels(self):
+        # M9-1d A4 / CON-12: the vote maths, its adapter and the detector's new raw-scan members hold numbers only.
+        for name in ('RoomObjectVoteMath.swift', 'RoomObjectVote.swift'):
+            text = (IOS / name).read_text(encoding='utf-8')
+            for token in ('CVPixelBuffer', 'capturedImage', 'sceneDepth', 'smoothedSceneDepth', 'ARFrame', 'CIImage', 'UIImage', 'Data('):
+                self.assertNotIn(token, text, f'{token} in {name}')
+        detector = (IOS / 'RoomDetector.swift').read_text(encoding='utf-8')
+        snapshot = function_body(detector, 'snapshot(')
+        for token in ('capturedImage', 'depth' + 'Map', 'CVPixelBuffer', 'pixel'):
+            self.assertNotIn(token, snapshot)
+        # The vote board belongs to the single-room detector; the home-capture files never reference it.
+        for path in sources():
+            if path.name.startswith(('Home', 'MultiRoomProbe')):
+                text = path.read_text(encoding='utf-8')
+                for token in ('RoomObjectVote', 'RoomVoteScene', 'roomPlanVotes'):
+                    self.assertNotIn(token, text, f'{token} in {path}')
+
 
 if __name__ == '__main__':
     unittest.main()

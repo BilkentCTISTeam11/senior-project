@@ -68,6 +68,17 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var preprocessing: [Double] = [], inference: [Double] = [], post: [Double] = []
   private var frameLog = DetectorRowLog(capacity: 1500)
   private var detectionLog = DetectorRowLog(capacity: 3000)
+  /// M9-1d A4: RoomPlan-class detections (they no longer reach `detections`), one pose per inferred frame, the camera model,
+  /// 30 s snapshots of the live RoomPlan objects and the vote board. Queue-owned, numbers only.
+  private var voteLog = DetectorRowLog(capacity: 2000)
+  private var poseLog = DetectorRowLog(capacity: 1500)
+  private var cameraJSON: [String: Any]?
+  private var liveObjectSnapshots: [[String: Any]] = []
+  private var lastLiveObjectSnapshot: Double?
+  private var votes = RoomObjectVoteBoard()
+  private var voteCost: [Double] = []
+  private var suppressedRoomPlan = 0
+  private var depthFrames = 0, depthSceneFrames = 0, depthSmoothedFrames = 0
   private var clusters: [DetectorCluster] = []
   private var thermalSeconds: [String: Double] = [:]
   private var thermalSince: Double?
@@ -160,13 +171,17 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     let normal: Bool
     if case .normal = sample.trackingState { normal = true } else { normal = false }
     let t = sample.timestamp, intrinsics = sample.intrinsics, camera = sample.cameraTransform, resolution = sample.imageResolution
+    let hasDepth = sample.hasSceneDepth, hasSmoothed = sample.hasSmoothedSceneDepth
+    let trackingCode: Int
+    switch sample.trackingState { case .normal: trackingCode = 0; case .limited: trackingCode = 1; case .notAvailable: trackingCode = 2 }
     let geometry = DetectorGeometry(width: CVPixelBufferGetWidth(sample.capturedImage), height: CVPixelBufferGetHeight(sample.capturedImage), orientation: rotation)
     let start = CACurrentMediaTime()
     // Synchronous copy/transform to OUR buffer, while tap owns the camera reference.
     let input = renderer.render(sample.capturedImage, geometry: geometry)
     let preprocessMs = (CACurrentMediaTime() - start) * 1000
     // Only geometry, numbers, a COW room and our derived model input survive. Never sample/capturedImage.
-    let snapshot = normal ? room.peek().map(PlacementRoom.init) : nil
+    let liveRoom = normal ? room.peek() : nil
+    let snapshot = liveRoom.map(PlacementRoom.init)
     queue.async { [self, input] in
       defer { lock.lock(); busy = false; lock.unlock() }
       guard active, let model, let input else { return }
@@ -187,17 +202,39 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         if let snapshot { placementDebug.sample(snapshot, t: t) }
         inferred += 1
         if !normal { unplacedTracking += 1 }
+        depthFrames += 1; if hasDepth { depthSceneFrames += 1 }; if hasSmoothed { depthSmoothedFrames += 1 }
+        if cameraJSON == nil {
+          cameraJSON = ["fx": intrinsics.columns.0.x, "fy": intrinsics.columns.1.y, "cx": intrinsics.columns.2.x, "cy": intrinsics.columns.2.y,
+            "imageW": resolution.width, "imageH": resolution.height, "sensorW": geometry.sensor.width, "sensorH": geometry.sensor.height,
+            "orientation": String(describing: rotation)]
+        }
+        let q = simd_quatf(camera).vector
+        poseLog.append(frame: inferred, rows: [["t": t, "p": [camera.columns.3.x, camera.columns.3.y, camera.columns.3.z], "q": [q.x, q.y, q.z, q.w], "tr": trackingCode]])
         // Numeric durations only: keep whole-scan percentiles/max even after log row caps.
         preprocessing.append(preprocessMs); inference.append(ms)
-        var frameDetections: [[String: Any]] = []
+        var frameDetections: [[String: Any]] = [], frameVoteRows: [[String: Any]] = []
         var overlay: [(CGRect, String)] = []
+        var voteDetections: [RoomVoteDetection] = [], vetoRects: [CGRect] = []
         for detection in decoded {
           let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
           let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
           guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
-          if deliver != nil, detection.score >= 0.7 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
+          // The overlay matches the product: RoomPlan categories get no box of their own (A1).
+          let roomPlanClass = !detectorFusesDetection(entry)
+          if deliver != nil, detection.score >= 0.7, !roomPlanClass { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
+          let normalised = CGRect(x: rect.minX / geometry.sensor.width, y: rect.minY / geometry.sensor.height, width: rect.width / geometry.sensor.width, height: rect.height / geometry.sensor.height)
           var row: [String: Any] = ["t": t, "cls": cls, "score": detection.score,
             "box": [rect.minX / geometry.sensor.width, rect.minY / geometry.sensor.height, rect.maxX / geometry.sensor.width, rect.maxY / geometry.sensor.height].map { ($0 * 1000).rounded() / 1000 }]
+          if roomPlanClass {
+            // A1: no ray-cast, no cluster. The detection only feeds the vote board and the replay log.
+            if normal, detection.score >= 0.5, entry?.key != nil, snapshot != nil { suppressedRoomPlan += 1 }
+            if normal, detection.score >= RoomVote.minScore, let entry, let key = entry.key {
+              voteDetections.append(RoomVoteDetection(cls: cls, key: key, categories: Set(entry.roomPlanCategories ?? []), score: detection.score, rect: normalised))
+            }
+            frameVoteRows.append(row)
+            continue
+          }
+          if RoomVote.vetoClasses.contains(cls), detection.score >= RoomVote.vetoScore { vetoRects.append(normalised) }
           if normal, detection.score >= 0.5, let entry, entry.key != nil,
             entry.anchors.first != "SURFACE", let snapshot {
             let point = geometry.sensorAnchor(detection.rect, key: entry.key, anchor: entry.anchors.first)
@@ -222,10 +259,22 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           frameDetections.append(row)
         }
         if let snapshot { publishClusterBoxes(walls: snapshot.walls, height: snapshot.ceiling - snapshot.floor) }
+        if let liveRoom {
+          let voteStart = CACurrentMediaTime()
+          let scene = RoomVoteScene(liveRoom)
+          votes.process(RoomVoteInput(t: t, camera: RoomCropCamera(transform: camera, intrinsics: intrinsics, resolution: SIMD2(Float(resolution.width), Float(resolution.height))),
+            objects: scene.objects, walls: scene.walls, openings: scene.openings, votes: voteDetections, vetoRects: vetoRects))
+          voteCost.append((CACurrentMediaTime() - voteStart) * 1000)
+          if liveObjectSnapshots.count < 10, lastLiveObjectSnapshot.map({ t - $0 >= 30 }) ?? true, !scene.objects.isEmpty {
+            lastLiveObjectSnapshot = t
+            liveObjectSnapshots.append(["t": t, "objects": scene.objects.map(roomVoteObjectRow)])
+          }
+        }
         let postMs = (CACurrentMediaTime() - postStart) * 1000
         post.append(postMs)
         frameLog.append(frame: inferred, rows: [["t": t, "n": decoded.count, "ms": ms, "preprocess": preprocessMs, "post": postMs]])
         detectionLog.append(frame: inferred, rows: frameDetections)
+        voteLog.append(frame: inferred, rows: frameVoteRows)
         if active { deliver?(DetectorOverlayResult(timestamp: t, sensor: geometry.sensor, boxes: overlay, frames: inferred, p95: detectorPercentile(inference, 0.95), count: decoded.count, status: status)) }
       } catch { /* Detection failure cannot fail or stop RoomPlan. */ }
     }
@@ -237,7 +286,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     var boxes: [DetectorClusterBox] = []
     for index in detectorRankOrder(clusters) {
       let c = clusters[index]
-      guard let key = c.entry.key, c.reason(manual: [], slots: 1) == "eligible" else { continue }
+      guard let key = c.entry.key, c.reason(manual: [], slots: 1) == "eligible", !detectorIsTiny(c) else { continue }
       var normal: SIMD3<Float>?
       if c.surface == "wall" {
         guard let hit = detectorSurfaceHit(surface: c.surface, surfaceId: c.surfaceId, position: c.position, liveWalls: walls) else { continue }
@@ -253,10 +302,13 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
   /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
   func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot] = [],
-                completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
+                liveObjects: [RoomColorObject] = [], completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
     queue.async { [self] in
       let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits)
-      let reasons = plan.reasons, marked = plan.clusters
+      let reasons = plan.reasons
+      var marked = plan.clusters
+      // A1c: low tier for detector marks inside (or within 0.15 m of) a live RoomPlan box; never dropped.
+      detectorFlagRoomPlanOverlaps(&marked, reasons: reasons, objects: liveObjects)
       let ranked = detectorRankOrder(marked)
       let eligible = ranked.filter { reasons[$0] == "eligible" }.map { marked[$0] }
       let rows = ranked.map { index -> [String: Any] in
@@ -265,6 +317,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
         if let id = c.surfaceId { row["surfaceId"] = id }
         row["clusterId"] = c.clusterId
+        if let overlap = c.overlap { row["overlap"] = overlap }
+        if let tier = c.tier { row["tier"] = tier }
         if c.merged {
           row["mergedFrom"] = c.mergedFrom
           // The lead's own observation before the merge, so a replay can rebuild the merge (fixes C2).
@@ -278,9 +332,35 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       func latency(_ values: [Double]) -> [String: Any] {
         ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
       }
-      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "keyLimits": keyLimits, "keyLimitDefault": detectorDefaultKeyLimit, "glassProneClasses": glassProne, "manualProximity": 0.5, "markLimit": detectorMarkLimit, "maxFrames": 1500, "maxDetectionRows": 3000],
-        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "liveOpenings": liveOpenings.filter(\.isFinite).count, "openingRejected": reasons.filter { $0 == "opening" }.count, "reflectionRejected": reasons.filter { $0 == "reflection" }.count, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
-        "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows])
+      let voteRows = votes.rows(final: liveObjects)
+      var finalObjects: [[String: Any]] = liveObjectSnapshots
+      if !liveObjects.isEmpty { finalObjects.append(["final": true, "objects": liveObjects.map(roomVoteObjectRow)]) }
+      let liveWallRows = liveWalls.map { ["id": $0.identifier, "x": $0.x, "y": $0.y, "z": $0.z, "yaw": $0.yaw, "width": $0.width, "height": $0.height, "depth": $0.depth] as [String: Any] }
+      var settings: [String: Any] = ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3]
+      settings["markScore"] = detectorDefaultMarkScore; settings["markThresholds"] = thresholds; settings["keyLimits"] = keyLimits
+      settings["keyLimitDefault"] = detectorDefaultKeyLimit; settings["glassProneClasses"] = glassProne; settings["manualProximity"] = 0.5
+      settings["markLimit"] = detectorMarkLimit; settings["maxFrames"] = 1500; settings["maxDetectionRows"] = 3000
+      settings["maxVoteRows"] = 2000; settings["maxPoseRows"] = 1500; settings["vote"] = RoomVote.settingsJSON
+      settings["groundMerge"] = ["gap": detectorGroundGap, "capDefault": detectorGroundCapDefault, "caps": detectorGroundCaps] as [String: Any]
+      settings["minSize"] = ["default": [detectorDefaultMinSize.x, detectorDefaultMinSize.y], "keys": detectorMinSizes.mapValues { [$0.x, $0.y] }] as [String: Any]
+      var stats: [String: Any] = ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking]
+      stats["liveOpenings"] = liveOpenings.filter(\.isFinite).count
+      stats["openingRejected"] = reasons.filter { $0 == "opening" }.count; stats["reflectionRejected"] = reasons.filter { $0 == "reflection" }.count
+      stats["preprocess"] = latency(preprocessing); stats["inference"] = latency(inference); stats["post"] = latency(post)
+      stats["frameRowsDropped"] = frameLog.rowsDropped; stats["detectionRowsDropped"] = detectionLog.rowsDropped
+      stats["voteRowsDropped"] = voteLog.rowsDropped; stats["poseRowsDropped"] = poseLog.rowsDropped
+      stats["thermalSeconds"] = thermalSeconds; stats["modelLoadMs"] = loadMs
+      stats["tinyRejected"] = reasons.filter { $0 == "tiny" }.count; stats["groundMerged"] = reasons.filter { $0 == "merged" }.count
+      stats["overlapLow"] = marked.indices.filter { reasons[$0] == "eligible" && marked[$0].tier == "low" }.count
+      stats["depth"] = ["frames": depthFrames, "framesWithSceneDepth": depthSceneFrames, "framesWithSmoothed": depthSmoothedFrames] as [String: Any]
+      stats["votes"] = votes.statsJSON(rows: voteRows, suppressedRoomPlan: suppressedRoomPlan, costMs: latency(voteCost))
+      var block: [String: Any] = ["model": modelInfo, "settings": settings, "stats": stats, "placementDebug": placementDebug.json]
+      block["status"] = status as Any? ?? NSNull()
+      block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = rows
+      block["camera"] = cameraJSON as Any? ?? NSNull(); block["poses"] = poseLog.rows; block["voteRows"] = voteLog.rows
+      block["liveObjects"] = finalObjects; block["liveWalls"] = liveWallRows; block["roomPlanVotes"] = voteRows
+      block["roomPlanOrphans"] = votes.orphans; block["roomPlanOverlaps"] = detectorRoomPlanOverlaps(liveObjects)
+      let json = detectorBoundedJSON(block)
       completion(DetectorSnapshot(json: json, eligible: eligible))
     }
   }
@@ -297,7 +377,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     finishSampling()
     queue.async { [self] in
       if let leased { DetectorModelLease.release(leased) }; leased = nil
-      model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
+      model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll()
+      voteLog = DetectorRowLog(capacity: 2000); poseLog = DetectorRowLog(capacity: 1500); cameraJSON = nil; liveObjectSnapshots.removeAll(); lastLiveObjectSnapshot = nil
+      votes = RoomObjectVoteBoard(); voteCost.removeAll() }
   }
 }
 

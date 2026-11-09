@@ -1,5 +1,5 @@
 import { CAPTURE_REGISTRY, captureKeyLabel } from '@keyif/scene-schema';
-import { DETECTOR_CLASSES, DETECTOR_KEY_LIMITS, GLASS_PRONE_CLASSES, detectorClassesJSON, detectorKeyLimitsJSON } from '../capture/detectorClasses';
+import { DETECTOR_CLASSES, DETECTOR_KEY_LIMITS, GLASS_PRONE_CLASSES, ROOM_PLAN_CATEGORIES, detectorClassesJSON, detectorKeyLimitsJSON } from '../capture/detectorClasses';
 import { pickableCaptureKey } from '../capture/markDefaults';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScanV2 } from '../capture/sample';
@@ -45,4 +45,18 @@ it('sends per-key caps as overrides in native bounds, with the shared spotlight 
     expect(Number.isInteger(cap) && cap >= 1 && cap <= 40).toBe(true);
   }
   expect(Buffer.byteLength(detectorKeyLimitsJSON())).toBeLessThan(1024);
+});
+
+it.each(['tr', 'en'] as const)('ships the RoomPlan vote compatibility matrix for every RoomPlan-class detector label (%s)', (locale) => {
+  const rows: { cls: string; roomPlanDuplicate: boolean; roomPlanCategories?: string[] }[] = JSON.parse(detectorClassesJSON(locale));
+  const duplicates = rows.filter((row) => row.roomPlanDuplicate);
+  expect(duplicates.length).toBeGreaterThan(10);
+  for (const row of duplicates) expect(row.roomPlanCategories?.length).toBeGreaterThan(0);
+  for (const row of rows.filter((row) => !row.roomPlanDuplicate)) expect(row).not.toHaveProperty('roomPlanCategories');
+  const byClass = Object.fromEntries(rows.map((row) => [row.cls, row.roomPlanCategories]));
+  expect(byClass.wardrobe).toEqual(['storage']);
+  expect(byClass.tv_unit).toEqual(['storage']);
+  expect(byClass.armchair).toEqual(['sofa', 'chair']);
+  expect(Object.keys(ROOM_PLAN_CATEGORIES).sort()).toEqual(duplicates.map((row) => row.cls).sort());
+  expect(Buffer.byteLength(detectorClassesJSON(locale))).toBeLessThan(16 * 1024);
 });
