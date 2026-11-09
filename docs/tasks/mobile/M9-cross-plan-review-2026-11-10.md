@@ -67,10 +67,14 @@ the tracks**, not by any one track: the pieces that would make a scan look like 
 Deprioritise until the salon reaches about 4/5: P3-8 buildings, P3-9 exterior, P3-5 resume, stair visual detail,
 further generation trials beyond the one pending SF3D comparison.
 
-## Owner decisions needed
+## Owner decisions (2026-11-10)
 
-1. Approve the order above (joins first).
-2. Room quota: 10 rooms vs a 17-room home.
-3. Resume later: out of the first release?
-4. Accept a generic category model (exact size, scanned colour) where nothing matches, below the 90-95 % bar?
-5. Extend the test-account photo exception (CON-12) to home scans.
+1. The order above is approved ("bu sırayı onaylıyorum"). Findings and order were sent to the P3 and LV windows.
+2. Room quota: may be raised ("oda kotasını arttırabiliriz"); no number given, the P3 window proposes the rule.
+3. Resume later (P3-5): left to the M9 window's judgment. Decision: out of the first release (XL, no world map
+   stored, per-session frames); revisit after the merge.
+4. Generic category model where nothing matches: accepted **up to a threshold** ("belli bir eşiğe kadar kabul
+   edelim"). The threshold is not set yet: M9 proposes it from data (likeness score of the best library or category
+   model per object, shown to the owner on his salon) before anything is placed automatically.
+5. The test-account photo exception (CON-12 carve-out) is extended to home scans, test accounts only. KVKK documents
+   and consent v4 are still required before any customer.
