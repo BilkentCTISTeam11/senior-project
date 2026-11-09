@@ -167,9 +167,13 @@ function WindowFills({
       [...fittedOpeningIds(room, scene, products, draftOpeningId)].filter((id) => glass.has(id)),
     );
     const glazedOpenings = new Map<string, number>();
+    const openGlazedOpenings = new Map<string, number>();
     for (const o of room.openings) {
       const share = loaded.has(o.id) ? glassShare(glass.get(o.id)!, o.width, o.height) : 0;
       if (share > 0) glazedOpenings.set(o.id, share);
+      // CV2-16g1b-1b-render: a sürme still shows its fixed glazed pane when open, so its open fill is scaled by that share.
+      const openBounds = loaded.has(o.id) ? glass.get(o.id)!.openBounds : null;
+      if (openBounds) openGlazedOpenings.set(o.id, glassShare({ bounds: openBounds }, o.width, o.height));
     }
     const curtains = new Map<string, number>();
     for (const item of scene.items) {
@@ -181,6 +185,7 @@ function WindowFills({
       max,
       fittedOpeningIds: loaded,
       glazedOpenings,
+      openGlazedOpenings,
       openDoors,
       curtains,
     });

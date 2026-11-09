@@ -17,6 +17,11 @@ export interface OpeningGlass {
   /** Union bounds of the model's glass meshes in the opening's local frame (x along the wall, y up, both
    *  from its centre, door shut), or null when the model has no glass. */
   bounds: OpeningRect | null;
+  /**
+   * CV2-16g1b-1b-render: a sliding IN_FRAME door's glass bounds with its moving pane aside (the fixed pane stays glazed), in the same frame as
+   * `bounds`. Absent for every other product; the window fill then gives an open door the full fill.
+   */
+  openBounds?: OpeningRect | null;
 }
 
 type Entry = { token: number; glass: OpeningGlass };
