@@ -309,3 +309,51 @@ and the dollhouse follow. Add a second stair between two other rooms, then delet
 - **Parts (rev 2).** c1 engine (minAreaRect, defaults, fit, nudge/rotate/flip, stairEditor reducer); c2a mobile
   (API wrappers, card, editor without plan: spaces, type, steppers, warnings, save/delete); c2b mobile (plan preview,
   tap, fit/nudge/rotate/flip, upper toggle, steps mode); c3 web (all of it).
+
+---
+
+# P3-6d — Stairwell opening in the upper floor (spec rev 1, 2026-11-09)
+
+**Origin.** E20 (owner, 2026-11-09): "floordan grounda açıklık görünmüyor" — the dollhouse shows the upper floor
+slab solid over the stair. Rev 2 R3 kept `HEADROOM` off until the opening exists.
+
+## d1. Today (verified)
+- The upper-level plan draws the stair footprint dashed with a solid top edge (P3-6b); nothing cuts the upper floor.
+- `homeDollhouse` extrudes each room with `extrudeRoom`; floors are triangulated by `triangulate` (ear clipping,
+  simple polygons only, `extrude.ts:201`). There is no polygon boolean or hole support in scene-engine.
+- P3-0 §3 planned a `HomeVoid` table for double-height spaces; not built.
+
+## d2. Design
+### D1 Derived stairwell (no new table)
+- `stairwellOpening(layout, params, upperY, slab = 0.20)` → polygons (home frame) on the upper floor: the plan area
+  of every tread, landing and top landing whose walking surface lies less than `2.00 m` below the underside of the
+  upper slab (`upperY − slab − treadY < 2.0`), merged per flight into rectangles in the flight frame, plus the top
+  landing. A stair entirely under 2.0 m clearance gives its whole footprint. Nothing is stored; it is recomputed from
+  params, so editing the stair moves the opening.
+- `HEADROOM` warning returns: for each tread outside the opening, clear height = `upperY − slab − treadY`; warn when
+  < 2.0 m (it can only happen if a user shrinks the opening later; with the derived opening it is a consistency check).
+  Value = the smallest clearance.
+
+### D2 Floors with openings (`extrudeRoom` input or a post-step in `homeDollhouse`)
+- For each upper-level room whose polygon intersects a stairwell opening: the floor (top, bottom, side bands) is built
+  from `room polygon − opening`. Implementation: polygon minus a convex polygon as the union of disjoint
+  `polygon ∩ convex region` pieces (Sutherland–Hodgman), each triangulated with the existing `triangulate`; the
+  opening's own edges get a slab-thickness side band (the cut edge seen from below).
+- Walls are not cut. Rooms not touched by an opening keep the current meshes (no change, same test output).
+
+### D3 Plan
+- Upper level: draw the opening outline (solid, thin) in place of the dashed full footprint; keep the dashed parts of
+  the footprint outside the opening (the stair under the slab) and the "Aşağı" arrow. Lower level: unchanged.
+
+### D4 Out of scope
+Double-height spaces and galleries (`HomeVoid`), railings around the opening (with handrails), user-edited openings.
+
+## d3. Parts
+| Part | Content |
+|---|---|
+| d1 | engine: `stairwellOpening`, HEADROOM, polygon-minus-convex helper, dollhouse floor cut, plan opening, tests |
+| d2 | web + mobile drawing of the opening outline; dollhouse uses the cut floors (web renders meshes as given) |
+
+## d4. Phone test (E22)
+"Evim": in 3B with both levels shown, the upper floor has a hole over the stair; looking down through it shows the
+flight. The upper plan shows the opening outline. Editing the stair moves the hole.
