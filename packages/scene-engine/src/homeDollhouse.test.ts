@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { WALL_THICKNESS } from './extrude';
-import { homeDollhouse, type DollhouseInput, type DollhouseSpace, type DollhouseParts } from './homeDollhouse';
+import { homeDollhouse, isDollhouseDrawable, type DollhouseInput, type DollhouseSpace, type DollhouseParts } from './homeDollhouse';
 import type { MeshData } from './extrude';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 
@@ -148,5 +148,14 @@ describe('homeDollhouse', () => {
     for (let i = 1; i < pos.length; i += 3) expect(pos[i]).toBeCloseTo(0.2, 6);
     expect(r.parts.raisedRisers.length).toBeGreaterThan(0);
     expect(r.parts.raisedRisers.every((m) => m.positions.length > 0)).toBe(true);
+  });
+});
+
+describe('isDollhouseDrawable', () => {
+  it('matches what homeDollhouse draws', () => {
+    const levels = [{ id: 'L0', elevation: 0 }];
+    expect(isDollhouseDrawable(space('ok'), levels)).toBe(true);
+    expect(isDollhouseDrawable(space('np', { placed: false }), levels)).toBe(false);
+    expect(isDollhouseDrawable(space('ok'), [{ id: 'other', elevation: 0 }])).toBe(false);
   });
 });

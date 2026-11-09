@@ -1,4 +1,5 @@
 import type { Room } from '@keyif/api-client';
+import { isDollhouseDrawable, type DollhouseInput } from '@keyif/scene-engine';
 import type { HomeConnectionView, HomeDetail, HomeSummary } from './homeCapture.api';
 
 /** P3-2e: pure helpers for My Rooms sections and the home screen. */
@@ -58,4 +59,10 @@ export function levelsWithSpaces(home: Pick<HomeDetail, 'levels' | 'spaces'>, lo
     level,
     spaces: home.spaces.filter((space) => space.levelId === level.id).sort((a, b) => a.room.name.localeCompare(b.room.name, locale)),
   }));
+}
+
+/** P3-3c: the 3B view needs at least one space the dollhouse would draw (same rule as `homeDollhouse`). */
+export function hasDollhouseRooms(home: HomeDetail): boolean {
+  const input = home as unknown as DollhouseInput;
+  return input.spaces.some((s) => isDollhouseDrawable(s, input.levels));
 }

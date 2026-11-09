@@ -12,13 +12,13 @@ import { parseWebToHost, type HostToWeb } from '../editor/protocol';
 import { X } from 'lucide-react-native';
 import { AppBar, IconButton } from '../ui';
 import { colors } from '../theme';
-import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelPrefix } from './model';
+import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
-export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPrefix; path: string; title: string; close: () => void }) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected }: { prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string) => void }) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -46,7 +46,7 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
   const leave = useCallback(() => { clear(); close(); }, [clear, close]);
   const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected });
   const { ready, resetReady, onMessage, back } = bridge;
   const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
     if (!fresh) { fail(); return; }

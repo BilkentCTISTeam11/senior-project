@@ -5,10 +5,10 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 import { parseWebToHost, type HostToWeb, type WebToHost } from '../editor/protocol';
 import { useHostBridge } from '../embed/useHostBridge';
-import { createPanelActions, type PanelPrefix } from './model';
+import { createPanelActions, type PanelScope } from './model';
 
-export function usePanelBridge(prefix: PanelPrefix, send: (message: HostToWeb) => void, options: {
-  reload: () => void; close: () => void; fail: () => void;
+export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string) => void;
 }) {
   const callbacks = useRef({ send, options });
   useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
@@ -40,6 +40,7 @@ export function usePanelBridge(prefix: PanelPrefix, send: (message: HostToWeb) =
   }, [prefix]);
   const onPageMessage = useCallback((message: WebToHost) => {
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
+    else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId);
     else if (message.type === 'error') callbacks.current.options.fail();
   }, [cancelBack]);
   const onAuthError = useCallback(() => callbacks.current.options.fail(), []);

@@ -1,0 +1,126 @@
+import type * as ReactModule from 'react';
+import type * as NativeModule from 'react-native';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { ActionSheetIOS, Linking } from 'react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import type { WebViewProps } from 'react-native-webview';
+import HomeDollhouseScreen from '../app/homes/[id]/3d';
+import HomeScreen from '../app/homes/[id]';
+import { useHome } from '../capture/homeCapture.api';
+import { hasDollhouseRooms } from '../capture/savedHomes';
+import { openRoom } from '../rooms/openRoom';
+import { queryClient } from '../api/queryClient';
+import { WEB_URL } from '../config';
+import { originOf } from '../embed/bridge';
+import i18n from '../i18n';
+
+let mockProps: WebViewProps;
+jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
+jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
+jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
+jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) }, useLocalSearchParams: jest.fn(),
+  useFocusEffect: jest.fn((callback: () => void) => jest.requireActual<typeof ReactModule>('react').useEffect(callback, [callback])),
+}));
+jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: jest.fn().mockResolvedValue('tok'), refresh: jest.fn() }) } }));
+jest.mock('../capture/homeCapture.api', () => ({ ...jest.requireActual('../capture/homeCapture.api'), useHome: jest.fn() }));
+jest.mock('../capture/SavedRoomOpenings', () => ({ SavedRoomOpenings: ({ spaceId }: { spaceId: string }) => jest.requireActual<typeof ReactModule>('react').createElement(jest.requireActual<typeof NativeModule>('react-native').Text, { testID: 'openings' }, spaceId) }));
+jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('react-native-webview', () => ({ WebView: jest.requireActual<typeof ReactModule>('react').forwardRef((props: WebViewProps, ref: React.Ref<unknown>) => {
+  mockProps = props;
+  jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn(), reload: jest.fn() }), []);
+  return jest.requireActual<typeof ReactModule>('react').createElement(jest.requireActual<typeof NativeModule>('react-native').View, { testID: 'native-3d' });
+}) }));
+
+const origin = originOf(WEB_URL)!;
+const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
+const space = (id: string, roomId: string, name: string, extra: Record<string, unknown> = {}, invalid = false) => ({
+  id, levelId: 'l1', kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
+  room: { id: roomId, name, invalid, ceilingHeight: 2.6, floorPolygon: invalid ? [] : square, openings: [], structures: [], structureOpenings: [] }, ...extra,
+});
+const home = (spaces: ReturnType<typeof space>[]) => ({ id: 'h1', name: 'My flat', customName: null, createdAt: 'x', updatedAt: 'x', levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }], spaces, connections: [] });
+const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}><SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider></QueryClientProvider>;
+const mockHome = (data: unknown) => (useHome as jest.Mock).mockReturnValue({ data, isError: false, refetch: jest.fn() });
+const message = (data: unknown) => act(() => mockProps.onMessage?.({ nativeEvent: { url: `${origin}/embed/home/h1`, data: JSON.stringify(data) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'h1' });
+  await i18n.changeLanguage('en');
+});
+afterEach(async () => { await cleanup(); jest.restoreAllMocks(); });
+
+describe('3B button on the home screen', () => {
+  it('shows with a placed valid room and pushes the 3d route', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    await fireEvent.press(screen.getByLabelText('3D view'));
+    expect(router.push).toHaveBeenCalledWith('/homes/h1/3d');
+  });
+  it('hides when no room is placed and valid', async () => {
+    mockHome(home([space('s-a', 'r-a', 'A', { placed: false }), space('s-b', 'r-b', 'B', {}, true)]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    expect(screen.queryByLabelText('3D view')).toBeNull();
+    expect(hasDollhouseRooms(home([space('s-a', 'r-a', 'A', { placed: false })]) as never)).toBe(false);
+  });
+});
+
+describe('3D screen', () => {
+  it('loads the embed URL with origin trust and the home name as title', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('native-3d')).toBeTruthy());
+    expect(screen.getByText('My flat')).toBeTruthy();
+    expect(mockProps.source).toEqual({ uri: `${WEB_URL}/embed/home/h1?v=x` });
+    expect(mockProps.injectedJavaScriptBeforeContentLoaded).toContain(`if (location.origin === ${JSON.stringify(origin)})`);
+    const request = (url: string, top = true) => mockProps.onShouldStartLoadWithRequest?.({ url, isTopFrame: top } as Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0]);
+    expect(request(`${origin}/embed/home/h1`)).toBe(true);
+    expect(request(`${origin}/embed/home/h1?v=x`)).toBe(true);
+    expect(request(`${origin}/vendor`)).toBe(false);
+    expect(request(`${origin}/embed/home/other`)).toBe(false);
+    expect(request('https://evil.example/embed/home/h1')).toBe(false);
+  });
+  it('changes the source URL when the home updatedAt changes, and waits while loading', async () => {
+    (useHome as jest.Mock).mockReturnValue({ data: undefined, isError: false, refetch: jest.fn() });
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    expect(screen.queryByTestId('native-3d')).toBeNull();
+    mockHome({ ...home([space('s-a', 'r-a', 'Atelier')]), updatedAt: '2026-11-09T10:00:00Z' });
+    await screen.rerender(<HomeDollhouseScreen />);
+    await waitFor(() => expect(mockProps.source).toEqual({ uri: `${WEB_URL}/embed/home/h1?v=2026-11-09T10%3A00%3A00Z` }));
+    mockHome({ ...home([space('s-a', 'r-a', 'Atelier')]), updatedAt: '2026-11-09T11:00:00Z' });
+    await screen.rerender(<HomeDollhouseScreen />);
+    await waitFor(() => expect(mockProps.source).toEqual({ uri: `${WEB_URL}/embed/home/h1?v=2026-11-09T11%3A00%3A00Z` }));
+  });
+  it('falls back to the 3B title while the home is not cached', async () => {
+    (useHome as jest.Mock).mockReturnValue({ data: undefined, isError: true, refetch: jest.fn() });
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('3D view')).toBeTruthy());
+  });
+  it('opens the action sheet for a valid selected space and runs its actions', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a' });
+    const [options, select] = jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)!;
+    expect(options.options).toEqual(expect.arrayContaining(['Openings and walls', 'Open in editor', 'Rename']));
+    await act(() => select(options.options.indexOf('Open in editor')));
+    expect(openRoom).toHaveBeenCalledWith({ id: 'r-a', name: 'Atelier' });
+    await act(() => select(options.options.indexOf('Openings and walls')));
+    expect(screen.getByTestId('openings')).toBeTruthy();
+  });
+  it('ignores a foreign, invalid or unknown space id and untrusted senders', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-bad', 'r-bad', 'Bad', {}, true)]));
+    await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 'foreign' });
+    await message({ type: 'homeRoom/selected', spaceId: 's-bad' });
+    await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/selected', spaceId: 's-a' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
+    expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
+  });
+});

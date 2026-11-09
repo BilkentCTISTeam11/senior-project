@@ -109,6 +109,13 @@ export const router = createBrowserRouter([
     }),
   },
   {
+    path: '/embed/home/:id',
+    lazy: async () => {
+      const { EmbedHomeView } = await import('./embed/EmbedHomeView');
+      return { Component: EmbedHomeView };
+    },
+  },
+  {
     path: '/',
     element: (
       <CommerceOnly>

@@ -86,6 +86,12 @@ function drawable(s: DollhouseSpace): boolean {
   );
 }
 
+/** The exact rule `homeDollhouse` uses to draw a space: known level with a finite elevation, placed, valid, sane polygon. */
+export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id: string; elevation: number }[]): boolean {
+  const level = levels.find((l) => l.id === space.levelId);
+  return level !== undefined && finite(level.elevation) && drawable(space);
+}
+
 /**
  * The dollhouse of a home: every placed, valid room extruded once in its own frame (walls full height, no ceilings),
  * with the transform that places it in the home frame. A room whose extrusion throws is skipped.
@@ -95,8 +101,8 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
   const rooms: DollhouseRoomGeometry[] = [];
   let b: DollhouseBounds | null = null;
   for (const s of input.spaces) {
-    const levelElevation = elevationOf.get(s.levelId);
-    if (levelElevation === undefined || !finite(levelElevation) || !drawable(s)) continue;
+    if (!isDollhouseDrawable(s, input.levels)) continue;
+    const levelElevation = elevationOf.get(s.levelId)!;
     const r = s.room;
     let geometry;
     let walls: WallSegment[];

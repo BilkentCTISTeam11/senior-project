@@ -42,6 +42,7 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
     windowSec: z.number().positive(),
     sample: z.number().int().nonnegative(),
   }),
+  z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
