@@ -1,6 +1,7 @@
-import { StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import { spaceToHome, StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { HomePlanConnection, HomePlanLevel, HomePlanSpace } from './homePlan';
-import { stairwellObstruction, stairwellOpening } from './stairwell';
+import { stairwellObstruction, stairwellOpening, stairwellWarn } from './stairwell';
+import { stairRailings, type StairRailingsGeometry } from './stairRailings';
 import { stairWellGeometry, type StairWellGeometry } from './stairWellGeometry';
 import { stairLayout, stairWarnings, type StairLayout, type StairWarning } from './stairs';
 
@@ -28,6 +29,8 @@ export interface HomeStair {
   stairwell: Vec2[][];
   /** P3-6e: the well of a U stair (region, mode geometry, derived); null without a layout or well (not a U with a gap). */
   well: StairWellGeometry | null;
+  /** P3-6e e3: railings, newels, wall handrail and the upper stairwell guard (derived); null without railings. */
+  railings: StairRailingsGeometry | null;
   warnings: StairWarning[];
 }
 
@@ -70,6 +73,7 @@ export function homeStairs<S extends HomePlanSpace>(
       layout: null,
       stairwell: [],
       well: null,
+      railings: null,
       warnings: [],
     };
     out.push(stair);
@@ -104,12 +108,29 @@ export function homeStairs<S extends HomePlanSpace>(
         if (!o) byY.set(y, (o = y === upperY ? stair.stairwell : stairwellOpening(layout, y, { exclude })));
         under += stairwellObstruction(o, sp);
       }
+      try {
+        const upperWalls: [Vec2, Vec2][] = [];
+        for (const sp of input.spaces) {
+          if (sp.levelId !== lb.id || !sp.placed || sp.room.invalid || !finite(sp.elevation) || !finite(sp.x) || !finite(sp.z) || !finite(sp.rotationY)) continue;
+          if (sp.room.floorPolygon.length < 3 || !drawable(sp)) continue;
+          const poly = sp.room.floorPolygon.map((q): Vec2 => {
+            const hp = spaceToHome(sp, lb.elevation, [q[0], q[1]]);
+            return [hp.x, hp.z];
+          });
+          poly.forEach((q, i) => upperWalls.push([q, poly[(i + 1) % poly.length]!]));
+        }
+        stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well, stairwell: stair.stairwell, upperWalls });
+      } catch (e) {
+        stairwellWarn('railings failed; the stair keeps none', e);
+        stair.railings = null;
+      }
       if (under > 0) stair.warnings.push({ code: 'STAIRWELL_UNDER_WALL', value: under });
     } catch {
       stair.layout = null;
       stair.params = null;
       stair.stairwell = [];
       stair.well = null;
+      stair.railings = null;
     }
   }
   return out;
@@ -141,6 +162,8 @@ export type PlanStair =
       labelPoint: Vec2;
       /** P3-6e: the column / low wall / full infill in the well (outline rings, home frame); absent for OPEN or no well. */
       well?: PlanStairWell;
+      /** P3-6e e3: plan lines of the side railings and a low-wall handrail (home frame polylines); empty without railings. */
+      railings: Vec2[][];
     }
   | {
       connectionId: string;
@@ -157,6 +180,8 @@ export type PlanStair =
       labelPoint: Vec2;
       /** P3-6e: only COLUMN and FULL, which pass through this floor (a low wall stops below it). */
       well?: PlanStairWell;
+      /** P3-6e e3: plan lines of the stairwell guard on this level (home frame polylines); empty without a guard. */
+      railings: Vec2[][];
     };
 
 export interface PlanStairWell {
@@ -213,6 +238,7 @@ function lowerPlanStair(s: HomeStair): PlanStair | null {
     breakLine,
     arrow: layout.arrow,
     labelPoint: layout.arrow[0]!,
+    railings: s.railings?.planLines.lower ?? [],
     ...(planWell(s, false) ? { well: planWell(s, false)! } : {}),
   };
 }
@@ -228,6 +254,7 @@ function upperPlanStair(s: HomeStair): PlanStair {
     topEdge: layout.topEdge,
     arrow,
     labelPoint: arrow[0]!,
+    railings: s.railings?.planLines.upper ?? [],
     ...(planWell(s, true) ? { well: planWell(s, true)! } : {}),
   };
 }

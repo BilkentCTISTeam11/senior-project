@@ -187,6 +187,9 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       mesh = stairMesh(s.layout, s.params);
       // P3-6e: the column / wall / solid of the well is merged into the stair mesh (one draw, no UI change).
       if (s.well?.mesh) mesh = mergeMeshes([mesh, s.well.mesh]);
+      // P3-6e e3: railings, newels, wall handrail and the stairwell guard likewise.
+      const rail = s.railings?.mesh;
+      if (rail) mesh = mergeMeshes([mesh, rail]);
     } catch {
       continue;
     }
