@@ -753,10 +753,11 @@ export function VendorProductEditPage() {
         )}
 
         <FormSection tab="basic" title={t('surfaceProducts.kind')}>
-          <fieldset>
-            <legend>{t('surfaceProducts.kind')}</legend>
+          <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
+            {/* The section title already shows the label; the legend stays for screen readers. */}
+            <legend className="sr-only">{t('surfaceProducts.kind')}</legend>
             {(['OBJECT', 'SURFACE'] as const).map((kind) => (
-              <label key={kind} className="mr-4 inline-flex gap-2">
+              <label key={kind} className="inline-flex min-h-11 items-center gap-2">
                 <input
                   type="radio"
                   name="productKind"
