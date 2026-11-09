@@ -1,8 +1,10 @@
 import { useNavigate } from 'react-router';
+import { AlertCircle, Check, LayoutGrid } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
 import { useAuthStore } from '../auth/auth.store';
+import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
 import type { BudgetSplit, ChatMessage, Fit, Placement } from './chat.api';
 
 const uuid = z.string().uuid();
@@ -59,21 +61,33 @@ export function DesignCards({
   const { t } = useTranslation();
   const userId = useAuthStore((state) => state.principal?.id);
   return (
-    <div className="space-y-3">
+    <div className="mt-3 space-y-3 empty:hidden">
       {message.placement && userId && (
-        <section
-          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"
-          aria-label={t('assistant.design.placement')}
-        >
-          <p className="text-sm font-semibold">{t('assistant.design.pending')}</p>
-          <ul className="my-2 list-inside list-disc text-sm">
+        <section className={cardShell} aria-label={t('assistant.design.placement')}>
+          <div className="flex items-start gap-3">
+            <span className={`${cardChip} bg-emerald-100 text-emerald-600`}>
+              <LayoutGrid aria-hidden className="size-4" />
+            </span>
+            <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.pending')}</p>
+          </div>
+          <ul className="mt-2 space-y-1 text-ink-900">
             {message.placement.products.map((item) => (
-              <li key={item.id}>{item.name}</li>
+              <li key={item.id} className="flex items-center gap-2">
+                {safeImage(item.image) && (
+                  <img
+                    alt=""
+                    src={item.image}
+                    loading="lazy"
+                    className="size-8 shrink-0 rounded-md bg-ink-100 object-cover"
+                  />
+                )}
+                <span className="min-w-0">{item.name}</span>
+              </li>
             ))}
           </ul>
-          <p className="mb-3 text-xs text-ink-600">{t('assistant.design.reviewHint')}</p>
+          <p className="my-3 text-xs text-ink-700">{t('assistant.design.reviewHint')}</p>
           <button
-            className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+            className={`${ctaPrimary} w-full sm:w-auto`}
             onClick={() => {
               const placement = message.placement!;
               navigate(`/editor/${encodeURIComponent(placement.designId)}`, {
@@ -93,20 +107,30 @@ export function DesignCards({
         </section>
       )}
       {message.fit && (
-        <section
-          className="mt-3 rounded-xl border border-ink-200 p-3 text-sm"
-          aria-label={t('assistant.design.fit')}
-        >
-          <p className="font-semibold">
-            {t(message.fit.fits ? 'assistant.design.fits' : 'assistant.design.doesNotFit')}
-          </p>
-          <ul className="mt-1 text-xs text-ink-600">
-            {message.fit.reasons
-              .filter((reason) => reasons.includes(reason))
-              .map((reason) => (
-                <li key={reason}>{t(`assistant.design.reasons.${reason}`)}</li>
-              ))}
-          </ul>
+        <section className={cardShell} aria-label={t('assistant.design.fit')}>
+          <div className="flex items-start gap-3">
+            <span
+              className={`${cardChip} ${message.fit.fits ? 'bg-success-600/10 text-success-600' : 'bg-warning-600/10 text-warning-700'}`}
+            >
+              {message.fit.fits ? (
+                <Check aria-hidden className="size-4" />
+              ) : (
+                <AlertCircle aria-hidden className="size-4" />
+              )}
+            </span>
+            <div className="min-w-0 pt-1.5">
+              <p className="font-semibold text-ink-950">
+                {t(message.fit.fits ? 'assistant.design.fits' : 'assistant.design.doesNotFit')}
+              </p>
+              <ul className="mt-1 list-disc pl-4 text-xs text-ink-700">
+                {message.fit.reasons
+                  .filter((reason) => reasons.includes(reason))
+                  .map((reason) => (
+                    <li key={reason}>{t(`assistant.design.reasons.${reason}`)}</li>
+                  ))}
+              </ul>
+            </div>
+          </div>
         </section>
       )}
       {message.budget && <BudgetTable budget={message.budget} />}
@@ -118,30 +142,45 @@ function BudgetTable({ budget }: { budget: BudgetSplit }) {
   const { t, i18n } = useTranslation();
   const categoryName = useCategoryNameBySlug();
   return (
-    <table className="mt-3 w-full text-left text-sm">
-      <caption className="pb-2 text-left font-semibold">{t('assistant.design.budget')}</caption>
-      <thead>
-        <tr>
-          <th scope="col" className="border-b border-ink-200 py-2">
-            {t('assistant.design.category')}
-          </th>
-          <th scope="col" className="border-b border-ink-200 py-2 text-right">
-            {t('assistant.design.share')}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {budget.rows.map((row) => (
-          <tr key={row.category}>
-            <th scope="row" className="py-1 font-normal">
-              {categoryName(row.category)}
+    <div className={cardShell}>
+      <table className="w-full text-left text-sm tabular-nums">
+        <caption className="pb-2 text-left font-semibold text-ink-950">
+          {t('assistant.design.budget')}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" className="border-b border-ink-200 py-2 text-xs font-medium text-ink-700">
+              {t('assistant.design.category')}
             </th>
-            <td className="py-1 text-right">
-              {row.shareTry.toLocaleString(i18n.language, { style: 'currency', currency: 'TRY' })}
-            </td>
+            <th
+              scope="col"
+              className="border-b border-ink-200 py-2 text-right text-xs font-medium text-ink-700"
+            >
+              {t('assistant.design.share')}
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {budget.rows.map((row) => (
+            <tr key={row.category}>
+              <th scope="row" className="py-1.5 pr-3 font-normal text-ink-900">
+                {categoryName(row.category)}
+                <div aria-hidden className="mt-1 h-1 rounded-full bg-ink-100">
+                  <div
+                    className="h-1 rounded-full bg-emerald-500"
+                    style={{
+                      width: `${budget.budgetTry > 0 ? Math.min(100, (row.shareTry / budget.budgetTry) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+              </th>
+              <td className="py-1.5 text-right align-top text-ink-900">
+                {row.shareTry.toLocaleString(i18n.language, { style: 'currency', currency: 'TRY' })}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

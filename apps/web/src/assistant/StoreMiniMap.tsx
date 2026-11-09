@@ -4,7 +4,9 @@ import { MapPin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { ArrowUpRight } from 'lucide-react';
 import { MAP_STYLE_URL } from '../geo/mapStyle';
+import { ctaSecondary } from './styles';
 import type { StoreMap } from './chat.api';
 
 /** A small, non-scrolling map of a vendor's stores under an assistant answer, with the addresses as a list. */
@@ -49,22 +51,22 @@ export function StoreMiniMap({ map }: { map: StoreMap }) {
   }, [map]);
   if (!map.locations.length) return null;
   return (
-    <figure className="mt-3 overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-sm" data-testid="chat-store-map">
+    <figure className="mt-3 overflow-hidden rounded-xl border border-ink-200 bg-white" data-testid="chat-store-map">
       {!failed && (
         <div
           ref={container}
-          className="h-44 w-full bg-ink-50"
+          className="h-40 w-full bg-ink-100 sm:h-44"
           role="img"
           aria-label={t('assistant.mapLabel', { vendor: map.vendorName })}
         />
       )}
-      <figcaption className="space-y-2 p-3">
+      <figcaption className="space-y-2 p-4">
         <ul className="space-y-1.5">
           {map.locations.map((location) => (
             <li key={location.id} className="flex gap-2 text-xs text-ink-700">
               <MapPin aria-hidden className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
               <span>
-                <span className="font-semibold text-ink-900">{location.name}</span>
+                <span className="font-semibold text-ink-950">{location.name}</span>
                 {' · '}
                 {location.address}
                 {location.district ? `, ${location.district}` : ''}
@@ -75,9 +77,10 @@ export function StoreMiniMap({ map }: { map: StoreMap }) {
         </ul>
         <Link
           to={`/map?vendor=${encodeURIComponent(map.vendorSlug)}`}
-          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+          className={ctaSecondary}
         >
           {t('assistant.openMap')}
+          <ArrowUpRight aria-hidden className="size-4" />
         </Link>
       </figcaption>
     </figure>

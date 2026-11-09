@@ -36,10 +36,10 @@ function Launcher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="fixed bottom-24 right-4 z-30 flex items-center gap-2 rounded-full bg-emerald-600 px-5 py-3 font-semibold text-white shadow-lg hover:bg-emerald-700 md:bottom-6 md:right-6"
+        className="fixed bottom-24 right-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-emerald-500 px-5 font-semibold text-white shadow-lg shadow-ink-950/15 transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 max-sm:size-12 max-sm:justify-center max-sm:px-0 md:bottom-6 md:right-6"
       >
         <MessageCircle aria-hidden className="size-5" />
-        {t('assistant.title')}
+        <span className="max-sm:sr-only">{t('assistant.title')}</span>
       </button>
       {open && (
         <AssistantDialog
@@ -55,6 +55,7 @@ function Launcher() {
 export function AssistantDialog({ onClose, designId }: { onClose: () => void; designId?: string }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeLabel = t('assistant.close');
   useEffect(() => {
     const target = dialog.current;
     const previous = document.activeElement as HTMLElement | null;
@@ -62,12 +63,14 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
     document.body.style.overflow = 'hidden';
     if (target?.showModal) target.showModal();
     else target?.setAttribute('open', '');
-    target?.querySelector<HTMLButtonElement>('button')?.focus();
+    target?.querySelector<HTMLButtonElement>(`button[aria-label="${closeLabel}"]`)?.focus();
     return () => {
       target?.close?.();
       document.body.style.overflow = overflow;
       previous?.focus();
     };
+    // The close label is fixed for the dialog's lifetime; the effect must run once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return createPortal(
     <dialog
@@ -100,36 +103,37 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
           }
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-ink-50 p-0 text-ink-950 shadow-2xl backdrop:bg-ink-950/30 md:inset-y-0 md:left-auto md:right-0 md:w-[460px]"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-white p-0 text-ink-950 backdrop:bg-ink-950/30 motion-safe:animate-toast-in md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
     >
-      <div className="flex h-full min-h-0 flex-col">
-        <header className="flex items-center justify-between border-b border-ink-200 px-4 py-3">
-          <h1 id="assistant-heading" className="font-semibold">
-            {t('assistant.title')}
-          </h1>
-          <div className="flex items-center gap-2">
-            <button
-              aria-label={t('assistant.close')}
-              onClick={onClose}
-              className="rounded-lg p-2 hover:bg-ink-100"
-            >
-              <X className="size-5" aria-hidden />
-            </button>
-            <Link
-              to="/assistant"
-              aria-label={t('assistant.fullPage')}
-              className="rounded-lg p-2 hover:bg-ink-100"
-            >
-              <ArrowUpRight className="size-5" aria-hidden />
-            </Link>
-          </div>
-        </header>
-        <div className="min-h-0 flex-1">
-          <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
-            <Assistant designId={designId} onPlacementConfirmed={onClose} />
-          </Suspense>
-        </div>
-      </div>
+      <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
+        <Assistant
+          designId={designId}
+          onPlacementConfirmed={onClose}
+          header={{
+            titleId: 'assistant-heading',
+            actions: (
+              <>
+                <Link
+                  to="/assistant"
+                  aria-label={t('assistant.fullPage')}
+                  className="inline-flex size-10 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-500"
+                >
+                  <ArrowUpRight className="size-5" aria-hidden />
+                </Link>
+                <button
+                  aria-label={t('assistant.close')}
+                  onClick={onClose}
+                  // The panel loads lazily: the close button may mount after the effect above ran.
+                  autoFocus
+                  className="inline-flex size-10 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-500"
+                >
+                  <X className="size-5" aria-hidden />
+                </button>
+              </>
+            ),
+          }}
+        />
+      </Suspense>
     </dialog>,
     document.body,
   );

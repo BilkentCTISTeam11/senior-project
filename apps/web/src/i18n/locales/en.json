@@ -6028,6 +6028,7 @@
     "close": "Close assistant",
     "mapLabel": "Map of {{vendor}}'s stores",
     "openMap": "Open on the stores page",
+    "jumpToLatest": "Jump to latest",
     "fullPage": "Open full page",
     "design": {
       "placement": "Place in design",
@@ -6059,6 +6060,7 @@
     },
     "photo": {
       "consent": "I agree to send this photo to Anthropic for style-based product suggestions. Renoda does not save the photo.",
+      "options": "Photo options",
       "attach": "Attach photo",
       "reading": "Reading photo…",
       "preview": "Selected photo",

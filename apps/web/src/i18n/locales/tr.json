@@ -6022,6 +6022,7 @@
     "close": "Asistanı kapat",
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
+    "jumpToLatest": "En yeniye git",
     "fullPage": "Tam sayfada aç",
     "design": {
       "placement": "Tasarıma yerleştir",
@@ -6053,6 +6054,7 @@
     },
     "photo": {
       "consent": "Stil benzerliğine göre ürün önerileri için bu fotoğrafın Anthropic’e gönderilmesini kabul ediyorum. Fotoğraf Renoda’da saklanmaz.",
+      "options": "Fotoğraf seçenekleri",
       "attach": "Fotoğraf ekle",
       "reading": "Fotoğraf okunuyor…",
       "preview": "Seçilen fotoğraf",

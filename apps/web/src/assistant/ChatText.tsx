@@ -28,7 +28,7 @@ export function ChatText({ text, products }: { text: string; products: ProductCa
         return product ? (
           <Link
             key={index}
-            className="text-emerald-700 underline"
+            className="font-medium text-emerald-600 underline decoration-emerald-600/40 underline-offset-2 hover:decoration-emerald-600"
             to={`/p/${encodeURIComponent(product.slug)}`}
           >
             {match[1]}
@@ -46,15 +46,23 @@ export function ChatText({ text, products }: { text: string; products: ProductCa
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*(?:[-*]|\d+\.)\s/.test(lines[i]!)) {
+      const ordered = /^\s*\d+\.\s/.test(lines[i]!);
+      const marker = ordered ? /^\s*\d+\.\s/ : /^\s*[-*]\s/;
       const items: ReactNode[] = [];
-      while (i < lines.length && /^\s*(?:[-*]|\d+\.)\s/.test(lines[i]!)) {
-        items.push(<li key={i}>{inline(lines[i]!.replace(/^\s*(?:[-*]|\d+\.)\s/, ''))}</li>);
+      while (i < lines.length && marker.test(lines[i]!)) {
+        items.push(<li key={i}>{inline(lines[i]!.replace(marker, ''))}</li>);
         i++;
       }
       blocks.push(
-        <ul className="ml-5 list-disc space-y-1" key={`list-${i}`}>
-          {items}
-        </ul>,
+        ordered ? (
+          <ol className="ml-5 list-decimal space-y-1 marker:text-ink-500" key={`list-${i}`}>
+            {items}
+          </ol>
+        ) : (
+          <ul className="ml-5 list-disc space-y-1 marker:text-emerald-500" key={`list-${i}`}>
+            {items}
+          </ul>
+        ),
       );
       i--;
     } else
@@ -64,5 +72,5 @@ export function ChatText({ text, products }: { text: string; products: ProductCa
         </p>,
       );
   }
-  return <div className="space-y-2 text-sm leading-6">{blocks}</div>;
+  return <div className="space-y-2 text-[15px] leading-relaxed">{blocks}</div>;
 }

@@ -347,7 +347,10 @@ describe('Assistant', () => {
     const onClose = vi.fn();
     await mount(<AssistantDialog onClose={onClose} />);
     const dialog = document.querySelector('dialog')!;
-    const first = dialog.querySelector<HTMLButtonElement>('button')!;
+    // The close button takes initial focus; the history summary is the first control in DOM order.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close assistant');
+    expect(dialog.querySelectorAll('header')).toHaveLength(1);
+    const first = dialog.querySelector<HTMLElement>('summary')!;
     first.focus();
     await act(async () =>
       first.dispatchEvent(
@@ -428,6 +431,43 @@ describe('Assistant', () => {
     const map = container.querySelector('[data-testid="chat-store-map"]');
     expect(map?.textContent).toContain('Üniversiteler Mah.');
     expect(map?.querySelector('a[href="/map?vendor=nova"]')).not.toBeNull();
+  });
+  it('renders numbered lists as an ordered list', async () => {
+    await mount(<ChatText products={[]} text={'1. First\n2. Second\n- bullet'} />);
+    expect(container.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(container.querySelectorAll('ul > li')).toHaveLength(1);
+  });
+  it('names the history and new-chat controls for screen readers on narrow screens', async () => {
+    await mount();
+    const summary = container.querySelector('summary')!;
+    expect(summary.textContent).toContain('Chat history');
+    expect(summary.querySelector('span')?.className).toContain('max-sm:sr-only');
+    expect(buttons('New chat')[0]!.textContent).toContain('New chat');
+  });
+  it('collapses photo options behind a labelled toggle and withdraws consent when closed', async () => {
+    await mount();
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Photo options"]')!;
+    const panel = container.querySelector<HTMLElement>('#assistant-photo')!;
+    expect(toggle.getAttribute('aria-controls')).toBe('assistant-photo');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hidden).toBe(false);
+    await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+  });
+  it('shows a lock icon on the mode picker only while a locked mode is selected', async () => {
+    await mount();
+    expect(container.querySelector('[data-testid="mode-lock"]')).toBeNull();
+    await chooseMode('strong');
+    expect(container.querySelector('[data-testid="mode-lock"]')).not.toBeNull();
+    expect(container.querySelector('#assistant-mode')?.className).toContain('bg-copper-100');
+    await chooseMode('fast');
+    expect(container.querySelector('[data-testid="mode-lock"]')).toBeNull();
   });
   it('renders markdown text safely and only links grounded products', async () => {
     await mount(

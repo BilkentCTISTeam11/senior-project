@@ -1,8 +1,10 @@
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { ArrowUpRight, Mail, Sofa } from 'lucide-react';
 import { z } from 'zod';
 import { decodeComposeDraft } from '@keyif/scene-schema';
 import { useAuthStore } from '../auth/auth.store';
+import { cardChip, cardShell, ctaPrimary, ctaSecondary } from './styles';
 import type { ChatMessage, InquiryDraft, ModularSuggestion } from './chat.api';
 
 const slug = z
@@ -51,22 +53,27 @@ export function CommerceCards({ message }: { message: ChatMessage }) {
   const inquiries = (message.inquiries ?? []).slice(0, 3).flatMap((value) => parseInquiry(value) ?? []);
   const modular = parseModular(message.modular);
   return (
-    <div className="space-y-3">
+    <div className="mt-3 space-y-3 empty:hidden">
       {inquiries.map((inquiry, index) => (
-        <section
-          key={index}
-          aria-label={t('assistant.commerce.inquiry')}
-          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm"
-        >
-          <p className="font-semibold">{t('assistant.commerce.inquiry')}</p>
-          <p className="mt-1 text-ink-700">
-            {inquiry.productName} · {inquiry.vendorName}
+        <section key={index} aria-label={t('assistant.commerce.inquiry')} className={cardShell}>
+          <div className="flex items-start gap-3">
+            <span className={`${cardChip} bg-copper-100 text-copper-600`}>
+              <Mail aria-hidden className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-ink-950">{t('assistant.commerce.inquiry')}</p>
+              <p className="mt-0.5 text-ink-700">
+                {inquiry.productName} · {inquiry.vendorName}
+              </p>
+            </div>
+          </div>
+          <p className="my-2 line-clamp-4 whitespace-pre-wrap border-l-2 border-copper-500 pl-3 text-ink-900">
+            {inquiry.body}
           </p>
-          <p className="my-2 whitespace-pre-wrap text-ink-800">{inquiry.body}</p>
-          <p className="mb-3 text-xs text-ink-600">{t('assistant.commerce.reviewInquiry')}</p>
+          <p className="mb-3 text-xs text-ink-700">{t('assistant.commerce.reviewInquiry')}</p>
           <button
             type="button"
-            className="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white hover:bg-emerald-800"
+            className={`${ctaPrimary} w-full sm:w-auto`}
             onClick={() =>
               navigate(`/messages/new?product=${encodeURIComponent(inquiry.productSlug)}`, {
                 state: {
@@ -80,14 +87,19 @@ export function CommerceCards({ message }: { message: ChatMessage }) {
         </section>
       ))}
       {modular && (
-        <section
-          aria-label={t('assistant.commerce.modular')}
-          className="mt-3 rounded-xl border border-ink-200 p-3 text-sm"
-        >
-          <p className="font-semibold">{modular.systemName}</p>
-          <p className="my-2 text-ink-700">{modular.summary}</p>
-          <Link className="font-semibold text-emerald-700 hover:underline" to={modular.url}>
+        <section aria-label={t('assistant.commerce.modular')} className={cardShell}>
+          <div className="flex items-start gap-3">
+            <span className={`${cardChip} bg-emerald-100 text-emerald-600`}>
+              <Sofa aria-hidden className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-ink-950">{modular.systemName}</p>
+              <p className="mt-0.5 text-ink-700">{modular.summary}</p>
+            </div>
+          </div>
+          <Link className={`${ctaSecondary} mt-3`} to={modular.url}>
             {t('assistant.commerce.openConfigurator')}
+            <ArrowUpRight aria-hidden className="size-4" />
           </Link>
         </section>
       )}
