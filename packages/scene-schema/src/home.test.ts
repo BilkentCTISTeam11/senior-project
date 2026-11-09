@@ -5,6 +5,7 @@ import {
   StairParamsSchema,
   CONNECTION_PARAMS_MAX_BYTES,
   normalizeStairParams,
+  radialDerived,
   HomeSpaceTransformSchema,
   homeToSpace,
   rotateY,
@@ -303,5 +304,98 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
       expect(bytes(bigU)).toBeLessThan(1500);
       // Measured 2026-11-09: mm-rounded 2391 B, full precision 3642 B, biggest L/U 576 B: the 4096 limit stays.
     });
+  });
+});
+
+describe('P3-6f radial stairs (version 3)', () => {
+  const mk = (type: 'SPIRAL' | 'HELICAL', radial: Record<string, unknown>, extra: Record<string, unknown> = {}, riserCount = 14) => {
+    const r = radial as { outerRadius: number; innerRadius: number; totalAngle: number; rotation: 'CW' | 'CCW' };
+    const d = radialDerived(r, riserCount);
+    return { version: 3, type, origin: [2, 3], direction: 0.5, width: d.width, riserCount, treadDepth: d.treadDepth, radial, ...extra };
+  };
+  const spiral = mk('SPIRAL', { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' });
+  const helical = mk('HELICAL', { outerRadius: 1, innerRadius: 0.3, totalAngle: 270, rotation: 'CW' });
+  const result = (v: unknown) => StairParamsSchema.safeParse(v);
+  const ok = (v: unknown) => result(v).success;
+  const pathOf = (v: unknown) => {
+    const r = result(v);
+    return r.success ? null : r.error.issues[0]!.path.join('.');
+  };
+
+  it('accepts SPIRAL and HELICAL v3 with railings and wallSide', () => {
+    expect(ok(spiral)).toBe(true);
+    expect(ok(helical)).toBe(true);
+    expect(ok({ ...spiral, railings: { outer: { kind: 'BALUSTER' } }, wallSide: 'NONE' })).toBe(true);
+  });
+
+  it('derives width and treadDepth (inert, within 1 mm) and normalizes as v3', () => {
+    const d = radialDerived(spiral.radial as never, 14);
+    expect(d.width).toBeCloseTo(0.74, 9);
+    expect(d.walkR).toBeCloseTo(0.06 + 0.37, 9);
+    expect(d.going).toBeCloseTo((0.43 * 2 * Math.PI) / 14, 9);
+    expect(pathOf({ ...spiral, width: 0.8 })).toBe('width');
+    expect(pathOf({ ...spiral, treadDepth: 0.3 })).toBe('treadDepth');
+    expect(ok({ ...spiral, width: spiral.width + 0.0005 })).toBe(true);
+    // a walkway over 1.0 m puts the walking line 0.40 m from the inner edge
+    expect(radialDerived({ outerRadius: 1.5, innerRadius: 0.3, totalAngle: 270, rotation: 'CW' }, 14).walkR).toBeCloseTo(0.7, 9);
+    const n = normalizeStairParams(StairParamsSchema.parse(spiral));
+    expect(n.version).toBe(3);
+    expect(n.railings.stairwellGuard).toBe(true);
+    expect(normalizeStairParams(StairParamsSchema.parse({ version: 1, type: 'STRAIGHT', origin: [0, 0], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 })).version).toBe(2);
+  });
+
+  it('clamps the derived width and treadDepth into the schema ranges', () => {
+    const narrow = mk('SPIRAL', { outerRadius: 0.6, innerRadius: 0.15, totalAngle: 90, rotation: 'CW' }, {}, 40);
+    expect(narrow.width).toBe(0.5); // walkway 0.45 -> clamped
+    expect(narrow.treadDepth).toBe(0.15);
+    expect(ok(narrow)).toBe(true);
+  });
+
+  it('enforces the version rules', () => {
+    expect(pathOf({ ...spiral, version: 2 })).toBe('version');
+    expect(pathOf({ ...spiral, version: 1 })).toBe('version');
+    expect(pathOf({ ...spiral, radial: undefined })).toBe('radial');
+    const straight = { version: 3, type: 'STRAIGHT', origin: [0, 0], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    expect(pathOf(straight)).toBe('version');
+    expect(pathOf({ ...straight, version: 2, radial: spiral.radial })).toBe('radial');
+    expect(ok({ ...straight, version: 4 })).toBe(false);
+  });
+
+  it('enforces radius and angle ranges per type', () => {
+    expect(pathOf({ ...spiral, radial: { ...(spiral.radial as object), outerRadius: 1.6 } })).toBe('radial.outerRadius');
+    expect(pathOf({ ...spiral, radial: { ...(spiral.radial as object), totalAngle: 89 } })).toBe('radial.totalAngle');
+    expect(pathOf({ ...spiral, radial: { ...(spiral.radial as object), totalAngle: 451 } })).toBe('radial.totalAngle');
+    expect(pathOf({ ...spiral, radial: { ...(spiral.radial as object), rotation: 'LEFT' } })).toBe('radial.rotation');
+    expect(pathOf({ ...spiral, radial: { ...(spiral.radial as object), extra: 1 } })).toBe('radial');
+    const pole = (innerRadius: number) => mk('SPIRAL', { outerRadius: 0.8, innerRadius, totalAngle: 360, rotation: 'CCW' });
+    expect(ok(pole(0.04))).toBe(true);
+    expect(ok(pole(0.15))).toBe(true);
+    expect(ok(pole(0.2))).toBe(false); // a SPIRAL pole is at most 0.15
+    const well = (innerRadius: number, outerRadius = 1.2) => mk('HELICAL', { outerRadius, innerRadius, totalAngle: 270, rotation: 'CCW' });
+    expect(ok(well(0.15))).toBe(true);
+    expect(pathOf(well(0.1))).toBe('radial.innerRadius');
+    expect(ok(well(0.7, 1.2))).toBe(true);
+    expect(pathOf(well(0.9, 1.2))).toBe('radial.outerRadius'); // walkway under 0.45
+  });
+
+  it('forbids the linear-only fields on radial types', () => {
+    for (const [k, v] of Object.entries({
+      turn: 'LEFT', flightSplit: 5, landing: { kind: 'LANDING' }, well: { mode: 'OPEN' }, steps: [{ rise: 0.18 }],
+      landingDepth: 1, flightGap: 0.1, bottomLanding: 1, topLanding: 1, nosing: 0.02, openRisers: true,
+    })) {
+      expect(pathOf({ ...helical, [k]: v })).toBe(k);
+    }
+  });
+
+  it('stays far below the connection params limit', () => {
+    const big = { ...helical, origin: [123.4567890123, -123.4567890123], direction: 3.1234567890123, radial: { outerRadius: 1.2345678, innerRadius: 0.3456789, totalAngle: 271.23456789, rotation: 'CCW' } };
+    const b = mk('HELICAL', big.radial as never, {
+      railings: { inner: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123 }, outer: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123 }, edgeHeight: 1.2345678901234, wallHandrail: 'BOTH', newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true },
+      origin: big.origin,
+      direction: big.direction,
+    });
+    expect(ok(b)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(b), 'utf8')).toBeLessThan(1000);
+    expect(connectionParamsSchemaFor('STAIR').safeParse(b).success).toBe(true);
   });
 });

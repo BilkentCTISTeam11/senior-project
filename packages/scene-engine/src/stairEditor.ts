@@ -1,9 +1,12 @@
 import {
+  isRadialStairType,
   normalizeStairParams,
+  RADIAL_MIN_WALKWAY,
   spaceToHome,
   StairParamsSchema,
   type NormalizedStairParams,
   type StairParams,
+  type StairRadial,
   type StairRailing,
   type StairStep,
   type StairWell,
@@ -21,6 +24,7 @@ import {
   rotateStair,
   stairFits,
   stairWithCentre,
+  withRadialDerived,
   type StairType,
 } from './stairDefaults';
 import { stairCompliance, type StairComplianceContext, type StairComplianceItem } from './stairCompliance';
@@ -70,6 +74,7 @@ export type StairEditorAction =
   | { type: 'setFlightSplit'; value: number }
   | { type: 'setLandingDepth'; value: number }
   | { type: 'setTurn'; value: 'LEFT' | 'RIGHT' }
+  | { type: 'setRadial'; outerRadius?: number; innerRadius?: number; totalAngle?: number; rotation?: 'CW' | 'CCW' }
   | { type: 'toggleSteps'; value: boolean }
   | { type: 'addStep' }
   | { type: 'removeStep'; index: number }
@@ -100,12 +105,14 @@ export type StairEditorAction =
 const V2_KEYS = ['landing', 'well', 'railings'] as const;
 /** P3-6e: params with any v2 field are version 2 (a stair with none keeps the version it has). */
 function withV2(p: StairParams): StairParams {
+  if (isRadialStairType(p.type)) return p.version === 3 ? p : { ...p, version: 3 }; // P3-6f: radial types are always version 3
   return V2_KEYS.some((k) => p[k] !== undefined) ? { ...p, version: 2 } : p;
 }
 /** Carries the v2 fields of `from` onto fresh params of another type: railings always, landing on L/U, well only on U with a gap. */
 function carryV2(from: StairParams, to: StairParams): StairParams {
   const out: StairParams = { ...to };
   if (from.railings !== undefined) out.railings = from.railings;
+  if (isRadialStairType(to.type)) return withV2(out); // P3-6f R13: only the railings cross between linear and radial types
   if (from.landing !== undefined && to.type !== 'STRAIGHT') {
     out.landing = from.landing;
     if (from.landing.kind === 'WINDERS' && to.type === 'U' && (to.flightGap ?? 0) < 0.2) out.flightGap = 0.3; // U winders need a well of >= 0.20 m; 0.30 default gives narrow end 0.115 m with 2 winders per quarter
@@ -202,7 +209,7 @@ function placeDefault(state: StairEditorState, ctx: StairEditorContext): StairEd
     const f = fitStair(draft, poly, rise.lowerY, rise.upperY);
     draft = { ...draft, origin: f.origin, direction: f.direction };
   }
-  return { ...state, draft: withV2(draft) };
+  return { ...state, draft: withRadialDerived(withV2(draft)) };
 }
 
 /**
@@ -226,16 +233,38 @@ export function createStairEditorState(ctx: StairEditorContext, init: StairEdito
 }
 
 /**
- * Params of a newer writer: a plain object whose `version` is a value this reader does not know (not 1 or 2), or a
- * v1/v2 object with keys unknown to v2. Anything else that fails to parse (no version, wrong types, out of range) is INVALID.
+ * Params of a newer writer: a plain object whose `version` is a value this reader does not know (not 1, 2 or 3), or a
+ * v1/v2/v3 object with keys unknown to v2. Anything else that fails to parse (no version, wrong types, out of range) is INVALID.
  */
 const KNOWN_STAIR_KEYS = new Set(Object.keys(StairParamsSchema.shape));
 function newerVersion(params: unknown): boolean {
   if (typeof params !== 'object' || params === null || Array.isArray(params)) return false;
   const o = params as Record<string, unknown>;
   if (o.version === undefined) return false;
-  if (o.version !== 1 && o.version !== 2) return true;
+  if (o.version !== 1 && o.version !== 2 && o.version !== 3) return true;
   return Object.keys(o).some((k) => !KNOWN_STAIR_KEYS.has(k));
+}
+
+/** P3-6f: clamped radial edit. The walkway (outer - inner) keeps at least RADIAL_MIN_WALKWAY: an inner edit gives way first, an outer edit raises the outer radius. */
+function setRadialValues(
+  type: 'SPIRAL' | 'HELICAL',
+  cur: StairRadial,
+  a: { outerRadius?: number; innerRadius?: number; totalAngle?: number; rotation?: 'CW' | 'CCW' },
+): StairRadial {
+  const [lo, hi] = type === 'SPIRAL' ? [0.04, 0.15] : [0.15, 1];
+  let outer = a.outerRadius === undefined ? cur.outerRadius : clampMm(num(a.outerRadius, cur.outerRadius), 0.6, 1.5);
+  let inner = a.innerRadius === undefined ? cur.innerRadius : clampMm(num(a.innerRadius, cur.innerRadius), lo, hi);
+  inner = clamp(inner, lo, hi);
+  if (outer - inner < RADIAL_MIN_WALKWAY) {
+    if (a.innerRadius !== undefined && a.outerRadius === undefined) inner = clamp(mm(outer - RADIAL_MIN_WALKWAY), lo, hi);
+    else outer = mm(inner + RADIAL_MIN_WALKWAY);
+  }
+  return {
+    outerRadius: clamp(outer, 0.6, 1.5),
+    innerRadius: inner,
+    totalAngle: a.totalAngle === undefined ? cur.totalAngle : clampMm(num(a.totalAngle, cur.totalAngle), 90, 450),
+    rotation: a.rotation ?? cur.rotation,
+  };
 }
 
 // ---- reducer -------------------------------------------------------------------------------------------------------
@@ -256,7 +285,8 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
   }
   const d = state.draft;
   const { lowerY, upperY } = heights(state, ctx);
-  const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft: withV2(draft) });
+  const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft: withRadialDerived(withV2(draft)) });
+  const linearLU = d.type === 'L' || d.type === 'U';
   const hasSteps = d.steps !== undefined;
   switch (action.type) {
     case 'replaceWithDefaults':
@@ -291,6 +321,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       return placeDefault({ ...state, draft: next }, ctx);
     }
     case 'setWidth': {
+      if (isRadialStairType(d.type)) return state; // derived from the radii
       const width = clamp(num(action.value, d.width), 0.5, 3);
       return withDraft({ ...d, width });
     }
@@ -298,17 +329,22 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       if (hasSteps) return state;
       const n = clamp(Math.round(num(action.value, d.riserCount)), STAIR_MIN_RISERS, STAIR_MAX_RISERS);
       const next: StairParams = { ...d, riserCount: n };
-      if (d.type !== 'STRAIGHT') next.flightSplit = clamp(d.flightSplit ?? Math.round(n / 2), 1, n - 1);
+      if (linearLU) next.flightSplit = clamp(d.flightSplit ?? Math.round(n / 2), 1, n - 1);
       return withDraft(next);
     }
     case 'setTreadDepth':
-      return hasSteps ? state : withDraft({ ...d, treadDepth: clamp(num(action.value, d.treadDepth), 0.15, 0.5) });
+      return hasSteps || isRadialStairType(d.type) ? state : withDraft({ ...d, treadDepth: clamp(num(action.value, d.treadDepth), 0.15, 0.5) });
     case 'setFlightSplit':
-      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, flightSplit: clamp(Math.round(num(action.value, d.flightSplit ?? 1)), 1, d.riserCount - 1) });
+      return !linearLU ? state : withDraft({ ...d, flightSplit: clamp(Math.round(num(action.value, d.flightSplit ?? 1)), 1, d.riserCount - 1) });
     case 'setLandingDepth':
-      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, landingDepth: clamp(num(action.value, d.landingDepth ?? d.width), 0.5, 3) });
+      return !linearLU ? state : withDraft({ ...d, landingDepth: clamp(num(action.value, d.landingDepth ?? d.width), 0.5, 3) });
     case 'setTurn':
-      return d.type === 'STRAIGHT' ? state : withDraft({ ...d, turn: action.value });
+      return !linearLU ? state : withDraft({ ...d, turn: action.value });
+    case 'setRadial': {
+      if (!isRadialStairType(d.type) || !d.radial) return state;
+      const r = setRadialValues(d.type, d.radial, action);
+      return withDraft({ ...d, radial: r });
+    }
     case 'toggleSteps': {
       if (d.type !== 'STRAIGHT') return state;
       if (action.value) {
@@ -356,23 +392,23 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       return withDraft({ ...d, steps });
     }
     case 'setLanding': {
-      if (d.type === 'STRAIGHT') return state;
+      if (!linearLU) return state;
       const next: StairParams = { ...d, landing: { ...d.landing, kind: action.kind } };
       if (action.kind === 'WINDERS' && d.type === 'U' && (d.flightGap ?? 0) < U_WINDER_MIN_GAP - 1e-9) next.flightGap = U_WINDER_DEFAULT_GAP;
       return withDraft(next);
     }
     case 'setWinderCount': {
-      if (d.type === 'STRAIGHT') return state;
+      if (!linearLU) return state;
       const n = clamp(Math.round(num(action.value, normalizeStairParams(d).landing.winderCount)), 2, 4);
       return withDraft({ ...d, landing: { kind: 'LANDING', ...d.landing, winderCount: n } });
     }
     case 'setInnerRadius': {
-      if (d.type === 'STRAIGHT') return state;
+      if (!linearLU) return state;
       const r = clampMm(num(action.value, normalizeStairParams(d).landing.innerRadius), 0.1, 0.4);
       return withDraft({ ...d, landing: { kind: 'LANDING', ...d.landing, innerRadius: r } });
     }
     case 'setFlightGap': {
-      if (d.type === 'STRAIGHT') return state;
+      if (!linearLU) return state;
       let gap = clampMm(num(action.value, d.flightGap ?? 0), 0, 0.5);
       if (d.type === 'U' && d.landing?.kind === 'WINDERS') gap = Math.max(gap, U_WINDER_MIN_GAP);
       return withDraft(repairWell({ ...d, flightGap: gap }));

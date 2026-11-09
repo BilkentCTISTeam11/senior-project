@@ -6,6 +6,10 @@ import {
   type StairEditorAction, type StairEditorContext, type StairEditorState,
 } from './stairEditor';
 import { stairFits } from './stairDefaults';
+import { stairLayout, stairWarnings } from './stairs';
+import { stairCompliance } from './stairCompliance';
+import { homeStairs } from './homeStairs';
+import { stairRailings } from './stairRailings';
 import { StairParamsSchema } from '@keyif/scene-schema';
 
 const room = (w: number, d: number) => ({
@@ -56,7 +60,7 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
   const open = (params: unknown) => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
   const v1 = { version: 1, type: 'STRAIGHT', origin: [0.4, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
   it('a newer version opens read-only with NEWER_VERSION; the stored row is kept untouched', () => {
-    const params = { ...v1, version: 3, futureField: { a: 1 } };
+    const params = { ...v1, version: 4, futureField: { a: 1 } };
     const s = open(params);
     expect(s.readOnly).toBe(true);
     expect(stairEditorReadOnly(s)).toEqual({ reason: 'NEWER_VERSION' });
@@ -65,7 +69,7 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     expect(stairEditorSavePayload(s, c)).toBeNull();
   });
   it('NEWER_VERSION: a plain object with an unknown version, or v1/v2 with keys unknown to v2', () => {
-    for (const params of [{ ...v1, version: 3 }, { ...v1, version: 0 }, { ...v1, version: '2' }, { ...v1, futureKey: 1 }, { ...v1, version: 2, futureKey: 1 }]) {
+    for (const params of [{ ...v1, version: 4 }, { ...v1, version: 0 }, { ...v1, version: '2' }, { ...v1, futureKey: 1 }, { ...v1, version: 2, futureKey: 1 }]) {
       expect(stairEditorReadOnly(open(params))).toEqual({ reason: 'NEWER_VERSION' });
     }
   });
@@ -77,7 +81,7 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     }
   });
   it('the reducer ignores every edit, including reset and setSpaces', () => {
-    const s = open({ ...v1, version: 3 });
+    const s = open({ ...v1, version: 4 });
     const actions: StairEditorAction[] = [
       { type: 'setWidth', value: 1.2 }, { type: 'setType', value: 'U' }, { type: 'nudge', dx: 1, dz: 0 }, { type: 'reset' },
       { type: 'setSpaces', lowerSpaceId: null, upperSpaceId: null }, { type: 'fit' }, { type: 'flip' },
@@ -98,7 +102,7 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     expect(stairEditorDirty(r)).toBe(true);
     expect(stairEditorSavePayload(r, c)).toMatchObject({ spaceAId: 'a', spaceBId: 'b' });
     expect(stairEditorReducer(r, { type: 'setWidth', value: 1.1 }, c).draft.width).toBe(1.1);
-    const newer = open({ ...v1, version: 3 });
+    const newer = open({ ...v1, version: 4 });
     expect(stairEditorReducer(newer, { type: 'replaceWithDefaults' }, c)).toBe(newer);
     const editable = open(v1);
     expect(stairEditorReducer(editable, { type: 'replaceWithDefaults' }, c)).toBe(editable);
@@ -562,7 +566,7 @@ describe('P3-6e v2 actions', () => {
     expect(st.draft.railings!.inner!.kind).toBe('BAR');
   });
   it('v2 actions are no-ops (same state) when read-only', () => {
-    const newer = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { version: 3, type: 'U' } } });
+    const newer = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { version: 4, type: 'U' } } });
     const acts: StairEditorAction[] = [
       { type: 'setLanding', kind: 'WINDERS' }, { type: 'setWinderCount', value: 3 }, { type: 'setInnerRadius', value: 0.2 }, { type: 'setFlightGap', value: 0.3 },
       { type: 'setWellMode', mode: 'COLUMN' }, { type: 'setColumn', size: 0.2 }, { type: 'setInfill', kind: 'FULL' },
@@ -589,5 +593,142 @@ describe('P3-6e v2 actions', () => {
     expect(v.landing.winderCount).toBeGreaterThanOrEqual(2);
     expect(v.railings.edgeHeight).toBe(1.1);
     expect(s.draft.version).toBe(1);
+  });
+});
+
+describe('P3-6f f1 radial stairs (editor, fit, neutral engine)', () => {
+  const big = ctx({ spaces: [sp('a', 'L0', 4, 4), sp('b', 'L1', 4, 4)] as unknown as HomePlanInput['spaces'] });
+  const railings = { outer: { kind: 'BALUSTER' as const, height: 0.95 } };
+  const valid = (st: StairEditorState) => StairParamsSchema.safeParse(st.draft).success;
+
+  it('setType switches linear <-> radial with defaults and keeps only the railings', () => {
+    const s0 = run(fresh(big), big, { type: 'setRailingSide', side: 'outer', kind: 'BALUSTER', height: 0.95 }, { type: 'setLanding', kind: 'LANDING' });
+    const sp1 = run(s0, big, { type: 'setType', value: 'SPIRAL' });
+    expect(sp1.draft).toMatchObject({ version: 3, type: 'SPIRAL', radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' } });
+    expect(sp1.draft.railings?.outer?.kind).toBe('BALUSTER');
+    expect(sp1.draft.landing).toBeUndefined();
+    expect(sp1.draft.turn).toBeUndefined();
+    expect(valid(sp1)).toBe(true);
+    const he = run(sp1, big, { type: 'setType', value: 'HELICAL' });
+    expect(he.draft).toMatchObject({ version: 3, type: 'HELICAL', radial: { outerRadius: 1, innerRadius: 0.3, totalAngle: 270 } });
+    expect(valid(he)).toBe(true);
+    const back = run(he, big, { type: 'setType', value: 'U' });
+    expect(back.draft.radial).toBeUndefined();
+    expect(back.draft.version).toBe(2); // railings carried
+    expect(back.draft.railings).toEqual(he.draft.railings);
+    expect(valid(back)).toBe(true);
+    const plain = run(fresh(big), big, { type: 'setType', value: 'HELICAL' }, { type: 'setType', value: 'L' });
+    expect(plain.draft.version).toBe(1);
+    expect(valid(plain)).toBe(true);
+    expect(railings.outer.kind).toBe('BALUSTER');
+  });
+
+  it('setRadial clamps, keeps the walkway and re-derives width / treadDepth', () => {
+    let s = run(fresh(big), big, { type: 'setType', value: 'SPIRAL' });
+    s = run(s, big, { type: 'setRadial', outerRadius: 9, innerRadius: 0.5, totalAngle: 1000, rotation: 'CW' });
+    expect(s.draft.radial).toEqual({ outerRadius: 1.5, innerRadius: 0.15, totalAngle: 450, rotation: 'CW' });
+    expect(valid(s)).toBe(true);
+    s = run(s, big, { type: 'setRadial', totalAngle: 10, outerRadius: 0 });
+    expect(s.draft.radial).toMatchObject({ outerRadius: 0.6, totalAngle: 90 });
+    expect(valid(s)).toBe(true);
+    s = run(s, big, { type: 'setRiserCount', value: 20 });
+    expect(s.draft.riserCount).toBe(20);
+    expect(valid(s)).toBe(true);
+    // helical: an inner edit gives way to the outer radius; an outer edit raises it
+    let h = run(fresh(big), big, { type: 'setType', value: 'HELICAL' }, { type: 'setRadial', outerRadius: 0.7 });
+    h = run(h, big, { type: 'setRadial', innerRadius: 0.9 });
+    expect(h.draft.radial!.outerRadius).toBeCloseTo(0.75, 9); // 0.7 - 0.3 < 0.45 raised the outer radius
+    expect(h.draft.radial!.innerRadius).toBeCloseTo(0.3, 9); // inner 0.9 gave way to outer 0.75 - 0.45
+    h = run(h, big, { type: 'setRadial', innerRadius: 1, outerRadius: 0.7 });
+    expect(valid(h)).toBe(true);
+    expect(h.draft.radial!.outerRadius - h.draft.radial!.innerRadius).toBeGreaterThanOrEqual(0.45 - 1e-9);
+    const nan = run(h, big, { type: 'setRadial', outerRadius: NaN, totalAngle: Infinity });
+    expect(valid(nan)).toBe(true);
+    // inert linear actions do nothing
+    for (const a of [{ type: 'setWidth', value: 2 }, { type: 'setTreadDepth', value: 0.4 }, { type: 'setTurn', value: 'RIGHT' }, { type: 'setFlightSplit', value: 3 }, { type: 'setLanding', kind: 'WINDERS' }, { type: 'setFlightGap', value: 0.2 }, { type: 'toggleSteps', value: true }] as StairEditorAction[])
+      expect(run(h, big, a).draft).toEqual(h.draft);
+    // setRadial on a linear stair does nothing
+    const lin = fresh(big);
+    expect(run(lin, big, { type: 'setRadial', outerRadius: 1 })).toBe(lin);
+  });
+
+  it('rotate = start angle +-15 deg, flip toggles CW/CCW, nudge moves the centre, fit centres the disc', () => {
+    let s = run(fresh(big), big, { type: 'setType', value: 'SPIRAL' });
+    expect(s.draft.origin[0]).toBeCloseTo(2, 6); // centred in the 4 x 4 lower space
+    expect(s.draft.origin[1]).toBeCloseTo(2, 6);
+    expect(stairEditorPlacement(s, big).fitsLower).toBe(true);
+    const d0 = s.draft.direction;
+    s = run(s, big, { type: 'rotate', quarterTurns: 1 });
+    expect(s.draft.direction - d0).toBeCloseTo(Math.PI / 12, 9);
+    s = run(s, big, { type: 'rotate', quarterTurns: -2 });
+    expect(s.draft.direction - d0).toBeCloseTo(-Math.PI / 12, 9);
+    expect(s.draft.origin).toEqual([s.draft.origin[0], s.draft.origin[1]]);
+    s = run(s, big, { type: 'flip' });
+    expect(s.draft.radial!.rotation).toBe('CW');
+    s = run(s, big, { type: 'flip' });
+    expect(s.draft.radial!.rotation).toBe('CCW');
+    s = run(s, big, { type: 'nudge', dx: 0.5, dz: -0.25 });
+    expect(s.draft.origin[0]).toBeCloseTo(2.5, 6);
+    expect(s.draft.origin[1]).toBeCloseTo(1.75, 6);
+    s = run(s, big, { type: 'moveCentreTo', point: [1, 1] });
+    expect(s.draft.origin).toEqual([1, 1]);
+    expect(stairEditorPlacement(s, big).fitsLower).toBe(true); // r 0.8 around (1,1) is inside the 4 x 4 room
+    s = run(s, big, { type: 'moveCentreTo', point: [0.3, 0.3] });
+    expect(stairEditorPlacement(s, big).fitsLower).toBe(false);
+  });
+
+  it('fit places the disc in a small room and reports a disc that does not fit', () => {
+    const small = ctx({ spaces: [sp('a', 'L0', 1.2, 1.2), sp('b', 'L1', 3, 3)] as unknown as HomePlanInput['spaces'] });
+    const s = run(fresh(small), small, { type: 'setType', value: 'SPIRAL' }, { type: 'fit' });
+    expect(stairEditorPlacement(s, small).fitsLower).toBe(false); // diameter 1.6 > 1.2
+    const roomy = run(s, big, { type: 'fit' });
+    expect(stairEditorPlacement(roomy, big).fitsLower).toBe(true);
+    expect(stairFits(roomy.draft, [[0, 0], [4, 0], [4, 4], [0, 4]], 0, 2.8)).toBe(true);
+  });
+
+  it('opens a stored v3 stair editable; v4 stays NEWER_VERSION', () => {
+    const made = run(fresh(big), big, { type: 'setType', value: 'HELICAL' });
+    const params = JSON.parse(JSON.stringify(made.draft));
+    const s = createStairEditorState(big, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+    expect(s.readOnly).toBeUndefined();
+    expect(stairEditorDirty(s)).toBe(false);
+    const n = createStairEditorState(big, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { ...params, version: 4 } } });
+    expect(stairEditorReadOnly(n)).toEqual({ reason: 'NEWER_VERSION' });
+    const bad = createStairEditorState(big, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { ...params, version: 2 } } });
+    expect(stairEditorReadOnly(bad)).toEqual({ reason: 'INVALID' });
+  });
+
+  it('radial params never throw in any consumer and give neutral results', () => {
+    for (const type of ['SPIRAL', 'HELICAL'] as const) {
+      let s = run(fresh(big), big, { type: 'setType', value: type }, { type: 'setRailingSide', side: 'outer', kind: 'GLASS' });
+      expect(valid(s)).toBe(true);
+      const actions: StairEditorAction[] = [
+        { type: 'fit' }, { type: 'nudge', dx: 1, dz: 1 }, { type: 'rotate', quarterTurns: 3 }, { type: 'flip' }, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'b' },
+        { type: 'applyPreset', id: 'straight-simple' }, { type: 'undo' }, { type: 'setWellMode', mode: 'COLUMN' }, { type: 'addStep' }, { type: 'reset' },
+      ];
+      for (const a of actions) s = stairEditorReducer(s, a, big);
+      s = run(fresh(big), big, { type: 'setType', value: type });
+      expect(() => {
+        stairEditorValidation(s, big);
+        stairEditorWarnings(s, big);
+        stairEditorCompliance(s, big);
+        stairEditorV2View(s);
+        stairEditorPlacement(s, big);
+        stairEditorSavePayload(s, big);
+        stairLayout(s.draft, 0, 2.8);
+        stairLayout(s.draft, 0, 0);
+        stairWarnings(s.draft, 0, 2.8);
+        stairWarnings(s.draft, 0, 0);
+        stairCompliance(s.draft, 0, 2.8);
+      }).not.toThrow();
+      expect(stairLayout(s.draft, 0, 2.8)).toMatchObject({ flights: [], footprint: [], arrow: [], topEdge: null, winders: [], rises: [] });
+      expect(stairWarnings(s.draft, 0, 2.8)).toEqual([]);
+      expect(stairWarnings(s.draft, 0, 0)).toEqual([{ code: 'RISE_INVALID', value: 0 }]);
+      expect(stairEditorSavePayload(s, big)).not.toBeNull();
+      const hs = homeStairs({ ...big, connections: [{ id: 'c', kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', stale: false, params: s.draft }] } as never);
+      expect(hs).toHaveLength(1);
+      expect(hs[0]!.layout).toBeNull();
+      expect(stairRailings({ layout: stairLayout(s.draft, 0, 2.8), params: s.draft, lowerY: 0, upperY: 2.8, well: null, stairwell: [], upperWalls: [] })).toBeNull();
+    }
   });
 });

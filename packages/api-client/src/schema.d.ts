@@ -4972,7 +4972,7 @@ export interface components {
             /** @description Opening id in room A: openings[] or structureOpenings[] */
             openingAId?: string | null;
             openingBId?: string | null;
-            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1 or 2, v2 adds landing/well/railings per P3-6e; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
             params?: {
                 [key: string]: unknown;
             } | null;
@@ -6689,7 +6689,7 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; version 1 params on a stored version 2 stair → 409 STAIR_VERSION_DOWNGRADE. Omit to keep. */
+            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2). Omit to keep. */
             params?: {
                 [key: string]: unknown;
             } | null;

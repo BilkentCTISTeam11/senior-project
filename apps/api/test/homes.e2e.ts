@@ -426,6 +426,81 @@ describe('homes', () => {
     await del(bigId);
     expect((await post({ ...big, pad: 'y'.repeat(600) }).expect(400)).body.code).toBe('CONNECTION_INVALID');
   });
+  it('P3-6f radial stairs v3: SPIRAL / HELICAL accepted, invalid combinations 422, downgrade guard 409', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, {}, 200);
+    const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
+      .find((l: { elevation: number }) => l.elevation === 2.8);
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
+    const post = (params: unknown) => t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params });
+    const patch = (id: string, params: unknown) => t.http().patch(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).send({ params });
+    const del = (id: string) => t.http().delete(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).expect(204);
+    const invalid = async (params: unknown, path: string) => expect((await post(params).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path } });
+
+    // Derived inert fields: width = outer - inner; treadDepth = walking-line going (mid-width walking line) clamped to 0.15-0.5.
+    const spiral = {
+      version: 3, type: 'SPIRAL', origin: [1.2, 1.4], direction: 0.5, riserCount: 16,
+      width: 0.74, treadDepth: ((0.06 + 0.37) * 2 * Math.PI) / 16,
+      radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' },
+    };
+    const helical = {
+      version: 3, type: 'HELICAL', origin: [1.2, 1.4], direction: 0, riserCount: 16,
+      width: 0.7, treadDepth: ((0.3 + 0.35) * 270 * (Math.PI / 180)) / 16,
+      radial: { outerRadius: 1, innerRadius: 0.3, totalAngle: 270, rotation: 'CW' },
+      railings: { outer: { kind: 'BALUSTER', height: 0.95 } },
+    };
+    const created = (await post(spiral).expect(201)).body;
+    const id = created.connections[0].id;
+    expect(created.connections[0].params).toEqual(spiral);
+    expect((await patch(id, helical).expect(200)).body.connections[0].params).toEqual(helical);
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(helical);
+    expect((await patch(id, spiral).expect(200)).body.connections[0].params).toEqual(spiral);
+
+    // Invalid combinations: 422 STAIR_PARAMS with the zod path (create and PATCH).
+    await invalid({ ...spiral, version: 2 }, 'version');
+    await invalid({ ...spiral, version: 1 }, 'version');
+    await invalid({ ...spiral, radial: undefined }, 'radial');
+    await invalid({ ...spiral, width: 0.9 }, 'width');
+    await invalid({ ...spiral, treadDepth: 0.3 }, 'treadDepth');
+    await invalid({ ...spiral, turn: 'LEFT' }, 'turn');
+    await invalid({ ...spiral, flightSplit: 8 }, 'flightSplit');
+    await invalid({ ...spiral, topLanding: 1 }, 'topLanding');
+    await invalid({ ...spiral, nosing: 0.02 }, 'nosing');
+    await invalid({ ...spiral, well: { mode: 'OPEN' } }, 'well');
+    await invalid({ ...spiral, radial: { ...spiral.radial, totalAngle: 500 } }, 'radial.totalAngle');
+    await invalid({ ...spiral, radial: { ...spiral.radial, innerRadius: 0.3 } }, 'radial.innerRadius'); // a pole is at most 0.15
+    await invalid({ ...helical, radial: { ...helical.radial, innerRadius: 0.1 } }, 'radial.innerRadius');
+    await invalid({ version: 3, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 }, 'version');
+    await invalid({ version: 2, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25, radial: spiral.radial }, 'radial');
+    expect((await patch(id, { ...spiral, radial: { ...spiral.radial, outerRadius: 2 } }).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path: 'radial.outerRadius' } });
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(spiral); // the failed PATCH wrote nothing
+
+    // Downgrade guard: v1 and v2 params over a stored v3 stair are refused (409) and write nothing.
+    const v1 = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 };
+    const v2Radialless = { ...v1, version: 2, railings: { edgeHeight: 1.2 } };
+    expect((await patch(id, v1).expect(409)).body.code).toBe('STAIR_VERSION_DOWNGRADE');
+    expect((await patch(id, { ...v1, type: 'SPIRAL' }).expect(422)).body.code).toBe('STAIR_PARAMS'); // an older-version radial stair is simply invalid
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(spiral);
+    // A deliberate switch to a linear stair at version 2 is allowed; v3 over v2 is a normal upgrade.
+    expect((await patch(id, v2Radialless).expect(200)).body.connections[0].params).toEqual(v2Radialless);
+    expect((await patch(id, spiral).expect(200)).body.connections[0].params).toEqual(spiral);
+    await del(id);
+
+    // Size: radial params with full-precision floats and full railings are far below 4096 bytes.
+    const r = { outerRadius: 1.2345678901234, innerRadius: 0.3456789012345, totalAngle: 271.2345678901, rotation: 'CCW' };
+    const w = r.outerRadius - r.innerRadius;
+    const big = {
+      version: 3, type: 'HELICAL', origin: [123.4567890123, -123.4567890123], direction: 3.1234567890123, riserCount: 40,
+      width: w, treadDepth: Math.min(0.5, Math.max(0.15, ((r.innerRadius + w / 2) * r.totalAngle * (Math.PI / 180)) / 40)), radial: r,
+      railings: { inner: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123 }, outer: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123 }, edgeHeight: 1.2345678901234, wallHandrail: 'BOTH', newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true },
+    };
+    expect(Buffer.byteLength(JSON.stringify(big), 'utf8')).toBeLessThan(1000);
+    const bigId = (await post(big).expect(201)).body.connections[0].id;
+    await del(bigId);
+    expect((await post({ ...big, pad: 'y'.repeat(4100) }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+  });
   it('enforces the per-home limits with 422 HOME_LIMIT', async () => {
     const u = await premium();
     const a = await rect(u, 'A');

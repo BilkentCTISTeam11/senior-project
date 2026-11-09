@@ -37,6 +37,7 @@ import {
   openingIdsOf,
   prunedOpenings,
   reorderLevels,
+  stairParamsDowngrade,
 } from './homes.rules';
 
 type Tx = Prisma.TransactionClient;
@@ -672,11 +673,10 @@ export class HomesService {
       });
       if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
       assertConnectionInput(next);
-      // P3-6e R4: an old client must not overwrite v2 params with v1 (it would silently drop landing/well/railings).
-      const storedVersion = (row.params as { version?: unknown } | null)?.version;
-      const sentVersion = (input.params as { version?: unknown } | null | undefined)?.version;
-      if (storedVersion === 2 && sentVersion === 1)
-        throw new ConflictException({ code: 'STAIR_VERSION_DOWNGRADE', message: 'The stored stair uses params version 2; version 1 params would drop its newer fields.' });
+      // P3-6e R4 / P3-6f: an old client must not overwrite newer params with older ones (it would silently drop newer fields).
+      const downgrade = stairParamsDowngrade(row.params, input.params);
+      if (downgrade)
+        throw new ConflictException({ code: 'STAIR_VERSION_DOWNGRADE', message: `The stored stair uses params version ${downgrade.stored}; version ${downgrade.sent} params would drop its newer fields.` });
       const [a, b] = ordered(spaces, next.spaceAId, next.spaceBId!);
       await tx.homeConnection.update({
         where: { id: connectionId },

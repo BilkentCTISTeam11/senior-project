@@ -1,4 +1,4 @@
-import { CONNECTION_PARAMS_MAX_BYTES, connectionParamsSchemaFor, StairParamsSchema, type RoomDocument } from '@keyif/scene-schema';
+import { CONNECTION_PARAMS_MAX_BYTES, connectionParamsSchemaFor, isRadialStairType, StairParamsSchema, type RoomDocument } from '@keyif/scene-schema';
 
 /** P3-0 §5.5 limits per home, counting live rows. */
 export const HOME_LIMITS = { levels: 20, spaces: 200, connections: 600 } as const;
@@ -46,6 +46,21 @@ export function stairParamsIssue(params: unknown): { path: string; message: stri
   if (result.success) return null;
   const issue = result.error.issues[0]!;
   return { path: issue.path.join('.'), message: issue.message };
+}
+
+/**
+ * P3-6e R4 / P3-6f: newer stored STAIR params must not be overwritten by older-version params. Returns the two versions
+ * when the sent params are older than the stored ones, else null. Not a downgrade: a deliberate switch from a radial
+ * stair (version 3) to a linear type (an old reader opens radial params read-only, so it cannot make this edit).
+ */
+export function stairParamsDowngrade(stored: unknown, sent: unknown): { stored: number; sent: number } | null {
+  const sv = (stored as { version?: unknown } | null)?.version;
+  const nv = (sent as { version?: unknown } | null | undefined)?.version;
+  if (typeof sv !== 'number' || typeof nv !== 'number' || nv >= sv) return null;
+  const st = (stored as { type?: unknown }).type;
+  const nt = (sent as { type?: unknown }).type;
+  if (sv === 3 && nv === 2 && typeof st === 'string' && isRadialStairType(st) && typeof nt === 'string' && !isRadialStairType(nt)) return null;
+  return { stored: sv, sent: nv };
 }
 
 /** Orders a STAIR's two spaces by floor height: lower → A, upper → B. Returns null when the difference is too small. */

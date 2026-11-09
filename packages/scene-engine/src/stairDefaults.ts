@@ -1,4 +1,4 @@
-import { HOME_MAX_OFFSET, rotateY, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import { HOME_MAX_OFFSET, isRadialStairType, radialDerived, rotateY, type StairParams, type StairRadial, type Vec2 } from '@keyif/scene-schema';
 import { minAreaRect, pointInPolygon } from './polygon';
 import { stairLayout } from './stairs';
 
@@ -32,6 +32,7 @@ export interface StairPlacement {
  * are never carried (switching to L/U drops them; a new STRAIGHT starts uniform). STRAIGHT has no L/U fields.
  */
 export function defaultStairParams(type: StairType, rise: number, keep: Partial<StairParams> = {}): StairParams {
+  if (type === 'SPIRAL' || type === 'HELICAL') return defaultRadialStairParams(type, rise, keep);
   const width = clamp(keep.width ?? STAIR_DEFAULT_WIDTH, 0.5, 3);
   const fromRise = Number.isFinite(rise) && rise > 0 ? Math.round(rise / STAIR_TARGET_RISE) : 16;
   const n = clampInt(keep.riserCount ?? fromRise, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
@@ -54,6 +55,48 @@ export function defaultStairParams(type: StairType, rise: number, keep: Partial<
     if (keep[k] !== undefined) (p as Record<string, unknown>)[k] = keep[k];
   }
   return p;
+}
+
+/** P3-6f radial defaults: SPIRAL outer 0.80 / pole 0.06 / 360 deg, HELICAL outer 1.0 / inner 0.30 / 270 deg; CCW. */
+export const RADIAL_DEFAULTS: Record<'SPIRAL' | 'HELICAL', StairRadial> = {
+  SPIRAL: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' },
+  HELICAL: { outerRadius: 1.0, innerRadius: 0.3, totalAngle: 270, rotation: 'CCW' },
+};
+
+/** Fresh radial params. `origin` is the centre, `direction` the start angle. `keep.radial` is only used for the same type. */
+function defaultRadialStairParams(type: 'SPIRAL' | 'HELICAL', rise: number, keep: Partial<StairParams>): StairParams {
+  const fromRise = Number.isFinite(rise) && rise > 0 ? Math.round(rise / STAIR_TARGET_RISE) : 16;
+  const n = clampInt(keep.riserCount ?? fromRise, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
+  const radial: StairRadial = keep.type === type && keep.radial ? { ...keep.radial } : { ...RADIAL_DEFAULTS[type] };
+  const d = radialDerived(radial, n);
+  return {
+    version: 3,
+    type,
+    origin: keep.origin ? [keep.origin[0], keep.origin[1]] : [0, 0],
+    direction: keep.direction ?? 0,
+    width: d.width,
+    riserCount: n,
+    treadDepth: d.treadDepth,
+    radial,
+  };
+}
+
+/** The radial params with `width` and `treadDepth` re-derived from the geometry (they are inert; see `radialDerived`). */
+export function withRadialDerived(p: StairParams): StairParams {
+  if (!isRadialStairType(p.type) || !p.radial) return p;
+  const d = radialDerived(p.radial, p.riserCount);
+  return { ...p, width: d.width, treadDepth: d.treadDepth };
+}
+
+/** Outer circle of a radial stair, sampled every 7.5 degrees (counter-clockwise); f2 replaces it with the real footprint. */
+export function radialDisc(p: StairParams): Vec2[] {
+  if (!p.radial) return [];
+  const out: Vec2[] = [];
+  for (let i = 0; i < 48; i++) {
+    const a = (i * 7.5 * Math.PI) / 180;
+    out.push([p.origin[0] + p.radial.outerRadius * Math.cos(a), p.origin[1] + p.radial.outerRadius * Math.sin(a)]);
+  }
+  return out;
 }
 
 // ---- footprint helpers ---------------------------------------------------------------------------------------------
@@ -85,6 +128,7 @@ function localBounds(params: StairParams, lowerY: number, upperY: number): Local
 
 /** Centre of the footprint's oriented bounds in the home frame. */
 export function stairFootprintCentre(params: StairParams, lowerY: number, upperY: number): Vec2 {
+  if (isRadialStairType(params.type)) return [params.origin[0], params.origin[1]]; // the disc is centred on the origin
   const b = localBounds(params, lowerY, upperY);
   const r = rotateY(b.centre, params.direction);
   return [params.origin[0] + r[0], params.origin[1] + r[1]];
@@ -125,7 +169,7 @@ export function pointInOrNearPolygon(p: Vec2, polygon: readonly Vec2[], tol = ST
 export function stairFits(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): boolean {
   if (polygon.length < 3) return false;
   const ok = Number.isFinite(lowerY) && Number.isFinite(upperY) && upperY - lowerY >= 0.1;
-  const fp = stairLayout(params, ok ? lowerY : 0, ok ? upperY : 1).footprint;
+  const fp = isRadialStairType(params.type) ? radialDisc(params) : stairLayout(params, ok ? lowerY : 0, ok ? upperY : 1).footprint;
   if (fp.length < 3) return false;
   for (let i = 0; i < fp.length; i++) {
     const a = fp[i]!;
@@ -141,6 +185,7 @@ export function stairFits(params: StairParams, polygon: readonly Vec2[], lowerY:
  * across. Works on the footprint, not the origin. `fits` per `stairFits`.
  */
 export function fitStair(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): StairPlacement {
+  if (isRadialStairType(params.type)) return fitRadial(params, polygon, lowerY, upperY);
   const rect = minAreaRect(polygon);
   const b = localBounds(params, lowerY, upperY);
   if (rect.length === 0 || b.length === 0) return { origin: [params.origin[0], params.origin[1]], direction: params.direction, fits: false };
@@ -153,6 +198,21 @@ export function fitStair(params: StairParams, polygon: readonly Vec2[], lowerY: 
   return { origin: placed.origin, direction, fits: stairFits(placed, polygon, lowerY, upperY) };
 }
 
+/** Radial: centres the disc on the polygon's minimum-area rectangle (or its vertex mean when that fits and the rectangle centre does not). */
+function fitRadial(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): StairPlacement {
+  const keepAs = (c: Vec2): StairPlacement => {
+    const origin: [number, number] = [clampOrigin(c[0]), clampOrigin(c[1])];
+    return { origin, direction: params.direction, fits: stairFits({ ...params, origin }, polygon, lowerY, upperY) };
+  };
+  const rect = minAreaRect(polygon);
+  if (rect.length === 0) return { origin: [params.origin[0], params.origin[1]], direction: params.direction, fits: false };
+  const a = keepAs(rect.centre);
+  if (a.fits) return a;
+  const mean: Vec2 = [polygon.reduce((s, q) => s + q[0], 0) / polygon.length, polygon.reduce((s, q) => s + q[1], 0) / polygon.length];
+  const b = keepAs(mean);
+  return b.fits ? b : a;
+}
+
 // ---- edits ---------------------------------------------------------------------------------------------------------
 
 export function nudgeStair(params: StairParams, dx: number, dz: number): StairParams {
@@ -161,6 +221,8 @@ export function nudgeStair(params: StairParams, dx: number, dz: number): StairPa
 
 /** Rotates about the footprint centre by `quarterTurns` × π/2 (positive = counter-clockwise on screen). */
 export function rotateStair(params: StairParams, quarterTurns: number, lowerY: number, upperY: number): StairParams {
+  // P3-6f R10: a radial stair turns its start angle about the centre in 15 degree steps.
+  if (isRadialStairType(params.type)) return { ...params, direction: wrapAngle(params.direction + quarterTurns * (Math.PI / 12)) };
   const c = stairFootprintCentre(params, lowerY, upperY);
   const delta = quarterTurns * (Math.PI / 2);
   const o = rotateY([params.origin[0] - c[0], params.origin[1] - c[1]], delta);
@@ -170,6 +232,7 @@ export function rotateStair(params: StairParams, quarterTurns: number, lowerY: n
 /** Mirrors the turn of an L or U stair, keeping the footprint centre; STRAIGHT comes back unchanged. */
 export function flipTurn(params: StairParams, lowerY: number, upperY: number): StairParams {
   if (params.type === 'STRAIGHT') return params;
+  if (isRadialStairType(params.type)) return params.radial ? { ...params, radial: { ...params.radial, rotation: params.radial.rotation === 'CW' ? 'CCW' : 'CW' } } : params;
   const c = stairFootprintCentre(params, lowerY, upperY);
   return stairWithCentre({ ...params, turn: params.turn === 'RIGHT' ? 'LEFT' : 'RIGHT' }, c, lowerY, upperY);
 }

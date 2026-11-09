@@ -50,7 +50,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** The winder split of a stair, or null (flat landings) when it is not an L/U winder stair or the risers do not fit. */
 export function winderPlan(p: StairInput): WinderPlan | null {
-  if (p.type === 'STRAIGHT' || p.landing?.kind !== 'WINDERS') return null;
+  if (p.type === 'STRAIGHT' || p.type === 'SPIRAL' || p.type === 'HELICAL' || p.landing?.kind !== 'WINDERS') return null;
   const perQuarter = clamp(Math.round(p.landing.winderCount ?? 2), 2, 4);
   const quarters = p.type === 'L' ? 1 : 2;
   const count = perQuarter * quarters;

@@ -95,16 +95,54 @@ export const StairRailingsSchema = z.strictObject({
 });
 export type StairRailings = z.infer<typeof StairRailingsSchema>;
 
+/** P3-6f: the radial stair types (spiral = central pole, helical = open well). They need params `version` 3. */
+export const RADIAL_STAIR_TYPES = ['SPIRAL', 'HELICAL'] as const;
+export function isRadialStairType(type: string): type is (typeof RADIAL_STAIR_TYPES)[number] {
+  return type === 'SPIRAL' || type === 'HELICAL';
+}
+
+/**
+ * P3-6f: radial geometry. For SPIRAL, `innerRadius` is the pole radius (0.04-0.15 m); for HELICAL it is the open well
+ * radius (0.15-1.0 m). `totalAngle` (degrees) runs from the first riser to the arrival edge; `rotation` is the walking
+ * sense seen in plan (x right, z down).
+ */
+export const StairRadialSchema = z.strictObject({
+  outerRadius: finiteIn(0.6, 1.5),
+  innerRadius: finiteIn(0.04, 1),
+  totalAngle: finiteIn(90, 450),
+  rotation: z.enum(['CW', 'CCW']),
+});
+export type StairRadial = z.infer<typeof StairRadialSchema>;
+
+/** Smallest clear walkway (outer - inner radius) of a radial stair, m. */
+export const RADIAL_MIN_WALKWAY = 0.45;
+
+/**
+ * P3-6f R2/R9: the values a radial stair derives from its geometry. The walking line is at mid-width when the walkway is
+ * at most 1.0 m, otherwise 0.40 m from the inner edge (SPIRAL: from the pole surface). `width` and `treadDepth` of a
+ * radial stair are stored for the schema's sake but are inert: they must equal `width` and `treadDepth` here (1 mm).
+ */
+export function radialDerived(radial: StairRadial, riserCount: number): { walkway: number; walkR: number; going: number; width: number; treadDepth: number } {
+  const walkway = radial.outerRadius - radial.innerRadius;
+  const walkR = radial.innerRadius + (walkway <= 1 ? walkway / 2 : 0.4);
+  const going = (walkR * ((radial.totalAngle * Math.PI) / 180)) / Math.max(1, riserCount);
+  return { walkway, walkR, going, width: Math.min(3, Math.max(0.5, walkway)), treadDepth: Math.min(0.5, Math.max(0.15, going)) };
+}
+
 /**
  * Parametric stair of a STAIR connection (docs/tasks/mobile/P3-6-stairs.md §5 rev 2). Home frame, metres. `origin` is the
  * centre of the first riser's face on the lower floor; `bottomLanding` extends backwards from it; the walking direction
  * is rotateY([1, 0], direction). The rise is never stored: it is the floor-height difference of the two spaces.
  * `steps`, when present (STRAIGHT only), overrides `riserCount`, `treadDepth` and `flightSplit`.
+ * P3-6f: SPIRAL and HELICAL need `version` 3 and `radial` (and only they may have either). They reuse `origin` as the
+ * centre and `direction` (radians) as the start angle; `width` and `treadDepth` are derived and inert (`radialDerived`);
+ * `turn`, `flightSplit`, `landingDepth`, `flightGap`, `bottomLanding`, `topLanding`, `nosing`, `openRisers`, `steps`,
+ * `landing` and `well` are not allowed. `railings` and `wallSide` stay.
  */
 export const StairParamsSchema = z
   .strictObject({
-    version: z.union([z.literal(1), z.literal(2)]),
-    type: z.enum(['STRAIGHT', 'L', 'U']),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    type: z.enum(['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL']),
     origin: z.tuple([finiteIn(-HOME_MAX_OFFSET, HOME_MAX_OFFSET), finiteIn(-HOME_MAX_OFFSET, HOME_MAX_OFFSET)]),
     direction: z.number().finite(),
     width: finiteIn(0.5, 3),
@@ -124,9 +162,34 @@ export const StairParamsSchema = z
     landing: StairLandingSchema.optional(),
     well: StairWellSchema.optional(),
     railings: StairRailingsSchema.optional(),
+    // version 3 (P3-6f): radial types only
+    radial: StairRadialSchema.optional(),
   })
   .superRefine((p, ctx) => {
     const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+    if (isRadialStairType(p.type)) {
+      if (p.version !== 3) issue(['version'], `${p.type} stairs need version 3`);
+      const r = p.radial;
+      if (r === undefined) issue(['radial'], `${p.type} stairs need radial`);
+      else {
+        const [lo, hi] = p.type === 'SPIRAL' ? [0.04, 0.15] : [0.15, 1];
+        if (r.innerRadius < lo - 1e-9 || r.innerRadius > hi + 1e-9)
+          issue(['radial', 'innerRadius'], `${p.type} innerRadius must be ${lo}-${hi}`);
+        if (r.outerRadius - r.innerRadius < RADIAL_MIN_WALKWAY - 1e-9)
+          issue(['radial', 'outerRadius'], `outerRadius must exceed innerRadius by at least ${RADIAL_MIN_WALKWAY}`);
+        else {
+          const d = radialDerived(r, p.riserCount);
+          if (Math.abs(p.width - d.width) > 0.001) issue(['width'], `width of a ${p.type} stair is derived: ${d.width.toFixed(3)} (outer - inner radius)`);
+          if (Math.abs(p.treadDepth - d.treadDepth) > 0.001)
+            issue(['treadDepth'], `treadDepth of a ${p.type} stair is derived: ${d.treadDepth.toFixed(3)} (walking-line going)`);
+        }
+      }
+      for (const k of ['turn', 'flightSplit', 'landing', 'well', 'steps', 'landingDepth', 'flightGap', 'bottomLanding', 'topLanding', 'nosing', 'openRisers'] as const)
+        if (p[k] !== undefined) issue([k], `${k} is not allowed for ${p.type} stairs`);
+      return;
+    }
+    if (p.radial !== undefined) issue(['radial'], 'radial needs a SPIRAL or HELICAL stair');
+    if (p.version === 3) issue(['version'], 'version 3 is only for SPIRAL and HELICAL stairs');
     if (p.version === 1) {
       for (const k of ['landing', 'well', 'railings'] as const) if (p[k] !== undefined) issue([k], `${k} needs version 2`);
     }
@@ -161,9 +224,9 @@ export type StairParams = z.infer<typeof StairParamsSchema>;
 
 export const STAIR_RAILING_DEFAULT: Required<StairRailing> = { kind: 'NONE', height: 0.9, spacing: 0.12 };
 
-/** `StairParams` with every P3-6e field present (defaults filled in). */
+/** `StairParams` with every P3-6e field present (defaults filled in); version 2, or 3 for the radial types. */
 export type NormalizedStairParams = Omit<StairParams, 'version' | 'landing' | 'well' | 'railings'> & {
-  version: 2;
+  version: 2 | 3;
   landing: Required<StairLanding>;
   well: StairWell;
   railings: {
@@ -176,13 +239,13 @@ export type NormalizedStairParams = Omit<StairParams, 'version' | 'landing' | 'w
   };
 };
 
-/** Pure: reads a v1 or v2 stair as v2 with defaults for every field it does not set (the input is not modified). */
+/** Pure: reads a v1, v2 or v3 stair as v2 (v3 for radial types) with defaults for every field it does not set (the input is not modified). */
 export function normalizeStairParams(p: StairParams): NormalizedStairParams {
   const r = p.railings;
   const side = (s: StairRailing | undefined): Required<StairRailing> => ({ ...STAIR_RAILING_DEFAULT, ...stripUndefined(s) });
   return {
     ...p,
-    version: 2,
+    version: p.version === 3 ? 3 : 2,
     landing: { kind: 'LANDING', winderCount: 2, innerRadius: 0.15, ...stripUndefined(p.landing) },
     well: p.well ?? { mode: 'OPEN' },
     railings: {

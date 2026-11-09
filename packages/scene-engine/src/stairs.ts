@@ -1,4 +1,4 @@
-import { rotateY, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import { isRadialStairType, rotateY, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { MeshBuilder, type V3 } from './meshBuilder';
 import { ensureCounterClockwise } from './polygon';
@@ -227,7 +227,9 @@ const validRise = (lowerY: number, upperY: number): boolean => Number.isFinite(l
 
 /** An invalid level difference (below 0.10 m or not finite) gives an empty layout; `stairWarnings` reports RISE_INVALID. */
 export function stairLayout(params: StairInput, lowerY: number, upperY: number): StairLayout {
-  if (!validRise(lowerY, upperY)) return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [], winders: [] };
+  if (!validRise(lowerY, upperY) || isRadialStairType(params.type))
+    // P3-6f f1: SPIRAL / HELICAL have no layout yet (f2 fills it): empty and neutral, never a throw.
+    return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [], winders: [] };
   const specs = resolveFlights(params, lowerY, upperY);
   const w = params.width;
   const hw = w / 2;
@@ -353,6 +355,7 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
  */
 export function stairWarnings(params: StairInput, lowerY: number, upperY: number): StairWarning[] {
   if (!validRise(lowerY, upperY)) return [{ code: 'RISE_INVALID', value: upperY - lowerY }];
+  if (isRadialStairType(params.type)) return []; // P3-6f f1: radial warnings come with f2
   const specs = resolveFlights(params, lowerY, upperY);
   const out: StairWarning[] = [];
   const wp = winderPlan(params);

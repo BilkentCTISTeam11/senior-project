@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionShapeError, openingIdsOf, orderStairSpaces, prunedOpenings, reorderLevels, stairParamsIssue } from './homes.rules';
+import { connectionShapeError, openingIdsOf, orderStairSpaces, prunedOpenings, reorderLevels, stairParamsDowngrade, stairParamsIssue } from './homes.rules';
 
 describe('connectionShapeError (P3-0 §5.5)', () => {
   it('accepts a door between two spaces with both openings, and an entrance with one', () => {
@@ -109,5 +109,22 @@ describe('reorderLevels', () => {
       { id: 'b', sortOrder: 0 },
       { id: 'a', sortOrder: 1 },
     ]);
+  });
+});
+
+describe('stairParamsDowngrade (P3-6e R4 / P3-6f)', () => {
+  const v = (version: number, type = 'STRAIGHT') => ({ version, type });
+  it('flags older params over newer stored ones', () => {
+    expect(stairParamsDowngrade(v(2), v(1))).toEqual({ stored: 2, sent: 1 });
+    expect(stairParamsDowngrade(v(3, 'SPIRAL'), v(1))).toEqual({ stored: 3, sent: 1 });
+    expect(stairParamsDowngrade(v(3, 'HELICAL'), v(2, 'HELICAL'))).toEqual({ stored: 3, sent: 2 });
+  });
+  it('allows equal or newer versions, missing data, and a deliberate switch from radial to linear at v2', () => {
+    expect(stairParamsDowngrade(v(2), v(2))).toBeNull();
+    expect(stairParamsDowngrade(v(1), v(3, 'SPIRAL'))).toBeNull();
+    expect(stairParamsDowngrade(null, v(1))).toBeNull();
+    expect(stairParamsDowngrade(v(3, 'SPIRAL'), undefined)).toBeNull();
+    expect(stairParamsDowngrade(v(3, 'SPIRAL'), null)).toBeNull();
+    expect(stairParamsDowngrade(v(3, 'SPIRAL'), v(2, 'U'))).toBeNull();
   });
 });
