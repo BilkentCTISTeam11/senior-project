@@ -45,3 +45,4 @@ export * from './captureChecks';
 
 export * from './floorProfile';
 export * from './homePlan';
+export * from './homeDollhouse';

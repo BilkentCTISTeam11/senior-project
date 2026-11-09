@@ -5556,6 +5556,10 @@ export interface components {
             openings: {
                 [key: string]: unknown;
             }[];
+            /** @description Raised floor areas (rectangles); empty when none or unreadable */
+            raisedAreas: {
+                [key: string]: unknown;
+            }[];
             structureOpenings: {
                 [key: string]: unknown;
             }[];

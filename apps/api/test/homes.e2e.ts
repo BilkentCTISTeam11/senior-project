@@ -106,6 +106,21 @@ describe('homes', () => {
     expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
   });
 
+  it('P3-3c C0: the home slice carries raisedAreas; a malformed array degrades to [] and the space stays valid', async () => {
+    const u = await premium();
+    const a = await rect(u, 'Salon');
+    const area = { id: 'ra1', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.15 };
+    await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).send({ raisedAreas: [area] }).expect(200);
+    const room = (h: { spaces: { id: string; room: { raisedAreas: unknown[]; invalid: boolean; floorPolygon: unknown[] } }[] }) =>
+      h.spaces.find((s) => s.id === a.spaceId)!.room;
+    expect(room(await home(u, a.homeId)).raisedAreas).toEqual([area]);
+    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{raisedAreas}', '[{"id":"x","width":-1}]'::jsonb) WHERE id = ${a.id}`;
+    const bad = room(await home(u, a.homeId));
+    expect(bad.raisedAreas).toEqual([]);
+    expect(bad.invalid).toBe(false);
+    expect(bad.floorPolygon).toHaveLength(4);
+  });
+
   it('P3-3 placed flag: moving an unplaced space without a position keeps placed:false; with a position it places it', async () => {
     const u = await premium();
     const a = await rect(u, 'Salon');

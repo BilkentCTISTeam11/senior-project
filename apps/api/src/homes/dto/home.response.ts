@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
   HomeConnectionView,
@@ -40,6 +40,12 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
     description: 'Columns and interior walls (all kinds); the hosts of `structureOpenings`',
   })
   structures!: NonNullable<RoomDocument['structures']>;
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description: 'Raised floor areas (rectangles); empty when none or unreadable',
+  })
+  raisedAreas!: RaisedArea[];
   @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
   invalid!: boolean;
 }

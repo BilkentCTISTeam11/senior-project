@@ -72,4 +72,15 @@ describe('roomGeometries (P3-2g §5.1)', () => {
       expect(geometry?.floorPolygon).toEqual(floorPolygon);
     }
   });
+
+  it('reads raisedAreas leniently (P3-3c C0)', async () => {
+    const area = { id: 'ra', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.15 };
+    const ok = await read({ raised_areas: [area] });
+    expect(ok.sql).toContain("document->'raisedAreas' AS raised_areas");
+    expect(ok.geometry?.raisedAreas).toEqual([area]);
+    expect((await read({ raised_areas: null })).geometry?.raisedAreas).toEqual([]);
+    const bad = await read({ raised_areas: [{ id: 'x', width: -1 }] });
+    expect(bad.geometry).not.toBeNull();
+    expect(bad.geometry?.raisedAreas).toEqual([]);
+  });
 });

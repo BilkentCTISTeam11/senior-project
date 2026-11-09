@@ -7,10 +7,12 @@ import {
 } from '@nestjs/common';
 import {
   compensateOriginShift,
+  RaisedAreaSchema,
   RoomOpeningSchema,
   RoomStructureSchema,
   StructureOpeningSchema,
   Vec2Schema,
+  type RaisedArea,
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
@@ -61,6 +63,8 @@ export interface HomeSpaceRoomView {
   structureOpenings: NonNullable<RoomDocument['structureOpenings']>;
   /** P3-2g §5.1: the room's columns and interior walls (all kinds), the hosts of `structureOpenings`. */
   structures: NonNullable<RoomDocument['structures']>;
+  /** P3-3c C0: raised floor areas (dollhouse); `[]` when none or unreadable. */
+  raisedAreas: RaisedArea[];
   /** True when the stored room document could not be read; geometry and openings are then empty. */
   invalid: boolean;
 }
@@ -128,14 +132,17 @@ const RoomGeometrySchema = z.object({
   structureOpenings: z.array(StructureOpeningSchema).nullish().transform((v) => v ?? []),
   // P3-2g §5.1: read leniently; a malformed array degrades to none instead of making the whole space invalid.
   structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
+  // P3-3c C0: raised floor areas for the dollhouse, read leniently like `structures`.
+  raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
 });
 export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
-           document->'structureOpenings' AS structure_openings, document->'structures' AS structures
+           document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
+           document->'raisedAreas' AS raised_areas
       FROM rooms WHERE id = ANY(${roomIds}::text[])`;
   return new Map(rows.map((r) => {
     const parsed = RoomGeometrySchema.safeParse({
@@ -143,6 +150,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
       openings: r.openings,
       structureOpenings: r.structure_openings,
       structures: r.structures,
+      raisedAreas: r.raised_areas,
     });
     return [r.id, parsed.success ? parsed.data : null];
   }));
@@ -376,6 +384,7 @@ export class HomesService {
             openings: doc?.openings ?? [],
             structureOpenings: doc?.structureOpenings ?? [],
             structures: doc?.structures ?? [],
+            raisedAreas: doc?.raisedAreas ?? [],
             invalid: doc === null,
           },
         };

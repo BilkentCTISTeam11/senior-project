@@ -3,6 +3,7 @@ import {
   type OpeningKind,
   type OpeningType,
   type RoomOpening,
+  type RaisedArea,
   type RoomStructure,
   type StructureOpening,
   type Vec2,
@@ -27,6 +28,8 @@ export interface HomePlanRoom {
   openings: readonly RoomOpening[];
   structureOpenings: readonly StructureOpening[];
   structures: readonly RoomStructure[];
+  /** P3-3c: used by the dollhouse only, not by the plan. */
+  raisedAreas?: readonly RaisedArea[];
   invalid: boolean;
 }
 export interface HomePlanSpace {

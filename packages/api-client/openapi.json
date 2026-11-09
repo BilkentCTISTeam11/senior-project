@@ -3838,6 +3838,14 @@
             },
             "type": "array"
           },
+          "raisedAreas": {
+            "description": "Raised floor areas (rectangles); empty when none or unreadable",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
           "structureOpenings": {
             "items": {
               "additionalProperties": true,
@@ -3862,6 +3870,7 @@
           "openings",
           "structureOpenings",
           "structures",
+          "raisedAreas",
           "invalid"
         ],
         "type": "object"

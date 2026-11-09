@@ -1,6 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
-import type { HomePlanInput } from '@keyif/scene-engine';
-import type { RoomOpening, RoomStructure, StructureOpening } from '@keyif/scene-schema';
+import type { DollhouseInput, HomePlanInput } from '@keyif/scene-engine';
+import type { RaisedArea, RoomOpening, RoomStructure, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 
 /**
@@ -30,6 +30,8 @@ export interface HomeSpaceRoomView {
   openings: RoomOpening[];
   structureOpenings: StructureOpening[];
   structures: RoomStructure[];
+  /** P3-3c: raised floor areas for the dollhouse. */
+  raisedAreas?: RaisedArea[];
 }
 export interface HomeSpaceView {
   id: string;
@@ -69,6 +71,8 @@ export interface HomeDetail {
 // Compile-time check: the detail response feeds `homePlan` directly.
 const _planInputCheck: HomePlanInput = null as unknown as HomeDetail;
 void _planInputCheck;
+const _dollhouseInputCheck: DollhouseInput = null as unknown as HomeDetail;
+void _dollhouseInputCheck;
 
 export const homesListKey = ['homes', 'list'] as const;
 export const homeKey = (id: string) => ['homes', id] as const;
