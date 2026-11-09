@@ -3415,6 +3415,8 @@
     "openingSizeTooWide": "That width doesn't fit the wall.",
     "openingSizeTooTall": "That height plus sill height doesn't fit under the ceiling.",
     "openingSizeOverlap": "That size overlaps another opening on the same wall.",
+    "openingNoStackSpace": "There isn't enough free wall beside this door for its leaf to slide into.",
+    "openingWallTooThin": "This wall is too thin for a pocket door; it needs at least 12.5 cm.",
     "shape": "Shape",
     "color": "Colour",
     "openingTypes": {
@@ -3733,7 +3735,10 @@
       "OPENING_PRODUCT_MISFIT": "This door or window no longer matches the size of the product fitted into it. Pick the product again, or remove the product and change the size.",
       "OPENING_PRODUCT_TYPE_MISMATCH": "The product fitted into this opening is for another type (door/window), so it is not drawn or priced. Pick a product again.",
       "OPENING_PRODUCT_AS_ITEM": "Door and window products are fitted into an opening, not placed in the room as items. Use “Replace with product” on the opening's card.",
-      "DOOR_SLIDE_CLEARANCE": "This item is in the way of the sliding door, which cannot open fully. Move it out of the door's track."
+      "DOOR_SLIDE_CLEARANCE": "This item is in the way of the sliding door, which cannot open fully. Move it out of the door's track.",
+      "OPENING_SLIDE_NO_SPACE": "There is not enough free wall beside this sliding door for its leaf to stack into (one door width). Move the door or the opening next to it.",
+      "OPENING_POCKET_WALL_THIN": "This wall is too thin for a pocket door; it needs at least 12.5 cm.",
+      "DOOR_POCKET_RUN_ITEM": "This item hangs where the pocket door slides into the wall; nothing can be fixed to that wall. Move the item."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {

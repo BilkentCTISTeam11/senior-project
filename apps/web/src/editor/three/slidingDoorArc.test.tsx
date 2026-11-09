@@ -89,8 +89,10 @@ describe('RoomShell floor arcs (CV2-16g1b-0)', () => {
     expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }]))).toEqual(['inner', 'other']);
   });
 
-  it('keeps the arc of a sliding door in an interior wall (no clearance zone until G1b-1)', () => {
-    expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }, { openingId: 'inner', productId: 'slider' }]))).toEqual(['inner', 'other']);
+  it('draws no arc for a sliding door in an interior wall either, and keeps a hinged one (CV2-16g1b-1a-ii)', () => {
+    expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }, { openingId: 'inner', productId: 'slider' }]))).toEqual(['other']);
+    expect(arcIds(sceneWith([{ openingId: 'inner', productId: 'slider' }]))).toEqual(['door', 'other']);
+    expect(arcIds(sceneWith([{ openingId: 'inner', productId: 'hinged' }]))).toEqual(['door', 'inner', 'other']);
   });
 
   it('keeps the arc of a sliding product with no slide depth', () => {

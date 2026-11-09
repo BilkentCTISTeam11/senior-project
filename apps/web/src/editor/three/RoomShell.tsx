@@ -573,17 +573,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     // CV2-16g1b-0: a sliding product has no arc, so the fitted products decide too.
     [room, openingFinishes, products],
   );
-  // 55-C: an interior-wall door's arc on the face it opens toward.
+  // 55-C: an interior-wall door's arc on the face it opens toward. CV2-16g1b-1a-ii: a sliding product has none (its clearance is judged on face 0).
   const structureDoorArcs = useMemo(() => {
     const walls = new Map((room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
     return (room.structureOpenings ?? []).flatMap((o) => {
       const host = walls.get(o.structureId);
-      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host) return [];
+      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host || isSlidingDoor({ openings: openingFinishes }, o, products)) return [];
       const faces = interiorWallFaces(host);
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       return [{ id: o.id, points: swingArc(face, o, face.inwardNormal) as [number, number][] }];
     });
-  }, [room]);
+  }, [room, openingFinishes, products]);
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({

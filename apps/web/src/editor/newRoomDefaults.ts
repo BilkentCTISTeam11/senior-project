@@ -2,8 +2,10 @@ import {
   DEFAULT_DOOR_FAMILY_PRODUCT_IDS,
   DEFAULT_DOOR_PRODUCT_ID,
   effectiveFit,
+  openingHoleOf,
   type OpeningFit,
   wallsOf,
+  WALL_THICKNESS,
   type OpeningFitContext,
 } from '@keyif/scene-engine';
 import { type RoomOpening, type RoomSource, type StructureOpening } from '@keyif/scene-schema';
@@ -78,19 +80,19 @@ export function usableDefaultDoor(product: EditorProduct | undefined): product i
   );
 }
 
-/** The wall length, ceiling and neighbours an opening's resize is checked against (as the "Kapı & pencere" cards do). */
+/** The wall length, depth, ceiling and neighbours an opening's resize is checked against (as the "Kapı & pencere" cards do). */
 export function openingFitContext(room: NonNullable<EditorState['room']>, opening: AnyOpening): OpeningFitContext {
   const interior = inInteriorWall(opening);
   const walls = wallsOf(room.floorPolygon);
-  const wallLength = interior
-    ? ((room.structures ?? []).find((s) => s.kind === 'WALL' && s.id === opening.structureId)?.width ?? 0)
-    : (walls[opening.wallIndex]?.length ?? 0);
+  const host = interior ? (room.structures ?? []).find((s) => s.kind === 'WALL' && s.id === opening.structureId) : undefined;
+  const wallLength = interior ? (host?.width ?? 0) : (walls[opening.wallIndex]?.length ?? 0);
   const siblings = allOpeningsOf(room).filter(
     (x) =>
       x.id !== opening.id &&
       (interior ? inInteriorWall(x) && x.structureId === opening.structureId : !inInteriorWall(x) && x.wallIndex === opening.wallIndex),
   );
-  return { wallLength, ceilingHeight: room.ceilingHeight, siblings };
+  // CV2-16g1b-1a-ii: a pocket door needs the wall's depth (an outer wall is `WALL_THICKNESS`, an interior wall its own `depth`).
+  return { wallLength, ceilingHeight: room.ceilingHeight, siblings, wallDepth: interior ? (host?.depth ?? WALL_THICKNESS) : WALL_THICKNESS };
 }
 
 /** An `ApiError` 409 (duck-typed: this module stays free of the API client's imports). */
@@ -126,7 +128,8 @@ export function chooseDefaultDoor(
   opening: AnyOpening,
   context: OpeningFitContext,
 ): { product: EditorProduct; fit: OpeningFit } | { skip: string } {
-  const candidates = scan ? products : products.filter((p) => p.id === DEFAULT_DOOR_PRODUCT_ID);
+  // CV2-16g1b-1a-ii: a default door is a hinged leaf; a product with a slide mode (barn, pocket, sürme) is never chosen for one.
+  const candidates = (scan ? products : products.filter((p) => p.id === DEFAULT_DOOR_PRODUCT_ID)).filter((p) => !p.opening?.slideMode);
   const fits = candidates.flatMap((product) =>
     product.opening ? [{ product, fit: effectiveFit(product.opening, product, opening, context) }] : [],
   );
@@ -137,8 +140,8 @@ export function chooseDefaultDoor(
   }
   const near = fits
     .filter(({ product, fit }) =>
-      (fit.state === 'EXACT' || fit.state === 'FIT') && !fit.blocked && Math.abs(product.width - opening.width) <= SCAN_DOOR_TOLERANCE + 1e-9)
-    .sort((a, b) => Math.abs(a.product.width - opening.width) - Math.abs(b.product.width - opening.width));
+      (fit.state === 'EXACT' || fit.state === 'FIT') && !fit.blocked && Math.abs(openingHoleOf(product.opening, product).width - opening.width) <= SCAN_DOOR_TOLERANCE + 1e-9)
+    .sort((a, b) => Math.abs(openingHoleOf(a.product.opening, a.product).width - opening.width) - Math.abs(openingHoleOf(b.product.opening, b.product).width - opening.width));
   return near[0] ?? { skip: 'no leaf width within 5 cm of the measured hole' };
 }
 

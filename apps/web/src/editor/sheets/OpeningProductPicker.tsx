@@ -23,6 +23,8 @@ const BLOCK_KEY = {
   TOO_WIDE: 'editor.openingSizeTooWide',
   TOO_TALL: 'editor.openingSizeTooTall',
   OVERLAPS: 'editor.openingSizeOverlap',
+  NO_STACK_SPACE: 'editor.openingNoStackSpace',
+  WALL_TOO_THIN: 'editor.openingWallTooThin',
 } as const;
 
 const cm = (metres: number) => Math.round(metres * 100);

@@ -90,4 +90,9 @@ describe('isSlidingDoor', () => {
     expect(isSlidingDoor(sceneWith([{ openingId: 'win', productId: 'slider' }]), win, products)).toBe(false);
     expect(isSlidingDoor(sceneWith([{ openingId: 'door', productId: 'noDepth' }]), door, products)).toBe(false);
   });
+  it('also answers for a door in an interior wall (CV2-16g1b-1a-ii: it has a clearance zone on face 0)', () => {
+    const inner = { id: 'inner', type: 'DOOR' as const };
+    expect(isSlidingDoor(sceneWith([{ openingId: 'inner', productId: 'slider' }]), inner, products)).toBe(true);
+    expect(isSlidingDoor(sceneWith([{ openingId: 'inner', productId: 'hinged' }]), inner, products)).toBe(false);
+  });
 });

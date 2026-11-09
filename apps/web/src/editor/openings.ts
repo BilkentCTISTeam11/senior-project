@@ -71,14 +71,13 @@ export function resolveOpeningProduct(
 }
 
 /**
- * CV2-16g1b-0: true when the product fitted into an outer-wall door slides and has a clearance zone (`slideDepth` > 0). Such a door has no
- * swing arc (INWARD_LEFT/RIGHT only say which side the panel stacks to), so the 3D overlay and the plan skip it, as `validateScene` skips its
- * DOOR_SWING block (`slidingDoorIds`). An interior-wall door keeps its arc until G1b-1 gives it a clearance zone, so only room openings
- * (with a `wallIndex`) are accepted.
+ * CV2-16g1b-0, CV2-16g1b-1a-ii: true when the product fitted into a door (an outer wall's or, from 1a-ii, an interior wall's) slides and has
+ * a clearance zone (`slideDepth` > 0). Such a door has no swing arc (INWARD_LEFT/RIGHT only say which side the panel stacks to), so the 3D
+ * overlay and the plan skip it, as `validateScene` skips its DOOR_SWING block (`slidingDoorIds`).
  */
 export function isSlidingDoor(
   scene: Pick<SceneDocument, 'openings'>,
-  opening: Pick<RoomOpening, 'id' | 'type' | 'wallIndex'>,
+  opening: Pick<RoomOpening, 'id' | 'type'>,
   products: Record<string, EditorProduct>,
 ): boolean {
   if (opening.type !== 'DOOR') return false;

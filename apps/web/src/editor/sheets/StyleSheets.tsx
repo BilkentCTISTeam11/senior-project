@@ -11,6 +11,8 @@ import {
   lightBudget,
   NIGHT_PRESET,
   type OpeningFitContext,
+  openingHoleOf,
+  WALL_THICKNESS,
   resolveExterior,
   railMount,
   openingTakesCurtainRail,
@@ -480,7 +482,7 @@ function OpeningLook({
   // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
   const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
   /* eslint-disable react-hooks/exhaustive-deps */
-  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, siblingsKey]);
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, siblingsKey]);
   const stableOpening = useMemo(
     () => ({ ...opening, type: 'DOOR' as const }),
     [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
@@ -729,6 +731,8 @@ function OpeningsTab() {
     inInteriorWall(o)
       ? (interiorWalls.find((s) => s.id === o.structureId)?.width ?? 0)
       : (walls[o.wallIndex]?.length ?? 0);
+  const wallDepthOf = (o: AnyOpening) =>
+    inInteriorWall(o) ? (interiorWalls.find((s) => s.id === o.structureId)?.depth ?? WALL_THICKNESS) : WALL_THICKNESS;
   const siblingsOf = (o: AnyOpening) =>
     allOpenings.filter((x) =>
       x.id !== o.id &&
@@ -919,6 +923,8 @@ function OpeningsTab() {
             // A fitted product brings its own look: the procedural shape/colour choices step aside.
             const fitted = isFitted(o);
             const fittedProduct = fitted ? resolveOpeningProduct(scene, o, products)!.product : null;
+            // CV2-16g1b-1a-ii: the hole the product wants (a barn leaf overhangs a smaller hole), not its outer size.
+            const fittedHole = fittedProduct ? openingHoleOf(fittedProduct.opening, fittedProduct) : null;
             return (
               <section
                 key={o.id}
@@ -1002,9 +1008,9 @@ function OpeningsTab() {
                     )}
                   </div>
                   {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
-                  {fittedProduct && (Math.abs(fittedProduct.width - o.width) > 0.001 || Math.abs(fittedProduct.height - o.height) > 0.001) && (
+                  {fittedHole && (Math.abs(fittedHole.width - o.width) > 0.001 || Math.abs(fittedHole.height - o.height) > 0.001) && (
                     <p role="status" className="mt-1 text-xs text-warning-600">
-                      {t('editor.openingSizeMisfit', { w: cm(fittedProduct.width), h: cm(fittedProduct.height) })}
+                      {t('editor.openingSizeMisfit', { w: cm(fittedHole.width), h: cm(fittedHole.height) })}
                     </p>
                   )}
                   {sizeStatus?.id === o.id && (
@@ -1034,7 +1040,7 @@ function OpeningsTab() {
                 )}
                 <OpeningLook
                   opening={o}
-                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) }}
+                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
                   fitted={fitted}
                   isDraft={isDraft}
                 >
@@ -1084,7 +1090,7 @@ function OpeningsTab() {
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker
                     opening={{ ...o, type: o.type }}
-                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) }}
+                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
                     apply={(product, patch) => pickProduct(o, product, patch)}
                     otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}
                   />
