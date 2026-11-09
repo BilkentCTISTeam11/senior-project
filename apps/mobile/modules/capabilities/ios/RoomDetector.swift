@@ -77,6 +77,11 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var lastLiveObjectSnapshot: Double?
   private var votes = RoomObjectVoteBoard()
   private var voteCost: [Double] = []
+  /// M9-1d B-shadow: depth observations, tracks and verdicts beside the old path. Logged only; no mark, mailbox entry or placement reads them.
+  private var depthLog = DetectorRowLog(capacity: 800)
+  private var depthShadow = RoomDepthShadow()
+  private var depthCost: [Double] = [], depthCopy: [Double] = []
+  private var depthCopyFailed = 0
   private var suppressedRoomPlan = 0
   private var depthFrames = 0, depthSceneFrames = 0, depthSmoothedFrames = 0
   private var clusters: [DetectorCluster] = []
@@ -172,6 +177,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     if case .normal = sample.trackingState { normal = true } else { normal = false }
     let t = sample.timestamp, intrinsics = sample.intrinsics, camera = sample.cameraTransform, resolution = sample.imageResolution
     let hasDepth = sample.hasSceneDepth, hasSmoothed = sample.hasSmoothedSceneDepth
+    let depthRaw = sample.depthRaw, depthSmoothed = sample.depthSmoothed, depthCopyMs = sample.depthCopyMs
     let trackingCode: Int
     switch sample.trackingState { case .normal: trackingCode = 0; case .limited: trackingCode = 1; case .notAvailable: trackingCode = 2 }
     let geometry = DetectorGeometry(width: CVPixelBufferGetWidth(sample.capturedImage), height: CVPixelBufferGetHeight(sample.capturedImage), orientation: rotation)
@@ -215,7 +221,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         var frameDetections: [[String: Any]] = [], frameVoteRows: [[String: Any]] = []
         var overlay: [(CGRect, String)] = []
         var voteDetections: [RoomVoteDetection] = [], vetoRects: [CGRect] = []
-        for detection in decoded {
+        var depthCandidates: [RoomDepthCandidate] = [], depthVetoes: [RoomDepthVetoRect] = []
+        for (index, detection) in decoded.enumerated() {
           let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
           let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
           guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
@@ -234,7 +241,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             frameVoteRows.append(row)
             continue
           }
-          if RoomVote.vetoClasses.contains(cls), detection.score >= RoomVote.vetoScore { vetoRects.append(normalised) }
+          if RoomVote.vetoClasses.contains(cls), detection.score >= RoomVote.vetoScore { vetoRects.append(normalised); depthVetoes.append(RoomDepthVetoRect(id: index, cls: cls, rect: normalised)) }
+          var planePoint: SIMD3<Float>?
           if normal, detection.score >= 0.5, let entry, entry.key != nil,
             entry.anchors.first != "SURFACE", let snapshot {
             let point = geometry.sensorAnchor(detection.rect, key: entry.key, anchor: entry.anchors.first)
@@ -248,6 +256,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             if entry.anchors.first == "FLOOR" || entry.anchors.first == "CEILING" {
               placementDebug.record(t: t, cls: cls, intersections: intersections, wallHits: walls.count, selected: selected)
             }
+            planePoint = selected?.worldPoint
             if let hit = selected {
               let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
                 fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
@@ -256,18 +265,43 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
               row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
             }
           }
+          if normal, detection.score >= 0.5, let entry, let key = entry.key, entry.anchors.first != "SURFACE" {
+            let unit = geometry.uprightSize(detection.rect, distance: 1, resolution: resolution, fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
+            depthCandidates.append(RoomDepthCandidate(id: index, cls: cls, entry: entry, key: key, score: detection.score, rect: normalised, sizeAtUnit: unit, planePoint: planePoint))
+          }
           frameDetections.append(row)
         }
         if let snapshot { publishClusterBoxes(walls: snapshot.walls, height: snapshot.ceiling - snapshot.floor) }
+        let cropCamera = RoomCropCamera(transform: camera, intrinsics: intrinsics, resolution: SIMD2(Float(resolution.width), Float(resolution.height)))
+        var liveScene: RoomVoteScene?
         if let liveRoom {
           let voteStart = CACurrentMediaTime()
           let scene = RoomVoteScene(liveRoom)
-          votes.process(RoomVoteInput(t: t, camera: RoomCropCamera(transform: camera, intrinsics: intrinsics, resolution: SIMD2(Float(resolution.width), Float(resolution.height))),
+          liveScene = scene
+          votes.process(RoomVoteInput(t: t, camera: cropCamera,
             objects: scene.objects, walls: scene.walls, openings: scene.openings, votes: voteDetections, vetoRects: vetoRects))
           voteCost.append((CACurrentMediaTime() - voteStart) * 1000)
           if liveObjectSnapshots.count < 10, lastLiveObjectSnapshot.map({ t - $0 >= 30 }) ?? true, !scene.objects.isEmpty {
             lastLiveObjectSnapshot = t
             liveObjectSnapshots.append(["t": t, "objects": scene.objects.map(roomVoteObjectRow)])
+          }
+        }
+        // M9-1d B-shadow, behind the same busy gate and on the same queue; skipped (and counted) when the phone runs hot, a few strided
+        // reads per candidate otherwise. Its own cost is logged, and is part of `post`.
+        if normal, !depthCandidates.isEmpty {
+          if thermalState == "serious" || thermalState == "critical" { depthShadow.countThermalSkip() }
+          else {
+            let depthStart = CACurrentMediaTime()
+            let openings: [(rect: CGRect, distance: Float)] = (liveScene?.openings ?? []).compactMap { o in
+              roomVoteProjectedRect(o, camera: cropCamera).map { ($0, simd_distance(cropCamera.position, o.centre)) }
+            }
+            let screens = (liveScene?.objects ?? []).filter { $0.category == "television" }.compactMap { roomVoteProjectedRect($0, camera: cropCamera) }
+            let rows = depthShadow.process(RoomDepthFrame(t: t, camera: cropCamera, raw: depthRaw, smoothed: depthSmoothed, candidates: depthCandidates,
+              vetoes: depthVetoes, openings: openings, screens: screens))
+            depthLog.append(frame: inferred, rows: rows)
+            depthCost.append((CACurrentMediaTime() - depthStart) * 1000)
+            if depthRaw != nil || depthSmoothed != nil { depthCopy.append(depthCopyMs) }
+            if (hasDepth && depthRaw == nil) || (hasSmoothed && depthSmoothed == nil) { depthCopyFailed += 1 }
           }
         }
         let postMs = (CACurrentMediaTime() - postStart) * 1000
@@ -302,7 +336,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
   /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
   func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot] = [],
-                liveObjects: [RoomColorObject] = [], completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
+                liveObjects: [RoomColorObject] = [], placementRoom: PlacementRoom? = nil, completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
     queue.async { [self] in
       let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits)
       let reasons = plan.reasons
@@ -341,6 +375,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       settings["keyLimitDefault"] = detectorDefaultKeyLimit; settings["glassProneClasses"] = glassProne; settings["manualProximity"] = 0.5
       settings["markLimit"] = detectorMarkLimit; settings["maxFrames"] = 1500; settings["maxDetectionRows"] = 3000
       settings["maxVoteRows"] = 2000; settings["maxPoseRows"] = 1500; settings["vote"] = RoomVote.settingsJSON
+      settings["depth"] = RoomDepth.settingsJSON; settings["maxObservationRows"] = 800
       settings["groundMerge"] = ["gap": detectorGroundGap, "capDefault": detectorGroundCapDefault, "caps": detectorGroundCaps] as [String: Any]
       settings["minSize"] = ["default": [detectorDefaultMinSize.x, detectorDefaultMinSize.y], "keys": detectorMinSizes.mapValues { [$0.x, $0.y] }] as [String: Any]
       var stats: [String: Any] = ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking]
@@ -352,12 +387,21 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       stats["thermalSeconds"] = thermalSeconds; stats["modelLoadMs"] = loadMs
       stats["tinyRejected"] = reasons.filter { $0 == "tiny" }.count; stats["groundMerged"] = reasons.filter { $0 == "merged" }.count
       stats["overlapLow"] = marked.indices.filter { reasons[$0] == "eligible" && marked[$0].tier == "low" }.count
-      stats["depth"] = ["frames": depthFrames, "framesWithSceneDepth": depthSceneFrames, "framesWithSmoothed": depthSmoothedFrames] as [String: Any]
+      // B-shadow verdicts against the frozen live room (the floor polygon when the host has it, else the wall centre lines).
+      let shadow = depthShadow.snapshotJSON(room: placementRoom ?? (liveWalls.isEmpty ? nil : PlacementRoom(walls: liveWalls)), objects: liveObjects, clusters: marked,
+        reasons: reasons, costMs: latency(depthCost), copyMs: latency(depthCopy))
+      var depthStats = shadow.depthStats
+      depthStats["frames"] = depthFrames; depthStats["framesWithSceneDepth"] = depthSceneFrames; depthStats["framesWithSmoothed"] = depthSmoothedFrames
+      depthStats["copyFailed"] = depthCopyFailed
+      stats["observationRowsDropped"] = depthLog.rowsDropped
+      stats["depth"] = depthStats
+      stats["tracks"] = shadow.stats
       stats["votes"] = votes.statsJSON(rows: voteRows, suppressedRoomPlan: suppressedRoomPlan, costMs: latency(voteCost))
       var block: [String: Any] = ["model": modelInfo, "settings": settings, "stats": stats, "placementDebug": placementDebug.json]
       block["status"] = status as Any? ?? NSNull()
       block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = rows
       block["camera"] = cameraJSON as Any? ?? NSNull(); block["poses"] = poseLog.rows; block["voteRows"] = voteLog.rows
+      block["observations"] = depthLog.rows; block["depthTracks"] = shadow.rows
       block["liveObjects"] = finalObjects; block["liveWalls"] = liveWallRows; block["roomPlanVotes"] = voteRows
       block["roomPlanOrphans"] = votes.orphans; block["roomPlanOverlaps"] = detectorRoomPlanOverlaps(liveObjects)
       let json = detectorBoundedJSON(block)
@@ -378,6 +422,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     queue.async { [self] in
       if let leased { DetectorModelLease.release(leased) }; leased = nil
       model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll()
+      depthLog = DetectorRowLog(capacity: 800); depthShadow = RoomDepthShadow(); depthCost.removeAll(); depthCopy.removeAll(); depthCopyFailed = 0
       voteLog = DetectorRowLog(capacity: 2000); poseLog = DetectorRowLog(capacity: 1500); cameraJSON = nil; liveObjectSnapshots.removeAll(); lastLiveObjectSnapshot = nil
       votes = RoomObjectVoteBoard(); voteCost.removeAll() }
   }

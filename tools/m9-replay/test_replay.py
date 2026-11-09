@@ -2,6 +2,7 @@
 (`RoomDetectorTests.swift`, `RoomObjectVoteTests.swift`), plus a trimmed synthetic scan and a parity check of the vote matrix
 with `apps/mobile/src/capture/detectorClasses.ts`. Run: python3 -I tools/m9-replay/test_replay.py."""
 import json
+import math
 import re
 import subprocess
 import sys
@@ -165,6 +166,78 @@ class TrimmedScan(unittest.TestCase):
             self.assertTrue((out / 'report.md').read_text().startswith('# M9-1d replay'))
             self.assertIn('clusters', json.loads((out / 'report.json').read_text()))
             xml.dom.minidom.parseString((out / 'plan.svg').read_text())
+
+
+class DepthShadow(unittest.TestCase):
+    """B-shadow members: the summary of what the phone logged and the offline re-run of the tracks and the footprint."""
+
+    @staticmethod
+    def walls():
+        return [{'id': 'N', 'x': 0, 'y': 1.25, 'z': -2, 'yaw': 0, 'width': 4, 'height': 2.5}, {'id': 'S', 'x': 0, 'y': 1.25, 'z': 2, 'yaw': math.pi, 'width': 4, 'height': 2.5},
+                {'id': 'E', 'x': 2, 'y': 1.25, 'z': 0, 'yaw': math.pi / 2, 'width': 4, 'height': 2.5}, {'id': 'W', 'x': -2, 'y': 1.25, 'z': 0, 'yaw': -math.pi / 2, 'width': 4, 'height': 2.5}]
+
+    @staticmethod
+    def obs(cam_x, point, cls='potted_plant', **extra):
+        return dict({'t': 1, 'cls': cls, 'score': 0.9, 'cam': [cam_x, 1.4, 1.8], 'reason': 'ok', 'd': 2.8, 'q50': 5.0, 'nearShare': 0.8, 'validShare': 0.9,
+                     'position': point, 'alt': {'src': 'smoothed', 'd': 2.85, 'nearShare': 0.8}}, **extra)
+
+    def scan(self):
+        wide = [self.obs(x, [0.0, 0.6, -1.0]) for x in (-1.2, -0.4, 0.4, 1.2)]
+        det = {'observations': wide + [self.obs(0, [0.0, 0.6, -1.0], veto='mirror'), self.obs(0, [3.0, 0.6, -1.0]), {'t': 2, 'cls': 'potted_plant', 'score': 0.8, 'cam': [0, 1, 1], 'reason': 'sparse'}],
+               'depthTracks': [{'cls': 'potted_plant', 'key': 'decor.plant', 'n': 4, 'reason': 'eligible', 'tier': 'high', 'placement': 'depth', 'position': [0.0, 0.6, -1.0],
+                                'old': {'clusterId': 'c1', 'reason': 'duplicate', 'distanceM': 0.2, 'n': 6}},
+                               {'cls': 'chandelier', 'key': 'lighting.chandelier', 'n': 3, 'reason': 'tooLow', 'placement': 'depth', 'position': [1.0, 0.8, 0.0],
+                                'old': {'clusterId': 'c2', 'reason': 'eligible', 'distanceM': 0.4, 'n': 5}}],
+               'clusters': [{'cls': 'chandelier', 'reason': 'eligible', 'position': [1.2, 2.2, 0.1]}, {'cls': 'chandelier', 'reason': 'eligible', 'position': [-1.5, 2.2, 1.5]}],
+               'liveWalls': self.walls(), 'stats': {'depth': {'frames': 10, 'framesWithSceneDepth': 10, 'framesWithSmoothed': 10, 'width': 256, 'height': 192}, 'tracks': {'total': 2}},
+               'settings': {}}
+        return {'detector': det}
+
+    def test_summary(self):
+        d = replay.depth_shadow(self.scan())
+        self.assertEqual(d['observations']['reasons'], {'ok': 6, 'sparse': 1})
+        self.assertEqual(d['observations']['vetoes'], {'mirror': 1})
+        self.assertAlmostEqual(d['observations']['rawVsSmoothedM']['p50'], 0.05, places=3)
+        self.assertEqual(d['tracks']['reasons'], {'eligible': 1, 'tooLow': 1})
+        self.assertEqual(d['oldVsShadow'], {'matched': 2, 'agree': 0, 'shadowEligibleWithoutOld': 0, 'oldEligibleWithoutTrack': 1,
+                                            'disagreements': [{'cls': 'potted_plant', 'old': 'duplicate', 'shadow': 'eligible', 'distanceM': 0.2, 'position': [0.0, 0.6, -1.0]},
+                                                              {'cls': 'chandelier', 'old': 'eligible', 'shadow': 'tooLow', 'distanceM': 0.4, 'position': [1.0, 0.8, 0.0]}]})
+        self.assertEqual(d['bytes']['observationRows'], 7)
+        self.assertIsNone(replay.depth_shadow({'detector': {'clusters': []}}))
+
+    def test_offline_rerun_with_other_thresholds(self):
+        default = replay.depth_shadow(self.scan())['offline']
+        # four wide views of the point (0, 0.6, -1) form one track (the vetoed row is excluded); (3, 0.6, -1) is a second one, outside the walls.
+        self.assertEqual((default['tracks'], default['enough'], default['outsideWalls']), (2, 1, 1))
+        self.assertEqual(default['highCandidates'], 1)
+        # A huge view threshold collapses the four views into one view: no longer a high candidate.
+        strict = replay.depth_shadow(self.scan(), move_m=9, angle_deg=179)['offline']
+        self.assertEqual(strict['highCandidates'], 0)
+        tracks = replay.retrack(self.scan()['detector']['observations'])
+        main = max(tracks, key=lambda t: t['n'])
+        self.assertEqual((main['n'], main['views']), (4, 4))
+        self.assertGreater(main['spreadDeg'], 25)
+        self.assertEqual(main['residualM'], 0.0)
+
+    def test_wall_polygon(self):
+        self.assertTrue(replay.wall_polygon_contains((0.0, 0.0), self.walls()))
+        self.assertTrue(replay.wall_polygon_contains((1.9, -1.9), self.walls()))
+        self.assertFalse(replay.wall_polygon_contains((2.3, 0.0), self.walls()))
+        self.assertFalse(replay.wall_polygon_contains((0.0, -2.3), self.walls()))
+
+    def test_cli_reports_the_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = TrimmedScan().scan()
+            base['detector'].update(self.scan()['detector'] | {'settings': base['detector']['settings'], 'clusters': base['detector']['clusters']})
+            path = Path(tmp) / 'scan.json'
+            path.write_text(json.dumps(base))
+            out = Path(tmp) / 'out'
+            done = subprocess.run([sys.executable, '-I', str(HERE / 'replay.py'), str(path), '--out', str(out), '--depth-radius', '0.5', '--depth-view-move', '0.3'], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            text = (out / 'report.md').read_text()
+            self.assertIn('## Depth shadow', text)
+            self.assertIn('radius 0.5, view move 0.3 m', text)
+            self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
 
 
 class ParityWithTypeScript(unittest.TestCase):

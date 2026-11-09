@@ -308,7 +308,7 @@ func detectorRoomPlanOverlaps(_ objects: [RoomColorObject]) -> [[String: Any]] {
 /// objects without a processed counterpart are dropped and counted in `stats.votes.votesUnmatched`.
 func detectorFinishBlock(_ block: [String: Any], matches: [RoomWallMatch], fit: RoomRigidFit?, liveToProcessed: [String: String]) -> [String: Any] {
   var result = block
-  for key in ["clusters", "detections", "observations"] {
+  for key in ["clusters", "detections", "observations", "depthTracks"] {
     if let rows = result[key] as? [[String: Any]] { result[key] = detectorApplyFit(rows: rows, fit: fit) }
   }
   var fitJSON: [String: Any] = ["matchedWalls": matches.count, "byIdentifier": matches.filter { $0.byIdentifier }.count, "applied": fit != nil]

@@ -761,9 +761,9 @@ func detectorJSONValue(_ value: Any, decimals: Int = 3) -> Any? {
 let detectorThinnable: [(key: String, limit: Int, counter: String?)] = [
   ("frames", 1500, "frameRowsDropped"), ("detections", 3000, "detectionRowsDropped"), ("clusters", 3000, nil),
   ("voteRows", 2000, "voteRowsDropped"), ("poses", 1200, "poseRowsDropped"), ("observations", 1000, "observationRowsDropped"),
-  ("liveObjects", 11, nil)]  // 10 periodic snapshots plus the final one
+  ("depthTracks", 150, nil), ("liveObjects", 11, nil)]  // liveObjects: 10 periodic snapshots plus the final one
 /// Optional members the byte budget may shed before the block is ever refused: the row arrays above thin to nothing, the rest drop whole.
-let detectorOptionalMembers = ["liveObjects", "observations", "poses", "voteRows", "roomPlanVotes", "liveWalls", "placementDebug"]
+let detectorOptionalMembers = ["liveObjects", "observations", "depthTracks", "poses", "voteRows", "roomPlanVotes", "liveWalls", "placementDebug"]
 let detectorByteCeiling = 1_000_000
 func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
   guard var result = detectorJSONValue(value) as? [String: Any] else { return nil }

@@ -437,3 +437,25 @@ Each part is one spec-reviewed change with its own architect/code/web reviews, l
   also covers RoomPlan-class items RoomPlan missed (orphans): suggest them as low, never drop silently.
 - **Photos:** every object gets photos on the next scan (not only the crop-eligible categories); photo storage is fine
   for test accounts (legal/KVKK work before customers).
+
+## B-shadow implementation notes (2026-11-09, not yet run on a device)
+
+Files: `ios/RoomDepthShadowMath.swift` (pure: statistic, tracks, B3/B4/B5 verdicts, snapshot rows), `ios/RoomDepthCopy.swift` (the only
+depth `CVPixelBuffer` reader), `ios/RoomFrameTap.swift` (`captureDepth`, copies in `FrameSample`), `ios/RoomDetector.swift` (candidates, the
+shadow call behind the busy gate, snapshot), `ios/RoomDetectorMath.swift` / `ios/RoomObjectVoteMath.swift` (`depthTracks` thinning and fit),
+`ios/RoomCaptureHost.swift` (turns `captureDepth` on with the detector; passes the frozen `PlacementRoom`), `tests/RoomDepthShadowTests.swift`,
+`tools/m9-replay/replay.py`. Nothing reads the shadow result: marks, mailbox and placement are unchanged.
+
+Raw-scan members: `observations[]` (<= 800 rows via `DetectorRowLog`, ~300 B each as Foundation prints doubles), `depthTracks[]` (<= 100 rows,
+~600 B each, with the matched old cluster in `old`), `settings.depth`, `stats.depth` (+ `width/height`, `rawOk/smoothedOk`, `copyFailed`, `costMs`,
+`copyMs`, `rawVsSmoothedM`), `stats.tracks`.
+
+Deviations from the text above (all shadow-only, for the next scan to judge):
+- Near cluster = depths within +-0.25 m of `d` (the one-sided band would always contain the 20 % nearer than `d`, so `sparse` could never occur).
+- Vetoed observations are logged with their depth (a mirror's/window's LiDAR return is on record, O4) but never join a track; the opening veto
+  does not apply to an item clearly nearer (> 0.3 m) than the opening (a curtain in front of a window), as in the vote board.
+- B0 options (2) session re-run and (3) `ARSession.raycast` grid are NOT implemented (risk to RoomPlan; needs the device). Only the copy of
+  `sceneDepth`/`smoothedSceneDepth` is attempted; `stats.depth` records what arrived.
+- Floor check uses the 10th percentile world height of the near cluster (bottom); the key height range (top) is logged only (`topY` is not).
+- Depth-less observations key their track by the old plane hit (basis `plane`); they never join a depth track.
+- The floor/ceiling of the footprint test come from `PlacementRoom` (floor polygon from the frozen live room); O6 (multi-level) is still open.

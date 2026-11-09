@@ -133,6 +133,39 @@ class RoomCropGuardTests(unittest.TestCase):
                 for token in ('RoomObjectVote', 'RoomVoteScene', 'roomPlanVotes'):
                     self.assertNotIn(token, text, f'{token} in {path}')
 
+    def test_depth_shadow_holds_numbers_only_and_stays_in_the_single_room_detector(self):
+        # M9-1d B-shadow / CON-12: a depth map is copied to plain arrays by RoomDepthCopy.swift inside the frame sample and lives for one
+        # consumer call; the shadow maths, the detector and the raw-scan block never see a buffer, and nothing is written to disk from it.
+        math = (IOS / 'RoomDepthShadowMath.swift').read_text(encoding='utf-8')
+        for token in ('CVPixelBuffer', 'capturedImage', 'sceneDepth', 'smoothedSceneDepth', 'ARFrame', 'CIImage', 'UIImage', 'Data(', 'FileManager', 'write('):
+            self.assertNotIn(token, math, token)
+        detector = (IOS / 'RoomDetector.swift').read_text(encoding='utf-8')
+        for token in ('depth' + 'Map', 'confidence' + 'Map', 'sceneDepth', 'CVPixelBufferGetBaseAddress'):
+            self.assertNotIn(token, detector, token)
+        copy = (IOS / 'RoomDepthCopy.swift').read_text(encoding='utf-8')
+        for token in ('FileManager', 'write(', 'Data(', 'JSONSerialization', 'CIImage', 'UIImage', 'NSLog', 'print('):
+            self.assertNotIn(token, copy, token)
+        users = sorted(p.name for p in IOS.glob('*.swift') if 'sceneDepth' in p.read_text(encoding='utf-8') or 'smoothedSceneDepth' in p.read_text(encoding='utf-8'))
+        self.assertEqual(users, ['RoomFrameProbe.swift', 'RoomFrameTap.swift'])  # the DEBUG probe only reads availability booleans
+        tap = (IOS / 'RoomFrameTap.swift').read_text(encoding='utf-8')
+        self.assertIn('if captureDepth {', tap)
+        self.assertIn('var captureDepth = false', tap)
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(host.count('frameTap.captureDepth = true'), 1)
+        self.assertLess(host.index('guard mode != .off else { return }'), host.index('frameTap.captureDepth = true'))
+        complete = function_body(host, 'completeScan(')
+        for line in complete.splitlines():
+            if re.search(r'result\[', line):
+                self.assertNotRegex(line.lower(), 'depth')
+        for path in sources():
+            if path.name.startswith(('Home', 'MultiRoomProbe')):
+                text = path.read_text(encoding='utf-8')
+                for token in ('RoomDepth', 'captureDepth', 'depthTracks'):
+                    self.assertNotIn(token, text, f'{token} in {path}')
+        snapshot = function_body(detector, 'snapshot(')
+        for token in ('sceneDepth', 'RoomDepthMap'):
+            self.assertNotIn(token, snapshot)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -10,7 +10,12 @@ Reads a raw scan JSON (the phone's `RoomScanStore` file) and writes, next to eac
   * A2   label vote, APPROXIMATE ("cluster proximity"): an old scan has no camera poses, so the per-frame vote cannot run; this
          mode weights the saved RoomPlan-class clusters near each RoomPlan box. An indication only, never the A2 result.
 
-It cannot show anything that needs per-frame data (the exact vote, depth, Part B). The scan's own numbers are used (class
+  * B    (B-shadow scans only) the depth observations and shadow tracks the phone logged beside the old path: depth availability, the
+         near-mode statistics, raw vs smoothed depth, vetoes, the shadow verdict next to the old cluster verdict, and an OFFLINE
+         re-run of the tracks and the footprint verdict from the logged observations with other thresholds
+         (--depth-radius, --depth-view-move, --depth-view-angle).
+
+It cannot show anything that needs per-frame data (the exact vote, depth, Part B) in a scan that predates the logging. The scan's own numbers are used (class
 thresholds, key limits, radii from `detector.settings`). Output: `report.json`, `report.md`, `plan.svg` in --out.
 
     python3 tools/m9-replay/replay.py SCAN.json [--out DIR]
@@ -358,9 +363,157 @@ def estimated_new_members(scan: dict) -> dict:
             'liveWalls': jsize(walls), 'roomPlanVotes': len(scan.get('objects', [])) * 240}
 
 
+# ---------------------------------------------------------------- B-shadow (depth observations, tracks, offline re-run)
+
+# Mirrors RoomDepthShadowMath.swift (`RoomDepth`); the scan's own `detector.settings.depth` overrides these when present.
+DEPTH_DEFAULTS = {'radius': 0.3, 'viewMoveM': 0.4, 'viewAngleDeg': 12.0, 'lowViews': 3, 'lowSpreadDeg': 20.0, 'highViews': 4,
+                  'highSpreadDeg': 25.0, 'residualBase': 0.15, 'residualShare': 0.05, 'minObservations': 3}
+DEPTH_KEY_RADIUS = {'curtain': 0.6, 'rug': 0.8, 'mirror': 0.5, 'painting_frame': 0.4, 'radiator': 0.6, 'air_conditioner': 0.4, 'range_hood': 0.4}
+
+
+def _percentile(values, fraction):
+    values = sorted(v for v in values if isinstance(v, (int, float)) and math.isfinite(v))
+    if not values:
+        return None
+    return values[min(len(values) - 1, max(0, math.ceil(len(values) * fraction) - 1))]
+
+
+def _unit(a, b):
+    d = [b[i] - a[i] for i in range(3)]
+    n = math.sqrt(sum(v * v for v in d))
+    return [v / n for v in d] if n > 1e-9 else None
+
+
+def _angle_deg(u, v):
+    return math.degrees(math.acos(max(-1.0, min(1.0, sum(u[i] * v[i] for i in range(3))))))
+
+
+def wall_polygon_contains(point_xz, walls: list[dict]) -> bool:
+    """Even-odd test against the live wall centre segments (the walls-only polygon of `PlacementRoom`, no floor polygon in a raw scan)."""
+    x, y = point_xz
+    inside = False
+    for w in walls:
+        yaw = w.get('yaw', 0.0)
+        half = w.get('width', 0.0) / 2
+        ax, az = math.cos(yaw) * half, -math.sin(yaw) * half
+        (x1, z1), (x2, z2) = (w['x'] - ax, w['z'] - az), (w['x'] + ax, w['z'] + az)
+        if (z1 > y) != (z2 > y) and x < (x2 - x1) * (y - z1) / (z2 - z1) + x1:
+            inside = not inside
+    return inside
+
+
+def retrack(observations: list[dict], radius=None, move_m=None, angle_deg=None, min_obs=None) -> list[dict]:
+    """The B2 tracks again from the logged depth observations (vetoed ones excluded), with other thresholds. Views use the direction
+    from the camera to the observation's world point (the saved rows keep no box-centre ray), an approximation of the phone's."""
+    radius_override, move, angle = radius, DEPTH_DEFAULTS['viewMoveM'] if move_m is None else move_m, DEPTH_DEFAULTS['viewAngleDeg'] if angle_deg is None else angle_deg
+    tracks: list[dict] = []
+    for o in observations:
+        if o.get('veto') or 'position' not in o or 'cam' not in o or o.get('reason') != 'ok':
+            continue
+        p = o['position']
+        limit = radius_override if radius_override is not None else DEPTH_KEY_RADIUS.get(o['cls'], DEPTH_DEFAULTS['radius'])
+        best = None
+        for t in tracks:
+            if t['cls'] != o['cls']:
+                continue
+            d = math.dist(t['ref'], p)
+            if d <= limit and (best is None or d < best[1]):
+                best = (t, d)
+        if best is None:
+            best = ({'cls': o['cls'], 'points': [], 'views': [], 'n': 0, 'maxScore': 0.0, 'ref': p, 'depths': []}, 0)
+            tracks.append(best[0])
+        t = best[0]
+        t['n'] += 1
+        t['maxScore'] = max(t['maxScore'], o.get('score', 0.0))
+        t['points'].append(p)
+        t['depths'].append(o.get('d', 0.0))
+        t['ref'] = [sorted(c)[len(c) // 2] for c in zip(*t['points'])]
+        ray = _unit(o['cam'], p)
+        if ray and all(math.dist(v['cam'], o['cam']) >= move or _angle_deg(v['ray'], ray) >= angle for v in t['views']):
+            t['views'].append({'cam': o['cam'], 'ray': ray})
+    out = []
+    minimum = DEPTH_DEFAULTS['minObservations'] if min_obs is None else min_obs
+    for t in tracks:
+        views = t['views']
+        spread = max((_angle_deg(a['ray'], b['ray']) for i, a in enumerate(views) for b in views[i + 1:]), default=0.0)
+        med = t['ref']
+        residual = math.sqrt(sum(math.dist(p, med) ** 2 for p in t['points']) / len(t['points']))
+        depth = _percentile(t['depths'], 0.5) or 0.0
+        limit = max(DEPTH_DEFAULTS['residualBase'], DEPTH_DEFAULTS['residualShare'] * depth)
+        out.append({'cls': t['cls'], 'n': t['n'], 'views': len(views), 'spreadDeg': round(spread, 1), 'residualM': round(residual, 3),
+                    'residualLimitM': round(limit, 3), 'position': [round(v, 3) for v in med], 'enough': t['n'] >= minimum,
+                    'low': len(views) < DEPTH_DEFAULTS['lowViews'] or spread < DEPTH_DEFAULTS['lowSpreadDeg'] or residual > limit,
+                    'rejectedByResidual': residual > 2 * limit})
+    return out
+
+
+def depth_shadow(scan: dict, radius=None, move_m=None, angle_deg=None) -> dict | None:
+    """Summary of the B-shadow members of a raw scan (None for a scan without them)."""
+    det = scan.get('detector', {})
+    observations, tracks = det.get('observations'), det.get('depthTracks')
+    if observations is None and tracks is None:
+        return None
+    observations, tracks = observations or [], tracks or []
+    stats = det.get('stats', {})
+    reasons: dict = {}
+    vetoes: dict = {}
+    for o in observations:
+        reasons[o.get('reason', '?')] = reasons.get(o.get('reason', '?'), 0) + 1
+        if o.get('veto'):
+            vetoes[o['veto']] = vetoes.get(o['veto'], 0) + 1
+    deltas = [abs(o['d'] - o['alt']['d']) for o in observations if o.get('reason') == 'ok' and o.get('alt') and 'reason' not in o['alt']]
+    by_class: dict = {}
+    for o in observations:
+        if o.get('reason') == 'ok':
+            by_class.setdefault(o['cls'], []).append(o)
+    near = {cls: {'n': len(rows), 'dP50': round(_percentile([r['d'] for r in rows], 0.5), 3), 'nearShareP50': round(_percentile([r['nearShare'] for r in rows], 0.5), 3),
+                  'q50MinusD': round(_percentile([r['q50'] - r['d'] for r in rows], 0.5), 3)} for cls, rows in sorted(by_class.items())}
+    verdicts: dict = {}
+    tiers: dict = {}
+    placements: dict = {}
+    for t in tracks:
+        verdicts[t.get('reason', '?')] = verdicts.get(t.get('reason', '?'), 0) + 1
+        placements[t.get('placement', '?')] = placements.get(t.get('placement', '?'), 0) + 1
+        if t.get('tier'):
+            tiers[t['tier']] = tiers.get(t['tier'], 0) + 1
+    # Old path vs shadow: the same object by the logged `old` match.
+    both = agree = shadow_only = 0
+    disagreements = []
+    for t in tracks:
+        old = t.get('old')
+        if old is None:
+            shadow_only += 1 if t.get('reason') == 'eligible' else 0
+            continue
+        both += 1
+        if (old['reason'] == 'eligible') == (t.get('reason') == 'eligible'):
+            agree += 1
+        else:
+            disagreements.append({'cls': t['cls'], 'old': old['reason'], 'shadow': t.get('reason'), 'distanceM': old['distanceM'], 'position': t['position']})
+    old_clusters = [c for c in det.get('clusters', []) if c.get('reason') == 'eligible' and c.get('position')]
+    unmatched_old = [c for c in old_clusters if not any(t['cls'] == c['cls'] and math.hypot(t['position'][0] - c['position'][0], t['position'][2] - c['position'][2]) <= 1.5 for t in tracks)]
+    walls = det.get('liveWalls') or []
+    re_tracks = retrack(observations, radius=radius, move_m=move_m, angle_deg=angle_deg)
+    outside = [t for t in re_tracks if walls and not wall_polygon_contains((t['position'][0], t['position'][2]), walls)]
+    return {
+        'depthStats': stats.get('depth'), 'trackStats': stats.get('tracks'),
+        'bytes': {'observations': jsize(observations), 'depthTracks': jsize(tracks), 'observationRows': len(observations), 'trackRows': len(tracks)},
+        'observations': {'reasons': reasons, 'vetoes': vetoes, 'nearMode': near,
+                         'rawVsSmoothedM': {'n': len(deltas), 'p50': _percentile(deltas, 0.5), 'p95': _percentile(deltas, 0.95)}},
+        'tracks': {'reasons': verdicts, 'tiers': tiers, 'placements': placements},
+        'oldVsShadow': {'matched': both, 'agree': agree, 'shadowEligibleWithoutOld': shadow_only, 'oldEligibleWithoutTrack': len(unmatched_old),
+                        'disagreements': disagreements[:20]},
+        'offline': {'tracks': len(re_tracks), 'enough': sum(1 for t in re_tracks if t['enough']),
+                    'highCandidates': sum(1 for t in re_tracks if t['enough'] and not t['low']),
+                    'rejectedByResidual': sum(1 for t in re_tracks if t['rejectedByResidual']),
+                    'outsideWalls': len(outside), 'note': 'walls-only footprint, rays from camera to point; thresholds: radius %s, view move %s m, view angle %s deg' % (
+                        radius if radius is not None else 'per key', DEPTH_DEFAULTS['viewMoveM'] if move_m is None else move_m,
+                        DEPTH_DEFAULTS['viewAngleDeg'] if angle_deg is None else angle_deg)},
+    }
+
+
 # ---------------------------------------------------------------- the replay
 
-def replay(scan: dict) -> dict:
+def replay(scan: dict, depth_options: dict | None = None) -> dict:
     det = scan['detector']
     settings = det.get('settings', {})
     thresholds = {k: float(v) for k, v in settings.get('markThresholds', {}).items()}
@@ -437,7 +590,9 @@ def replay(scan: dict) -> dict:
         'overlap': {'flaggedAfter': len(flagged), 'flaggedBefore': len(old_flagged), 'inside': sum(1 for f in flagged if f['overlap'] == 'inside'),
                     'edge': sum(1 for f in flagged if f['overlap'] == 'edge'), 'marks': flagged},
         'votesApproximate': approximate_votes(clusters, boxes),
-        'cannotShow': ['exact A2 vote (no camera poses, intrinsics or live object list in the file)', 'any Part B depth result',
+        'depthShadow': depth_shadow(scan, **(depth_options or {})),
+        'cannotShow': ['exact A2 vote (no camera poses, intrinsics or live object list in the file)',
+                       'any Part B depth result' if depth_shadow(scan, **(depth_options or {})) is None else 'a Part B result that acts on marks (B-live): the logged tracks are shadow only',
                        'the 4,508 detection rows dropped by the old row cap'],
         '_state': {'clusters': clusters, 'merged': merged, 'reasons': reasons, 'flagged': {f['clusterId'] for f in flagged}, 'flaggedBefore': {f['clusterId'] for f in old_flagged}},
     }
@@ -535,6 +690,22 @@ def markdown(result: dict) -> str:
     for v in r['votesApproximate']:
         top = ', '.join(f"{c['cls']} {c['weight']}{'' if c['compatible'] else ' (incompatible)'}" for c in v['classes'][:3]) or 'no clusters'
         lines.append(f"- {v['category']} `{v['id'][:8]}`: winner {v['winner'] or '-'} (share {v['share']}); {top}")
+    d = r.get('depthShadow')
+    if d:
+        ds = d['depthStats'] or {}
+        lines += ['', '## Depth shadow (B-shadow, logged beside the old path; no mark was changed)', '',
+                  f"- depth delivered: {ds.get('framesWithSceneDepth')} / {ds.get('frames')} frames raw, {ds.get('framesWithSmoothed')} smoothed; map {ds.get('width')}x{ds.get('height')}; copy failures {ds.get('copyFailed')}",
+                  f"- observations: {d['bytes']['observationRows']} rows ({d['bytes']['observations']:,} B), by reason {d['observations']['reasons']}, vetoed {d['observations']['vetoes']}",
+                  f"- raw vs smoothed depth: {d['observations']['rawVsSmoothedM']}",
+                  f"- shadow tracks: {d['bytes']['trackRows']} rows ({d['bytes']['depthTracks']:,} B); verdicts {d['tracks']['reasons']}; tiers {d['tracks']['tiers']}; placement {d['tracks']['placements']}",
+                  f"- old vs shadow: {d['oldVsShadow']['matched']} matched, {d['oldVsShadow']['agree']} agree; old eligible without a track {d['oldVsShadow']['oldEligibleWithoutTrack']}; "
+                  f"shadow eligible without an old cluster {d['oldVsShadow']['shadowEligibleWithoutOld']}",
+                  f"- offline re-run: {d['offline']['tracks']} tracks, {d['offline']['enough']} with >= 3 observations, {d['offline']['highCandidates']} high candidates, "
+                  f"{d['offline']['outsideWalls']} outside the walls ({d['offline']['note']})", '']
+        for cls, v in d['observations']['nearMode'].items():
+            lines.append(f"- near mode `{cls}`: n {v['n']}, depth p50 {v['dP50']} m, near share p50 {v['nearShareP50']}, median minus near {v['q50MinusD']} m")
+        for row_ in d['oldVsShadow']['disagreements']:
+            lines.append(f"- disagreement: `{json.dumps(row_)}`")
     lines += ['', '## Cannot be shown from this file', ''] + [f'- {c}' for c in r['cannotShow']]
     return '\n'.join(lines) + '\n'
 
@@ -543,12 +714,15 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('scan', type=Path)
     parser.add_argument('--out', type=Path, default=Path('m9-replay-out'))
+    parser.add_argument('--depth-radius', type=float, help='B2 track radius in metres for the offline re-run (default: per key, 0.3)')
+    parser.add_argument('--depth-view-move', type=float, help='camera movement that makes a new view, metres (default 0.4)')
+    parser.add_argument('--depth-view-angle', type=float, help='ray turn that makes a new view, degrees (default 12)')
     args = parser.parse_args(argv)
     scan = json.loads(args.scan.read_text(encoding='utf-8'))
     if 'detector' not in scan:
         print('scan has no detector block', file=sys.stderr)
         return 2
-    result = replay(scan)
+    result = replay(scan, {'radius': args.depth_radius, 'move_m': args.depth_view_move, 'angle_deg': args.depth_view_angle})
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'plan.svg').write_text(svg(scan, result), encoding='utf-8')
     (args.out / 'report.md').write_text(markdown(result), encoding='utf-8')

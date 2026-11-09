@@ -1,0 +1,616 @@
+import CoreGraphics
+import Foundation
+import simd
+
+// M9-1d Part B-shadow (B0 to B4): LiDAR depth observations of the non-RoomPlan classes, tracks next to the old plane clusters,
+// the triangulation fallback and the mirror/glass/screen verdicts. SHADOW ONLY: everything here is computed and logged beside the
+// old path; no mark, mailbox entry or placement reads it. Pure (no ARKit, RoomPlan or UIKit) so the host runner tests it.
+// CON-12: a depth map exists only as `RoomDepthMap`, a copy held by the tap's FrameSample for one consumer call. Per detection only
+// scalars (near-mode depth, q50, near/valid share) and the derived world point reach the log; no depth, confidence or pixel
+// buffer is stored, logged or sent.
+
+enum RoomDepth {
+  /// Strided reads per detection and map: bounds the per-frame cost whatever the box size.
+  static let maxSamples = 400
+  static let centralShare: Float = 0.6
+  static let minDepth: Float = 0.3, maxDepth: Float = 8
+  static let minValidShare: Float = 0.30
+  static let nearPercentile: Float = 0.20
+  static let nearBand: Float = 0.25
+  static let minNearShare: Float = 0.15
+  /// ARConfidenceLevel: 0 low, 1 medium, 2 high. Medium and up count.
+  static let minConfidence: UInt8 = 1
+  static let maxObservationsPerFrame = 8
+  static let maxTracks = 400
+  static let maxTrackPoints = 30
+  static let maxViews = 16
+  static let viewMoveM: Float = 0.4, viewAngleDeg: Float = 12
+  static let triMinSpreadDeg: Float = 15
+  static let triMinViews = 3
+  static let residualBase: Float = 0.15, residualShare: Float = 0.05
+  static let lowViews = 3, lowSpreadDeg: Float = 20
+  static let highViews = 4, highSpreadDeg: Float = 25, highResidual: Float = 0.12, highScoreMargin: Float = 0.1
+  static let minObservations = 3
+  static let wallHugMargin: Float = 0.15, footprintMargin: Float = 0.05, floorCeilingMargin: Float = 0.1
+  static let reflectionWallM: Float = 0.2, reflectionBehindM: Float = 0.3
+  static let offWallM: Float = 0.25, tooLowBelowCeilingM: Float = 1.6, floatingM: Float = 0.3
+  /// An opening only vetoes an observation that is not clearly nearer than the opening itself.
+  static let openingDepthSlack: Float = 0.3
+  static let maxTrackRows = 100
+  static let maxDeltaSamples = 500
+  static let mergeFactor: Float = 1.5
+  static let defaultRadius: Float = 0.3
+  /// Track radius (m) per key; curtains, rugs, mirrors and other big or wall-spread items get more room.
+  static let radius: [String: Float] = ["textiles.curtain": 0.6, "textiles.rug": 0.8, "decor.mirror": 0.5, "decor.wall_art": 0.4,
+    "climate.radiator": 0.6, "climate.air_conditioner": 0.4, "appliances.range_hood": 0.4]
+  static let mirrorKey = "decor.mirror"
+  static let flatKeys = detectorFlatKeys
+  static var settingsJSON: [String: Any] {
+    ["maxSamples": maxSamples, "centralShare": centralShare, "depthRange": [minDepth, maxDepth], "minValidShare": minValidShare,
+     "nearPercentile": nearPercentile, "nearBand": nearBand, "minNearShare": minNearShare, "minConfidence": Int(minConfidence),
+     "maxObservationsPerFrame": maxObservationsPerFrame, "maxTracks": maxTracks, "maxTrackPoints": maxTrackPoints, "maxViews": maxViews,
+     "view": ["moveM": viewMoveM, "angleDeg": viewAngleDeg], "triangulation": ["minSpreadDeg": triMinSpreadDeg, "minViews": triMinViews],
+     "residual": ["base": residualBase, "share": residualShare], "low": ["views": lowViews, "spreadDeg": lowSpreadDeg],
+     "high": ["views": highViews, "spreadDeg": highSpreadDeg, "residual": highResidual, "scoreMargin": highScoreMargin],
+     "minObservations": minObservations, "footprint": ["wallHugM": wallHugMargin, "marginM": footprintMargin, "floorCeilingM": floorCeilingMargin],
+     "reflection": ["wallM": reflectionWallM, "behindM": reflectionBehindM], "offWallM": offWallM, "tooLowBelowCeilingM": tooLowBelowCeilingM,
+     "floatingM": floatingM, "openingDepthSlackM": openingDepthSlack, "radius": radius, "defaultRadius": defaultRadius, "mergeFactor": mergeFactor,
+     "maxTrackRows": maxTrackRows]
+  }
+}
+
+// MARK: - B0 depth access
+
+/// A copy of one LiDAR depth map: planar metres, row-major, aligned with the camera image (sensor axes, any resolution; the
+/// code maps normalised coordinates, never pixel indices). `confidence` is 0 low / 1 medium / 2 high when the map has one.
+struct RoomDepthMap {
+  let width: Int
+  let height: Int
+  let depth: [Float]
+  let confidence: [UInt8]?
+  init?(width: Int, height: Int, depth: [Float], confidence: [UInt8]?) {
+    guard width > 0, height > 0, width <= 4096, height <= 4096, depth.count == width * height,
+      confidence == nil || confidence!.count == width * height else { return nil }
+    self.width = width; self.height = height; self.depth = depth; self.confidence = confidence
+  }
+}
+
+// MARK: - B1 per-detection observation
+
+struct RoomDepthStat {
+  /// `ok`, `sparse` (no near cluster) or `invalid` (too few valid pixels).
+  var reason = "invalid"
+  var d: Float = 0
+  var q50: Float = 0
+  var nearShare: Float = 0
+  var validShare: Float = 0
+  var samples = 0
+  var valid = 0
+  /// Sensor-normalised (x, y, planar depth) of the near cluster's samples; transient, never logged.
+  var near: [SIMD3<Float>] = []
+  var ok: Bool { reason == "ok" }
+  /// `{d, q50, nearShare, validShare}` rounded where it is serialised; the reason only when the statistic is unusable.
+  var json: [String: Any] {
+    var row: [String: Any] = ["d": d, "q50": q50, "nearShare": nearShare, "validShare": validShare]
+    if !ok { row["reason"] = reason }
+    return row
+  }
+}
+
+func roomDepthPercentile(_ sorted: [Float], _ fraction: Float) -> Float {
+  guard !sorted.isEmpty else { return 0 }
+  return sorted[min(sorted.count - 1, max(0, Int((Float(sorted.count - 1) * fraction).rounded(.down))))]
+}
+
+/// Near-mode statistic over the central 60 % of a sensor-normalised box: at most `maxSamples` strided reads, valid = finite,
+/// within [0.3, 8] m and confidence >= medium; needs >= 30 % valid. `d` is the 20th percentile of the valid depths (a median would
+/// measure the background behind a sparse chandelier or plant), the near cluster is every valid depth within +-0.25 m of `d` (one-sided it would always hold the 20 % nearer than `d` and `sparse` could never occur) and must
+/// hold >= 15 % of the valid pixels, otherwise `sparse`.
+func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true) -> RoomDepthStat {
+  var stat = RoomDepthStat()
+  guard box.width > 0, box.height > 0, box.minX.isFinite, box.minY.isFinite, box.width.isFinite, box.height.isFinite else { return stat }
+  let w = Float(RoomDepth.centralShare)
+  let cx = Float(box.midX), cy = Float(box.midY), hw = Float(box.width) * w / 2, hh = Float(box.height) * w / 2
+  let x0 = max(0, Int(((cx - hw) * Float(map.width)).rounded(.down))), x1 = min(map.width - 1, Int(((cx + hw) * Float(map.width)).rounded(.up)))
+  let y0 = max(0, Int(((cy - hh) * Float(map.height)).rounded(.down))), y1 = min(map.height - 1, Int(((cy + hh) * Float(map.height)).rounded(.up)))
+  guard x1 >= x0, y1 >= y0 else { return stat }
+  let cells = (x1 - x0 + 1) * (y1 - y0 + 1)
+  let stride = max(1, Int(ceil(sqrt(Double(cells) / Double(RoomDepth.maxSamples)))))
+  var samples: [SIMD3<Float>] = []
+  var count = 0
+  var y = y0
+  while y <= y1 {
+    var x = x0
+    while x <= x1 {
+      count += 1
+      let i = y * map.width + x
+      let d = map.depth[i]
+      if d.isFinite, d >= RoomDepth.minDepth, d <= RoomDepth.maxDepth, map.confidence.map({ $0[i] >= RoomDepth.minConfidence }) ?? true {
+        samples.append(SIMD3((Float(x) + 0.5) / Float(map.width), (Float(y) + 0.5) / Float(map.height), d))
+      }
+      x += stride
+    }
+    y += stride
+  }
+  stat.samples = count; stat.valid = samples.count
+  stat.validShare = count > 0 ? Float(samples.count) / Float(count) : 0
+  guard stat.validShare >= RoomDepth.minValidShare, !samples.isEmpty else { return stat }
+  let depths = samples.map(\.z).sorted()
+  stat.q50 = roomDepthPercentile(depths, 0.5)
+  stat.d = roomDepthPercentile(depths, RoomDepth.nearPercentile)
+  let nearCount = depths.reduce(0) { $0 + (abs($1 - stat.d) <= RoomDepth.nearBand ? 1 : 0) }
+  stat.nearShare = Float(nearCount) / Float(samples.count)
+  guard stat.nearShare >= RoomDepth.minNearShare else { stat.reason = "sparse"; return stat }
+  if keepNear { stat.near = samples.filter { abs($0.z - stat.d) <= RoomDepth.nearBand } }
+  stat.reason = "ok"
+  return stat
+}
+
+/// Planar depth back-projection (ARKit depth runs along the camera axis, not along the ray): u, v in image-resolution pixels.
+func roomDepthBackProject(u: Float, v: Float, depth: Float, intrinsics: simd_float3x3, cameraTransform: simd_float4x4) -> SIMD3<Float> {
+  let k = intrinsics
+  let local = SIMD4((u - k.columns.2.x) / k.columns.0.x * depth, -(v - k.columns.2.y) / k.columns.1.y * depth, -depth, 1)
+  let world = cameraTransform * local
+  return SIMD3(world.x, world.y, world.z)
+}
+
+// MARK: - B1/B4 one observation
+
+/// One non-RoomPlan detection of a frame. `rect` is normalised by the sensor size; `sizeAtUnit` is the upright box size in metres at 1 m
+/// (size scales linearly with distance); `planePoint` is the old path's plane/wall hit for the same detection, if any.
+struct RoomDepthCandidate {
+  let id: Int
+  let cls: String
+  let entry: RoomDetectorClass
+  let key: String
+  let score: Float
+  let rect: CGRect
+  let sizeAtUnit: SIMD2<Float>
+  let planePoint: SIMD3<Float>?
+}
+
+struct RoomDepthVetoRect { let id: Int; let cls: String; let rect: CGRect }
+
+struct RoomDepthFrame {
+  let t: Double
+  let camera: RoomCropCamera
+  let raw: RoomDepthMap?
+  let smoothed: RoomDepthMap?
+  let candidates: [RoomDepthCandidate]
+  /// Same-frame mirror/frame/glass detections with score >= 0.7.
+  let vetoes: [RoomDepthVetoRect]
+  /// Projected rects of live doors, windows and openings with the camera distance to the opening's centre.
+  let openings: [(rect: CGRect, distance: Float)]
+  /// Projected rects of live RoomPlan television boxes.
+  let screens: [CGRect]
+}
+
+struct RoomDepthObservation {
+  let t: Double
+  let cls: String
+  let key: String
+  let entry: RoomDetectorClass
+  let score: Float
+  let cam: SIMD3<Float>
+  /// Unit direction of the ray through the box centre (the B3 triangulation input).
+  let centreRay: SIMD3<Float>
+  /// Primary statistic (raw, else smoothed) and the world point it back-projects to.
+  let src: String
+  let stat: RoomDepthStat?
+  let alt: (src: String, stat: RoomDepthStat)?
+  let position: SIMD3<Float>?
+  let bottomY: Float?
+  let topY: Float?
+  let size: SIMD2<Float>?
+  let planePoint: SIMD3<Float>?
+  let veto: String?
+}
+
+// MARK: - B2 tracks
+
+func roomDepthCap<T>(_ array: inout [T], _ limit: Int) { if array.count > limit { array.removeFirst(array.count - limit) } }
+struct RoomDepthView { let cam: SIMD3<Float>; let ray: SIMD3<Float> }
+
+func roomDepthMedian(_ values: [Float]) -> Float {
+  let s = values.sorted(); return s.isEmpty ? 0 : (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
+}
+func roomDepthMedian(_ points: [SIMD3<Float>]) -> SIMD3<Float> {
+  SIMD3(roomDepthMedian(points.map(\.x)), roomDepthMedian(points.map(\.y)), roomDepthMedian(points.map(\.z)))
+}
+func roomDepthAngleDeg(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+  acos(min(1, max(-1, simd_dot(a, b)))) * 180 / .pi
+}
+/// A view is new when it differs from every counted one: camera moved >= 0.4 m, or the ray turned >= 12 degrees.
+func roomDepthAdmitsView(_ views: [RoomDepthView], cam: SIMD3<Float>, ray: SIMD3<Float>) -> Bool {
+  views.allSatisfy { simd_distance($0.cam, cam) >= RoomDepth.viewMoveM || roomDepthAngleDeg($0.ray, ray) >= RoomDepth.viewAngleDeg }
+}
+func roomDepthSpreadDeg(_ views: [RoomDepthView]) -> Float {
+  var best: Float = 0
+  for i in views.indices { for j in views.indices where j > i { best = max(best, roomDepthAngleDeg(views[i].ray, views[j].ray)) } }
+  return best
+}
+func roomDepthBaseline(_ views: [RoomDepthView]) -> Float {
+  var best: Float = 0
+  for i in views.indices { for j in views.indices where j > i { best = max(best, simd_distance(views[i].cam, views[j].cam)) } }
+  return best
+}
+
+/// B3: the least-squares closest point to a set of rays (needs rays that are not parallel) and its RMS distance to them.
+/// nil when the rays are near parallel, nonfinite or the point lies behind any ray's origin.
+func roomDepthTriangulate(_ rays: [RoomDepthView]) -> (point: SIMD3<Float>, residual: Float)? {
+  guard rays.count >= 2 else { return nil }
+  var a = simd_float3x3(diagonal: SIMD3<Float>(repeating: 0)), b = SIMD3<Float>(repeating: 0)
+  for r in rays {
+    guard simd_length(r.ray) > 0, (0..<3).allSatisfy({ r.ray[$0].isFinite && r.cam[$0].isFinite }) else { return nil }
+    let d = simd_normalize(r.ray)
+    let m = matrix_identity_float3x3 - simd_float3x3(columns: (d * d.x, d * d.y, d * d.z))
+    a += m; b += m * r.cam
+  }
+  let det = simd_determinant(a)
+  guard det.isFinite, abs(det) > 1e-3 * Float(rays.count) else { return nil }
+  let p = a.inverse * b
+  guard (0..<3).allSatisfy({ p[$0].isFinite }) else { return nil }
+  var sum: Float = 0
+  for r in rays {
+    let d = simd_normalize(r.ray), v = p - r.cam
+    guard simd_dot(v, d) > 0 else { return nil }
+    sum += simd_length_squared(v - d * simd_dot(v, d))
+  }
+  return (p, (sum / Float(rays.count)).squareRoot())
+}
+
+struct RoomDepthTrack {
+  let cls: String
+  let entry: RoomDetectorClass
+  let key: String
+  /// A depth track is keyed by depth world points; a plane track (no usable depth) by the old path's plane hits.
+  let depthBasis: Bool
+  var n = 0
+  var maxScore: Float = 0
+  var points: [SIMD3<Float>] = []
+  var depths: [Float] = [], q50s: [Float] = [], nearShares: [Float] = [], validShares: [Float] = []
+  var bottoms: [Float] = [], tops: [Float] = [], sizes: [SIMD2<Float>] = []
+  var views: [RoomDepthView] = []
+  var lastCam = SIMD3<Float>(repeating: 0)
+  var merged = 1
+  var ref = SIMD3<Float>(repeating: 0)
+  let trackId = UUID().uuidString.lowercased()
+  var radius: Float { RoomDepth.radius[key] ?? RoomDepth.defaultRadius }
+
+  init(cls: String, entry: RoomDetectorClass, key: String, depthBasis: Bool) {
+    self.cls = cls; self.entry = entry; self.key = key; self.depthBasis = depthBasis
+  }
+  mutating func add(_ o: RoomDepthObservation) {
+    n += 1; maxScore = max(maxScore, o.score); lastCam = o.cam
+    let point = depthBasis ? o.position : o.planePoint
+    if let point { points.append(point); roomDepthCap(&points, RoomDepth.maxTrackPoints); ref = roomDepthMedian(points) }
+    if depthBasis, let stat = o.stat {
+      depths.append(stat.d); q50s.append(stat.q50); nearShares.append(stat.nearShare); validShares.append(stat.validShare)
+      roomDepthCap(&depths, RoomDepth.maxTrackPoints); roomDepthCap(&q50s, RoomDepth.maxTrackPoints); roomDepthCap(&nearShares, RoomDepth.maxTrackPoints); roomDepthCap(&validShares, RoomDepth.maxTrackPoints)
+      if let b = o.bottomY { bottoms.append(b); roomDepthCap(&bottoms, RoomDepth.maxTrackPoints) }
+      if let t = o.topY { tops.append(t); roomDepthCap(&tops, RoomDepth.maxTrackPoints) }
+      if let s = o.size { sizes.append(s); roomDepthCap(&sizes, RoomDepth.maxTrackPoints) }
+    }
+    if views.count < RoomDepth.maxViews, roomDepthAdmitsView(views, cam: o.cam, ray: o.centreRay) { views.append(RoomDepthView(cam: o.cam, ray: o.centreRay)) }
+  }
+}
+
+struct RoomDepthShadowStats {
+  var frames = 0, candidates = 0, skippedThermal = 0
+  var rawOk = 0, smoothedOk = 0, rawMissing = 0, smoothedMissing = 0
+  var okObservations = 0, sparse = 0, invalid = 0, noDepth = 0
+  var vetoed: [String: Int] = [:]
+  var unplaced = 0, tracksDropped = 0, observationsTracked = 0
+  var width = 0, height = 0
+  var deltas: [Float] = []
+}
+
+struct RoomDepthShadow {
+  private(set) var tracks: [RoomDepthTrack] = []
+  private(set) var stats = RoomDepthShadowStats()
+
+  /// One tap frame: stats of both maps per candidate (best `maxObservationsPerFrame` by score), the veto, and the track update.
+  /// Returns the observation rows for the raw-scan log. Vetoed observations are logged (with their depth, so a mirror's or window's
+  /// LiDAR return is on record, O4) but never join a track.
+  mutating func process(_ f: RoomDepthFrame) -> [[String: Any]] {
+    stats.frames += 1
+    if let raw = f.raw { stats.width = raw.width; stats.height = raw.height } else if let s = f.smoothed { stats.width = s.width; stats.height = s.height }
+    if f.raw == nil { stats.rawMissing += 1 }
+    if f.smoothed == nil { stats.smoothedMissing += 1 }
+    var rows: [[String: Any]] = []
+    let camera = f.camera, resolution = camera.resolution
+    for c in f.candidates.sorted(by: { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }).prefix(RoomDepth.maxObservationsPerFrame) {
+      stats.candidates += 1
+      // The near samples (position, bottom) are only built for the map that becomes primary: raw when present.
+      let rawStat = f.raw.map { roomDepthStat($0, box: c.rect) }, smoothStat = f.smoothed.map { roomDepthStat($0, box: c.rect, keepNear: f.raw == nil) }
+      if rawStat?.ok == true { stats.rawOk += 1 }
+      if smoothStat?.ok == true { stats.smoothedOk += 1 }
+      if let a = rawStat, a.ok, let b = smoothStat, b.ok, stats.deltas.count < RoomDepth.maxDeltaSamples { stats.deltas.append(abs(a.d - b.d)) }
+      var src = "none", primary: RoomDepthStat?, alt: (String, RoomDepthStat)?
+      if let a = rawStat, a.ok { src = "raw"; primary = a; if let b = smoothStat { alt = ("smoothed", b) } }
+      else if let b = smoothStat, b.ok { src = "smoothed"; primary = b; if let a = rawStat { alt = ("raw", a) } }
+      else if let a = rawStat { src = "raw"; primary = a; if let b = smoothStat { alt = ("smoothed", b) } }
+      else if let b = smoothStat { src = "smoothed"; primary = b }
+      if let p = primary, !p.ok { if p.reason == "sparse" { stats.sparse += 1 } else { stats.invalid += 1 } } else if primary == nil { stats.noDepth += 1 }
+      var position: SIMD3<Float>?, bottomY: Float?, topY: Float?, size: SIMD2<Float>?
+      let centre = camera.transform * SIMD4<Float>(0, 0, 0, 1)
+      let cam = SIMD3(centre.x, centre.y, centre.z)
+      func pixel(_ x: Float, _ y: Float) -> (Float, Float) { (x * resolution.x, y * resolution.y) }
+      let (cu, cv) = pixel(Float(c.rect.midX), Float(c.rect.midY))
+      let ray = placementImageRay(u: cu, v: cv, intrinsics: camera.intrinsics, cameraTransform: camera.transform).direction
+      if let p = primary, p.ok, !p.near.isEmpty {
+        stats.okObservations += 1
+        let mean = p.near.reduce(SIMD3<Float>(repeating: 0), +) / Float(p.near.count)
+        let (u, v) = pixel(mean.x, mean.y)
+        position = roomDepthBackProject(u: u, v: v, depth: p.d, intrinsics: camera.intrinsics, cameraTransform: camera.transform)
+        // World heights of the near cluster: only the floor check (bottom) and a ceiling item's height need them.
+        if c.entry.anchors.first == "FLOOR" || c.entry.anchors.first == "CEILING" {
+          let ys = p.near.map { s -> Float in let (su, sv) = pixel(s.x, s.y); return roomDepthBackProject(u: su, v: sv, depth: s.z, intrinsics: camera.intrinsics, cameraTransform: camera.transform).y }.sorted()
+          bottomY = roomDepthPercentile(ys, 0.1); topY = roomDepthPercentile(ys, 0.9)
+        }
+        size = SIMD2(c.sizeAtUnit.x * p.d, c.sizeAtUnit.y * p.d)
+      }
+      // B4 2D veto, applied to every non-RoomPlan class: inside a same-frame mirror/glass detection (own class excluded), a live
+      // opening's projected rect (unless the item is clearly nearer than the opening: a curtain in front of a window is real) or a
+      // RoomPlan television's rect (a plant or lamp shown on a screen).
+      let centrePoint = CGPoint(x: c.rect.midX, y: c.rect.midY)
+      var veto: String?
+      if f.vetoes.contains(where: { $0.id != c.id && $0.cls != c.cls && $0.rect.contains(centrePoint) }) { veto = "mirror" }
+      else if let hit = f.openings.first(where: { $0.rect.contains(centrePoint) }),
+        position == nil || (primary?.d ?? 0) >= hit.distance - RoomDepth.openingDepthSlack { veto = "opening" }
+      else if f.screens.contains(where: { $0.contains(centrePoint) }) { veto = "screen" }
+      let o = RoomDepthObservation(t: f.t, cls: c.cls, key: c.key, entry: c.entry, score: c.score, cam: cam, centreRay: ray, src: src, stat: primary,
+        alt: alt.map { ($0.0, $0.1) }, position: position, bottomY: bottomY, topY: topY, size: size, planePoint: c.planePoint, veto: veto)
+      if let veto { stats.vetoed[veto, default: 0] += 1 } else { track(o) }
+      rows.append(row(o))
+    }
+    return rows
+  }
+
+  /// Joins the nearest same-class track of the same basis within its radius, else starts one (at most 400).
+  private mutating func track(_ o: RoomDepthObservation) {
+    let depthBasis = o.position != nil
+    guard let point = depthBasis ? o.position : o.planePoint, (0..<3).allSatisfy({ point[$0].isFinite }) else { stats.unplaced += 1; return }
+    var best: (Int, Float)?
+    for (i, t) in tracks.enumerated() where t.cls == o.cls && t.key == o.key && t.depthBasis == depthBasis {
+      let distance = simd_distance(t.ref, point)
+      if distance <= t.radius, best == nil || distance < best!.1 { best = (i, distance) }
+    }
+    stats.observationsTracked += 1
+    if let (i, _) = best { tracks[i].add(o); return }
+    guard tracks.count < RoomDepth.maxTracks else { stats.tracksDropped += 1; return }
+    var t = RoomDepthTrack(cls: o.cls, entry: o.entry, key: o.key, depthBasis: depthBasis)
+    t.add(o); tracks.append(t)
+  }
+
+  private func row(_ o: RoomDepthObservation) -> [String: Any] {
+    var row: [String: Any] = ["t": o.t, "cls": o.cls, "score": o.score, "cam": [o.cam.x, o.cam.y, o.cam.z]]
+    if o.src != "raw" { row["src"] = o.src }
+    if let s = o.stat {
+      row["reason"] = s.ok ? "ok" : s.reason
+      row["d"] = s.d; row["q50"] = s.q50; row["nearShare"] = s.nearShare; row["validShare"] = s.validShare
+    } else { row["reason"] = "none" }
+    if let p = o.position { row["position"] = [p.x, p.y, p.z] }
+    if let b = o.bottomY { row["bottomY"] = b }
+    // The other map, compact: enough to choose raw or smoothed from data (depth, near share, why it failed).
+    if let a = o.alt {
+      var alt: [String: Any] = ["src": a.src, "d": a.stat.d, "nearShare": a.stat.nearShare]
+      if !a.stat.ok { alt["reason"] = a.stat.reason }
+      row["alt"] = alt
+    }
+    if let p = o.planePoint, o.position == nil { row["plane"] = [p.x, p.y, p.z] }
+    if let v = o.veto { row["veto"] = v }
+    return row
+  }
+}
+
+// MARK: - B2/B3/B4/B5 verdicts (computed at snapshot against the frozen live room)
+
+/// Same-class tracks of one basis whose references lie within 1.5 x the track radius are one object (the split-cluster re-merge of A1b,
+/// applied to tracks): the larger track keeps its id and absorbs the others' points, counts and viewpoints. Returns the merged
+/// tracks and how many were absorbed.
+func roomDepthMergeTracks(_ input: [RoomDepthTrack]) -> (tracks: [RoomDepthTrack], absorbed: Int) {
+  var groups: [String: [Int]] = [:], order: [String] = []
+  for (i, t) in input.enumerated() {
+    let id = "\(t.cls)|\(t.key)|\(t.depthBasis)"
+    if groups[id] == nil { order.append(id) }
+    groups[id, default: []].append(i)
+  }
+  var absorbed = Set<Int>(), result = input
+  for id in order {
+    let items = groups[id] ?? []
+    guard items.count > 1 else { continue }
+    for component in detectorComponents(count: items.count, related: { a, b in
+      let ta = input[items[a]], tb = input[items[b]]
+      return simd_distance(ta.ref, tb.ref) <= max(ta.radius, tb.radius) * RoomDepth.mergeFactor
+    }) where component.count > 1 {
+      let members = component.map { items[$0] }.sorted { input[$0].n > input[$1].n || (input[$0].n == input[$1].n && $0 < $1) }
+      var lead = input[members[0]]
+      for other in members.dropFirst().map({ input[$0] }) {
+        lead.n += other.n; lead.maxScore = max(lead.maxScore, other.maxScore); lead.merged += other.merged
+        lead.points += other.points; lead.depths += other.depths; lead.q50s += other.q50s; lead.nearShares += other.nearShares
+        lead.validShares += other.validShares; lead.bottoms += other.bottoms; lead.tops += other.tops; lead.sizes += other.sizes
+        for v in other.views where lead.views.count < RoomDepth.maxViews && roomDepthAdmitsView(lead.views, cam: v.cam, ray: v.ray) { lead.views.append(v) }
+      }
+      if !lead.points.isEmpty { lead.ref = roomDepthMedian(lead.points) }
+      result[members[0]] = lead
+      for m in members.dropFirst() { absorbed.insert(m) }
+    }
+  }
+  return (result.enumerated().filter { !absorbed.contains($0.offset) }.map(\.element), absorbed.count)
+}
+
+struct RoomDepthVerdict {
+  var placement = "plane"
+  var position = SIMD3<Float>(repeating: 0)
+  /// `high`, `low`, or nil when the track is rejected.
+  var tier: String?
+  /// `eligible`, or the first failing gate (`observations`, `score`, then a geometric reject).
+  var reason = "eligible"
+  var rejects: [String] = []
+  var tierReasons: [String] = []
+  var evidence: [String: Any] = [:]
+}
+
+/// Outside-the-footprint distinction for the log: `beyondWall` when a live wall lies between the camera and the point (seen through
+/// a wall or opening), `outside` otherwise.
+func roomDepthBeyondWall(cam: SIMD3<Float>, point: SIMD3<Float>, walls: [RoomWallSnapshot]) -> Bool {
+  let distance = simd_distance(cam, point)
+  guard distance > 0.3, (0..<3).allSatisfy({ point[$0].isFinite && cam[$0].isFinite }) else { return false }
+  let ray = PlacementRay(origin: cam, direction: (point - cam) / distance)
+  return walls.contains { wall in placementWallHit(ray, wall: wall).map { $0.distance < distance - 0.3 } ?? false }
+}
+
+/// The nearest live wall to a point (distance to the wall rectangle) with its unit normal and centre.
+func roomDepthNearestWall(_ p: SIMD3<Float>, walls: [RoomWallSnapshot]) -> (wall: RoomWallSnapshot, distance: Float, normal: SIMD3<Float>, centre: SIMD3<Float>)? {
+  walls.filter { $0.isFinite && $0.width > 0 && $0.height > 0 }
+    .map { wall in
+      (wall, simd_distance(p, placementWallPoint(p, wall: wall)), SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), SIMD3(Float(wall.x), Float(wall.y), Float(wall.z)))
+    }.min { $0.1 < $1.1 }.map { (wall: $0.0, distance: $0.1, normal: $0.2, centre: $0.3) }
+}
+
+/// B2-B5 for one track: the position (depth median, else the triangulated point, else the plane hits), the footprint, RoomPlan-box,
+/// reflection, ceiling/wall/floor checks and the tier. Nothing here changes a mark.
+func roomDepthVerdict(_ track: RoomDepthTrack, room: PlacementRoom?, objects: [RoomColorObject], mirrorWalls: Set<String>) -> RoomDepthVerdict {
+  var v = RoomDepthVerdict()
+  let spread = roomDepthSpreadDeg(track.views), baseline = roomDepthBaseline(track.views), views = track.views.count
+  var evidence: [String: Any] = ["views": views, "spreadDeg": spread, "baselineM": baseline, "points": track.points.count]
+  let tri = views >= 2 && spread >= RoomDepth.triMinSpreadDeg ? roomDepthTriangulate(track.views) : nil
+  let depthD = roomDepthMedian(track.depths)
+  var residual: Float?
+  if track.depthBasis, !track.points.isEmpty {
+    v.placement = "depth"; v.position = roomDepthMedian(track.points)
+    residual = (track.points.reduce(Float(0)) { $0 + simd_length_squared($1 - v.position) } / Float(track.points.count)).squareRoot()
+    evidence["depthNear"] = depthD; evidence["q50"] = roomDepthMedian(track.q50s); evidence["nearShare"] = roomDepthMedian(track.nearShares)
+    evidence["depthValid"] = roomDepthMedian(track.validShares)
+  } else if let tri {
+    v.placement = "triangulation"; v.position = tri.point; residual = tri.residual
+  } else {
+    v.placement = "plane"; v.position = track.points.isEmpty ? track.ref : roomDepthMedian(track.points)
+    v.tierReasons.append("plane")
+  }
+  if let tri { evidence["triangulated"] = [tri.point.x, tri.point.y, tri.point.z]; evidence["triResidualM"] = tri.residual }
+  if let residual { evidence["residualM"] = residual }
+  let limit = max(RoomDepth.residualBase, RoomDepth.residualShare * (track.depthBasis ? depthD : 0))
+  evidence["residualLimitM"] = limit
+  let p = v.position
+  let located = v.placement != "plane"
+  if let residual, located {
+    if residual > 2 * limit { v.rejects.append("residual") } else if residual > limit { v.tierReasons.append("residual") }
+  }
+  if views < RoomDepth.lowViews { v.tierReasons.append("views") }
+  else if spread < RoomDepth.lowSpreadDeg { v.tierReasons.append("spread") }
+  let anchor = track.entry.anchors.first ?? ""
+  var strictlyInside = false
+  if located, let room, !room.walls.isEmpty {
+    let xz = SIMD2(p.x, p.z)
+    let inside = room.contains(p)
+    let edge = placementPolygonEdgeDistance(xz, edges: room.edges)
+    strictlyInside = inside
+    let margin = anchor == "WALL" ? RoomDepth.wallHugMargin : RoomDepth.footprintMargin
+    evidence["edgeM"] = inside ? edge : -edge
+    if !inside && edge > margin { v.rejects.append(roomDepthBeyondWall(cam: track.lastCam, point: p, walls: room.walls) ? "beyondWall" : "outside") }
+    else if p.y < room.floor - RoomDepth.floorCeilingMargin || p.y > room.ceiling + RoomDepth.floorCeilingMargin { v.rejects.append("outside") }
+    // B4 reflection: LiDAR returns the mirror surface, so a reflection's depth point lies ON the wall; only the triangulated virtual
+    // point behind the wall gives it away. Without >= 3 views and a spread no cross-check exists: a track on a mirror's wall is `low`.
+    if let nearest = roomDepthNearestWall(p, walls: room.walls), nearest.distance <= RoomDepth.reflectionWallM {
+      evidence["wallDistM"] = nearest.distance
+      if track.depthBasis, views >= RoomDepth.triMinViews, spread >= RoomDepth.triMinSpreadDeg, let tri {
+        let side: Float = simd_dot(track.lastCam - nearest.centre, nearest.normal) >= 0 ? 1 : -1
+        let behind = -simd_dot(tri.point - nearest.centre, nearest.normal) * side
+        evidence["triBehindM"] = behind
+        if behind > RoomDepth.reflectionBehindM, track.key != RoomDepth.mirrorKey { v.rejects.append("reflection") }
+      } else if mirrorWalls.contains(nearest.wall.identifier), track.key != RoomDepth.mirrorKey { v.tierReasons.append("mirrorWall") }
+    }
+    // B5 per anchor.
+    if anchor == "CEILING" {
+      let h = track.sizes.isEmpty ? 0 : roomDepthMedian(track.sizes.map(\.y))
+      let hang = max(0, room.ceiling - (p.y + h / 2))
+      evidence["hang"] = hang
+      if p.y < room.ceiling - RoomDepth.tooLowBelowCeilingM { v.rejects.append("tooLow") }
+    } else if anchor == "WALL", let nearest = roomDepthNearestWall(p, walls: room.walls) {
+      evidence["offWallM"] = nearest.distance
+      if nearest.distance > RoomDepth.offWallM, track.key != RoomDepth.mirrorKey, track.entry.anchors == ["WALL"] { v.rejects.append("offWall") }
+    } else if anchor == "FLOOR", track.depthBasis, !track.bottoms.isEmpty {
+      let bottom = roomDepthMedian(track.bottoms)
+      evidence["bottomAboveFloorM"] = bottom - room.floor
+      if abs(bottom - room.floor) > RoomDepth.floatingM { v.rejects.append("floating") }
+    }
+  } else if located { v.tierReasons.append("noRoom") }
+  // A point inside a live RoomPlan box (grown 0.05 m) is not a free-standing item; on its top face it is (the point is above the box).
+  if located, anchor != "WALL", !RoomDepth.flatKeys.contains(track.key), let hit = detectorRoomPlanOverlap(p, objects: objects) {
+    evidence["roomPlan"] = hit.overlap.rawValue
+    if hit.overlap == .inside { v.rejects.append("insideRoomPlan") } else { v.tierReasons.append("roomPlanEdge") }
+  }
+  // Tier. The old rules' non-geometric gates keep their precedence (the old `reason()` order) so the logs compare.
+  if track.n < RoomDepth.minObservations { v.reason = "observations" }
+  else if track.maxScore < track.entry.markThreshold { v.reason = "score" }
+  else if let first = v.rejects.first { v.reason = first }
+  if v.rejects.isEmpty {
+    let high = located && views >= RoomDepth.highViews && spread >= RoomDepth.highSpreadDeg && (residual ?? 1) <= RoomDepth.highResidual
+      && strictlyInside && track.maxScore >= track.entry.markThreshold + RoomDepth.highScoreMargin && v.tierReasons.isEmpty
+    v.tier = high ? "high" : "low"
+  }
+  v.evidence = evidence
+  return v
+}
+
+/// The old path's cluster nearest to a track (same class, horizontal distance <= 1.5 m): the comparison key of the next scan.
+func roomDepthOldMatch(position: SIMD3<Float>, cls: String, clusters: [DetectorCluster], reasons: [String]) -> (index: Int, distance: Float)? {
+  var best: (Int, Float)?
+  for (i, c) in clusters.enumerated() where c.cls == cls && i < reasons.count && reasons[i] != "merged" {
+    let p = c.position, d = hypot(p.x - position.x, p.z - position.z)
+    if d <= 1.5, best == nil || d < best!.1 { best = (i, d) }
+  }
+  return best.map { (index: $0.0, distance: $0.1) }
+}
+
+extension RoomDepthShadow {
+  /// The snapshot step: re-merge, verdicts, rows (at most 200, by rank) and the counters. `clusters`/`reasons` are the old path's marked
+  /// clusters and their reasons, for the side-by-side `old` member of every row.
+  func snapshotJSON(room: PlacementRoom?, objects: [RoomColorObject], clusters: [DetectorCluster], reasons: [String],
+                    costMs: [String: Any], copyMs: [String: Any]) -> (rows: [[String: Any]], stats: [String: Any], depthStats: [String: Any]) {
+    let merged = roomDepthMergeTracks(tracks)
+    // Walls that carry a mirror track (>= 3 observations): any other track on such a wall is only `low` without a triangulation cross-check.
+    var mirrorWalls = Set<String>()
+    if let room { for t in merged.tracks where t.key == RoomDepth.mirrorKey && t.n >= RoomDepth.minObservations && !t.points.isEmpty {
+      if let w = roomDepthNearestWall(roomDepthMedian(t.points), walls: room.walls), w.distance <= RoomDepth.reflectionWallM { mirrorWalls.insert(w.wall.identifier) }
+    } }
+    var scored: [(Float, [String: Any])] = []
+    var byReason: [String: Int] = [:], byPlacement: [String: Int] = [:]
+    var eligible = 0, high = 0, low = 0
+    for t in merged.tracks {
+      let v = roomDepthVerdict(t, room: room, objects: objects, mirrorWalls: mirrorWalls)
+      byReason[v.reason, default: 0] += 1; byPlacement[v.placement, default: 0] += 1
+      if v.reason == "eligible" { eligible += 1; if v.tier == "high" { high += 1 } else { low += 1 } }
+      var row: [String: Any] = ["trackId": t.trackId, "cls": t.cls, "key": t.key, "n": t.n, "maxScore": t.maxScore, "placement": v.placement,
+        "position": [v.position.x, v.position.y, v.position.z], "reason": v.reason, "wouldMark": v.reason == "eligible", "evidence": v.evidence]
+      if t.merged > 1 { row["mergedFrom"] = t.merged }
+      if let tier = v.tier { row["tier"] = tier }
+      if !v.rejects.isEmpty { row["rejects"] = v.rejects }
+      if !v.tierReasons.isEmpty { row["tierReasons"] = v.tierReasons }
+      if let size = t.sizes.isEmpty ? nil : SIMD2(roomDepthMedian(t.sizes.map(\.x)), roomDepthMedian(t.sizes.map(\.y))) { row["size"] = [size.x, size.y] }
+      if let old = roomDepthOldMatch(position: v.position, cls: t.cls, clusters: clusters, reasons: reasons) {
+        row["old"] = ["clusterId": clusters[old.index].clusterId, "reason": reasons[old.index], "distanceM": old.distance, "n": clusters[old.index].n] as [String: Any]
+      }
+      scored.append((t.maxScore * Float(min(t.n, 10)), row))
+    }
+    let ranked = scored.enumerated().sorted { $0.element.0 > $1.element.0 || ($0.element.0 == $1.element.0 && $0.offset < $1.offset) }.map(\.element.1)
+    let rows = Array(ranked.prefix(RoomDepth.maxTrackRows))
+    let s = stats
+    func latency(_ values: [Float]) -> [String: Any] {
+      let d = values.map(Double.init)
+      return ["n": values.count, "p50": detectorPercentile(d, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(d, 0.95) as Any? ?? NSNull(), "max": d.max() as Any? ?? NSNull()]
+    }
+    let trackStats: [String: Any] = ["total": merged.tracks.count, "eligible": eligible, "high": high, "low": low, "rejected": byReason.filter { $0.key != "eligible" },
+      "placement": byPlacement, "merged": merged.absorbed, "logged": rows.count, "vetoed": s.vetoed, "unplaced": s.unplaced, "dropped": s.tracksDropped,
+      "observationsTracked": s.observationsTracked]
+    var depthStats: [String: Any] = ["width": s.width, "height": s.height, "shadowFrames": s.frames, "candidates": s.candidates, "okObservations": s.okObservations,
+      "sparse": s.sparse, "invalid": s.invalid, "noDepth": s.noDepth, "rawOk": s.rawOk, "smoothedOk": s.smoothedOk, "rawMissing": s.rawMissing,
+      "smoothedMissing": s.smoothedMissing, "skippedThermal": s.skippedThermal, "costMs": costMs, "copyMs": copyMs,
+      "rawVsSmoothedM": latency(s.deltas)]
+    depthStats["mirrorWalls"] = mirrorWalls.count
+    return (rows, trackStats, depthStats)
+  }
+  mutating func countThermalSkip() { stats.skippedThermal += 1 }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote crop surface color util scanstore  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth crop surface color util scanstore  (default: all)
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
 # (see docs/tasks/mobile/M8-01b-verification.md); it is skipped here.
 set -e
@@ -11,7 +11,7 @@ build() { # name, sources...
   xcrun swiftc -Onone -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
   case $t in
     detector)
@@ -20,6 +20,9 @@ for t in "${want[@]}"; do
     vote)
       build RoomObjectVoteTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$here/RoomObjectVoteTests.swift" ;;
+    depth)
+      build RoomDepthShadowTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$here/RoomDepthShadowTests.swift" ;;
     crop)
       build RoomCropTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomCropStore.swift" "$ios/RoomScanStore.swift" \

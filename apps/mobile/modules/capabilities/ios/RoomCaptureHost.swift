@@ -107,6 +107,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard mode != .off else { return }
     let consumer = RoomDetector(mode: mode, classes: classes, room: latestRoom, modelVersion: version, keyLimits: keyLimits)
     detector = consumer; frameTap.register(consumer)
+    frameTap.captureDepth = true  // M9-1d B-shadow: depth copies per sample, detector accounts only
     #if DEBUG
     consumer.deliver = { [weak self] result in
       DispatchQueue.main.async { [weak self] in
@@ -443,7 +444,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let token = UUID()
     detectorSnapshotToken = token
     let liveObjects = frozenLiveRoom.map(roomCropObjects) ?? []
-    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls, liveOpenings: liveOpenings, liveObjects: liveObjects) { [weak self] snapshot in
+    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls, liveOpenings: liveOpenings, liveObjects: liveObjects,
+      placementRoom: frozenLiveRoom.map(PlacementRoom.init)) { [weak self] snapshot in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.phase == .processing || self.phase == .preview else { return }
         var json = snapshot.json
