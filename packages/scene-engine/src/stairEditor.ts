@@ -63,7 +63,25 @@ export type StairEditorAction =
   | { type: 'rotate'; quarterTurns: number }
   | { type: 'flip' }
   | { type: 'moveCentreTo'; point: Vec2 }
+  | { type: 'replaceWithDefaults' } // leaves read-only INVALID params for fresh defaults (never for NEWER_VERSION)
   | { type: 'reset' };
+
+const V2_KEYS = ['landing', 'well', 'railings'] as const;
+/** P3-6e: params with any v2 field are version 2 (a stair with none keeps the version it has). */
+function withV2(p: StairParams): StairParams {
+  return V2_KEYS.some((k) => p[k] !== undefined) ? { ...p, version: 2 } : p;
+}
+/** Carries the v2 fields of `from` onto fresh params of another type: railings always, landing on L/U, well only on U with a gap. */
+function carryV2(from: StairParams, to: StairParams): StairParams {
+  const out: StairParams = { ...to };
+  if (from.railings !== undefined) out.railings = from.railings;
+  if (from.landing !== undefined && to.type !== 'STRAIGHT') {
+    out.landing = from.landing;
+    if (from.landing.kind === 'WINDERS' && to.type === 'U' && (to.flightGap ?? 0) < 0.2) out.flightGap = 0.2; // U winders need a well of 0.20 m
+  }
+  if (from.well !== undefined && to.type === 'U' && (to.flightGap ?? 0) > 0) out.well = from.well;
+  return withV2(out);
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const num = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
@@ -128,7 +146,7 @@ function placeDefault(state: StairEditorState, ctx: StairEditorContext): StairEd
     const f = fitStair(draft, poly, rise.lowerY, rise.upperY);
     draft = { ...draft, origin: f.origin, direction: f.direction };
   }
-  return { ...state, draft };
+  return { ...state, draft: withV2(draft) };
 }
 
 /**
@@ -151,11 +169,17 @@ export function createStairEditorState(ctx: StairEditorContext, init: StairEdito
   return placed;
 }
 
-/** The highest StairParams `version` this reader understands. */
-const STAIR_PARAMS_VERSION = 2;
+/**
+ * Params of a newer writer: a plain object whose `version` is a value this reader does not know (not 1 or 2), or a
+ * v1/v2 object with keys unknown to v2. Anything else that fails to parse (no version, wrong types, out of range) is INVALID.
+ */
+const KNOWN_STAIR_KEYS = new Set(Object.keys(StairParamsSchema.shape));
 function newerVersion(params: unknown): boolean {
-  const v = typeof params === 'object' && params !== null ? (params as { version?: unknown }).version : undefined;
-  return typeof v === 'number' && v > STAIR_PARAMS_VERSION;
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) return false;
+  const o = params as Record<string, unknown>;
+  if (o.version === undefined) return false;
+  if (o.version !== 1 && o.version !== 2) return true;
+  return Object.keys(o).some((k) => !KNOWN_STAIR_KEYS.has(k));
 }
 
 // ---- reducer -------------------------------------------------------------------------------------------------------
@@ -168,12 +192,19 @@ const clampStep = (s: StairStep): StairStep => {
 };
 
 export function stairEditorReducer(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
-  if (state.readOnly) return state; // params this reader cannot parse: no edit (not even reset) may replace them
+  if (state.readOnly) {
+    // Params this reader cannot parse: no edit (not even reset) may replace them. INVALID params may be replaced on purpose.
+    if (action.type !== 'replaceWithDefaults' || state.readOnlyReason !== 'INVALID') return state;
+    const { readOnly: _r, readOnlyReason: _w, ...rest } = state;
+    return placeDefault({ ...rest, draft: defaultStairParams('STRAIGHT', stairEditorRise(state, ctx)?.rise ?? 2.8) }, ctx);
+  }
   const d = state.draft;
   const { lowerY, upperY } = heights(state, ctx);
-  const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft });
+  const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft: withV2(draft) });
   const hasSteps = d.steps !== undefined;
   switch (action.type) {
+    case 'replaceWithDefaults':
+      return state;
     case 'reset': // back to the stored row (or to fresh defaults for a new stair), so undo-to-stored needs no history
       return createStairEditorState(ctx, {
         connection: state.stored
@@ -188,7 +219,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       const keep: Partial<StairParams> = { ...d };
       delete keep.steps; // switching type drops the per-step list (STRAIGHT -> L/U by schema; L/U -> STRAIGHT starts uniform)
       if (d.steps) keep.riserCount = clamp(d.steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
-      const next = defaultStairParams(action.value, rise ? rise.rise : 2.8, keep);
+      const next = carryV2(d, defaultStairParams(action.value, rise ? rise.rise : 2.8, keep));
       return placeDefault({ ...state, draft: next }, ctx);
     }
     case 'setWidth': {
@@ -269,7 +300,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
           delete keep.steps;
           delete keep.riserCount;
           delete keep.flightSplit;
-          return placeDefault({ ...next, draft: defaultStairParams(d.type, rise.rise, keep) }, ctx);
+          return placeDefault({ ...next, draft: carryV2(d, defaultStairParams(d.type, rise.rise, keep)) }, ctx);
         }
       }
       return next;

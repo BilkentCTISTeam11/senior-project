@@ -381,8 +381,10 @@ describe('homes', () => {
       expect(res.connections[0].params).toEqual(params);
     }
     expect((await home(u, a.homeId)).connections[0].params).toEqual(accepted[accepted.length - 1]);
-    // Going back to v1 params is accepted too.
-    await patch(id, v1).expect(200);
+    // Downgrade guard: v1 params on a stored v2 stair are refused (409) and write nothing; v2 params still pass.
+    expect((await patch(id, v1).expect(409)).body.code).toBe('STAIR_VERSION_DOWNGRADE');
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(accepted[accepted.length - 1]);
+    await patch(id, { ...v1, version: 2 }).expect(200);
     await del(id);
 
     // Invalid combinations: 422 STAIR_PARAMS with the field path (create and PATCH).

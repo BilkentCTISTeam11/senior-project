@@ -63,8 +63,13 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     expect(stairEditorDirty(s)).toBe(false);
     expect(stairEditorSavePayload(s, c)).toBeNull();
   });
+  it('NEWER_VERSION: a plain object with an unknown version, or v1/v2 with keys unknown to v2', () => {
+    for (const params of [{ ...v1, version: 3 }, { ...v1, version: 0 }, { ...v1, version: '2' }, { ...v1, futureKey: 1 }, { ...v1, version: 2, futureKey: 1 }]) {
+      expect(stairEditorReadOnly(open(params))).toEqual({ reason: 'NEWER_VERSION' });
+    }
+  });
   it('invalid params open read-only with INVALID, not on defaults', () => {
-    for (const params of [{ ...v1, width: 9 }, { foo: 1 }, 'x', 5, []]) {
+    for (const params of [{ ...v1, width: 9 }, { foo: 1 }, {}, 'x', 5, [], { ...v1, version: undefined }]) {
       const s = open(params);
       expect(stairEditorReadOnly(s)).toEqual({ reason: 'INVALID' });
       expect(s.stored!.params).toEqual(params);
@@ -75,8 +80,27 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     const actions: StairEditorAction[] = [
       { type: 'setWidth', value: 1.2 }, { type: 'setType', value: 'U' }, { type: 'nudge', dx: 1, dz: 0 }, { type: 'reset' },
       { type: 'setSpaces', lowerSpaceId: null, upperSpaceId: null }, { type: 'fit' }, { type: 'flip' },
+      { type: 'nudge', dx: 0.5, dz: 0.5 }, { type: 'moveCentreTo', point: [1, 1] }, { type: 'rotate', quarterTurns: 1 },
     ];
     for (const a of actions) expect(stairEditorReducer(s, a, c)).toBe(s);
+    const inv = open({ foo: 1 });
+    for (const a of actions) expect(stairEditorReducer(inv, a, c)).toBe(inv);
+    expect(stairEditorDirty(inv)).toBe(false);
+    expect(stairEditorDirty(s)).toBe(false);
+  });
+  it('replaceWithDefaults leaves read-only for INVALID only, as a dirty draft on defaults', () => {
+    const bad = open({ ...v1, width: 9 });
+    const r = stairEditorReducer(bad, { type: 'replaceWithDefaults' }, c);
+    expect(stairEditorReadOnly(r)).toBeNull();
+    expect(r.readOnly).toBeUndefined();
+    expect(r.draft).toMatchObject({ version: 1, type: 'STRAIGHT', riserCount: 16 });
+    expect(stairEditorDirty(r)).toBe(true);
+    expect(stairEditorSavePayload(r, c)).toMatchObject({ spaceAId: 'a', spaceBId: 'b' });
+    expect(stairEditorReducer(r, { type: 'setWidth', value: 1.1 }, c).draft.width).toBe(1.1);
+    const newer = open({ ...v1, version: 3 });
+    expect(stairEditorReducer(newer, { type: 'replaceWithDefaults' }, c)).toBe(newer);
+    const editable = open(v1);
+    expect(stairEditorReducer(editable, { type: 'replaceWithDefaults' }, c)).toBe(editable);
   });
   it('null / missing params still get defaults and are editable; valid v1 and v2 params are editable', () => {
     expect(stairEditorReadOnly(open(null))).toBeNull();
@@ -87,6 +111,50 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     expect(v2.draft.railings).toEqual({ edgeHeight: 1.2 });
     expect(run(v2, c, { type: 'setWidth', value: 1 }).draft.width).toBe(1);
     expect(stairEditorReadOnly(fresh(c))).toBeNull();
+  });
+});
+
+describe('v2 fields in the reducer (P3-6e)', () => {
+  const c = ctx();
+  const base = { origin: [0.4, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+  const railings = { outer: { kind: 'BALUSTER' as const }, edgeHeight: 1.2 };
+  const open = (params: unknown) => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+  it('U with a COLUMN well switched to L carries no well but keeps railings (version 2)', () => {
+    const u = open({ ...base, version: 2, type: 'U', turn: 'LEFT', flightSplit: 8, flightGap: 0.3, well: { mode: 'COLUMN', column: { shape: 'ROUND', size: 0.2 } }, railings });
+    const l = run(u, c, { type: 'setType', value: 'L' });
+    expect(l.draft.type).toBe('L');
+    expect(l.draft.well).toBeUndefined();
+    expect(l.draft.railings).toEqual(railings);
+    expect(l.draft.version).toBe(2);
+    expect(stairEditorValidation(l, c).issues.filter((i) => i.code === 'SCHEMA')).toEqual([]);
+    expect(run(l, c, { type: 'setType', value: 'STRAIGHT' }).draft.railings).toEqual(railings);
+  });
+  it('L with winders switched to U keeps landing (and a 0.20 gap) and stays valid', () => {
+    const l = open({ ...base, version: 2, type: 'L', turn: 'RIGHT', flightSplit: 8, landing: { kind: 'WINDERS', winderCount: 4 } });
+    const u = run(l, c, { type: 'setType', value: 'U' });
+    expect(u.draft.landing).toEqual({ kind: 'WINDERS', winderCount: 4 });
+    expect(u.draft.flightGap).toBeGreaterThanOrEqual(0.2);
+    expect(u.draft.version).toBe(2);
+    expect(stairEditorValidation(u, c).issues.filter((i) => i.code === 'SCHEMA')).toEqual([]);
+    expect(run(u, c, { type: 'setType', value: 'STRAIGHT' }).draft.landing).toBeUndefined();
+  });
+  it('a v1 draft stays v1 without v2 fields; edits keep a v2 draft at version 2', () => {
+    const v1 = open({ ...base, version: 1, type: 'STRAIGHT' });
+    expect(run(v1, c, { type: 'setWidth', value: 1 }).draft.version).toBe(1);
+    expect(run(v1, c, { type: 'setType', value: 'L' }).draft.version).toBe(1);
+    const v2 = open({ ...base, version: 2, type: 'STRAIGHT', railings });
+    for (const a of [{ type: 'setWidth', value: 1 }, { type: 'nudge', dx: 0.1, dz: 0 }, { type: 'rotate', quarterTurns: 1 }, { type: 'setRiserCount', value: 14 }] as StairEditorAction[]) {
+      const r = run(v2, c, a);
+      expect(r.draft.version).toBe(2);
+      expect(r.draft.railings).toEqual(railings);
+    }
+  });
+  it('a v1 draft that gains a v2 field becomes version 2 (setSpaces re-default keeps them too)', () => {
+    const fresh2 = { ...fresh(c), draft: { ...fresh(c).draft, railings } };
+    expect(run(fresh2, c, { type: 'setWidth', value: 1 }).draft.version).toBe(2);
+    const s = run(fresh2, c, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'b' });
+    expect(s.draft.railings).toEqual(railings);
+    expect(s.draft.version).toBe(2);
   });
 });
 
