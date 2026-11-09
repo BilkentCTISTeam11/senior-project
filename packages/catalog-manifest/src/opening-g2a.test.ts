@@ -502,15 +502,20 @@ describe('CV2-16g2a sources and receipts', () => {
     });
   });
 
-  it('the freeze pins stay unfilled until the real receipts exist (the default pins fail closed)', () => {
-    expect(OPENING_DELTA_PINS_G2A).toMatchObject({
-      selectionSha256: null,
-      manifestSha256: null,
-      freezeReportSha256: null,
-      fixReceiptsSha256: null,
-      handoffSha256: null,
-      uploadPlanSha256: null,
+  it('the pins are the Mac freeze values of the real generator output (every slot filled)', () => {
+    expect(OPENING_DELTA_PINS_G2A).toEqual({
+      openingsSourcesSha256: '12e2b6d668d70267b2a421acc0b625037230d832897beea71fe65b13ca70b434',
+      defaultsSha256: 'dc3f9907f8c6bf8916836268de6bd71c2e895791e2405be0b1a5784332cb3ad8',
+      selectionSha256: 'ab55e1e8daa3fac27f03fc8ff255b6c4702210d08a20587e28352d10d63f3574',
+      manifestSha256: 'f0b7ed2a599e9e13491981835bd2aac68e98db7fc46bbe00f3b3a4c7cf49a7c9',
+      freezeReportSha256: '0eec512ed904643ac715120571c6dd408c9f78df7fd4b44c18f302f0e21a953c',
+      fixReceiptsSha256: '7624062512a952f503e480b75615a0aaf16a73cdc810bcff2eba7ca4ef4ab768',
+      handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+      uploadPlanSha256: '0bdbbe1e03e3e1ccd574a2aa957aaa0eaddd86d08f31a6ad332c9cd1c607fbe0',
     });
+    expect(Object.values(OPENING_DELTA_PINS_G2A).every((v) => /^[0-9a-f]{64}$/.test(v ?? ''))).toBe(
+      true,
+    );
   });
 
   it('builds the rows from receipts in the generator shape (measured.outer), outer width = nominal and height = nominal + 0.02', () => {

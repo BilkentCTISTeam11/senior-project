@@ -103,15 +103,16 @@ describe('g2a registry and pins', () => {
     expect(set.families()).toHaveLength(12);
     expect(set.mobileGlass).toBe('merged');
   });
-  it('pins the sources file and the price overlay now; the freeze data stays unfilled and fails closed', async () => {
+  it('has every pin filled (freeze commit) and refuses data that is not the frozen set', async () => {
     expect(OPENING_DELTA_PINS_G2A.openingsSourcesSha256).toBe(sha(g2aExpectedSourcesBytes()));
     expect(OPENING_DELTA_PINS_G2A.defaultsSha256).toBe(
       sha(data('seed-import-defaults-openings-g2a.json')),
     );
     expect(OPENING_DELTA_PINS_G2A.defaultsSha256).toBe(OPENING_SETS.g2a.defaultsSha256);
     const { bytes } = await verifiedOpeningScenario({}, 'g2a');
-    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g2a' }))).toBe(
-      'opening_delta_unpinned',
+    expect(Object.values(OPENING_DELTA_PINS_G2A).filter((v) => v === null)).toEqual([]);
+    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g2a' }))).toMatch(
+      /^input_pin_mismatch:/,
     );
   });
 });

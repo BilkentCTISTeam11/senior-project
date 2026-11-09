@@ -193,14 +193,14 @@ describe('CV2-16g2a --set g2a (importer side)', () => {
   ])('refuses %s', async (_name, extra) => {
     expect(await fail([...base, ...extra])).toBe('invalid_arguments');
   });
-  it('lets the g2a canary and after-canary shapes through to the next check, which stops closed on the unfrozen g2a pins', async () => {
+  it('lets the g2a canary and after-canary shapes through to the next check, which stops closed on the (filled) g2a pins', async () => {
     for (const extra of [
       ['--set', 'g2a', '--hidden', '--only', g2a],
       ['--set', 'g2a', '--hidden', '--after-canary', 'b1'],
     ])
       expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
   });
-  it('reads the g2a sources file and stops closed with opening_delta_unpinned while the freeze pins are null', async () => {
+  it('reads the g2a sources file and refuses non-frozen data against the g2a pins', async () => {
     const { out, input } = await verifiedOpeningScenario({}, 'g2a');
     const dir = await mkdtemp(join(tmpdir(), 'opening-delta-g2a-'));
     dirs.push(dir);
@@ -210,8 +210,8 @@ describe('CV2-16g2a --set g2a (importer side)', () => {
     await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
     await writeFile(join(dir, 'opening-sources-g2a.json'), input.openingsBytes);
     await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
-    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g2a'])).toBe(
-      'opening_delta_unpinned',
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g2a'])).toMatch(
+      /^input_pin_mismatch:/,
     );
   });
 });

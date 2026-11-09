@@ -1,8 +1,8 @@
 # CV2-16g2a validation (PVC window and balcony door import, editor note and engine checks)
 
 Branch `feat/cv2-16g2a-imp`, worktree `wt-16g2a-imp` (based on `origin/main` 5a5c3982, which already carries the G3a registry). Spec: `CV2-16g2a-windows.md` rev 2 (section 8 overrides sections 2-5).
-This is the **import, editor and engine side only**. The Blender generator (`gen_opening.py` kinds `window` and `balcony`) lives in another worktree, so the g2a freeze pins are **null**
-(`opening_delta_unpinned`) and every test uses synthetic GLBs and receipts. Real receipts, the Mac freeze and the freeze pins are the next step.
+This is the **import, editor and engine side**; the generator branch `feat/cv2-16g2a-windows` (head 31c7ff12) is merged in (9bba2603). Unit tests use synthetic GLBs and receipts; the freeze below uses the
+real generator output and fills the g2a pins.
 
 ## What was built
 
@@ -82,10 +82,33 @@ Run in `/Users/ulasctmac/projects/wt-16g2a-imp` after `pnpm install --frozen-loc
 
 - `OPENING_SETS.g2a.defaultsSha256` and `OPENING_DELTA_PINS_G2A.defaultsSha256`: `dc3f9907f8c6bf8916836268de6bd71c2e895791e2405be0b1a5784332cb3ad8` (`seed-import-defaults-openings-g2a.json`).
 - `OPENING_SETS.g2a.sourcesSha256` and `OPENING_DELTA_PINS_G2A.openingsSourcesSha256`: `12e2b6d668d70267b2a421acc0b625037230d832897beea71fe65b13ca70b434` (`opening-sources-g2a.json`, generated from the tables).
-- `OPENING_DELTA_PINS_G2A` freeze slots (`selectionSha256`, `manifestSha256`, `freezeReportSha256`, `fixReceiptsSha256`, `handoffSha256`, `uploadPlanSha256`): `null` until the real receipts exist.
+- `OPENING_DELTA_PINS_G2A` freeze slots, filled by the freeze below: selection `ab55e1e8daa3fac27f03fc8ff255b6c4702210d08a20587e28352d10d63f3574`, manifest `f0b7ed2a599e9e13491981835bd2aac68e98db7fc46bbe00f3b3a4c7cf49a7c9`,
+  freeze report `0eec512ed904643ac715120571c6dd408c9f78df7fd4b44c18f302f0e21a953c`, receipts `7624062512a952f503e480b75615a0aaf16a73cdc810bcff2eba7ca4ef4ab768`, handoff `e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea`,
+  upload plan `0bdbbe1e03e3e1ccd574a2aa957aaa0eaddd86d08f31a6ad332c9cd1c607fbe0`.
 - Registry defaults pins of the existing sets, recorded without change: g1a `b393b6012198c537f1226e843c4624b512e6777e6ba2decacabbc9ba72ceb63b`, g3a `b0ada0d15cfc9410454d9fe5e6bc83c199bd1e364b108a3eaafaacd7868832ec`.
+
+## Freeze evidence (Mac, 2026-11-09)
+
+Generator output: pinned image `renoda/blender:4.2.3`, `imageDigest` `sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163` in all 33 receipts, double run byte-identical (165 files). Frozen source
+(read-only): `/private/tmp/claude-501/g2a-frozen-src/<assetId>/{<assetId>.glb, studio.webp, studio-3q.webp, room.webp, receipt.json}`.
+
+1. Receipts: 33 of 33 blender 4.2.3, `dryRun` false, one imageDigest; `scriptSha256` `57f8e05f5ece37ac40c745b1f50ee5a1dc484b26ea01635e46602c93a69eb987` (= sha256 of `gen_opening.py` + `gen_common.py` +
+   `gen_window.py`, recomputed from the committed files) and `paramsSha256` `0b0aa8035fb3b89d4e51be10bd4cdb970f0eddf69a16622fd151e39010047f6d` (= `params-16g-g2a.json`) equal the committed files; all 132 output files
+   (glb, studio, studio-3q, room per asset) equal their receipt sha and byte count; each directory holds exactly its receipt's outputs plus `receipt.json`.
+2. `node packages/catalog-manifest/scripts/generate-opening-sources-g2a.mjs --receipts <frozen-src> --out ... --receipts-out ...`: every real receipt passed the reader unchanged (`measured.outer`, `min`, `max`, `triangles`;
+   no reader fix was needed) and the written sources file is byte-identical to the committed `opening-sources-g2a.json` (sha `12e2b6d6...`, so the registry `sourcesSha256` did not change). Receipts file sha `7624062512a9...`.
+3. `convert-openings --root /private/tmp/claude-501/g2a-freeze --openings in/opening-sources-g2a.json --glb-dir in/glb --image-dir in/img --receipts in/fix-openings-receipts.json --handoff in/handoff.md --roles in/roles.json --leaves in/leaves.json --out-dir out --revision cv2-16g2a-windows-1 --set g2a`
+   (`roles.json` = `category-roles.json`, `leaves.json` = `canonical-leaves.json`, `handoff.md` = `CV2-03-assets-handoff.md` sha `e789b7ad...`, renders copied as `<id>-studio.webp` / `<id>-room.webp`, `studio-3q.webp` is not an
+   upload object; no `--mobile-dir`: mobile GLBs derived in merged mode, all 33 pass the merged glass rule and the section 8.1 record check): admissible, 0 blockers, **132 objects, uploadBytes 28,769,408**.
+4. `verify --kind seed --delta openings --delta-dir out --set g2a --freeze` printed `uploadPlan` `0bdbbe1e03e3e1ccd574a2aa957aaa0eaddd86d08f31a6ad332c9cd1c607fbe0` (33 selected, 28,769,408 bytes); all pins filled in
+   `OPENING_DELTA_PINS_G2A` in one commit. `verify` without `--freeze` passes for g2a; g1a (uploadPlan `60110f7f...`, 15 selected, 24,242,262 bytes) and g3a (uploadPlan `2a9e09f3...`, 33 selected, 46,382,256 bytes) verify
+   outputs are unchanged. The "pins unfilled" tests now assert filled pins and `input_pin_mismatch:*` for non-frozen data.
+5. Delta tar for the server: `/private/tmp/claude-501/g2a-delta.tar` (29,476,864 bytes; `COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --format ustar`; members: the five delta files and `objects/` with 132 objects), sha256
+   `fb7245ac70eb2887fb2262330ca5d998252acfce873d9025f4d67e8324123c56` (`g2a-delta.tar.sha256`), 138 entries, 0 AppleDouble entries. The frozen working directory `/private/tmp/claude-501/g2a-freeze/out` is kept.
+6. Checks after the freeze: catalog-manifest 30 files, 893 passed / 4 skipped, `tsc` and `seed-data:check` clean; worker 69 files passed, 1006 tests passed / 18 skipped (only `pipeline.test.ts` and
+   `usdz.integration.test.ts` fail: worker environment), `tsc` clean; scratch DB test 2 passed; root `pnpm lint` clean; python generator tests from the merged tree
+   (`python3 -m unittest discover -s tools/catalog-cv216/blender -p 'test_gen_*.py'`): 97 tests OK (3 skipped).
 
 ## Left after this branch
 
-Generator receipts for the 33 assets, the Mac freeze (fills the null pins in one commit, as for g1a and g3a), owner approval of the prices on the render sheet (section 8.8: "low for large sizes"),
-PR/merge, rehearsal and the live canary `pencere-vasistas-beyaz-90x120` (each gate an owner go).
+PR/merge, rehearsal and the live canary `pencere-vasistas-beyaz-90x120` (each gate an owner go); owner approval of the prices on the render sheet (section 8.8).
