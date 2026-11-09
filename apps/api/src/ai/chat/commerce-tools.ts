@@ -56,6 +56,10 @@ const error = (code: string): CommerceToolResult => ({
   content: untrustedData({ error: code }),
   is_error: true,
 });
+/** Not an error: the catalogue simply has no configurable modular system; the model falls back to ready-made products. */
+const noModularSystem = (): CommerceToolResult => ({
+  content: untrustedData({ available: false, reason: 'NO_MODULAR_SYSTEM' }),
+});
 const brief = (value: string) => value.slice(0, 160);
 
 /** Commerce tools prepare editable drafts and configurator links, never orders, messages or saved compositions. */
@@ -72,7 +76,7 @@ export class ChatCommerceTools {
     {
       name: 'configure_modular',
       description:
-        'Read the active public modular system of a product. With no modules, returns available module/finish keys and a configurator link. With 1..8 modules and optional finishes, returns a validated configuration link for user review. Does not save or place anything.',
+        'Read the active public modular system of a product. With no modules, returns available module/finish keys and a configurator link. With 1..8 modules and optional finishes, returns a validated configuration link for user review. Does not save or place anything. If it returns {"available":false,"reason":"NO_MODULAR_SYSTEM"} there is no configurable modular system for this request (not an error): do not retry it for other products; say so in one short Turkish sentence and offer up to 3 ready-made similar products (for example corner or sectional sofas) found with search_products as normal product links.',
       input_schema: providerSchema(modularInput).schema as Tool['input_schema'],
       strict: true,
     },
@@ -112,7 +116,14 @@ export class ChatCommerceTools {
       }
       const parsed = modularInput.safeParse(input);
       if (!parsed.success) return error('INVALID_TOOL_INPUT');
-      const view = await this.systems.publicByProduct(parsed.data.productId);
+      let view: Awaited<ReturnType<ModularSystemsService['publicByProduct']>>;
+      try {
+        view = await this.systems.publicByProduct(parsed.data.productId);
+      } catch (cause) {
+        // Flag off, product not mapped to an ACTIVE system or not public: all read the same, so no system to configure.
+        if (cause instanceof NotFoundException) return noModularSystem();
+        throw cause;
+      }
       const revision = ModularSystemRevPayloadSchema.safeParse(view.payload);
       if (
         !revision.success ||
@@ -147,7 +158,7 @@ export class ChatCommerceTools {
           }),
         )
       )
-        return error('MODULAR_UNAVAILABLE');
+        return noModularSystem();
       const baseUrl = `/configure/${encodeURIComponent(view.system.slug)}`;
       let url = baseUrl;
       let summary = 'Yapılandırıcıda modülleri ve kaplamaları seçebilirsiniz.';
@@ -216,7 +227,7 @@ export class ChatCommerceTools {
             .filter((f) => mapping.has(modularMappingKey(module.key, f.key)))
             .map((f) => ({ finishKey: f.key, label: brief(f.labelTr) })),
         }));
-      if (!modules.length) return error('MODULAR_UNAVAILABLE');
+      if (!modules.length) return noModularSystem();
       return {
         content: untrustedData({ kind: 'modular', ...modular, defaultFinishKey: finish, modules }),
         modular,

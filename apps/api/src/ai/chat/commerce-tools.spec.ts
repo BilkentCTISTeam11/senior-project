@@ -233,14 +233,43 @@ describe('authenticated commerce tools', () => {
   });
   it('keeps flag/visibility failures opaque and rejects malformed payloads', async () => {
     const h = setup();
-    h.systems.publicByProduct.mockRejectedValueOnce(new NotFoundException());
+    h.systems.publicByProduct.mockRejectedValueOnce(new Error('db down'));
     expect(await h.service.execute('configure_modular', { productId: id }, 'u')).toMatchObject({
       is_error: true,
     });
+  });
+  const expectNoSystem = (result: { content: string; is_error?: boolean }) => {
+    expect(result.is_error).toBeUndefined();
+    expect(result.content.split('</UNTRUSTED_DATA>')).toHaveLength(2);
+    expect(JSON.parse(result.content.split('\n')[1]!)).toEqual({
+      available: false,
+      reason: 'NO_MODULAR_SYSTEM',
+    });
+    expect(result).not.toHaveProperty('modular');
+  };
+  it('returns a non-error NO_MODULAR_SYSTEM result when no active system exists', async () => {
+    const h = setup();
+    h.systems.publicByProduct.mockRejectedValueOnce(new NotFoundException());
+    expectNoSystem(await h.service.execute('configure_modular', { productId: id }, 'u'));
+  });
+  it('returns NO_MODULAR_SYSTEM when no mapped module can be configured', async () => {
+    const h = setup();
+    h.view.mapping = [];
+    expectNoSystem(await h.service.execute('configure_modular', { productId: id }, 'u'));
+  });
+  it('still reports a malformed payload of an existing system as an error', async () => {
+    const h = setup();
     h.systems.publicByProduct.mockResolvedValueOnce({ ...h.view, payload: {} });
     expect(await h.service.execute('configure_modular', { productId: id }, 'u')).toMatchObject({
       is_error: true,
     });
+  });
+  it('tells the model how to fall back when there is no modular system', () => {
+    const h = setup();
+    const description = h.service.definitions.find((d) => d.name === 'configure_modular')!
+      .description!;
+    expect(description).toContain('NO_MODULAR_SYSTEM');
+    expect(description).toContain('search_products');
   });
   it('honours blocked open ends and refuses an unavailable initial preset', async () => {
     const h = setup();
@@ -253,9 +282,7 @@ describe('authenticated commerce tools', () => {
       ),
     ).toMatchObject({ is_error: true });
     h.view.mapping = h.view.mapping.filter((row) => row.moduleKey === 'middle');
-    expect(await h.service.execute('configure_modular', { productId: id }, 'u')).toMatchObject({
-      is_error: true,
-    });
+    expectNoSystem(await h.service.execute('configure_modular', { productId: id }, 'u'));
   });
   it('does not interpret unknown tool names as a commerce operation', async () => {
     const h = setup();
