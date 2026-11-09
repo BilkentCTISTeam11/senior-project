@@ -259,6 +259,7 @@ export const ReferenceDimensionsSchema = z.strictObject({
  * `Glass`). `materialNames` lists every material name of the file. Both are measured from the GLB, never from the openings file.
  * `nominal` is also the clear passage written to `product_opening_specs.clear_width/clear_height`.
  * `sillHeight`, `slideDepth` and `stackHint` feed the other 16d0a columns (DOOR: sill 0; SLIDING only: slide depth, stack hint).
+ * `slideMode` (CV2-16g1b, SLIDING only) feeds `slide_mode`; for SURFACE the `nominal` size is the hole the leaf overhangs.
  */
 export const OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
 export const OPENING_OPERATIONS = [
@@ -268,6 +269,12 @@ export const OPENING_OPERATIONS = [
   'FIXED',
   'TILT_TURN',
 ] as const;
+/**
+ * CV2-16g1b-1a-i: how a SLIDING product moves; mirrors the database enum `OpeningSlideMode`. SURFACE = barn leaf on a wall rail
+ * (it overhangs its hole), POCKET = slides into the wall, IN_FRAME = sliding unit in its own frame.
+ */
+export const OPENING_SLIDE_MODES = ['SURFACE', 'POCKET', 'IN_FRAME'] as const;
+export type OpeningSlideMode = (typeof OPENING_SLIDE_MODES)[number];
 export const OpeningBlockSchema = z.strictObject({
   type: z.enum(OPENING_TYPES),
   operation: z.enum(OPENING_OPERATIONS),
@@ -281,6 +288,7 @@ export const OpeningBlockSchema = z.strictObject({
   sillHeight: z.number().nonnegative().finite().optional(),
   slideDepth: z.number().positive().max(0.3).optional(),
   stackHint: z.enum(['LEFT', 'RIGHT']).optional(),
+  slideMode: z.enum(OPENING_SLIDE_MODES).optional(),
 });
 export type OpeningBlock = z.infer<typeof OpeningBlockSchema>;
 export const RecordSchema = z.strictObject({

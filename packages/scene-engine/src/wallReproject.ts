@@ -4,11 +4,12 @@
  *
  * Owner decisions (2026-10-28): a wall item keeps its RELATIVE position along its wall
  * (`f = along_old / L_old` from the wall's start, in the wall's own frame); a curtain follows the
- * window it hung in front of; a wall too short for an item keeps it centred (never deleted, the
+ * window (or, CV2-16g1b-3, the outer-wall door) it hung in front of; a wall too short for an item keeps it centred (never deleted, the
  * validator warns); a floor item standing against a wall (Q8) moves with that wall and slides
  * proportionally along it, every other floor item keeps its world position.
  */
 import {
+  type CurtainRail,
   type PlacedItem,
   type RoomDocument,
   type RoomOpening,
@@ -16,6 +17,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
@@ -66,13 +68,22 @@ const ceilingKey = (room: RoomDocument) =>
 
 const normalizeAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** The window of `openings` on `wallIndex` that overlaps the span `[from, to]` most, or null. */
-function bestWindow(
+/**
+ * The opening a curtain hung over. On a rail owned by an outer-wall DOOR (CV2-16g1b-3, `openingOfRail`) that door. Otherwise the window of
+ * `openings` on `wallIndex` that overlaps the span `[from, to]` most (the rule rails and curtains always had, so a wide curtain on a window
+ * rail stays with its window even when its centre lies beside a door), else the door whose span holds the curtain's centre, or null.
+ * A curtain over a door follows the door when the room is resized (the room form keeps opening offsets), so it stays on its rail.
+ */
+function bestRailOpening(
   openings: readonly RoomOpening[],
+  rails: readonly CurtainRail[] | undefined,
   wallIndex: number,
   from: number,
   to: number,
 ): RoomOpening | null {
+  const rail = railAt(rails, wallIndex, (from + to) / 2);
+  const owner = rail ? openingOfRail(rail, openings) : null;
+  if (owner?.type === 'DOOR') return owner;
   let best: RoomOpening | null = null;
   let bestOverlap = 0;
   for (const o of openings) {
@@ -83,7 +94,9 @@ function bestWindow(
       bestOverlap = overlap;
     }
   }
-  return best;
+  if (best) return best;
+  const centre = (from + to) / 2;
+  return openings.find((o) => o.type === 'DOOR' && openingTakesCurtainRail(o) && o.wallIndex === wallIndex && centre >= o.offset && centre <= o.offset + o.width) ?? null;
 }
 
 /** Lowers `y` so the item's top stays under the lowest ceiling over its footprint (ceiling shrink). */
@@ -207,8 +220,9 @@ export function reprojectWallItems(
       wall = newWalls[item.wallIndex!]!;
       const oldAlong = alongWall(oldWall!, item.position.x, item.position.z);
       const link = CURTAIN_CATEGORIES.has(dims.categorySlug ?? '')
-        ? bestWindow(
+        ? bestRailOpening(
             oldRoom.openings,
+            scene.curtainRails,
             item.wallIndex!,
             oldAlong - dims.width / 2,
             oldAlong + dims.width / 2,

@@ -38,11 +38,17 @@ export function assertKindUnchanged(product: Pick<Product, 'kind'>, dto: Pick<Up
  */
 export function openingSpecProblem(
   spec: Pick<ProductOpeningSpec, 'openingType' | 'operation'> &
-    Partial<Pick<ProductOpeningSpec, 'clearWidth' | 'clearHeight' | 'sillHeight' | 'slideDepth' | 'stackHint'>>,
+    Partial<Pick<ProductOpeningSpec, 'clearWidth' | 'clearHeight' | 'sillHeight' | 'slideDepth' | 'stackHint' | 'slideMode'>>,
   outer: { width: number; height: number },
 ): { field: string; reason: string } | null {
   if (spec.operation !== 'SLIDING' && spec.slideDepth != null) return { field: 'slideDepth', reason: 'SLIDING_ONLY' };
   if (spec.operation !== 'SLIDING' && spec.stackHint != null) return { field: 'stackHint', reason: 'SLIDING_ONLY' };
+  // CV2-16g1b-1a-i: `slideMode` is importer-only (the vendor DTO has no such field), so it can only be the STORED value of a row an
+  // update merges into; these keep a vendor edit of an importer row from hitting the CHECKs as a 500 (opening_spec_slide_mode_sliding_only,
+  // opening_spec_surface_hole) and answer a 400 with the field instead.
+  if (spec.slideMode != null && spec.operation !== 'SLIDING') return { field: 'operation', reason: 'SLIDE_MODE_SLIDING_ONLY' };
+  if (spec.slideMode === 'SURFACE' && spec.clearWidth == null) return { field: 'clearWidth', reason: 'SURFACE_NEEDS_HOLE' };
+  if (spec.slideMode === 'SURFACE' && spec.clearHeight == null) return { field: 'clearHeight', reason: 'SURFACE_NEEDS_HOLE' };
   if (spec.openingType === 'DOOR' && spec.sillHeight != null && spec.sillHeight !== 0)
     return { field: 'sillHeight', reason: 'DOOR_SILL_ZERO' };
   if (spec.clearWidth != null && spec.clearWidth > outer.width + 1e-9) return { field: 'clearWidth', reason: 'CLEAR_EXCEEDS_OUTER' };
@@ -98,7 +104,10 @@ export function surfaceUpdateData(
     throw new BadRequestException({ code: 'OPENING_SPEC_INVALID' });
   if (opening || (opening !== null && product.opening && (dto.width !== undefined || dto.height !== undefined))) {
     // The row as it will be stored: the stored spec with the patch laid over it (a null in the patch clears the column).
-    const next = { ...(product.opening ?? {}), ...(opening ?? {}) } as ProductOpeningSpec;
+    // A DTO instance carries own keys set to `undefined` for every field the body omitted (class fields); they mean "unchanged", as
+    // Prisma reads them, so they must not overwrite the stored values here.
+    const patch = Object.fromEntries(Object.entries(opening ?? {}).filter(([, v]) => v !== undefined));
+    const next = { ...(product.opening ?? {}), ...patch } as ProductOpeningSpec;
     if (next.openingType && next.operation)
       assertOpeningSpec(next, { width: dto.width ?? product.width, height: dto.height ?? product.height });
   }

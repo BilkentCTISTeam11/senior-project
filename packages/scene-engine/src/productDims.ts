@@ -44,7 +44,16 @@ export interface ProductDimsSource extends ProductWithBounds {
   /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
   paramSpec?: ProductParamSpec | null;
   /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
-  opening?: (Omit<OpeningFitSpec, 'stackHint'> & { stackHint?: string | null; slideDepth?: number | null }) | null;
+  opening?: (Omit<OpeningFitSpec, 'stackHint' | 'slideMode'> & { stackHint?: string | null; slideMode?: string | null; slideDepth?: number | null }) | null;
+  /**
+   * CV2-16g1b-1a-i: whether the product is still offered (the server's `placeable`, the editor product's `available`). Only an opening
+   * product reads it (`openingSpec.available`). Absent means available, so callers that never knew (the AI pipeline) keep their result.
+   */
+  available?: boolean;
+}
+
+function slideModeOf(mode: string | null | undefined): 'SURFACE' | 'POCKET' | 'IN_FRAME' | null {
+  return mode === 'SURFACE' || mode === 'POCKET' || mode === 'IN_FRAME' ? mode : null;
 }
 
 /**
@@ -90,6 +99,11 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
             sillHeight: source.opening.sillHeight ?? null,
             stackHint: source.opening.stackHint === 'LEFT' || source.opening.stackHint === 'RIGHT' ? source.opening.stackHint : null,
             slideDepth: source.opening.slideDepth ?? null,
+            // CV2-16g1b-1a-i: carried for G1b-1a-ii (the hole of a SURFACE leaf) and the availability of the product.
+            clearWidth: source.opening.clearWidth ?? null,
+            clearHeight: source.opening.clearHeight ?? null,
+            slideMode: slideModeOf(source.opening.slideMode),
+            available: source.available !== false,
             width: source.width,
             height: source.height,
           },

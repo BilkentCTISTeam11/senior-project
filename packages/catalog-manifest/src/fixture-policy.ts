@@ -101,19 +101,33 @@ export const OPENING_FIXTURE_SOURCES_FILE = 'opening-sources-g1a.json';
 /** Raw-bytes sha256 of `data/selection-r2-sources/opening-sources-g1a.json` (a test recomputes it; it equals the sha of `g1aExpectedSourcesBytes()`). */
 export const OPENING_FIXTURE_SOURCES_SHA256 =
   'd76738031fffb232fc933ce0d56ff727245adc9b6b179756bcb6cdb5aec72420';
-export interface OpeningFixtureExpectation {
-  kind: 'door' | 'window';
-  category: 'kapi' | 'pencere';
-  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF';
+/**
+ * CV2-16g2a (spec rev 2 section 4): the expectation types cover every `OpeningOperation` that is valid for the kind (the gate in
+ * `opening.ts` is unchanged: doors refuse FIXED and TILT_TURN, `opening_operation_invalid`).
+ */
+export type DoorFixtureOperation = 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING';
+export type WindowFixtureOperation = DoorFixtureOperation | 'FIXED' | 'TILT_TURN';
+interface OpeningFixtureExpectationBase {
   nominal: { width: number; height: number };
   /**
    * CV2-16d1: whether the measured GLB must carry a glass primitive (material name starting `Glass`); a mismatch is
-   * `opening_glass_expectation`. Only the `yarimcam` look is glazed.
+   * `opening_glass_expectation`. G1a: only the `yarimcam` look is glazed; G2a: every PVC window and balcony door is.
    */
   glazed: boolean;
   /** `product_opening_specs.sill_height`: 0 for doors, 0.90 for windows (CV2-16d0 section 2.1). */
   sillHeight: number;
 }
+export type OpeningFixtureExpectation =
+  | (OpeningFixtureExpectationBase & {
+      kind: 'door';
+      category: 'kapi';
+      operation: DoorFixtureOperation;
+    })
+  | (OpeningFixtureExpectationBase & {
+      kind: 'window';
+      category: 'pencere';
+      operation: WindowFixtureOperation;
+    });
 export const OPENING_FIXTURE_SET: Readonly<Record<string, OpeningFixtureExpectation>> =
   Object.freeze(
     Object.fromEntries(

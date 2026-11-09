@@ -96,6 +96,15 @@ describe('CV2-16g1a opening product mirroring', () => {
     const { pivot } = render('INWARD_RIGHT', true);
     expect((pivot.props.rotation as number[])[1]).toBeCloseTo(Math.PI / 2);
   });
+  it('is bit-identical for every hinged case: all swings, open and shut, mirrored or not, door and window (golden from main, CV2-16g1b-0)', async () => {
+    const table: Record<string, unknown> = {};
+    for (const swing of [undefined, 'NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'])
+      for (const open of [undefined, false, true])
+        for (const width of [0.8, 0.9, 1.6])
+          for (const type of ['DOOR', 'WINDOW'])
+            table[`${swing}/${open}/${width}/${type}`] = openingProductPose(swing, open, width, type);
+    await expect(JSON.stringify(table, null, 1) + '\n').toMatchFileSnapshot('__golden__/opening-product-pose.json');
+  });
   it('never mirrors a window product, even with a RIGHT swing (the hinge stays at +width/2)', () => {
     const { pivot, mirror } = render('INWARD_RIGHT', false, 'WINDOW');
     expect(mirror.props.scale).toEqual([1, 1, 1]);

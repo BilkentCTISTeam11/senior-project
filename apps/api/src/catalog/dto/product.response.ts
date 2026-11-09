@@ -3,7 +3,7 @@ import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FamilyAxis, FixtureType, OpeningSlideMode, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductCard, type ProductPage } from '../products.service';
 
@@ -21,6 +21,9 @@ export class SurfaceSpecResponse extends SurfaceSpecDto {
 }
 export class OpeningSpecResponse extends OpeningSpecDto {
   @ApiProperty({ type: String }) productId!: string;
+  /** CV2-16g1b-1a-i: response only (the vendor DTO refuses it). Optional so a payload from before the column parses; null = IN_FRAME clearance. */
+  @ApiPropertyOptional({ enum: OpeningSlideMode, enumName: 'OpeningSlideMode', nullable: true, description: 'SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.' })
+  slideMode?: OpeningSlideMode | null;
 }
 type CardImage = ProductCard['images'][number];
 type CardVendor = ProductCard['vendor'];

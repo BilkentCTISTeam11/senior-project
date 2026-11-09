@@ -170,8 +170,9 @@ export function OpeningProductPicker({
                   : t('editor.openingProducts.swingSet', { swing: t(`rooms.openings.swings.${fit.patch.swing}`) })}
               </span>
             )}
-            {/* Only when the pick really changes the sill (a balcony door on a raised-sill opening); an unchanged sill says nothing. */}
-            {!fit.blocked && opening.type === 'DOOR' && fit.patch && Math.abs(fit.patch.sillHeight - opening.sillHeight) > 1e-3 && (
+            {/* Only when the pick really changes the sill as the user reads it, in whole centimetres (a balcony door on a raised-sill opening); an
+                unchanged sill says nothing. A picked window keeps the opening's sill (CV2-16g2a section 9), so there is no window note. */}
+            {!fit.blocked && opening.type === 'DOOR' && fit.patch && cm(fit.patch.sillHeight) !== cm(opening.sillHeight) && (
               <span className="block text-ink-500">{t('editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}</span>
             )}
           </p>
