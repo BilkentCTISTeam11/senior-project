@@ -128,3 +128,57 @@ P3-0 rule test is updated (params now accepted for STAIR, still rejected for oth
 |---|---|---|
 | a1 | scene-schema `StairParamsSchema` + `connectionParamsSchemaFor`; API rules, service (add/PATCH, ordering, capture PUT skip), DTOs, controller, e2e, api-client | owns the schema |
 | a2 | scene-engine `stairs.ts` + tests (layout, mesh, warnings) | codes against §3 A1 + §5 types; imports the schema once a1 lands |
+
+---
+
+# P3-6b — Draw stairs in the plan and the dollhouse (spec rev 1, 2026-11-09)
+
+## b1. Today (verified)
+- P3-6a (774eedce): `StairParams`, STAIR params on connections (lower space = A, upper = B), `stairLayout`,
+  `stairMesh`, `stairWarnings` in scene-engine (`stairs.ts`). Rise ≤ 0.10 m gives an empty layout + `RISE_INVALID`.
+- `homePlan` (P3-3a) takes connections without `kind`/`params` and skips cross-level links. `homeDollhouse` (P3-3c)
+  draws rooms only. Clients: mobile `HomeFloorPlan.tsx` + My Rooms thumbnail; web `HomePlanSvg.tsx`, `HomePlanThumb`,
+  `HomeDollhouse.tsx`, embed view.
+- The home detail response already returns `kind`, `params` and `source` for each connection.
+
+## b2. Design
+### B1 Engine
+- `HomePlanConnection` / dollhouse input gain optional `kind` and `params` (structural, as the response).
+- New `homeStairs(input)` in `stairs.ts` (or `homeStairs.ts`): for each STAIR connection with valid params whose two
+  spaces are drawable (same rules as the dollhouse), `{ connectionId, lowerLevelId, upperLevelId, lowerY, upperY,
+  layout, warnings }`. Stairs without params, or with an invalid rise, are listed with `layout: null` (so a client can
+  show "ölçü yok" later) and never throw.
+- `homePlan(input, levelId)` gains `stairs[]` for that level:
+  - on the **lower** level: `{ role: 'up', footprint, treadLines (each tread's front edge), arrow, breakLine }` — the
+    flight is drawn up to a break line at about 1.2 m above the lower floor (ISO 128 / common plan convention); tread
+    lines beyond the break are dashed;
+  - on the **upper** level: `{ role: 'down', footprint, arrow reversed }` drawn dashed (the opening seen from above);
+  - stairs whose layout is null are omitted from `stairs[]`.
+  - `bounds` include stair footprints on that level.
+- `homeDollhouse(input)` gains `stairs[]` with `{ connectionId, lowerLevelId, mesh: stairMesh(layout) }` in the home
+  frame (no extra transform). A stair is shown when its lower level is shown.
+- Vitest: lower/upper roles, break position, bounds, invalid params skipped, dollhouse mesh present and finite.
+
+### B2 Mobile plan (`HomeFloorPlan.tsx`)
+- Draw `plan.stairs`: footprint outline, tread lines (solid up to the break, dashed after), a zig-zag break line,
+  the arrow with "Yukarı" / "Aşağı" text at its tail; upper-level footprint dashed. Stairs are not tap targets yet
+  (P3-6c). The accessibility label adds ", {k} merdiven" when k > 0. Thumbnails stay outlines-only.
+
+### B3 Web plan and dollhouse
+- `HomePlanSvg.tsx`: the same drawing as mobile. The room list does not list stairs (P3-6c adds them).
+- `HomeDollhouse.tsx`: render `stairs[]` meshes (one material, slightly darker than walls), memoised and disposed with
+  the rooms; included in framing bounds; not clickable yet.
+
+### B4 Out of scope
+Adding or editing stairs (P3-6c), voids (P3-6d), handrails.
+
+## b3. Parts
+| Part | Content |
+|---|---|
+| b1 | engine (B1) + tests |
+| b2 | mobile plan (B2) + Jest |
+| b3 | web plan + dollhouse (B3) + Vitest |
+
+## b4. Check
+Seed one STAIR with params on the owner's dev 2-level home (2026-10-31, `STAIR_HALL`) through the API (PATCH), then
+look at the plan (both levels) and the dollhouse on web and phone (E20).
