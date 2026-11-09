@@ -5,7 +5,8 @@ import { createInstance } from 'i18next';
 import { afterEach, expect, it, vi } from 'vitest';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
-import { HomePlanSvg } from './HomePlanSvg';
+import { homePlan } from '@keyif/scene-engine';
+import { HomePlanSvg, pointNearPolygon } from './HomePlanSvg';
 import type { HomeDetail } from './homes.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -158,4 +159,175 @@ it('draws the stair well outline (solid) and the railing lines', async () => {
   const rail = el.querySelector('[data-testid="home-plan-stair-railing-c1-0"]')!;
   expect(rail.getAttribute('stroke-width')).toBe('1');
   expect(rail.getAttribute('class')).toContain('stroke-ink-500');
+});
+
+// ---- P3-6h-b: fitExtent and the stair drag ----
+const RECT = { left: 10, top: 20, width: 400, height: 260, right: 410, bottom: 280, x: 10, y: 20, toJSON: () => ({}) };
+const BOUNDS = { minX: -1, maxX: 5, minZ: -1, maxZ: 4 };
+/** Home metres -> client px for the mocked rect with the plan fitted to `b` (10 % padding, camera at rest). */
+const toClient = (m: [number, number], b: { minX: number; maxX: number; minZ: number; maxZ: number }): [number, number] => {
+  const ppm = Math.min(640 / (b.maxX - b.minX), 416 / (b.maxZ - b.minZ));
+  const vx = 400 + (m[0] - (b.minX + b.maxX) / 2) * ppm, vy = 260 + (m[1] - (b.minZ + b.maxZ) / 2) * ppm;
+  return [RECT.left + vx / 2, RECT.top + vy / 2];
+};
+// MouseEvent client coordinates are integers, so the mapped metres are exact only to about 1 cm.
+const ptr = (type: string, c: [number, number], buttons = 1) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: c[0], clientY: c[1], button: 0, buttons });
+const centroid = (poly: readonly (readonly number[])[]): [number, number] => [poly.reduce((a, p) => a + p[0]!, 0) / poly.length, poly.reduce((a, p) => a + p[1]!, 0) / poly.length];
+
+async function renderWith(h: HomeDetail, levelId: string, props: Partial<Parameters<typeof HomePlanSvg>[0]>) {
+  el = document.createElement('div');
+  document.body.appendChild(el);
+  root = createRoot(el);
+  await act(async () => { root!.render(<HomePlanSvg home={h} levelId={levelId} {...props} />); });
+}
+const cameraTransformOf = () => el.querySelector('[data-testid="home-plan-camera"]')!.getAttribute('transform');
+
+it('fitExtent keeps the projection fixed when the stair changes, and the plan extent alone does not', async () => {
+  const wide = { ...params, origin: [1, 1] };
+  const moved = { ...params, origin: [3, 1] };
+  const first = home([stair(wide)]);
+  await renderWith(first, 'l0', { fitExtent: BOUNDS });
+  const before = el.querySelector('[data-testid="home-plan-room-a"] polygon')!.getAttribute('points');
+  expect(before).toBeTruthy();
+  const withExtent = (h: HomeDetail) => act(async () => { root!.render(<HomePlanSvg home={h} levelId="l0" fitExtent={BOUNDS} />); });
+  await withExtent(home([stair(moved)]));
+  expect(el.querySelector('[data-testid="home-plan-room-a"] polygon')!.getAttribute('points')).toBe(before);
+  expect(cameraTransformOf()).toContain('scale(1)');
+  // Without fitExtent the same move rescales the room polygon (the extent includes the stair).
+  act(() => root?.unmount()); el.remove();
+  await renderWith(first, 'l0', {});
+  const auto = el.querySelector('[data-testid="home-plan-room-a"] polygon')!.getAttribute('points');
+  await act(async () => { root!.render(<HomePlanSvg home={home([stair({ ...params, origin: [3.5, 1], direction: Math.PI / 2 })])} levelId="l0" />); });
+  expect(el.querySelector('[data-testid="home-plan-room-a"] polygon')!.getAttribute('points')).not.toBe(auto);
+});
+
+it('pointNearPolygon: inside, outside, and within the margin', () => {
+  const sq: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+  expect(pointNearPolygon([1, 1], sq)).toBe(true);
+  expect(pointNearPolygon([2.05, 1], sq)).toBe(false);
+  expect(pointNearPolygon([2.05, 1], sq, 0.1)).toBe(true);
+  expect(pointNearPolygon([2.3, 1], sq, 0.1)).toBe(false);
+});
+
+it('stair drag reports start, throttled move and end with home-metre points, and no plan point', async () => {
+  const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(RECT);
+  const frames: (() => void)[] = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const h = home([stair()]);
+  const stairPoly = homePlan(h, 'l0').stairs[0]!.footprint;
+  const extent = homePlan(h, 'l0').extent!;
+  const onStairDrag = vi.fn();
+  const onPlanPoint = vi.fn();
+  await renderWith(h, 'l0', { dragStairId: 'c1', onStairDrag, onPlanPoint, fitExtent: extent });
+  const svg = el.querySelector('svg')!;
+  const c = centroid(stairPoly);
+  const down = toClient(c, extent);
+  await act(async () => { svg.dispatchEvent(ptr('pointerdown', down)); });
+  expect(onStairDrag).toHaveBeenCalledTimes(1);
+  const [p0, phase0] = onStairDrag.mock.calls[0]!;
+  expect(phase0).toBe('start');
+  expect(p0[0]).toBeCloseTo(c[0], 1);
+  expect(p0[1]).toBeCloseTo(c[1], 1);
+  expect(svg.style.cursor).toBe('grabbing');
+  // Several moves within one frame report only the last one.
+  const target = toClient([c[0] + 0.5, c[1] + 0.25], extent);
+  await act(async () => {
+    svg.dispatchEvent(ptr('pointermove', toClient([c[0] + 0.2, c[1]], extent)));
+    svg.dispatchEvent(ptr('pointermove', target));
+  });
+  expect(onStairDrag).toHaveBeenCalledTimes(1);
+  expect(frames).toHaveLength(1);
+  await act(async () => { frames.shift()!(); });
+  expect(onStairDrag).toHaveBeenCalledTimes(2);
+  const [p1, phase1] = onStairDrag.mock.calls[1]!;
+  expect(phase1).toBe('move');
+  expect(p1[0]).toBeCloseTo(c[0] + 0.5, 1);
+  expect(p1[1]).toBeCloseTo(c[1] + 0.25, 1);
+  // A pending move is flushed before the end.
+  await act(async () => { svg.dispatchEvent(ptr('pointermove', toClient([c[0] + 0.6, c[1]], extent))); });
+  await act(async () => { svg.dispatchEvent(ptr('pointerup', toClient([c[0] + 0.6, c[1]], extent), 0)); });
+  const phases = onStairDrag.mock.calls.map((x) => x[1]);
+  expect(phases).toEqual(['start', 'move', 'move', 'end']);
+  expect((onStairDrag.mock.calls[3]![0] as [number, number])[0]).toBeCloseTo(c[0] + 0.6, 1);
+  expect(svg.style.cursor).toBe('');
+  // The click after the drag is swallowed; the camera did not pan.
+  await act(async () => { svg.dispatchEvent(ptr('click', toClient([c[0] + 0.6, c[1]], extent), 0)); });
+  expect(onPlanPoint).not.toHaveBeenCalled();
+  expect(cameraTransformOf()).toContain('translate(0 0)');
+  vi.unstubAllGlobals();
+  spy.mockRestore();
+});
+
+it('a footprint click without movement does not fire onPlanPoint, a click outside still does', async () => {
+  const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(RECT);
+  const h = home([stair()]);
+  const plan = homePlan(h, 'l0');
+  const extent = plan.extent!;
+  const onStairDrag = vi.fn();
+  const onPlanPoint = vi.fn();
+  await renderWith(h, 'l0', { dragStairId: 'c1', onStairDrag, onPlanPoint, fitExtent: extent });
+  const svg = el.querySelector('svg')!;
+  const inside = toClient(centroid(plan.stairs[0]!.footprint), extent);
+  await act(async () => {
+    svg.dispatchEvent(ptr('pointerdown', inside));
+    svg.dispatchEvent(ptr('pointerup', inside, 0));
+    svg.dispatchEvent(ptr('click', inside, 0));
+  });
+  expect(onPlanPoint).not.toHaveBeenCalled();
+  expect(onStairDrag.mock.calls.map((x) => x[1])).toEqual(['start', 'end']);
+  // A point of the room well away from the footprint is a plain plan click.
+  const outsideM: [number, number] = [3.8, 0.2];
+  expect(pointNearPolygon(outsideM, plan.stairs[0]!.footprint, 0.2)).toBe(false);
+  const outside = toClient(outsideM, extent);
+  onStairDrag.mockClear();
+  await act(async () => {
+    svg.dispatchEvent(ptr('pointerdown', outside));
+    svg.dispatchEvent(ptr('pointerup', outside, 0));
+    svg.dispatchEvent(ptr('click', outside, 0));
+  });
+  expect(onStairDrag).not.toHaveBeenCalled();
+  expect(onPlanPoint).toHaveBeenCalledTimes(1);
+  expect((onPlanPoint.mock.calls[0]![0] as [number, number])[0]).toBeCloseTo(3.8, 1);
+  spy.mockRestore();
+});
+
+it('without dragStairId a press on the stair is no stair drag and the camera pans as before', async () => {
+  const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(RECT);
+  const h = home([stair()]);
+  const plan = homePlan(h, 'l0');
+  const onStairDrag = vi.fn();
+  await renderWith(h, 'l0', { onStairDrag });
+  const svg = el.querySelector('svg')!;
+  const inside = toClient(centroid(plan.stairs[0]!.footprint), plan.extent!);
+  await act(async () => {
+    svg.dispatchEvent(ptr('pointerdown', inside));
+    svg.dispatchEvent(ptr('pointermove', [inside[0] + 20, inside[1]]));
+    svg.dispatchEvent(ptr('pointerup', [inside[0] + 20, inside[1]], 0));
+  });
+  expect(onStairDrag).not.toHaveBeenCalled();
+  expect(cameraTransformOf()).not.toContain('translate(0 0)');
+  expect(el.querySelector('[data-testid^="home-plan-stair-drag-"]')).toBeNull();
+  spy.mockRestore();
+});
+
+it('the draggable footprint has a grab cursor', async () => {
+  await renderWith(home([stair()]), 'l0', { dragStairId: 'c1', onStairDrag: vi.fn() });
+  expect((el.querySelector('[data-testid="home-plan-stair-drag-c1"]') as SVGElement).style.cursor).toBe('grab');
+});
+
+it('R rotates by 1 and Shift+R by -1 only when a stair is draggable', async () => {
+  const onStairRotate = vi.fn();
+  await renderWith(home([stair()]), 'l0', { dragStairId: 'c1', onStairDrag: vi.fn(), onStairRotate });
+  const svg = el.querySelector('svg')!;
+  expect(svg.getAttribute('tabindex')).toBe('0');
+  await act(async () => { svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); });
+  await act(async () => { svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'R', shiftKey: true, bubbles: true })); });
+  await act(async () => { svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true })); });
+  expect(onStairRotate.mock.calls).toEqual([[1], [-1]]);
+  act(() => root?.unmount()); el.remove();
+  const none = vi.fn();
+  await renderWith(home([stair()]), 'l0', { onStairRotate: none });
+  await act(async () => { el.querySelector('svg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); });
+  expect(none).not.toHaveBeenCalled();
 });

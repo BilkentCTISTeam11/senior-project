@@ -17,6 +17,8 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
 const STEP = 1.25;
 const DRAG_THRESHOLD = 4;
+/** Screen-pixel margin around a draggable stair footprint that still starts a stair drag. */
+const STAIR_HIT_MARGIN = 4;
 
 export interface Camera {
   scale: number;
@@ -161,6 +163,26 @@ function zigzag(a: Vec2, b: Vec2): string {
   return [a, mid(0.4, 0), mid(0.47, 1), mid(0.53, -1), mid(0.6, 0), b].map((p) => p.join(',')).join(' ');
 }
 
+/** True when `p` lies inside `polygon` (even-odd) or within `margin` of its outline; same units for all arguments. */
+export function pointNearPolygon(p: Vec2, polygon: readonly Vec2[], margin = 0): boolean {
+  const n = polygon.length;
+  if (n < 3) return false;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xi, yi] = polygon[i]!, [xj, yj] = polygon[j]!;
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  if (inside) return true;
+  if (!(margin > 0)) return false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [ax, ay] = polygon[j]!, [bx, by] = polygon[i]!;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const k = len2 > 0 ? Math.min(1, Math.max(0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len2)) : 0;
+    if (Math.hypot(p[0] - (ax + k * dx), p[1] - (ay + k * dy)) <= margin) return true;
+  }
+  return false;
+}
+
 /** Client pixels -> viewBox units -> undo the camera -> home metres (x, z); null while the plan has nothing to map. */
 export function planPointFromClient(
   rect: { left: number; top: number; width: number; height: number },
@@ -174,13 +196,30 @@ export function planPointFromClient(
   return unproject([qx, qy]);
 }
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint }: {
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, dragStairId, onStairDrag, onStairRotate }: {
   home: HomeDetail;
   levelId: string;
   selectedSpaceId?: string | null;
   onSelect?: (spaceId: string) => void;
   /** P3-6c: a click (not a drag) on the plan reports the point in home metres [x, z]. */
   onPlanPoint?: (point: Vec2) => void;
+  /**
+   * P3-6h: when given, the camera fit uses these bounds (home metres) instead of the plan's own extent, so editing
+   * (e.g. moving a stair) does not rescale the plan. Rooms outside the bounds simply draw outside the 10 % padding.
+   */
+  fitExtent?: PlanBounds;
+  /** P3-6h: connection id of the stair whose footprint can be dragged; needs `onStairDrag` and a stair of this level. */
+  dragStairId?: string;
+  /**
+   * P3-6h: stair drag. A pointer down inside the footprint of `dragStairId` (plus a 4 px screen margin) starts a stair
+   * drag instead of the camera pan, with pointer capture. Reports 'start' on pointer down, 'move' (throttled with
+   * requestAnimationFrame, the last pending one is flushed before 'end') and 'end' on pointer up, cancel or leave.
+   * The point is the RAW pointer position in home metres [x, z]; the caller computes the grab offset (stair centre minus
+   * the 'start' point) and applies it to later points. A click without movement on the footprint does not fire `onPlanPoint`.
+   */
+  onStairDrag?: (point: Vec2, phase: 'start' | 'move' | 'end') => void;
+  /** P3-6h: with `dragStairId` set and the plan focused, the R key calls this with 1, Shift+R with -1. */
+  onStairRotate?: (dir: 1 | -1) => void;
 }) {
   const { t, i18n } = useTranslation();
   const plan = useMemo(() => homePlan(home, levelId), [home, levelId]);
@@ -190,6 +229,15 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; camX: number; camY: number; moved: boolean; pointerId: number } | null>(null);
   const suppressClick = useRef(false);
+  const stairDrag = useRef<{ pointerId: number; pending: Vec2 | null; raf: number | null } | null>(null);
+  const [stairDragging, setStairDragging] = useState(false);
+  const lastStairPoint = useRef<Vec2 | null>(null);
+  const onStairDragRef = useRef(onStairDrag);
+  onStairDragRef.current = onStairDrag;
+  useEffect(() => () => {
+    const raf = stairDrag.current?.raf;
+    if (raf != null) cancelAnimationFrame(raf);
+  }, []);
 
   // React's onWheel is passive, so ctrl/⌘-wheel (and a trackpad pinch, which sends ctrl+wheel) is a native listener.
   useEffect(() => {
@@ -212,17 +260,92 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const reset = () => setCamera(HOME_CAMERA);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (dragStairId && onStairRotate && event.key.toLowerCase() === 'r') {
+      event.preventDefault();
+      onStairRotate(event.shiftKey ? -1 : 1);
+      return;
+    }
     if (event.key === '+' || event.key === '=') zoomBy(STEP);
     else if (event.key === '-' || event.key === '_') zoomBy(1 / STEP);
     else if (event.key === '0') reset();
   };
 
+  const dragStair = onStairDrag && dragStairId ? plan.stairs.find((s) => s.connectionId === dragStairId) : undefined;
+  const stairPoint = (event: PointerEvent<SVGSVGElement>): Vec2 | null => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    return rect ? planPointFromClient(rect, [event.clientX, event.clientY], camera, unproject) : null;
+  };
+  const flushStairMove = () => {
+    const d = stairDrag.current;
+    if (!d) return;
+    if (d.raf !== null) { cancelAnimationFrame(d.raf); d.raf = null; }
+    if (d.pending) {
+      const p = d.pending;
+      d.pending = null;
+      onStairDragRef.current?.(p, 'move');
+    }
+  };
+  const endStairDrag = (event?: PointerEvent<SVGSVGElement>) => {
+    const d = stairDrag.current;
+    if (!d) return;
+    flushStairMove();
+    stairDrag.current = null;
+    setStairDragging(false);
+    try { svgRef.current?.releasePointerCapture?.(d.pointerId); } catch { /* not captured */ }
+    const p = event ? stairPoint(event) : null;
+    if (p) onStairDragRef.current?.(p, 'end');
+    else onStairDragRef.current?.(d.pending ?? lastStairPoint.current ?? [0, 0], 'end');
+  };
+  const hitsStair = (p: Vec2): boolean => {
+    if (!dragStair) return false;
+    const rect = svgRef.current?.getBoundingClientRect();
+    // 4 screen px -> viewBox units -> metres (undo the camera scale and the fit scale).
+    const margin = rect && rect.width > 0 ? (STAIR_HIT_MARGIN * W) / rect.width / (ppm * camera.scale) : 0;
+    return pointNearPolygon(p, dragStair.footprint, margin);
+  };
+
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
+    if (dragStair) {
+      const p = stairPoint(event);
+      if (p && hitsStair(p)) {
+        stairDrag.current = { pointerId: event.pointerId, pending: null, raf: null };
+        lastStairPoint.current = p;
+        drag.current = null;
+        // The click that follows this press must neither report a plan point nor select the room underneath.
+        suppressClick.current = true;
+        try { svgRef.current?.setPointerCapture?.(event.pointerId); } catch { /* not capturable */ }
+        setStairDragging(true);
+        onStairDrag!(p, 'start');
+        return;
+      }
+    }
     drag.current = { x: event.clientX, y: event.clientY, camX: camera.x, camY: camera.y, moved: false, pointerId: event.pointerId };
     suppressClick.current = false;
   };
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const sd = stairDrag.current;
+    if (sd) {
+      if (event.buttons === 0) {
+        endStairDrag(event);
+        return;
+      }
+      const p = stairPoint(event);
+      if (!p) return;
+      lastStairPoint.current = p;
+      sd.pending = p;
+      if (sd.raf === null) {
+        sd.raf = requestAnimationFrame(() => {
+          const cur = stairDrag.current;
+          if (!cur) return;
+          cur.raf = null;
+          const q = cur.pending;
+          cur.pending = null;
+          if (q) onStairDragRef.current?.(q, 'move');
+        });
+      }
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     // The button was released outside the plan (no pointerup reached us): the drag is over.
@@ -241,7 +364,11 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     const unit = rect && rect.width > 0 ? W / rect.width : 1;
     setCamera((c) => clampCamera({ ...c, x: d.camX + dx * unit, y: d.camY + dy * unit }));
   };
-  const endDrag = () => {
+  const endDrag = (event?: PointerEvent<SVGSVGElement>) => {
+    if (stairDrag.current) {
+      endStairDrag(event);
+      return;
+    }
     if (drag.current?.moved) suppressClick.current = true;
     drag.current = null;
   };
@@ -252,7 +379,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
     + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '')
     + (plan.stairs.length > 0 ? t('homes.plan.labelStairs', { count: plan.stairs.length }) : '');
-  const { ppm, project, unproject } = plan.extent ? fit(plan.extent) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
+  const fitBounds = fitExtent ?? plan.extent;
+  const { ppm, project, unproject } = fitBounds ? fit(fitBounds) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
   const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const entranceOwner = (linkId: string) => {
@@ -271,7 +399,9 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         aria-label={label}
         aria-describedby={hintId}
         data-testid="home-plan"
-        className="block h-auto w-full touch-none select-none"
+        tabIndex={dragStair ? 0 : undefined}
+        style={stairDragging ? { cursor: 'grabbing' } : undefined}
+        className="block h-auto w-full touch-none select-none outline-none focus-visible:outline-2 focus-visible:outline-emerald-600"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -329,6 +459,19 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
           {plan.stairs.map((stair) => (
             <StairMarks key={stair.connectionId} stair={stair} project={project} text={t(stair.role === 'up' ? 'homes.plan.stairUp' : 'homes.plan.stairDown')} />
           ))}
+          {dragStair && (
+            <polygon
+              data-testid={`home-plan-stair-drag-${dragStair.connectionId}`}
+              points={points(dragStair.footprint, project)}
+              fill="transparent"
+              stroke="transparent"
+              strokeWidth={STAIR_HIT_MARGIN * 2}
+              strokeLinejoin="round"
+              pointerEvents="all"
+              style={{ cursor: stairDragging ? 'grabbing' : 'grab' }}
+              aria-hidden
+            />
+          )}
           {plan.walls.map((wall) => {
             const a = project(wall.a), b = project(wall.b);
             return (
