@@ -67,4 +67,14 @@ Source file, outside the repo: `/Users/ulasctmac/m9-match-data/truth/yesiltepe-t
 **Settled by the owner, 2026-11-10:** the ceiling step measured at the step is **10–12 cm**. This agrees with the
 11 cm of 2026-11-09 and with the 10–14 cm depth reading. The 20 cm in the relayed file is wrong.
 
-Still open: from which floor each ceiling height (2.75 m, 2.47 m) was measured, and the platform edge positions.
+**Owner, 2026-11-10, ceiling heights:** 2.47 m was measured in the kitchen (from the raised kitchen floor) and
+2.75 m in the salon (from the salon floor). In absolute terms the kitchen ceiling is at 0.30 + 2.47 = 2.77 m and the
+salon ceiling at 2.75 m, so the two sides are level within 2 cm. The 10–12 cm ceiling step is therefore a local
+lowered part, not a difference between the two sides; where it runs is not recorded yet.
+
+**Owner, 2026-11-10, floor step line (landmarks, no cm yet):** the step runs behind the TV unit and behind the sofa,
+from the wall with the mirror to the wall with the air conditioner. It starts in line with the wall of the upward
+staircase on the sofa side.
+
+Still open: the two ends of the floor step in cm from a named corner (for the acceptance case), and where the ceiling
+step runs.
