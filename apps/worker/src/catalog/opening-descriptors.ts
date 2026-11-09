@@ -217,7 +217,10 @@ export async function convertOpeningFixtures(
     keep(glb);
     // CV2-16g2a: the g2a set merges the glass panes and drops the spacer in the derivative (`opening-mobile.ts`); g1a and g3a use the generic one.
     const mobileBytes =
-      input.mobileGlbs?.get(row.name) ?? (await buildOpeningMobileGlb(glb, set.mobileGlass));
+      input.mobileGlbs?.get(row.name) ??
+      (await buildOpeningMobileGlb(glb, set.mobileGlass, {
+        perNode: set.mobileGlassPerNode === true,
+      }));
     const mobile = {
       ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'), {
         names: true,
@@ -226,7 +229,9 @@ export async function convertOpeningFixtures(
     };
     // The mobile derivative must keep the primary's glass: identical names and glass count (g1a, g3a), or the merged panes of a glass
     // material without the spacer (g2a, `openingMobileGlassMismatch`).
-    if (openingMobileGlassMismatch(set.mobileGlass, primary, mobile))
+    if (
+      openingMobileGlassMismatch(set.mobileGlass, primary, mobile, set.mobileGlassPerNode === true)
+    )
       throw new Error('opening_mobile_glass_mismatch');
     keep(mobileBytes);
     const images = [] as Awaited<ReturnType<typeof inspectImageBuffer>>[];

@@ -18,6 +18,9 @@ import {
   OPENING_SET_DEFAULTS_BYTES,
   OPENING_SET_PINS,
   OPENING_SETS,
+  G1B_TYPE_FACTS,
+  g1bAssetParts,
+  g1bOuterSize,
   g2aAssetParts,
   g2aOuterSize,
   openingReceiptSha256,
@@ -41,15 +44,26 @@ export interface GlbPart {
   material: string;
   min: Vec;
   max: Vec;
+  /**
+   * CV2-16g1b: the node (and mesh) the part belongs to. Parts without it go to the one node/mesh `meshName`; with it every named group becomes its own node
+   * with its own mesh (identity transform), in first-seen order, and a material used by two groups is ONE glTF material (like the real `Body` / `Slide_*` GLB).
+   */
+  node?: string;
 }
 
 /** A GLB with one mesh (materials get distinct colours so the mobile derivative's dedup keeps them apart, like real materials) and one box primitive per part, each with its own named PBR material. */
 export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Promise<Buffer> {
   const doc = new Document();
   const buffer = doc.createBuffer();
-  const mesh = doc.createMesh(meshName);
+  const meshes = new Map<string, ReturnType<Document['createMesh']>>();
   const materials = new Map<string, ReturnType<Document['createMaterial']>>();
   for (const part of parts) {
+    const groupName = part.node ?? meshName;
+    let mesh = meshes.get(groupName);
+    if (!mesh) {
+      mesh = doc.createMesh(groupName);
+      meshes.set(groupName, mesh);
+    }
     const [x0, y0, z0] = part.min;
     const [x1, y1, z1] = part.max;
     const corners: Vec[] = [
@@ -124,7 +138,8 @@ export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Prom
         .setMaterial(material),
     );
   }
-  doc.createScene('scene').addChild(doc.createNode('Cube').setMesh(mesh));
+  const scene = doc.createScene('scene');
+  for (const [name, mesh] of meshes) scene.addChild(doc.createNode(name).setMesh(mesh));
   return writeGlb(doc);
 }
 
@@ -219,6 +234,63 @@ export function windowParts(
   return parts;
 }
 
+/**
+ * CV2-16g1b: parts of a G1b sliding door that passes the gate and the set's record check: the reviewed outer size and z layout of its type, split into the
+ * static node `Body` and the moving node `Slide_Leaf` (barn, pocket) or `Slide_Panel` (sürme), like the real generator output (one primitive per material and
+ * node; the sürme's `Glass` material sits in BOTH nodes, with a `Spacer` beside each pane). Barn: the leaf stands in front of the wall face (z 0.08-0.12),
+ * the hanger tops reach the outer height 2.20, the pull and the floor-guide pin reach z 0.145. Pocket: leaf and pulls inside z +-0.021. Sürme: the frame
+ * 120 mm deep, the moving panel's lift handle reaching z 0.075.
+ */
+export function slidingParts(
+  name: string,
+  options: { widthExtra?: number; zShift?: number; slideNode?: string } = {},
+): GlbPart[] {
+  const { type, look, size } = g1bAssetParts(name)!;
+  const o = g1bOuterSize(type, size);
+  const w = o.width + (options.widthExtra ?? 0);
+  const h = o.height;
+  const dz = options.zShift ?? 0;
+  const [zMin, zMax] = G1B_TYPE_FACTS[type].zRange;
+  const slide = options.slideNode ?? (type === 'surme' ? 'Slide_Panel' : 'Slide_Leaf');
+  const P = (node: string, material: string, min: Vec, max: Vec): GlbPart => ({
+    node,
+    material,
+    min: [min[0], min[1], min[2] + dz],
+    max: [max[0], max[1], max[2] + dz],
+  });
+  if (type === 'barn') {
+    const leafMat = look === 'citali' ? 'Oak' : look === 'camli' ? 'BlackMatt' : 'LakeWhite';
+    const parts = [
+      P('Body', 'BlackMatt', [-0.05, 0, zMin], [0.05, 0.07, zMax]),
+      P(slide, leafMat, [-w / 2, 0.02, 0.08], [w / 2, 2.12, 0.12]),
+      P(slide, 'BlackMatt', [w / 2 - 0.2, 1.8, 0.12], [w / 2 - 0.15, h, 0.128]),
+      P(slide, 'BlackMatt', [-w / 2 + 0.15, 1.8, 0.12], [-w / 2 + 0.2, h, 0.128]),
+      P(slide, 'BlackMatt', [w / 2 - 0.08, 0.85, 0.12], [w / 2 - 0.06, 1.2, zMax]),
+    ];
+    if (look === 'camli')
+      parts.push(P(slide, 'GlassFrosted', [-w / 4, 0.8, 0.095], [w / 4, 1.6, 0.105]));
+    return parts;
+  }
+  if (type === 'cep')
+    return [
+      P('Body', 'SatinChrome', [-w / 2, 0, zMin], [w / 2, 0.008, zMax]),
+      P(slide, 'LakeWhite', [-w / 2, 0.011, -0.02], [w / 2, h, 0.02]),
+      P(slide, 'SatinChrome', [w / 2 - 0.07, 0.94, 0.02], [w / 2 - 0.035, 1.06, zMax]),
+      P(slide, 'SatinChrome', [w / 2 - 0.07, 0.94, zMin], [w / 2 - 0.035, 1.06, -0.02]),
+    ];
+  return [
+    P('Body', 'Frame', [-w / 2, 0.02, -0.06], [w / 2, h, 0.06]),
+    P('Body', 'Track', [-w / 2, 0, -0.06], [w / 2, 0.02, 0.06]),
+    P('Body', 'Sash', [-w / 2 + 0.06, 0.1, -0.045], [0.03, h - 0.06, -0.005]),
+    P('Body', 'Glass', [-w / 2 + 0.12, 0.16, -0.03], [0.0, h - 0.12, -0.02]),
+    P('Body', 'Spacer', [-w / 2 + 0.12, 0.16, -0.02], [0.0, h - 0.12, -0.01]),
+    P(slide, 'Sash', [0.02, 0.1, 0.005], [w / 2 - 0.06, h - 0.06, 0.045]),
+    P(slide, 'Glass', [0.08, 0.16, 0.02], [w / 2 - 0.12, h - 0.12, 0.03]),
+    P(slide, 'Spacer', [0.08, 0.16, 0.01], [w / 2 - 0.12, h - 0.12, 0.02]),
+    P(slide, 'Handle', [0.05, 1.0, 0.045], [0.07, 1.1, zMax]),
+  ];
+}
+
 export const TEST_HANDOFF: HandoffAttestations = {
   sha256: sha256('synthetic-handoff'),
   abo: 'ABO GLBs: front +Z',
@@ -271,6 +343,8 @@ export function receiptsBytes(glbs: ReadonlyMap<string, Buffer>): Buffer {
 export async function openingScenario(
   tweak: Partial<Record<string, GlbPart[]>> = {},
   set: OpeningSetName = 'g1a',
+  /** Whole GLBs that replace the synthetic ones (a real generator output). */
+  glbOverrides: Readonly<Record<string, Buffer>> = {},
 ): Promise<OpeningLoaderInput> {
   const glbs = new Map<string, Buffer>();
   const images = new Map<string, { studio: Buffer; room: Buffer }>();
@@ -278,14 +352,17 @@ export async function openingScenario(
   for (const name of OPENING_SETS[set].assetIds) {
     glbs.set(
       name,
-      await buildOpeningGlb(
-        tweak[name] ??
-          (set === 'g3a'
-            ? textileParts(name)
-            : set === 'g2a'
-              ? windowParts(name)
-              : openingParts(name)),
-      ),
+      glbOverrides[name] ??
+        (await buildOpeningGlb(
+          tweak[name] ??
+            (set === 'g3a'
+              ? textileParts(name)
+              : set === 'g2a'
+                ? windowParts(name)
+                : set === 'g1b'
+                  ? slidingParts(name)
+                  : openingParts(name)),
+        )),
     );
     images.set(name, {
       studio: await pngImage(shade++ * 7 + 10),

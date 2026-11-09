@@ -1,0 +1,115 @@
+{
+ "assetId": "kapi-cep-lake-90",
+ "blender": "5.2.2",
+ "category": "kapi",
+ "dryRun": true,
+ "imageDigest": "local-dry-run",
+ "look": "lake",
+ "measured": {
+  "clear": {
+   "height": 2.1,
+   "width": 0.9
+  },
+  "extensionsUsed": [],
+  "glassMeshes": [],
+  "max": [
+   0.45,
+   2.1,
+   0.021
+  ],
+  "min": [
+   -0.45,
+   0.0,
+   -0.021
+  ],
+  "nodes": {
+   "Body": {
+    "materials": [
+     "SatinChrome"
+    ],
+    "max": [
+     0.45,
+     0.008,
+     0.02
+    ],
+    "min": [
+     -0.45,
+     0.0,
+     -0.02
+    ],
+    "triangles": 108
+   },
+   "Slide_Leaf": {
+    "materials": [
+     "LakeWhite",
+     "SatinChrome"
+    ],
+    "max": [
+     0.45,
+     2.1,
+     0.021
+    ],
+    "min": [
+     -0.45,
+     0.011,
+     -0.021
+    ],
+    "triangles": 324
+   }
+  },
+  "nominal": {
+   "height": 2.1,
+   "width": 0.9
+  },
+  "outer": {
+   "depth": 0.042,
+   "height": 2.1,
+   "width": 0.9
+  },
+  "primitiveMaterials": [
+   "LakeWhite",
+   "SatinChrome"
+  ],
+  "slide": {
+   "mode": "POCKET",
+   "nodes": {
+    "Slide_Leaf": {
+     "max": [
+      0.45,
+      2.1,
+      0.021
+     ],
+     "min": [
+      -0.45,
+      0.011,
+      -0.021
+     ]
+    }
+   },
+   "openMax": [
+    -0.41,
+    2.1,
+    0.021
+   ],
+   "openMin": [
+    -1.31,
+    0.011,
+    -0.021
+   ],
+   "openStopX": -0.41,
+   "stackHint": "LEFT",
+   "travel": 0.86,
+   "travelFormula": 0.86
+  },
+  "triangles": 432
+ },
+ "operation": "SLIDING",
+ "paramsSha256": "8323357a8de1db66953e67bd613e82ef3f570332abf151cc676476f8f3b3292f",
+ "priceTry": 15500,
+ "scriptSha256": "4b8effd3109c2472a3204a59ed0ab38689e935ea9147164a6f0670a61d978ee9",
+ "seed": 1338458167,
+ "slideDepth": 0.01,
+ "slideMode": "POCKET",
+ "stackHint": "LEFT",
+ "type": "cep"
+}

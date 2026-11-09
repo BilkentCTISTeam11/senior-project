@@ -1,0 +1,136 @@
+{
+ "assetId": "kapi-surme-beyaz-180x220",
+ "blender": "5.2.2",
+ "category": "kapi",
+ "dryRun": true,
+ "imageDigest": "local-dry-run",
+ "look": "beyaz",
+ "measured": {
+  "clear": {
+   "height": 2.2,
+   "width": 1.8
+  },
+  "extensionsUsed": [
+   "KHR_materials_transmission",
+   "KHR_materials_volume"
+  ],
+  "glassMeshes": [
+   "Glass"
+  ],
+  "max": [
+   0.9,
+   2.2,
+   0.075
+  ],
+  "min": [
+   -0.9,
+   0.0,
+   -0.06
+  ],
+  "nodes": {
+   "Body": {
+    "materials": [
+     "Bead",
+     "Frame",
+     "Gasket",
+     "Glass",
+     "Sash",
+     "Spacer",
+     "Track"
+    ],
+    "max": [
+     0.9,
+     2.2,
+     0.06
+    ],
+    "min": [
+     -0.9,
+     0.0,
+     -0.06
+    ],
+    "triangles": 2940
+   },
+   "Slide_Panel": {
+    "materials": [
+     "Bead",
+     "Gasket",
+     "Glass",
+     "Handle",
+     "Sash",
+     "Spacer"
+    ],
+    "max": [
+     0.84,
+     2.14,
+     0.075
+    ],
+    "min": [
+     0.06,
+     0.072,
+     -0.005
+    ],
+    "triangles": 2508
+   }
+  },
+  "nominal": {
+   "height": 2.2,
+   "width": 1.8
+  },
+  "outer": {
+   "depth": 0.135,
+   "height": 2.2,
+   "width": 1.8
+  },
+  "primitiveMaterials": [
+   "Bead",
+   "Frame",
+   "Gasket",
+   "Glass",
+   "Handle",
+   "Sash",
+   "Spacer",
+   "Track"
+  ],
+  "slide": {
+   "mode": "IN_FRAME",
+   "nodes": {
+    "Slide_Panel": {
+     "max": [
+      0.84,
+      2.14,
+      0.075
+     ],
+     "min": [
+      0.06,
+      0.072,
+      -0.005
+     ]
+    }
+   },
+   "openMax": [
+    -0.06,
+    2.14,
+    0.075
+   ],
+   "openMin": [
+    -0.84,
+    0.072,
+    -0.005
+   ],
+   "openStopX": null,
+   "stackHint": "LEFT",
+   "travel": 0.9,
+   "travelFormula": 0.9
+  },
+  "triangles": 5448
+ },
+ "operation": "SLIDING",
+ "paramsSha256": "8323357a8de1db66953e67bd613e82ef3f570332abf151cc676476f8f3b3292f",
+ "priceTry": 24000,
+ "scriptSha256": "4b8effd3109c2472a3204a59ed0ab38689e935ea9147164a6f0670a61d978ee9",
+ "seed": 1755388630,
+ "slideDepth": 0.025,
+ "slideMode": "IN_FRAME",
+ "stackHint": "LEFT",
+ "type": "surme"
+}
