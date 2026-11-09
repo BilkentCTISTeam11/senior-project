@@ -629,6 +629,13 @@ enum OpeningOperation {
   FIXED
   TILT_TURN
 }
+/// CV2-16g1b-1a-i: how a SLIDING product moves (importer-only). SURFACE = barn leaf on a wall rail (overhangs its hole), POCKET =
+/// slides into the wall, IN_FRAME = sliding unit in its own frame. NULL on a SLIDING row = IN_FRAME clearance, as before.
+enum OpeningSlideMode {
+  SURFACE
+  POCKET
+  IN_FRAME
+}
 model ProductSurfaceSpec {
   productId String @id @map("product_id")
   targets SurfaceTarget[]
@@ -652,12 +659,16 @@ model ProductOpeningSpec {
   openingType OpeningProductType @map("opening_type")
   operation OpeningOperation
   /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
+  /// clearWidth/clearHeight are the HOLE size for slideMode SURFACE only (read through the engine's openingHoleOf, CHECK
+  /// opening_spec_surface_hole requires both); for every other row they are display and sort only.
   clearWidth Float? @map("clear_width")
   clearHeight Float? @map("clear_height")
   sillHeight Float? @map("sill_height")
   /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
   slideDepth Float? @map("slide_depth")
   stackHint String? @map("stack_hint")
+  /// CV2-16g1b-1a-i: SLIDING only (CHECK opening_spec_slide_mode_sliding_only), written by the importer, never by vendors.
+  slideMode OpeningSlideMode? @map("slide_mode")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
 }
