@@ -1,4 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  History,
+  Loader2,
+  Lock,
+  Plus,
+  Scale,
+  Sofa,
+  Sparkles,
+  Square,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
@@ -17,8 +34,6 @@ import {
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
 
-const button =
-  'rounded-lg border border-ink-200 px-3 py-2 text-sm font-semibold hover:bg-ink-100 disabled:cursor-not-allowed disabled:opacity-50';
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
 const toolNames = ['search_products', 'get_product', 'compare_products'];
 interface ConversationPage {
@@ -302,279 +317,401 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
     error === 'CHAT_UPGRADE_REQUIRED' ||
     error === 'CHAT_CREDITS_EXHAUSTED' ||
     (authenticated && status?.enabled === false);
+  const promptIcons = { chairs: Sofa, compare: Scale, budget: Wallet } as const;
+  const lockedMode = (value: ChatMode) =>
+    value === 'strong' ||
+    (!authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value));
   return (
-    <div className="flex h-full min-h-0 flex-col bg-ink-50">
-      <div className="border-b border-ink-200 px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-ink-500">{t('assistant.subtitle')}</span>
-          <button className={button} onClick={reset}>
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-sm">
+            <Sparkles aria-hidden className="size-4" />
+          </span>
+          <span className="truncate text-sm text-ink-600">{t('assistant.subtitle')}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {authenticated && (
+            <details className="group relative">
+              <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 [&::-webkit-details-marker]:hidden">
+                <History aria-hidden className="size-4" />
+                <span className="hidden sm:inline">{t('assistant.history')}</span>
+              </summary>
+              <div className="absolute right-0 top-11 z-20 w-72 rounded-2xl border border-ink-200 bg-white p-2 shadow-xl">
+                <ul className="max-h-72 space-y-0.5 overflow-auto">
+                  {conversations.map((row) => (
+                    <li key={row.id} className="group/item flex items-center gap-1">
+                      <button
+                        aria-current={row.id === conversation ? 'true' : undefined}
+                        className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm hover:bg-ink-50 aria-[current=true]:bg-emerald-50 aria-[current=true]:font-medium aria-[current=true]:text-emerald-700"
+                        onClick={() => void select(row.id)}
+                      >
+                        {row.title || t('assistant.untitled')}
+                      </button>
+                      <button
+                        disabled={busy}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-400 hover:bg-danger-600/10 hover:text-danger-600 disabled:opacity-40"
+                        aria-label={t('assistant.deleteTitle', {
+                          title: row.title || t('assistant.untitled'),
+                        })}
+                        title={t('assistant.delete')}
+                        onClick={() => void remove(row.id)}
+                      >
+                        <Trash2 aria-hidden className="size-4" />
+                        <span className="sr-only">{t('assistant.delete')}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!conversations.length && (
+                  <p className="px-3 py-4 text-center text-sm text-ink-500">
+                    {t('assistant.noHistory')}
+                  </p>
+                )}
+                {hasMore && (
+                  <button
+                    disabled={busy || loading}
+                    className="mt-1 w-full rounded-xl px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                    onClick={() => {
+                      const run = start();
+                      void list(run.signal, page + 1, true).catch(() => {
+                        if (!run.signal.aborted) setError('CHAT_FAILED');
+                      });
+                    }}
+                  >
+                    {t('assistant.more')}
+                  </button>
+                )}
+              </div>
+            </details>
+          )}
+          <button
+            className="flex h-9 items-center gap-1.5 rounded-full border border-ink-200 px-3 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
+            onClick={reset}
+          >
+            <Plus aria-hidden className="size-4" />
             {t('assistant.new')}
           </button>
         </div>
-        {authenticated && (
-          <details className="mt-3 text-sm">
-            <summary className="cursor-pointer font-semibold">{t('assistant.history')}</summary>
-            <ul className="mt-2 max-h-48 space-y-1 overflow-auto">
-              {conversations.map((row) => (
-                <li key={row.id} className="flex items-center gap-1">
-                  <button
-                    aria-current={row.id === conversation ? 'true' : undefined}
-                    className="min-w-0 flex-1 truncate rounded px-2 py-2 text-left hover:bg-ink-100"
-                    onClick={() => void select(row.id)}
-                  >
-                    {row.title || t('assistant.untitled')}
-                  </button>
-                  <button
-                    disabled={busy}
-                    className={button}
-                    aria-label={t('assistant.deleteTitle', {
-                      title: row.title || t('assistant.untitled'),
-                    })}
-                    onClick={() => void remove(row.id)}
-                  >
-                    {t('assistant.delete')}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {!conversations.length && (
-              <p className="p-2 text-ink-500">{t('assistant.noHistory')}</p>
-            )}
-            {hasMore && (
-              <button
-                disabled={busy || loading}
-                className={button}
-                onClick={() => {
-                  const run = start();
-                  void list(run.signal, page + 1, true).catch(() => {
-                    if (!run.signal.aborted) setError('CHAT_FAILED');
-                  });
-                }}
-              >
-                {t('assistant.more')}
-              </button>
-            )}
-          </details>
-        )}
       </div>
       <div
-        className="flex-1 space-y-4 overflow-y-auto p-4"
+        className="flex-1 overflow-y-auto"
         role="log"
         aria-live="polite"
         aria-label={t('assistant.messages')}
         aria-busy={busy}
       >
-        {loading && <p role="status">{t('assistant.loading')}</p>}
-        {!loading && !messages.length && (
-          <div className="py-7">
-            <h2 className="text-xl font-semibold">{t('assistant.welcome')}</h2>
-            <p className="mt-2 text-sm text-ink-500">{t('assistant.intro')}</p>
-            {allowed && (
-              <div className="mt-5 space-y-2">
-                {['chairs', 'compare', 'budget'].map((key) => (
-                  <button
-                    key={key}
-                    className={`${button} block w-full text-left`}
-                    onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
-                  >
-                    {t(`assistant.prompts.${key}`)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {messages.map((row) => (
-          <article
-            key={row.id}
-            className={`rounded-xl p-3 ${row.role === 'user' ? 'ml-6 bg-emerald-100' : 'mr-2 border border-ink-200 bg-white'}`}
-          >
-            <p className="mb-2 text-xs font-semibold text-ink-500">
-              {t(row.role === 'user' ? 'assistant.you' : 'assistant.title')}
-            </p>
-            <ChatText text={row.text} products={row.products} />
-            {row.truncated && <p className="mt-2 text-xs text-ink-500">{t('assistant.partial')}</p>}
-            <div className="space-y-2">
-              {row.products.map((product) => (
-                <div
-                  key={product.id}
-                  className="mt-3 flex gap-3 rounded-lg border border-ink-200 p-2"
-                >
-                  {product.image && /^(https?:\/\/|\/[^/])/.test(product.image) && (
-                    <img
-                      alt=""
-                      src={product.image}
-                      loading="lazy"
-                      className="size-16 rounded object-cover"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      className="font-semibold text-emerald-700 underline"
-                      to={`/p/${encodeURIComponent(product.slug)}`}
-                    >
-                      {product.name}
-                    </Link>
-                    <p className="text-xs text-ink-500">{product.vendor}</p>
-                    <p className="text-sm">
-                      {product.price === null
-                        ? t('assistant.priceUnavailable')
-                        : `${product.price} ${product.currency}`}
-                    </p>
-                    <Link
-                      className="text-xs underline"
-                      to={`/p/${encodeURIComponent(product.slug)}`}
-                    >
-                      {t('assistant.viewProduct')}
-                    </Link>
-                  </div>
-                  {authenticated && <FavoriteToggleButton productId={product.id} />}
-                </div>
-              ))}
-            </div>
-          </article>
-        ))}
-        {busy && (
-          <p role="status" className="text-sm text-ink-500">
-            {t('assistant.thinking')}
-          </p>
-        )}
-        {Object.entries(tools).map(([name, state]) => (
-          <p key={name} className="rounded-full bg-ink-100 px-3 py-1 text-xs" role="status">
-            {t(`assistant.tools.${name}`)} · {t(`assistant.toolStatus.${state}`)}
-          </p>
-        ))}
-        {notice && <p className="text-sm text-ink-500">{t(`assistant.notices.${notice}`)}</p>}
-        {error && (
-          <p role="alert" className="rounded-lg bg-copper-100 p-3 text-sm">
-            {t(`assistant.errors.${errorKey}`)}
-          </p>
-        )}
-        {upgrade && (
-          <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <p className="text-sm">
-              {t('assistant.upgrade', { plan: status?.currentPlan.name ?? '' })}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Link to="/plans" className={button}>
-                {t('assistant.plans')}
-              </Link>
-              {status?.enabled && status.tiers.includes('fast') && (
-                <button
-                  className={button}
-                  onClick={() => {
-                    setMode('fast');
-                    setError(null);
-                    editor.current?.focus();
-                  }}
-                >
-                  {t('assistant.continueFast')}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-        {!loading && config?.enabled === false && <p role="status">{t('assistant.disabled')}</p>}
-        {!loading && config?.enabled && !authenticated && !config.anonymousEnabled && (
-          <Link className={`${button} inline-block`} to="/login" state={{ returnTo: '/assistant' }}>
-            {t('assistant.signIn')}
-          </Link>
-        )}
-        <div ref={end} />
-      </div>
-      {allowed && (
-        <form
-          className="space-y-3 border-t border-ink-200 bg-white p-4"
-          onSubmit={(event) => void send(event)}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs font-semibold" htmlFor="assistant-mode">
-              {t('assistant.mode')}
-            </label>
-            <select
-              id="assistant-mode"
-              value={mode}
-              disabled={busy}
-              className="min-w-0 rounded-lg border border-ink-200 p-2 text-sm"
-              onChange={(event) => setMode(event.target.value as ChatMode)}
-            >
-              {modes.map((value) => {
-                const locked =
-                  value === 'strong' ||
-                  (!authenticated
-                    ? value !== 'fast'
-                    : value !== 'auto' && !status?.tiers.includes(value));
-                return (
-                  <option key={value} value={value} disabled={locked}>
-                    {t(`assistant.modes.${value}`)}
-                    {locked
-                      ? ` 🔒 ${value === 'strong' ? t('assistant.soon') : (status?.currentPlan.name ?? t('assistant.signIn'))}`
-                      : ''}
-                  </option>
-                );
-              })}
-            </select>
-            {tier && <span className="text-xs text-ink-500">{t(`assistant.modes.${tier}`)}</span>}
-          </div>
-          {status && (
-            <p className="text-xs text-ink-500">
-              {t('assistant.credits', {
-                credits: status.creditsLeft.toLocaleString(i18n.language, {
-                  maximumFractionDigits: 1,
-                }),
-                daily: status.dailyLeft,
-              })}
+        <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-6">
+          {loading && (
+            <p role="status" className="flex items-center gap-2 text-sm text-ink-500">
+              <Loader2 aria-hidden className="size-4 animate-spin" />
+              {t('assistant.loading')}
             </p>
           )}
-          <label className="sr-only" htmlFor="assistant-input">
-            {t('assistant.input')}
-          </label>
-          <textarea
-            ref={editor}
-            id="assistant-input"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            maxLength={4000}
-            rows={2}
-            placeholder={t('assistant.input')}
-            className="w-full resize-none rounded-xl border border-ink-200 p-3 text-sm focus:border-emerald-500 focus:outline-none"
-            disabled={busy || loading}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-ink-500">{t('assistant.keyboard')}</span>
-            {busy ? (
-              <button
-                type="button"
-                className={button}
-                onClick={() => {
-                  active.current?.abort();
-                  setBusy(false);
-                  setMessages((old) =>
-                    old.map((row, index) =>
-                      index === old.length - 1 && row.role === 'assistant'
-                        ? { ...row, truncated: true }
-                        : row,
-                    ),
-                  );
-                }}
-              >
-                {t('assistant.stop')}
-              </button>
+          {!loading && !messages.length && (
+            <div className="flex flex-col items-center pt-6 text-center sm:pt-10">
+              <span className="flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 text-white shadow-lg shadow-emerald-600/20">
+                <Sparkles aria-hidden className="size-7" />
+              </span>
+              <h2 className="mt-5 text-2xl font-semibold tracking-tight text-ink-950">
+                {t('assistant.welcome')}
+              </h2>
+              <p className="mt-2 max-w-md text-sm text-ink-500">{t('assistant.intro')}</p>
+              {allowed && (
+                <div className="mt-7 grid w-full gap-2.5 sm:grid-cols-3">
+                  {(['chairs', 'compare', 'budget'] as const).map((key) => {
+                    const Icon = promptIcons[key];
+                    return (
+                      <button
+                        key={key}
+                        className="group flex flex-col gap-3 rounded-2xl border border-ink-200 bg-white p-4 text-left text-sm font-medium text-ink-800 shadow-sm transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
+                        onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
+                      >
+                        <Icon aria-hidden className="size-5 text-emerald-600" />
+                        {t(`assistant.prompts.${key}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {messages.map((row) =>
+            row.role === 'user' ? (
+              <article key={row.id} className="flex justify-end">
+                <p className="sr-only">{t('assistant.you')}</p>
+                <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm [&_a]:text-white">
+                  <ChatText text={row.text} products={row.products} />
+                </div>
+              </article>
             ) : (
-              <button
-                className={`${button} bg-emerald-600 text-white hover:bg-emerald-700`}
-                type="submit"
-                disabled={!input.trim() || loading}
+              <article key={row.id} className="flex gap-3">
+                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+                  <Sparkles aria-hidden className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="mb-1 flex items-center gap-2 text-xs font-semibold text-ink-500">
+                    {t('assistant.title')}
+                    {row.tier && (
+                      <span className="rounded-full bg-ink-100 px-2 py-0.5 font-medium text-ink-600">
+                        {t(`assistant.modes.${row.tier}`)}
+                      </span>
+                    )}
+                  </p>
+                  <div className="text-[15px] leading-relaxed text-ink-900">
+                    <ChatText text={row.text} products={row.products} />
+                  </div>
+                  {row.truncated && (
+                    <p className="mt-2 text-xs text-ink-500">{t('assistant.partial')}</p>
+                  )}
+                  {row.products.length > 0 && (
+                    <div className="-mx-1 mt-3 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
+                      {row.products.map((product) => (
+                        <div
+                          key={product.id}
+                          className="relative flex w-52 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+                        >
+                          <div className="aspect-[4/3] bg-ink-50">
+                            {product.image && /^(https?:\/\/|\/[^/])/.test(product.image) && (
+                              <img
+                                alt=""
+                                src={product.image}
+                                loading="lazy"
+                                className="size-full object-cover"
+                              />
+                            )}
+                          </div>
+                          {authenticated && (
+                            <div className="absolute right-2 top-2">
+                              <FavoriteToggleButton productId={product.id} />
+                            </div>
+                          )}
+                          <div className="flex flex-1 flex-col gap-1 p-3">
+                            <Link
+                              className="line-clamp-2 text-sm font-semibold text-ink-950 hover:text-emerald-700"
+                              to={`/p/${encodeURIComponent(product.slug)}`}
+                            >
+                              {product.name}
+                            </Link>
+                            <p className="truncate text-xs text-ink-500">{product.vendor}</p>
+                            <p className="mt-auto pt-1 text-sm font-semibold text-ink-950">
+                              {product.price === null
+                                ? t('assistant.priceUnavailable')
+                                : `${product.price.toLocaleString(i18n.language)} ${product.currency}`}
+                            </p>
+                            <Link
+                              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                              to={`/p/${encodeURIComponent(product.slug)}`}
+                            >
+                              {t('assistant.viewProduct')}
+                              <ArrowUpRight aria-hidden className="size-3.5" />
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            ),
+          )}
+          {(busy || Object.keys(tools).length > 0) && (
+            <div className="flex flex-wrap items-center gap-2 pl-11">
+              {busy && (
+                <p role="status" className="flex items-center gap-2 text-sm text-ink-500">
+                  <span className="flex gap-1" aria-hidden>
+                    <span className="size-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:-0.3s]" />
+                    <span className="size-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:-0.15s]" />
+                    <span className="size-1.5 animate-bounce rounded-full bg-emerald-500" />
+                  </span>
+                  {t('assistant.thinking')}
+                </p>
+              )}
+              {Object.entries(tools).map(([name, state]) => (
+                <p
+                  key={name}
+                  className="flex items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-3 py-1 text-xs text-ink-700"
+                  role="status"
+                >
+                  {state === 'started' ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin text-emerald-600" />
+                  ) : state === 'done' ? (
+                    <Check aria-hidden className="size-3.5 text-emerald-600" />
+                  ) : (
+                    <AlertCircle aria-hidden className="size-3.5 text-danger-600" />
+                  )}
+                  {t(`assistant.tools.${name}`)} · {t(`assistant.toolStatus.${state}`)}
+                </p>
+              ))}
+            </div>
+          )}
+          {notice && (
+            <p className="rounded-2xl bg-ink-50 px-4 py-3 text-sm text-ink-600">
+              {t(`assistant.notices.${notice}`)}
+            </p>
+          )}
+          {error && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-2xl border border-copper-200 bg-copper-100 px-4 py-3 text-sm text-ink-900"
+            >
+              <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {t(`assistant.errors.${errorKey}`)}
+            </p>
+          )}
+          {upgrade && (
+            <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4">
+              <p className="flex items-start gap-2 text-sm text-ink-800">
+                <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-emerald-700" />
+                {t('assistant.upgrade', { plan: status?.currentPlan.name ?? '' })}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link
+                  to="/plans"
+                  className="rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+                >
+                  {t('assistant.plans')}
+                </Link>
+                {status?.enabled && status.tiers.includes('fast') && (
+                  <button
+                    className="rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-800 hover:bg-ink-50"
+                    onClick={() => {
+                      setMode('fast');
+                      setError(null);
+                      editor.current?.focus();
+                    }}
+                  >
+                    {t('assistant.continueFast')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {!loading && config?.enabled === false && (
+            <p role="status" className="text-center text-sm text-ink-500">
+              {t('assistant.disabled')}
+            </p>
+          )}
+          {!loading && config?.enabled && !authenticated && !config.anonymousEnabled && (
+            <div className="text-center">
+              <Link
+                className="inline-block rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+                to="/login"
+                state={{ returnTo: '/assistant' }}
               >
-                {t('assistant.send')}
-              </button>
-            )}
+                {t('assistant.signIn')}
+              </Link>
+            </div>
+          )}
+          <div ref={end} />
+        </div>
+      </div>
+      {allowed && (
+        <form className="px-4 pb-4 pt-2" onSubmit={(event) => void send(event)}>
+          <div className="mx-auto w-full max-w-2xl">
+            <div className="rounded-3xl border border-ink-200 bg-white p-2 shadow-sm transition-shadow focus-within:border-emerald-400 focus-within:shadow-md">
+              <label className="sr-only" htmlFor="assistant-input">
+                {t('assistant.input')}
+              </label>
+              <textarea
+                ref={editor}
+                id="assistant-input"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                maxLength={4000}
+                rows={2}
+                placeholder={t('assistant.input')}
+                className="block max-h-48 w-full resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-ink-400 focus:outline-none"
+                disabled={busy || loading}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <div className="flex items-center justify-between gap-2 px-1 pt-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <label className="sr-only" htmlFor="assistant-mode">
+                    {t('assistant.mode')}
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="assistant-mode"
+                      value={mode}
+                      disabled={busy}
+                      className="h-8 cursor-pointer appearance-none rounded-full border border-ink-200 bg-ink-50 pl-3 pr-7 text-xs font-medium text-ink-800 hover:bg-ink-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:opacity-50"
+                      onChange={(event) => setMode(event.target.value as ChatMode)}
+                    >
+                      {modes.map((value) => {
+                        const locked = lockedMode(value);
+                        return (
+                          <option key={value} value={value} disabled={locked}>
+                            {t(`assistant.modes.${value}`)}
+                            {locked
+                              ? ` 🔒 ${value === 'strong' ? t('assistant.soon') : (status?.currentPlan.name ?? t('assistant.signIn'))}`
+                              : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <ChevronDown
+                      aria-hidden
+                      className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-ink-500"
+                    />
+                  </div>
+                  {tier && (
+                    <span className="hidden truncate text-xs text-ink-500 sm:inline">
+                      {t(`assistant.modes.${tier}`)}
+                    </span>
+                  )}
+                </div>
+                {busy ? (
+                  <button
+                    type="button"
+                    aria-label={t('assistant.stop')}
+                    title={t('assistant.stop')}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white hover:bg-ink-700"
+                    onClick={() => {
+                      active.current?.abort();
+                      setBusy(false);
+                      setMessages((old) =>
+                        old.map((row, index) =>
+                          index === old.length - 1 && row.role === 'assistant'
+                            ? { ...row, truncated: true }
+                            : row,
+                        ),
+                      );
+                    }}
+                  >
+                    <Square aria-hidden className="size-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:bg-ink-200 disabled:text-ink-400 disabled:shadow-none"
+                    type="submit"
+                    aria-label={t('assistant.send')}
+                    title={t('assistant.send')}
+                    disabled={!input.trim() || loading}
+                  >
+                    <ArrowUp aria-hidden className="size-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-ink-400">
+              {status && (
+                <span>
+                  {t('assistant.credits', {
+                    credits: status.creditsLeft.toLocaleString(i18n.language, {
+                      maximumFractionDigits: 1,
+                    }),
+                    daily: status.dailyLeft,
+                  })}
+                </span>
+              )}
+              <span className="hidden sm:inline">{t('assistant.keyboard')}</span>
+            </p>
           </div>
         </form>
       )}

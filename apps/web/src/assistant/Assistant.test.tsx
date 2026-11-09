@@ -231,7 +231,14 @@ describe('Assistant', () => {
         new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }),
       ),
     );
-    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+    // Shift+Tab on the first control wraps to the last enabled one (the mode picker while the send button is disabled).
+    const focusable = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]),a[href],select:not([disabled]),textarea:not([disabled]),summary,[tabindex="0"]',
+      ),
+    ];
+    expect(document.activeElement).toBe(focusable.at(-1));
+    expect(document.activeElement?.tagName).toBe('SELECT');
     await act(async () =>
       dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );
