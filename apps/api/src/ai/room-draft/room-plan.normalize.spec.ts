@@ -649,7 +649,7 @@ function randomPlan(next: () => number, hint: () => number): RoomPlan {
     ceilingHeight: next() < 0.3 ? 0 : between(1.5, 7),
     openings: Array.from({ length: Math.floor(between(0, 8)) }, () => ({
       type: pick(['DOOR', 'OPENING', 'WINDOW'] as const), ...wallRef(), width: sized(0.3, 6), height: sized(0.3, 3.5),
-      size: (['DEFAULT', 'NARROW', 'WIDE'] as const)[Math.floor(hint() * 3)]!, sillHeight: next() < 0.4 ? -1 : between(0, 3), placement: placement(), distance: between(0, 4),
+      swing: 'DEFAULT' as const, size: (['DEFAULT', 'NARROW', 'WIDE'] as const)[Math.floor(hint() * 3)]!, sillHeight: next() < 0.4 ? -1 : between(0, 3), placement: placement(), distance: between(0, 4),
     })),
     structures: Array.from({ length: Math.floor(between(0, 5)) }, () => ({
       kind: pick(['COLUMN', 'WALL'] as const), shape: pick(['RECT', 'ROUND'] as const), ...wallRef(), placement: placement(), distance: between(0, 4),
@@ -691,5 +691,31 @@ describe('normalizeRoomPlan: property test (500 seeded random plans)', () => {
       if (i % 5 === 0) await assertCreateAccepts(result);
     }
     expect(okCount).toBeGreaterThan(150);
+  });
+});
+
+
+describe('explicit per-door swing', () => {
+  it.each(['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const)('preserves %s through draft, document and create contract', async (swing) => {
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 7, openings: [openingOf({ type: 'DOOR', compass: 'N', swing })] }), ctx));
+    expect(r.draft.body.openings[0]?.swing).toBe(swing);
+    expect(r.document.openings[0]?.swing).toBe(swing);
+    expect(has(r.assumptions, 'OPENING_SWING_DEFAULT')).toBe(false);
+    await assertCreateAccepts(r);
+  });
+  it('uses inward-left only when the door swing is unspecified', () => {
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 7, openings: [openingOf({ type: 'DOOR', compass: 'N' })] }), ctx));
+    expect(r.document.openings[0]?.swing).toBe('INWARD_LEFT');
+    expect(has(r.assumptions, 'OPENING_SWING_DEFAULT')).toBe(true);
+  });
+  it.each(['WINDOW', 'OPENING'] as const)('forces %s to NONE even if model gives it a door swing', (type) => {
+    const r = ok(normalizeRoomPlan(emptyPlan({ width: 6, depth: 7, openings: [openingOf({ type, compass: 'N', swing: 'OUTWARD_RIGHT' })] }), ctx));
+    expect(r.document.openings[0]?.swing).toBe('NONE');
+  });
+  it('preserves the inside-view hinge for a reversed polygon edge', async () => {
+    const r = ok(normalizeRoomPlan(poly([[0, 0], [0, 7], [6, 7], [6, 0]], { openings: [openingOf({ type: 'DOOR', edge: 1, swing: 'OUTWARD_RIGHT' })] }), ctx));
+    expect(r.document.openings[0]?.swing).toBe('OUTWARD_RIGHT');
+    expect(has(r.assumptions, 'OPENING_SWING_DEFAULT')).toBe(false);
+    await assertCreateAccepts(r);
   });
 });

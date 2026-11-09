@@ -366,7 +366,8 @@ function buildOpenings(
     let width = fit(o.width > 0 ? r2(o.width) : def.w, rule.w, 'width');
     let height = fit(o.height > 0 ? r2(o.height) : def.h, rule.h, 'height');
     let sill = fit(o.sillHeight >= 0 ? r2(o.sillHeight) : rule.def.sill, rule.sill, 'sillHeight');
-    if (o.type === 'DOOR') addNotice(assumptions, 'OPENING_SWING_DEFAULT');
+    const swing = o.type === 'DOOR' && o.swing !== 'DEFAULT' ? o.swing : rule.def.swing;
+    if (o.type === 'DOOR' && o.swing === 'DEFAULT') addNotice(assumptions, 'OPENING_SWING_DEFAULT');
 
     if (width > maxWidth + 1e-9) {
       if (maxWidth < rule.w[0] - 1e-9) return drop('WALL_TOO_SHORT');
@@ -385,7 +386,7 @@ function buildOpenings(
       clamped('height');
     }
     items.push({
-      order, type: o.type, wall: ref.wall, flip: ref.flip, width, height, sill, swing: rule.def.swing,
+      order, type: o.type, wall: ref.wall, flip: ref.flip, width, height, sill, swing,
       placement: o.placement, distance: Math.max(0, o.distance), ...(standard ? { standard } : {}),
     });
   });
