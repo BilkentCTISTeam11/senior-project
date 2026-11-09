@@ -145,3 +145,17 @@ it('without onPlanPoint a click does nothing', async () => {
   await render(home([]), 'l0');
   expect(() => el.querySelector('svg')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))).not.toThrow();
 });
+
+it('draws the stair well outline (solid) and the railing lines', async () => {
+  const u = { version: 2, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, flightSplit: 7, treadDepth: 0.27, flightGap: 0.3, turn: 'LEFT', landingDepth: 0.9,
+    well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } },
+    railings: { inner: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 }, outer: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 } } };
+  await render(home([stair(u)]), 'l0');
+  const well = el.querySelector('[data-testid="home-plan-stair-well-c1-0"]')!;
+  expect(well.getAttribute('stroke-width')).toBe('1.5');
+  expect(well.getAttribute('class')).toContain('stroke-ink-700');
+  expect(well.getAttribute('stroke-dasharray')).toBeNull();
+  const rail = el.querySelector('[data-testid="home-plan-stair-railing-c1-0"]')!;
+  expect(rail.getAttribute('stroke-width')).toBe('1');
+  expect(rail.getAttribute('class')).toContain('stroke-ink-500');
+});

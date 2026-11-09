@@ -158,6 +158,7 @@ export async function deleteStair(queryClient: QueryClient, homeId: string, conn
 
 export type StairErrorKind =
   | { kind: 'changed' } // 409 HOME_CHANGED: reload, keep the draft
+  | { kind: 'downgrade' } // 409 STAIR_VERSION_DOWNGRADE: saved with a newer version elsewhere
   | { kind: 'gone' } // 404: deleted elsewhere, close the editor and reload
   | { kind: 'params'; path: (string | number)[] } // 422 STAIR_PARAMS with the zod field path
   | { kind: 'floorHeight' } // 422 STAIR_FLOOR_HEIGHT
@@ -177,6 +178,7 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
     handleHomeChanged(queryClient, homeId, error);
     return { kind: 'changed' };
   }
+  if (error.code === 'STAIR_VERSION_DOWNGRADE') return { kind: 'downgrade' };
   if (error.statusCode === 404) {
     void queryClient.invalidateQueries({ queryKey: ['homes'] });
     return { kind: 'gone' };

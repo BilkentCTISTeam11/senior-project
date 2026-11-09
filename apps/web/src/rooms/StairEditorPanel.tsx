@@ -1,17 +1,20 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FlipHorizontal2, Minus, Plus, RotateCw, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FlipHorizontal2, Plus, RotateCw, X } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createStairEditorState,
   defaultPlanLevel,
+  stairEditorCompliance,
   stairEditorDirty,
   stairEditorDuplicatePair,
   stairEditorPlacement,
+  stairEditorReadOnly,
   stairEditorReducer,
   stairEditorRise,
   stairEditorSavePayload,
   stairEditorStepsSum,
+  stairEditorV2View,
   stairEditorValidation,
   stairEditorWarnings,
   stairSpaceFloorY,
@@ -24,6 +27,11 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { cn } from '../lib/cn';
 import { HomePlanSvg } from './HomePlanSvg';
+import { adj, cm, Stepper } from './stairEditor/controls';
+import { GozSection } from './stairEditor/GozSection';
+import { KorkulukSection } from './stairEditor/KorkulukSection';
+import { MerdivenSection } from './stairEditor/MerdivenSection';
+import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 import { addStair, deleteStair, mapStairError, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
 
 /**
@@ -35,8 +43,6 @@ export type StairEditorCloseReason = 'saved' | 'deleted' | 'gone' | 'homeGone' |
 const STEP = { width: 0.05, riser: 1, tread: 0.01, split: 1, landing: 0.05 };
 const NUDGE = 0.1;
 const COLLAPSED_ROWS = 6;
-const cm = (m: number) => Math.round(m * 100);
-const round2 = (v: number) => Math.round(v * 100) / 100;
 
 const usable = (s: HomeSpaceView) => s.placed && !s.room.invalid && s.room.floorPolygon.length >= 3;
 
@@ -50,30 +56,6 @@ function defaultSpaces(home: HomeDetail): { lower: string | null; upper: string 
   };
   const [lo, hi] = withRooms;
   return { lower: lo ? pick(lo.id) : null, upper: hi ? pick(hi.id) : null };
-}
-
-function Stepper({ id, label, value, display, onDec, onInc, invalid, disabled }: {
-  id: string;
-  label: string;
-  value: number;
-  display: string;
-  onDec: () => void;
-  onInc: () => void;
-  invalid?: boolean;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  const btn = 'inline-flex size-11 items-center justify-center rounded-lg border border-ink-200 bg-white hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:text-ink-300';
-  return (
-    <div role="group" aria-label={label} data-testid={`stair-stepper-${id}`} data-value={value} className="flex items-center justify-between gap-2">
-      <span className="text-sm text-ink-700">{label}</span>
-      <span className="flex items-center gap-2">
-        <button type="button" className={btn} disabled={disabled} aria-label={t('homes.stairs.editor.decrease', { label })} onClick={onDec}><Minus className="size-4" aria-hidden /></button>
-        <output aria-live="off" className={cn('min-w-16 text-center text-sm font-medium tabular-nums', invalid && 'text-danger-700')} aria-invalid={invalid || undefined}>{display}</output>
-        <button type="button" className={btn} disabled={disabled} aria-label={t('homes.stairs.editor.increase', { label })} onClick={onInc}><Plus className="size-4" aria-hidden /></button>
-      </span>
-    </div>
-  );
 }
 
 /** A number input in centimetres that commits on blur or Enter (typing "1" on the way to "17" must not clamp). */
@@ -129,6 +111,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [error, setError] = useState<StairErrorKind | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The compliance context's lift toggle (P3-6e R6): editor-only, never stored. */
+  const [hasLift, setHasLift] = useState(false);
   /** `home.updatedAt` at the moment of a 409: Save stays off until the refetch brings a newer one. */
   const [conflictBase, setConflictBase] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -154,6 +138,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const stepsSum = stairEditorStepsSum(state, home);
   const payload = stairEditorSavePayload(state, home);
   const dirty = stairEditorDirty(state);
+  const readOnly = stairEditorReadOnly(state);
+  const v2 = useMemo(() => stairEditorV2View(state), [state]);
+  const compliance = useMemo(() => stairEditorCompliance(state, home, { hasLift }), [state, home, hasLift]);
   const conflicted = conflictBase !== null && conflictBase === home.updatedAt;
 
   // The page's home with this stair replaced by the draft, so the plan draws what the form says.
@@ -283,7 +270,6 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const visibleRows = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
   const icon = 'size-4';
   const tool = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
-  const adj = (v: number, step: number, dir: 1 | -1) => round2(v + dir * step);
   const placementWarnings: string[] = [];
   if (placement.fitsLower === false) placementWarnings.push(t('homes.stairs.notFit'));
   if (placement.topEdgeInUpper === false) placementWarnings.push(t('homes.stairs.topEdgeOutside'));
@@ -317,6 +303,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
             <Alert tone="danger" className="mt-3">
               <span data-testid="stair-error">
                 {error.kind === 'changed' ? t('homes.stairs.changed')
+                  : error.kind === 'downgrade' ? t('homes.stairs.changedNewer')
                   : error.kind === 'params' ? t('homes.stairs.errors.STAIR_PARAMS', { field: t(`homes.stairs.field.${paramsField}`, { defaultValue: error.path.join('.') }) })
                   : error.kind === 'floorHeight' ? t('homes.stairs.errors.STAIR_FLOOR_HEIGHT')
                   : error.kind === 'invalid' ? t('homes.stairs.errors.CONNECTION_INVALID')
@@ -325,8 +312,21 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
             </Alert>
           )}
 
+          {readOnly && (
+            <Alert tone="warning" className="mt-3">
+              <div data-testid="stair-readonly" data-reason={readOnly.reason} className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t(readOnly.reason === 'NEWER_VERSION' ? 'homes.stairs.editor.readOnlyNewer' : 'homes.stairs.editor.readOnlyInvalid')}</span>
+                {readOnly.reason === 'INVALID' && (
+                  <Button size="sm" variant="secondary" data-testid="stair-replace-defaults" onClick={() => request({ type: 'replaceWithDefaults' })}>{t('homes.stairs.editor.replaceDefaults')}</Button>
+                )}
+              </div>
+            </Alert>
+          )}
+
+          {/* Read-only params open on a placeholder draft: nothing of it is shown (only the banner above). */}
+          {!readOnly && (
           <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-            <div className="space-y-4">
+            <fieldset disabled={!!readOnly} className="min-w-0 space-y-4 border-0 p-0">
               <div className="grid gap-3 sm:grid-cols-2">
                 {picker('lower')}
                 {picker('upper')}
@@ -415,7 +415,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   )}
                 </div>
               )}
-            </div>
+              <MerdivenSection d={d} v={v2} request={request} disabled={!!readOnly} />
+              <GozSection d={d} v={v2} request={request} disabled={!!readOnly} />
+              <KorkulukSection d={d} v={v2} request={request} disabled={!!readOnly} />
+              <YonetmelikSection items={compliance} hasLift={hasLift} onHasLift={setHasLift} />
+            </fieldset>
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -446,11 +450,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 )}
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
                   {placementWarnings.map((w) => <li key={w}>{w}</li>)}
-                  {warnings.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, { value: Math.round(w.value * 100) })}</li>)}
+                  {warnings.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, w.code === 'WINDERS_UNFIT' ? { value: Math.round(w.value) } : { value: Math.round(w.value * 100), cm: Math.round(w.value * 100) })}</li>)}
                 </ul>
               </div>
             </div>
           </div>
+          )}
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
             <div>

@@ -139,8 +139,10 @@ function StairMarks({ stair, project, text }: { stair: PlanStair; project: (p: V
     <g data-testid={`home-plan-stair-${stair.connectionId}`} data-role={stair.role} className="pointer-events-none" aria-hidden>
       <polygon points={points(stair.footprint, project)} strokeLinejoin="round" strokeWidth={2} strokeDasharray={up ? undefined : DASH} className="fill-white/60 stroke-ink-700" />
       {!up && stair.stairwell.map((ring, i) => <polygon key={`sw${i}`} data-testid={`home-plan-stairwell-${stair.connectionId}-${i}`} points={points(ring, project)} strokeLinejoin="round" strokeWidth={1.5} className="fill-white/80 stroke-ink-700" />)}
+      {stair.well?.outline.map((ring, i) => <polygon key={`wl${i}`} data-testid={`home-plan-stair-well-${stair.connectionId}-${i}`} points={points(ring, project)} strokeLinejoin="round" strokeWidth={1.5} className="fill-white/80 stroke-ink-700" />)}
       {up && stair.treadLines.map((l, i) => line(l.a, l.b, `t${i}`, l.dashed))}
       {up && stair.breakLine && <polyline points={zigzag(project(stair.breakLine[0]), project(stair.breakLine[1]))} fill="none" className="stroke-ink-950" strokeWidth={1.5} />}
+      {stair.railings.map((rl, i) => rl.length >= 2 && <polyline key={`rl${i}`} data-testid={`home-plan-stair-railing-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={1} className="stroke-ink-500" />)}
       {!up && stair.topEdge && line(stair.topEdge[0], stair.topEdge[1], 'top', false, 3)}
       {arrow.length >= 2 && <polyline points={arrow.map((p) => p.join(',')).join(' ')} fill="none" className="stroke-emerald-700" strokeWidth={2} />}
       {head && <polygon points={head} className="fill-emerald-700" />}
