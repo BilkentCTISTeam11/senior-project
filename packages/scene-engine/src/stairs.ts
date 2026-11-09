@@ -76,7 +76,9 @@ export type StairWarningCode =
   | 'WIDTH_NARROW'
   | 'RISER_UNEVEN'
   | 'RISER_COUNT'
-  | 'RISE_INVALID';
+  | 'RISE_INVALID'
+  /** P3-6d: the derived stairwell opening overlaps a wall body or structure of an upper room (value = m²); a structural engineer must check. */
+  | 'STAIRWELL_UNDER_WALL';
 export interface StairWarning {
   code: StairWarningCode;
   value: number;
@@ -300,7 +302,8 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
 /**
  * Comfort guides, not regulation. Stricter residential limits (PAIY: e.g. riser <= 0.18 m, tread >= 0.28 m, clear
  * width >= 0.90 m inside dwellings) are added in the architecture phase (P3-00 section 4) as a separate rule set.
- * No HEADROOM until P3-6d voids exist (P3-6 section 5 R3).
+ * No HEADROOM: the stairwell opening is derived from the stair (P3-6d), so clearance cannot go wrong; it only applies to
+ * a future user override of the opening. `STAIRWELL_UNDER_WALL` is added by `homeStairs`, which knows the upper rooms.
  */
 export function stairWarnings(params: StairInput, lowerY: number, upperY: number): StairWarning[] {
   if (!validRise(lowerY, upperY)) return [{ code: 'RISE_INVALID', value: upperY - lowerY }];

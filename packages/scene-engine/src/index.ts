@@ -48,5 +48,6 @@ export * from './homePlan';
 export * from './homeDollhouse';
 export * from './homeStairs';
 export * from './stairs';
+export * from './stairwell';
 export * from './stairDefaults';
 export * from './stairEditor';

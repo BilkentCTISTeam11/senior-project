@@ -372,7 +372,9 @@ flight. The upper plan shows the opening outline. Editing the stair moves the ho
   never auto-changed), and none when no upper floor is above.
 - **R6 Geometry library.** Room polygons and L/U openings are concave, so Sutherland–Hodgman is not enough. Add to
   `@keyif/scene-engine`: `polygon-clipping` 0.15.7 (MIT) for difference/intersection and `earcut` 3.x (ISC, already
-  in the tree via three) for triangulation with holes. Licences recorded here; both are permissive (no GPL/AGPL).
+  in the tree via three) for triangulation with holes, both bundled into dist (`noExternal`). Transitives:
+  `splaytree` 3.2.3 (MIT), `robust-predicates` 3.0.3 (Unlicense, public domain). Licences recorded here; all permissive
+  (no GPL/AGPL).
 - **R7** Openings are home frame; convert with `homeToSpace` per room before clipping. Rooms not touched are
   byte-identical.
 - **R8 Parts.** Cut `floor`, `floorBottom` (plane meshes, UVs = x/z stay continuous), `raisedTops` and

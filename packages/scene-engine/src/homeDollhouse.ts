@@ -1,4 +1,4 @@
-import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { homeToSpace, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import {
   extrudeRoom,
   WALL_THICKNESS,
@@ -9,6 +9,7 @@ import {
   type WallMesh,
 } from './extrude';
 import { stairMesh } from './stairs';
+import { boxesApart, boxOf, cutRoomFloor, roomBox, stairwellOpening, stairwellWarn } from './stairwell';
 import { homeStairs } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
@@ -38,6 +39,8 @@ export interface DollhouseParts {
   structures: StructureMesh[];
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /** P3-6d: the cut edges of a stairwell opening inside the room (y 0 to -WALL_THICKNESS, normals into the hole); only on rooms with an opening. */
+  floorHoleSides?: MeshData;
 }
 
 export interface DollhouseRoomGeometry {
@@ -111,6 +114,7 @@ export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id
 export function homeDollhouse(input: DollhouseInput): Dollhouse {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const rooms: DollhouseRoomGeometry[] = [];
+  const roomSpaces: DollhouseSpace[] = [];
   let b: DollhouseBounds | null = null;
   for (const s of input.spaces) {
     if (!isDollhouseDrawable(s, input.levels)) continue;
@@ -135,6 +139,7 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       continue;
     }
     const origin = spaceToHome(s, levelElevation, [0, 0]);
+    roomSpaces.push(s);
     rooms.push({
       spaceId: s.id,
       roomId: r.id,
@@ -173,7 +178,8 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       : { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 };
   }
   const stairs: DollhouseStair[] = [];
-  for (const s of homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels))) {
+  const homeStairList = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
+  for (const s of homeStairList) {
     if (!s.layout || !s.params) continue;
     let mesh: MeshData;
     try {
@@ -194,5 +200,52 @@ export function homeDollhouse(input: DollhouseInput): Dollhouse {
       ? { minX: Math.min(b.minX, minX), maxX: Math.max(b.maxX, maxX), minZ: Math.min(b.minZ, minZ), maxZ: Math.max(b.maxZ, maxZ), minY: Math.min(b.minY, minY), maxY: Math.max(b.maxY, maxY) }
       : { minX, maxX, minZ, maxZ, minY, maxY };
   }
+  cutStairwells(rooms, roomSpaces, homeStairList);
   return { rooms, stairs, bounds: b };
+}
+
+/**
+ * P3-6d post-step: every upper room under a stair's opening gets its floor cut (floor, floorBottom, raised tops and
+ * risers) and a `floorHoleSides` strip. The opening is measured at each room's own floor height and clipped to the room
+ * polygon, so wall bodies and `floorBands` stay as they are; rooms not touched keep their meshes untouched.
+ */
+function cutStairwells(
+  rooms: DollhouseRoomGeometry[],
+  spaces: readonly DollhouseSpace[],
+  stairs: readonly ReturnType<typeof homeStairs>[number][],
+): void {
+  const usable = stairs.filter((s) => s.layout && s.params && s.upperLevelId !== null);
+  if (usable.length === 0) return;
+  rooms.forEach((room, i) => {
+    const space = spaces[i]!;
+    const rings: Vec2[][] = [];
+    for (const s of usable) {
+      if (s.upperLevelId !== room.levelId) continue;
+      const o = room.transform.y === s.upperY ? s.stairwell : stairwellOpening(s.layout!, room.transform.y);
+      // Cheap reject before any clipping: skip rooms whose box is more than 10 cm from the opening's box.
+      if (boxesApart(boxOf(o.flat()), roomBox(space))) continue;
+      for (const ring of o) rings.push(ring.map((p) => homeToSpace(space, p) as Vec2));
+    }
+    if (rings.length === 0) return;
+    const r = space.room;
+    let cut;
+    try {
+      cut = cutRoomFloor({
+        floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2),
+        opening: rings,
+        raisedAreas: [...(r.raisedAreas ?? [])] as never,
+        raisedTops: room.parts.raisedTops,
+        raisedRisers: room.parts.raisedRisers,
+      });
+    } catch (e) {
+      stairwellWarn(`floor cut failed for room ${room.roomId}; its floor stays uncut`, e);
+      return;
+    }
+    if (!cut || !cut.floor.positions.every(finite)) return;
+    room.parts.floor = cut.floor;
+    room.parts.floorBottom = cut.floorBottom;
+    room.parts.raisedTops = cut.raisedTops;
+    room.parts.raisedRisers = cut.raisedRisers;
+    room.parts.floorHoleSides = cut.floorHoleSides;
+  });
 }

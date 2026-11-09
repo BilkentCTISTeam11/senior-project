@@ -1258,7 +1258,7 @@ function baseboardCorner(vertex: Vec2, prevInward: Vec2, nextInward: Vec2, heigh
  * passes `y0` explicitly, since it hangs from the full ceiling height down to the dropped one rather
  * than starting at the floor.
  */
-function riserMesh(
+export function riserMesh(
   start: Vec2,
   dir: Vec2,
   from: number,
