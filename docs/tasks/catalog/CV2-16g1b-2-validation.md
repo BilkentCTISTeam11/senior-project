@@ -84,6 +84,36 @@ Run in `/Users/ulasctmac/projects/wt-16g1b2` after `pnpm install` (reused store,
 - **Scratch DB server:** the CI service database (port 55432) was not running; the scratch-DB tests used the local docker Postgres (credentials of the catalog worktree `.env`), which only ever received the scratch database that the test creates and drops. `slide_mode` is a Postgres enum (`OpeningSlideMode`), not TEXT.
 - **Fixtures:** the four committed generator GLBs are local Blender 5.2.2 dry-run output, not the pinned 4.2.3 image; they exercise the real code, not the frozen bytes.
 
+## Freeze evidence (Mac, 2026-11-10)
+
+Branch state: `feat/cv2-16g1b-2-gen` with `feat/cv2-16g1b-1c-face1` merged (merge commit, fork point `8d219730`) and `origin/main` `167ab54c` merged (no conflicts). Generator output: pinned image `renoda/blender:4.2.3`,
+`imageDigest` `sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163` in all 21 receipts, double run byte-identical (147 files). Frozen source (read-only):
+`/private/tmp/claude-501/g1b-frozen-src/<assetId>/{<assetId>.glb, studio.webp, studio-3q.webp, studio-open.webp, room.webp, room-open.webp, receipt.json}`.
+
+1. Receipts: 21 of 21 blender 4.2.3, `dryRun` false, one imageDigest; `scriptSha256` `43a8497b89138cc7d5da43070ced4a77ff8780c8667098204851e28b21cd22bd` (= sha256 of `gen_opening.py` + `gen_common.py` + `gen_window.py` +
+   `gen_sliding.py`, recomputed from the committed files) and `paramsSha256` `c54b331cf978f692d2b49d6c9fa367e2da71bc96bc421c7f281d67b4f86cb35c` (= `params-16g-g1b.json`) equal the committed files; all 126 output files
+   (glb, studio, studio-3q, studio-open, room, room-open per asset) equal their receipt sha and byte count; each directory holds exactly its receipt's outputs plus `receipt.json`.
+2. `node packages/catalog-manifest/scripts/generate-opening-sources-g1b.mjs --receipts <frozen-src> --out ... --receipts-out ...`: every real receipt passed the reader unchanged (`measured.outer`, `clear`, `nominal`, `min`, `max`,
+   `nodes`, `slide`, `triangles`; no reader fix was needed) and the written sources file is byte-identical to the committed `opening-sources-g1b.json` (sha `e38dd34b...`, so `sourcesSha256` did not change). Receipts file sha `985ee312dadc...`.
+3. `convert-openings --root /private/tmp/claude-501/g1b-freeze --openings in/opening-sources-g1b.json --glb-dir in/glb --image-dir in/img --receipts in/fix-openings-receipts.json --handoff in/handoff.md --roles in/roles.json --leaves in/leaves.json --out-dir out --revision cv2-16g1b-sliding-1 --set g1b`
+   (`roles.json` = `category-roles.json`, `leaves.json` = `canonical-leaves.json`, `handoff.md` = `CV2-03-assets-handoff.md` sha `e789b7ad...` (read-only copy), renders copied as `<id>-studio.webp` / `<id>-room.webp`; the importer
+   reads only those two, so `studio-3q`, `studio-open` and `room-open` are not upload objects (as `studio-3q` in g2a); no `--mobile-dir`: mobile GLBs derived in merged-per-node mode): admissible, 0 blockers,
+   all 21 admitted by the real loader and gate (node contract, glass counts, per-node bounds, travel), `mobileDerivationPending` 0, **84 objects (21 primary + 21 mobile + 42 images), uploadBytes 18,951,752**
+   (primary 11,309,376, mobile 1,679,148, images 5,963,228). The 42 GLBs in `objects/` all carry the `Body` and `Slide_*` nodes (24 with `Slide_Leaf`, 18 with `Slide_Panel`; mobile derivatives included).
+4. `verify --kind seed --delta openings --delta-dir out --set g1b --freeze` (run once the five other pins were filled; `--freeze` only lets the uploadPlan slot stay unfilled) printed `uploadPlan`
+   `1670e4c3ef8e9a1782b63907b41dda84aad20e85e224f4f752f9d1acaf3dc673` (21 selected, 18,951,752 bytes). Pins filled in `OPENING_DELTA_PINS_G1B` in one commit: sources `e38dd34b...`, defaults `8e88ca6e...`,
+   selection `8b2b83236eb25de97ab114c01d028a9b5e7db4fbfe081370b43246205635c9ab`, manifest `1e89bdac8cf13ebe7a37fab122e97fe8628e8276cccfb0e47fffc9e5b4371ad8`,
+   freezeReport `d5a2bd18d09ebd82a80f51b4db51fd7ed3411ed96525d0c9033c4172ce655de8`, receipts `985ee312dadccf31fca9f2db359dcef2ec87e9100a417a9c2094bf62725d7518`, handoff `e789b7ad...`, uploadPlan above.
+   `verify` without `--freeze` passes for g1b; g1a (uploadPlan `60110f7f...`, 15 selected, 24,242,262 bytes), g2a (`0bdbbe1e...`, 33, 28,769,408) and g3a (`2a9e09f3...`, 33, 46,382,256) verify outputs are unchanged.
+   The "pins unfilled" tests (`opening-g1b.test.ts`, `opening-g1b-delta.test.ts`, `opening-delta-cli.test.ts`) now assert filled pins and `input_pin_mismatch:*` for non-frozen data.
+5. Delta tar for the server: `/private/tmp/claude-501/g1b-delta.tar` (19,431,424 bytes; `COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --format ustar`; members: the five delta files `openings-manifest.json`,
+   `openings-selection.json`, `openings-freeze-report.json`, `opening-sources-g1b.json`, `fix-openings-receipts.json` and `objects/` with 84 objects), sha256
+   `70b170b26a838648e1dbc8092f0977278de90fdc378fa83aac1dba33ebc69207` (`g1b-delta.tar.sha256`), 90 entries, 0 AppleDouble entries. The frozen working directory `/private/tmp/claude-501/g1b-freeze/out` is kept.
+6. Checks after the freeze (one package at a time): catalog-manifest 31 files, 937 passed / 4 skipped, `tsc` and `seed-data:check` clean; worker 70 files passed, 1049 tests passed / 20 skipped (only `pipeline.test.ts` and
+   `usdz.integration.test.ts` fail: worker environment, as before), `tsc` clean; scratch DB `opening-g1b-db.test.ts` 2 passed (`keyif_cv216_scratch_<hex>` created and dropped, none left); scene-engine 105 files, 2107 passed, `tsc` clean;
+   web 227 files, 2679 passed / 1 skipped, `tsc` clean (after rebuilding the git-ignored `packages/scene-engine/dist`, which was stale and made `slideFaceOf` undefined in 9 web tests); api `src/rooms` + `src/ai` 71 files, 1371 passed
+   (the git-ignored Prisma client was generated first), api `tsc` clean; root `pnpm lint` clean; python generator tests from the merged tree (`python3 -m unittest discover -s tools/catalog-cv216/blender -p 'test_gen_*.py'`): 130 tests OK (3 skipped).
+
 ## Left after this branch
 
-The Mac freeze (pinned image double run; fill the six `null` pins in one commit; delta tar), the render sheet for the open-state renders, PR/merge, rehearsal and the live canary `kapi-barn-lake-90` (each gate an owner go); G1b-1c (interior-wall face 1) before the barn goes live (spec 9.10).
+PR/merge, rehearsal and the live canary `kapi-barn-lake-90` (each gate an owner go); owner approval of the render sheet for the open-state renders.
