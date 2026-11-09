@@ -95,7 +95,9 @@ function rectangleOutlineBox(area: RoomDocument['ceilingAreas'][number]) {
   const onBox = outline.every(([x, z]) => (Math.abs(x - minX) <= 1e-6 || Math.abs(x - maxX) <= 1e-6) && (Math.abs(z - minZ) <= 1e-6 || Math.abs(z - maxZ) <= 1e-6));
   // All four box corners, each once (a bow-tie or a repeated corner is no rectangle).
   const corners = new Set(outline.map(([x, z]) => `${Math.abs(x - minX) <= 1e-6 ? 0 : 1}${Math.abs(z - minZ) <= 1e-6 ? 0 : 1}`));
-  return onBox && corners.size === 4 ? { minX, minZ, maxX, maxZ } : null;
+  // Consecutive corners share an x or a z, so the ring walks the box edges (a bow-tie crosses the diagonal).
+  const walksEdges = outline.every((p, i) => { const q = outline[(i + 1) % 4]!; return Math.abs(p[0] - q[0]) <= 1e-6 || Math.abs(p[1] - q[1]) <= 1e-6; });
+  return onBox && corners.size === 4 && walksEdges ? { minX, minZ, maxX, maxZ } : null;
 }
 
 /**

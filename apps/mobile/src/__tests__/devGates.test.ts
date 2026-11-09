@@ -28,6 +28,6 @@ describe('dev routes are DEBUG-only', () => {
     const inside = gated.flatMap((m) => [...m[2]!.matchAll(/<Stack\.Screen\b[^>]*\bname\s*=\s*["']dev\/([^"']+)["']/g)].map((s) => s[1]));
     expect(inside.sort()).toEqual(screens);
     // The guard is an AND with __DEV__ (never an OR that could open it in Release).
-    for (const m of gated) expect(m[1]).not.toMatch(/\|\|/);
+    for (const m of gated) { expect(m[1]).not.toMatch(/\|\|/); expect(m[1]).not.toMatch(/!\s*__DEV__/); }
   });
 });
