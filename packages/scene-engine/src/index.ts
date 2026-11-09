@@ -22,6 +22,7 @@ export * from './structureOpenings';
 export * from './curtainRails';
 export * from './wallSpans';
 export * from './elevation';
+export * from './stairCompliance';
 
 export * from './anchors';
 export * from './recessMetadata';
