@@ -152,7 +152,7 @@ test('issue pills fade after 8 s; the status button and panel keep the issues; a
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
   await page.screenshot({ path: evidence(`panel-open-${project}.png`) });
 
-  // A manual save with the BLOCK: the server refuses it, the error stays and the panel opens.
+  // A manual save with the BLOCK: the server refuses it, the error shows and the panel opens.
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await save.click();
@@ -160,6 +160,9 @@ test('issue pills fade after 8 s; the status button and panel keep the issues; a
   await expect(page.getByText(/^Kaydedilemedi:/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
+  // Owner test 2026-11-10: the save-failed banner fades after 8 s; the red button keeps the error reachable.
+  await expect(page.getByText(/^Kaydedilemedi:/)).toBeHidden({ timeout: 12_000 });
+  await expect(button).toHaveAttribute('data-tone', 'danger');
 
   // Fix the BLOCK: amber. Fix the overlap: no button.
   await place(page, 'chair-1', 1, 1);

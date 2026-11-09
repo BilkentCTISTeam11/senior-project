@@ -24,6 +24,9 @@ const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
  * bottom-left Kamera menu (views and the tour) · reset view · bottom-right undo/redo.
  */
+/** How long a save-failed banner stays (task 59: the same 8 s as the issue pills). */
+const SAVE_ERROR_MS = 8000;
+
 export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
@@ -90,6 +93,15 @@ export function EditorPage() {
       active = false;
     };
   }, [design.data, room.data, loaded, outdatedScene, t]);
+
+  // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
+  // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
+  useEffect(() => {
+    if (!saveError) return;
+    if (saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) return;
+    const timer = window.setTimeout(() => setSaveError(null), SAVE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [saveError, t]);
 
   /**
    * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
