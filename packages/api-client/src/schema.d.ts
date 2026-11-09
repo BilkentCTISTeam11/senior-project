@@ -538,6 +538,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/costs/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months) */
+        get: operations["AdminCostsController_ai_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/costs/assets/{id}/retry": {
         parameters: {
             query?: never;
@@ -4751,6 +4768,67 @@ export interface components {
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
         };
+        AiCostTotalsDto: {
+            /** @description Current configured monthly budget; historical budget snapshots are not stored. */
+            budgetMicroUsd: string;
+            cacheReadTokens: number;
+            cacheWriteTokens: number;
+            calls: number;
+            /** @description Micro-USD integer, including conservative estimates for unknown billed usage. */
+            costMicroUsd: string;
+            inputTokens: number;
+            outputTokens: number;
+            successfulCalls: number;
+            usedPercent: number | null;
+        };
+        AiCostsResponseDto: {
+            byDay: components["schemas"]["AiDailyCostDto"][];
+            byFeature: components["schemas"]["AiFeatureCostDto"][];
+            month: string;
+            recentFailures: components["schemas"]["AiFailureDto"][];
+            /** @enum {string} */
+            threshold: "ok" | "warning" | "exceeded";
+            topUsers: components["schemas"]["AiSubjectCostDto"][];
+            topVendors: components["schemas"]["AiSubjectCostDto"][];
+            totals: components["schemas"]["AiCostTotalsDto"];
+        };
+        AiDailyCostDto: {
+            calls: number;
+            costMicroUsd: string;
+            /** @example 2026-11-09 */
+            date: string;
+        };
+        AiFailureDto: {
+            /** Format: date-time */
+            createdAt: string;
+            durationMs: number;
+            feature: string;
+            outcome: string;
+            stopReason: string | null;
+        };
+        AiFeatureCostDto: {
+            avgDurationMs: number;
+            calls: number;
+            costMicroUsd: string;
+            feature: string;
+            inputTokens: number;
+            outcomes: components["schemas"]["AiOutcomeCountsDto"];
+            outputTokens: number;
+        };
+        AiOutcomeCountsDto: {
+            aborted: number;
+            invalid_output: number;
+            provider_error: number;
+            refusal: number;
+            success: number;
+            truncated: number;
+        };
+        AiSubjectCostDto: {
+            calls: number;
+            costMicroUsd: string;
+            id: string;
+            name: string;
+        };
         AlternativesDto: {
             /** @description Product ids already shown; never returned again. */
             exclude?: string[];
@@ -8898,6 +8976,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminCostsController_ai_v1: {
+        parameters: {
+            query?: {
+                /** @description UTC month; current month or one of the previous 11. Defaults to current. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiCostsResponseDto"];
+                };
             };
         };
     };
