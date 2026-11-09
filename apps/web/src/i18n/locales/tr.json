@@ -4797,6 +4797,17 @@
       "zoomOut": "Uzaklaştır",
       "reset": "Sıfırla"
     },
-    "openNamed": "Evi aç: {{name}}"
+    "openNamed": "Evi aç: {{name}}",
+    "dollhouse": {
+      "views": "Görünüm",
+      "tabPlan": "Plan",
+      "tab3d": "3B",
+      "label": "3B ev görünümü: {{count}} oda",
+      "unavailable": "3B görünüm bu tarayıcıda açılamıyor. Plan çalışmaya devam eder.",
+      "empty": "3B gösterilecek yerleştirilmiş oda yok.",
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "reset": "Görünümü sıfırla"
+    }
   }
 }

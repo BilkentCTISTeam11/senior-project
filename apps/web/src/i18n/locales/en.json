@@ -4799,6 +4799,17 @@
       "zoomOut": "Zoom out",
       "reset": "Reset"
     },
-    "openNamed": "Open home: {{name}}"
+    "openNamed": "Open home: {{name}}",
+    "dollhouse": {
+      "views": "View",
+      "tabPlan": "Plan",
+      "tab3d": "3D",
+      "label": "3D home view: {{count}} rooms",
+      "unavailable": "The 3D view cannot open in this browser. The plan still works.",
+      "empty": "No placed rooms to show in 3D.",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "reset": "Reset view"
+    }
   }
 }

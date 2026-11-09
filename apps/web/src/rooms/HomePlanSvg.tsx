@@ -5,6 +5,7 @@ import { homePlan, type PlanBounds, type PlanDoor, type PlanRoom } from '@keyif/
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
+import { roomTone, TONE_FILL } from './roomTone';
 
 /** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
 const W = 800;
@@ -46,13 +47,7 @@ function fit(extent: PlanBounds) {
   return { ppm, project: ([x, z]: Vec2): Vec2 => [W / 2 + (x - cx) * ppm, H / 2 + (z - cz) * ppm] };
 }
 
-const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => {
-  if (room.kind === 'OUTDOOR' || room.roomType === 'OUTDOOR') return 'fill-emerald-100/50';
-  if (room.kind === 'CORRIDOR' || room.kind === 'STAIR_HALL' || room.roomType === 'HALLWAY') return 'fill-ink-100';
-  if (room.kind === 'OTHER') return 'fill-ink-50';
-  if (['BATHROOM', 'WC', 'LAUNDRY', 'KITCHEN'].includes(room.roomType ?? '')) return 'fill-copper-100';
-  return 'fill-emerald-100';
-};
+const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => TONE_FILL[roomTone(room)];
 
 const points = (polygon: readonly Vec2[], project: (p: Vec2) => Vec2) => polygon.map((p) => project(p).join(',')).join(' ');
 

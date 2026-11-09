@@ -1,0 +1,297 @@
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DoubleSide, type BufferGeometry, type Object3D } from 'three';
+import { homeDollhouse, type DollhouseRoomGeometry, type MeshData } from '@keyif/scene-engine';
+import { Button } from '../components/ui/Button';
+import { toGeometry } from '../lib/meshGeometry';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { FOV, frameOf, isometricPosition, roomWallVisibility, visibleRooms, type DollhouseFrame } from './dollhouseView';
+import type { HomeDetail } from './homes.api';
+import { roomTone, TONE_HEX } from './roomTone';
+
+/**
+ * P3-3c: the saved home as a dollhouse (no ceilings, camera cut-away per room). Lazy-loaded by `HomeDetailPage`, so
+ * three.js stays out of the rooms chunk. Imports nothing from `editor/three/*`.
+ */
+const WALL = '#dcdad5';
+const STRUCTURE = '#c9c6bf';
+const SELECTED = '#e0a86a';
+const STEP = 1.25;
+
+interface RoomGeos {
+  floor: BufferGeometry;
+  floorEdge: BufferGeometry;
+  floorBottom: BufferGeometry;
+  raisedTops: BufferGeometry[];
+  raisedRisers: BufferGeometry[];
+  structures: { id: string; sides: BufferGeometry; top: BufferGeometry }[];
+  /** Pieces that go with wall `wallIndex`: its faces, floor band and the corner halves it owns. */
+  /** Floor slab bands under the walls: never hidden with a wall. */
+  floorBands: { floor: BufferGeometry; sides: BufferGeometry[] }[];
+  byWall: Map<number, BufferGeometry[]>;
+  all: BufferGeometry[];
+}
+
+const filled = (m: MeshData) => m.indices.length > 0;
+
+function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
+  const all: BufferGeometry[] = [];
+  const make = (m: MeshData) => {
+    const g = toGeometry(m);
+    all.push(g);
+    return g;
+  };
+  const p = room.parts;
+  const byWall = new Map<number, BufferGeometry[]>();
+  const slot = (i: number) => {
+    let s = byWall.get(i);
+    if (!s) byWall.set(i, (s = []));
+    return s;
+  };
+  for (const w of p.walls) {
+    for (const m of [w, w.outer, w.cap, w.startCap, w.endCap, w.reveals]) if (filled(m)) slot(w.wallIndex).push(make(m));
+  }
+  const floorBands = [
+    ...p.floorBands.map((b) => ({ mesh: b.mesh, sides: [b.side] })),
+    ...p.corners.map((c) => ({ mesh: c.floor, sides: [c.floorPrevSide, c.floorNextSide] })),
+  ]
+    .filter((b) => filled(b.mesh))
+    .map((b) => ({ floor: make(b.mesh), sides: b.sides.filter(filled).map(make) }));
+  for (const c of p.corners) {
+    if (filled(c.prev)) slot(c.prevWall).push(make(c.prev));
+    if (filled(c.next)) slot(c.nextWall).push(make(c.next));
+  }
+  return {
+    floor: make(p.floor),
+    floorEdge: make(p.floorEdge),
+    floorBottom: make(p.floorBottom),
+    raisedTops: p.raisedTops.filter(filled).map(make),
+    raisedRisers: p.raisedRisers.filter(filled).map(make),
+    structures: p.structures.map((s) => ({ id: s.id, sides: make(s.sides), top: make(s.top) })),
+    floorBands,
+    byWall,
+    all,
+  };
+}
+
+type Registry = Map<string, Set<Object3D>>;
+
+// Floor-type surfaces are pushed back a little so coincident slab faces do not z-fight.
+const Mat = ({ color, offset = false }: { color: string; offset?: boolean }) => (
+  <meshStandardMaterial color={color} side={DoubleSide} polygonOffset={offset} polygonOffsetFactor={offset ? 1 : 0} polygonOffsetUnits={offset ? 1 : 0} />
+);
+
+/** A group whose `visible` the scene toggles imperatively; registers itself under `id` (stable ref callback). */
+function WallGroup({ id, name, registry, children }: { id: string; name: string; registry: MutableRefObject<Registry>; children: ReactNode }) {
+  const node = useRef<Object3D | null>(null);
+  const ref = useCallback((next: Object3D | null) => {
+    if (node.current) registry.current.get(id)?.delete(node.current);
+    node.current = next;
+    if (!next) return;
+    const set = registry.current.get(id) ?? new Set<Object3D>();
+    registry.current.set(id, set);
+    set.add(next);
+  }, [id, registry]);
+  return <group ref={ref} name={name}>{children}</group>;
+}
+
+const RoomMesh = memo(function RoomMesh({ room, geos, selected, onSelect, registry }: {
+  room: DollhouseRoomGeometry;
+  geos: RoomGeos;
+  selected: boolean;
+  onSelect: (spaceId: string) => void;
+  registry: MutableRefObject<Registry>;
+}) {
+  const floorColor = selected ? SELECTED : TONE_HEX[roomTone(room)];
+  const t = room.transform;
+  // Wall groups are shown or hidden imperatively (`visible`) by the scene on camera change: no React render per frame.
+  return (
+    <group position={[t.x, t.y, t.z]} rotation={[0, t.rotationY, 0]}>
+      <mesh name={`floor-${room.spaceId}`} geometry={geos.floor} onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); onSelect(room.spaceId); }}>
+        <Mat color={floorColor} offset />
+      </mesh>
+      <mesh geometry={geos.floorEdge}><Mat color={WALL} /></mesh>
+      <mesh geometry={geos.floorBottom}><Mat color={WALL} /></mesh>
+      {geos.raisedTops.map((g, i) => <mesh key={`rt${i}`} geometry={g}><Mat color={floorColor} offset /></mesh>)}
+      {geos.raisedRisers.map((g, i) => <mesh key={`rr${i}`} geometry={g}><Mat color={WALL} /></mesh>)}
+      {geos.structures.map((s) => (
+        <group key={s.id}>
+          <mesh geometry={s.sides}><Mat color={STRUCTURE} /></mesh>
+          <mesh geometry={s.top}><Mat color={STRUCTURE} /></mesh>
+        </group>
+      ))}
+      {geos.floorBands.map((b, i) => (
+        <group key={`fb${i}`}>
+          <mesh geometry={b.floor}><Mat color={floorColor} offset /></mesh>
+          {b.sides.map((g, j) => <mesh key={j} geometry={g}><Mat color={WALL} /></mesh>)}
+        </group>
+      ))}
+      {[...geos.byWall].map(([index, list]) => (
+        <WallGroup key={index} id={`${room.spaceId}:${index}`} name={`wall-${room.spaceId}-${index}`} registry={registry}>
+          {list.map((geo, i) => <mesh key={i} geometry={geo}><Mat color={WALL} /></mesh>)}
+        </WallGroup>
+      ))}
+    </group>
+  );
+});
+
+interface ZoomApi {
+  zoom: (factor: number) => void;
+  reset: () => void;
+}
+
+function Scene({ rooms, geos, frame, selectedSpaceId, onSelect, reduced, apiRef }: {
+  rooms: DollhouseRoomGeometry[];
+  geos: Map<string, RoomGeos>;
+  frame: DollhouseFrame;
+  selectedSpaceId: string | null;
+  onSelect: (spaceId: string) => void;
+  reduced: boolean;
+  apiRef: MutableRefObject<ZoomApi | null>;
+}) {
+  const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const controls = useRef<ElementRef<typeof OrbitControls>>(null);
+  const registry = useRef<Registry>(new Map());
+  const previous = useRef(new Map<string, boolean[]>());
+  const minDistance = frame.radius * 0.4;
+  const maxDistance = frame.radius * 5;
+
+  const applyVisibility = useCallback(() => {
+    for (const room of rooms) {
+      const next = roomWallVisibility(room, camera.position, previous.current.get(room.spaceId) ?? []);
+      previous.current.set(room.spaceId, next);
+      next.forEach((visible, index) => registry.current.get(`${room.spaceId}:${index}`)?.forEach((o) => { o.visible = visible; }));
+    }
+    invalidate();
+  }, [rooms, camera, invalidate]);
+
+  const reset = useCallback(() => {
+    const [x, y, z] = isometricPosition(frame);
+    camera.position.set(x, y, z);
+    controls.current?.target.set(...frame.target);
+    controls.current?.update();
+    camera.lookAt(...frame.target);
+    applyVisibility();
+  }, [camera, frame, applyVisibility]);
+
+  // Re-frame on mount and when the shown levels change; rooms re-apply the cut-away when they change.
+  const frameKey = [...frame.target, frame.radius].map((n) => n.toFixed(3)).join('|');
+  useLayoutEffect(() => { reset(); }, [frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applyVisibility(); }, [applyVisibility]);
+
+  useEffect(() => {
+    apiRef.current = {
+      reset,
+      zoom: (factor) => {
+        const target = controls.current?.target;
+        if (!target) return;
+        const offset = camera.position.clone().sub(target);
+        const distance = Math.min(maxDistance, Math.max(minDistance, offset.length() * factor));
+        camera.position.copy(target).add(offset.setLength(distance));
+        controls.current?.update();
+        applyVisibility();
+      },
+    };
+    return () => { apiRef.current = null; };
+  }, [apiRef, reset, camera, applyVisibility, minDistance, maxDistance]);
+
+  return (
+    <>
+      <ambientLight intensity={0.9} />
+      <directionalLight position={[6, 10, 4]} intensity={1.6} />
+      <directionalLight position={[-5, 6, -6]} intensity={0.6} />
+      <OrbitControls
+        ref={controls}
+        makeDefault
+        enablePan={false}
+        enableDamping={!reduced}
+        minPolarAngle={(10 * Math.PI) / 180}
+        maxPolarAngle={(85 * Math.PI) / 180}
+        minDistance={minDistance}
+        maxDistance={maxDistance}
+        onChange={applyVisibility}
+      />
+      {rooms.map((room) => {
+        const g = geos.get(room.spaceId);
+        return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} onSelect={onSelect} registry={registry} /> : null;
+      })}
+    </>
+  );
+}
+
+class WebglBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch() {
+    this.props.onError();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+export interface HomeDollhouseProps {
+  home: HomeDetail;
+  /** The selected level: it and the levels below it are drawn. */
+  levelId: string;
+  selectedSpaceId: string | null;
+  onSelect: (spaceId: string) => void;
+  /** Fill the parent's height (embed view) instead of the fixed page height. */
+  fill?: boolean;
+}
+
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false }: HomeDollhouseProps) {
+  const { t } = useTranslation();
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [failed, setFailed] = useState(false);
+  const api = useRef<ZoomApi | null>(null);
+  // Extruded once per saved version of the home; the level choice below is a cheap filter.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const dollhouse = useMemo(() => homeDollhouse(home), [home.updatedAt]);
+  const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse]);
+  useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
+  const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId), [dollhouse, home.levels, levelId]);
+  const frame = useMemo(() => frameOf(dollhouse.bounds, shown), [dollhouse, shown]);
+  const onError = useCallback(() => setFailed(true), []);
+  // The initial camera only: a later frame change is applied imperatively by the scene, and selection never moves it.
+  const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: isometricPosition(frame) }));
+
+  if (failed) {
+    return <div role="alert" data-testid="home-dollhouse-error" className="grid h-64 place-items-center rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-700">{t('homes.dollhouse.unavailable')}</div>;
+  }
+  if (dollhouse.rooms.length === 0) {
+    return <p className="rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
+  }
+  return (
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
+      <div
+        role="group"
+        aria-label={t('homes.dollhouse.label', { count: shown.length })}
+        data-testid="home-dollhouse"
+        className={fill ? 'min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'h-[28rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-[34rem]'}
+      >
+        <WebglBoundary onError={onError}>
+          <Canvas
+            frameloop="demand"
+            dpr={[1, 1.5]}
+            camera={initialCamera}
+            onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
+          >
+            <Scene rooms={shown} geos={geos} frame={frame} selectedSpaceId={selectedSpaceId} onSelect={onSelect} reduced={reduced} apiRef={api} />
+          </Canvas>
+        </WebglBoundary>
+      </div>
+      <div className={fill ? 'flex gap-2 p-2' : 'mt-2 flex gap-2'}>
+        <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomIn')} onClick={() => api.current?.zoom(1 / STEP)}><Plus className="size-4" aria-hidden /></Button>
+        <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomOut')} onClick={() => api.current?.zoom(STEP)}><Minus className="size-4" aria-hidden /></Button>
+        <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.reset')} onClick={() => api.current?.reset()}><RotateCcw className="size-4" aria-hidden /></Button>
+      </div>
+    </div>
+  );
+}

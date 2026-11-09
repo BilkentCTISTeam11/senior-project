@@ -1,5 +1,5 @@
 import { ArrowLeft, DoorOpen, Edit3, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import { TabPanel, Tabs } from '../components/ui/Tabs';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
+import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome } from '../rooms/homes.api';
 import { useUpdateRoom } from '../rooms/rooms.api';
@@ -20,6 +21,9 @@ import { useOpenRoom } from '../rooms/useOpenRoom';
 
 type Dialog = { kind: 'home' | 'level' | 'room'; name: string; roomId?: string } | null;
 const TABS = 'home-levels';
+const VIEWS = 'home-view';
+// three.js and R3F load only when the 3D view is first opened (they stay out of the rooms chunk).
+const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
 
 /** P3-3b: the web home page — level tabs, the 2D plan, the level's rooms and a panel for the selected room. */
 export function HomeDetailPage() {
@@ -34,6 +38,7 @@ export function HomeDetailPage() {
   const { open, dialog: openDialog, ready: designsReady } = useOpenRoom();
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<'plan' | '3d'>('plan');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -71,8 +76,13 @@ export function HomeDetailPage() {
   const levelId = home && (picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(home));
   const level = levels.find((l) => l.id === levelId);
   const plan = useMemo(() => (home && levelId ? homePlan(home, levelId) : null), [home, levelId]);
-  const selectedRoom = plan?.rooms.find((r) => r.spaceId === selected && !r.invalid);
   const selectedSpace = home?.spaces.find((s) => s.id === selected);
+  // The 3D view draws lower levels too, so a selected room may sit on another level than the tab.
+  const selectedPlan = useMemo(
+    () => (home && selectedSpace && selectedSpace.levelId !== levelId ? homePlan(home, selectedSpace.levelId) : plan),
+    [home, selectedSpace, levelId, plan],
+  );
+  const selectedRoom = selectedPlan?.rooms.find((r) => r.spaceId === selected && !r.invalid);
 
   // Moving focus to the panel when it opens keeps a keyboard user from tabbing through the whole plan and list.
   useEffect(() => { if (selectedRoom) panelRef.current?.focus(); }, [selectedRoom?.spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,9 +142,27 @@ export function HomeDetailPage() {
   const tabItems = levels.map((l) => ({ id: l.id, label: l.name }));
   const content = (
     <>
-      <div ref={planRef}>
-        <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} />
-      </div>
+      <Tabs
+        tabs={[{ id: 'plan', label: t('homes.dollhouse.tabPlan') }, { id: '3d', label: t('homes.dollhouse.tab3d') }]}
+        value={view}
+        onChange={(next) => setView(next as 'plan' | '3d')}
+        label={t('homes.dollhouse.views')}
+        idPrefix={VIEWS}
+        className="mb-3"
+      />
+      <TabPanel idPrefix={VIEWS} id={view}>
+        {view === 'plan' ? (
+          <div ref={planRef}>
+            <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} />
+          </div>
+        ) : (
+          <DollhouseBoundary>
+            <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
+              <HomeDollhouse home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} />
+            </Suspense>
+          </DollhouseBoundary>
+        )}
+      </TabPanel>
       <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
       {plan.rooms.length === 0 ? (
         <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>

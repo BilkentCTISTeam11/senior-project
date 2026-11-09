@@ -10,6 +10,7 @@ import type * as HomesApi from '../rooms/homes.api';
 import { HomeDetailPage } from './HomeDetailPage';
 
 const state = vi.hoisted(() => ({
+  dollhouseLoaded: false,
   home: undefined as unknown,
   error: undefined as unknown,
   pending: false,
@@ -36,6 +37,16 @@ vi.mock('../rooms/rooms.api', () => ({
   useCreateDesign: () => ({ mutateAsync: (input: unknown) => (state.createDesign as (i: unknown) => unknown)(input), isPending: false }),
   useUpdateRoom: () => ({ mutateAsync: (input: unknown) => (state.updateRoom as (i: unknown) => unknown)(input) }),
 }));
+vi.mock('../rooms/HomeDollhouse', () => {
+  state.dollhouseLoaded = true;
+  return {
+    default: ({ levelId, selectedSpaceId, onSelect }: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => (
+      <div data-testid="dollhouse" data-level={levelId} data-selected={selectedSpaceId ?? ''}>
+        <button type="button" onClick={() => onSelect('s-b')}>pick-b</button>
+      </div>
+    ),
+  };
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
@@ -93,7 +104,7 @@ it('shows tabs only with two or more levels and switching changes the drawn room
   const { element, done } = await render();
   expect(element.querySelector('h1')?.textContent).toBe('My flat');
   expect(element.textContent).toContain('homes.meta');
-  const tabs = element.querySelectorAll('[role="tab"]');
+  const tabs = element.querySelectorAll('[role="tablist"][aria-label="homes.plan.levels"] [role="tab"]');
   expect(tabs).toHaveLength(2);
   expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
   expect(tabs[0]!.getAttribute('tabindex')).toBe('0');
@@ -102,13 +113,13 @@ it('shows tabs only with two or more levels and switching changes the drawn room
   expect(room(element, 's-a')).toBeTruthy();
   expect(room(element, 's-c')).toBeNull();
   await key(tabs[0]!, 'ArrowRight');
-  expect(element.querySelectorAll('[role="tab"]')[1]!.getAttribute('aria-selected')).toBe('true');
-  expect(document.activeElement).toBe(element.querySelectorAll('[role="tab"]')[1]);
+  expect(element.querySelectorAll('[role="tablist"][aria-label="homes.plan.levels"] [role="tab"]')[1]!.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(element.querySelectorAll('[role="tablist"][aria-label="homes.plan.levels"] [role="tab"]')[1]);
   expect(room(element, 's-a')).toBeNull();
   expect(room(element, 's-c')).toBeTruthy();
-  await key(element.querySelectorAll('[role="tab"]')[1]!, 'Home');
+  await key(element.querySelectorAll('[role="tablist"][aria-label="homes.plan.levels"] [role="tab"]')[1]!, 'Home');
   expect(room(element, 's-a')).toBeTruthy();
-  await key(element.querySelectorAll('[role="tab"]')[0]!, 'End');
+  await key(element.querySelectorAll('[role="tablist"][aria-label="homes.plan.levels"] [role="tab"]')[0]!, 'End');
   expect(room(element, 's-c')).toBeTruthy();
   done();
 });
@@ -116,7 +127,7 @@ it('shows tabs only with two or more levels and switching changes the drawn room
 it('renders a one-level, one-space home without tabs', async () => {
   state.home = oneLevel();
   const { element, done } = await render();
-  expect(element.querySelector('[role="tablist"]')).toBeNull();
+  expect(element.querySelector('[role="tablist"][aria-label="homes.plan.levels"]')).toBeNull();
   expect(room(element, 's-a')).toBeTruthy();
   done();
 });
@@ -360,4 +371,51 @@ it('returns focus to the trigger when a rename dialog is cancelled and clears a 
   expect(document.activeElement).toBe(trigger);
   expect(element.textContent).not.toContain('homes.changed');
   done();
+});
+
+it('shows the plan first and loads the 3D view only when its tab is opened', async () => {
+  state.dollhouseLoaded = false;
+  const view = await render();
+  expect(view.element.querySelector('[data-testid="dollhouse"]')).toBeNull();
+  expect(state.dollhouseLoaded).toBe(false);
+  expect(room(view.element, 's-a')).not.toBeNull();
+  const tabs = view.element.querySelector('[role="tablist"][aria-label="homes.dollhouse.views"]')!;
+  expect(tabs.querySelector('[aria-selected="true"]')?.textContent).toBe('homes.dollhouse.tabPlan');
+  await click(button(tabs, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(state.dollhouseLoaded).toBe(true);
+  expect(view.element.querySelector('[data-testid="dollhouse"]')).not.toBeNull();
+  expect(room(view.element, 's-a')).toBeNull();
+  await click(button(tabs, 'homes.dollhouse.tabPlan'));
+  expect(view.element.querySelector('[data-testid="dollhouse"]')).toBeNull();
+  expect(room(view.element, 's-a')).not.toBeNull();
+  view.done();
+});
+
+it('shares the level tabs and the selection between the plan and the 3D view', async () => {
+  const view = await render();
+  await click(button(view.element, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const box = () => view.element.querySelector('[data-testid="dollhouse"]')!;
+  expect(box().getAttribute('data-level')).toBe('l1');
+  await click(button(view.element, 'First'));
+  expect(box().getAttribute('data-level')).toBe('l2');
+  await click(button(view.element, 'Ground'));
+  await click(button(view.element, 'pick-b'));
+  expect(box().getAttribute('data-selected')).toBe('s-b');
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
+  await click(button(view.element, 'homes.dollhouse.tabPlan'));
+  expect(room(view.element, 's-b')).not.toBeNull();
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
+  view.done();
+});
+
+it('opens the panel for a room selected in 3D on a lower level than the tab', async () => {
+  const view = await render();
+  await click(button(view.element, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  await click(button(view.element, 'First'));
+  await click(button(view.element, 'pick-b'));
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
+  view.done();
 });
