@@ -256,6 +256,28 @@ vote differs from its current category as "Dolap -> Gardırop (önerilen)" with 
   New i18n keys in `i18n/locales/tr.json` and `en.json` under `capture.suggestions` (`tr.json:1146-1170`).
 - Legacy raw scans without `evidence`/`tier` keep today's behaviour (all rows in the main list); a new-format scan whose mark lacks `tier` is `low` (fail closed).
 
+### C3 Overlapping proxy boxes are reported (owner 2026-11-09: "bazı proxy ürünler üst üste biniyor ama herhangi bir hata göstermiyor")
+Today nothing checks captured box against captured box: `validateScene` covers item/item (`ITEM_OVERLAP`) and item/captured (`CAPTURED_OVERLAP`) only,
+and `captureChecks` (`packages/scene-engine/src/captureChecks.ts`) has per-object rules (`OBJECT_INSIDE`, `OBJECT_ANCHOR`) but no pair rule. In the owner's
+room 01a1bd1f, 7 visible pairs overlap (trial copy 01a1c00c): mirror 1.12 m inside a 1.30 m-tall console (RoomPlan height inflated), a 2.15 m "mirror"
+over the AC and a plant, a plant inside the 1.95 m TV cabinet, a plant against the 13 cm tall cabinet, a curtain box over a bookcase/door, and the TV
+standing on its unit (a 5 cm contact, legitimate). Six of seven pairs have a detector box on one side, so A1c/B mostly remove them; C3 makes the rest
+visible instead of silent.
+
+- New rule `OBJECT_OVERLAP` in `captureChecks`, severity `ASK` (the user confirms or fixes; never `REJECT`), one check per pair, target the smaller box
+  (`{kind:'object', id}`), params `{otherId, otherCategory, sharePct}`; `CAPTURE_RULES_VERSION` bumps to 2.
+- A pair counts when both objects are visible, not `role: 'structure'`, the footprint intersection is >= 25 % of the smaller footprint, and the vertical
+  intersection is > 0.05 m. Exempt: support contact (the upper box's bottom within 0.05 m of the lower box's top: a TV on its unit, a plant on a table),
+  `textiles.rug` under anything, wall-mounted flat items (`decor.wall_art`, `decor.mirror`, `electronics.television`) whose bottom is within 0.10 m of a
+  lower box's top (a mirror above a console, with RoomPlan's inflated cabinet heights), and two boxes of the same category with IoU >= 0.8 (reported once as
+  a duplicate, params `duplicate: true`).
+- Surfaces: the mobile scan summary / room check card (`apps/mobile/src/rooms/RoomCheckCard.tsx`, `captureCheckText.ts`): Turkish text
+  "Bu iki kutu iç içe görünüyor: {a} ve {b}. Biri yanlış olabilir." with the existing confirm action; the review screen plan highlights both boxes. The
+  editor gets the same pair as an advisory `CAPTURED_PAIR_OVERLAP` WARNING in `validateScene` over the effective (moved/hidden/replaced-aware) captured
+  objects, so a user who moves a box out of the other sees it clear; never a BLOCK (scan truth must stay saveable).
+- Tests: the owner-room fixture yields exactly the expected pairs (the TV/unit contact and the mirror-above-console exempt), rotated boxes, the duplicate
+  case, a hidden/replaced box drops its pair, rule versioning.
+
 ## 7. Data contract
 
 CON-12: no camera images and no meshes are stored (`docs/tasks/mobile/M9-00-plan.md:59`); raw scans are "geometry JSON only" (`RoomScanStore.swift:9`).
@@ -356,6 +378,7 @@ Phone acceptance (ROOM_DETECTOR account, Release build, raw scan exported each r
 | B-live | B-shadow rules acting on marks, mailbox and placement (B5) | B-shadow reviewed against the next 2 to 3 scans | no |
 | C1 | `labelSuggestions` row type and card (TS) | A | with replay output only |
 | C2 | tiers, low group, add-all exclusion | B-live (a tier from A1c/A1b flags alone can ship with A as `low` for overlap marks) | no |
+| C3 | `OBJECT_OVERLAP` capture check (ASK) + editor `CAPTURED_PAIR_OVERLAP` WARNING (TS only) | none (ships with A) | yes, on the owner room |
 
 Shadow mode is deliberate: depth availability, near-mode behaviour and mirror/glass returns are all unknown (O3, O4), so B first writes what it would have done next to what the old path did, and acts only after
 that comparison.
