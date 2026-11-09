@@ -28,6 +28,7 @@ import {
 import { OPENING_KIND_CATEGORY, type OpeningFixtureExpectation } from './fixture-policy';
 import {
   OPENING_DEFAULTS_BYTES,
+  OPENING_DEFAULTS_G1B_BYTES,
   OPENING_DEFAULTS_G2A_BYTES,
   OPENING_DEFAULTS_G3A_BYTES,
 } from './opening-delta-data';
@@ -58,6 +59,7 @@ import {
 } from './opening-schemas';
 export * from './opening-schemas';
 export * from './opening-g1a';
+export * from './opening-g1b';
 export * from './opening-g2a';
 export * from './opening-g3a';
 export * from './opening-sets';
@@ -125,15 +127,32 @@ export const OPENING_DELTA_PINS_G2A: Readonly<OpeningDeltaPins> = Object.freeze(
   handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
   uploadPlanSha256: '0bdbbe1e03e3e1ccd574a2aa957aaa0eaddd86d08f31a6ad332c9cd1c607fbe0',
 });
+/**
+ * CV2-16g1b: the pins of the G1b sliding door set. `openingsSourcesSha256` and `defaultsSha256` are known now (the sources file is generated from the tables, the
+ * overlay is a committed file); every freeze slot is `null` until the real generator output (double run on the pinned renoda/blender:4.2.3 image) exists and the
+ * Mac freeze fills them in ONE commit, as g2a did. Until then `verifyOpeningDelta({ set: 'g1b' })` with the default pins fails closed with `opening_delta_unpinned`.
+ */
+export const OPENING_DELTA_PINS_G1B: Readonly<OpeningDeltaPins> = Object.freeze({
+  openingsSourcesSha256: 'e38dd34bc0abfdf1d73f8f634154c0804ffaea3687ea77700ff2e04382186e47',
+  defaultsSha256: '8e88ca6ebcc4762364a90871f3a88bb0aa729dc16b8fdf7e706bc1f3ffde34c3',
+  selectionSha256: null,
+  manifestSha256: null,
+  freezeReportSha256: null,
+  fixReceiptsSha256: null,
+  handoffSha256: null,
+  uploadPlanSha256: null,
+});
 /** The pins and price overlay bytes of each registered set (`OPENING_SETS`). */
 export const OPENING_SET_PINS: Readonly<Record<OpeningSetName, Readonly<OpeningDeltaPins>>> =
   Object.freeze({
     g1a: OPENING_DELTA_PINS,
+    g1b: OPENING_DELTA_PINS_G1B,
     g2a: OPENING_DELTA_PINS_G2A,
     g3a: OPENING_DELTA_PINS_G3A,
   });
 export const OPENING_SET_DEFAULTS_BYTES: Readonly<Record<OpeningSetName, string>> = Object.freeze({
   g1a: OPENING_DEFAULTS_BYTES,
+  g1b: OPENING_DEFAULTS_G1B_BYTES,
   g2a: OPENING_DEFAULTS_G2A_BYTES,
   g3a: OPENING_DEFAULTS_G3A_BYTES,
 });
@@ -501,6 +520,7 @@ export function verifyOpeningDelta(
         set.mobileGlass,
         record.primary as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
         record.mobile as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
+        set.mobileGlassPerNode === true,
       ),
       'opening_mobile_glass_mismatch',
     );
@@ -675,6 +695,13 @@ export function assertOpeningRecordMatchesSet(
     block!.operation === expected.operation &&
       block!.nominal.width === expected.nominal.width &&
       block!.nominal.height === expected.nominal.height,
+    'opening_fixture_mismatch',
+  );
+  // CV2-16g1b: the sliding columns equal the reviewed expectation (all undefined for the hinged, fixed and tilt-turn sets: g1a and g2a unchanged).
+  need(
+    block!.slideMode === expected.slideMode &&
+      block!.slideDepth === expected.slideDepth &&
+      block!.stackHint === expected.stackHint,
     'opening_fixture_mismatch',
   );
   need(block!.glazed === expected.glazed, 'opening_glass_expectation');
