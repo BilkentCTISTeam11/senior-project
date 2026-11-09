@@ -35,10 +35,10 @@ const TYPES = ['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL'] as const;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const PanelWebView = lazy(async () => ({ default: (require('../panel/PanelWebView') as { PanelWebView: ComponentType<PanelWebViewProps> }).PanelWebView }));
 /** Keeps a failing 3B WebView (lazy require, native crash on render) from taking the editor down: a quiet fallback line instead. */
-class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNode; onFail: () => void }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  override componentDidCatch() {}
+  override componentDidCatch() { this.props.onFail(); }
   override render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 const DRAFT_DEBOUNCE_MS = 150;
@@ -112,6 +112,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // P3-6g: Plan / 3B preview. The WebView mounts on the first 3B tap and stays mounted (R7).
   const [preview, setPreview] = useState<'plan' | '3d'>('plan');
   const [opened3d, setOpened3d] = useState(false);
+  const [previewTry, setPreviewTry] = useState(0); // bumps on a switch to 3B after a failure, so a failed preview retries (a healthy one stays mounted)
+  const previewFailed = useRef(false);
   const [sentRev, setSentRev] = useState(0);
   const [appliedRev, setAppliedRev] = useState(0);
   const [announceText, setAnnounceText] = useState({ n: 0, text: '' });
@@ -161,7 +163,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   }, [draftMessage, opened3d, show3d, sendDraft]);
   // The tick belongs to one page instance: reset it whenever the page is not ready (first mount, reload, remount).
   const resetApplied = useCallback(() => setAppliedRev(0), []);
-  const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') setOpened3d(true); };
+  const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') { setOpened3d(true); if (previewFailed.current) { previewFailed.current = false; setPreviewTry((n) => n + 1); } } };
   const levelOf = (id: string | null) => home.spaces.find((x) => x.id === id)?.levelId;
   const planLevelId = (view === 'lower' ? levelOf(state.lowerSpaceId) : levelOf(state.upperSpaceId)) ?? undefined;
   const placement = stairEditorPlacement(state, ctx);
@@ -253,7 +255,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     {/* Rotating to landscape and back unmounts this branch (landscape has no 3B), so the WebView may remount; accepted, the tick resets via onNotReady. */}
     {pinned && opened3d && can3d && <View testID="stair-3d" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={show3d ? { width: '100%', aspectRatio: 1.25, borderRadius: radii.md, overflow: 'hidden' } : { display: 'none' }}>
-      <PreviewBoundary fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
+      <PreviewBoundary key={previewTry} onFail={() => { previewFailed.current = true; }} fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
         <Suspense fallback={null}>
           <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
             handleRef={webRef} onReady={sendDraft} onNotReady={resetApplied} onDraftApplied={setAppliedRev} />

@@ -140,3 +140,17 @@ it('help sentences open for the spiral steppers; switching back to U works and t
   await click(q('stair-undo'));
   expect(radio('type-U').checked).toBe(true);
 });
+
+it('curved stairs hide the wall handrail and turn newels, keep edge height; leaving U for Spiral resets them', async () => {
+  await mount();
+  await click(q('stair-preset-u-landing-balusters'));
+  expect(radio('newel-at-START_TURNS').checked).toBe(true);
+  await click(radio('type-SPIRAL'));
+  expect(q('stair-wall-handrail-NONE')).toBeNull();
+  expect(q('stair-newel-at-TURNS')).toBeNull();
+  expect(q('stair-newel-at-START_TURNS')).toBeNull();
+  expect(radio('newel-at-START').checked).toBe(true);
+  expect(q('stair-stepper-edgeHeight')).toBeTruthy();
+  await click(q('stair-save'));
+  expect(saved().railings).toMatchObject({ wallHandrail: 'NONE', newel: { at: 'START' } });
+});

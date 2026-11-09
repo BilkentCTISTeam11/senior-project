@@ -112,7 +112,18 @@ function withV2(p: StairParams): StairParams {
 function carryV2(from: StairParams, to: StairParams): StairParams {
   const out: StairParams = { ...to };
   if (from.railings !== undefined) out.railings = from.railings;
-  if (isRadialStairType(to.type)) return withV2(out); // P3-6f R13: only the railings cross between linear and radial types
+  if (isRadialStairType(to.type)) {
+    // P3-6f R13: only the railings cross between linear and radial types; a curved stair has no wall handrail and no turn newels.
+    if (out.railings) {
+      const newel = out.railings.newel;
+      out.railings = {
+        ...out.railings,
+        wallHandrail: 'NONE',
+        ...(newel && (newel.at === 'TURNS' || newel.at === 'START_TURNS') ? { newel: { ...newel, at: 'START' as const } } : {}),
+      };
+    }
+    return withV2(out);
+  }
   if (from.landing !== undefined && to.type !== 'STRAIGHT') {
     out.landing = from.landing;
     if (from.landing.kind === 'WINDERS' && to.type === 'U' && (to.flightGap ?? 0) < 0.2) out.flightGap = 0.3; // U winders need a well of >= 0.20 m; 0.30 default gives narrow end 0.115 m with 2 winders per quarter

@@ -5123,10 +5123,10 @@
         "WINDERS_UNFIT": "The winders need {{value}} risers; the stair uses a flat landing instead.",
         "WELL_COLUMN_CLAMPED": "The column was reduced to {{cm}} cm so it does not touch the winder treads.",
         "STRUCTURAL_NOTE": "A column or full infill reaches the upper floor slab; a structural engineer must check it.",
-        "SPIRAL_WIDTH": "Walkway of the spiral stair is narrow ({{cm}} cm)",
+        "SPIRAL_WIDTH": "Walkway of the curved stair is narrow ({{cm}} cm)",
         "SPIRAL_GOING": "Tread is short on the walking line ({{cm}} cm)",
         "SPIRAL_NARROW": "Inner end of the tread is very narrow ({{cm}} cm)",
-        "SPIRAL_DIAMETER": "Spiral stair diameter is small ({{cm}} cm); 140 cm is recommended for comfortable use",
+        "SPIRAL_DIAMETER": "Curved stair diameter is small ({{cm}} cm); 140 cm is recommended for comfortable use",
         "SPIRAL_HEADROOM": "Little headroom to the tread one turn above ({{cm}} cm)"
       },
       "changedNewer": "This stair was saved with a newer version; refresh the page.",

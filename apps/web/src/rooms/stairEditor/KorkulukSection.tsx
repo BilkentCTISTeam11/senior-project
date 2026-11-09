@@ -9,6 +9,7 @@ const NEWEL = ['NONE', 'START', 'TURNS', 'START_TURNS'] as const;
 /** Per side railing (type, height, spacing), the landing / edge height, wall handrail, newels with finials and the upper guard. */
 export function KorkulukSection({ d, v, request, disabled }: SectionProps) {
   const { t } = useTranslation();
+  const curved = d.type === 'SPIRAL' || d.type === 'HELICAL'; // no wall handrail and no turn newels
   const e = (k: string) => t(`homes.stairs.editor.${k}`);
   const cmv = (m: number) => t('homes.stairs.editor.cm', { value: cm(m) });
   const r = v.railings;
@@ -35,11 +36,11 @@ export function KorkulukSection({ d, v, request, disabled }: SectionProps) {
       })}
       <Stepper id="edgeHeight" label={e('edgeHeight')} value={r.edgeHeight} display={cmv(r.edgeHeight)} disabled={disabled} min={1.1} max={1.3} help="edgeHeight"
         onDec={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, -1) })} onInc={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, 1) })} />
-      <Radios name="wall-handrail" label={e('wallHandrail')} value={r.wallHandrail} disabled={disabled}
+      {!curved && <Radios name="wall-handrail" label={e('wallHandrail')} value={r.wallHandrail} disabled={disabled}
         options={WALL.map((k) => ({ value: k, label: e(`wall${k}`) }))}
-        onChange={(value) => request({ type: 'setWallHandrail', value })} />
+        onChange={(value) => request({ type: 'setWallHandrail', value })} />}
       <Radios name="newel-at" label={e('newelAt')} value={r.newel.at} disabled={disabled}
-        options={NEWEL.map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
+        options={NEWEL.filter((k) => !curved || k === 'NONE' || k === 'START').map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
         onChange={(at) => request({ type: 'setNewel', at })} />
       {r.newel.at !== 'NONE' && (
         <Radios name="newel-finial" label={e('finial')} value={r.newel.finial} disabled={disabled}

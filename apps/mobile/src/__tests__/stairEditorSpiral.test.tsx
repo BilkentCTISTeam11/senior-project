@@ -125,3 +125,16 @@ describe('P3-6f f4 spiral editor (phone)', () => {
     for (const lng of ['tr', 'en']) expect(i18n.t('homes.stairs.editor.v2.yonetmelik.items.ESCAPE_HEADROOM', { lng })).not.toBe('homes.stairs.editor.v2.yonetmelik.items.ESCAPE_HEADROOM');
   });
 });
+
+describe('curved stair railing options', () => {
+  it('hides wall handrail and turn newels for radial types, keeps edge height; switching from U resets them', async () => {
+    const s = await open();
+    await press(s, 'stair-preset-u-landing-balusters'); // START_TURNS newel
+    await press(s, 'stair-type-SPIRAL');
+    expect(s.queryByTestId('stair-wall-handrail')).toBeNull();
+    expect(s.queryByTestId('stair-newel-at-TURNS')).toBeNull();
+    expect(s.queryByTestId('stair-newel-at-START_TURNS')).toBeNull();
+    expect(s.getByTestId('stair-newel-at-START').props.accessibilityState.checked).toBe(true);
+    expect(s.getByTestId('stair-stepper-edge-height')).toBeTruthy();
+  });
+});

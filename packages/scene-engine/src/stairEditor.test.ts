@@ -601,6 +601,13 @@ describe('P3-6f f1 radial stairs (editor, fit, neutral engine)', () => {
   const railings = { outer: { kind: 'BALUSTER' as const, height: 0.95 } };
   const valid = (st: StairEditorState) => StairParamsSchema.safeParse(st.draft).success;
 
+  it('setType to a radial type resets wallHandrail and maps turn newels to START', () => {
+    const s0 = run(fresh(big), big, { type: 'setType', value: 'U' }, { type: 'setWallHandrail', value: 'LEFT' }, { type: 'setNewel', at: 'START_TURNS' });
+    const sp = run(s0, big, { type: 'setType', value: 'SPIRAL' });
+    expect(sp.draft.railings).toMatchObject({ wallHandrail: 'NONE', newel: { at: 'START' } });
+    expect(valid(sp)).toBe(true);
+  });
+
   it('setType switches linear <-> radial with defaults and keeps only the railings', () => {
     const s0 = run(fresh(big), big, { type: 'setRailingSide', side: 'outer', kind: 'BALUSTER', height: 0.95 }, { type: 'setLanding', kind: 'LANDING' });
     const sp1 = run(s0, big, { type: 'setType', value: 'SPIRAL' });

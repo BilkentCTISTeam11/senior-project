@@ -167,6 +167,31 @@ describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
     expect(screen.getByTestId('stair-editor')).toBeTruthy();
   });
 
+  it('a failed preview retries on the next switch to 3B', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockWeb.throws = true;
+    const screen = await open();
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(screen.getByTestId('stair-3d-failed', { includeHiddenElements: true })).toBeTruthy());
+    mockWeb.throws = false;
+    await press(screen, 'stair-preview-plan');
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(mockWeb.mounts).toBe(1));
+    expect(screen.queryByTestId('stair-3d-failed', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('the tick stays hidden until the page replies, even after a draft was sent', async () => {
+    jest.useFakeTimers();
+    const screen = await open();
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(mockWeb.mounts).toBe(1));
+    await tick(150);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('stair-draft-tick')).toBeNull();
+    await act(async () => { (mockWeb.props!.onDraftApplied as (r: number) => void)(1); });
+    expect(screen.getByTestId('stair-draft-tick')).toBeTruthy();
+  });
+
   it('the help text is a polite live region', async () => {
     const screen = await open();
     await press(screen, 'stair-help-riserCount');

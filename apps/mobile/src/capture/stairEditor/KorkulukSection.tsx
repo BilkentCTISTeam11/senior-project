@@ -16,6 +16,7 @@ export function KorkulukSection({ view, dispatch }: Props) {
   const { t } = useTranslation();
   const L = (k: string) => t(`homes.stairs.editor.v2.${k}`);
   const r = view.railings;
+  const curved = view.type === 'SPIRAL' || view.type === 'HELICAL'; // no wall handrail and no turn newels
   const cm = (m: number) => t('homes.stairs.editor.cm', { value: Math.round(m * 100) });
   const n = (id: string, name: string, text: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, help?: string) =>
     <Stepper id={id} name={name} help={help} valueText={text} canDec={value > min + EPS} canInc={value < max - EPS}
@@ -34,11 +35,11 @@ export function KorkulukSection({ view, dispatch }: Props) {
     {view.type !== 'SPIRAL' && side('inner')}
     {side('outer')}
     {n('edge-height', L('korkuluk.edgeHeight'), cm(r.edgeHeight), 1.1, 1.3, r.edgeHeight, 0.05, (value) => ({ type: 'setEdgeHeight', value }), 'edgeHeight')}
-    <Choice id="wall-handrail" label={L('korkuluk.wallHandrail')} value={r.wallHandrail}
+    {!curved && <Choice id="wall-handrail" label={L('korkuluk.wallHandrail')} value={r.wallHandrail}
       options={(['NONE', 'LEFT', 'RIGHT', 'BOTH'] as const).map((k) => ({ value: k, label: L(`korkuluk.wall.${k}`) }))}
-      onPick={(value) => dispatch({ type: 'setWallHandrail', value })} />
+      onPick={(value) => dispatch({ type: 'setWallHandrail', value })} />}
     <Choice id="newel-at" label={L('korkuluk.newels')} value={r.newel.at}
-      options={(['NONE', 'START', 'TURNS', 'START_TURNS'] as const).map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
+      options={(['NONE', 'START', 'TURNS', 'START_TURNS'] as const).filter((k) => !curved || k === 'NONE' || k === 'START').map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
       onPick={(at) => dispatch({ type: 'setNewel', at })} />
     {r.newel.at !== 'NONE' && <Choice id="newel-finial" label={L('korkuluk.finial')} value={r.newel.finial}
       options={[{ value: 'FLAT', ...cardOf(t, 'FINIAL_FLAT') }, { value: 'BALL', ...cardOf(t, 'FINIAL_BALL') }]}

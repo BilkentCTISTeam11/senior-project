@@ -17,7 +17,7 @@ export type StairPresetId = 'straight-simple' | 'l-landing-glass' | 'u-landing-b
 export interface StairPresetInfo {
   id: StairPresetId;
   type: StairType | 'SPIRAL';
-  /** False while the preset cannot be applied yet . */
+  /** False when the preset cannot be applied (shown as "soon" and ignored by the reducer). */
   enabled: boolean;
 }
 
