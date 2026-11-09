@@ -575,3 +575,64 @@ On "Evim":
 | e3c | `stairCompliance` |
 | e4a | web editor sections + dollhouse rendering |
 | e4b | mobile editor sections + plan |
+
+---
+
+# P3-6f — Spiral and helical stairs (spec rev 1, 2026-11-09)
+
+**Origin.**
+- The owner (via the M9 window, 2026-11-09) asked for spiral stairs: "merdivenim hem spiral hem korkuluklu".
+- The owner's own stair is a U with winders, handled by P3-6e. True spiral (central pole) and helical (open well) stairs are
+  common in duplexes and on roof terraces.
+- Inputs come from M9's research note §3. The US/DIN spiral guidance there is secondary; no Turkish spiral rule was found.
+
+## f1. Design
+### F1 Schema (`StairParams` v2, additive)
+- `type` gains `SPIRAL` and `HELICAL`.
+- New `radial: { centre: [x, z]; outerRadius 0.6–1.5; innerRadius (HELICAL 0.15–1.0; SPIRAL = poleRadius 0.04–0.15);
+  totalAngle 180–450°; startAngle; rotation 'CW' | 'CCW' }`.
+- For radial types, `origin` and `direction` are not used. `riserCount` and the rise work as for other types.
+- `width`, `treadDepth`, `turn`, `flightSplit`, `landing`, `well` and `steps` are not allowed with SPIRAL or HELICAL
+  (superRefine).
+- `railings`, `nosing` and `openRisers` stay.
+- An optional `topLanding` sector covers 60–120° at the top floor height.
+
+### F2 Geometry (`stairRadial.ts`)
+- Treads are wedges between angles `startAngle + i·Δ` (Δ = totalAngle / riserCount), from `innerRadius` to
+  `outerRadius`, at y = lowerY + i·rise.
+- The walking line is at 0.5 m from the inner edge (or the mid radius when narrower). `walkingGoing` and `narrowEnd`
+  reuse the winder fields, so the comfort and compliance items work.
+- SPIRAL has a central pole mesh from lowerY to upperY. HELICAL has an inner stringer that follows the helix.
+- The footprint is a disc (SPIRAL) or an annulus (HELICAL), sampled every 7.5°.
+- The plan arrow follows the walking-line arc. The break is the radial line at 1.2 m above the lower floor.
+- **Stairwell:** a disc or annulus sector under the headroom rule. Spiral stairs usually take a full circular opening.
+- **Railings:** an outer helical rail at the flight height, with balusters per tread (one or two). SPIRAL has no inner
+  rail. HELICAL gets an inner rail when `railings.inner` is set. The stairwell guard is unchanged.
+- **Warnings:** `SPIRAL_DIAMETER` when the outer diameter is under 1.40 m (comfort guide only; DIN 18065 is secondary)
+  and `SPIRAL_HEADROOM` when one full turn has less than 2.10 m clearance. Compliance items for these are
+  "bilinmiyor".
+
+### F3 Editor
+- Type adds "Spiral" and "Helezon".
+- **Radial section:** outer diameter, inner/pole size, total angle (90° steps plus ±15°), start angle (rotate 15°),
+  CW/CCW, and the top landing switch.
+- **Placement:** a plan tap moves the centre, and "Alana sığdır" centres the disc in the lower space. Nudge works as
+  today; rotate changes `startAngle`.
+- Switching between radial and linear types re-defaults the stair and keeps the railings, like `carryV2`.
+
+### F4 Out of scope
+- Curved flights that are not circular (elliptic).
+- Spiral handrail products from the catalogue.
+
+## f2. Parts
+| Part | Content |
+|---|---|
+| f1 | schema + superRefine + API e2e + reducer actions |
+| f2 | radial layout, mesh, stairwell, plan, warnings, compliance |
+| f3 | railings for radial types |
+| f4 | web and mobile editor sections |
+
+## f3. Phone test (E24)
+1. Add a spiral stair (1.60 m diameter, 13 risers, 360°) between two rooms on "Evim".
+2. Check the plan and the 3D view: pole, wedges and the round opening upstairs.
+3. Switch to helezon with an open centre.
