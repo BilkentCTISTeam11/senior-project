@@ -421,6 +421,9 @@ Each part is one spec-reviewed change with its own architect/code/web reviews, l
 - **O11** Orphan recall cost (A2): RoomPlan-class items RoomPlan missed disappear from the product. Acceptable? A middle path is a `low`-tier suggestion for orphans with >= 5 frames, but that needs a position (Part B).
 - **O12** Why was the n=9 curtain not merged into the n=49 curtain (different live wall id, merge limit, or eligibility)? Needs the live wall ids from a scan.
 - **O13** Do camera poses (the trajectory) require a new consent wording and version 4, and does the security-review text change need the owner's sign-off?
+  **Answered 2026-11-09 (owner):** keep the M9-1d replay fields (poses/trajectory, camera intrinsics, liveObjects, liveWalls) for the
+  flagged test accounts only (the detector block is written only when the per-account detector flag is on); consent wording v4 and the
+  security-review update are done before any customer rollout, together with the KVKK documents. No consent change for the test phase.
 - **O14** How many chandeliers does the living room really have (1, 2, 3)? Ground truth for the chandelier acceptance test and for judging the 5 marks in the old scan.
 - **O9** Is a Python `replay.py` acceptable, or should the replay reuse `normalizeCapture` in a TS runner (no `tsx` found in `apps/mobile/package.json`)?
 

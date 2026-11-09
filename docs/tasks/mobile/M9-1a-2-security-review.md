@@ -30,6 +30,9 @@ Verified as correct:
   `deliver` is never set in Release. The raw-scan `detector` block contains only numbers, class names/keys, RoomPlan
   surface UUIDs, model metadata strings and status codes. It is capped below 1 MB, and no pixels, crops or depth are
   included.
+  **M9-1d update (2026-11-09):** the block now also holds the camera trajectory (`poses`), camera intrinsics, `liveObjects`
+  snapshots and `liveWalls` for offline replay (about 75 KB on the owner scan). Owner decision: test accounts only (detector flag);
+  consent text v4 and this review are revised before any customer rollout (KVKK).
 
 ## Findings
 
