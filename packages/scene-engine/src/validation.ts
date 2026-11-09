@@ -42,7 +42,7 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
-import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
@@ -439,10 +439,9 @@ export function validateScene(
     // straddles a dropped-ceiling area or the ceiling frame's lowered border can have its centre in
     // the full-height region while a corner sits under the lower one; the minimum keeps that corner
     // from silently poking through.
-    const localCeiling = Math.min(
-      ceilingElevationAt(room, p.fp.cx, p.fp.cz),
-      ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
-    );
+    // LV-5e-m1b: the footprint minimum (per-face clip), so a slope kink or a thin step between the
+    // corners is caught too.
+    const localCeiling = minCeilingOverFootprint(room, p.corners);
     // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
     const recess =
       p.anchor === 'CEILING'

@@ -62,3 +62,4 @@ export * from './screenNudge';
 export * from './stairOverlap';
 export * from './levelFloor';
 export * from './homeView';
+export * from './ceilingSurface';

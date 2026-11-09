@@ -15,7 +15,7 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, type ProductDims } from './validation';
@@ -94,10 +94,7 @@ function clampUnderCeiling(room: RoomDocument, item: PlacedItem, dims: Dims, y: 
     depth: dims.depth,
     rotationY,
   });
-  const ceiling = Math.min(
-    ceilingElevationAt(room, item.position.x, item.position.z),
-    ...corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
-  );
+  const ceiling = minCeilingOverFootprint(room, corners);
   return y + dims.height > ceiling + 1e-6 ? Math.max(0, ceiling - dims.height) : y;
 }
 

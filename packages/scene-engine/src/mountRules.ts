@@ -10,7 +10,7 @@ import {
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners } from './geometry';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
@@ -91,8 +91,7 @@ export function pinnedHeight(
     if (rail) return Math.max(0, rail.height - geometricSize(product).height);
   }
   // LV-5c: an item straddling a ceiling step is held to the lowest ceiling under its footprint.
-  // Known limit: only the centre and the four corners are sampled, so a non-convex low region
-  // narrower than the item (and not containing a corner) can be missed.
+  // LV-5e-m1b: the footprint minimum over the ceiling faces, not just the corners.
   const footprint = footprintCorners({
     cx: item.position.x,
     cz: item.position.z,
@@ -100,10 +99,7 @@ export function pinnedHeight(
     depth: geometricSize(product).depth,
     rotationY: item.rotationY ?? 0,
   });
-  const localCeiling = Math.min(
-    ceilingElevationAt(room, item.position.x, item.position.z),
-    ...footprint.map(([x, z]) => ceilingElevationAt(room, x, z)),
-  );
+  const localCeiling = minCeilingOverFootprint(room, footprint);
   return Math.max(
     0,
     localCeiling -

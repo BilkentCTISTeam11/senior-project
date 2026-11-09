@@ -17,6 +17,7 @@ import {
 import { areaOutline, raisedAreaCorners } from './raisedAreas';
 import { clipConvex } from './structureOpenings';
 import { deriveSplitRegion } from './ceilingSplit';
+import { ceilingFaces, minFaceHeightAt } from './ceilingSurface';
 
 export type CeilingAreaIssueCode =
   | 'TOO_MANY_CEILING_AREAS'
@@ -509,28 +510,39 @@ export function validateCeilingAreas(
 }
 
 /**
- * The local ceiling height at a point: `ceilingHeight` everywhere except under a positioned dropped
- * ceiling area, or under the whole-room ceiling frame's own border — its open centre, the room's
+ * The local ceiling height at a point: `ceilingHeight` everywhere except under a dropped ceiling
+ * area, or under the whole-room ceiling frame's own border — its open centre, the room's
  * `floorPolygon` inset by the frame's width, stays at the full ceiling height (e.g. for a chandelier
- * hung there). A positioned area takes priority over the frame where the two would overlap.
+ * hung there).
+ *
+ * LV-5e-m1b behaviour change: where an area overlaps the frame the result is the LOWER of the two
+ * (both meshes are drawn, so the visible ceiling is the lower one). It used to be "area wins".
+ *
+ * A room with no transition on any area or the frame keeps the legacy point test, boundary behaviour
+ * included (inclusive rectangle test, `pointInPolygon` for outlines). With a transition the result is
+ * the minimum over the faces containing the point (`ceilingFaces`), each evaluated on its own plane.
  */
 export function ceilingElevationAt(
   room: Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>,
   x: number,
   z: number,
 ): number {
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
+    return minFaceHeightAt(ceilingFaces(room), x, z) ?? room.ceilingHeight;
+  }
+  let result = room.ceilingHeight;
   for (const area of room.ceilingAreas) {
     // With a polygon the outline alone decides; the rectangle is only its bounding box.
     const under = area.polygon
       ? pointInPolygon([x, z], area.polygon)
       : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
-    if (under) return room.ceilingHeight - area.elevation;
+    if (under) result = Math.min(result, room.ceilingHeight - area.elevation);
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
     if (!open || !pointInPolygon([x, z], open)) {
-      return room.ceilingHeight - room.ceilingFrame.elevation;
+      result = Math.min(result, room.ceilingHeight - room.ceilingFrame.elevation);
     }
   }
-  return room.ceilingHeight;
+  return result;
 }

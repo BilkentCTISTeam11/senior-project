@@ -17,6 +17,7 @@ import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { areaOutline } from './raisedAreas';
 import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
+import { ceilingFaces, clipFacesToFootprint } from './ceilingSurface';
 
 /** Facets used for a round column's outline (collision) and its drawn cylinder. */
 export const ROUND_STRUCTURE_SEGMENTS = 24;
@@ -281,7 +282,11 @@ export function structureWarnings(
     const corners = structureCorners(s);
     const covered =
       room.ceilingAreas.some(
-        (area) => area.elevation >= s.drop! - 1e-9 && footprintInsidePolygon(corners, ceilingAreaOutline(area)),
+        // LV-5e: only a flat area drops by `elevation` everywhere under its outline; a sloped one is sampled below.
+        (area) =>
+          !area.transition &&
+          area.elevation >= s.drop! - 1e-9 &&
+          footprintInsidePolygon(corners, ceilingAreaOutline(area)),
       ) || coveredBySamples(room, s, corners);
     if (covered)
       warnings.push({
@@ -318,6 +323,16 @@ function coveredBySamples(
           c0[1] + (c1[1] - c0[1]) * u + (c3[1] - c0[1]) * v,
         ]);
       }
+  }
+  // LV-5e-m1b: with a slope the highest ceiling over the footprint can sit at a face kink the grid
+  // misses (this is a maximum, so the footprint minimum does not apply). Add every face-footprint clip
+  // vertex, pulled a hair into its piece so a boundary never picks the wrong side.
+  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition) {
+    for (const { polygon } of clipFacesToFootprint(ceilingFaces(room), corners)) {
+      const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length;
+      const cz = polygon.reduce((s, p) => s + p[1], 0) / polygon.length;
+      for (const [x, z] of polygon) points.push([x + (cx - x) * 1e-3, z + (cz - z) * 1e-3]);
+    }
   }
   return points.every(([x, z]) => room.ceilingHeight - ceilingElevationAt(room, x, z) >= s.drop! - 1e-9);
 }
