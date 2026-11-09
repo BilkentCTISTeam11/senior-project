@@ -34,7 +34,7 @@ function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] })
 @Injectable()
 export class ChatTools {
   readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
-    name, description: ({ search_products: 'Search publicly visible catalogue products. Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
+    name, description: ({ search_products: 'Search publicly visible catalogue products. Always pass query words or a category slug (a call with neither is refused). Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
     input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: true,
   }));
   constructor(private readonly products: ProductsService, private readonly prisma: PrismaService, @Optional() private readonly designTools?: ChatDesignTools) {}
@@ -56,6 +56,9 @@ export class ChatTools {
       if (name === 'search_products') {
         const q = search.parse(parsed.data);
         if (q.priceMin !== undefined && q.priceMax !== undefined && q.priceMin > q.priceMax) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
+        // A bare {limit} call returned whatever the catalogue lists first (TV units for "orta sehpa"); ask for words instead.
+        if (!q.query && !q.category)
+          return { content: untrustedData({ error: 'QUERY_REQUIRED', hint: 'Call search_products again with query words (e.g. "orta sehpa coffee table") or a category slug.' }), is_error: true };
         // Price and size limits always hold; the wider variants only relax wording, tags and category (see search-expansion).
         const found: CatalogCard[] = [];
         const widened: string[] = [];

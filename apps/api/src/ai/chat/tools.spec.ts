@@ -68,3 +68,10 @@ it('advertises owner tools only to authenticated users and forwards only server 
   await tools.execute('get_my_rooms', {}, 'owner');
   expect(designTools.execute).toHaveBeenCalledWith('get_my_rooms', {}, 'owner');
 });
+it('refuses a search with neither query nor category instead of listing arbitrary products', async () => {
+  const { products, tools } = setup();
+  const result = await tools.execute('search_products', { limit: 4 });
+  expect(result.is_error).toBe(true);
+  expect(result.content).toContain('QUERY_REQUIRED');
+  expect(products.list).not.toHaveBeenCalled();
+});
