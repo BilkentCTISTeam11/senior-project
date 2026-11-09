@@ -168,6 +168,10 @@ class ParamsTest(unittest.TestCase):
         bad(lambda p: p["geometry"]["barn"].update(leafBack=0.09, leafThickness=0.045, pullMaxZ=0.14))  # the strap would stand past the pull plane
         bad(lambda p: (p["slidingTrack"].update(barDepth=0.02), p["geometry"]["barn"].update(pullMaxZ=0.15, leafBack=0.07, leafThickness=0.035)))  # bar clear of the leaf
         bad(lambda p: p["geometry"]["cep"].update(extra=1))
+        bad(lambda p: p["geometry"]["cep"].update(pullInset=0.03))  # the pull plate would be partly hidden on the 4 cm strip of the open leaf
+        bad(lambda p: p["geometry"]["cep"].update(pullInset=0.015, pullWidth=0.05))  # the plate would stand over the leaf's edge
+        bad(lambda p: p["geometry"]["barn"].update(leafBottom=0.01, leafHeight=2.0, hangerRise=0.05))  # the leaf would overhang a 2.10 hole by 0.02 only
+        bad(lambda p: p["geometry"]["barn"].update(leafBottom=0.03, leafHeight=2.2, hangerRise=0.12))  # ... or by 0.25 (gate: 0.05-0.20)
         bad(lambda p: p["geometry"]["surme"].update(trackOffset=0.02, sashDepth=0.045))  # the panels would touch
         bad(lambda p: p["assets"][0].update(width=0.85))
         bad(lambda p: p["assets"][0].update(assetId="kapi-barn-citali-91"))
@@ -396,6 +400,21 @@ def assert_group_contract(test, doc, order, label):
 
 
 @unittest.skipUnless(BLENDER, "no local Blender")
+def node_prim_bounds(doc, binary, node_name, material):
+    """(min, max) of the vertices of the primitive(s) of `material` in the mesh of the node `node_name` (raw generator output: nothing is quantised)."""
+    lo, hi = [1e9] * 3, [-1e9] * 3
+    for node in doc["nodes"]:
+        if node["name"] != node_name or "mesh" not in node:
+            continue
+        for prim in doc["meshes"][node["mesh"]]["primitives"]:
+            if doc["materials"][prim["material"]]["name"] != material:
+                continue
+            for v in T16.read_accessor(doc, binary, prim["attributes"]["POSITION"]):
+                for i in range(3):
+                    lo[i], hi[i] = min(lo[i], v[i]), max(hi[i], v[i])
+    return lo, hi
+
+
 class GenerationTest(unittest.TestCase):
     """All 21 assets generated once (no renders) and a textured pair a second time: structure, bounds, nodes, glass, budgets, gate, travel, determinism."""
 
@@ -487,7 +506,7 @@ class GenerationTest(unittest.TestCase):
             self.assertAlmostEqual(lo[0], -W_ / 2, places=4, msg=aid)  # origin bottom-centre, x symmetric
             self.assertAlmostEqual(hi[0], W_ / 2, places=4, msg=aid)
             self.assertAlmostEqual(lo[1], 0.0, places=5, msg=aid)  # min y = 0
-            self.assertAlmostEqual(hi[1], H_, places=4, msg=aid)
+            self.assertAlmostEqual(hi[1], H_, delta=0.001, msg=aid)  # the wheel top is a 20-segment cylinder: a vertex rotation moves it by < 1 mm; the gate measures outer.height
             zlo, zhi = d["zRange"]
             self.assertAlmostEqual(lo[2], zlo, delta=0.0006, msg=aid)
             self.assertAlmostEqual(hi[2], zhi, delta=0.0006, msg=aid)
@@ -547,7 +566,7 @@ class GenerationTest(unittest.TestCase):
                 self.assertLessEqual(body["max"][1], 0.0701, aid)
                 self.assertLessEqual(max(abs(body["min"][0]), abs(body["max"][0])), 0.0501, aid)
                 self.assertEqual(body["materials"], ["BlackMatt"], aid)
-                self.assertAlmostEqual(slide["max"][1], d["outer"]["height"], places=4, msg=aid)
+                self.assertAlmostEqual(slide["max"][1], d["outer"]["height"], delta=0.001, msg=aid)
                 self.assertGreater(slide["max"][1] - slide["min"][1], 2.1, aid)
             elif d["mode"] == "POCKET":
                 self.assertEqual(body["materials"], ["SatinChrome"], aid)
@@ -573,9 +592,9 @@ class GenerationTest(unittest.TestCase):
             bar = next(b for b in S.rail_boxes(t, d["hole"]["width"], d["outer"]["width"], d["outer"]["height"], d["slideDepth"]) if b[0] == "rail-bar")
             underside = bar[1][1] - bar[2][1] / 2
             self.assertAlmostEqual(underside, d["outer"]["height"], places=6, msg=aid)
-            self.assertAlmostEqual(self.stats(aid)["max"][1], underside, places=4, msg=aid)  # nothing in the GLB reaches into the bar (the rail is not in the GLB)
+            self.assertAlmostEqual(self.stats(aid)["max"][1], underside, delta=0.001, msg=aid)  # (1 mm: a 20-segment wheel) nothing in the GLB reaches into the bar (the rail is not in the GLB)
             _, hi = TW.prim_bounds(doc, binary, "BlackMatt")
-            self.assertAlmostEqual(hi[1], underside, places=4, msg=aid)  # the wheels touch the bar's underside
+            self.assertAlmostEqual(hi[1], underside, delta=0.001, msg=aid)  # the wheels touch the bar's underside
             # the strap and the wheel overlap the bar in z (they hang from it) and sit behind its front face
             slide_hi_z = self.stats(aid)["nodes"]["Slide_Leaf"]["max"][2]
             self.assertAlmostEqual(slide_hi_z, bar[1][2] + bar[2][2] / 2, places=3, msg=aid)  # the pull's plane = the bar front (face + slide_depth)
@@ -669,6 +688,12 @@ class GenerationTest(unittest.TestCase):
             elif d["mode"] == "POCKET":
                 self.assertAlmostEqual(slide["travel"], outer_w - 0.04, delta=0.0006, msg=aid)
                 self.assertAlmostEqual(open_max, -outer_w / 2 + 0.04, delta=0.0006, msg=aid)  # the pull edge stays 4 cm in the hole
+                # the pull plate (SatinChrome in the moving node, a pull on each face) lies wholly on that 4 cm strip of the open leaf, so it can be grasped
+                doc, binary = C.parse_glb(self.glb(aid))
+                pull_lo, pull_hi = node_prim_bounds(doc, binary, "Slide_Leaf", "SatinChrome")
+                self.assertGreaterEqual(pull_lo[0] - slide["travel"], open_max - 0.04 - 0.0006, aid)  # inside the visible strip
+                self.assertLessEqual(pull_hi[0], node["max"][0] + 0.0006, aid)  # and on the leaf
+                self.assertAlmostEqual(pull_hi[0] - pull_lo[0], self.p["geometry"]["cep"]["pullWidth"], delta=0.0006, msg=aid)
             else:
                 self.assertAlmostEqual(slide["travel"], outer_w / 2, delta=0.0006, msg=aid)
                 ff, gg = self.p["geometry"]["surme"]["frameFace"], self.p["geometry"]["surme"]["panelGap"]
@@ -676,19 +701,34 @@ class GenerationTest(unittest.TestCase):
                 self.assertLess(open_max, 0.0, aid)  # and stands over the fixed panel on the left half
 
     def test_fixed_panel_overlaps_the_open_and_the_shut_panel_without_a_gap(self):
-        # sürme: shut, the two panels cover the opening from jamb to jamb with the meeting overlap
+        # sürme: shut, the two panels cover the opening from jamb to jamb with the meeting overlap. Both numbers are READ FROM THE GLB (the fixed `Sash` in `Body`
+        # and the moving node), never recomputed from the params.
         g = self.p["geometry"]["surme"]
         for a, d in self.each():
             if a["type"] != "surme":
                 continue
-            st = self.stats(a["assetId"])
-            ff, gg, ov = g["frameFace"], g["panelGap"], g["overlap"]
-            fixed_right = ff + gg + ov
-            self.assertAlmostEqual(st["nodes"]["Slide_Panel"]["min"][0], ff + gg, places=4)
-            self.assertAlmostEqual(fixed_right - st["nodes"]["Slide_Panel"]["min"][0], ov, places=4)
+            aid = a["assetId"]
+            doc, binary = C.parse_glb(self.glb(aid))
+            st = self.stats(aid)
+            fixed_lo, fixed_hi = node_prim_bounds(doc, binary, "Body", "Sash")
+            fixed_glass_lo, fixed_glass_hi = node_prim_bounds(doc, binary, "Body", "Glass")
+            moving = st["nodes"]["Slide_Panel"]
+            half = d["outer"]["width"] / 2
+            # shut: the fixed panel's right edge stands past the moving panel's left edge by the overlap, with no gap
+            self.assertAlmostEqual(fixed_hi[0] - moving["min"][0], g["overlap"], delta=0.0006, msg=aid)
+            self.assertGreater(fixed_hi[0], moving["min"][0], aid)
+            # the fixed panel starts at the left jamb and the moving panel ends at the right jamb: no gap to the frame either (only the panel gap)
+            self.assertAlmostEqual(fixed_lo[0], -half + g["frameFace"] + g["panelGap"], delta=0.0006, msg=aid)
+            self.assertAlmostEqual(moving["max"][0], half - g["frameFace"] - g["panelGap"], delta=0.0006, msg=aid)
+            # open: the moving panel travels `measured.slide.travel` and then stands over the fixed panel, still overlapping it by more than the meeting overlap
+            travel = self.receipt(aid)["measured"]["slide"]["travel"]
+            self.assertLess(moving["max"][0] - travel, fixed_hi[0], aid)
+            self.assertGreaterEqual(fixed_hi[0] - (moving["min"][0] - travel), g["overlap"], aid)
+            # the fixed panel's glass lies inside its sash (the pane is not what closes the gap)
+            self.assertLessEqual(fixed_glass_hi[0], fixed_hi[0], aid)
+            self.assertGreaterEqual(fixed_glass_lo[0], fixed_lo[0], aid)
 
 
-@unittest.skipUnless(BLENDER, "no local Blender")
 class GuardAndRenderTest(unittest.TestCase):
     ID = "kapi-cep-lake-90"
 
