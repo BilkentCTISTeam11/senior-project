@@ -201,6 +201,15 @@ describe('a sliding product has no swing arc (CV2-16g1b-0)', () => {
     }
   });
 
+  it('a delisted sliding product is treated as hinged: no DOOR_SLIDE_CLEARANCE zone either (CV2-16g1b-1a-i)', () => {
+    const items = [floorAt('f', 'crate', 1.4, 0.05), wallAt('w', 1.4, 0.05, 1)];
+    const opts = { previousOpeningProducts: new Map() };
+    const live = run(roomOf('INWARD_LEFT'), sceneOf(items, finish), [crate, shelf, slider()], opts);
+    expect(codes(live, 'DOOR_SLIDE_CLEARANCE')).toHaveLength(2);
+    const gone = run(roomOf('INWARD_LEFT'), sceneOf(items, finish), [crate, shelf, slider({ available: false })], opts);
+    expect(codes(gone, 'DOOR_SLIDE_CLEARANCE')).toEqual([]);
+  });
+
   it('judges an opening by its first finish, like the editor does, when a scene holds two', () => {
     const two = [{ openingId: 'door', productId: 'doorp' }, { openingId: 'door', productId: 'hinged2' }];
     const hinged2 = { ...doorProduct(), productId: 'hinged2' };

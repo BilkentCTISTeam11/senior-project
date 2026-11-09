@@ -1436,6 +1436,8 @@ function openingProductIssues(
         details: { openingId: opening.id },
       });
     if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR' || !('wallIndex' in opening)) continue;
+    // CV2-16g1b-1a-i: a delisted product is drawn as the procedural swinging leaf (and `slidingDoorIds` keeps its arc), so it has no slide zone.
+    if (spec.available === false) continue;
     const zones = effectiveDoorClearance(polygon, opening, spec);
     const changed = previous === undefined ? false : previous.get(opening.id) !== finish.productId;
     for (const p of placed) {
