@@ -2544,6 +2544,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready */
+        get: operations["AiProposeController_proposalReceipt_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/ai/propose": {
         parameters: {
             query?: never;
@@ -4901,6 +4918,12 @@ export interface components {
             rebind: boolean;
             vendorId: string;
         };
+        BriefImageDto: {
+            /** @description Base64 image bytes only (no data URL); at most 4 MB decoded input. */
+            data: string;
+            /** @enum {string} */
+            mediaType: "image/jpeg" | "image/png" | "image/webp";
+        };
         BulkReviewedDto: {
             ids: string[];
         };
@@ -7056,6 +7079,10 @@ export interface components {
             brief: string;
             /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
             existingSuggestions?: boolean;
+            /** @description Explicit consent to send photos to the AI provider; must be true when images are non-empty. */
+            imageConsent?: boolean;
+            /** @description Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored. */
+            images?: components["schemas"]["BriefImageDto"][];
             /**
              * @description AI-15: language of the designer notes (the UI language); default tr.
              * @enum {string}
@@ -12096,6 +12123,27 @@ export interface operations {
         };
         responses: {
             /** @description AlternativesResponse (see AI-06) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiProposeController_proposalReceipt_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                requestKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ProposalResponse (see AI-04) */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 optional parameters, no nullable field 1`] = `
+exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 1 optional material preference, no nullable field 1`] = `
 {
   "additionalProperties": false,
   "properties": {
@@ -55,6 +55,13 @@ exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 opt
         "DIM",
       ],
       "type": "string",
+    },
+    "materials": {
+      "items": {
+        "maxLength": 30,
+        "type": "string",
+      },
+      "type": "array",
     },
     "onTopic": {
       "type": "boolean",

@@ -10,6 +10,7 @@ import { AiUsageService } from '../ai-usage.service';
 import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
 import { AiError } from '../ai.errors';
 import { CandidateQueryService, displayText } from '../candidate-query.service';
+import { prepareBriefImages } from './brief-images';
 import { proposalInputHash } from './input-hash';
 import { ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned } from './pinned';
@@ -74,7 +75,9 @@ export class AiProposeService {
     }
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
     const locale = dto.locale ?? 'tr';
+    const photos = await prepareBriefImages(dto.images, dto.imageConsent, dto.mode);
     const inputHash = proposalInputHash({
+      imageDigests: photos.digests,
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
       // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
       existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
@@ -140,6 +143,7 @@ export class AiProposeService {
       const input: PipelineInput = {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
+        ...(photos.images.length ? { images: photos.images } : {}),
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
         finalChecks: async (scene) => {
@@ -152,6 +156,24 @@ export class AiProposeService {
     } finally {
       await lease.release();
     }
+  }
+
+  /** AI-24: receipt-only recovery; no body, photos, generation, lease or quota charge on this path. */
+  async proposalReceipt(userId: string, designId: string, requestKey: string): Promise<ProposalResponse> {
+    await this.designs.owned(userId, designId);
+    if (!/^[\x21-\x7e]{1,128}$/.test(requestKey))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid request key.' });
+    const receipt = await this.prisma.aiProposalReceipt.findUnique({
+      where: { userId_requestKey: { userId, requestKey } }, select: { id: true, proposalJson: true },
+    });
+    // The initial POST may still be in flight, or may never have arrived. Never replace it with a text-only proposal.
+    if (!receipt) throw new AiError('AI_BUSY');
+    const stored = StoredProposalSchema.parse(receipt.proposalJson);
+    if (stored.designId !== designId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
+    const ent = await this.entitlements.forUser(userId);
+    return ProposalResponseSchema.parse({
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+    });
   }
 
   private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, operationId: string, core: ProposalCore): Promise<ProposalResponse> {

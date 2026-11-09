@@ -629,6 +629,28 @@
         ],
         "type": "object"
       },
+      "BriefImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 image bytes only (no data URL); at most 4 MB decoded input.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
+        ],
+        "type": "object"
+      },
       "BulkReviewedDto": {
         "properties": {
           "ids": {
@@ -8430,6 +8452,18 @@
           "existingSuggestions": {
             "description": "AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).",
             "type": "boolean"
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send photos to the AI provider; must be true when images are non-empty.",
+            "type": "boolean"
+          },
+          "images": {
+            "description": "Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored.",
+            "items": {
+              "$ref": "#/components/schemas/BriefImageDto"
+            },
+            "maxItems": 10,
+            "type": "array"
           },
           "locale": {
             "description": "AI-15: language of the designer notes (the UI language); default tr.",
@@ -18623,6 +18657,43 @@
           }
         ],
         "summary": "Code-only \"başka öner\" for one slot of a stored proposal: product ids and prices, no model call, no allowance",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+      "get": {
+        "operationId": "AiProposeController_proposalReceipt_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requestKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready",
         "tags": [
           "ai"
         ]

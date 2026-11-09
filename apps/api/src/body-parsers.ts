@@ -15,6 +15,13 @@ const express = createRequire(createRequire(__filename).resolve('@nestjs/platfor
 /** Exactly `PUT /api/v1/designs/:id` and `POST /api/v1/designs/:id/check`: the design save body (CV3-01a Part F). */
 const DESIGN_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}(\/check)?$/;
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
+export const PROPOSE_BODY_LIMIT = 16 * 1024 * 1024;
+const PROPOSE_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}\/ai\/propose$/;
+
+/** Only the photo-bearing proposal request gets the 16 MB JSON allowance. */
+export function isProposeBodyRoute(method: string, path: string): boolean {
+  return method === 'POST' && PROPOSE_ROUTE.test(path);
+}
 
 export function isDesignBodyRoute(method: string, path: string): boolean {
   const match = DESIGN_ROUTE.exec(path);
@@ -44,12 +51,17 @@ export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean 
 /**
  * Body parsing for the whole API, used by `main.ts` and the e2e app. Create the app with `bodyParser: false`: JSON is
  * capped at 100 kB, except the two design routes above at `DESIGN_BODY_LIMIT` (192 kB); body-parser skips a body that
- * an earlier parser already read. A body over its limit is a JSON 413 `PAYLOAD_TOO_LARGE` (these parsers run before
+ * an earlier parser already read. The photo-bearing propose POST alone allows 16 MB. A body over its limit is a JSON 413 `PAYLOAD_TOO_LARGE` (these parsers run before
  * Nest's exception filter). The scoped parser is wrapped, so its handler is never named `jsonParser`, the name Nest
  * looks for when deciding whether to add its own global parser. A JSON body nested deeper than 64 levels is a JSON 400
  * `PAYLOAD_TOO_DEEP`.
  */
 export function configureBodyParsers(app: INestApplication): void {
+  const proposeJson = express.json({ limit: PROPOSE_BODY_LIMIT });
+  app.use(function proposeBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (isProposeBodyRoute(req.method, req.path)) proposeJson(req, res, next);
+    else next();
+  });
   const designJson = express.json({ limit: DESIGN_BODY_LIMIT });
   app.use(function designBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isDesignBodyRoute(req.method, req.path)) designJson(req, res, next);
@@ -60,6 +72,11 @@ export function configureBodyParsers(app: INestApplication): void {
   app.use(function bodyTooLarge(err: { type?: string } | undefined, _req: Request, res: Response, next: NextFunction) {
     if (err?.type !== 'entity.too.large') return next(err);
     res.status(413).json({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
+  });
+  app.use(function invalidJson(err: { type?: string } | undefined, _req: Request, res: Response, next: NextFunction) {
+    if (err?.type !== 'entity.parse.failed') return next(err);
+    // body-parser's SyntaxError carries the entire raw body. Never pass photo bytes to exception loggers.
+    res.status(400).json({ statusCode: 400, code: 'INVALID_JSON', message: 'The request body is not valid JSON.' });
   });
   // CV3-01b-1 review: a body nested deeper than MAX_BODY_DEPTH is a 400 before any pipe or handler sees it (never 500).
   app.use(function bodyTooDeep(req: Request, res: Response, next: NextFunction) {

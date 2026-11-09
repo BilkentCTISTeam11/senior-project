@@ -1,14 +1,23 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
+import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
   @ApiProperty({ description: 'TRY, hard ceiling for what the AI adds' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) @Max(10_000_000) max!: number;
+}
+
+export class BriefImageDto {
+  @ApiProperty({ enum: ['image/jpeg', 'image/png', 'image/webp'] })
+  @IsIn(['image/jpeg', 'image/png', 'image/webp']) mediaType!: 'image/jpeg' | 'image/png' | 'image/webp';
+
+  @ApiProperty({ description: 'Base64 image bytes only (no data URL); at most 4 MB decoded input.', maxLength: BRIEF_IMAGE_MAX_BASE64_LENGTH })
+  @IsString() @MaxLength(BRIEF_IMAGE_MAX_BASE64_LENGTH) data!: string;
 }
 
 export class ProposeDto {
@@ -19,6 +28,13 @@ export class ProposeDto {
   @IsInt() @Min(0) baseVersion!: number;
 
   @ApiProperty({ description: '1..2000 characters after normalisation (raw input up to 8000)' }) @IsString() @Length(1, 8000) brief!: string;
+
+  @ApiPropertyOptional({ type: [BriefImageDto], maxItems: 10, description: 'Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => BriefImageDto) images?: BriefImageDto[];
+
+  @ApiPropertyOptional({ description: 'Explicit consent to send photos to the AI provider; must be true when images are non-empty.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.imageConsent)
+  @IsOptional() @IsBoolean() imageConsent?: boolean;
 
   @ApiPropertyOptional({ type: PriceBandDto, description: 'AI-14 F8: absent = no budget (the AI picks what fits the design best).' })
   @IsOptional() @ValidateNested() @Type(() => PriceBandDto) priceBand?: PriceBandDto;

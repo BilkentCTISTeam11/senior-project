@@ -19,7 +19,7 @@ const requestSchema = z.object({
   schema: z.record(z.string(), z.json()),
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
-    // AI-22: only listing accepts server-read, downscaled raster images, within the shared byte envelope.
+    // AI-24: listing and brief accept bounded server-reencoded raster images only.
     content: z.array(z.discriminatedUnion('type', [
       z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict(),
       z.object({ type: z.literal('image'), source: z.object({
@@ -70,9 +70,12 @@ export class AiClient {
     if (!parsed.success || typeof request.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
     const input = parsed.data;
     const images = input.messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
-    if (images.length && (input.feature !== 'listing' || images.length > 4)) throw new AiError('AI_REQUEST_INVALID');
+    const imageLimit = input.feature === 'brief' ? 10 : input.feature === 'listing' ? 4 : 0;
+    if (images.length > imageLimit) throw new AiError('AI_REQUEST_INVALID');
     if (input.maxTokens > AI_TOKEN_CAPS[input.feature]) throw new AiError('AI_REQUEST_INVALID');
-    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 1_048_576) throw new AiError('AI_INPUT_TOO_LARGE');
+    // Ten bounded brief images need a larger in-memory envelope; text-only and listing requests keep their old cap.
+    const byteLimit = input.feature === 'brief' && images.length > 0 ? 3 * 1024 * 1024 : 1_048_576;
+    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > byteLimit) throw new AiError('AI_INPUT_TOO_LARGE');
     const { key, model, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
     assertAiModelPriced(model);
