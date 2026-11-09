@@ -193,3 +193,17 @@ Beyaz is the base. Antrasit is +15% and altın meşe +20%, both rounded to 50.
 7. **Scope.** All 33 products stay in one set (`g2a`), because the owner asked for variety. The generator cost is the same.
 8. **Prices.** The §2 table is the owner-facing proposal, and it is shown on the render sheet for approval with the "low for large sizes" note.
 9. **Gate fixture.** A 70 mm frame with denizlik at z ∈ [−0.08, +0.08] passes the inward and outward limits. Gate test.
+
+## 9. Owner decision 2026-11-09: a picked window keeps the opening's sill (overrides §8.4)
+
+Owner: "Bence mevcut yükseklik korunsun."
+
+- `effectiveFit` (`packages/scene-engine/src/openingProducts.ts`) uses the opening's current `sillHeight` for a WINDOW opening and ignores `spec.sillHeight`. Doors keep today's rule: the spec sill, 0 for doors.
+- If the kept sill plus the product's outer height no longer fits under the ceiling, the existing `validateOpeningResize` result applies (`blocked: TOO_TALL`). The sill is never lowered silently.
+- The product's `sill_height` (0.90) stays in `product_opening_specs`, because the gate requires it for windows. It is the recommended sill, and it is not applied on pick.
+- The window branch of the §8.4 picker note goes, because a window pick no longer changes the sill. The door note is unchanged.
+- Tests:
+  - a window pick on an opening at sill 1.5 keeps 1.5;
+  - the default 1.2 × 1.2 opening at sill 0.9 picking a 1.5 × 1.42 window keeps 0.9;
+  - a pick that is too tall with the kept sill gives `TOO_TALL`;
+  - the door rule is unchanged.
