@@ -80,6 +80,8 @@ const RequestSchema = z
     essential: z.boolean().optional(),
   })
   .strict();
+// CV2-16g1b-3: CURTAIN_NOT_ON_WINDOW now also passes over an outer-wall door that can carry a rail; the AI only places curtains on windows
+// (`code-placed`, `candidates`), so the soft-code stays and means the same for it.
 const unsafeCodes = new Set([
   'DOOR_SWING',
   'DOOR_CLEARANCE',

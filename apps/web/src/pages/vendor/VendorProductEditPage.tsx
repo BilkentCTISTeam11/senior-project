@@ -1,5 +1,5 @@
 import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
-import { OpeningSpecFields, openingSpecProblems } from '../../vendor/OpeningSpecFields';
+import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import { VendorListingAssistant, type ListingDraft } from '../../vendor/components/VendorListingAssistant';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
@@ -194,7 +194,8 @@ function inputFromForm(form: ProductFormState): ProductInput {
                 }),
           }
         : undefined,
-    opening: form.kind === 'OBJECT' ? (form.opening ?? null) : undefined,
+    // CV2-16g1b-1a-i: only the vendor-writable fields (never `productId` or the importer-only `slideMode` the row was hydrated with).
+    opening: form.kind === 'OBJECT' ? (form.opening ? openingSpecBody(form.opening) : null) : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,

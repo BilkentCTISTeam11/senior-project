@@ -158,14 +158,16 @@ describe('CV2-16d1-lite gate: the opening block', () => {
     expect(gate(window).reasons).toContain('opening_sill_missing');
   });
 
-  it('admits a sliding door with a slide depth and stack hint; the schema refuses a deeper one', () => {
+  it('admits a sliding door with a slide depth, stack hint and mode; the schema refuses a deeper one', () => {
+    // The default bounds stand in the wall (max z 0.03), so the measured slide depth reads the 0.01 floor.
     const sliding = (depth: number) =>
       edit((r) => {
         r.opening!.operation = 'SLIDING';
         r.opening!.slideDepth = depth;
         r.opening!.stackHint = 'RIGHT';
+        r.opening!.slideMode = 'IN_FRAME';
       });
-    expect(gate(sliding(0.2)).reasons).toEqual([]);
+    expect(gate(sliding(0.01)).reasons).toEqual([]);
     // The schema already refuses a slide depth above the DB limit of 0.30.
     expect(RecordSchema.safeParse(sliding(0.35)).success).toBe(false);
   });
@@ -217,6 +219,26 @@ describe('CV2-16d1-lite gate: the opening block', () => {
     ['opening_slide_only', (r: CatalogRecord) => (r.opening!.slideDepth = 0.2)],
     ['opening_slide_only', (r: CatalogRecord) => (r.opening!.stackHint = 'LEFT')],
     ['opening_sliding_incomplete', (r: CatalogRecord) => (r.opening!.operation = 'SLIDING')],
+    // CV2-16g1b-1a-i: every SLIDING record names its mode; a mode needs SLIDING.
+    [
+      'opening_slide_mode_missing',
+      (r: CatalogRecord) => {
+        r.opening!.operation = 'SLIDING';
+        r.opening!.slideDepth = 0.01;
+      },
+    ],
+    ['opening_slide_mode_only', (r: CatalogRecord) => (r.opening!.slideMode = 'IN_FRAME')],
+    [
+      'opening_slide_mode_invalid',
+      (r: CatalogRecord) => {
+        r.opening!.type = 'WINDOW';
+        r.categorySlug = 'pencere';
+        r.opening!.sillHeight = 0.9;
+        r.opening!.operation = 'SLIDING';
+        r.opening!.slideDepth = 0.01;
+        r.opening!.slideMode = 'POCKET';
+      },
+    ],
     ['opening_material_names_missing', (r: CatalogRecord) => (r.opening!.materialNames = [])],
     [
       'opening_origin_rule',
@@ -290,6 +312,96 @@ describe('CV2-16d1-lite gate: the opening block', () => {
   });
 });
 
+describe('CV2-16g1b-1a-i gate: the sliding modes', () => {
+  /** A sliding door of the given mode with consistent measures; `bounds` z and `depth` are what the mode rules read. */
+  const sliding = (
+    mode: 'SURFACE' | 'POCKET' | 'IN_FRAME',
+    z: [number, number],
+    depth: number,
+    outer = { width: 1.04, height: 2.17, depth: 0.13 },
+  ) =>
+    edit((r) => {
+      r.opening!.operation = 'SLIDING';
+      r.opening!.slideMode = mode;
+      r.opening!.slideDepth = depth;
+      r.opening!.stackHint = 'LEFT';
+      // dimensions, bounds and the scale basis agree (the gate cross-checks them); the depth is the measured z extent.
+      const dims = { width: outer.width, height: outer.height, depth: z[1] - z[0] };
+      r.dimensions = dims;
+      r.scaleBasis!.values = { ...dims };
+      r.primary!.bounds = {
+        min: [-dims.width / 2, 0, z[0]],
+        max: [dims.width / 2, dims.height, z[1]],
+      };
+    });
+  const barn = (
+    over: Partial<{
+      z: [number, number];
+      depth: number;
+      outer: { width: number; height: number; depth: number };
+    }> = {},
+  ) =>
+    sliding(
+      'SURFACE',
+      over.z ?? [0.07, 0.145],
+      over.depth ?? 0.1,
+      over.outer ?? { width: 1.0, height: 2.2, depth: 0.075 },
+    );
+
+  it('admits a barn (leaf 1.00 x 2.20 over a 0.90 x 2.10 hole), a pocket door and a sliding unit', () => {
+    expect(gate(barn()).reasons).toEqual([]);
+    expect(gate(sliding('POCKET', [-0.02, 0.02], 0.01)).reasons).toEqual([]);
+    expect(gate(sliding('IN_FRAME', [-0.06, 0.06], 0.01)).reasons).toEqual([]);
+    expect(RecordSchema.safeParse(sliding('SURFACE', [0.07, 0.145], 0.1)).success).toBe(true);
+  });
+
+  it('refuses an unknown mode at the schema and an out-of-range overhang or a wrong depth at the gate', () => {
+    const bad = barn();
+    (bad.opening as { slideMode: string }).slideMode = 'BARN';
+    expect(RecordSchema.safeParse(bad).success).toBe(false);
+    // Overhang: a barn leaf needs 0.08-0.14 more width and 0.05-0.20 more height than its hole.
+    expect(gate(barn({ outer: { width: 0.97, height: 2.2, depth: 0.075 } })).reasons).toContain(
+      'opening_nominal_invalid',
+    );
+    expect(gate(barn({ outer: { width: 1.05, height: 2.2, depth: 0.075 } })).reasons).toContain(
+      'opening_nominal_invalid',
+    );
+    expect(gate(barn({ outer: { width: 1.0, height: 2.12, depth: 0.075 } })).reasons).toContain(
+      'opening_nominal_invalid',
+    );
+    expect(gate(barn({ outer: { width: 1.0, height: 2.35, depth: 0.075 } })).reasons).toContain(
+      'opening_nominal_invalid',
+    );
+    // The same overhang on a non-SURFACE sliding record keeps the 0.20 frame rule only.
+    expect(
+      gate(sliding('IN_FRAME', [-0.06, 0.06], 0.01, { width: 1.0, height: 2.2, depth: 0.12 }))
+        .reasons,
+    ).toEqual([]);
+    // slide_depth is max z - 0.05 within 5 mm.
+    expect(gate(barn({ depth: 0.09 })).reasons).toEqual([]);
+    expect(gate(barn({ depth: 0.2 })).reasons).toContain('opening_slide_depth_mismatch');
+    expect(gate(barn({ depth: 0.05 })).reasons).toContain('opening_slide_depth_mismatch');
+    // A model inside the wall reads the 0.01 floor.
+    expect(gate(sliding('IN_FRAME', [-0.06, 0.06], 0.05)).reasons).toContain(
+      'opening_slide_depth_mismatch',
+    );
+  });
+
+  it('keeps a pocket leaf inside the wall (|z| <= 0.04)', () => {
+    expect(gate(sliding('POCKET', [-0.05, 0.02], 0.01)).reasons).toContain(
+      'opening_pocket_z_extent',
+    );
+    expect(gate(sliding('POCKET', [-0.02, 0.05], 0.01)).reasons).toContain(
+      'opening_pocket_z_extent',
+    );
+    expect(gate(sliding('POCKET', [-0.04, 0.04], 0.01)).reasons).toEqual([]);
+  });
+
+  it('leaves every non-sliding record untouched (no new code for hinged doors and windows)', () => {
+    expect(gate(openingRecord()).reasons).toEqual([]);
+  });
+});
+
 describe('CV2-16d1 opening spec writer rule', () => {
   const door = { categorySlug: 'kapi', mount: 'wall', anchorType: 'WALL' };
   const nominal = { width: 0.9, height: 2.1 };
@@ -304,6 +416,7 @@ describe('CV2-16d1 opening spec writer rule', () => {
       sillHeight: 0,
       slideDepth: null,
       stackHint: null,
+      slideMode: null,
     });
     expect(
       openingSpecOf({
@@ -325,6 +438,7 @@ describe('CV2-16d1 opening spec writer rule', () => {
       sillHeight: 0.9,
       slideDepth: null,
       stackHint: null,
+      slideMode: null,
     });
     expect(
       openingSpecOf({
@@ -337,7 +451,28 @@ describe('CV2-16d1 opening spec writer rule', () => {
           stackHint: 'LEFT',
         },
       }),
-    ).toMatchObject({ slideDepth: 0.2, stackHint: 'LEFT' });
+    ).toMatchObject({ slideDepth: 0.2, stackHint: 'LEFT', slideMode: null });
+  });
+  it('carries slideMode to the row and refuses a mode on a non-sliding operation', () => {
+    expect(
+      openingSpecOf({
+        ...door,
+        opening: {
+          type: 'DOOR',
+          operation: 'SLIDING',
+          nominal,
+          slideDepth: 0.1,
+          stackHint: 'LEFT',
+          slideMode: 'SURFACE',
+        },
+      }),
+    ).toMatchObject({ slideMode: 'SURFACE', clearWidth: 0.9, clearHeight: 2.1 });
+    expect(() =>
+      openingSpecOf({
+        ...door,
+        opening: { type: 'DOOR', operation: 'SINGLE_LEAF', nominal, slideMode: 'POCKET' },
+      }),
+    ).toThrow('opening_slide_mode_only');
   });
   it('never writes a NULL sill for a window', () => {
     expect(() =>

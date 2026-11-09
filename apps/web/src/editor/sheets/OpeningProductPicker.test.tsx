@@ -61,7 +61,8 @@ afterEach(() => {
 });
 
 type Apply = (product: EditorProduct | null, patch: unknown) => Promise<boolean>;
-async function renderPicker(apply: Apply, target = opening, ctx = context, name = 'Ahşap kapı') {
+type PickerOpening = Omit<typeof opening, 'type'> & { type: 'DOOR' | 'WINDOW' };
+async function renderPicker(apply: Apply, target: PickerOpening = opening, ctx = context, name = 'Ahşap kapı') {
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -178,4 +179,67 @@ it('names the other designs of the room', async () => {
     );
   });
   expect(texts()).toContain('2 diğer tasarım bu odayı kullanıyor');
+});
+
+// CV2-16g2a (spec rev 2 section 8.4): a window product's spec sill (the denizlik, 0.90 m) is applied on pick, so the card says so first.
+const pvcWindow: EditorProduct = {
+  ...door,
+  id: '00000000-0000-4000-8000-0000000000w9',
+  slug: 'pvc-pencere',
+  name: 'PVC Pencere, Tek Kanat Vasistas, Beyaz — 90 × 120 cm',
+  width: 0.9,
+  height: 1.22,
+  opening: {
+    productId: '00000000-0000-4000-8000-0000000000w9',
+    openingType: 'WINDOW',
+    operation: 'TILT_TURN',
+    clearWidth: 0.9,
+    clearHeight: 1.2,
+    sillHeight: 0.9,
+  },
+};
+const windowOpening = { id: 'o1', type: 'WINDOW' as const, width: 0.9, height: 1.22, sillHeight: 0.9, offset: 1, swing: 'NONE' as const };
+const withWindow = () =>
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [pvcWindow] : { items: [pvcWindow], page: 1, pageSize: 40, total: 1 },
+  );
+
+it('a window pick keeps the sill of the opening: no sill note, and the patch carries the opening sill, not the spec sill (section 9)', async () => {
+  withWindow();
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...windowOpening, height: 1.2, sillHeight: 0.6 }, context, pvcWindow.name);
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+  expect(texts()).not.toContain('Yerden yükseklik');
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: pvcWindow.id }), expect.objectContaining({ height: 1.22, sillHeight: 0.6 }));
+});
+
+it('a RESIZE pick of a window (a 1.5 m window into the default 1.2 x 1.2 opening at sill 0.9) keeps the sill and applies the new size', async () => {
+  const wide = {
+    ...pvcWindow,
+    name: 'PVC Pencere, Çift Kanat, Beyaz — 150 × 140 cm',
+    width: 1.5,
+    height: 1.42,
+    opening: { ...pvcWindow.opening!, operation: 'DOUBLE_LEAF' as const, clearWidth: 1.5, clearHeight: 1.4 },
+  };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [wide] : { items: [wide], page: 1, pageSize: 40, total: 1 },
+  );
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...windowOpening, width: 1.2, height: 1.2, sillHeight: 0.9 }, context, wide.name);
+  expect(texts()).toContain('Oda ölçüsü değişir');
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(
+    expect.objectContaining({ id: wide.id }),
+    expect.objectContaining({ width: 1.5, height: 1.42, sillHeight: 0.9 }),
+  );
+});
+
+it('a window product on an opening that already has its sill says nothing about the sill', async () => {
+  withWindow();
+  await renderPicker(async () => true, windowOpening, context, pvcWindow.name);
+  expect(texts()).toContain('Tam uyar');
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+  expect(texts()).not.toContain('Yerden yükseklik');
 });

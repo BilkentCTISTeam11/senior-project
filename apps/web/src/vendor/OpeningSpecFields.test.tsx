@@ -3,7 +3,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import i18n from '../i18n';
-import { OpeningSpecFields, openingSpecProblems } from './OpeningSpecFields';
+import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from './OpeningSpecFields';
 import { type OpeningSpec } from './products.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,4 +82,23 @@ it('shows the track depth and stack side only for a sliding product and clears t
   });
   expect(container.textContent).not.toContain('Sürgü rayı derinliği (cm)');
   expect(stored()).toMatchObject({ operation: 'SINGLE_LEAF', slideDepth: null, stackHint: null });
+});
+
+it('sends only the vendor fields: never productId or the importer-only slideMode (CV2-16g1b-1a-i), nulls kept', () => {
+  const hydrated = {
+    productId: 'p',
+    openingType: 'DOOR',
+    operation: 'SLIDING',
+    clearWidth: 0.9,
+    clearHeight: 2.1,
+    sillHeight: 0,
+    slideDepth: 0.1,
+    stackHint: null,
+    slideMode: 'SURFACE',
+  } as unknown as OpeningSpec;
+  const body = openingSpecBody(hydrated);
+  expect(body).toEqual({ openingType: 'DOOR', operation: 'SLIDING', clearWidth: 0.9, clearHeight: 2.1, sillHeight: 0, slideDepth: 0.1, stackHint: null });
+  expect('slideMode' in body).toBe(false);
+  expect('productId' in body).toBe(false);
+  expect(openingSpecBody({ openingType: 'WINDOW', operation: 'FIXED' })).toEqual({ openingType: 'WINDOW', operation: 'FIXED' });
 });
