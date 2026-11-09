@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import {
   bindDoors,
+  bindWindows,
   floorChoice,
   lightnessOfRgb,
   loadDoorProducts,
+  loadWindowProducts,
   suggestFloors,
   withFloor,
   withOpeningProduct,
@@ -146,6 +148,49 @@ describe('bindDoors', () => {
     expect(glass.rows.find((r) => r.openingId === 'hall')).toMatchObject({ status: 'bound', slug: 'camli-ic-kapi' });
   });
 
+  describe('balcony doors (--balcony-door-style)', () => {
+    const balcony = (n: number, width: number, over: Partial<DoorProduct> = {}) =>
+      door(n, `pvc-balkon-kapisi-beyaz-${Math.round(width * 100)}-220-cm-x${n}`, width, { height: 2.22, ...over });
+    const B80 = balcony(61, 0.8);
+    const B90 = balcony(62, 0.9);
+
+    it('are not offered by default (style amerikan-panel keeps its behaviour)', () => {
+      const out = rows([...FAMILY, B80, B90], { tolerance: 0.2 });
+      expect(out.rows.find((r) => r.openingId === 'hall')!.slug).toBe('amerikan-panel-76');
+      expect(out.rows.find((r) => r.openingId === 'balcony')!.reason).toMatch(/no DOUBLE_LEAF/);
+    });
+
+    it('are offered with a balcony style, for any leaf count, ranked with the others by fit', () => {
+      const wide = RoomDocumentSchema.parse({ ...room, openings: [opening('bal', 'DOOR', 0.9, 2.22, 0, 5)] });
+      const out = bindDoors(wide, scene(), [...FAMILY, B80, B90], { balconyStyle: 'beyaz', tolerance: 0.05 });
+      expect(out.rows[0]).toMatchObject({ status: 'bound', slug: B90.slug, fit: 'EXACT' });
+      expect(out.scene.openings).toEqual([{ openingId: 'bal', productId: B90.id }]);
+    });
+
+    it('rank a regular door that fits before a balcony door, which stays the fallback', () => {
+      const r = RoomDocumentSchema.parse({ ...room, openings: [opening('h', 'DOOR', 0.9, 2.12, 0, 1)] });
+      const out = bindDoors(r, scene(), [B90, ...FAMILY], { balconyStyle: 'beyaz', tolerance: 0.1 });
+      expect(out.rows[0]!.slug).toBe('amerikan-panel-76'); // dW +1.6 / dH -1.4 cm beats the balcony door's dH +10
+      const only = bindDoors(r, scene(), [B90], { balconyStyle: 'beyaz', tolerance: 0.1 });
+      expect(only.rows[0]!.reason).toMatch(/BALCONY door product/);
+    });
+
+    it('skip the 134x233 balcony opening with the size the editor would resize it to', () => {
+      const out = rows([B80, B90], { style: 'no-match', balconyStyle: 'beyaz', tolerance: 0.13 });
+      const bal = out.rows.find((r) => r.openingId === 'balcony')!;
+      expect(bal.status).toBe('skipped');
+      expect(bal.reason).toMatch(/nearest is pvc-balkon-kapisi-beyaz-90-220-cm-x62 90x222 cm \(off by -44\/-11 cm\)/);
+      expect(bal.dWidth).toBeCloseTo(-0.44, 6);
+    });
+
+    it('--door-style balkon also reaches them, and the balcony style must match the slug', () => {
+      const wide = RoomDocumentSchema.parse({ ...room, openings: [opening('bal', 'DOOR', 1.34, 2.22, 0, 5)] });
+      const big = balcony(63, 1.34);
+      expect(bindDoors(wide, scene(), [big], { style: 'balkon' }).rows[0]).toMatchObject({ status: 'bound', slug: big.slug });
+      expect(bindDoors(wide, scene(), [big], { style: 'zzz', balconyStyle: 'antrasit' }).rows[0]!.status).toBe('skipped');
+    });
+  });
+
   it('keeps a door the design already has a product on', () => {
     const s = scene({ openings: [{ openingId: 'hall', productId: uuid(99) }] });
     const hall = rows(FAMILY, {}, s).rows.find((r) => r.openingId === 'hall')!;
@@ -233,6 +278,107 @@ describe('floor', () => {
   });
 });
 
+const win = (n: number, op: 'FIXED' | 'TILT_TURN' | 'DOUBLE_LEAF', w: number, h: number, colour = 'beyaz', over: Partial<DoorProduct> = {}): DoorProduct => ({
+  id: uuid(n),
+  slug: `pvc-pencere-${op.toLowerCase()}-${colour}-${Math.round(w * 100)}-${Math.round(h * 100)}`,
+  name: `win ${n}`,
+  width: w,
+  height: h + 0.02,
+  available: true,
+  asset: { glbUrl: 'https://a/w.glb' },
+  opening: { openingType: 'WINDOW', operation: op, clearWidth: w, clearHeight: h, sillHeight: 0.9 },
+  ...over,
+});
+const WINDOWS = [
+  win(101, 'FIXED', 0.6, 1.2), win(102, 'FIXED', 0.9, 1.2), win(103, 'FIXED', 1.2, 1.2),
+  win(104, 'TILT_TURN', 0.6, 1.2), win(105, 'TILT_TURN', 0.9, 1.2), win(106, 'TILT_TURN', 0.9, 1.4),
+  win(107, 'DOUBLE_LEAF', 1.2, 1.2), win(108, 'DOUBLE_LEAF', 1.5, 1.4), win(109, 'DOUBLE_LEAF', 1.8, 1.4),
+  win(110, 'DOUBLE_LEAF', 1.5, 1.4, 'antrasit'),
+];
+const winRoom = (...os: ReturnType<typeof opening>[]) =>
+  RoomDocumentSchema.parse({ ...room, openings: os.map((o) => ({ ...o, sillHeight: o.sillHeight })) });
+
+describe('bindWindows', () => {
+  it('only looks at WINDOW openings', () => {
+    expect(bindWindows(room, scene(), WINDOWS).rows.map((r) => r.openingId)).toEqual(['win']);
+  });
+
+  it('a window wider than 1.2 m takes DOUBLE_LEAF first (best fit), keeps the scanned sill and reports the spec one', () => {
+    const r = winRoom({ ...opening('w', 'WINDOW', 1.46, 1.42), sillHeight: 0.79 });
+    const out = bindWindows(r, scene(), WINDOWS, { tolerance: 0.05 });
+    expect(out.rows[0]).toMatchObject({ status: 'bound', slug: 'pvc-pencere-double_leaf-beyaz-150-140', fit: 'FIT', sillHeight: 0.79, specSillHeight: 0.9 });
+    expect(out.rows[0]!.dWidth).toBeCloseTo(0.04, 6);
+    expect(out.rows[0]!.dHeight).toBeCloseTo(0, 6);
+    expect(out.rows[0]!.sillNote).toBe('sill 79 cm as scanned (kept), product spec 90 cm (the editor on this branch takes the spec sill, main keeps the opening\'s current one)');
+    expect(out.scene.openings).toEqual([{ openingId: 'w', productId: uuid(108) }]);
+  });
+
+  it('a window of 1.2 m or less takes TILT_TURN first, then FIXED when no tilt-turn fits; EXACT beats a smaller gap', () => {
+    const exact = bindWindows(winRoom({ ...opening('w', 'WINDOW', 0.9, 1.22), sillHeight: 0.9 }), scene(), WINDOWS, { tolerance: 0.05 });
+    expect(exact.rows[0]).toMatchObject({ slug: 'pvc-pencere-tilt_turn-beyaz-90-120', fit: 'EXACT' });
+    expect(exact.rows[0]!.sillNote).toMatch(/same as the product spec/);
+    // 1.2 x 1.22: no tilt-turn within 5 cm -> the FIXED 120x120 (exactly 1.2 is not "wider than 1.2")
+    const fixed = bindWindows(winRoom(opening('w', 'WINDOW', 1.2, 1.22)), scene(), WINDOWS, { tolerance: 0.05 });
+    expect(fixed.rows[0]).toMatchObject({ status: 'bound', slug: 'pvc-pencere-fixed-beyaz-120-120', fit: 'EXACT' });
+    // a wide window never takes TILT_TURN even when it is the closer size
+    const wide = bindWindows(winRoom(opening('w', 'WINDOW', 1.25, 1.22)), scene(), [win(1, 'TILT_TURN', 1.25, 1.2)], { tolerance: 0.05 });
+    expect(wide.rows[0]!.status).toBe('skipped');
+  });
+
+  it('prefers the operation tier over a closer size in a later tier', () => {
+    // opening 1.3 x 1.22 (wide): DOUBLE_LEAF 120x120 is 10 cm off, FIXED would be nearer only if it existed; with tolerance 0.1 the tier wins
+    const out = bindWindows(winRoom(opening('w', 'WINDOW', 1.3, 1.22)), scene(), [win(1, 'DOUBLE_LEAF', 1.2, 1.2), win(2, 'FIXED', 1.3, 1.2)], { tolerance: 0.1 });
+    expect(out.rows[0]!.slug).toBe('pvc-pencere-double_leaf-beyaz-120-120');
+  });
+
+  it('filters by --window-style (default beyaz)', () => {
+    const r = winRoom(opening('w', 'WINDOW', 1.5, 1.42));
+    expect(bindWindows(r, scene(), WINDOWS).rows[0]!.slug).toContain('beyaz');
+    expect(bindWindows(r, scene(), WINDOWS, { style: 'ANTRASIT' }).rows[0]!.slug).toContain('antrasit');
+    expect(bindWindows(r, scene(), WINDOWS, { style: 'mese' }).rows[0]!.reason).toMatch(/no available 3D DOUBLE_LEAF\/FIXED window product with "mese"/);
+  });
+
+  it('skips a misfit with the size the editor would resize the opening to', () => {
+    const r = winRoom({ ...opening('w', 'WINDOW', 1.38, 1.56), sillHeight: 0.79 });
+    const out = bindWindows(r, scene(), WINDOWS, { tolerance: 0.13 });
+    expect(out.rows[0]).toMatchObject({ status: 'skipped', fit: null, productId: null });
+    expect(out.rows[0]!.reason).toMatch(/nearest is pvc-pencere-double_leaf-beyaz-150-140 150x142 cm \(off by \+12\/-14 cm\)/);
+    expect(out.rows[0]!.reason).toMatch(/editor would resize the opening to 150x142 cm/);
+    expect(out.rows[0]!.dWidth).toBeCloseTo(0.12, 6);
+    expect(out.rows[0]!.sillNote).toMatch(/^sill 79 cm as scanned/);
+    expect(out.scene.openings ?? []).toEqual([]);
+  });
+
+  it('ignores door products, unavailable and model-less windows; keeps a window that already has a product', () => {
+    const r = winRoom(opening('w', 'WINDOW', 0.9, 1.22));
+    const bad = [
+      win(1, 'TILT_TURN', 0.9, 1.2, 'beyaz', { opening: { openingType: 'DOOR', operation: 'SINGLE_LEAF' } }),
+      win(2, 'TILT_TURN', 0.9, 1.2, 'beyaz', { available: false }),
+      win(3, 'TILT_TURN', 0.9, 1.2, 'beyaz', { asset: null }),
+    ];
+    expect(bindWindows(r, scene(), bad).rows[0]!.status).toBe('skipped');
+    const kept = bindWindows(r, scene({ openings: [{ openingId: 'w', productId: uuid(99) }] }), WINDOWS);
+    expect(kept.rows[0]!.reason).toMatch(/already has a window product/);
+    expect(kept.scene.openings).toEqual([{ openingId: 'w', productId: uuid(99) }]);
+  });
+});
+
+describe('loadWindowProducts', () => {
+  it('lists category pencere with the picker filters and keeps only available WINDOW specs', async () => {
+    const paths: string[] = [];
+    const api: ApiLike = {
+      async call<T>(_m: string, path: string) {
+        paths.push(path);
+        if (path.startsWith('/products?')) return { items: [{ id: WINDOWS[0]!.id, family: null }], total: 1 } as T;
+        return [WINDOWS[0], door(1, 'amerikan-panel-x', 0.9)] as T;
+      },
+    };
+    const out = await loadWindowProducts(api);
+    expect(paths[0]).toMatch(/^\/products\?category=pencere&pageSize=60&page=1&kind=OBJECT&has3d=true$/);
+    expect(out.map((p) => p.id)).toEqual([WINDOWS[0]!.id]);
+  });
+});
+
 describe('loadDoorProducts', () => {
   const sizes = [door(31, 'amerikan-panel-76', 0.916), door(32, 'amerikan-panel-86', 1.016), door(33, 'amerikan-panel-96', 1.116)];
   const make = () => {
@@ -311,5 +457,23 @@ describe('buildWithBlockLoop with finishes', () => {
     expect(out.doors!.filter((d) => d.status === 'bound')).toHaveLength(1);
     expect(out.build.scene.floor).toEqual({ key: 'floor/oak-light', productId: uuid(50) });
     expect(out.build.scene.openings).toEqual([{ openingId: 'hall', productId: uuid(1) }]);
+  });
+
+  it('applies windows after doors and returns the window rows', async () => {
+    const plan: TrialPlan = { version: 1, room_id: ROOM_ID, objects: [], groups: [] };
+    const api: ApiLike = { call: async () => { throw new Error('no api'); } };
+    const out = await buildWithBlockLoop(api, {
+      designId: 'd', room, scene: scene(), plan, products: new Map(), exclude: new Set(), serverCheck: false,
+      finishes: {
+        doors: { products: FAMILY, style: 'amerikan-panel', tolerance: 0.05 },
+        windows: { products: [win(201, 'FIXED', 1.4, 1.36)], style: 'beyaz', tolerance: 0.05 },
+      },
+    });
+    expect(out.windows).toHaveLength(1);
+    expect(out.windows![0]).toMatchObject({ status: 'bound', productId: uuid(201), fit: 'FIT' });
+    expect(out.build.scene.openings).toEqual([
+      { openingId: 'hall', productId: uuid(1) },
+      { openingId: 'win', productId: uuid(201) },
+    ]);
   });
 });

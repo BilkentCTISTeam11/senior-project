@@ -15,7 +15,8 @@ import {
 import type { ApiLike } from './kitchen';
 
 /**
- * Trial finishes the editor sets by hand, wired into the copy (opt-in): door products on the room's doors (`--doors`) and a
+ * Trial finishes the editor sets by hand, wired into the copy (opt-in): door products on the room's doors (`--doors`), window
+ * products on its windows (`--windows`) and a
  * catalogue surface product as the floor (`--floor`). Pure builders plus thin API loaders; nothing here writes anything.
  *
  * Ports kept in step with the editor by hand:
@@ -32,6 +33,9 @@ import type { ApiLike } from './kitchen';
 // ---------------------------------------------------------------- doors
 
 export const DEFAULT_DOOR_STYLE = 'amerikan-panel';
+/** A balcony door product is recognised by this slug fragment (`pvc-balkon-kapisi-beyaz-80-220-cm-..`, category `kapi`). */
+export const BALCONY_DOOR_SLUG = 'balkon';
+export const isBalconyDoor = (p: { slug: string }): boolean => p.slug.toLowerCase().includes(BALCONY_DOOR_SLUG);
 /** A door opening at least this wide is a double door: only a DOUBLE_LEAF product can take it. */
 export const DOUBLE_DOOR_MIN_WIDTH = 1.2;
 
@@ -107,11 +111,15 @@ interface Ranked {
 }
 
 /** `effectiveFit` of a candidate against the opening, ranked EXACT first, then by the smallest |dW|+|dH|, then slug. */
-const rankFits = (products: readonly DoorProduct[], opening: RoomOpening | StructureOpening): Ranked[] =>
+const rankFits = (
+  products: readonly DoorProduct[],
+  opening: RoomOpening | StructureOpening,
+  openingType: 'DOOR' | 'WINDOW' = 'DOOR',
+): Ranked[] =>
   products
     .map((product) => {
       const fit = effectiveFit(
-        { ...product.opening!, openingType: 'DOOR' as const },
+        { ...product.opening!, openingType },
         product,
         opening,
       );
@@ -129,15 +137,18 @@ const rankFits = (products: readonly DoorProduct[], opening: RoomOpening | Struc
  * editor fits them: EXACT first, then the smallest |dWidth|+|dHeight| of the outer sizes. A door the editor could only fill by
  * resizing the opening far off, a double door without a double-leaf product, and a door that already has a product are skipped
  * with the reason. The editor resizes the opening on any size difference over 1 mm; the trial leaves the opening alone and reports
- * the deltas (and `needsSwing`) instead.
+ * the deltas (and `needsSwing`) instead. `balconyStyle` (`--balcony-door-style`) also offers the balcony door products (slug contains
+ * `balkon`) whose slug contains it, for any DOOR opening and whatever the leaf count; a balcony product that matches `style`
+ * itself is exempt from the leaf rule too; regular doors win over a balcony door that fits. Off by default.
  */
 export function bindDoors(
   room: RoomDocument,
   scene: SceneDocument,
   products: readonly DoorProduct[],
-  options: { style?: string; tolerance?: number } = {},
+  options: { style?: string; tolerance?: number; balconyStyle?: string } = {},
 ): { scene: SceneDocument; rows: DoorRow[] } {
   const style = (options.style ?? DEFAULT_DOOR_STYLE).toLowerCase();
+  const balconyStyle = options.balconyStyle?.toLowerCase();
   const tolerance = options.tolerance ?? OPENING_PRODUCT_TOLERANCE;
   const wallOf = (id: string): number | null => room.openings.find((o) => o.id === id)?.wallIndex ?? null;
   const rows: DoorRow[] = [];
@@ -172,9 +183,11 @@ export function bindDoors(
         p.available === true &&
         p.opening?.openingType === 'DOOR' &&
         Boolean(p.asset?.glbUrl) &&
-        p.slug.toLowerCase().includes(style),
+        (p.slug.toLowerCase().includes(style) ||
+          (balconyStyle !== undefined && isBalconyDoor(p) && p.slug.toLowerCase().includes(balconyStyle))),
     );
-    const ofKind = usable.filter((p) => p.opening?.operation === operation);
+    // A balcony door product takes the opening by size alone (the single-leaf balcony doors are offered for a wide balcony opening too).
+    const ofKind = usable.filter((p) => isBalconyDoor(p) || p.opening?.operation === operation);
     if (!ofKind.length) {
       row.reason =
         operation === 'DOUBLE_LEAF'
@@ -183,7 +196,10 @@ export function bindDoors(
       continue;
     }
     const ranked = rankFits(ofKind, opening);
-    const best = ranked.find((r) => productFitsOpening(r.product, opening, tolerance));
+    // The regular doors first; a balcony door is only the fallback when none of them fits.
+    const best =
+      ranked.find((r) => !isBalconyDoor(r.product) && productFitsOpening(r.product, opening, tolerance)) ??
+      ranked.find((r) => productFitsOpening(r.product, opening, tolerance));
     if (!best) {
       const nearest = ranked[0]!;
       row.dWidth = nearest.fit.dWidth;
@@ -205,7 +221,7 @@ export function bindDoors(
     row.productName = product.name;
     row.slug = product.slug;
     row.reason =
-      `${row.fit} ${label}: product ${cm(product.width)}x${cm(product.height)} cm (dW ${signed(fit.dWidth)} / dH ${signed(fit.dHeight)} cm)` +
+      `${row.fit} ${label}: ${isBalconyDoor(product) ? 'BALCONY door ' : ''}product ${cm(product.width)}x${cm(product.height)} cm (dW ${signed(fit.dWidth)} / dH ${signed(fit.dHeight)} cm)` +
       `${fit.needsSwing ? ', needs a swing side (editor sets one on pick)' : ''}` +
       `${best.exact ? '' : '; the editor would resize the opening to the product, the trial keeps its size'}`;
   }
@@ -218,8 +234,17 @@ export function bindDoors(
  * with `GET /products/:id/family` and all its members go into the batch. A fitting size sibling is therefore never missed.
  * The batch is filtered like the picker does: `available` and an opening spec of type DOOR.
  */
-export async function loadDoorProducts(api: ApiLike): Promise<DoorProduct[]> {
-  const cards = await listCards(api, 'kapi', '&kind=OBJECT&has3d=true');
+export const loadDoorProducts = (api: ApiLike): Promise<DoorProduct[]> => loadOpeningProducts(api, 'kapi', 'DOOR');
+
+/** The same for the window picker (category `pencere`, opening type WINDOW). */
+export const loadWindowProducts = (api: ApiLike): Promise<DoorProduct[]> => loadOpeningProducts(api, 'pencere', 'WINDOW');
+
+async function loadOpeningProducts(
+  api: ApiLike,
+  category: 'kapi' | 'pencere',
+  openingType: 'DOOR' | 'WINDOW',
+): Promise<DoorProduct[]> {
+  const cards = await listCards(api, category, '&kind=OBJECT&has3d=true');
   const ids = new Set<string>();
   for (const card of cards) {
     ids.add(card.id);
@@ -233,8 +258,137 @@ export async function loadDoorProducts(api: ApiLike): Promise<DoorProduct[]> {
     for (const m of family?.members ?? []) ids.add(m.productId);
   }
   return (await batchProducts<DoorProduct>(api, [...ids])).filter(
-    (p) => p.available === true && p.opening?.openingType === 'DOOR',
+    (p) => p.available === true && p.opening?.openingType === openingType,
   );
+}
+
+// ---------------------------------------------------------------- windows
+
+export const DEFAULT_WINDOW_STYLE = 'beyaz';
+/** A window opening wider than this prefers a DOUBLE_LEAF product, then FIXED; a narrower one TILT_TURN, then FIXED. */
+export const DOUBLE_WINDOW_MIN_WIDTH = 1.2;
+
+export interface WindowRow extends DoorRow {
+  /** The opening's sill as scanned, metres (kept: the trial never edits the room). */
+  sillHeight: number;
+  /** The product spec's sill, metres; null when the spec has none or no candidate was found. */
+  specSillHeight: number | null;
+  sillNote: string;
+}
+
+type Operation = NonNullable<DoorProduct['opening']>['operation'];
+
+const windowOperations = (width: number): readonly Operation[] =>
+  width > DOUBLE_WINDOW_MIN_WIDTH ? ['DOUBLE_LEAF', 'FIXED'] : ['TILT_TURN', 'FIXED'];
+
+/**
+ * One row per WINDOW opening, the same pattern as `bindDoors`: an available 3D window product (category `pencere`, spec type
+ * WINDOW) whose slug contains `style` (default `beyaz`), in the operation tiers of `windowOperations` (wider than 1.2 m:
+ * DOUBLE_LEAF, then FIXED; otherwise TILT_TURN, then FIXED). Within the first tier that has a product within `tolerance` (outer width
+ * AND height, `productFitsOpening`) the best `effectiveFit` wins: EXACT first, then the smallest |dW|+|dH|. A misfit is skipped with the
+ * size the editor would resize the opening to; the trial never edits the shared room. The sill: this branch's editor takes the spec
+ * sill on pick, main keeps a window's current one; the trial keeps the scanned sill either way and reports both.
+ */
+export function bindWindows(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: readonly DoorProduct[],
+  options: { style?: string; tolerance?: number } = {},
+): { scene: SceneDocument; rows: WindowRow[] } {
+  const style = (options.style ?? DEFAULT_WINDOW_STYLE).toLowerCase();
+  const tolerance = options.tolerance ?? OPENING_PRODUCT_TOLERANCE;
+  const wallOf = (id: string): number | null => room.openings.find((o) => o.id === id)?.wallIndex ?? null;
+  const rows: WindowRow[] = [];
+  let next = scene;
+  for (const opening of roomOpenings(room)) {
+    if (opening.type !== 'WINDOW') continue;
+    const row: WindowRow = {
+      openingId: opening.id,
+      wallIndex: wallOf(opening.id),
+      offset: opening.offset,
+      width: opening.width,
+      height: opening.height,
+      status: 'skipped',
+      reason: '',
+      fit: null,
+      dWidth: null,
+      dHeight: null,
+      needsSwing: null,
+      productId: null,
+      productName: null,
+      slug: null,
+      sillHeight: opening.sillHeight,
+      specSillHeight: null,
+      sillNote: '',
+    };
+    rows.push(row);
+    const label = `${cm(opening.width)}x${cm(opening.height)} cm`;
+    const sillNote = (spec: number | null | undefined): string => {
+      row.specSillHeight = spec ?? null;
+      return (
+        `sill ${cm(opening.sillHeight)} cm as scanned (kept)` +
+        (spec == null
+          ? ''
+          : Math.abs(spec - opening.sillHeight) <= 1e-3
+            ? ', same as the product spec'
+            : `, product spec ${cm(spec)} cm (the editor on this branch takes the spec sill, main keeps the opening's current one)`)
+      );
+    };
+    if ((next.openings ?? []).some((f) => f.openingId === opening.id && f.productId)) {
+      row.reason = 'the design already has a window product on it; kept';
+      row.sillNote = sillNote(null);
+      continue;
+    }
+    const tiers = windowOperations(opening.width);
+    const usable = products.filter(
+      (p) =>
+        p.available === true &&
+        p.opening?.openingType === 'WINDOW' &&
+        Boolean(p.asset?.glbUrl) &&
+        p.slug.toLowerCase().includes(style) &&
+        tiers.includes(p.opening.operation),
+    );
+    if (!usable.length) {
+      row.reason = `no available 3D ${tiers.join('/')} window product with "${style}" in its slug (${label} opening)`;
+      row.sillNote = sillNote(null);
+      continue;
+    }
+    let best: Ranked | undefined;
+    for (const operation of tiers) {
+      best = rankFits(
+        usable.filter((p) => p.opening?.operation === operation),
+        opening,
+        'WINDOW',
+      ).find((r) => productFitsOpening(r.product, opening, tolerance));
+      if (best) break;
+    }
+    if (!best) {
+      const nearest = rankFits(usable, opening, 'WINDOW')[0]!;
+      row.dWidth = nearest.fit.dWidth;
+      row.dHeight = nearest.fit.dHeight;
+      row.reason =
+        `no "${style}" ${tiers.join('/')} window within ${cm(tolerance)} cm (outer width and height) of the ${label} opening: nearest is ` +
+        `${nearest.product.slug} ${cm(nearest.product.width)}x${cm(nearest.product.height)} cm (off by ${signed(nearest.fit.dWidth)}/${signed(nearest.fit.dHeight)} cm); ` +
+        `the editor would resize the opening to ${cm(nearest.product.width)}x${cm(nearest.product.height)} cm, the trial never edits the shared room`;
+      row.sillNote = sillNote(nearest.product.opening?.sillHeight);
+      continue;
+    }
+    const { product, fit } = best;
+    next = withOpeningProduct(next, opening.id, { productId: product.id });
+    row.status = 'bound';
+    row.fit = best.exact ? 'EXACT' : 'FIT';
+    row.dWidth = fit.dWidth;
+    row.dHeight = fit.dHeight;
+    row.needsSwing = fit.needsSwing;
+    row.productId = product.id;
+    row.productName = product.name;
+    row.slug = product.slug;
+    row.sillNote = sillNote(product.opening?.sillHeight);
+    row.reason =
+      `${row.fit} ${label}: ${product.opening?.operation} product ${cm(product.width)}x${cm(product.height)} cm (dW ${signed(fit.dWidth)} / dH ${signed(fit.dHeight)} cm)` +
+      `${best.exact ? '' : `; the editor would resize the opening to ${cm(product.width)}x${cm(product.height)} cm, the trial keeps its size`}; ${row.sillNote}`;
+  }
+  return { scene: next, rows };
 }
 
 interface ListCard {

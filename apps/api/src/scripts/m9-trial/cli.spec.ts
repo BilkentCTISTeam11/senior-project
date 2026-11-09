@@ -437,7 +437,8 @@ describe('finish flags', () => {
   it('are off by default, with the editor tolerance and the white panel style', () => {
     const a = parseArgs(base);
     expect(a).toMatchObject({
-      doors: false, doorStyle: 'amerikan-panel', doorTolerance: 0.05, floor: null, floorVariant: null, floorSuggest: false,
+      doors: false, doorStyle: 'amerikan-panel', doorTolerance: 0.05, balconyDoorStyle: null,
+      windows: false, windowStyle: 'beyaz', windowTolerance: 0.05, floor: null, floorVariant: null, floorSuggest: false,
     });
   });
   it('parse --doors, --door-style, --door-tolerance (cm), --floor, --floor-variant and --floor-suggest', () => {
@@ -448,6 +449,18 @@ describe('finish flags', () => {
       doors: true, doorStyle: 'camli', floor: 'parke-x', floorVariant: 'gri', floorSuggest: true,
     });
     expect(a.doorTolerance).toBeCloseTo(0.13, 9);
+  });
+  it('parse --windows, --window-style, --window-tolerance (cm) and --balcony-door-style', () => {
+    const a = parseArgs([
+      ...base, '--doors', '--balcony-door-style', 'Beyaz', '--windows', '--window-style', 'Antrasit', '--window-tolerance', '13',
+    ]);
+    expect(a).toMatchObject({ doors: true, balconyDoorStyle: 'beyaz', windows: true, windowStyle: 'antrasit' });
+    expect(a.windowTolerance).toBeCloseTo(0.13, 9);
+    expect(a.doorTolerance).toBeCloseTo(0.05, 9);
+  });
+  it('reject a bad window tolerance', () => {
+    expect(() => parseArgs([...base, '--window-tolerance', 'x'])).toThrow(/--window-tolerance is a number of centimetres/);
+    expect(() => parseArgs([...base, '--window-tolerance', '51'])).toThrow(/centimetres/);
   });
   it('reject a bad tolerance and a variant without a floor', () => {
     expect(() => parseArgs([...base, '--door-tolerance', 'x'])).toThrow(/centimetres/);

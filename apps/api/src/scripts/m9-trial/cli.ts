@@ -20,14 +20,18 @@ import {
 } from './kitchen';
 import {
   DEFAULT_DOOR_STYLE,
+  DEFAULT_WINDOW_STYLE,
   bindDoors,
+  bindWindows,
   floorChoice,
   loadDoorProducts,
+  loadWindowProducts,
   loadSurfaceBySlug,
   suggestFloors,
   withFloor,
   type DoorProduct,
   type DoorRow,
+  type WindowRow,
   type FloorChoice,
   type FloorSuggestion,
 } from './finishes';
@@ -59,7 +63,9 @@ import {
  * --out <dir>, --exclude <id8,id8,..>, --no-server-check, --kitchen (kitchenFromScan runs for the kitchen boxes),
  * --line <slug> (default renoda-standart),
  * --doors (a catalogue door product on every DOOR opening it fits within 5 cm; --door-style <slug substring, default
- * amerikan-panel>, --door-tolerance <cm>), --floor <surface product slug> (+ --floor-variant <name substring>) sets the floor
+ * amerikan-panel>, --door-tolerance <cm>, --balcony-door-style <slug substring, e.g. beyaz> also offers the balcony doors),
+ * --windows (a catalogue window product on every WINDOW opening it fits within 5 cm; --window-style <slug substring, default
+ * beyaz>, --window-tolerance <cm>), --floor <surface product slug> (+ --floor-variant <name substring>) sets the floor
  * the way the editor's catalogue picker does; a list of the local parke products by lightness is printed with --floor-suggest.
  * Every copy this tool creates is recorded in ~/m9-match-data/trial/<room>/build/created.jsonl; `--undo` only deletes
  * designs listed there (and named "M9 deneme A-B-C ..."). The password and the tokens are never printed or written.
@@ -96,6 +102,12 @@ export interface CliArgs {
   doorStyle: string;
   /** Metres. */
   doorTolerance: number;
+  /** Slug substring of the balcony door products also offered to `--doors`; null = off. */
+  balconyDoorStyle: string | null;
+  windows: boolean;
+  windowStyle: string;
+  /** Metres. */
+  windowTolerance: number;
   floor: string | null;
   floorVariant: string | null;
   floorSuggest: boolean;
@@ -126,6 +138,10 @@ export function parseArgs(argv: readonly string[], home = homedir()): CliArgs {
     doors: false,
     doorStyle: DEFAULT_DOOR_STYLE,
     doorTolerance: OPENING_PRODUCT_TOLERANCE,
+    balconyDoorStyle: null,
+    windows: false,
+    windowStyle: DEFAULT_WINDOW_STYLE,
+    windowTolerance: OPENING_PRODUCT_TOLERANCE,
     floor: null,
     floorVariant: null,
     floorSuggest: false,
@@ -199,6 +215,22 @@ export function parseArgs(argv: readonly string[], home = homedir()): CliArgs {
         if (!Number.isFinite(cm) || cm < 0 || cm > 50)
           throw new UsageError('--door-tolerance is a number of centimetres, 0 to 50');
         out.doorTolerance = cm / 100;
+        break;
+      }
+      case '--balcony-door-style':
+        out.balconyDoorStyle = value(a, ++i).toLowerCase();
+        break;
+      case '--windows':
+        out.windows = true;
+        break;
+      case '--window-style':
+        out.windowStyle = value(a, ++i).toLowerCase();
+        break;
+      case '--window-tolerance': {
+        const cm = Number(value(a, ++i));
+        if (!Number.isFinite(cm) || cm < 0 || cm > 50)
+          throw new UsageError('--window-tolerance is a number of centimetres, 0 to 50');
+        out.windowTolerance = cm / 100;
         break;
       }
       case '--floor':
@@ -429,11 +461,14 @@ export interface BuildOutcome {
   kitchen: KitchenFromScanResult | null;
   /** One row per DOOR opening when `--doors` ran. */
   doors: DoorRow[] | null;
+  /** One row per WINDOW opening when `--windows` ran. */
+  windows: WindowRow[] | null;
 }
 
-/** `--doors` / `--floor` inputs, loaded once (the round loop re-applies them to each rebuilt scene). */
+/** `--doors` / `--windows` / `--floor` inputs, loaded once (the round loop re-applies them to each rebuilt scene). */
 export interface FinishInputs {
-  doors?: { products: readonly DoorProduct[]; style: string; tolerance: number };
+  doors?: { products: readonly DoorProduct[]; style: string; tolerance: number; balconyStyle?: string };
+  windows?: { products: readonly DoorProduct[]; style: string; tolerance: number };
   floor?: FloorChoice;
 }
 
@@ -486,9 +521,19 @@ export async function buildWithBlockLoop(
       const bound = bindDoors(room, build.scene, input.finishes.doors.products, {
         style: input.finishes.doors.style,
         tolerance: input.finishes.doors.tolerance,
+        ...(input.finishes.doors.balconyStyle ? { balconyStyle: input.finishes.doors.balconyStyle } : {}),
       });
       build = { ...build, scene: bound.scene };
       doors = bound.rows;
+    }
+    let windows: WindowRow[] | null = null;
+    if (input.finishes?.windows) {
+      const bound = bindWindows(room, build.scene, input.finishes.windows.products, {
+        style: input.finishes.windows.style,
+        tolerance: input.finishes.windows.tolerance,
+      });
+      build = { ...build, scene: bound.scene };
+      windows = bound.rows;
     }
     if (input.finishes?.floor) build = { ...build, scene: withFloor(build.scene, input.finishes.floor.ref) };
     const validation = validateTrialScene(
@@ -523,7 +568,7 @@ export async function buildWithBlockLoop(
     if (!fresh.length || round >= maxRounds) {
       if (fresh.length)
         throw new Error('could not clear the BLOCK issues by dropping replacements');
-      return { build, validation, serverCheck, dropped, kitchen, doors };
+      return { build, validation, serverCheck, dropped, kitchen, doors, windows };
     }
     for (const [id, reason] of fresh) dropped.set(id, reason);
   }
@@ -661,6 +706,7 @@ export interface DryRunReport {
     warnings: number;
   } | null;
   doors: DoorRow[] | null;
+  windows: WindowRow[] | null;
   floor: { slug: string; variant: string | null; from: string; ref: FloorChoice['ref'] } | null;
   floorSuggestions: FloorSuggestion[] | null;
   rows: TrialRow[];
@@ -760,6 +806,13 @@ async function main(args: CliArgs): Promise<void> {
       products: await loadDoorProducts(api),
       style: args.doorStyle,
       tolerance: args.doorTolerance,
+      ...(args.balconyDoorStyle ? { balconyStyle: args.balconyDoorStyle } : {}),
+    };
+  if (args.windows)
+    finishes.windows = {
+      products: await loadWindowProducts(api),
+      style: args.windowStyle,
+      tolerance: args.windowTolerance,
     };
   if (args.floor)
     finishes.floor = floorChoice(
@@ -778,7 +831,7 @@ async function main(args: CliArgs): Promise<void> {
     exclude: args.exclude,
     serverCheck: args.serverCheck,
     ...(kitchen ? { kitchen } : {}),
-    ...(finishes.doors || finishes.floor ? { finishes } : {}),
+    ...(finishes.doors || finishes.windows || finishes.floor ? { finishes } : {}),
   });
   const { build, validation, serverCheck } = out;
   const k = out.kitchen;
@@ -817,6 +870,7 @@ async function main(args: CliArgs): Promise<void> {
         }
       : null,
     doors: out.doors,
+    windows: out.windows,
     floor: finishes.floor
       ? {
           slug: finishes.floor.product.slug,
@@ -861,10 +915,17 @@ async function main(args: CliArgs): Promise<void> {
       log(`  adapter otherBlock ${b.code} ${b.itemIds.join(',').slice(0, 40)} ${b.message}`);
   }
   if (out.doors) {
-    log(`doors (--doors, style "${args.doorStyle}", tolerance ${Math.round(args.doorTolerance * 100)} cm):`);
+    log(`doors (--doors, style "${args.doorStyle}"${args.balconyDoorStyle ? `, balcony "${args.balconyDoorStyle}"` : ''}, tolerance ${Math.round(args.doorTolerance * 100)} cm):`);
     for (const d of out.doors)
       log(
         `  door ${d.openingId.slice(0, 8)} wall${d.wallIndex ?? '?'} ${d.offset.toFixed(2)}/${d.width.toFixed(2)} x${d.height.toFixed(2)} ${d.status.padEnd(7)} ${d.slug ?? '-'} ${d.reason}`,
+      );
+  }
+  if (out.windows) {
+    log(`windows (--windows, style "${args.windowStyle}", tolerance ${Math.round(args.windowTolerance * 100)} cm):`);
+    for (const w of out.windows)
+      log(
+        `  window ${w.openingId.slice(0, 8)} wall${w.wallIndex ?? '?'} ${w.offset.toFixed(2)}/${w.width.toFixed(2)} x${w.height.toFixed(2)} ${w.status.padEnd(7)} ${w.slug ?? '-'} ${w.fit ?? '-'} dW ${w.dWidth === null ? '-' : Math.round(w.dWidth * 100)} dH ${w.dHeight === null ? '-' : Math.round(w.dHeight * 100)} | ${w.reason}${w.reason.includes(w.sillNote) ? '' : `; ${w.sillNote}`}`,
       );
   }
   if (report.floor)
@@ -905,7 +966,7 @@ if (require.main === module) {
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     console.error(
-      'usage: tsx src/scripts/m9-trial/cli.ts --env <file> [--apply | --undo <designId>] [--kitchen] [--doors [--door-style s] [--door-tolerance cm]] [--floor <slug> [--floor-variant v]] [--floor-suggest] [--plan plan.json] [--exclude id8,id8] [--no-server-check] [--allow-remote-api]',
+      'usage: tsx src/scripts/m9-trial/cli.ts --env <file> [--apply | --undo <designId>] [--kitchen] [--doors [--door-style s] [--balcony-door-style s] [--door-tolerance cm]] [--windows [--window-style s] [--window-tolerance cm]] [--floor <slug> [--floor-variant v]] [--floor-suggest] [--plan plan.json] [--exclude id8,id8] [--no-server-check] [--allow-remote-api]',
     );
     process.exit(2);
   }
