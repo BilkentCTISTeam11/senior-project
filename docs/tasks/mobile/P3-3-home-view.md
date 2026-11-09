@@ -180,3 +180,104 @@ Each part is spec → architect review → implement → review → phone test. 
 | a1 | API: prisma schema + migration, `home-capture.service.ts`, `homes.service.ts`, DTOs, e2e, api-client | — |
 | a2 | `packages/scene-engine/src/homePlan.ts` + tests, exported from `index.ts` | — (input interface carries `placed`) |
 | a3 | mobile: `rooms/HomeFloorPlan.tsx`, `homes/[id].tsx`, `(tabs)/rooms.tsx` thumbnail, i18n, Jest | a1, a2 |
+
+---
+
+# P3-3b — Web home page (spec rev 1, 2026-11-09)
+
+## b1. Today (verified)
+- Web routes (`apps/web/src/router.tsx:125-155`): `/rooms`, `/rooms/new…`, `/editor/:designId`. No `/homes`.
+- `pages/RoomsPage.tsx` (389 lines) lists `useRooms()` with a 72 × 60 `FloorPlanSvg` thumbnail per room
+  (`rooms/FloorPlanSvg.tsx`, single room). Opening a room goes to its latest design, or asks for a new design name
+  (`openRoom`, RoomsPage.tsx ~118-124). Rename, delete, designs list, duplicate.
+- `rooms/rooms.api.ts` uses TanStack Query with `api<T>()` (`roomsKey = ['rooms']`). There is no homes API on web.
+- Room responses carry `homeId` / `spaceId`. `GET /homes`, `GET /homes/:id` (now with `placed`) and the PATCH routes
+  for home, level and space are ready (P3-0, P3-3a). `homePlan`, `planHitTest`, `defaultPlanLevel` are in
+  `@keyif/scene-engine`.
+
+## b2. Design
+### B1 Homes API (`apps/web/src/rooms/homes.api.ts`, new)
+- `useHomes()` → `GET /homes`, key `['homes','list']`, `staleTime` 60 s.
+- `useHome(id)` → `GET /homes/:id`, key `['homes', id]`, `staleTime` 60 s.
+- `renameHome(id, name, baseUpdatedAt)` (PATCH `/homes/:id`), `renameHomeLevel(homeId, levelId, name, baseUpdatedAt)`
+  — use the exact routes and bodies the mobile `homeCapture.api.ts` uses. 409 `HOME_CHANGED` reloads the home and
+  shows "Ev başka bir yerde değişti, yeniden yüklendi. Tekrar dene." / EN equivalent.
+- Room rename uses the existing `useUpdateRoom`. Room mutations (`useRoomMutation`, `useDesignMutation`) also
+  invalidate `['homes']` (prefix: list and details), because a room write bumps its home.
+
+### B2 Rooms page grouped by home (`pages/RoomsPage.tsx`)
+- Same rule as mobile `groupRoomsByHome` (P3-2e R3): a home with more than one space is a section (membership by
+  `room.homeId`, rooms by name, most recently updated home first); everything else stays in the plain list exactly
+  as today. If `GET /homes` fails or loads, the page is the flat list.
+- Section header: home name, "{n} oda · {k} kat", a 96 × 72 home-plan thumbnail of the default level (outlines of
+  placed valid rooms), and a link "Evi aç" to `/homes/:id`. The rooms inside keep their current cards and actions.
+- To share the code, move `groupRoomsByHome`'s logic: copy is acceptable (mobile and web do not share UI packages);
+  keep the same tests.
+
+### B3 Home page (`pages/HomePage.tsx`, route `/homes/:id`, `RequireAuth feature="rooms"`)
+- Header: home name with a rename button; "{n} oda · {k} kat"; back link to `/rooms`.
+- Levels: tabs (`role="tablist"`, arrow-key navigation) when there are two or more; default `defaultPlanLevel`.
+- **Plan (`rooms/HomePlanSvg.tsx`, new):** an SVG of `homePlan(home, levelId)`, the same drawing rules as mobile
+  (`apps/mobile/src/rooms/HomeFloorPlan.tsx`): tinted rooms with name and area, interior walls, hanging dashed, doors as
+  a gap and tick, windows as a white cut with two lines, link dots, entrance arrow, unplaced strip with
+  "Yerleşmedi", overlap outline in the warning colour. Fit `extent` with 10 % padding, home x → SVG x, z → SVG y.
+  - Zoom: mouse wheel (with ctrl/⌘ or a trackpad pinch) and +/− buttons; pan by dragging the background; "Sıfırla"
+    button. Scale 0.5–4.
+  - **Rooms are keyboard and screen-reader reachable** (unlike mobile): each placed or unplaced valid room is a
+    `<g role="button" tabIndex={0} aria-label="{name}, {type}, {area} m²">`; Enter/Space or click opens its menu.
+    Focus ring visible. Invalid rooms are not focusable and not drawn.
+  - Hover highlights a room.
+- **Room menu** (popover anchored at the room, or the side panel on narrow screens): "Editörde aç" (the same
+  latest-design-or-new-design logic as RoomsPage `openRoom`; extract it to a shared hook in `rooms/`), "Yeniden
+  adlandır". The web has no openings sheet; editing openings stays in the editor.
+- Below the plan: the level's room list (name, type, area, door links), each row opening the same menu. On screens
+  ≥ 1024 px the list sits beside the plan.
+- Loading, error with retry, and 404 ("Ev bulunamadı") states.
+
+### B4 Out of scope
+- 3D (P3-3c), moving rooms (P3-3d), deleting a home, the editor itself.
+
+## b3. Tests (Vitest + Testing Library, existing web patterns)
+- `homes.api`: keys, 409 handling path.
+- RoomsPage: a multi-space home is a section with its thumbnail and link; one-space and legacy rooms stay plain; homes
+  failing → flat list.
+- HomePage: renders levels as tabs only with ≥ 2 levels; switching tabs changes the drawn rooms; each valid room is a
+  focusable button with its label; Enter opens the menu; "Editörde aç" navigates to the latest design or opens the
+  new-design dialog; rename home and level, with a 409 reload; invalid room not rendered; unplaced tag; 404 state.
+- HomePlanSvg: zoom buttons change the transform and reset restores it; room paths per placed room.
+- `pnpm --filter @keyif/web typecheck`, lint and the web test suite.
+
+## b4. Check (no phone)
+Web on 5383 with the owner's account: `/rooms` shows the home section; "Evi aç" shows the same plan as the phone;
+keyboard Tab reaches each room; "Editörde aç" opens the editor.
+
+## b5. Rev 2 (architect review, Sonnet) — overrides b1–b4
+- **R1** Web `RoomView` (`rooms.api.ts:10-22`) gains `homeId: string | null; spaceId: string | null`; fixtures updated
+  (RoomsPage.test.tsx, DimensionsTab tests, capturedRetype.ui.test.tsx).
+- **R2** The web does not use `@keyif/api-client`. `homes.api.ts` hand-writes `HomeSummary` / `HomeDetail` from
+  `packages/api-client/src/schema.d.ts`, with a type-level check that `HomeDetail` is assignable to `HomePlanInput`.
+- **R3** Errors: `isApiError(e) && e.code === 'HOME_CHANGED'` → invalidate `['homes', id]` + message. Level rename's
+  `baseUpdatedAt` is optional (as mobile). 404 and 403 both show "Ev bulunamadı".
+- **R4** Invalidation of `['homes']` (prefix) in: `useRoomMutation` (covers every editor room write through
+  `useUpdateRoom`), `ScanHandoff.tsx:36` after a capture, and `useRetypeCapturedObject` (`editor.api.ts` ~200) if a
+  retype bumps the room. **Not** in `useDesignMutation` / `useSaveDesign`. Home and level renames also invalidate
+  `['rooms']`.
+- **R5/R6** Page `pages/HomeDetailPage.tsx`, route `homes/:id` beside `rooms` in `router.tsx`, eager import,
+  `RequireAuth feature="rooms"`. The `?place=` flow is carried into "Editörde aç".
+- **R7** Extract `useOpenRoom()` in `rooms/` returning `{ open(room), dialog }`, with the new-design name dialog
+  (`NewDesignDialog`) and the QUOTA_EXCEEDED → `/plans` handling; RoomsPage switches to it with no behaviour change.
+- **R8** No popover: one side panel (≥ 1024 px) / bottom panel (narrow) for the selected room with "Editörde aç" and
+  "Yeniden adlandır"; Escape closes it and returns focus to the room. A small `Tabs` (tablist, roving tabindex,
+  arrows, Home/End, `aria-selected`, `aria-controls`, tabpanel). New i18n keys under `homes.*` in both locales.
+- **R9** The plan `<svg role="group" aria-label>` (not aria-hidden); rooms `<g role="button" tabIndex={0}>` with
+  Enter/Space, `:focus-visible` stroke; wheel zoom through a non-passive listener and only with ctrl/⌘; `+`/`-`/`0`
+  when the plan has focus; drag pans only after 4 px so a click still selects a room. The room list gives full
+  keyboard access, so no arrow-key pan.
+- **R10** Colours from the web Tailwind tokens (ink, emerald, copper, accent, warning) as FloorPlanSvg / RoomsPage.
+  DOM hit testing replaces `planHitTest` on the web.
+- **R11** Split: **3b-1** = homes.api + types + invalidation (R1–R4), RoomsPage sections with a non-interactive
+  `HomePlanThumb` (from `homePlan`, icon when nothing is placed) and a link to `/homes/:id`, tests. **3b-2** =
+  HomeDetailPage, HomePlanSvg, Tabs, room panel, renames, `useOpenRoom`, route, tests.
+- **R12** `groupRoomsByHome` copied with its tests, called with `i18n.resolvedLanguage`; the per-room cards are
+  unchanged inside a section; the RoomsPage test mock gains `useHomes`, with an explicit "homes failing → flat list"
+  case. A one-space home still renders on `/homes/:id`.
