@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ProductsService, type ProductCard as CatalogCard } from '../../catalog/products.service';
 import { providerSchema } from '../provider-schema';
 import { searchVariants } from './search-expansion';
-import type { ProductCard, StoreMap, Placement, Fit, BudgetSplit } from './chat.events';
+import type { ProductCard, StoreMap, Placement, Fit, BudgetSplit, InquiryDraft, ModularConfiguration } from './chat.events';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 
@@ -20,7 +20,7 @@ const get = z.object({ id }).strict();
 const locate = z.object({ productId: id }).strict();
 const compare = z.object({ ids: z.array(id).min(2).max(4).refine((ids) => new Set(ids).size === ids.length) }).strict();
 const schemas = { search_products: search, get_product: get, compare_products: compare, vendor_locations: locate };
-export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
+export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap; placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration }
 import { untrustedData } from './tool-data';
 export { untrustedData } from './tool-data';
 import { ChatDesignTools } from './design-tools';

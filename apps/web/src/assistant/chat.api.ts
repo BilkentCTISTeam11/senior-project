@@ -27,7 +27,23 @@ export interface ChatMessage {
   placement?: Placement;
   fit?: Fit;
   budget?: BudgetSplit;
+  inquiry?: InquiryDraft;
+  modular?: ModularSuggestion;
   createdAt?: string;
+}
+export interface InquiryDraft {
+  productId: string;
+  productSlug: string;
+  productName: string;
+  vendorName: string;
+  body: string;
+}
+export interface ModularSuggestion {
+  systemId: string;
+  systemSlug: string;
+  systemName: string;
+  url: string;
+  summary: string;
 }
 export interface Placement {
   designId: string;

@@ -211,6 +211,18 @@
             "maxItems": 20,
             "type": "array"
           },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
+          },
           "mode": {
             "default": "auto",
             "enum": [
@@ -1266,12 +1278,46 @@
         ],
         "type": "object"
       },
+      "ChatImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 bytes only, no data URL. Maximum 4 MiB decoded.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatMessageDto": {
         "properties": {
           "designId": {
             "description": "Open design context, validated against the authenticated owner.",
             "format": "uuid",
             "type": "string"
+          },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
           },
           "mode": {
             "default": "auto",
@@ -18169,7 +18215,7 @@
         },
         "responses": {
           "200": {
-            "description": "tier, delta, tool, products, map, placement, fit, budget, notice, usage, done or error SSE events"
+            "description": "tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events"
           }
         },
         "security": [

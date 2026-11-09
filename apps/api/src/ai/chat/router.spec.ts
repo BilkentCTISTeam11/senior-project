@@ -64,3 +64,5 @@ it.each([{ tiers: [] }, { tiers: ['strong'] as const }])('never silently raises 
   await expect(router.choose({ text: 'Hi', conversationLength: 0, mode: 'auto', status: { ...status, tiers: [...tiers] }, operationId: 'op' })).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED' });
   expect(streamChat).not.toHaveBeenCalled();
 });
+
+it('routes a current photo to standard without classifying the image', () => { expect(scoreChat('Merhaba', 0, undefined, true)).toBe('standard'); });

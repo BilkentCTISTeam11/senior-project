@@ -1,9 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Min, ValidateBy, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsObject, IsString, IsUUID, Length, Min, ValidateBy, ValidateNested } from 'class-validator';
 import type { ChatMode } from './chat.events';
+import { CHAT_IMAGE_MAX_BASE64 } from './visual-images';
+
+export class ChatImageDto {
+  @ApiProperty({ enum: ['image/jpeg', 'image/png', 'image/webp'] })
+  @IsIn(['image/jpeg', 'image/png', 'image/webp']) mediaType!: string;
+  @ApiProperty({ maxLength: CHAT_IMAGE_MAX_BASE64, description: 'Base64 bytes only, no data URL. Maximum 4 MiB decoded.' })
+  @IsString() @Length(1, CHAT_IMAGE_MAX_BASE64) data!: string;
+}
 
 export class ChatMessageDto {
+  @ApiPropertyOptional({ type: ChatImageDto, description: 'One request-only inspiration photo, never stored.' })
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ChatImageDto) image?: ChatImageDto;
+  @ApiPropertyOptional({ description: 'Explicit consent to send the photo to Anthropic; true required when image exists.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.imageConsent)
+  @IsOptional() @IsBoolean() imageConsent?: boolean;
   @ApiProperty({ minLength: 1, maxLength: 4000 })
   @IsString() @Length(1, 4000) text!: string;
   @ApiPropertyOptional({ format: 'uuid', description: 'Open design context, validated against the authenticated owner.' })

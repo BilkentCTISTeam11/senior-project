@@ -34,6 +34,15 @@ const requestSchema = z.object({
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
+/** Images are admitted only to one tool-free photo worker, after chat sanitation; URLs are never accepted. */
+function validWorkerImage(block: unknown): boolean {
+  const parsed = z.object({ type: z.literal('image'), source: z.object({ type: z.literal('base64'), media_type: z.literal('image/jpeg'), data: z.string().min(1).max(220_000) }).strict() }).strict().safeParse(block);
+  if (!parsed.success) return false;
+  const { data } = parsed.data.source;
+  const bytes = Buffer.from(data, 'base64');
+  return bytes.toString('base64') === data && bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8
+    && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+}
 /**
  * SDK request timeout of a call whose caller sets no `timeoutMs`. A non-streaming call answers only when the generation is done, so
  * this is that call's per-request ceiling. AI-17 (rev 2 item 1): a caller that sets `timeoutMs` (the proposal pipeline passes what is
@@ -102,7 +111,10 @@ export class AiClient {
       || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 64
       || request.messages.some((message) => !['user', 'assistant'].includes(message.role)
         || (typeof message.content !== 'string' && (!Array.isArray(message.content) || message.content.length === 0
-          || message.content.some((block) => !['text', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'].includes(block.type)))))
+          || message.content.some((block) => block.type === 'image'
+            ? request.feature !== 'chat-worker' || !request.userId || message.role !== 'user' || request.tools?.length !== 0 || !validWorkerImage(block)
+            : !['text', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'].includes(block.type)))))
+      || (Array.isArray(request.messages) && request.messages.flatMap((message) => Array.isArray(message.content) ? message.content : []).filter((block) => block.type === 'image').length > 1)
       || request.messages[0]?.role !== 'user' || request.messages.at(-1)?.role !== 'user'
       || !Array.isArray(request.tools)
       || (request.maxCostMicroUsd !== undefined && (typeof request.maxCostMicroUsd !== 'bigint' || request.maxCostMicroUsd < 0n))) {
@@ -134,7 +146,7 @@ export class AiClient {
         const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content;
         return { ...message, content: content.map((block, blockIndex) => {
           const { cache_control: _cache, ...rest } = block as typeof block & { cache_control?: unknown };
-          return { ...rest, ...(index === request.messages.length - 1 && blockIndex === content.length - 1
+          return { ...rest, ...(rest.type !== 'image' && index === request.messages.length - 1 && blockIndex === content.length - 1
             ? { cache_control: { type: 'ephemeral' as const } } : {}) };
         }) };
       });

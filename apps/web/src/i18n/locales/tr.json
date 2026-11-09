@@ -5967,7 +5967,10 @@
       "check_fit": "Sığmasını kontrol ediyor…",
       "propose_placement": "Yerleşim kartını hazırlıyor…",
       "plan_budget": "Bütçeyi paylaştırıyor…",
-      "delegate": "Ürünleri değerlendiriyor…"
+      "delegate": "Ürünleri değerlendiriyor…",
+      "draft_inquiry": "Mesaj taslağı hazırlıyor",
+      "configure_modular": "Modüler yapılandırma hazırlıyor",
+      "visual_search": "Benzer stilde ürünler arıyor"
     },
     "toolStatus": {
       "started": "Çalışıyor",
@@ -5990,7 +5993,12 @@
       "CHAT_DISABLED": "Planında sohbet kullanılamıyor.",
       "AI_RATE_LIMITED": "Çok fazla istek gönderdin. Biraz sonra tekrar deneyebilirsin.",
       "TOKEN_INVALID": "Oturumun sona erdi. Tekrar giriş yap.",
-      "NOT_FOUND": "Oda veya tasarım bulunamadı."
+      "NOT_FOUND": "Oda veya tasarım bulunamadı.",
+      "IMAGE_INVALID": "Geçerli bir JPEG, PNG veya WebP fotoğraf seç.",
+      "IMAGE_TOO_LARGE": "En fazla 4 MB bir fotoğraf seç.",
+      "IMAGE_CONSENT_REQUIRED": "Önce fotoğrafın Anthropic’e gönderilmesine izin ver.",
+      "IMAGE_REQUIRED": "Benzer stilde ürünler bulmak için bu mesaja fotoğraf ekle.",
+      "IMAGES_NOT_ALLOWED": "Fotoğraflar yalnızca giriş yaptıktan sonra kullanılabilir."
     },
     "upgrade": "Mevcut planın: {{plan}}. Daha fazla sohbet için planları incele.",
     "plans": "Planları gör",
@@ -6035,6 +6043,22 @@
         "DOOR_TOO_NARROW": "Kapıdan geçiş zor olabilir.",
         "ROUGH_CHECK_ONLY": "Bu yaklaşık bir kontroldür; son yerleşimi editörde incele."
       }
+    },
+    "commerce": {
+      "inquiry": "Mesaj taslağı",
+      "reviewInquiry": "Taslağı gözden geçirip düzenleyebilirsin. Yalnızca sonraki ekranda Gönder’e bastığında gönderilir.",
+      "openDraft": "Mesajı gözden geçir",
+      "modular": "Modüler yapılandırma",
+      "openConfigurator": "Yapılandırıcıda incele"
+    },
+    "photo": {
+      "consent": "Stil benzerliğine göre ürün önerileri için bu fotoğrafın Anthropic’e gönderilmesini kabul ediyorum. Fotoğraf Renoda’da saklanmaz.",
+      "attach": "Fotoğraf ekle",
+      "reading": "Fotoğraf okunuyor…",
+      "preview": "Seçilen fotoğraf",
+      "remove": "Fotoğrafı kaldır",
+      "prompt": "Bu fotoğrafa benzer stilde ürünler bul",
+      "placeholder": "[Fotoğraf eklendi · saklanmaz]"
     }
   }
 }

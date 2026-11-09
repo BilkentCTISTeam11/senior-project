@@ -1,7 +1,8 @@
-import type { ContentBlock, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
+import type { ContentBlock, ImageBlockParam, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { decodeComposeDraft } from '@keyif/scene-schema';
 import { AppConfigService } from '../../config/app-config.service';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -14,12 +15,15 @@ import { AiUserLimitsService } from '../ai-user-limits.service';
 import { aiCostMicroUsd } from '../ai-pricing';
 import type { AiChatResult } from '../ai.types';
 import { ChatCreditsService } from './credits.service';
-import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit } from './chat.events';
+import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { CHAT_SYSTEM } from './chat.prompt';
 import { ChatRouter } from './router';
 import { ChatTools, untrustedData } from './tools';
 import { ChatDelegate } from './delegate';
+import { ChatCommerceTools } from './commerce-tools';
+import { ChatVisualSearch } from './visual-search';
+import { prepareChatImage } from './visual-images';
 
 /**
  * Stored rows include every tool round (an assistant tool_use row and a user tool_result row), so a few searches used to
@@ -90,11 +94,21 @@ export function mapFromHistory(content: unknown): StoreMap | undefined {
 const designCardSchemas = {
   placement: z.object({ kind: z.literal('placement'), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
   fit: z.object({ kind: z.literal('fit'), designId: z.string().uuid(), productId: z.string().uuid(), fits: z.boolean(), reasons: z.array(z.string().max(200)).max(10) }),
+  inquiry: z.object({ kind: z.literal('inquiry'), productId: z.string().uuid(), productSlug: z.string().min(1).max(200), productName: z.string().max(160), vendorName: z.string().max(160), body: z.string().min(1).max(2000) }),
+  modular: z.object({ kind: z.literal('modular'), systemId: z.string().uuid(), systemSlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(200), systemName: z.string().max(160), url: z.string().max(2500), summary: z.string().max(600) }).refine((card) => {
+    const base = `/configure/${encodeURIComponent(card.systemSlug)}`;
+    if (card.url === base) return true;
+    if (!card.url.startsWith(`${base}?compose=`)) return false;
+    const params = new URLSearchParams(card.url.slice(base.length + 1));
+    if ([...params.keys()].length !== 1 || !params.has('compose')) return false;
+    const decoded = decodeComposeDraft(params.get('compose')!);
+    return decoded.ok && decoded.draft.s === card.systemId;
+  }),
   budget: z.object({ kind: z.literal('budget'), budgetTry: z.number().finite().nonnegative(), rows: z.array(z.object({ category: z.string().max(120), shareTry: z.number().finite().nonnegative() })).max(20) }),
 };
 /** Replay structured cards only from validated tool results, never from generated text. */
-export function designCardsFromHistory(content: unknown): { placement?: Placement; fit?: Fit; budget?: BudgetSplit } {
-  const out: { placement?: Placement; fit?: Fit; budget?: BudgetSplit } = {};
+export function designCardsFromHistory(content: unknown): { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration } {
+  const out: { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiry?: InquiryDraft; modular?: ModularConfiguration } = {};
   for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
     if (block.type !== 'tool_result' || typeof block.content !== 'string' || block.is_error) continue;
     const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
@@ -104,8 +118,12 @@ export function designCardsFromHistory(content: unknown): { placement?: Placemen
       const placement = designCardSchemas.placement.safeParse(raw);
       const fit = designCardSchemas.fit.safeParse(raw);
       const budget = designCardSchemas.budget.safeParse(raw);
+      const inquiry = designCardSchemas.inquiry.safeParse(raw);
+      const modular = designCardSchemas.modular.safeParse(raw);
       if (placement.success) { const { kind: _kind, ...value } = placement.data; out.placement = value; }
       if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
+      if (inquiry.success) { const { kind: _kind, ...value } = inquiry.data; out.inquiry = value; }
+      if (modular.success) { const { kind: _kind, ...value } = modular.data; out.modular = value; }
       if (budget.success) { const { kind: _kind, ...value } = budget.data; out.budget = value; }
     } catch { /* Ignore malformed historical cards. */ }
   }
@@ -149,6 +167,8 @@ export class ChatService {
     private readonly usage: AiUsageService,
     private readonly config: AppConfigService,
     private readonly delegate: ChatDelegate,
+    private readonly commerce: ChatCommerceTools,
+    private readonly visual: ChatVisualSearch,
   ) {}
 
   private configured() {
@@ -190,8 +210,11 @@ export class ChatService {
       // Only real user text and assistant text are exposed; internal tool rounds remain private. A store map belongs to
       // the first assistant answer after the tool round that found it.
       const map = row.role === 'assistant' ? pendingMap : undefined;
-      const designCards = row.role === 'assistant' && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
-      pendingDesignCards = {};
+      const terminalAssistant = row.role === 'assistant' && !blocks(row.content).some((block) => block.type === 'tool_use');
+      const designCards = terminalAssistant && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
+      // Intermediate tool-use prose does not establish action success. Keep cards pending until a terminal answer;
+      // refusal/truncation or the next real user turn drops them instead of resurrecting an unconfirmed action.
+      if (terminalAssistant || row.role === 'user') pendingDesignCards = {};
       if (row.role === 'assistant') pendingMap = undefined;
       if (row.role === 'user') pendingMap = undefined;
       return [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], ...(map ? { map } : {}), ...designCards, createdAt: row.createdAt }];
@@ -216,17 +239,19 @@ export class ChatService {
       const conversation = await this.owned(userId, id);
       if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
+      const image = await prepareChatImage(dto.image, dto.imageConsent);
+      const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
       const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
       if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
       if (history.length + 2 > HISTORY_LIMIT || userTurns(history) >= USER_TURN_LIMIT) throw new ChatError('CHAT_TOO_LONG');
       await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
       if (signal.aborted) throw new AiError('AI_ABORTED');
       await this.prisma.$transaction(async (tx) => {
-        await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text }] } });
+        await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] } });
         await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
       });
       const operationId = `chat-${randomUUID()}`;
-      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId });
+      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId, hasImage: Boolean(image) });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
       // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
@@ -235,8 +260,8 @@ export class ChatService {
         const content = blocks(row.content).filter((block) => block.type !== 'thinking' && block.type !== 'redacted_thinking');
         return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
       });
-      messages.push({ role: 'user', content: [{ type: 'text', text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId });
+      messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId, image });
     } catch (error) {
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
@@ -247,6 +272,7 @@ export class ChatService {
     if (!this.config.chat.anonEnabled || !this.config.chat.enabled) throw new NotFoundException();
     try {
       this.configured();
+      if (dto.image !== undefined || dto.imageConsent !== undefined) throw new ChatError('IMAGES_NOT_ALLOWED');
       if (dto.designId) throw new ChatError('NOT_FOUND');
       if (dto.mode && !['auto', 'fast'].includes(dto.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { requiredTier: dto.mode });
       if (!dto.text.trim()) throw new ChatError('CHAT_FAILED');
@@ -261,17 +287,18 @@ export class ChatService {
 
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: ChatTier; model: string;
-    messages: MessageParam[]; designId?: string; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    messages: MessageParam[]; designId?: string; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
     let rounds = 0;
     let delegated = 0;
+    let visualSearched = false;
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
     const turnCards: ReturnType<typeof designCardsFromHistory> = {};
     const canDelegate = Boolean(ctx.userId && ctx.tier !== 'fast');
-    const definitions = [...this.tools.definitionsFor(ctx.userId), ...(canDelegate ? [this.delegate.definition] : [])];
+    const definitions = [...this.tools.definitionsFor(ctx.userId), ...(ctx.userId ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
@@ -341,6 +368,15 @@ export class ChatService {
               output = { content: untrustedData({ error: 'TOOL_CANCELLED' }), is_error: true };
             } else if (toolName === 'unknown') {
               output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
+            } else if (call.name === 'visual_search') {
+              if (!ctx.userId || !ctx.image || visualSearched) {
+                output = { content: untrustedData({ error: 'IMAGE_REQUIRED' }), is_error: true };
+              } else {
+                visualSearched = true;
+                output = await this.visual.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal }, ctx.image);
+              }
+            } else if (this.commerce.definitions.some((tool) => tool.name === call.name)) {
+              output = await this.commerce.execute(call.name, call.input, ctx.userId);
             } else if (call.name === 'delegate') {
               if (!canDelegate || !ctx.userId || delegated >= 2) {
                 output = { content: untrustedData({ error: 'DELEGATE_UNAVAILABLE' }), is_error: true };
@@ -362,6 +398,8 @@ export class ChatService {
             if (output.placement) turnCards.placement = output.placement;
             if (output.fit) turnCards.fit = output.fit;
             if (output.budget) turnCards.budget = output.budget;
+            if (output.inquiry) turnCards.inquiry = output.inquiry;
+            if (output.modular) turnCards.modular = output.modular;
           }
           ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
         }
@@ -383,6 +421,8 @@ export class ChatService {
       if (turnCards.placement) ctx.emit({ event: 'placement', data: turnCards.placement });
       if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
       if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
+      if (turnCards.inquiry) ctx.emit({ event: 'inquiry', data: turnCards.inquiry });
+      if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
       if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
       await this.finish(ctx, lastMessageId); return;
     }

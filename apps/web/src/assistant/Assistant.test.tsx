@@ -503,3 +503,118 @@ describe('design tools UI', () => {
     await emit('done', { messageId: 'a1' }, true);
   });
 });
+
+describe('photo and commerce chat', () => {
+  class ControlledReader {
+    result: string | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    abort = vi.fn();
+    readAsDataURL = vi.fn();
+    constructor() {
+      readers.push(this);
+    }
+    finish() {
+      this.result = 'data:image/jpeg;base64,aW1hZ2U=';
+      this.onload?.();
+    }
+  }
+  let readers: ControlledReader[];
+  beforeEach(() => {
+    readers = [];
+    vi.stubGlobal('FileReader', ControlledReader);
+  });
+  async function consent() {
+    const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => checkbox.click());
+  }
+  async function attach(file = new File(['image'], 'photo.jpg', { type: 'image/jpeg' })) {
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => {
+      Object.defineProperty(picker, 'files', { configurable: true, value: [file] });
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  it('requires consent, sends one photo only with explicit consent and leaves only a history placeholder', async () => {
+    await mount();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    await consent();
+    await attach();
+    expect(container.querySelector('button[type="submit"]')?.hasAttribute('disabled')).toBe(true);
+    await act(async () => readers[0]!.finish());
+    expect(container.querySelector('img[alt="Selected photo"]')).not.toBeNull();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
+    );
+    const spending = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
+    expect(spending).toHaveLength(1);
+    expect(JSON.parse(String(spending[0]![1]?.body))).toMatchObject({
+      text: 'Find products with a similar style to this photo',
+      image: { mediaType: 'image/jpeg', data: 'aW1hZ2U=' },
+      imageConsent: true,
+    });
+    expect(container.querySelector('img[alt="Selected photo"]')).toBeNull();
+    expect(container.textContent).toContain('[Photo attached · not saved]');
+    expect(JSON.stringify(localStorage)).not.toContain('aW1hZ2U=');
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('rejects invalid or oversized files before FileReader and clears a pending read when consent is revoked', async () => {
+    await mount();
+    await consent();
+    await attach(new File(['gif'], 'photo.gif', { type: 'image/gif' }));
+    expect(readers).toHaveLength(0);
+    expect(container.textContent).toContain('Choose a valid JPEG');
+    await attach(
+      new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'large.jpg', { type: 'image/jpeg' }),
+    );
+    expect(readers).toHaveLength(0);
+    expect(container.textContent).toContain('up to 4 MB');
+    await attach();
+    const pending = readers[0]!;
+    await consent();
+    expect(pending.abort).toHaveBeenCalledOnce();
+    await act(async () => pending.finish());
+    expect(container.querySelector('img[alt="Selected photo"]')).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+  });
+  it('drops photo bytes on new conversation and ignores reads completing after an account change', async () => {
+    await mount();
+    await consent();
+    await attach();
+    await act(async () => readers[0]!.finish());
+    await click('New chat');
+    expect(container.querySelector('img[alt="Selected photo"]')).toBeNull();
+    await consent();
+    await attach();
+    const pending = readers[1]!;
+    await act(async () => useAuthStore.setState({ principal: null, accessToken: null }));
+    await act(async () => pending.finish());
+    expect(pending.abort).toHaveBeenCalledOnce();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.querySelector('img[alt="Selected photo"]')).toBeNull();
+  });
+  it('renders valid commerce events and clears cards on a refused response', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('inquiry', {
+      productId: '019a1122-1234-7123-8123-123456789abc',
+      productSlug: 'chair',
+      productName: 'Chair',
+      vendorName: 'Shop',
+      body: 'Delivery question',
+    });
+    expect(container.textContent).toContain('Delivery question');
+    await emit('modular', {
+      systemId: '019a1122-1234-7123-8123-123456789abc',
+      systemSlug: 'sofa',
+      systemName: 'Sofa',
+      url: '/configure/sofa',
+      summary: 'Two modules',
+    });
+    expect(container.querySelector('a[href="/configure/sofa"]')).not.toBeNull();
+    await emit('notice', { code: 'reset_text' });
+    expect(container.textContent).not.toContain('Delivery question');
+    expect(container.querySelector('a[href="/configure/sofa"]')).toBeNull();
+    await emit('done', { messageId: 'a1' }, true);
+  });
+});

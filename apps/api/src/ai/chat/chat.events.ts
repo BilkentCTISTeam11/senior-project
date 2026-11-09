@@ -21,6 +21,8 @@ export interface StoreMap {
   vendorSlug: string;
   locations: { id: string; name: string; address: string; city: string; district: string | null; latitude: number; longitude: number }[];
 }
+export interface InquiryDraft { productId: string; productSlug: string; productName: string; vendorName: string; body: string }
+export interface ModularConfiguration { systemId: string; systemSlug: string; systemName: string; url: string; summary: string }
 export interface Placement { designId: string; products: ProductCard[] }
 export interface Fit { designId: string; productId: string; fits: boolean; reasons: string[] }
 export interface BudgetSplit { budgetTry: number; rows: { category: string; shareTry: number }[] }
@@ -30,6 +32,8 @@ export type ChatEvent =
   | { event: 'tool'; data: { name: string; status: 'started' | 'done' | 'error' } }
   | { event: 'products'; data: { items: ProductCard[] } }
   | { event: 'map'; data: StoreMap }
+  | { event: 'inquiry'; data: InquiryDraft }
+  | { event: 'modular'; data: ModularConfiguration }
   | { event: 'placement'; data: Placement }
   | { event: 'fit'; data: Fit }
   | { event: 'budget'; data: BudgetSplit }

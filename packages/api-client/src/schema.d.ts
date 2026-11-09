@@ -4869,6 +4869,10 @@ export interface components {
              */
             designId?: string;
             history?: components["schemas"]["AnonymousHistoryDto"][];
+            /** @description One request-only inspiration photo, never stored. */
+            image?: components["schemas"]["ChatImageDto"];
+            /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
+            imageConsent?: boolean;
             /**
              * @default auto
              * @enum {string}
@@ -5165,12 +5169,22 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
+        ChatImageDto: {
+            /** @description Base64 bytes only, no data URL. Maximum 4 MiB decoded. */
+            data: string;
+            /** @enum {string} */
+            mediaType: "image/jpeg" | "image/png" | "image/webp";
+        };
         ChatMessageDto: {
             /**
              * Format: uuid
              * @description Open design context, validated against the authenticated owner.
              */
             designId?: string;
+            /** @description One request-only inspiration photo, never stored. */
+            image?: components["schemas"]["ChatImageDto"];
+            /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
+            imageConsent?: boolean;
             /**
              * @default auto
              * @enum {string}
@@ -11902,7 +11916,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description tier, delta, tool, products, map, placement, fit, budget, notice, usage, done or error SSE events */
+            /** @description tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -52,3 +52,14 @@ describe('bounded chat SSE parser', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
+
+it('dispatches inquiry and modular events without relaxing unknown-event filtering', async () => {
+  const events: ChatEvent[] = [];
+  await readChatEvents(
+    stream(
+      'event: inquiry\ndata: {"body":"Draft"}\n\nevent: modular\ndata: {"url":"/configure/sofa"}\n\n',
+    ),
+    (event) => events.push(event),
+  );
+  expect(events.map((event) => event.event)).toEqual(['inquiry', 'modular']);
+});

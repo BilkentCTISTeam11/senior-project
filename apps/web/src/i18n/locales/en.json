@@ -5973,7 +5973,10 @@
       "check_fit": "Checking fit…",
       "propose_placement": "Preparing a placement card…",
       "plan_budget": "Splitting the budget…",
-      "delegate": "Shortlisting products…"
+      "delegate": "Shortlisting products…",
+      "draft_inquiry": "Preparing a message draft",
+      "configure_modular": "Preparing a modular configuration",
+      "visual_search": "Finding style-based matches"
     },
     "toolStatus": {
       "started": "Working",
@@ -5996,7 +5999,12 @@
       "CHAT_DISABLED": "Chat is unavailable on your plan.",
       "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
       "TOKEN_INVALID": "Your session has expired. Please sign in again.",
-      "NOT_FOUND": "The room or design was not found."
+      "NOT_FOUND": "The room or design was not found.",
+      "IMAGE_INVALID": "Choose a valid JPEG, PNG or WebP photo.",
+      "IMAGE_TOO_LARGE": "Choose a photo up to 4 MB.",
+      "IMAGE_CONSENT_REQUIRED": "Allow the photo to be sent to Anthropic first.",
+      "IMAGE_REQUIRED": "Attach a photo to this message to find style-based matches.",
+      "IMAGES_NOT_ALLOWED": "Photos are available only when signed in."
     },
     "upgrade": "Your current plan: {{plan}}. Explore plans for more chat access.",
     "plans": "View plans",
@@ -6041,6 +6049,22 @@
         "DOOR_TOO_NARROW": "The product may not pass through the door.",
         "ROUGH_CHECK_ONLY": "This is a rough check; review the final placement in the editor."
       }
+    },
+    "commerce": {
+      "inquiry": "Message draft",
+      "reviewInquiry": "Review and edit this draft. It is sent only when you press Send on the next screen.",
+      "openDraft": "Review message",
+      "modular": "Modular configuration",
+      "openConfigurator": "Review in configurator"
+    },
+    "photo": {
+      "consent": "I agree to send this photo to Anthropic for style-based product suggestions. Renoda does not save the photo.",
+      "attach": "Attach photo",
+      "reading": "Reading photo…",
+      "preview": "Selected photo",
+      "remove": "Remove photo",
+      "prompt": "Find products with a similar style to this photo",
+      "placeholder": "[Photo attached · not saved]"
     }
   }
 }

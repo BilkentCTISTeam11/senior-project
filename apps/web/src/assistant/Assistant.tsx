@@ -6,6 +6,8 @@ import {
   Check,
   ChevronDown,
   History,
+  ImagePlus,
+  X,
   Loader2,
   Lock,
   Plus,
@@ -22,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
+import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
 import { StoreMiniMap } from './StoreMiniMap';
 import {
@@ -66,6 +69,9 @@ const toolNames = [
   'propose_placement',
   'plan_budget',
   'delegate',
+  'draft_inquiry',
+  'configure_modular',
+  'visual_search',
 ];
 interface ConversationPage {
   items: Conversation[];
@@ -109,6 +115,61 @@ function AssistantSession({
   const [conversation, setConversation] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [imageConsent, setImageConsent] = useState(false);
+  const [photo, setPhoto] = useState<{ mediaType: string; data: string } | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoReader = useRef<FileReader | null>(null);
+  const photoGeneration = useRef(0);
+  function clearPhoto() {
+    photoGeneration.current++;
+    photoReader.current?.abort();
+    photoReader.current = null;
+    setPhoto(null);
+    setReadingPhoto(false);
+    if (photoInput.current) photoInput.current.value = '';
+  }
+  function choosePhoto(file: File | undefined) {
+    clearPhoto();
+    if (!file || !authenticated || !imageConsent) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('IMAGE_INVALID');
+      return;
+    }
+    if (!file.size || file.size > 4 * 1024 * 1024) {
+      setError('IMAGE_TOO_LARGE');
+      return;
+    }
+    const generation = photoGeneration.current;
+    const reader = new FileReader();
+    photoReader.current = reader;
+    setReadingPhoto(true);
+    setError(null);
+    reader.onload = () => {
+      if (generation !== photoGeneration.current) return;
+      const value = typeof reader.result === 'string' ? reader.result : '';
+      const prefix = `data:${file.type};base64,`;
+      if (value.startsWith(prefix) && value.length > prefix.length)
+        setPhoto({ mediaType: file.type, data: value.slice(prefix.length) });
+      else setError('IMAGE_INVALID');
+      setReadingPhoto(false);
+      photoReader.current = null;
+    };
+    reader.onerror = () => {
+      if (generation !== photoGeneration.current) return;
+      setError('IMAGE_INVALID');
+      setReadingPhoto(false);
+      photoReader.current = null;
+    };
+    reader.readAsDataURL(file);
+  }
+  useEffect(
+    () => () => {
+      photoGeneration.current++;
+      photoReader.current?.abort();
+    },
+    [],
+  );
   const [mode, setMode] = useState<ChatMode>(authenticated ? 'auto' : 'fast');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -180,6 +241,8 @@ function AssistantSession({
     setConversation(null);
     setMessages([]);
     setInput('');
+    clearPhoto();
+    setImageConsent(false);
     setError(null);
     setUpgradeInfo({});
     setNotice(null);
@@ -187,6 +250,8 @@ function AssistantSession({
     setTier(null);
   }
   async function select(id: string) {
+    clearPhoto();
+    setImageConsent(false);
     const run = start();
     setBusy(false);
     setLoading(true);
@@ -234,8 +299,9 @@ function AssistantSession({
   const allowed = config?.enabled && (authenticated ? status?.enabled : config.anonymousEnabled);
   async function send(event?: FormEvent, prompt?: string) {
     event?.preventDefault();
-    const text = (prompt ?? input).trim();
-    if (!text || text.length > 4000 || busy || loading || !allowed) return;
+    const attachedPhoto = authenticated && imageConsent ? photo : null;
+    const text = (prompt ?? input).trim() || (attachedPhoto ? t('assistant.photo.prompt') : '');
+    if (!text || text.length > 4000 || busy || loading || readingPhoto || !allowed) return;
     if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
       setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
@@ -263,6 +329,7 @@ function AssistantSession({
     setNotice(null);
     setTools({});
     setInput('');
+    clearPhoto();
     let terminal = false;
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
@@ -285,7 +352,12 @@ function AssistantSession({
       if (run.signal.aborted) return;
       setMessages((old) => [
         ...old,
-        { id: crypto.randomUUID(), role: 'user', text, products: [] },
+        {
+          id: crypto.randomUUID(),
+          role: 'user',
+          text: attachedPhoto ? `${text}\n${t('assistant.photo.placeholder')}` : text,
+          products: [],
+        },
         { id: assistantId, role: 'assistant', text: '', products: [] },
       ]);
       const response = await chatFetch(
@@ -294,7 +366,12 @@ function AssistantSession({
           : '/anonymous/messages',
         run.signal,
         authenticated
-          ? { text, mode, ...(designId ? { designId } : {}) }
+          ? {
+              text,
+              mode,
+              ...(designId ? { designId } : {}),
+              ...(attachedPhoto ? { image: attachedPhoto, imageConsent: true } : {}),
+            }
           : { text, mode: 'fast', history },
       );
       if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream'))
@@ -310,6 +387,14 @@ function AssistantSession({
         if (name === 'placement' && authenticated) {
           const placement = parsePlacement(data);
           if (placement) update((row) => ({ ...row, placement }));
+        }
+        if (name === 'inquiry' && authenticated) {
+          const inquiry = parseInquiry(data);
+          if (inquiry) update((row) => ({ ...row, inquiry }));
+        }
+        if (name === 'modular' && authenticated) {
+          const modular = parseModular(data);
+          if (modular) update((row) => ({ ...row, modular }));
         }
         if (name === 'fit' && authenticated) {
           const fit = parseFit(data);
@@ -345,6 +430,8 @@ function AssistantSession({
               placement: undefined,
               fit: undefined,
               budget: undefined,
+              inquiry: undefined,
+              modular: undefined,
             }));
           else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
             setNotice(data.code);
@@ -370,7 +457,12 @@ function AssistantSession({
           terminal = true;
           setError(typeof data.code === 'string' ? data.code : 'CHAT_FAILED');
           setUpgradeInfo(upgradeDetails(data));
-          update((row) => ({ ...row, truncated: Boolean(row.text) }));
+          update((row) => ({
+            ...row,
+            truncated: Boolean(row.text),
+            inquiry: undefined,
+            modular: undefined,
+          }));
         }
         if (name === 'done') terminal = true;
       };
@@ -380,7 +472,12 @@ function AssistantSession({
     } catch (failure) {
       if (!run.signal.aborted) {
         setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
-        update((row) => ({ ...row, truncated: Boolean(row.text) }));
+        update((row) => ({
+          ...row,
+          truncated: Boolean(row.text),
+          inquiry: undefined,
+          modular: undefined,
+        }));
       }
     } finally {
       if (!run.signal.aborted) {
@@ -403,6 +500,11 @@ function AssistantSession({
       'AI_RATE_LIMITED',
       'TOKEN_INVALID',
       'NOT_FOUND',
+      'IMAGE_INVALID',
+      'IMAGE_TOO_LARGE',
+      'IMAGE_CONSENT_REQUIRED',
+      'IMAGE_REQUIRED',
+      'IMAGES_NOT_ALLOWED',
     ].includes(error)
       ? error
       : 'CHAT_FAILED';
@@ -567,6 +669,7 @@ function AssistantSession({
                     <p className="mt-2 text-xs text-ink-500">{t('assistant.partial')}</p>
                   )}
                   <DesignCards message={row} onPlacementConfirmed={onPlacementConfirmed} />
+                  <CommerceCards message={row} />
                   {row.map && <StoreMiniMap map={row.map} />}
                   {row.products.length > 0 && (
                     <div className="-mx-1 mt-3 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
@@ -724,6 +827,63 @@ function AssistantSession({
         <form className="px-4 pb-4 pt-2" onSubmit={(event) => void send(event)}>
           <div className="mx-auto w-full max-w-2xl">
             <div className="rounded-3xl border border-ink-200 bg-white p-2 shadow-sm transition-shadow focus-within:border-emerald-400 focus-within:shadow-md">
+              {authenticated && (
+                <div className="px-3 pt-2">
+                  <label className="flex items-start gap-2 text-xs text-ink-600">
+                    <input
+                      type="checkbox"
+                      checked={imageConsent}
+                      disabled={busy || loading}
+                      onChange={(event) => {
+                        setImageConsent(event.target.checked);
+                        if (!event.target.checked) clearPhoto();
+                      }}
+                    />
+                    {t('assistant.photo.consent')}
+                  </label>
+                  {imageConsent && (
+                    <div className="mt-2 flex items-center gap-3">
+                      <label
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink-200 px-3 py-1.5 text-xs font-medium text-ink-700 ${busy || loading ? 'pointer-events-none opacity-50' : 'hover:bg-ink-50'}`}
+                      >
+                        <ImagePlus aria-hidden className="size-4" />
+                        {t('assistant.photo.attach')}
+                        <input
+                          ref={photoInput}
+                          aria-label={t('assistant.photo.attach')}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="sr-only"
+                          disabled={busy || loading}
+                          onChange={(event) => choosePhoto(event.target.files?.[0])}
+                        />
+                      </label>
+                      {readingPhoto && (
+                        <span role="status" className="text-xs text-ink-500">
+                          {t('assistant.photo.reading')}
+                        </span>
+                      )}
+                      {photo && (
+                        <div className="flex items-center gap-2">
+                          <img
+                            alt={t('assistant.photo.preview')}
+                            src={`data:${photo.mediaType};base64,${photo.data}`}
+                            className="size-12 rounded-lg object-cover"
+                          />
+                          <button
+                            type="button"
+                            aria-label={t('assistant.photo.remove')}
+                            className="rounded-full p-1 text-ink-600 hover:bg-ink-100"
+                            onClick={clearPhoto}
+                          >
+                            <X aria-hidden className="size-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="sr-only" htmlFor="assistant-input">
                 {t('assistant.input')}
               </label>
@@ -820,7 +980,7 @@ function AssistantSession({
                     type="submit"
                     aria-label={t('assistant.send')}
                     title={t('assistant.send')}
-                    disabled={!input.trim() || loading}
+                    disabled={(!input.trim() && !photo) || loading || readingPhoto}
                   >
                     <ArrowUp aria-hidden className="size-4" />
                   </button>

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
+import sharp from 'sharp';
+import { plainToInstance } from 'class-transformer';
+import { AnonymousChatDto } from './chat.dto';
 import { ChatService, completeToolHistory } from './chat.service';
 import { ChatError, type ChatEvent, type ChatStatus, type ProductCard } from './chat.events';
 import { AiHttpException } from '../ai-http';
@@ -30,11 +33,13 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const usage = { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) };
   const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' } };
   const delegate = { definition: { name: 'delegate' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ summary: 'Worker private output', items: [card] }), products: [card] }) };
+  const commerce = { definitions: [{ name: 'draft_inquiry' }, { name: 'configure_modular' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ pending: true }) }) };
+  const visual = { definition: { name: 'visual_search' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ kind: 'style_matches', items: [card] }), products: [card] }) };
   type Args = ConstructorParameters<typeof ChatService>;
-  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9]);
+  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9], commerce as unknown as Args[10], visual as unknown as Args[11]);
   const abort = new AbortController();
   const emit = (event: ChatEvent) => events.push(event);
-  return { delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
+  return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
 }
 describe('chat agent loop', () => {
   it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
@@ -284,4 +289,86 @@ describe('P3 delegate and strong orchestration', () => {
     expect(second).toContainEqual({ role: 'assistant', content: [current, call()] });
     expect(h.saved.flatMap((row) => Array.isArray(row.content) ? row.content : [])).toContainEqual(current);
   });
+});
+
+
+describe('P4 request-only photos and pending commerce cards', () => {
+  const inquiry = { productId: card.id, productSlug: card.slug, productName: card.name, vendorName: card.vendor, body: 'Teslimat süresi nedir?' };
+  const modular = { systemId: card.id, systemSlug: 'sofa-system', systemName: 'Sofa system', url: '/configure/sofa-system', summary: 'İki modül' };
+  it.each(['draft_inquiry', 'configure_modular'])('emits %s card only after successful final answer', async (name) => {
+    const h = setup(); const kind = name === 'draft_inquiry' ? 'inquiry' : 'modular';
+    const value = kind === 'inquiry' ? inquiry : modular;
+    h.commerce.execute.mockResolvedValue({ content: untrustedData({ kind, ...value }), [kind]: value } as never);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('commerce', name)], 'tool_use'));
+    await h.send();
+    expect(h.events).toContainEqual({ event: kind, data: value });
+    expect(h.events.findIndex((e) => e.event === kind)).toBeGreaterThan(h.events.findIndex((e) => e.event === 'delta'));
+    expect(h.events.at(-1)?.event).toBe('done');
+    expect(h.commerce.execute).toHaveBeenCalledWith(name, { limit: 2 }, 'u');
+  });
+  it.each(['refusal', 'max_tokens'])('suppresses actionable cards after %s', async (reason) => {
+    const h = setup(); h.commerce.execute.mockResolvedValue({ content: untrustedData({ kind: 'inquiry', ...inquiry }), inquiry } as never);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('draft', 'draft_inquiry')], 'tool_use')).mockResolvedValueOnce(result([text('partial')], reason));
+    await h.send(); expect(h.events.some((e) => e.event === 'inquiry')).toBe(false);
+  });
+  it('restores only validated cards on completed history answers', async () => {
+    const h = setup([
+      { role: 'assistant', content: [call('draft', 'draft_inquiry')] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'draft', content: untrustedData({ kind: 'inquiry', ...inquiry }) }] },
+      { role: 'assistant', content: [text('Taslağı inceleyin.')] },
+    ]);
+    const detail = await h.service.detail('u', 'c');
+    expect(detail.messages[0]).toMatchObject({ inquiry });
+    expect(JSON.stringify(detail)).not.toContain('tool_use');
+  });
+  it('keeps commerce and visual tools unavailable to anonymous callers', async () => {
+    const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('a', 'draft_inquiry'), call('b', 'configure_modular'), call('c', 'visual_search')], 'tool_use'));
+    await h.service.anonymous({ text: 'test' }, h.emit, h.abort.signal);
+    expect(h.commerce.execute).not.toHaveBeenCalled(); expect(h.visual.execute).not.toHaveBeenCalled();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools.map((tool) => tool.name)).not.toContain('draft_inquiry');
+  });
+  it.each([{ image: { mediaType: 'image/png', data: 'not-image' } }, { imageConsent: false }])('rejects anonymous photo fields before spend', async (fields) => {
+    const h = setup(); await h.service.anonymous({ text: 'test', ...fields } as never, h.emit, h.abort.signal);
+    expect(h.ai.streamChat).not.toHaveBeenCalled(); expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'IMAGES_NOT_ALLOWED' } });
+  });
+  it('rejects missing consent before persistence or provider requests', async () => {
+    const h = setup(); await h.service.send('u', 'c', { text: 'look', image: { mediaType: 'image/png', data: 'YQ==' } }, h.emit, h.abort.signal);
+    expect(h.saved).toHaveLength(0); expect(h.ai.streamChat).not.toHaveBeenCalled();
+    expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'IMAGE_CONSENT_REQUIRED' } });
+  });
+  it('keeps sanitized photo request-local, shares accounting identity and limits visual execution once', async () => {
+    const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
+    const image = { mediaType: 'image/png' as const, data: bytes.toString('base64') };
+    const h = setup(); h.ai.streamChat.mockResolvedValueOnce(result([call('v1', 'visual_search'), call('v2', 'visual_search')], 'tool_use'));
+    await h.service.send('u', 'c', { text: 'fotoğrafa benzer', image, imageConsent: true }, h.emit, h.abort.signal);
+    expect(h.visual.execute).toHaveBeenCalledOnce();
+    const args = h.visual.execute.mock.calls[0] as unknown as [unknown, Record<string, unknown>, Record<string, unknown>];
+    expect(args[1]).toMatchObject({ userId: 'u', lease: h.lease, signal: h.abort.signal });
+    expect(args[1].operationId).toBe(h.ai.streamChat.mock.calls[0]![0].operationId);
+    expect(args[2]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } });
+    const stored = JSON.stringify(h.saved.map((row) => row.content)); expect(stored).toContain('[Fotoğraf eklendi; saklanmadı.]');
+    expect(stored).not.toContain(image.data); expect(stored).not.toContain('media_type');
+    expect(JSON.stringify(h.ai.streamChat.mock.calls.map(([r]) => r.messages))).not.toContain(image.data);
+    expect(h.router.choose).toHaveBeenCalledWith(expect.objectContaining({ hasImage: true }));
+    const next = setup(); next.ai.streamChat.mockResolvedValueOnce(result([call('old', 'visual_search')], 'tool_use'));
+    await next.send(); expect(next.visual.execute).not.toHaveBeenCalled();
+  });
+});
+
+it('keeps transformed text-only anonymous DTOs working when optional photo fields are undefined', async () => { const h = setup(); await h.service.anonymous(plainToInstance(AnonymousChatDto, { text: 'hi' }), h.emit, h.abort.signal); expect(h.events.at(-1)?.event).toBe('done'); });
+
+
+it.each(['refused', 'successful'])('restores commerce cards only on a terminal %s answer, never intermediate tool prose', async (ending) => {
+  const inquiry = { productId: card.id, productSlug: card.slug, productName: card.name, vendorName: card.vendor, body: 'Teslimat?' };
+  const h = setup([
+    { role: 'assistant', content: [call('one', 'draft_inquiry')] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'one', content: untrustedData({ kind: 'inquiry', ...inquiry }) }] },
+    { role: 'assistant', content: [text('Bir de kontrol ediyorum'), call('two')] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'two', content: untrustedData({ items: [card] }) }] },
+    { role: 'assistant', content: [text(ending === 'refused' ? 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.' : 'Taslağı inceleyin.')] },
+  ]);
+  const detail = await h.service.detail('u', 'c');
+  expect(detail.messages[0]?.inquiry).toBeUndefined();
+  if (ending === 'refused') expect(detail.messages.every((row) => !row.inquiry)).toBe(true);
+  else expect(detail.messages.at(-1)?.inquiry).toEqual(inquiry);
 });

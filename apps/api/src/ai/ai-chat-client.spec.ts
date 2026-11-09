@@ -137,4 +137,20 @@ describe('AiClient streaming chat boundary', () => {
     expect(envSchema.shape.AI_CHAT_ENABLED.parse('false')).toBe(false);
     expect(() => envSchema.shape.AI_CHAT_MODEL_FAST.parse(' ')).toThrow();
   });
+  it('admits exactly one bounded base64 JPEG only to a tool-free worker', async () => {
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/2Q==' } } as const;
+    const photo = { ...request(), feature: 'chat-worker' as const, tools: [], messages: [{ role: 'user' as const, content: [image] }] };
+    await expect(client.streamChat(photo)).resolves.toHaveProperty('callId');
+    expect(mock.stream.mock.calls[0]![0].messages[0].content[0]).toEqual(image); // No explicit provider cache breakpoint on photos.
+    for (const invalid of [
+      { ...photo, feature: 'chat' as const }, { ...photo, feature: 'chat-router' as const },
+      { ...photo, tools: request().tools },
+      { ...photo, messages: [{ role: 'user' as const, content: [image, image] }] },
+      { ...photo, messages: [{ role: 'user' as const, content: [{ ...image, source: { ...image.source, data: 'x'.repeat(220001) } }] }] },
+      { ...photo, messages: [{ role: 'user' as const, content: [{ ...image, source: { ...image.source, data: 'Y Q==' } }] }] },
+      { ...photo, messages: [{ role: 'user' as const, content: [{ ...image, source: { type: 'url', url: 'https://private.invalid/image.jpg' } }] }] },
+    ]) await expect(client.streamChat(invalid as AiChatRequest)).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(mock.count).toHaveBeenCalledOnce();
+  });
+
 });

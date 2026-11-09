@@ -11,6 +11,8 @@ const EVENTS = new Set([
   'placement',
   'fit',
   'budget',
+  'inquiry',
+  'modular',
   'notice',
   'usage',
   'done',

@@ -50,7 +50,7 @@ export class ChatController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @ApiProduces('text/event-stream')
   @ApiOperation({ summary: 'Stream a catalogue assistant turn as typed Server-Sent Events; disconnect aborts generation' })
-  @ApiOkResponse({ description: 'tier, delta, tool, products, map, placement, fit, budget, notice, usage, done or error SSE events' })
+  @ApiOkResponse({ description: 'tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events' })
   async send(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChatMessageDto, @Res() res: Response) {
     await this.service.owned(user.id, id); // ownership remains an HTTP 404, before SSE headers
     const stream = chatStream(res);
