@@ -76,6 +76,79 @@ Setup:
 - **Setup 4** waits for the configuration and inserts mesh options rather than replacing the value.
 - **Setup 5 (post-scan pass, channel C)** is deferred to an LV-0c that is built only if both A and B fail usefulness.
 
-## LV-0b
+## LV-0b — feasibility probe (owner, 2026-11-09/10)
 
-Pending implementation and an owner run (`LV-0b-feasibility-probe.md` rev 3).
+Setup:
+- iPhone 17 Pro, P3 Debug build of 2026-11-08 22:19 (contains 9839fbc1), P3 Metro 8083. Other windows froze
+  `apps/mobile/src` saves and dist rebuilds during the run. The phone briefly fell back to M9's Metro (8085) after
+  round 1 scan 3. The probe card was present for every scan, so all files are LV-0b data.
+- Living room, same start point and path. Order 1, 2, 4, 3 per round. Single-room capture, detector off.
+- Each scan started at thermal `nominal` (checked in every file).
+- **Deviation:** 2 rounds (8 scans), not 3. The owner stopped after round 2 because the channel decision could not
+  change. Gate F is evaluated on 2 runs per setup.
+- Tape: raised floor **30 cm**, ceiling step **11 cm** (owner re-measured 2026-11-09; earlier "20 cm" was wrong).
+- Raw files stay in the owner's `~/Downloads` (`1794255507876-…` to `1794259761462-…`). Analysis script:
+  `scratchpad/lv0b_sum.py` (session scratchpad).
+- Depth step and ceiling: heaviest 2 cm bin in each band, as differences:
+  - step = platform (15–45 cm) − floor (±10 cm);
+  - ceiling = main (−10…+2 cm) − lower (−25…−10 cm).
+
+| Round | Setup | Duration (s) | Thermal `fair` at (s) | Depth step (cm) | Depth ceiling step (cm) | Mesh step (cm) | Wall drift median (cm) | Processed walls | Gap p95 (ms) | RoomPlan low `stairs` box (m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1 default | 154 | — | 28 | 14 | — | 4.9 | 18 | 517 | none |
+| 1 | 2 custom | 152 | — | 30 | 10 | — | 5.8 | 17 | 517 | 0.28 |
+| 1 | 4 custom + mesh | 209 | 93 | 30 | 10 | 30 | 17.6 | 29 | 1017 | 0.32 |
+| 1 | 3 custom + rerun | 188 | — | 30 | 12 | — | 51.6 | 20 | 517 | 0.34, 0.19 |
+| 2 | 1 default | 167 | 123 | 30 | 12 | — | 42.1 | 20 | 1017 | none |
+| 2 | 2 custom | 175 | — | 30 | 12 | — | 28.1 | 16 | 517 | 0.26 |
+| 2 | 4 custom + mesh | 194 | 143 | 30 | 10 | 30 | 7.1 | 14 | 1000 | 0.37, 0.29 |
+| 2 | 3 custom + rerun | 185 | 99 | 28 | 10 | — | 33.4 | 15 | 1017 | 0.23 |
+
+Gap p95 ≈ 1000 ms only means the tap dropped to 1 Hz at `fair` (thermal policy). There were no stalls beyond the
+sampling period, and there were no RoomPlan errors, `deviceTooHot` flags or crashes.
+
+Other measurements:
+- **Depth cost:**
+  - `depth.copyMs` p95 ≤ 0.13 ms;
+  - `depth.processMs` p95 2.5–2.9 ms, max 9.6 ms;
+  - `skippedFormat` 0;
+  - 270–360 frames and 116–178 k high-confidence points per scan.
+- **Mesh in setup 1/2/3:** none (0 live anchors, no snapshot). Channel A is absent.
+- **Mesh in setup 4:**
+  - the re-run happened at 1 s;
+  - `sceneReconstruction` went from 24 to 27 (union kept RoomPlan's bits);
+  - 59–61 anchors, 0.74–0.80 M faces, 14.5–15.6 MB;
+  - copy 5–6 ms, process 0.66–0.71 s (off main);
+  - footprint delta ≤ +9 MB;
+  - classification present.
+- **Plane anchors:** 0 in every setup.
+
+### Gate F
+
+- **A (mesh in RoomPlan's own session): fails.** No anchors.
+- **A' (mesh after re-run): measures correctly, but its cost is too high.**
+  - The step reads 30 cm in both runs.
+  - It is the only setup that reached `fair` in **both** runs (93 s, 143 s). The default reached `fair` once, in
+    round 2, late in a long session.
+  - It is not needed, because B works.
+- **B (RoomPlan's sceneDepth, no configuration change): passes on 2 runs per setup.**
+  - The floor step reads 28–30 cm in all 8 scans (tape 30, ±3 cm).
+  - The copy and process times are far under the limits (3 / 20 ms).
+  - No thermal effect is attributable to it.
+  - The ceiling step reads 10–14 cm in all 8 scans (tape 11), within ±3 cm.
+- **Decision: channel B.** LV-1 samples RoomPlan's own `sceneDepth` through `RoomFrameTap`. It never re-runs or
+  changes RoomPlan's configuration. LV-0c (post-scan pass) is not needed.
+
+### Wall drift (for the RoomPlan window)
+
+- Default 4.9 / 42.1 cm. Injected sessions 5.8 / 28.1 / 51.6 / 33.4 / 17.6 / 7.1 cm.
+- The drift is **not caused by session injection**. The metric swings widely from scan to scan (processed walls
+  14–29, RoomPlan re-splits walls) and cannot separate setups.
+- LV-0a's 34.5 cm (custom) is within this spread.
+
+### Other observations
+
+- RoomPlan's own low `stairs` box for the platform is unreliable: in 6 of 8 scans it is 0.23–0.37 m high, plus a
+  spurious 0.01–0.19 m box. This confirms LV-0a.
+- The owner's home ceiling has a **sloped** transition. That is new milestone LV-5e. Down-facing depth bins show it
+  as a spread, not a single bin. LV-1 must check slope evidence from the normal and height spread.
