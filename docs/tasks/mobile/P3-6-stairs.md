@@ -636,3 +636,59 @@ On "Evim":
 1. Add a spiral stair (1.60 m diameter, 13 risers, 360°) between two rooms on "Evim".
 2. Check the plan and the 3D view: pole, wedges and the round opening upstairs.
 3. Switch to helezon with an open centre.
+
+## f4. Rev 2 (building-architect review, Sonnet) — overrides f1–f3
+- **R1 Headroom.**
+  - The in-flat comfort value is 2.10 m. The escape-stair 2.50 m (BYKHY 43(5)) is a "bilinmiyor / metinden doğrula"
+    compliance item.
+  - Headroom is tread to tread one turn up: `H·360/totalAngle − treadThickness`. It only matters above 360°.
+- **R2 Walking line.**
+  - It sits at mid-width when the walkway is ≤ 1.0 m, otherwise 0.40 m from the inner edge (DIN 18065, verify).
+  - For SPIRAL it is measured from the pole surface.
+- **R3** Add a `SPIRAL_WIDTH` warning when the clear walkway is under 0.60 m. The 1.40 m diameter stays a comfort note.
+- **R4 Spiral codes.**
+  - Radial stairs use `SPIRAL_GOING` and `SPIRAL_NARROW` instead of `TREAD_SHORT` / `WINDER_*`.
+  - Compliance GOING_MIN, BLONDEL and WINDER_* are "bilinmiyor" for radial types. RISER_MAX stays a real check.
+- **R5 Angles.**
+  - `totalAngle` runs from the first riser to the arrival edge, with Δ = total / riserCount.
+  - The top edge is the radial line at start + total.
+  - The "topLanding sector" is dropped, because the existing `topLanding` field means metres. The upper floor is the
+    arrival.
+- **R6 Railings.**
+  - Outer rail on both types; the inner handrail on HELICAL only.
+  - The stairwell guard at 1.10 runs along the opening's arc and radial edges.
+  - The baluster gap is measured as arc length at the outer radius.
+- **R7 Layout.**
+  - `StairLayout` gains `radial: { centre, innerR, outerR, startAngle, dir, baseY, walkR } | null`.
+  - Radial wedges live in `winders`, with `flights: []`.
+  - Relax the empty-flights guards in homeStairs and stairRailings.
+- **R8 Mesh.**
+  - The base is `radial.baseY`.
+  - The first wedge gets its own riser.
+  - Add the pole mesh (SPIRAL) and the helical inner stringer.
+- **R9 Schema.**
+  - Radial types reuse `origin` as the centre and `direction` as the start angle.
+  - `width` and `treadDepth` are derived and inert, enforced in superRefine.
+  - Params version goes to **3** for radial types, so older clients open them read-only (NEWER_VERSION) instead of
+    dropping them.
+  - Update the API doc and add an e2e test.
+- **R10 Defaults and placement.**
+  - The footprint centre is the centre; `fitStair` centres the disc and checks fit.
+  - Rotate changes `startAngle` in 15° steps on radial types.
+  - Flip toggles CW/CCW.
+- **R11 Warnings and compliance.**
+  - `stairWarnings` gets a radial branch.
+  - WIDTH_MIN uses outer − inner. NOSING is unchanged.
+- **R12 Plan.**
+  - The radial branch in `lowerPlanStair` covers radial tread lines, the break at 1.20 m, the arc arrow, and the top
+    edge as a radial segment.
+  - `stairWellGeometry` stays U-only.
+- **R13 Editor.**
+  - `carryV2` keeps only the railings across linear and radial types.
+  - New `setRadial*` actions.
+  - Hide steps, turn, landing and well for radial types on web and mobile.
+- **Parts (rev 2).**
+  - f1: schema v3 + API e2e + reducer + radial fit.
+  - f2: radial layout, guards, mesh, stairwell, plan, warnings, compliance.
+  - f3: railings.
+  - f4: editors.
