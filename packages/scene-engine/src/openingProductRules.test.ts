@@ -194,7 +194,23 @@ describe('openingLinePrice and productDimsOf (CV2-16d0c)', () => {
       height: 2.17,
       opening: { openingType: 'DOOR', operation: 'SLIDING', sillHeight: 0, slideDepth: 0.1, stackHint: 'RIGHT' },
     });
-    expect(dims.openingSpec).toEqual({ openingType: 'DOOR', operation: 'SLIDING', sillHeight: 0, slideDepth: 0.1, stackHint: 'RIGHT', width: 1.04, height: 2.17 });
+    // CV2-16g1b-1a-i: a spec without the new columns reads null (as before) and is available unless the caller says otherwise.
+    expect(dims.openingSpec).toEqual({ openingType: 'DOOR', operation: 'SLIDING', sillHeight: 0, slideDepth: 0.1, stackHint: 'RIGHT', clearWidth: null, clearHeight: null, slideMode: null, available: true, width: 1.04, height: 2.17 });
     expect(productDimsOf({ id: 'q', anchorType: 'FLOOR', width: 1, depth: 1, height: 1 }).openingSpec).toBeUndefined();
+  });
+
+  it('carries clearWidth, clearHeight, slideMode and the availability (CV2-16g1b-1a-i), identically for any caller of the shared mapper', () => {
+    const base = { id: 'barn', anchorType: 'WALL' as const, width: 1, depth: 0.1, height: 2.2 };
+    const opening = { openingType: 'DOOR' as const, operation: 'SLIDING' as const, sillHeight: 0, slideDepth: 0.1, stackHint: 'LEFT', clearWidth: 0.9, clearHeight: 2.1, slideMode: 'SURFACE' };
+    expect(productDimsOf({ ...base, opening }).openingSpec).toMatchObject({ clearWidth: 0.9, clearHeight: 2.1, slideMode: 'SURFACE', stackHint: 'LEFT', available: true });
+    expect(productDimsOf({ ...base, opening, available: false }).openingSpec).toMatchObject({ available: false });
+    expect(productDimsOf({ ...base, opening, available: true }).openingSpec).toMatchObject({ available: true });
+    for (const slideMode of ['POCKET', 'IN_FRAME'])
+      expect(productDimsOf({ ...base, opening: { ...opening, slideMode } }).openingSpec?.slideMode).toBe(slideMode);
+    // Only the three known modes pass; anything else reads as no mode.
+    for (const slideMode of ['BARN', '', null, undefined])
+      expect(productDimsOf({ ...base, opening: { ...opening, slideMode } }).openingSpec?.slideMode).toBeNull();
+    // An item (no opening spec) gets no spec whatever its availability.
+    expect(productDimsOf({ ...base, available: false }).openingSpec).toBeUndefined();
   });
 });

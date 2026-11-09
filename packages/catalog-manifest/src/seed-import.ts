@@ -23,6 +23,7 @@ import {
   HashSchema,
   ManifestSchema,
   OPENING_OPERATIONS,
+  OPENING_SLIDE_MODES,
   OPENING_TYPES,
   SelectionSchema,
   type CatalogManifest,
@@ -703,6 +704,8 @@ export const SeedMetadataRecordSchema = z.strictObject({
       sillHeight: z.number().nonnegative().finite().optional(),
       slideDepth: z.number().positive().max(0.3).optional(),
       stackHint: z.enum(['LEFT', 'RIGHT']).optional(),
+      /** CV2-16g1b-1a-i: SLIDING only; absent when NULL, so every existing record and the pinned metadata hash are unchanged. */
+      slideMode: z.enum(OPENING_SLIDE_MODES).optional(),
     })
     .optional(),
 });
@@ -811,6 +814,7 @@ export function deriveSeedMetadata(
               ...(r.opening.sillHeight === undefined ? {} : { sillHeight: r.opening.sillHeight }),
               ...(r.opening.slideDepth === undefined ? {} : { slideDepth: r.opening.slideDepth }),
               ...(r.opening.stackHint === undefined ? {} : { stackHint: r.opening.stackHint }),
+              ...(r.opening.slideMode === undefined ? {} : { slideMode: r.opening.slideMode }),
             },
           }
         : {}),

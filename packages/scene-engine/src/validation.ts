@@ -51,7 +51,7 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
@@ -120,7 +120,17 @@ export interface ProductDims {
    * side, and the outer size the opening is fitted to. Present means the product belongs in an opening, not in the room as an item
    * (`OPENING_PRODUCT_AS_ITEM`).
    */
-  openingSpec?: OpeningFitSpec & { slideDepth?: number | null; width: number; height: number };
+  openingSpec?: OpeningFitSpec & {
+    slideDepth?: number | null;
+    width: number;
+    height: number;
+    /**
+     * CV2-16g1b-1a-i: the product is still offered (`productDimsOf` sets it from the server's `placeable` / the editor product's
+     * `available`). `false` = delisted: the editor then draws the procedural swinging leaf, so validation keeps the arc too.
+     * Absent = available (hand-built dims, the AI pipeline).
+     */
+    available?: boolean;
+  };
 }
 
 /**
@@ -447,19 +457,60 @@ export interface ItemCheckContext {
   wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
 }
 
+/**
+ * CV2-16g1b-0: the ids of the outer-wall door openings whose fitted product slides. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT
+ * on a SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing; its own area is the
+ * sliding clearance (`effectiveDoorClearance`), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
+ * - an interior-wall door (`openingProductIssues` builds the zone for outer-wall openings only, until G1b-1) and
+ * - a sliding product with no `slideDepth` (the zone is empty) and
+ * - a delisted product (`openingSpec.available === false`): the editor draws the procedural swinging leaf for it (`resolveOpeningProduct`),
+ *   so the arc stays in validation too (CV2-16g1b-1a-i; absent `available` = available).
+ * A product of the wrong opening type is ignored, as `openingProductIssues` ignores it. Like the editor's `find`, the first finish of an opening wins
+ * (the schema does not forbid two).
+ */
+export function slidingDoorIds(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: ReadonlyMap<string, ProductDims>,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!scene.openings?.length) return ids;
+  const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
+  const seen = new Set<string>();
+  for (const finish of scene.openings) {
+    if (seen.has(finish.openingId)) continue;
+    seen.add(finish.openingId);
+    const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;
+    const opening = byId.get(finish.openingId);
+    if (
+      spec?.operation === 'SLIDING' &&
+      // CV2-16g1b-1a-i: a delisted product is not drawn by the editor (the procedural swinging leaf is), so its arc stays here too.
+      spec.available !== false &&
+      spec.openingType === 'DOOR' &&
+      (spec.slideDepth ?? 0) > 0 &&
+      opening?.type === 'DOOR' &&
+      'wallIndex' in opening
+    )
+      ids.add(finish.openingId);
+  }
+  return ids;
+}
+
 function itemCheckContext(
   room: RoomDocument,
   scene: SceneDocument,
   polygon: Vec2[],
   opt: { walkwayWidth: number; wallTolerance: number },
   layout?: RunsLayout,
+  products: ReadonlyMap<string, ProductDims> = new Map(),
 ): ItemCheckContext {
   const walls = wallsOf(polygon);
+  const sliding = slidingDoorIds(room, scene, products);
   // Columns and interior walls (task 40) are solid from floor to ceiling.
   const structures = (room.structures ?? []).map((s) => ({ id: s.id, corners: structureCorners(s) }));
 
   const doorArcs = room.openings
-    .filter((o) => o.type === 'DOOR')
+    .filter((o) => o.type === 'DOOR' && !sliding.has(o.id))
     .map((o) => ({ id: o.id, poly: doorSwingPolygon(polygon, o) }))
     .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
   // The strip just inside every door (any swing direction): keep it free so the door stays usable.
@@ -643,16 +694,20 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
       }
 
       // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
-      // WINDOW opening on the same wall — a decorative curtain elsewhere is still allowed.
+      // WINDOW or (CV2-16g1b-3) an outer-wall DOOR that can carry a rail (`openingTakesCurtainRail`) on the same wall — a decorative
+      // curtain elsewhere is still allowed.
       if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
         const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
         const half = p.dims.width / 2;
+        const curtainRail = railAt(scene.curtainRails, p.item.wallIndex, along);
         const onAWindow = room.openings.some(
           (o) =>
-            o.type === 'WINDOW' &&
+            openingTakesCurtainRail(o) &&
             o.wallIndex === p.item.wallIndex &&
             along + half > o.offset &&
-            o.offset + o.width > along - half,
+            o.offset + o.width > along - half &&
+            // A door counts only for a curtain on a rail over that door (a window's rail beside it keeps the window rule).
+            (o.type === 'WINDOW' || (curtainRail !== null && openingOfRail(curtainRail, room.openings)?.id === o.id)),
         );
         if (!onAWindow) {
           issues.push({
@@ -822,7 +877,7 @@ export function runGeometryBaselineOf(
   const scope = runScopeOf(scene, layout);
   const polygon = ensureCounterClockwise(room.floorPolygon);
   // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
-  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout);
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout, products);
   const surfaceIndex = surfaceItemIndex(scene);
   for (const item of scene.items) {
     if (!scope.has(item.id)) continue;
@@ -953,7 +1008,7 @@ export function validateScene(
       }),
     }));
 
-  const ctx = itemCheckContext(room, scene, polygon, opt, layout);
+  const ctx = itemCheckContext(room, scene, polygon, opt, layout, products);
   const { structures } = ctx;
 
   // Task 61 (B1): items taller than the room that rest at their lowest legal y (`selfTooTall`); 61-H: a BLOCK like every
@@ -1381,6 +1436,8 @@ function openingProductIssues(
         details: { openingId: opening.id },
       });
     if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR' || !('wallIndex' in opening)) continue;
+    // CV2-16g1b-1a-i: a delisted product is drawn as the procedural swinging leaf (and `slidingDoorIds` keeps its arc), so it has no slide zone.
+    if (spec.available === false) continue;
     const zones = effectiveDoorClearance(polygon, opening, spec);
     const changed = previous === undefined ? false : previous.get(opening.id) !== finish.productId;
     for (const p of placed) {

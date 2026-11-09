@@ -18,6 +18,7 @@ import { openingFamilyIds } from './opening-g1a';
 import { G3A_RECEIPT_LIMITS } from './opening-g3a';
 import {
   OPENING_SETS,
+  openingMobileGlassMismatch,
   openingSetOf,
   type OpeningKindSet,
   type OpeningSet,
@@ -25,7 +26,11 @@ import {
   type TextileKindSet,
 } from './opening-sets';
 import { OPENING_KIND_CATEGORY, type OpeningFixtureExpectation } from './fixture-policy';
-import { OPENING_DEFAULTS_BYTES, OPENING_DEFAULTS_G3A_BYTES } from './opening-delta-data';
+import {
+  OPENING_DEFAULTS_BYTES,
+  OPENING_DEFAULTS_G2A_BYTES,
+  OPENING_DEFAULTS_G3A_BYTES,
+} from './opening-delta-data';
 import {
   CategoryRolesSchema,
   ManifestSchema,
@@ -53,6 +58,7 @@ import {
 } from './opening-schemas';
 export * from './opening-schemas';
 export * from './opening-g1a';
+export * from './opening-g2a';
 export * from './opening-g3a';
 export * from './opening-sets';
 
@@ -105,11 +111,30 @@ export const OPENING_DELTA_PINS_G3A: Readonly<OpeningDeltaPins> = Object.freeze(
   handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
   uploadPlanSha256: '2a9e09f36289986d535425103b6ca3c6888f8bc81ba29606e2df78d64e4933be',
 });
+/**
+ * CV2-16g2a: the pins of the G2a PVC window and balcony door set, filled by the Mac freeze (real generator output, double run on the pinned
+ * renoda/blender:4.2.3 image; see CV2-16g2a-validation.md "Freeze evidence").
+ */
+export const OPENING_DELTA_PINS_G2A: Readonly<OpeningDeltaPins> = Object.freeze({
+  openingsSourcesSha256: '12e2b6d668d70267b2a421acc0b625037230d832897beea71fe65b13ca70b434',
+  defaultsSha256: 'dc3f9907f8c6bf8916836268de6bd71c2e895791e2405be0b1a5784332cb3ad8',
+  selectionSha256: 'ab55e1e8daa3fac27f03fc8ff255b6c4702210d08a20587e28352d10d63f3574',
+  manifestSha256: 'f0b7ed2a599e9e13491981835bd2aac68e98db7fc46bbe00f3b3a4c7cf49a7c9',
+  freezeReportSha256: '0eec512ed904643ac715120571c6dd408c9f78df7fd4b44c18f302f0e21a953c',
+  fixReceiptsSha256: '7624062512a952f503e480b75615a0aaf16a73cdc810bcff2eba7ca4ef4ab768',
+  handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+  uploadPlanSha256: '0bdbbe1e03e3e1ccd574a2aa957aaa0eaddd86d08f31a6ad332c9cd1c607fbe0',
+});
 /** The pins and price overlay bytes of each registered set (`OPENING_SETS`). */
 export const OPENING_SET_PINS: Readonly<Record<OpeningSetName, Readonly<OpeningDeltaPins>>> =
-  Object.freeze({ g1a: OPENING_DELTA_PINS, g3a: OPENING_DELTA_PINS_G3A });
+  Object.freeze({
+    g1a: OPENING_DELTA_PINS,
+    g2a: OPENING_DELTA_PINS_G2A,
+    g3a: OPENING_DELTA_PINS_G3A,
+  });
 export const OPENING_SET_DEFAULTS_BYTES: Readonly<Record<OpeningSetName, string>> = Object.freeze({
   g1a: OPENING_DEFAULTS_BYTES,
+  g2a: OPENING_DEFAULTS_G2A_BYTES,
   g3a: OPENING_DEFAULTS_G3A_BYTES,
 });
 /** 15 primary GLBs + 15 mobile GLBs + 30 images (g1a; `OPENING_SETS[set].objectCount` for any set: g3a is 132). */
@@ -405,7 +430,12 @@ export function verifyOpeningDelta(
     need(!!expected && !!row, 'opening_selection_mismatch');
     if (set.kind === 'textile')
       assertTextileRecordMatchesSet(record, expected as TextileKindSet['fixtureSet'][string]);
-    else assertOpeningRecordMatchesSet(record, expected as OpeningKindSet['fixtureSet'][string]);
+    else {
+      assertOpeningRecordMatchesSet(record, expected as OpeningKindSet['fixtureSet'][string]);
+      // CV2-16g2a: a set may pin the measured outer size and z layout of its own models (g2a: section 8.1); g1a and g3a have no such check.
+      const violation = (set as OpeningKindSet).recordCheck?.(record.modelId, record);
+      if (violation) throw new Error(violation);
+    }
     const identity = planIdentity(record);
     // `familyKey` is the PRODUCT identity key (one per asset: it is the `catalog_source_products` key); the size family that groups
     // the three leaf widths is `g1aFamilyKey(look, finish)` and is written by `apply` from `families` below.
@@ -464,18 +494,14 @@ export function verifyOpeningDelta(
         staged.mobile.bytes === (record.mobile as { bytes: number }).bytes,
       'stage_mobile_mismatch',
     );
-    // The mobile file must carry the same glass as the primary (a simplified derivative that lost its pane would render opaque).
-    const mobileFacts = record.mobile as {
-      primitiveMaterialNames?: string[];
-      glassPrimitiveCount?: number;
-    };
+    // The mobile file must carry the glass of the primary (a derivative that lost its pane would render opaque). g1a and g3a: identical names and
+    // glass count; g2a (spec rev 2 section 8.6): the panes of a glass material merged into one primitive, `Spacer` dropped.
     need(
-      !!mobileFacts.primitiveMaterialNames &&
-        mobileFacts.glassPrimitiveCount !== undefined &&
-        record.primary!.glassPrimitiveCount !== undefined &&
-        stableJson(mobileFacts.primitiveMaterialNames) ===
-          stableJson(record.primary!.primitiveMaterialNames) &&
-        mobileFacts.glassPrimitiveCount === record.primary!.glassPrimitiveCount,
+      !openingMobileGlassMismatch(
+        set.mobileGlass,
+        record.primary as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
+        record.mobile as { primitiveMaterialNames?: string[]; glassPrimitiveCount?: number },
+      ),
       'opening_mobile_glass_mismatch',
     );
     for (const image of record.images)

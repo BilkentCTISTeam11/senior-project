@@ -28,7 +28,6 @@ import {
   OpeningReceiptsSchema,
   type OpeningFreezeReport,
   type OpeningReceipt,
-  MOBILE_BUDGET,
   parseStrictJson,
   ScaleEvidenceInputSchema,
   sha256,
@@ -36,8 +35,12 @@ import {
   type CatalogManifest,
   type CategoryRoles,
 } from '@keyif/catalog-manifest';
-import { openingSetOf, type OpeningSetName } from '@keyif/catalog-manifest/opening-sets';
-import { buildMobileDerivative, computeHeightMap, readGlb } from '../glb.js';
+import {
+  openingMobileGlassMismatch,
+  openingSetOf,
+  type OpeningSetName,
+} from '@keyif/catalog-manifest/opening-sets';
+import { computeHeightMap, readGlb } from '../glb.js';
 import { Descriptor, type InspectionDescriptor } from './descriptor.js';
 import { assertSafeMetadata, FileToken } from './descriptor-input.js';
 import {
@@ -51,8 +54,8 @@ import {
   buildTextileRecord,
   measuredOpeningFacts,
   measuredOuterSize,
-  openingNameTr,
 } from './opening-record.js';
+import { buildOpeningMobileGlb } from './opening-mobile.js';
 
 /** Rows of the openings file: the manifest-row shape of `convertFixtures` plus `nominal`, `operation` and `originalKind`. */
 export const OpeningSourceRow = z
@@ -212,21 +215,18 @@ export async function convertOpeningFixtures(
       front,
     };
     keep(glb);
+    // CV2-16g2a: the g2a set merges the glass panes and drops the spacer in the derivative (`opening-mobile.ts`); g1a and g3a use the generic one.
     const mobileBytes =
-      input.mobileGlbs?.get(row.name) ??
-      (await buildMobileDerivative(await readGlb(glb), MOBILE_BUDGET, glb.length)).buffer;
+      input.mobileGlbs?.get(row.name) ?? (await buildOpeningMobileGlb(glb, set.mobileGlass));
     const mobile = {
       ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'), {
         names: true,
       })),
       front,
     };
-    // The mobile derivative must keep the primary's glass (same primitive material names and glass count).
-    if (
-      JSON.stringify(mobile.primitiveMaterialNames) !==
-        JSON.stringify(primary.primitiveMaterialNames) ||
-      mobile.glassPrimitiveCount !== primary.glassPrimitiveCount
-    )
+    // The mobile derivative must keep the primary's glass: identical names and glass count (g1a, g3a), or the merged panes of a glass
+    // material without the spacer (g2a, `openingMobileGlassMismatch`).
+    if (openingMobileGlassMismatch(set.mobileGlass, primary, mobile))
       throw new Error('opening_mobile_glass_mismatch');
     keep(mobileBytes);
     const images = [] as Awaited<ReturnType<typeof inspectImageBuffer>>[];
@@ -308,9 +308,15 @@ export async function convertOpeningFixtures(
       : buildOpeningRecord({
           ...common,
           expected: s.expected as OpeningFixtureExpectation,
-          nameTr: openingNameTr(s.row.params),
+          nameTr: set.nameTr(s.row.name),
         });
   });
+  // CV2-16g2a: a set may pin the measured outer size of its models (g2a, section 8.1); the verifier applies the same check to the frozen record.
+  if (set.kind === 'opening' && set.recordCheck)
+    for (const record of records) {
+      const violation = set.recordCheck(record.modelId, record);
+      if (violation) throw new Error(violation);
+    }
   const sourceArtifacts = [
     {
       path: set.sourcesFile,

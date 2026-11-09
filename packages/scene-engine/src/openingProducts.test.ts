@@ -168,6 +168,34 @@ describe('effectiveFit (CV2-16d0b)', () => {
     expect(tall.blocked).toBe('TOO_TALL'); // 0.9 + 1.8 > 2.6
   });
 
+  it('CV2-16g2a section 9: a picked WINDOW keeps the opening sill and ignores the spec sill; doors keep the spec rule', () => {
+    const pvc: OpeningFitSpec = { openingType: 'WINDOW', operation: 'TILT_TURN', sillHeight: 0.9 };
+    const win = (over: Partial<Parameters<typeof effectiveFit>[2]> = {}) =>
+      opening({ type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, swing: 'NONE', ...over });
+    const tall = { ...ctx, ceilingHeight: 3.2 };
+    // an opening at sill 1.5 keeps 1.5 (the spec says 0.9)
+    const high = effectiveFit(pvc, { width: 1.2, height: 1.22 }, win({ sillHeight: 1.5 }), tall);
+    expect(high.blocked).toBeNull();
+    expect(high.patch).toMatchObject({ sillHeight: 1.5, width: 1.2, height: 1.22 });
+    // an opening at a low sill keeps it too
+    expect(effectiveFit(pvc, { width: 1.2, height: 1.22 }, win({ sillHeight: 0.6 }), ctx).patch).toMatchObject({ sillHeight: 0.6 });
+    // the default 1.2 x 1.2 opening at sill 0.9 picking a 1.5 x 1.42 window keeps 0.9
+    const wide = effectiveFit(pvc, { width: 1.5, height: 1.42 }, win(), ctx);
+    expect(wide.state).toBe('RESIZE');
+    expect(wide.blocked).toBeNull();
+    expect(wide.patch).toMatchObject({ sillHeight: 0.9, width: 1.5, height: 1.42 });
+    // an exact pick on an opening that already has the product's size has nothing to change, whatever the spec sill says
+    expect(effectiveFit(pvc, { width: 1.2, height: 1.2 }, win({ sillHeight: 0.6 }), ctx).patch).toBeNull();
+    // too tall with the kept sill: refused, the sill is never lowered silently
+    const refused = effectiveFit(pvc, { width: 1.5, height: 1.42 }, win({ sillHeight: 1.5 }), ctx);
+    expect(refused.blocked).toBe('TOO_TALL'); // 1.5 + 1.42 > 2.6
+    expect(refused.patch!.sillHeight).toBe(1.5);
+    // the door rule is unchanged: the spec sill (a balcony door 0), the opening's when the spec has none
+    const balcony: OpeningFitSpec = { ...doorSpec, sillHeight: 0 };
+    expect(effectiveFit(balcony, { width: 0.9, height: 2.05 }, opening({ sillHeight: 0.4 }), ctx).patch).toMatchObject({ sillHeight: 0 });
+    expect(effectiveFit(doorSpec, { width: 1.1, height: 2.05 }, opening({ sillHeight: 0.4 }), ctx).patch).toMatchObject({ sillHeight: 0.4 });
+  });
+
   it('reports OVERLAPS with a neighbour and TOO_WIDE past the wall', () => {
     const near = effectiveFit(doorSpec, { width: 1.5, height: 2.05 }, opening(), { ...ctx, siblings: [{ offset: 2.1, width: 0.5 }] });
     expect(near.patch!.offset).toBeCloseTo(0.7);

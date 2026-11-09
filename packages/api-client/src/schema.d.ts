@@ -6587,10 +6587,15 @@ export interface components {
             /** @description The room after the patch; `designVersions` lists the other designs it rewrote. */
             room: components["schemas"]["RoomResponse"];
         };
+        /**
+         * @description SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.
+         * @enum {string}
+         */
+        OpeningSlideMode: "SURFACE" | "POCKET" | "IN_FRAME";
         OpeningSpecDto: {
-            /** @description Nominal clear passage height, m */
+            /** @description Nominal clear passage height, m (see clearWidth) */
             clearHeight?: number | null;
-            /** @description Nominal clear passage width (display and sort only), m */
+            /** @description Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs */
             clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
@@ -6607,9 +6612,9 @@ export interface components {
             stackHint?: "LEFT" | "RIGHT" | null;
         };
         OpeningSpecResponse: {
-            /** @description Nominal clear passage height, m */
+            /** @description Nominal clear passage height, m (see clearWidth) */
             clearHeight?: number | null;
-            /** @description Nominal clear passage width (display and sort only), m */
+            /** @description Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs */
             clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
@@ -6620,6 +6625,8 @@ export interface components {
             sillHeight?: number | null;
             /** @description SLIDING only: depth of the surface track in front of the wall, m (0..0.30) */
             slideDepth?: number | null;
+            /** @description SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only. */
+            slideMode?: components["schemas"]["OpeningSlideMode"] | null;
             /**
              * @description SLIDING only: the side the panel stacks to as drawn
              * @enum {string|null}

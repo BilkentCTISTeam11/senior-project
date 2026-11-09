@@ -172,3 +172,46 @@ describe('CV2-16g3a --set (importer side)', () => {
     );
   });
 });
+
+describe('CV2-16g2a --set g2a (importer side)', () => {
+  const base = ['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--profile', 'live'];
+  const g2a = 'pencere-vasistas-beyaz-90x120';
+  it.each([
+    ['the g1a canary under g2a', ['--set', 'g2a', '--hidden', '--only', 'kapi-duz-mese-86']],
+    [
+      'the g3a canary under g2a',
+      ['--set', 'g2a', '--hidden', '--only', 'perde-santuk-tul-ekru-200'],
+    ],
+    ['another g2a size', ['--set', 'g2a', '--hidden', '--only', 'pencere-vasistas-beyaz-60x120']],
+    [
+      'the g2a canary plus another id',
+      ['--set', 'g2a', '--hidden', '--only', `${g2a},kapi-balkon-beyaz-90x220`],
+    ],
+    ['the g2a canary under g1a', ['--set', 'g1a', '--hidden', '--only', g2a]],
+    ['the g2a canary without --hidden', ['--set', 'g2a', '--only', g2a]],
+    ['neither --only nor --after-canary', ['--set', 'g2a', '--hidden']],
+  ])('refuses %s', async (_name, extra) => {
+    expect(await fail([...base, ...extra])).toBe('invalid_arguments');
+  });
+  it('lets the g2a canary and after-canary shapes through to the next check, which stops closed on the (filled) g2a pins', async () => {
+    for (const extra of [
+      ['--set', 'g2a', '--hidden', '--only', g2a],
+      ['--set', 'g2a', '--hidden', '--after-canary', 'b1'],
+    ])
+      expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
+  });
+  it('reads the g2a sources file and refuses non-frozen data against the g2a pins', async () => {
+    const { out, input } = await verifiedOpeningScenario({}, 'g2a');
+    const dir = await mkdtemp(join(tmpdir(), 'opening-delta-g2a-'));
+    dirs.push(dir);
+    await mkdir(join(dir, 'objects'));
+    await writeFile(join(dir, 'openings-manifest.json'), out.files.manifest);
+    await writeFile(join(dir, 'openings-selection.json'), out.files.selection);
+    await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
+    await writeFile(join(dir, 'opening-sources-g2a.json'), input.openingsBytes);
+    await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g2a'])).toMatch(
+      /^input_pin_mismatch:/,
+    );
+  });
+});
