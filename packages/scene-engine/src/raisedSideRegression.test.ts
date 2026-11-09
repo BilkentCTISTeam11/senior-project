@@ -30,15 +30,17 @@ const rectRoom: Vec2[] = [
 ];
 const base = { floorPolygon: rectRoom, ceilingHeight: 2.7 };
 
-// Hashes recorded from HEAD (before LV-4m-1b): rooms without a raised polygon must not change.
+// Hashes recorded from the merged tree WITHOUT the LV-4m engine edits (merge/p3-main 9cc3a44c, i.e. with main's
+// 61-G slab fields): rooms without a raised polygon must not change. They replace the pre-merge branch values
+// because main's slab fields alter every room's extrude output; the LV-4m engine reproduces these byte for byte.
 const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: string }> = {
   raisedRect: {
     room: { ...base, raisedAreas: [{ id: 'r', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }] },
-    hash: 'd016a6c3807470670623775b894cb1494a1ec66566429bc70d5147da0855f70e',
+    hash: '7c4f2be0c281493c2a92799fff9e8421a9e3ac957cf3367200021924594e4a8c',
   },
   raisedWallFlush: {
     room: { ...base, raisedAreas: [{ id: 'r', x: 3, z: 0, width: 2, depth: 4, elevation: 0.3 }] },
-    hash: '6237e019d2a3b7e2e5d7dc2662609cf34b91de872f9351f486d58a11dd4819be',
+    hash: 'c5c0bff4d591f27398a71f10c5fd3f03f5671b3b5c9103961062ec358cb6cd2f',
   },
   raisedLRoom: {
     room: {
@@ -46,7 +48,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       ceilingHeight: 2.7,
       raisedAreas: [{ id: 'r', x: 0, z: 0, width: 3, depth: 2, elevation: 0.2 }],
     },
-    hash: '2338ec88c8daa599e53f1c11dbd97b65b161f68594114fafb5044bf138222e36',
+    hash: 'c310d754015defbe0b59256fe1bd99fd56731b6bfb44d07b5af84bb30a102561',
   },
   raisedCwFloor: {
     room: {
@@ -54,7 +56,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       ceilingHeight: 2.7,
       raisedAreas: [{ id: 'r', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }],
     },
-    hash: 'd016a6c3807470670623775b894cb1494a1ec66566429bc70d5147da0855f70e',
+    hash: '7c4f2be0c281493c2a92799fff9e8421a9e3ac957cf3367200021924594e4a8c',
   },
   raisedAndCeilingArea: {
     room: {
@@ -62,7 +64,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       raisedAreas: [{ id: 'r', x: 0, z: 0, width: 2, depth: 4, elevation: 0.3 }],
       ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }],
     },
-    hash: '22a2eb65f05d88fd5ddad7d73f9771b76120e57318c416cf194842d2f6b0effa',
+    hash: 'b0ec16786606df9563844edd88b3b17248eb6f837326d459f4c5eb13ec3a0a64',
   },
 };
 
