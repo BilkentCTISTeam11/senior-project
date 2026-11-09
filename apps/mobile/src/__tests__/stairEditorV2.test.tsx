@@ -39,7 +39,7 @@ const homeWith = (params: unknown) => ({
 const open = (params: unknown) => render(<StairEditor home={homeWith(params)} connectionId="cs1" onClose={jest.fn()} />, { wrapper });
 const press = (screen: Awaited<ReturnType<typeof open>>, id: string) => fireEvent.press(screen.getByTestId(id));
 const flip = (el: Parameters<typeof fireEvent>[0], value: boolean) => fireEvent(el, 'change', { nativeEvent: { value } });
-const saved = () => (jest.mocked(client.PATCH).mock.calls.at(-1) as unknown as [string, { body: { params: Record<string, any> } }])[1].body.params;
+const saved = () => (jest.mocked(client.PATCH).mock.calls.at(-1) as unknown as [string, { body: { params: Record<string, unknown> } }])[1].body.params;
 
 beforeEach(async () => {
   await AsyncStorage.clear(); queryClient.clear(); jest.clearAllMocks();

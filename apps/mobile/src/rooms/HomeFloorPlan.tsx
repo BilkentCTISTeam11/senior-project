@@ -222,11 +222,11 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
       if (spaceId) onRoomPress?.(spaceId);
     });
   const doubleTap = Gesture.Tap().numberOfTaps(2).maxDelay(250).runOnJS(true).onEnd((_event, success) => { if (success) resetCamera(true); });
-  const pinch = Gesture.Pinch().onStart(() => { zoomStart.value = zoom.value; pinching.value = true; })
-    .onUpdate((event) => { zoom.value = pinchScale(zoomStart.value, event.scale); })
-    .onFinalize(() => { pinching.value = false; });
-  const pan = Gesture.Pan().minPointers(2).averageTouches(true).onStart(() => { panX.value = tx.value; panY.value = ty.value; })
-    .onUpdate((event) => { const offset = panOffset([panX.value, panY.value], [event.translationX, event.translationY]); tx.value = offset[0]; ty.value = offset[1]; });
+  const pinch = Gesture.Pinch().onStart(() => { zoomStart.set(zoom.get()); pinching.set(true); })
+    .onUpdate((event) => { zoom.set(pinchScale(zoomStart.get(), event.scale)); })
+    .onFinalize(() => { pinching.set(false); });
+  const pan = Gesture.Pan().minPointers(2).averageTouches(true).onStart(() => { panX.set(tx.get()); panY.set(ty.get()); })
+    .onUpdate((event) => { const offset = panOffset([panX.get(), panY.get()], [event.translationX, event.translationY]); tx.set(offset[0]); ty.set(offset[1]); });
   // The parent scroll lock has two sources: a second finger (the watcher below) and a stair drag. The caller hears the
   // combined value once per change, through `onScrollLock` and (unchanged API) `onMultiTouch`.
   const twoFingers = useSharedValue(false);

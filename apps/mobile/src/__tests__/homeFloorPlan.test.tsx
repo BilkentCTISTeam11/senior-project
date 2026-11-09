@@ -70,7 +70,6 @@ const home = base as unknown as HomeDetail;
 const input = base as unknown as HomePlanInput;
 const WIDTH = 340, HEIGHT = 272;
 
-type Screen = Awaited<ReturnType<typeof render>>;
 const tapHandler = () => lastGestureWith('Tap', 'maxDistance')!.handlers as Record<string, (...args: unknown[]) => void>;
 /** The screen point (zoom 1, no pan) of a home-frame point on level l1. */
 function screenOf(point: [number, number], levelId = 'l1', source: HomePlanInput = input): [number, number] {

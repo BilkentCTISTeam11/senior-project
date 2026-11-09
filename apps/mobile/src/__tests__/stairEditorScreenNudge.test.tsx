@@ -52,7 +52,6 @@ type Screen = Awaited<ReturnType<typeof open>>;
 const press = (screen: Screen, id: string) => fireEvent.press(screen.getByTestId(id));
 /** The draft messages only: the editor also sends `homeStair/view` (P3-6h), which has its own tests below. */
 const drafts = () => mockSend.mock.calls.map((c) => c[0] as { type: string; rev: number; params: Record<string, unknown> }).filter((m) => m.type === 'homeStair/draft');
-const views = () => mockSend.mock.calls.map((c) => c[0] as { type: string; levelId: string | null; mode: string; focus: string }).filter((m) => m.type === 'homeStair/view');
 const tick = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
 
 beforeEach(async () => {

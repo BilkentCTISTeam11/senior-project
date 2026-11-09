@@ -216,14 +216,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     return () => clearTimeout(timer);
   }, [draftMessage, opened3d, show3d, sendDraft]);
   // The tick belongs to one page instance: reset it whenever the page is not ready (first mount, reload, remount).
-  const resetApplied = useCallback(() => { setAppliedRev(0); cameraAzimuth.current = null; }, []);
   // P3-6h: the 3B camera azimuth the page reports; the arrows follow the screen while 3B shows (null until the first report).
   const cameraAzimuth = useRef<number | null>(null);
+  const resetApplied = useCallback(() => { setAppliedRev(0); cameraAzimuth.current = null; }, []);
   const onCameraAzimuth = useCallback((azimuth: number) => { cameraAzimuth.current = azimuth; }, []);
   // The arrow buttons: a press nudges once; holding repeats every 120 ms until the finger lifts.
   const nudgeNow = (dir: 'left' | 'right' | 'up' | 'down') => dispatch(nudgeFor(dir, show3d ? '3d' : 'plan', cameraAzimuth.current, undefined, viewAngle));
   const nudgeLatest = useRef(nudgeNow);
-  nudgeLatest.current = nudgeNow;
+  useEffect(() => { nudgeLatest.current = nudgeNow; });
   const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const stopHold = useCallback(() => { if (holdTimer.current !== null) clearInterval(holdTimer.current); holdTimer.current = null; }, []);
   useEffect(() => stopHold, [stopHold]);
