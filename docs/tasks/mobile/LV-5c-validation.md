@@ -1,0 +1,50 @@
+# LV-5c and LV-5e — validation record
+
+## LV-5c — diagonal ceiling step (manual)
+
+### Automated (2026-11-10 audit, HEAD db37bec8 plus the LV-5e-m1b working tree)
+
+| Check | Result |
+|---|---|
+| scene-schema tests | 189 passed |
+| scene-engine tests | 1291 passed |
+| API unit tests | 693 passed |
+| web tests | 1394 passed, 1 skipped |
+| mobile tests | 125 suites passed |
+| typecheck: schema, engine, API, api-client, web, mobile | clean |
+| API e2e on `keyif_roomplan_e2e` (rooms, hanging-walls, capture, rooms-opening-kind, surface-support, captured-retype) | 85 passed |
+| eslint on the 41 LV-touched files | clean (one unused variable fixed in the m1b working tree) |
+
+### Manual (owner, 2026-11-10)
+
+- The owner read Bölüm 2 of the test page and said that drawing a diagonal step by picking two ends on the plan
+  works ("o da yapılıyordu"), and treated Bölüm 2 as passed.
+- The steps K1–K6 were **not** reported one by one. They are not recorded as individually passed.
+- The owner's home is not an LV-5c case: its lowered ceiling meets the main ceiling along an inclined face. The tape
+  acceptance case therefore belongs to LV-5e (below). LV-5c has no tape case.
+
+### Found by the 2026-11-10 audit
+
+- The stale-client guard (`keepStoredCeilingSteps`) compared the bounding rectangle within 1 mm, but the web editor
+  sends rectangles rounded to centimetres. A stale tab would lose the step in a room whose sides are not whole
+  centimetres. Fixed together with the LV-5e guards (see `LV-5e-sloped-ceiling-transition.md` §4, rev 3).
+- `CornerDistanceField` in the step picker flips the reference corner once the typed distance passes half the wall,
+  and the text jumps to the complement. Cosmetic; to fix with LV-5e-m2.
+
+## LV-5e — sloped ceiling transition
+
+Not validated yet. The web editor part (m2) is not built, so nothing can be drawn by hand.
+
+Needed from the owner for the acceptance case (spec §7):
+- which room;
+- the two wall points where the slope starts at the ceiling (cm from a named corner);
+- the lower side;
+- the horizontal run of the slope (cm on the floor below it);
+- the drop to the lowest point (cm);
+- whether a flat part follows the slope (chamfer) or not (fully sloped).
+
+Known from LV-0b: in the owner's living room the lowered ceiling is 11 cm below the main ceiling (tape), read as
+10–14 cm from depth.
+
+Acceptance: the drawn ceiling matches the tape within 1 cm at the line, the kink and the low side; 3D shows one
+inclined face.

@@ -1,13 +1,109 @@
 # LV-00 — Architectural level capture during RoomPlan scans (plan)
 
-Status: approved by the owner 2026-10-30. Next: LV-0a (owner run) and LV-0b (spec `LV-0b-feasibility-probe.md`).
-2026-11-10: owner clarified the home case is a sloped ceiling transition → LV-5e (chamfer + fully sloped); LV-5c manual check (Bölüm 2) passed per owner.
-2026-11-02: added LV-5c (diagonal ceiling step, owner request) and LV-FP (wall floor profile for Katalog v2 skirting);
-both manual/geometry parts are independent of LV-0 and may proceed before the LV-0a results.
+Status: approved by the owner 2026-10-30. Reviewed against the code and the LV-0 results on 2026-11-10 (next
+section). Sections 1–9 are the plan as approved; where the review changes them, the review section wins.
 
-Worktree `/Users/ulasctmac/projects/renoda-roomplan`, branch `feature/p3-0-home-model` (dirty: two untracked owner docs
-`M8-B5-background-interruption.md`, `ROOMPLAN-HANDOFF-2026-10-29.md` — not touched). Planning only; no code, servers,
-DB or devices touched. Spec docs will go to `docs/tasks/mobile/LV-*.md` after approval.
+Earlier notes:
+- 2026-11-10: the owner clarified that the home case is a sloped ceiling transition → LV-5e (chamfer + fully sloped).
+  About LV-5c the owner said that drawing a diagonal step from two picked ends works; the K1–K6 steps of the test page
+  were not reported one by one, and the tape case moved to LV-5e.
+- 2026-11-02: added LV-5c (diagonal ceiling step, owner request) and LV-FP (wall floor profile for Katalog v2
+  skirting); both are independent of LV-0.
+
+Worktree `/Users/ulasctmac/projects/renoda-roomplan`, branch `feature/p3-0-home-model`, shared with the RoomPlan (P3)
+window. All LV commits are local; nothing is pushed.
+
+## Status and plan review (2026-11-10)
+
+### Progress
+
+| Milestone | State | Evidence |
+|---|---|---|
+| LV-0a | Done | `LV-0-results.md` |
+| LV-0b | Done on 8 scans (2 per setup, planned 3). **Gate F: channel B** (RoomPlan's own `sceneDepth`) | `LV-0-results.md`, code 9839fbc1 |
+| LV-0c post-scan pass | Not needed | Gate F |
+| LV-FP | Code done | 6c7d59a1 |
+| LV-5c-m (manual diagonal step) | Code done (m1 a1b2a246, m2 1df5b4fa). Owner confirmed the two-point drawing works; the tape acceptance moved to LV-5e | — |
+| LV-5e (sloped transition) | Engine and API done (m1a 3debaa60, m1c 56a5d3d2, m1d ae9a10c4, m1b surface readers). Web editor part (m2) not built | `LV-5e-sloped-ceiling-transition.md` |
+| LV-1, LV-2, LV-3, LV-3s, LV-4, LV-5a, LV-5b, LV-5c-d, LV-6, LV-7 | Not started | — |
+
+### What LV-0 settled (replaces the open points of §2 and the channel list of §3)
+
+- RoomPlan's session runs with `frameSemantics = 24` (`sceneDepth` + `smoothedSceneDepth`), a non-public
+  `sceneReconstruction = 24` and `planeDetection = 0`. The configuration is readable only about 1–5 s after start.
+- Depth is in ≥ 99.7 % of sampled frames. Mesh anchors and plane anchors are absent in RoomPlan's own session.
+- **Channel B is the choice.** Back-projected high-confidence depth read the 30 cm floor step as 28–30 cm and the
+  11 cm ceiling step as 10–14 cm in all 8 scans, at about 3 ms per sampled frame.
+- Re-running the session with mesh added works and measures as well, but both runs reached thermal `fair`. It stays a
+  fallback only (A'). Channels A and C are closed.
+- Limits of that evidence: one room, one device, one evening, 2 runs per setup. Reflective and dark floors, long
+  scans and other rooms are untested. LV-1 carries the generalisation.
+
+### Corrections to the plan that follow from the review
+
+1. **Channel B changes the sampler design (§3).**
+   - There is no final snapshot to take: depth must be accumulated during the scan, through `RoomFrameTap`.
+   - ARKit gives no corrected poses for past frames, and anchors may not be added to RoomPlan's session. So the
+     "re-registered with the final alignment" step of §3 can only be **one rigid fit for the whole scan** (yaw, X/Z,
+     vertical offset). Drift inside a scan stays in the data as blur. LV-1 must measure it (height spread per cell,
+     and the residual below), not assume it away.
+   - Density and cost: LV-0b used stride 4, about 500 points per frame and 120–180 k points per scan at 2 Hz. A 5 cm
+     grid over a room needs more. Stride, tap rate and the memory cap (150 MB target) are LV-1 calibration
+     parameters; the 3 ms cost was measured at stride 4 only.
+   - Thermal: a plain RoomPlan scan reached `fair` after 100–140 s in 3 of the 6 scans without mesh, and the tap then
+     drops to 1 Hz. Coverage at 1 Hz is part of LV-1.
+2. **Horizontal alignment is unproven (§3 "Alignment", §8).**
+   - The live-vs-processed wall metric of M8-02 moved between 5 and 52 cm (median) in LV-0b with RoomPlan's own
+     session too. RoomPlan re-splits walls (10 live, 14–29 processed), so the centroid metric measures the
+     re-segmentation, not a coordinate shift. It cannot gate anything.
+   - Vertical registration is good: the processed floor and the depth floor differ by −0.2 to 2 cm.
+   - **New LV-1 requirement:** measure the horizontal registration directly, as the distance of near-vertical depth
+     points to the processed wall planes (a histogram in cm, numbers only). The "unaligned" gate of §3 is defined on
+     that residual. If it is poor, regions cannot be placed in the room and LV-3 is blocked.
+3. **Sloped ceilings are not "levels" (§3 "Ceiling").** Height clustering spreads a slope over many bins, as the
+   owner's living room showed. The ceiling extractor needs plane fits per region (tilt from the normals LV-0b already
+   estimates). LV-1 records the tilt distribution of down-facing points; detection of slopes is a new item, LV-5e-d.
+4. **The `origin` rule of LV-3s (§4) needs a tolerance.** The web editor rounds rectangle areas and the frame to whole
+   centimetres on every save (`DimensionsTab.tsx`, `cm()`). A rule "any difference from the stored area flips `source`
+   to USER" would flip every scanned, millimetre-precise area on the first unrelated save. Compare against the stored
+   value rounded to the centimetre. The LV-5c and LV-5e stale-client guards have the same trap and are being fixed.
+5. **Milestone table (§7).**
+   - Implementation is by Claude Sonnet sub-agents (owner decision 2026-11-07), not Codex.
+   - LV-0b: the `postPass` setup was deferred and is now dropped.
+   - LV-4: `polygon` on the shared area base, polygon outlines in the plan views and polygon-aware ceiling validation
+     already exist (LV-5c). What is left is raised-area polygons (rejected today as `RAISED_POLYGON_UNSUPPORTED`), N
+     areas and rings.
+   - LV-5b: the polygon part exists; N areas and the extractor are left.
+   - LV-5e: CHAMFER works on rectangle, polygon and split areas and on the frame; FULL on split areas and the frame
+     only. An area edge that lies partly on a wall is rejected with a slope.
+   - LV-6: P3-6 has landed on this branch (`StairParamsSchema`, stair editors). Stair evidence should target those
+     params; agree the hand-off with the RoomPlan window before LV-6 is specified.
+   - LV-FP: the STAIR span source can now be fed from P3-6 stairs. Stairs are home connections, not room data, so the
+     profile interface needs a way to receive them; to be agreed with the RoomPlan and Katalog v2 windows.
+   - LV-3s still has to make the capture DTO accept `ceilingFrame` (LV-5a depends on it).
+6. **Verification (last section).** The e2e runs use `keyif_roomplan_e2e` and Redis DB 13 through environment
+   overrides. Port 3210 and Redis DB 9 are the dev service of the RoomPlan window and are not used by tests.
+7. **Before the branch merges** (it lands with P3, after M9):
+   - the Release symbol check of the LV-0b probe on a built binary, promised in `LV-0b-feasibility-probe.md`, has not
+     been run (no Release builds in the shared worktree); the source-level guard tests pass. Run it in CI or in a
+     separate checkout;
+   - the manual test of LV-5e on web and in the phone WebView, with the owner's tape values;
+   - API and web deploy together; the change is forward-only (an older API strips `polygon`, `split`, `transition`).
+
+### Decisions still open (§9)
+
+- 1 (does LV absorb M8-11b and M8-15) — open; nothing depends on it yet.
+- 3 (calibration data) — **must be answered before the LV-1 spec.** With channel B the question is concrete: may a
+  DEBUG build keep, on the owner's phone only, the per-cell height grid of a scan (5 cm cells with heights and counts,
+  no image) so thresholds can be re-tuned without re-scanning? A height grid shows the shape of furniture; CON-12
+  allows derived numbers but forbids a stored reconstruction, so this needs the owner's word.
+- 3b (N areas, polygon limits) and 4 (consent text) — open; needed before LV-4 and LV-3.
+
+### Order from here
+
+1. Finish LV-5e: commit m1b, fix the stale-client guards, build the web part (m2), owner's manual test.
+2. LV-1 spec (after decision 3), with the two new measurements above.
+3. LV-2, LV-3 and LV-3s as planned.
 
 ## Context
 
@@ -237,7 +333,7 @@ user to correct (P3-6 presets). Never fabricate per-tread geometry.
   elevation error median ≤ 1.5 cm / p90 ≤ 3 cm; extraction ≤ 2 s at Done; peak extra memory ≤ 150 MB; no thermal
   escalation beyond the baseline scan.
 
-## 7. Milestones (each: spec → architect review → Codex implement → reviewers → checks → local commit)
+## 7. Milestones (each: spec → architect review → sub-agent implementation → reviewers → checks → local commit)
 
 | ID | Content | Modules | Gate/output |
 |---|---|---|---|
@@ -291,6 +387,6 @@ raised area per room, measured not guessed, with provenance. Then LV-5a (tray ce
 
 - Per milestone: mobile `pnpm --filter mobile lint typecheck test` (Jest incl. `captureV2Contract`, `captureFlow`,
   `captureLevels`, new extractor fixtures), Swift host tests in `apps/mobile/modules/capabilities/tests/` + release
-  guard, scene-schema/engine tests, API unit + e2e on `keyif_roomplan_e2e` (port 3210, Redis 9), web editor check on 5383.
+  guard, scene-schema/engine tests, API unit + e2e on `keyif_roomplan_e2e` (Redis DB 13, environment overrides), web editor check on 5383.
 - Device: owner runs LV-0 probe and corpus scans on the iPhone 17 Pro; results recorded in `LV-0-results.md` /
   `LV-1-calibration.md` before thresholds are fixed.
