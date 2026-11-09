@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   OPENING_FIXTURE_SET,
   OPENING_FIXTURE_SOURCES_SHA256,
@@ -16,6 +16,9 @@ import {
   textileParts,
   windowParts,
 } from './testing/opening-fixtures.js';
+
+// every test builds up to 33 synthetic GLBs and converts them; give them room when the whole package runs in parallel
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('CV2-16g1a convertOpeningFixtures (synthetic GLBs)', () => {
   it('builds an admissible delta for the 15 reviewed G1a doors from measured facts', async () => {

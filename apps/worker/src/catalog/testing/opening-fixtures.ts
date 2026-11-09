@@ -181,17 +181,24 @@ export function textileParts(name: string, options: { material?: string } = {}):
  */
 export function windowParts(
   name: string,
-  options: { zShift?: number; spacer?: boolean } = {},
+  options: { zShift?: number; spacer?: boolean; widthExtra?: number } = {},
 ): GlbPart[] {
   const { size } = g2aAssetParts(name)!;
   const outer = g2aOuterSize(size);
   const w = outer.width;
   const h = outer.height;
   const dz = options.zShift ?? 0;
+  // `widthExtra` widens the frame and the denizlik slab (a 6 cm sideways overhang is 0.06): the model the section 8.1 record check refuses
+  const fw = w + (options.widthExtra ?? 0);
   const parts: GlbPart[] = [
     // the frame ring is one slab here; the denizlik slab under it carries the outer height and the +-0.08 reach
-    { material: 'Frame', min: [-w / 2, 0.02, -0.035 + dz], max: [w / 2, h, 0.035 + dz] },
-    { material: 'Sill', min: [-w / 2, 0, -0.08 + dz], max: [w / 2, 0.02, 0.08 + dz] },
+    { material: 'Frame', min: [-fw / 2, 0.02, -0.035 + dz], max: [fw / 2, h, 0.035 + dz] },
+    { material: 'Sill', min: [-fw / 2, 0, -0.08 + dz], max: [fw / 2, 0.02, 0.08 + dz] },
+    {
+      material: 'Handle',
+      min: [w / 2 - 0.12, 0.6, 0.036 + dz],
+      max: [w / 2 - 0.1, 0.7, 0.05 + dz],
+    },
     {
       material: 'Glass',
       min: [-w / 2 + 0.06, 0.1, -0.012 + dz],

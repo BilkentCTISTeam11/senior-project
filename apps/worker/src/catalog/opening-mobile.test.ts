@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Document } from '@gltf-transform/core';
-import { readGlb } from '../glb.js';
+import { KHRMaterialsIOR, KHRMaterialsTransmission } from '@gltf-transform/extensions';
+import { readGlb, writeGlb } from '../glb.js';
 import { inspectModelBuffer } from './inspect-core.js';
 import { buildOpeningMobileGlb, mergeGlassPanes } from './opening-mobile.js';
 import { buildOpeningGlb, windowParts } from './testing/opening-fixtures.js';
@@ -8,24 +9,30 @@ import { buildOpeningGlb, windowParts } from './testing/opening-fixtures.js';
 /** CV2-16g2a rev 2 section 8.6: the mobile derivative merges the two Glass panes into one Glass primitive and drops Spacer. */
 const NAME = 'pencere-vasistas-beyaz-90x120';
 const names = (glb: Buffer) => inspectModelBuffer(glb, 'x.glb', { names: true });
+const glassOf = (doc: Document) =>
+  doc
+    .getRoot()
+    .listMeshes()
+    .flatMap((mesh) => mesh.listPrimitives())
+    .filter((prim) => prim.getMaterial()?.getName() === 'Glass');
 
 describe('opening mobile derivative: glass merge (CV2-16g2a)', () => {
   it('the primary has two Glass primitives and a Spacer; the merged mobile has one Glass primitive, no Spacer and the same other materials', async () => {
     const primary = await buildOpeningGlb(windowParts(NAME));
     const p = await names(primary);
     expect(p.glassPrimitiveCount).toBe(2);
-    expect(p.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Sill', 'Spacer']);
+    expect(p.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sill', 'Spacer']);
     const mobile = await names(await buildOpeningMobileGlb(primary, 'merged'));
     expect(mobile.glassPrimitiveCount).toBe(1);
-    expect(mobile.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Sill']);
-    expect(mobile.materialNames).toEqual(['Frame', 'Glass', 'Sill']);
+    expect(mobile.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sill']);
+    expect(mobile.materialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sill']);
     // the glass names are a subset of the primary's: opening_mobile_glass_mismatch still passes in merged mode
     expect(mobile.primitiveMaterialNames!.filter((n) => n.startsWith('Glass'))).toEqual(
       p.primitiveMaterialNames!.filter((n) => n.startsWith('Glass')),
     );
   });
 
-  it('keeps the bounds: the merged glass covers both panes', async () => {
+  it('keeps the bounds and carries the geometry of BOTH panes in the merged primitive', async () => {
     const primary = await buildOpeningGlb(windowParts(NAME));
     const p = await names(primary);
     const m = await names(await buildOpeningMobileGlb(primary, 'merged'));
@@ -33,15 +40,38 @@ describe('opening mobile derivative: glass merge (CV2-16g2a)', () => {
       expect(m.bounds.min[i]).toBeCloseTo(p.bounds.min[i]!, 3);
       expect(m.bounds.max[i]).toBeCloseTo(p.bounds.max[i]!, 3);
     }
+    const before = glassOf(await readGlb(primary));
+    expect(before).toHaveLength(2);
+    const trianglesBefore = before.reduce((n, prim) => n + prim.getIndices()!.getCount() / 3, 0);
     const doc = await readGlb(await buildOpeningMobileGlb(primary, 'merged'));
-    const glass = doc
-      .getRoot()
-      .listMeshes()
-      .flatMap((mesh) => mesh.listPrimitives())
-      .filter((prim) => prim.getMaterial()?.getName() === 'Glass');
+    const glass = glassOf(doc);
     expect(glass).toHaveLength(1);
-    // two boxes of 24 vertices each joined
-    expect(glass[0]!.getAttribute('POSITION')!.getCount()).toBe(48);
+    const prim = glass[0]!;
+    // two boxes of 24 vertices and 36 indices (12 triangles) each
+    expect(prim.getAttribute('POSITION')!.getCount()).toBe(48);
+    const indices = prim.getIndices()!;
+    expect(indices.getCount()).toBe(72);
+    expect(indices.getCount() / 3).toBe(trianglesBefore);
+    const max = Math.max(...(indices.getArray() as ArrayLike<number>));
+    expect(max).toBeLessThan(48);
+    expect(max).toBe(47); // the second pane's indices are offset past the first pane's 24 vertices
+    // the first pane sits at z = -0.01 and the second at z = +0.01 (4 mm panes around the 16 mm spacer gap)
+    // vertex positions are read before the mobile quantisation (meshopt stores them normalised): merged straight from the primary
+    const raw = await readGlb(primary);
+    mergeGlassPanes(raw);
+    const rawGlass = glassOf(raw)[0]!;
+    const z = Array.from(
+      { length: 48 },
+      (_, i) => rawGlass.getAttribute('POSITION')!.getElement(i, [0, 0, 0])[2]!,
+    );
+    const front = z.filter((v) => v > 0);
+    const back = z.filter((v) => v < 0);
+    expect(front).toHaveLength(24);
+    expect(back).toHaveLength(24);
+    expect(Math.min(...front)).toBeCloseTo(0.008, 3);
+    expect(Math.max(...front)).toBeCloseTo(0.012, 3);
+    expect(front.reduce((a, b) => a + b, 0) / 24).toBeCloseTo(0.01, 3);
+    expect(back.reduce((a, b) => a + b, 0) / 24).toBeCloseTo(-0.01, 3);
   });
 
   it('identical mode (g1a, g3a) is the generic derivation: nothing is merged or dropped', async () => {
@@ -52,36 +82,140 @@ describe('opening mobile derivative: glass merge (CV2-16g2a)', () => {
     expect(m.glassPrimitiveCount).toBe(p.glassPrimitiveCount);
   });
 
-  it('is a no-op on a model with one Glass primitive and no Spacer, and never touches its input document in place of a copy', async () => {
+  it('is a no-op on a model with one Glass primitive and no Spacer, and leaves the primary bytes untouched', async () => {
     const primary = await buildOpeningGlb(
-      windowParts(NAME, { spacer: false }).filter((_, i) => i !== 3),
+      windowParts(NAME, { spacer: false }).filter((_, i) => i !== 4),
     );
+    const copy = Buffer.from(primary);
     const m = await names(await buildOpeningMobileGlb(primary, 'merged'));
     expect(m.glassPrimitiveCount).toBe(1);
-    expect(m.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Sill']);
+    expect(m.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sill']);
+    expect(Buffer.compare(primary, copy)).toBe(0);
+    // the primary of a two-pane window is not mutated either
+    const two = await buildOpeningGlb(windowParts(NAME));
+    const twoCopy = Buffer.from(two);
+    await buildOpeningMobileGlb(two, 'merged');
+    expect(Buffer.compare(two, twoCopy)).toBe(0);
   });
 
-  it('mergeGlassPanes reports what it did and fails closed on panes it cannot join', async () => {
+  it('drops a Blender duplicate of the spacer (Spacer.001) like the spacer, and keeps a material that merely starts with Spacer', async () => {
+    const dup = windowParts(NAME).map((p) =>
+      p.material === 'Spacer' ? { ...p, material: 'Spacer.001' } : p,
+    );
+    const m = await names(await buildOpeningMobileGlb(await buildOpeningGlb(dup), 'merged'));
+    expect(m.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sill']);
+    const other = windowParts(NAME).map((p) =>
+      p.material === 'Spacer' ? { ...p, material: 'Spacers' } : p,
+    );
+    const kept = await names(await buildOpeningMobileGlb(await buildOpeningGlb(other), 'merged'));
+    expect(kept.primitiveMaterialNames).toContain('Spacers');
+  });
+
+  it('mergeGlassPanes reports what it did', async () => {
     const doc = await readGlb(await buildOpeningGlb(windowParts(NAME)));
     expect(mergeGlassPanes(doc)).toEqual({ glassBefore: 2, glassAfter: 1, droppedPrimitives: 1 });
     expect(mergeGlassPanes(doc)).toEqual({ glassBefore: 1, glassAfter: 1, droppedPrimitives: 0 });
-    // an empty document has nothing to do
     expect(mergeGlassPanes(new Document())).toEqual({
       glassBefore: 0,
       glassAfter: 0,
       droppedPrimitives: 0,
     });
-    // two panes with different vertex attributes cannot be joined
+  });
+
+  it('fails closed on panes with different vertex attributes (opening_mobile_glass_merge_failed)', async () => {
     const mixed = await readGlb(await buildOpeningGlb(windowParts(NAME)));
-    const glass = mixed
-      .getRoot()
-      .listMeshes()[0]!
-      .listPrimitives()
-      .filter((prim) => prim.getMaterial()?.getName() === 'Glass');
+    const glass = glassOf(mixed);
     glass[1]!.setAttribute(
       'TEXCOORD_0',
       mixed.createAccessor().setType('VEC2').setArray(new Float32Array(48)),
     );
     expect(() => mergeGlassPanes(mixed)).toThrow('opening_mobile_glass_merge_failed');
+  });
+
+  describe('two distinct Glass materials', () => {
+    type Transmission = { getTransmissionFactor(): number };
+    /** The second pane gets its OWN material object of the same name, both with KHR_materials_transmission. */
+    async function twoGlassMaterials(
+      second: {
+        transmission?: number;
+        baseColor?: [number, number, number, number];
+        ior?: number;
+      } = {},
+    ) {
+      const doc = await readGlb(await buildOpeningGlb(windowParts(NAME)));
+      const transmissionExt = doc.createExtension(KHRMaterialsTransmission);
+      const [a, b] = glassOf(doc);
+      const first = a!.getMaterial()!;
+      first.setExtension(
+        'KHR_materials_transmission',
+        transmissionExt.createTransmission().setTransmissionFactor(1),
+      );
+      const copy = doc
+        .createMaterial('Glass')
+        .setBaseColorFactor(second.baseColor ?? first.getBaseColorFactor());
+      copy
+        .setRoughnessFactor(first.getRoughnessFactor())
+        .setMetallicFactor(first.getMetallicFactor());
+      copy.setExtension(
+        'KHR_materials_transmission',
+        transmissionExt.createTransmission().setTransmissionFactor(second.transmission ?? 1),
+      );
+      if (second.ior !== undefined) {
+        const iorExt = doc.createExtension(KHRMaterialsIOR);
+        copy.setExtension('KHR_materials_ior', iorExt.createIOR().setIOR(second.ior));
+      }
+      b!.setMaterial(copy);
+      expect(a!.getMaterial()).not.toBe(b!.getMaterial());
+      return doc;
+    }
+    it('equal materials are unified: one primitive, and the transmission extension survives (also in the written mobile GLB)', async () => {
+      const doc = await twoGlassMaterials();
+      const written = await writeGlb(doc);
+      expect(mergeGlassPanes(doc)).toMatchObject({ glassBefore: 2, glassAfter: 1 });
+      const glass = glassOf(doc);
+      expect(glass).toHaveLength(1);
+      expect(
+        glass[0]!
+          .getMaterial()!
+          .getExtension<Transmission & never>('KHR_materials_transmission')
+          ?.getTransmissionFactor(),
+      ).toBe(1);
+      const mobile = await readGlb(await buildOpeningMobileGlb(written, 'merged'));
+      const mobileGlass = glassOf(mobile);
+      expect(mobileGlass).toHaveLength(1);
+      expect(
+        mobileGlass[0]!
+          .getMaterial()!
+          .getExtension<Transmission & never>('KHR_materials_transmission')
+          ?.getTransmissionFactor(),
+      ).toBe(1);
+    });
+    it.each([
+      ['transmission', { transmission: 0.5 }],
+      ['base colour', { baseColor: [0.9, 0.9, 0.9, 0.5] as [number, number, number, number] }],
+      ['ior', { ior: 1.8 }],
+    ])(
+      'materials that differ in %s are refused instead of unified (opening_mobile_glass_merge_failed)',
+      async (_name, second) => {
+        const doc = await twoGlassMaterials(second);
+        expect(() => mergeGlassPanes(doc)).toThrow('opening_mobile_glass_merge_failed');
+        await expect(buildOpeningMobileGlb(await writeGlb(doc), 'merged')).rejects.toThrow(
+          'opening_mobile_glass_merge_failed',
+        );
+      },
+    );
+  });
+
+  it('panes of one glass material in different meshes (nodes) are refused with a specific code, not left to the generic mismatch', async () => {
+    const doc = await readGlb(await buildOpeningGlb(windowParts(NAME)));
+    const [, second] = glassOf(doc);
+    const mesh = doc.createMesh('Pane2');
+    doc.getRoot().listMeshes()[0]!.removePrimitive(second!);
+    mesh.addPrimitive(second!);
+    doc.getRoot().listScenes()[0]!.addChild(doc.createNode('Pane2').setMesh(mesh));
+    expect(() => mergeGlassPanes(doc)).toThrow('opening_mobile_glass_split');
+    await expect(buildOpeningMobileGlb(await writeGlb(doc), 'merged')).rejects.toThrow(
+      'opening_mobile_glass_split',
+    );
   });
 });

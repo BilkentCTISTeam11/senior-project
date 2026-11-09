@@ -311,6 +311,12 @@ export async function convertOpeningFixtures(
           nameTr: set.nameTr(s.row.name),
         });
   });
+  // CV2-16g2a: a set may pin the measured outer size of its models (g2a, section 8.1); the verifier applies the same check to the frozen record.
+  if (set.kind === 'opening' && set.recordCheck)
+    for (const record of records) {
+      const violation = set.recordCheck(record.modelId, record);
+      if (violation) throw new Error(violation);
+    }
   const sourceArtifacts = [
     {
       path: set.sourcesFile,

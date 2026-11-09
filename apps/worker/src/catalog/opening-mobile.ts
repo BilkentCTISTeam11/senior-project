@@ -7,14 +7,20 @@
  * (`openingMobileGlassMismatch` in `@keyif/catalog-manifest/opening-sets`). The primary GLB is never touched; this works on a document read from it,
  * before the generic derivation (`buildMobileDerivative`: simplify within budget, WebP, dedup, prune, meshopt).
  */
-import type { Document, Primitive } from '@gltf-transform/core';
+import type {
+  Document,
+  ExtensionProperty,
+  Material,
+  Primitive,
+  Property,
+} from '@gltf-transform/core';
 import { joinPrimitives } from '@gltf-transform/functions';
 import { MOBILE_BUDGET, isGlassMaterialName } from '@keyif/catalog-manifest';
-import type { OpeningMobileGlassMode } from '@keyif/catalog-manifest/opening-sets';
+import {
+  isMobileDroppedMaterial,
+  type OpeningMobileGlassMode,
+} from '@keyif/catalog-manifest/opening-sets';
 import { buildMobileDerivative, readGlb } from '../glb.js';
-
-/** Materials the `merged` mobile derivative drops (the spacer between the two panes). */
-export const MOBILE_DROPPED_MATERIALS: readonly string[] = Object.freeze(['Spacer']);
 
 export interface GlassMergeReport {
   /** Glass primitives before and after, over all meshes. */
@@ -23,49 +29,102 @@ export interface GlassMergeReport {
   droppedPrimitives: number;
 }
 
+const SKIPPED_GETTERS = new Set(['getName', 'getExtras', 'getGraph', 'getParent', 'getDefaults']);
 /**
- * Merges the primitives of each glass material (name starts with `Glass`) of every mesh into one primitive and removes the `Spacer` primitives.
- * Primitives of one name may hold distinct material objects of the same name: they are unified on the first one before joining. A pair that cannot
- * be joined (different vertex attributes) fails closed (`opening_mobile_glass_merge_failed`).
+ * Every parameter of a glTF-Transform property (a material or one of its extension properties) as plain data: its zero-argument getters (factors,
+ * flags, ior, attenuation ...). A texture is described by its image size and type, never by identity, so two materials loaded separately compare equal
+ * when they carry the same maps.
+ */
+function paramsOf(prop: Property): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const seen = new Set<string>();
+  for (
+    let proto = Object.getPrototypeOf(prop) as object | null;
+    proto && proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    for (const key of Object.getOwnPropertyNames(proto)) {
+      if (!key.startsWith('get') || SKIPPED_GETTERS.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      const fn = (prop as unknown as Record<string, unknown>)[key];
+      if (typeof fn !== 'function' || fn.length !== 0) continue;
+      const value: unknown = fn.call(prop);
+      if (value === null || ['number', 'string', 'boolean'].includes(typeof value))
+        out[key] = value;
+      else if (ArrayBuffer.isView(value) || Array.isArray(value))
+        out[key] = Array.from(value as ArrayLike<number>);
+      else if (typeof (value as { getImage?: unknown }).getImage === 'function') {
+        const tex = value as { getImage(): Uint8Array | null; getMimeType(): string };
+        out[key] = `texture:${tex.getMimeType()}:${tex.getImage()?.byteLength ?? 0}`;
+      }
+    }
+  }
+  return out;
+}
+/** A material's parameters including every extension (transmission, ior, volume ...). */
+function materialParams(material: Material): string {
+  const extensions = (material.listExtensions() as ExtensionProperty[])
+    .map((ext) => [ext.extensionName, paramsOf(ext)] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify({ material: paramsOf(material), extensions });
+}
+
+/**
+ * Merges the primitives of each glass material (name starts with `Glass`) into one primitive and removes the `Spacer` primitives (`Spacer`,
+ * `Spacer.001`, ...). Fails closed with a coded error rather than guessing:
+ *  - `opening_mobile_glass_split`: the panes of one glass material sit in different meshes (so different nodes), which cannot be joined;
+ *  - `opening_mobile_glass_merge_failed`: two distinct material objects of the same glass name differ in any parameter (base colour, transmission, ior,
+ *    volume, attenuation ...), or the primitives have incompatible vertex attributes.
+ * Distinct but identical material objects are unified on the first one, so its extensions (transmission) survive.
  */
 export function mergeGlassPanes(doc: Document): GlassMergeReport {
-  let glassBefore = 0;
-  let glassAfter = 0;
   let droppedPrimitives = 0;
   const nameOf = (p: Primitive) => p.getMaterial()?.getName() ?? '';
-  for (const mesh of doc.getRoot().listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      if (MOBILE_DROPPED_MATERIALS.includes(nameOf(prim))) {
+  const meshes = doc.getRoot().listMeshes();
+  for (const mesh of meshes)
+    for (const prim of mesh.listPrimitives())
+      if (isMobileDroppedMaterial(nameOf(prim))) {
         mesh.removePrimitive(prim);
         prim.dispose();
         droppedPrimitives++;
       }
-    }
-    const byName = new Map<string, Primitive[]>();
+  const byName = new Map<string, { mesh: (typeof meshes)[number]; prims: Primitive[] }[]>();
+  let glassBefore = 0;
+  for (const mesh of meshes)
     for (const prim of mesh.listPrimitives()) {
       const name = nameOf(prim);
       if (!isGlassMaterialName(name)) continue;
       glassBefore++;
-      byName.set(name, [...(byName.get(name) ?? []), prim]);
+      const groups = byName.get(name) ?? [];
+      const group = groups.find((g) => g.mesh === mesh);
+      if (group) group.prims.push(prim);
+      else groups.push({ mesh, prims: [prim] });
+      byName.set(name, groups);
     }
-    for (const prims of byName.values()) {
-      if (prims.length > 1) {
-        const material = prims[0]!.getMaterial();
-        for (const prim of prims) prim.setMaterial(material);
-        let joined: Primitive;
-        try {
-          joined = joinPrimitives(prims);
-        } catch {
+  let glassAfter = 0;
+  for (const groups of byName.values()) {
+    if (groups.length > 1) throw new Error('opening_mobile_glass_split');
+    const { mesh, prims } = groups[0]!;
+    if (prims.length > 1) {
+      const materials = new Set(prims.map((p) => p.getMaterial()!));
+      const first = prims[0]!.getMaterial()!;
+      for (const material of materials)
+        if (material !== first && materialParams(material) !== materialParams(first))
           throw new Error('opening_mobile_glass_merge_failed');
-        }
-        for (const prim of prims) {
-          mesh.removePrimitive(prim);
-          prim.dispose();
-        }
-        mesh.addPrimitive(joined);
+      for (const prim of prims) prim.setMaterial(first);
+      let joined: Primitive;
+      try {
+        joined = joinPrimitives(prims);
+      } catch {
+        throw new Error('opening_mobile_glass_merge_failed');
       }
-      glassAfter++;
+      for (const prim of prims) {
+        mesh.removePrimitive(prim);
+        prim.dispose();
+      }
+      mesh.addPrimitive(joined);
     }
+    glassAfter++;
   }
   return { glassBefore, glassAfter, droppedPrimitives };
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openingSpecOf, stableJson } from '@keyif/catalog-manifest';
 import {
   OPENING_DELTA_PINS,
@@ -13,10 +13,13 @@ import {
   loadOpeningDefaults,
   verifyOpeningDelta,
 } from '@keyif/catalog-manifest/opening-delta';
+import { OPENING_SETS as LOADER_SETS } from '@keyif/catalog-manifest/opening-sets';
 import { planSeedImport, SEED_IMPORT_PINS } from '@keyif/catalog-manifest/seed-import';
 import { convertOpeningFixtures } from '../catalog/opening-descriptors.js';
 import {
   buildOpeningGlb,
+  deltaBytes,
+  deltaPins,
   openingScenario,
   verifiedOpeningScenario,
   windowParts,
@@ -34,7 +37,24 @@ const code = (fn: () => unknown) => {
   }
   return null;
 };
+// every test builds up to 33 synthetic GLBs and converts them; give them room when the whole package runs in parallel
+vi.setConfig({ testTimeout: 60_000 });
 const CANARY = 'pencere-vasistas-beyaz-90x120';
+/**
+ * The loader and the verifier are separate bundles of the registry, so the loader's copy can be switched off alone: the loader then builds frozen data
+ * the verifier's own record check must still refuse (and a gate test can reach the gate rules behind the record check).
+ */
+async function convertWithoutRecordCheck(input: Parameters<typeof convertOpeningFixtures>[0]) {
+  const set = LOADER_SETS.g2a as { recordCheck?: unknown };
+  const check = set.recordCheck;
+  expect(check).toBeTypeOf('function');
+  try {
+    set.recordCheck = undefined;
+    return await convertOpeningFixtures(input);
+  } finally {
+    set.recordCheck = check;
+  }
+}
 const BALCONY = 'kapi-balkon-antrasit-90x220';
 
 describe('g1a and g3a stay byte-identical beside g2a', () => {
@@ -251,20 +271,51 @@ describe('g2a verifyOpeningDelta (synthetic receipts and GLBs)', () => {
           { set: 'g2a' },
         ),
       ),
-    ).toMatch(/opening_mobile_glass_mismatch|gate_recompute_mismatch/);
+    ).toBe('opening_mobile_glass_mismatch');
   });
 
   it('the gate admits the 70 mm frame with the denizlik at z in [-0.08, +0.08] and refuses a model shifted past the inward limit', async () => {
     const ok = await convertOpeningFixtures(await openingScenario({}, 'g2a'));
     expect(ok.admissible).toBe(true);
-    const bad = await convertOpeningFixtures(
-      await openingScenario({ [CANARY]: windowParts(CANARY, { zShift: 0.12 }) }, 'g2a'),
+    const shifted = await openingScenario(
+      { [CANARY]: windowParts(CANARY, { zShift: 0.12 }) },
+      'g2a',
     );
+    // the record check refuses it first; with that switched off the gate's own z-extent rule still does
+    await expect(convertOpeningFixtures(shifted)).rejects.toThrow('opening_dimensions_mismatch');
+    const bad = await convertWithoutRecordCheck(shifted);
     expect(bad.admissible).toBe(false);
     const gate = bad.freezeReport.gate as { records: { id: string; reasons: string[] }[] };
     expect(gate.records.find((r) => r.id === `renoda-fixture:${CANARY}`)!.reasons).toEqual(
       expect.arrayContaining(['opening_z_extent']),
     );
+  });
+
+  it('refuses a model 6 cm wider than its nominal (the rev 1 denizlik overhang) in the loader and in the verifier (opening_dimensions_mismatch)', async () => {
+    const wide = { [CANARY]: windowParts(CANARY, { widthExtra: 0.06 }) };
+    // loader: the measured record is refused although the gate itself would admit it (outer - nominal 0.06 is under 0.20)
+    await expect(convertOpeningFixtures(await openingScenario(wide, 'g2a'))).rejects.toThrow(
+      'opening_dimensions_mismatch',
+    );
+    // verifier: build the frozen data with the loader's check switched off, then verify it with the check on
+    const input = await openingScenario(wide, 'g2a');
+    const out = await convertWithoutRecordCheck(input);
+    expect(out.admissible).toBe(true); // the gate alone does not see it
+    const bytes = deltaBytes(out, input);
+    expect(
+      code(() =>
+        verifyOpeningDelta(bytes, deltaPins(bytes, null, 'g2a'), undefined, {
+          freeze: true,
+          set: 'g2a',
+        }),
+      ),
+    ).toBe('opening_dimensions_mismatch');
+    // g1a and g3a are unaffected: they have no record check
+    expect((OPENING_SETS.g1a as { recordCheck?: unknown }).recordCheck).toBeUndefined();
+    expect((OPENING_SETS.g3a as { recordCheck?: unknown }).recordCheck).toBeUndefined();
+    await expect(convertOpeningFixtures(await openingScenario())).resolves.toMatchObject({
+      admissible: true,
+    });
   });
 
   it('refuses the g1a openings file under g2a and a g2a file under g1a or g3a', async () => {
