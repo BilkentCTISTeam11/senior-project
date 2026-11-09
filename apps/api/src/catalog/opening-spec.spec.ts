@@ -1,4 +1,8 @@
+import { ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
+import { OpeningSpecDto } from './dto/surface-spec.dto';
+import { CreateProductDto, UpdateProductDto } from './dto/vendor-product.dto';
+import { OpeningSpecResponse } from './dto/product.response';
 import { assertProductSpecs, openingSpecProblem, surfaceUpdateData } from './surface-spec';
 
 const outer = { width: 1.04, height: 2.17 };
@@ -71,5 +75,71 @@ describe('opening spec in the product DTO rules (CV2-16d0a)', () => {
     expect(code(() => surfaceUpdateData(product, { width: 0.9 } as never))).toMatchObject({ field: 'clearWidth' });
     // clearing the spec is allowed
     expect(code(() => surfaceUpdateData(product, { opening: null } as never))).toBeNull();
+  });
+});
+
+describe('slide_mode is importer-only (CV2-16g1b-1a-i)', () => {
+  const sliding = { ...door, operation: 'SLIDING' as const };
+  it('keeps a stored slide mode inside the CHECKs: SLIDING only, SURFACE needs its hole', () => {
+    expect(problem({ ...door, slideMode: 'POCKET' })).toEqual({ field: 'operation', reason: 'SLIDE_MODE_SLIDING_ONLY' });
+    expect(problem({ ...sliding, slideDepth: 0.1, slideMode: 'SURFACE', clearWidth: 0.9 })).toEqual({ field: 'clearHeight', reason: 'SURFACE_NEEDS_HOLE' });
+    expect(problem({ ...sliding, slideDepth: 0.1, slideMode: 'SURFACE', clearHeight: 2.1 })).toEqual({ field: 'clearWidth', reason: 'SURFACE_NEEDS_HOLE' });
+    expect(problem({ ...sliding, slideDepth: 0.1, slideMode: 'SURFACE', clearWidth: 0.9, clearHeight: 2.1 })).toBeNull();
+    for (const slideMode of ['POCKET', 'IN_FRAME', null] as const)
+      expect(problem({ ...sliding, slideDepth: 0.1, slideMode })).toBeNull();
+  });
+
+  it('a vendor edit of an importer row answers 400 instead of tripping the CHECK', () => {
+    const product = {
+      kind: 'OBJECT',
+      anchorType: 'WALL',
+      width: 1,
+      height: 2.2,
+      isBundle: false,
+      status: 'ACTIVE',
+      surface: null,
+      opening: { productId: 'p', ...sliding, clearWidth: 0.9, clearHeight: 2.1, sillHeight: null, slideDepth: 0.1, stackHint: 'LEFT', slideMode: 'SURFACE' },
+    } as never;
+    expect(code(() => surfaceUpdateData(product, { opening: { ...sliding, clearWidth: null } } as never))).toMatchObject({ code: 'OPENING_SPEC_INVALID', field: 'clearWidth' });
+    expect(code(() => surfaceUpdateData(product, { opening: { ...door } } as never))).toMatchObject({ code: 'OPENING_SPEC_INVALID' });
+    // an edit that leaves the row valid goes through and never writes slideMode
+    const out = surfaceUpdateData(product, { opening: { ...sliding, clearWidth: 0.85, clearHeight: 2.1, slideDepth: 0.1, stackHint: 'LEFT' } } as never);
+    expect(JSON.stringify(out.specs.opening)).not.toContain('slideMode');
+  });
+});
+
+describe('the vendor DTO refuses slideMode, the response carries it (CV2-16g1b-1a-i)', () => {
+  const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, transformOptions: { enableImplicitConversion: true } });
+  const body = (opening: Record<string, unknown>) => ({
+    name: 'Barn',
+    description: 'd',
+    categoryId: '6f1c1d0e-3c7a-4a53-9d7e-0f5b2c0a9d11',
+    price: 10000,
+    width: 1,
+    depth: 0.075,
+    height: 2.2,
+    anchorType: 'WALL',
+    opening,
+  });
+  const base = { openingType: 'DOOR', operation: 'SLIDING', clearWidth: 0.9, clearHeight: 2.1, sillHeight: 0, slideDepth: 0.1, stackHint: 'LEFT' };
+  const refusal = (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getStatus: () => number; getResponse: () => { message?: string[] } }) => ({ status: e.getStatus(), message: (e.getResponse().message ?? []).join(' ') }));
+
+  it('rejects a create or an update body that names slideMode (any value, null too) and accepts the same body without it', async () => {
+    for (const value of ['SURFACE', 'POCKET', 'IN_FRAME', null]) {
+      expect(await refusal(pipe.transform(body({ ...base, slideMode: value }), { type: 'body', metatype: CreateProductDto })), String(value)).toMatchObject({ status: 400, message: expect.stringContaining('slideMode') });
+      expect(await refusal(pipe.transform({ opening: { ...base, slideMode: value } }, { type: 'body', metatype: UpdateProductDto })), String(value)).toMatchObject({ status: 400, message: expect.stringContaining('slideMode') });
+    }
+    expect(await refusal(pipe.transform(body(base), { type: 'body', metatype: CreateProductDto }))).toBeNull();
+    expect(await refusal(pipe.transform({ opening: base }, { type: 'body', metatype: UpdateProductDto }))).toBeNull();
+  });
+
+  it('the response class declares slideMode (SURFACE | POCKET | IN_FRAME | null), the input class does not', () => {
+    const declared = (cls: { prototype: object }): string[] =>
+      ((Reflect.getMetadata('swagger/apiModelPropertiesArray', cls.prototype) as string[] | undefined) ?? []).map((k) => k.replace(/^:/, ''));
+    expect(declared(OpeningSpecResponse)).toContain('slideMode');
+    expect(declared(OpeningSpecResponse)).toContain('productId');
+    expect(declared(OpeningSpecDto)).not.toContain('slideMode');
+    expect(declared(OpeningSpecDto)).toContain('stackHint');
   });
 });

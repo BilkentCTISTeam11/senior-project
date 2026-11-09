@@ -41,13 +41,13 @@ export class OpeningSpecDto {
   openingType!: OpeningProductType;
   @ApiProperty({ enum: OpeningOperation }) @IsEnum(OpeningOperation) operation!: OpeningOperation;
   /** CV2-16d0a: all five are optional; null/absent keeps today's behaviour. Metres. Cross-field rules: `openingSpecProblem`. */
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage width (display and sort only), m' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs' })
   @IsOptional()
   @IsNumber()
   @IsPositive()
   @Max(10)
   clearWidth?: number | null;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage height, m' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage height, m (see clearWidth)' })
   @IsOptional()
   @IsNumber()
   @IsPositive()
@@ -69,4 +69,6 @@ export class OpeningSpecDto {
   @IsOptional()
   @IsIn(['LEFT', 'RIGHT'])
   stackHint?: 'LEFT' | 'RIGHT' | null;
+  // CV2-16g1b-1a-i: there is deliberately NO `slideMode` here. It is written by the importer only; a vendor body that names it is
+  // refused by the global ValidationPipe (forbidNonWhitelisted). It appears on the response (`OpeningSpecResponse`).
 }
