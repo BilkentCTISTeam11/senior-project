@@ -561,7 +561,8 @@ On "Evim":
     - INFILL LOW_WALL: the gap is in the opening (the wall stands in it).
 - **R9 Engine files.** `stairWinders.ts`, `stairWell.ts`, `stairRailings.ts`, `stairCompliance.ts`. The UI sections
   (Merdiven/Göz/Korkuluk/Yönetmelik) are separate components on web and mobile.
-- **R10** A "statik mühendis görüşü" note for INFILL FULL and for any column or wall at the opening edge.
+- **R10** A "statik mühendis görüşü" note for INFILL FULL and for a COLUMN (both reach the upper slab). A LOW_WALL
+  infill stands below the slab and gets no note (decided 2026-11-09).
 - **Parts (rev 2):**
 
 | Part | Content |
