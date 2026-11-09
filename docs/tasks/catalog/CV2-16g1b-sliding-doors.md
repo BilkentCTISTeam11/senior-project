@@ -319,6 +319,17 @@ What G1b-0 removes is the quarter arc of an **outer-wall** door whose fitted pro
 - Receipts: `measured.slide` = per-node bounds, `travel` measured from those bounds by mode (SURFACE: the open leaf's far edge stands at the hole edge; POCKET: pull edge 4 cm inside; IN_FRAME: panel stops at the frame's inner edge), the formula, the open bounds; the generator refuses a travel more than 5 mm off the formula.
 - Renders (1024 px): `studio.webp`, `studio-3q.webp`, `studio-open.webp`, `room.webp`, `room-open.webp`; the barn's engine rail is drawn as a non-product object from the params constants.
 
+- Known approximation (generator review, accepted for now): the open-sürme daylight `cleared = travel / width` (§9.13) overestimates the clear strip by about 8 % of W. The sürme panel widths are not changed (the travel stays exactly `W / 2`); the daylight fill of an open sürme is therefore slightly generous.
+- Pocket pull (generator review): `geometry.cep.pullInset` is 0.02, so the 35 mm pull plate lies wholly on the 4 cm strip of the open leaf that stays in the hole (`pullInset + pullWidth / 2 <= pocketPullKeep`, checked by the validator and by a generator test).
+
+### 9.15 G1b-2 import set as built (notes)
+- **Registry** (`OPENING_SETS.g1b`, `packages/catalog-manifest/src/opening-g1b.ts`): 21 products in category `kapi` (row `kind: door`, operation SLIDING), 84 objects, canary `kapi-barn-lake-90`, 7 SIZE families (`sha256("g1b:" + type + ":" + look)[:32]`, type `barn|cep|surme`, members ordered by width, default member 90 / 90 / 180), `defaultsFile` `seed-import-defaults-openings-g1b.json` (kapi band 9,000-35,000, rounding 50; the unused `pencere` leaf is carried from the g1a overlay because every overlay names both leaves), `mobileGlass: 'merged'` with the per-node flag, and `recordCheck` (`g1bRecordViolation`).
+- **Rows:** `clear_*` is the hole for SURFACE and the outer size otherwise, `sillHeight` 0, `slideMode`, `slideDepth` (0.095 / 0.01 / 0.025), `stackHint` LEFT; glazed for the camli barn and every sürme. The importer's `buildOpeningBlock` carries the three sliding columns from the expectation into the record, and so into `product_opening_specs.slide_mode`.
+- **Record check:** outer size (barn leaf = hole + 0.10 wide and 2.20 high, others = hole), bounds, x centring, min y 0, the type's z extent, the triangle cap, `nominal` = the hole, slide depth, stack side, mode, and the node contract: the meshes are exactly `Body` and `Slide_Leaf` / `Slide_Panel` (`opening_slide_nodes_mismatch`).
+- **Receipts:** the reader refuses dry-run receipts and reads `measured.outer`, `clear`, `nodes`, `slide` (travel against the §2.1 formula, 5 mm) and the top-level `slideMode`, `stackHint`, `slideDepth`, `priceTry`.
+- **Mobile glass:** the sürme's `Glass` material sits in both nodes, so the derivative merges panes per mesh and never across nodes; the mobile glass primitive count must equal the primary's (`mobileGlassPerNode`). Nodes, names and hierarchy survive `buildMobileDerivative` (tested on a meshopt-quantised file, including a node-translation test).
+- **Pins:** `OPENING_DELTA_PINS_G1B` has every freeze slot `null` until the Mac freeze; `verify --set g1b` fails closed with `opening_delta_unpinned`.
+
 ## 10. Out of scope
 - Double barn (bypass), folding (katlanır), accordion, shutters, sliding windows, roof windows.
 - Hinged-swing animation; sound/physics; door collision with the room mesh beyond the clearance zone.
