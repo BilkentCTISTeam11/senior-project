@@ -97,24 +97,44 @@ it('a SURFACE door on an interior wall shows the face choice next to the stack s
   expect(pressed('editor.slideSide.left')).toBe('true');
 });
 
+// The stack-side labels are what a viewer at the face the leaf hangs on calls the side: on face 1 they are the stored (face 0) side's opposite.
 it.each([
   ['INWARD_LEFT', 'near', 'left'],
   ['INWARD_RIGHT', 'near', 'right'],
-  ['OUTWARD_LEFT', 'far', 'left'],
-  ['OUTWARD_RIGHT', 'far', 'right'],
-] as const)('%s: face %s and side %s are pressed (the face matrix)', async (swing, face, side) => {
+  ['OUTWARD_LEFT', 'far', 'right'],
+  ['OUTWARD_RIGHT', 'far', 'left'],
+] as const)('%s: face %s is pressed and the side button labelled %s (viewer-relative on face 1)', async (swing, face, label) => {
   await mount(slider('SURFACE'), roomOf(1.5, swing));
   for (const f of ['near', 'far'] as const) expect(pressed(`editor.slideFace.${f}`)).toBe(String(f === face));
-  for (const s of ['left', 'right'] as const) expect(pressed(`editor.slideSide.${s}`)).toBe(String(s === side));
+  for (const s of ['left', 'right'] as const) expect(pressed(`editor.slideSide.${s}`)).toBe(String(s === label));
 });
 
-it('NONE: this face and the effective side (stack hint LEFT) are pressed; choosing the other face saves OUTWARD_<effective side>', async () => {
+it('NONE: no face is pressed (none is chosen yet); either press saves, the near face as INWARD_<effective side>, the far face as OUTWARD_<effective side>', async () => {
   const room = roomOf(1.5, 'NONE');
-  echo(room, 'OUTWARD_LEFT');
+  echo(room, 'INWARD_LEFT');
   await mount(slider('SURFACE'), room);
-  expect(pressed('editor.slideFace.near')).toBe('true');
+  expect(pressed('editor.slideFace.near')).toBe('false');
+  expect(pressed('editor.slideFace.far')).toBe('false');
+  await act(async () => button('editor.slideFace.near')!.click());
+  expect(savedSwing()).toBe('INWARD_LEFT');
+  mutateAsync.mockReset();
+  echo(room, 'OUTWARD_LEFT');
   await act(async () => button('editor.slideFace.far')!.click());
   expect(savedSwing()).toBe('OUTWARD_LEFT');
+});
+
+it('one rule for the face buttons: a button is pressed exactly when pressing it saves nothing', async () => {
+  for (const swing of ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const)
+    for (const face of ['near', 'far'] as const) {
+      mutateAsync.mockReset();
+      document.body.innerHTML = '';
+      const room = roomOf(1.5, swing);
+      echo(room, 'INWARD_LEFT');
+      await mount(slider('SURFACE'), room);
+      const isPressed = pressed(`editor.slideFace.${face}`) === 'true';
+      await act(async () => button(`editor.slideFace.${face}`)!.click());
+      expect(mutateAsync.mock.calls.length === 0, `${swing}/${face}`).toBe(isPressed);
+    }
 });
 
 it('"Diğer yüz" keeps the side: INWARD_RIGHT -> OUTWARD_RIGHT, INWARD_LEFT -> OUTWARD_LEFT, saved through the room PATCH on the structure opening', async () => {
@@ -145,12 +165,14 @@ it('"Bu yüz" brings an OUTWARD door back to INWARD_<same side>; the face alread
 });
 
 it('a side button keeps the face (OUTWARD_LEFT -> OUTWARD_RIGHT, INWARD_LEFT -> INWARD_RIGHT); the side already set saves nothing', async () => {
+  // On face 1 the stored LEFT is what the viewer calls "Sağa topla": that button is the pressed one, "Sola topla" saves the stored RIGHT.
   const room = roomOf(1.5, 'OUTWARD_LEFT');
   echo(room, 'OUTWARD_RIGHT');
   await mount(slider('SURFACE'), room);
-  await act(async () => button('editor.slideSide.left')!.click());
-  expect(mutateAsync).not.toHaveBeenCalled();
+  expect(pressed('editor.slideSide.right')).toBe('true');
   await act(async () => button('editor.slideSide.right')!.click());
+  expect(mutateAsync).not.toHaveBeenCalled();
+  await act(async () => button('editor.slideSide.left')!.click());
   expect(savedSwing()).toBe('OUTWARD_RIGHT');
   mutateAsync.mockReset();
   document.body.innerHTML = '';
@@ -161,15 +183,15 @@ it('a side button keeps the face (OUTWARD_LEFT -> OUTWARD_RIGHT, INWARD_LEFT -> 
   expect(savedSwing()).toBe('INWARD_RIGHT');
 });
 
-it('a side with no free wall stays blocked on face 1 too (the run is along the wall), and nothing is saved', async () => {
-  // hole at 0.5 of a 4 m wall: 0.5 m free on the left, the leaf needs 1.02
+it('a side with no free wall stays blocked on face 1 too (the run is along the wall), under the viewer-relative label, and nothing is saved', async () => {
+  // hole at 0.5 of a 4 m wall: 0.5 m free on the stored LEFT. On face 1 the viewer calls that side "Sağa topla".
   const room = roomOf(0.5, 'OUTWARD_RIGHT');
   await mount(slider('SURFACE'), room);
-  const left = button('editor.slideSide.left')!;
-  expect(left.getAttribute('aria-disabled')).toBe('true');
-  expect(left.getAttribute('title')).toBe('editor.openingNoStackSpace');
-  expect(button('editor.slideSide.right')!.getAttribute('aria-disabled')).toBeNull();
-  await act(async () => left.click());
+  const blocked = button('editor.slideSide.right')!;
+  expect(blocked.getAttribute('aria-disabled')).toBe('true');
+  expect(blocked.getAttribute('title')).toBe('editor.openingNoStackSpace');
+  expect(button('editor.slideSide.left')!.getAttribute('aria-disabled')).toBeNull();
+  await act(async () => blocked.click());
   expect(mutateAsync).not.toHaveBeenCalled();
 });
 

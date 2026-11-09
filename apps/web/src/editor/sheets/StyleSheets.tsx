@@ -35,7 +35,7 @@ import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
 import { type EditorProduct } from '../editor.api';
 import { type SlideProductSpec } from '../three/slidingProduct';
-import { effectiveStackSide, faceAction, faceOfSwing, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
+import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -548,22 +548,26 @@ function DoorSwingControls({
       <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
       <ChipRow className="mt-1">
         {slide
-          ? (['LEFT', 'RIGHT'] as const).map((side) => (
-              <Chip
-                key={side}
-                active={stackSide === side}
-                disabled={busy || sideBlocks?.[side] != null}
-                title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
-                onClick={() => {
-                  const swing = stackSideAction(door.swing, side, faceChoice);
-                  if (!swing) return;
-                  if (isDraft) setOpeningDraftSwing(swing);
-                  else onSave(swing);
-                }}
-              >
-                {t(side === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
-              </Chip>
-            ))
+          ? (['LEFT', 'RIGHT'] as const).map((label) => {
+              // The chip's label is the viewer's side at the face the leaf hangs on; on face 1 it is the stored opposite (display only).
+              const side = flipSideForFace(label, door.swing, faceChoice);
+              return (
+                <Chip
+                  key={label}
+                  active={stackSide === side}
+                  disabled={busy || sideBlocks?.[side] != null}
+                  title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
+                  onClick={() => {
+                    const swing = stackSideAction(door.swing, side, faceChoice);
+                    if (!swing) return;
+                    if (isDraft) setOpeningDraftSwing(swing);
+                    else onSave(swing);
+                  }}
+                >
+                  {t(label === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
+                </Chip>
+              );
+            })
           : SWINGS.map((swing) => (
               <Chip
                 key={swing}
@@ -582,7 +586,7 @@ function DoorSwingControls({
             {([0, 1] as const).map((face) => (
               <Chip
                 key={face}
-                active={faceOfSwing(door.swing) === face}
+                active={faceButtonPressed(door.swing, face)}
                 disabled={busy}
                 onClick={() => {
                   const swing = faceAction(door.swing, face, slide);
@@ -595,17 +599,22 @@ function DoorSwingControls({
               </Chip>
             ))}
           </ChipRow>
+          <p className="mt-1 text-xs text-ink-500">{t('editor.slideFace.hint')}</p>
         </>
       )}
       {slide &&
         (['LEFT', 'RIGHT'] as const)
           .filter((side) => sideBlocks?.[side])
-          .map((side) => (
-            // Visible text, so a touch user (no hover title) learns which side is blocked and why.
-            <p key={side} role="status" className="mt-1 text-xs text-ink-500">
-              {t('editor.slideSide.blocked', { side: t(side === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
-            </p>
-          ))}
+          .map((side) => {
+            // Named as the chip is labelled: the viewer's side (stored side flipped on face 1).
+            const shown = flipSideForFace(side, door.swing, faceChoice);
+            return (
+              // Visible text, so a touch user (no hover title) learns which side is blocked and why.
+              <p key={side} role="status" className="mt-1 text-xs text-ink-500">
+                {t('editor.slideSide.blocked', { side: t(shown === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
+              </p>
+            );
+          })}
       {door.swing !== 'NONE' && (
         <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
           {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}

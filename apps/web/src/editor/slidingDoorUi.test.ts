@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { slideSpecOf } from './three/slidingProduct';
-import { effectiveStackSide, faceAction, faceOfSwing, neededFreeWallCm, slideFaceChoice, newBlockIssues, passesFacet, pocketDoorOnStructure, slideSideBlocks, slideStackArrow, stackSideAction, stackSideOfSwing, thickenInteriorWall } from './slidingDoorUi';
+import { effectiveStackSide, faceAction, faceButtonPressed, faceOfSwing, flipSideForFace, neededFreeWallCm, slideFaceChoice, newBlockIssues, passesFacet, pocketDoorOnStructure, slideSideBlocks, slideStackArrow, stackSideAction, stackSideOfSwing, thickenInteriorWall } from './slidingDoorUi';
 import { type EditorProduct } from './editor.api';
 
 const product = (operation: string, slideMode: string | null, width = 1, extra: object = {}) =>
@@ -195,5 +195,23 @@ describe('the face choice (CV2-16g1b-1c)', () => {
     expect(stackSideAction('OUTWARD_LEFT', 'LEFT')).toBeNull();
     expect(stackSideAction('OUTWARD_LEFT', 'RIGHT')).toBe('INWARD_RIGHT');
     expect(stackSideAction('NONE', 'RIGHT')).toBe('INWARD_RIGHT');
+  });
+  it('the side labels are viewer-relative: flipped on face 1 only, with the face choice, and an involution', () => {
+    for (const swing of ['INWARD_LEFT', 'INWARD_RIGHT', 'NONE']) {
+      expect(flipSideForFace('LEFT', swing, true)).toBe('LEFT');
+      expect(flipSideForFace('RIGHT', swing, true)).toBe('RIGHT');
+    }
+    for (const swing of ['OUTWARD_LEFT', 'OUTWARD_RIGHT']) {
+      expect(flipSideForFace('LEFT', swing, true)).toBe('RIGHT');
+      expect(flipSideForFace('RIGHT', swing, true)).toBe('LEFT');
+      expect(flipSideForFace(flipSideForFace('LEFT', swing, true), swing, true)).toBe('LEFT');
+      // no face choice (an outer wall, POCKET, ...): the identity, as in 1b-UI
+      expect(flipSideForFace('LEFT', swing, false)).toBe('LEFT');
+    }
+  });
+  it('a face button is pressed exactly when its action is a no-op (NONE: pressed nowhere, acts)', () => {
+    for (const swing of ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'])
+      for (const face of [0, 1] as const) expect(faceButtonPressed(swing, face), `${swing}/${face}`).toBe(faceAction(swing, face, barn) === null);
+    expect(faceButtonPressed('NONE', 0)).toBe(false);
   });
 });

@@ -90,8 +90,8 @@ afterEach(async () => {
  */
 const WALL = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2.5, z: 2, width: 4, depth: 0.1, rotationY: 0 };
 const HOLE_CENTRE_X = 2.45;
-function onFace(face: 0 | 1, children: React.ReactNode) {
-  const f = interiorWallFaces(WALL)[face];
+function onFace(face: 0 | 1, children: React.ReactNode, wall: typeof WALL = WALL) {
+  const f = interiorWallFaces(wall)[face];
   const along = 1.5 + 0.9 / 2;
   return (
     <group position={[f.start[0] + f.dir[0] * along, 0, f.start[1] + f.dir[1] * along]} rotation={[0, Math.atan2(f.inwardNormal[0], f.inwardNormal[1]), 0]}>
@@ -100,7 +100,7 @@ function onFace(face: 0 | 1, children: React.ReactNode) {
   );
 }
 
-async function mount(kind: SlideKind, props: { swing?: string; open?: boolean; wallThickness?: number; face?: 0 | 1 } = {}) {
+async function mount(kind: SlideKind, props: { swing?: string; open?: boolean; wallThickness?: number; face?: 0 | 1; wall?: typeof WALL } = {}) {
   const product = slideProduct(kind);
   const holeWidth = kind === 'SURFACE' ? 0.9 : kind === 'POCKET' ? 0.9 : 1.8;
   // A fresh tree each time, so a mounted `open` is the settled initial state (no animation).
@@ -119,7 +119,7 @@ async function mount(kind: SlideKind, props: { swing?: string; open?: boolean; w
     root!.render(
       <>
         <GlassProbe />
-        {(props.face === undefined ? (x: React.ReactNode) => x : (x: React.ReactNode) => onFace(props.face!, x))(
+        {(props.face === undefined ? (x: React.ReactNode) => x : (x: React.ReactNode) => onFace(props.face!, x, props.wall))(
           <OpeningProduct
             opening={{ id: 'door', type: 'DOOR', width: holeWidth, height: HOLE_H, sillHeight: 0 }}
             finish={{} as never}
@@ -413,5 +413,27 @@ describe('OpeningProduct for a SURFACE door on an interior wall: face 0 and face
   it('face 0 without the face prop is as before (no wrapper frame needed): the outer-wall tests above pin it', async () => {
     await mount('SURFACE', { swing: 'INWARD_RIGHT', open: true });
     expect(centreX('Slide_Leaf')).toBeCloseTo(0.95);
+  });
+
+  // The same matrix on a wall turned 90 degrees (rotationY = pi/2): dir = (0, -1), normal = (1, 0); the wall axis starts at (2, 4.5), so the hole centre is
+  // (2, 2.55), along runs toward -z, face 0 looks +x (x 2.05) and face 1 looks -x (x 1.95). Stack LEFT slides toward +z, RIGHT toward -z, on both faces.
+  describe('on a wall turned 90 degrees', () => {
+    const TURNED = { ...WALL, x: 2, z: 2.5, rotationY: Math.PI / 2 };
+    const centreZ = (name: string) => worldBox(find(name)).getCenter(new THREE.Vector3()).z;
+    it.each(FACES.flatMap((face) => SIDES.map((side) => [face, side] as const)))('face %i, stack %s: leaf, rail and face in world space', async (face, side) => {
+      await mount('SURFACE', { face, swing: swingOf(face, side), wall: TURNED });
+      expect(centreZ('Slide_Leaf')).toBeCloseTo(2.55);
+      const leaf = worldBox(find('Slide_Leaf'));
+      expect(leaf.min.x).toBeCloseTo(face === 0 ? 2.08 : 1.88);
+      expect(leaf.max.x).toBeCloseTo(face === 0 ? 2.12 : 1.92);
+      await mount('SURFACE', { face, swing: swingOf(face, side), open: true, wall: TURNED });
+      expect(centreZ('Slide_Leaf')).toBeCloseTo(2.55 - stackDir[side] * slideTravel('SURFACE', 1.0, 0.9));
+      const { minX, maxX } = barnRailSpan(0.9, 1.0);
+      const bar = worldBox(find('rail-bar'));
+      expect(bar.min.z).toBeCloseTo(side === 'LEFT' ? 2.55 - maxX : 2.55 + minX);
+      expect(bar.max.z).toBeCloseTo(side === 'LEFT' ? 2.55 - minX : 2.55 + maxX);
+      if (face === 0) expect(bar.max.x).toBeCloseTo(2.05 + 0.095);
+      else expect(bar.min.x).toBeCloseTo(1.95 - 0.095);
+    });
   });
 });

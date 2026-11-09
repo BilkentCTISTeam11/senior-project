@@ -57,6 +57,21 @@ export const slideFaceChoice = (spec: Pick<SlideProductSpec, 'mode'> | null | un
 export const faceOfSwing = (swing: string): 0 | 1 => (swing.startsWith('OUTWARD') ? 1 : 0);
 
 /**
+ * CV2-16g1b-1c review: the stored side (LEFT/RIGHT "seen from face 0", as the engine and the render read it) and the side a viewer standing at
+ * the face the leaf hangs on calls it are mirror images: that viewer faces the other way. So on face 1 the button labelled "Sola topla" stands
+ * for the stored RIGHT side and "Sağa topla" for LEFT. Display mapping only (the stored value, the engine and the render are untouched); the
+ * function is its own inverse, so it maps a stored side to the label as well. With no face choice (or face 0) it is the identity.
+ */
+export const flipSideForFace = (side: SlideSide, swing: string, faceChoice: boolean): SlideSide =>
+  faceChoice && faceOfSwing(swing) === 1 ? (side === 'LEFT' ? 'RIGHT' : 'LEFT') : side;
+
+/**
+ * A face button is pressed exactly when pressing it is a no-op: a side is set (`swing != NONE`) and it already hangs on that face. With `NONE` the
+ * leaf is drawn on face 0 but no face is chosen yet, so neither button is pressed and either press saves `INWARD_/OUTWARD_<effective side>`.
+ */
+export const faceButtonPressed = (swing: string, face: 0 | 1): boolean => swing !== 'NONE' && faceOfSwing(swing) === face;
+
+/**
  * What pressing a stack-side button does: `null` when the door already stacks that way with a real side (`INWARD_*`, or an `OUTWARD_*` that
  * the engine reads as the same side: saving would be a no-op), else the swing to save (`INWARD_<side>`; from `NONE` too, which sets the side).
  * CV2-16g1b-1c: with `faceChoice` the face is kept (an `OUTWARD_*` door saves `OUTWARD_<side>`: the side is a different thing from the face).
@@ -71,7 +86,7 @@ export const stackSideAction = (swing: string, side: SlideSide, faceChoice = fal
 /**
  * CV2-16g1b-1c: what pressing a face button does (only where `slideFaceChoice`): the swing that hangs the leaf on that face while keeping the
  * stack side as the render reads it (`effectiveStackSide`: the swing's side, with `NONE` the product's `stackHint`, else LEFT; seen from face 0
- * on both faces). `null` when the door already hangs there with a side set. From `NONE` it sets the face and that side.
+ * on both faces). `null` when the door already hangs there with a side set (`faceButtonPressed`). From `NONE` it sets the face and that side.
  */
 export const faceAction = (swing: string, face: 0 | 1, spec: Pick<SlideProductSpec, 'stackHint'>): `${'INWARD' | 'OUTWARD'}_${SlideSide}` | null => {
   const target = `${face === 1 ? 'OUTWARD' : 'INWARD'}_${effectiveStackSide(swing, spec)}` as const;

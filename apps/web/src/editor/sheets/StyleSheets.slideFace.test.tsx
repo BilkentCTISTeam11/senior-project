@@ -120,12 +120,13 @@ it('a barn on an interior wall shows the face choice under the stack side; face 
   expect(chip('Sola topla').getAttribute('aria-pressed')).toBe('true');
 });
 
+// The side chips are what a viewer at the face the leaf hangs on calls the side: on face 1 they are the stored (face 0) side's opposite.
 it.each([
   ['INWARD_LEFT', 'Bu yüz', 'Sola topla'],
   ['INWARD_RIGHT', 'Bu yüz', 'Sağa topla'],
-  ['OUTWARD_LEFT', 'Diğer yüz', 'Sola topla'],
-  ['OUTWARD_RIGHT', 'Diğer yüz', 'Sağa topla'],
-] as const)('%s presses %s and %s (the face matrix)', async (swing, face, side) => {
+  ['OUTWARD_LEFT', 'Diğer yüz', 'Sağa topla'],
+  ['OUTWARD_RIGHT', 'Diğer yüz', 'Sola topla'],
+] as const)('%s presses %s and %s (the face matrix, viewer-relative on face 1)', async (swing, face, side) => {
   await mount(interiorRoom(swing, 1.03), product('SURFACE'));
   const [near, far] = faceChips();
   expect(near!.getAttribute('aria-pressed')).toBe(String(face === 'Bu yüz'));
@@ -146,28 +147,63 @@ it('Diğer yüz keeps the side and saves OUTWARD_<side> on the structure opening
   expect((patched[1] as { structureOpenings: Array<{ swing: string }> }).structureOpenings[0]!.swing).toBe('INWARD_RIGHT');
 });
 
-it('a side chip keeps the face; the face already set saves nothing', async () => {
+it('a side chip keeps the face; the face already set saves nothing; on face 1 "Sola topla" saves the stored RIGHT', async () => {
   await mount(interiorRoom('OUTWARD_LEFT', 1.03), product('SURFACE'));
   await click(chip('Diğer yüz'));
   expect(patched).toHaveLength(0);
-  await click(chip('Sağa topla'));
+  await click(chip('Sağa topla')); // the stored LEFT, already set
+  expect(patched).toHaveLength(0);
+  await click(chip('Sola topla'));
   expect((patched[0] as { structureOpenings: Array<{ swing: string }> }).structureOpenings[0]!.swing).toBe('OUTWARD_RIGHT');
 });
 
-it('from NONE the near face is pressed; choosing the far face saves OUTWARD_<effective side>', async () => {
+it('from NONE no face is pressed; either press saves (INWARD_ or OUTWARD_<effective side>)', async () => {
   await mount(interiorRoom('NONE', 1.03), product('SURFACE'));
-  expect(chip('Bu yüz').getAttribute('aria-pressed')).toBe('true');
+  expect(chip('Bu yüz').getAttribute('aria-pressed')).toBe('false');
+  expect(chip('Diğer yüz').getAttribute('aria-pressed')).toBe('false');
+  await click(chip('Bu yüz'));
+  expect((patched[0] as { structureOpenings: Array<{ swing: string }> }).structureOpenings[0]!.swing).toBe('INWARD_LEFT');
+  act(() => root.unmount());
+  container.remove();
+  await mount(interiorRoom('NONE', 1.03), product('SURFACE'));
   await click(chip('Diğer yüz'));
   expect((patched[0] as { structureOpenings: Array<{ swing: string }> }).structureOpenings[0]!.swing).toBe('OUTWARD_LEFT');
 });
 
-it('a blocked side stays blocked on the far face, with the reason', async () => {
-  // hole at 1.0 of a 3 m wall: 1.0 free on the left (needs 1.02), 1.1 on the right
+it('one rule: a face chip is pressed exactly when pressing it saves nothing', async () => {
+  for (const swing of ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'])
+    for (const face of ['Bu yüz', 'Diğer yüz']) {
+      await mount(interiorRoom(swing, 1.03), product('SURFACE'));
+      const isPressed = chip(face).getAttribute('aria-pressed') === 'true';
+      await click(chip(face));
+      expect(patched.length === 0, `${swing}/${face}`).toBe(isPressed);
+      act(() => root.unmount());
+      container.remove();
+    }
+});
+
+it('a short hint under the face chips says the far face is the other side of the wall and left/right follow it (tr and en)', async () => {
+  await mount(interiorRoom('INWARD_LEFT', 1.03), product('SURFACE'));
+  expect(card().textContent).toContain('Diğer yüz: duvarın öbür tarafı; sol/sağ o taraftan bakınca.');
+  act(() => root.unmount());
+  container.remove();
+  await i18n.changeLanguage('en');
+  await mount(interiorRoom('OUTWARD_LEFT', 1.03), product('SURFACE'));
+  expect(card().textContent).toContain('Other face: the far side of the wall; left and right as seen from that side.');
+  expect(chips()).toEqual(expect.arrayContaining(['Stack left', 'Stack right', 'This face', 'Other face']));
+  // face 1: the stored LEFT is the viewer's "Stack right"
+  expect(chip('Stack right').getAttribute('aria-pressed')).toBe('true');
+  expect(chip('Stack left').getAttribute('aria-pressed')).toBe('false');
+});
+
+it('a blocked side stays blocked on the far face, under the viewer-relative name, with the reason', async () => {
+  // hole at 1.0 of a 3 m wall: 1.0 free on the stored left (needs 1.02), 1.1 on the right; face 1's viewer calls the stored left "sağa"
   await mount(interiorRoom('OUTWARD_RIGHT', 1.0), product('SURFACE'));
-  expect(chip('Sola topla').disabled).toBe(true);
-  expect(chip('Sola topla').title).toContain('yeterli boş duvar yok');
-  expect(chip('Sağa topla').disabled).toBe(false);
-  expect(card().textContent).toContain('Kanat sola toplanamaz: yeterli boş duvar yok.');
+  expect(chip('Sağa topla').disabled).toBe(true);
+  expect(chip('Sağa topla').title).toContain('yeterli boş duvar yok');
+  expect(chip('Sola topla').disabled).toBe(false);
+  expect(card().textContent).toContain('Kanat sağa toplanamaz: yeterli boş duvar yok.');
+  expect(card().textContent).not.toContain('Kanat sola toplanamaz');
 });
 
 it('no face choice for a barn on an outer wall, POCKET, IN_FRAME, a hinged door, a NULL-mode door or a window-less card', async () => {

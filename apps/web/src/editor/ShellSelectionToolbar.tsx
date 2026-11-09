@@ -22,7 +22,7 @@ import { ToolbarButton } from './three/PlacedItemMesh';
 import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
 import { resolveOpeningProduct } from './openings';
 import { openingFitContext } from './newRoomDefaults';
-import { effectiveStackSide, faceAction, faceOfSwing, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
+import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
 import { focusEditorMenu } from './capturedAccessibility';
 
 /**
@@ -196,21 +196,25 @@ function OpeningActions({ id }: { id: string }) {
         <>
           <div role="group" aria-label={t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')} className="flex items-center gap-1">
             {slide &&
-              sides.map((s) => (
-                <ToolbarButton
-                  key={s.side}
-                  label={s.label}
-                  pressed={effectiveStackSide(opening.swing, slide) === s.side}
-                  unavailable={busy ? t('common.loading') : sideBlocks?.[s.side] ? t('editor.openingNoStackSpace') : undefined}
-                  onClick={() => {
-                    // The side the door already stacks to (an OUTWARD one too: the engine reads it as the same side) is no action.
-                    const swing = stackSideAction(opening.swing, s.side, faceChoice);
-                    if (swing && !sideBlocks?.[s.side]) setSwing(swing);
-                  }}
-                >
-                  {s.icon}
-                </ToolbarButton>
-              ))}
+              sides.map((s) => {
+                // The label is what a viewer at the face the leaf hangs on calls the side; on face 1 it is the stored opposite (display only).
+                const stored = flipSideForFace(s.side, opening.swing, faceChoice);
+                return (
+                  <ToolbarButton
+                    key={s.side}
+                    label={s.label}
+                    pressed={effectiveStackSide(opening.swing, slide) === stored}
+                    unavailable={busy ? t('common.loading') : sideBlocks?.[stored] ? t('editor.openingNoStackSpace') : undefined}
+                    onClick={() => {
+                      // The side the door already stacks to (an OUTWARD one too: the engine reads it as the same side) is no action.
+                      const swing = stackSideAction(opening.swing, stored, faceChoice);
+                      if (swing && !sideBlocks?.[stored]) setSwing(swing);
+                    }}
+                  >
+                    {s.icon}
+                  </ToolbarButton>
+                );
+              })}
             {!slide && swings.map((s) => (
               <ToolbarButton
                 key={s.key}
@@ -229,7 +233,7 @@ function OpeningActions({ id }: { id: string }) {
                 <ToolbarButton
                   key={f.face}
                   label={f.label}
-                  pressed={faceOfSwing(opening.swing) === f.face}
+                  pressed={faceButtonPressed(opening.swing, f.face)}
                   unavailable={busy ? t('common.loading') : undefined}
                   onClick={() => {
                     const swing = faceAction(opening.swing, f.face, slide);
