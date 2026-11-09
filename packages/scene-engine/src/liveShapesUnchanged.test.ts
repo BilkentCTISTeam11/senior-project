@@ -17,6 +17,7 @@ describe('live product shapes are unchanged by the sliding engine (golden from 7
     for (const group of Object.keys(golden)) expect(Object.keys(now[group]!)).toEqual(Object.keys(golden[group]!));
     expect(Object.keys(golden.fit!).length).toBeGreaterThan(1500);
     expect(Object.keys(golden.validation!).length).toBeGreaterThan(500);
+    expect(Object.keys(golden.interior!).length).toBe(100); // interior-wall hinged and NULL-mode sliding doors (review A)
   });
   for (const group of Object.keys(golden)) {
     it(`${group}: every case is equal`, () => {

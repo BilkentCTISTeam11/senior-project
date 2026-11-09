@@ -15,7 +15,7 @@ import {
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
 import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProducts';
-import { POCKET_MIN_WALL_DEPTH, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace } from './slidingDoors';
+import { POCKET_MIN_WALL_DEPTH, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
@@ -495,7 +495,10 @@ export function slidingDoorSpecs(
       spec.available !== false &&
       spec.openingType === 'DOOR' &&
       (spec.slideDepth ?? 0) > 0 &&
-      opening?.type === 'DOOR'
+      opening?.type === 'DOOR' &&
+      // CV2-16g1b-1a-ii review A: on an interior wall only a product WITH a slide mode has the new clearance (face 0); a NULL-mode sliding door
+      // there keeps its legacy quarter arc (face 0 for INWARD, face 1 for OUTWARD), as before.
+      ('wallIndex' in opening || slideModeOfSpec(spec) !== null)
     )
       out.set(finish.openingId, spec);
   }
@@ -1485,6 +1488,8 @@ function openingProductIssues(
         details: { openingId: opening.id },
       });
     if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR') continue;
+    // A NULL-mode sliding door on an interior wall has no sliding rules (as before; its legacy arc stays).
+    if (!('wallIndex' in opening) && slideModeOfSpec(spec) === null) continue;
     // CV2-16g1b-1a-i: a delisted product is drawn as the procedural swinging leaf (and `slidingDoorIds` keeps its arc), so it has no slide zone.
     if (spec.available === false) continue;
     const host = openingHostOf(room, polygon, opening);
@@ -1514,12 +1519,16 @@ function openingProductIssues(
         details: { openingId: opening.id, depth: host.depth, minDepth: POCKET_MIN_WALL_DEPTH },
       });
     const zones = effectiveDoorClearanceOnWall(host.faces[0]!, opening, spec);
+    const wallItemClearAbove =
+      opening.sillHeight + (mode === 'SURFACE' ? Math.max(opening.height, spec.height + SURFACE_RAIL_TOP) : opening.height);
     const runs = host.faces.flatMap((face) => pocketRunZones(face, opening, spec));
     for (const p of placed) {
       const wallItem = p.anchor === 'WALL';
       const floorItem = p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug' && p.dims.height > SLIDE_CLEARANCE_MIN_HEIGHT;
       if (!wallItem && !floorItem) continue;
-      if (wallItem && p.item.position.y >= opening.sillHeight + opening.height) continue;
+      // A wall item's `position.y` is its base: it is clear when that base is at or above the top of what moves. A SURFACE leaf and its rail
+      // stand above the hole head, up to the rail top (CV2-16g1b-1a-ii review B).
+      if (wallItem && p.item.position.y >= wallItemClearAbove) continue;
       if (zones.some((zone) => convexPolygonsOverlap(p.corners, zone)))
         issues.push({
           code: 'DOOR_SLIDE_CLEARANCE',

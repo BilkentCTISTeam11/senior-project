@@ -41,6 +41,7 @@ export const SHAPES: Record<string, Shape> = {
 };
 
 const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT'] as const;
+const ALL_SWINGS = [...SWINGS, 'OUTWARD_RIGHT'] as const;
 const CONTEXTS: Record<string, OpeningFitContext | undefined> = {
   bare: undefined,
   siblings: { wallLength: 4, ceilingHeight: 2.7, siblings: [{ offset: 3.2, width: 0.7 }] },
@@ -174,6 +175,42 @@ export function structureGolden(): Record<string, unknown> {
   return out;
 }
 
+const interiorRoom = (swing: (typeof ALL_SWINGS)[number], s: Shape): RoomDocument => ({
+  ...roomOf({}),
+  openings: [],
+  structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 4, depth: 0.1, rotationY: 0 }],
+  structureOpenings: [{ id: 'sd', structureId: 'iw', type: 'DOOR', width: s.width, height: s.height, sillHeight: 0, offset: 1.4, swing }],
+});
+const interiorScene = (): SceneDocument => ({
+  ...sceneOf([{ openingId: 'sd', productId: 'p' }]),
+  items: [
+    ...[1.7, 2.3, 2.9, 3.5].flatMap((x, i) => [1.3, 1.7, 2.3, 2.7].map((z, j) => item(`f${i}${j}`, 'crate', x, 0, z, 'FLOOR'))),
+    ...[1.9, 2.5].flatMap((x, i) => [1.9, 2.1].map((z, j) => item(`w${i}${j}`, 'shelf', x, 1 + i * 0.5, z, 'WALL'))),
+  ],
+});
+
+/**
+ * Interior-wall doors (CV2-16g1b-1a-ii review A): a hinged door and a SLIDING door with a NULL slide mode keep their quarter arc on the face
+ * they open toward (INWARD: face 0, OUTWARD: face 1) and get no slide rules. Interior probes on both faces, every swing and baseline.
+ */
+export function interiorGolden(): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const name of ['g1a_single', 'g1a_double', 'slide_null_left', 'slide_null_right', 'slide_null_nodepth']) {
+    const s = SHAPES[name]!;
+    const dims: ProductDims = { productId: 'p', width: s.width, depth: 0.1, height: s.height, anchorType: 'WALL', openingSpec: s.spec };
+    const catalogue = new Map([crate, shelf, dims].map((d) => [d.productId, d]));
+    for (const swing of ALL_SWINGS)
+      for (const baseline of ['none', 'new'] as const) {
+        const room = interiorRoom(swing, s);
+        const previousOpeningProducts = baseline === 'none' ? undefined : new Map<string, string>();
+        const r = validateScene(room, interiorScene(), catalogue, { skipWalkway: true, ...(previousOpeningProducts ? { previousOpeningProducts } : {}) });
+        out[`${name}/${swing}/${baseline}`] = { ok: r.ok, issues: brief(r.issues) };
+        out[`rules/${name}/${swing}/${baseline}`] = brief(openingProductRuleIssues(room, interiorScene(), catalogue, previousOpeningProducts));
+      }
+  }
+  return out;
+}
+
 export function liveShapesSnapshot(): Record<string, unknown> {
-  return { fit: fitGolden(), clearance: clearanceGolden(), validation: validationGolden(), structures: structureGolden() };
+  return { fit: fitGolden(), clearance: clearanceGolden(), validation: validationGolden(), structures: structureGolden(), interior: interiorGolden() };
 }

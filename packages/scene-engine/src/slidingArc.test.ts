@@ -166,7 +166,7 @@ describe('a sliding product has no swing arc (CV2-16g1b-0)', () => {
     expect(codes(run(room, scene, [crate, slider()]), 'DOOR_SWING')).toEqual([expect.objectContaining({ itemIds: ['b'] })]);
   });
 
-  it('drops the arc of a sliding door in an interior wall too and judges its clearance on face 0 (CV2-16g1b-1a-ii)', () => {
+  it('drops the arc of a sliding door with a slide mode in an interior wall and judges its clearance on face 0 (CV2-16g1b-1a-ii)', () => {
     const room: RoomDocument = {
       ...roomOf('NONE'),
       floorPolygon: rectangularRoomPolygon(5, 3),
@@ -176,13 +176,15 @@ describe('a sliding product has no swing arc (CV2-16g1b-0)', () => {
     };
     // The door spans x 1.5..2.3 of the wall at z = 1.5; INWARD opens toward +z, so a crate 0.5 m in front of it is in the arc.
     const scene = (finish: SceneDocument['openings']) => sceneOf([floorAt('c', 'crate', 1.9, 2.0)], finish);
-    const withSlider = run(room, scene([{ openingId: 'sd', productId: 'doorp' }]), [crate, slider({ width: 0.8, height: 2 })]);
+    const withSlider = run(room, scene([{ openingId: 'sd', productId: 'doorp' }]), [crate, slider({ width: 0.8, height: 2, slideMode: 'IN_FRAME' })]);
     expect(codes(withSlider, 'DOOR_SWING')).toHaveLength(0);
+    // a NULL-mode sliding product (a vendor's) keeps the legacy arc there, as before 1a-ii
+    expect(codes(run(room, scene([{ openingId: 'sd', productId: 'doorp' }]), [crate, slider({ width: 0.8, height: 2 })]), 'DOOR_SWING')).toHaveLength(1);
     expect(codes(run(room, scene([{ openingId: 'sd', productId: 'doorp' }]), [crate, doorProduct({ width: 0.8, height: 2 })]), 'DOOR_SWING')).toHaveLength(1);
     expect(codes(run(room, scene([]), [crate]), 'DOOR_SWING')).toHaveLength(1);
     // Its clearance: the half-opening it stacks to (x 1.5..1.9), 0.1 m deep on face 0 (z 1.55..1.65).
     const near = sceneOf([floorAt('n', 'crate', 1.7, 1.7)], [{ openingId: 'sd', productId: 'doorp' }]);
-    expect(codes(run(room, near, [crate, slider({ width: 0.8, height: 2 })]), 'DOOR_SLIDE_CLEARANCE')).toEqual([expect.objectContaining({ itemIds: ['n'], severity: 'WARNING' })]);
+    expect(codes(run(room, near, [crate, slider({ width: 0.8, height: 2, slideMode: 'IN_FRAME' })]), 'DOOR_SLIDE_CLEARANCE')).toEqual([expect.objectContaining({ itemIds: ['n'], severity: 'WARNING' })]);
   });
 
   it('keeps the arc for a sliding product with no slide depth (its clearance zone is empty)', () => {

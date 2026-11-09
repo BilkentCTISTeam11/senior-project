@@ -312,7 +312,7 @@ describe('validation: SURFACE (barn) on an outer wall', () => {
     expect(right.map((i) => i.itemIds[0])).toEqual(['shut', 'far']);
   });
   it('has no swing arc and ignores a wall item above the head', () => {
-    const scene = sceneOf([floorAt('probe', 1.5, 0.9), wallAt('hi', 1.3, 2.2, 0.05), wallAt('lo', 1.3, 1.2, 0.05)]);
+    const scene = sceneOf([floorAt('probe', 1.5, 0.9), wallAt('hi', 1.3, 2.3, 0.05), wallAt('lo', 1.3, 1.2, 0.05)]);
     const r = run(roomOf('INWARD_LEFT'), scene, barn(), { previousOpeningProducts: new Map() });
     expect(of(r, 'DOOR_SWING')).toEqual([]);
     expect(of(r, 'DOOR_SLIDE_CLEARANCE').map((i) => i.itemIds[0])).toEqual(['lo']);
@@ -408,6 +408,44 @@ describe('validation: POCKET and IN_FRAME', () => {
   it('an interior sürme judges its half-opening rectangle on face 0', () => {
     const r = interiorRun('INWARD_LEFT', 0.1, surme({ width: 0.9, height: 2.1, clearWidth: 0.9, clearHeight: 2.1 }), [floorAt('in', 2.2, 2.14), floorAt('out', 2.7, 2.14)], { previousOpeningProducts: new Map() });
     expect(of(r, 'DOOR_SLIDE_CLEARANCE').map((i) => i.itemIds[0])).toEqual(['in']);
+  });
+});
+
+describe('NULL-mode sliding doors on an interior wall behave as before (review A)', () => {
+  const nullMode = (): Spec => spec({ width: 0.9, height: 2.1 });
+  const interior = (swing: string): RoomDocument => ({
+    ...roomOf('NONE'),
+    openings: [],
+    structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 4, depth: 0.1, rotationY: 0 }],
+    structureOpenings: [{ id: 'sd', structureId: 'iw', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: swing as 'NONE' }],
+  });
+  const arcs = (swing: string, s: Spec, z: number) => {
+    const r = run(interior(swing), sceneOf([floorAt('probe', 2.4, z)], 'sd'), s, { previousOpeningProducts: new Map() });
+    return { swing: of(r, 'DOOR_SWING').length, slide: of(r, 'DOOR_SLIDE_CLEARANCE').length };
+  };
+  it('keeps the quarter arc on face 0 (INWARD) and face 1 (OUTWARD) and builds no slide clearance', () => {
+    expect(arcs('INWARD_LEFT', nullMode(), 2.5)).toEqual({ swing: 1, slide: 0 });
+    expect(arcs('OUTWARD_LEFT', nullMode(), 1.5)).toEqual({ swing: 1, slide: 0 });
+    expect(slidingDoorSpecs(interior('INWARD_LEFT'), sceneOf([], 'sd'), new Map([['p', product(nullMode())]])).size).toBe(0);
+  });
+  it('a product with a slide mode drops the arc', () => {
+    expect(arcs('INWARD_LEFT', surme({ width: 0.9, height: 2.1 }), 2.5).swing).toBe(0);
+    expect(slidingDoorSpecs(interior('INWARD_LEFT'), sceneOf([], 'sd'), new Map([['p', product(surme({ width: 0.9, height: 2.1 }))]])).size).toBe(1);
+  });
+});
+
+describe('SURFACE wall-item head check (review B)', () => {
+  // The barn leaf is 2.2 high, so its rail top is 2.208; the hole head is 2.1. `position.y` is a wall item's base.
+  const probe = (s: Spec, y: number, x = 1.3) => of(run(roomOf('INWARD_LEFT'), sceneOf([wallAt('w', x, y, 0.05)]), s, { previousOpeningProducts: new Map() }), 'DOOR_SLIDE_CLEARANCE').length;
+  it('judges an item whose base is between the head and the rail top', () => {
+    expect(probe(barn(), 2.0)).toBe(1);
+    expect(probe(barn(), 2.15)).toBe(1);
+    expect(probe(barn(), 2.207)).toBe(1);
+    expect(probe(barn(), 2.209)).toBe(0);
+  });
+  it('keeps the hole head for the other modes', () => {
+    expect(probe(surme({ width: 0.9, height: 2.2, clearWidth: 0.9, clearHeight: 2.1 }), 2.15, 2.2)).toBe(0);
+    expect(probe(surme({ width: 0.9, height: 2.2, clearWidth: 0.9, clearHeight: 2.1 }), 2.0, 2.2)).toBe(1);
   });
 });
 
