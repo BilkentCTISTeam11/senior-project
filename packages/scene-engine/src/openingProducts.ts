@@ -119,7 +119,10 @@ const BLOCK_OF: Record<OpeningResizeError, OpeningFitBlock> = {
  * - `TYPE_MISMATCH` when the spec's type differs from the opening's; `EXACT` within 1 mm per axis; `FIT` within
  *   `OPENING_PRODUCT_TOLERANCE`; otherwise `RESIZE`.
  * - `patch` is the product's outer width/height, recentred on the old opening (`offset' = clamp(offset - dWidth/2, 0, wallLength -
- *   width')`, only clamped below when no context is given), the spec's sill when set, and a swing when `needsSwing`.
+ *   width')`, only clamped below when no context is given), the sill, and a swing when `needsSwing`.
+ * - The sill (CV2-16g2a section 9, owner decision 2026-11-09): a WINDOW keeps the opening's current `sillHeight` and ignores `spec.sillHeight`
+ *   (the spec value is the recommended sill, never applied on pick); a kept sill that leaves no room for the product's height under the ceiling is
+ *   `blocked: TOO_TALL` through `validateOpeningResize`, never lowered silently. A DOOR takes the spec's sill when set (a balcony door: 0).
  * - `needsSwing`: a hinged operation on a door with `swing = NONE`, or a sliding product whose opening has no stack side. INWARD_LEFT /
  *   INWARD_RIGHT stand for "stacks left/right" on a sliding door (inward/outward is ignored).
  */
@@ -151,7 +154,7 @@ export function effectiveFit(
 
   const upper = context ? Math.max(0, context.wallLength - product.width) : Infinity;
   const offset = Math.min(upper, Math.max(0, opening.offset - dWidth / 2));
-  const sillHeight = spec.sillHeight ?? opening.sillHeight;
+  const sillHeight = opening.type === 'WINDOW' ? opening.sillHeight : (spec.sillHeight ?? opening.sillHeight);
   const unchanged =
     state === 'EXACT' &&
     swing === undefined &&
