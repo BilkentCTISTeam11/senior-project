@@ -96,7 +96,7 @@ def _factor(m, where):
 
 
 def asset_id_of(a):
-    slug = {"sabit": "pencere-sabit", "vasistas": "pencere-vasistas", "cift-kanat": "pencere-cift-kanat", "balkon": "balkon-kapisi"}[a["type"]]
+    slug = {"sabit": "pencere-sabit", "vasistas": "pencere-vasistas", "cift-kanat": "pencere-cift-kanat", "balkon": "kapi-balkon"}[a["type"]]
     return f"{slug}-{a['colour']}-{int(round(a['width'] * 100))}x{int(round(a['height'] * 100))}"
 
 

@@ -72,7 +72,7 @@ class ParamsTest(unittest.TestCase):
         self.assertEqual(p["licence"]["id"], "CC0-1.0")
         ids = [a["assetId"] for a in p["assets"]]
         self.assertIn("pencere-vasistas-beyaz-90x120", ids)
-        self.assertIn("balkon-kapisi-altin-mese-90x220", ids)
+        self.assertIn("kapi-balkon-altin-mese-90x220", ids)
         for a in p["assets"]:
             self.assertEqual(a["sillHeight"], 0 if a["kind"] == "balcony" else 0.9, a["assetId"])
             self.assertEqual(a["hand"], "L")
@@ -168,7 +168,7 @@ class GenerationTest(unittest.TestCase):
     OAK = "pencere-vasistas-altin-mese-90x120"  # textured: the determinism subject
     PAINT_DOUBLE = "pencere-cift-kanat-beyaz-120x120"
     FIXED = "pencere-sabit-antrasit-60x120"
-    BALCONY = "balkon-kapisi-altin-mese-80x220"
+    BALCONY = "kapi-balkon-altin-mese-80x220"
     IDS = (OAK, PAINT_DOUBLE, FIXED, BALCONY)
 
     @classmethod
@@ -237,6 +237,7 @@ class GenerationTest(unittest.TestCase):
             self.assertGreater(lo[2], Z_MIN_ABS, aid)
             self.assertLess(hi[2], Z_MAX_ABS, aid)
             self.assertLess(hi[2] - lo[2], 0.375, aid)
+            self.assertTrue(-0.10 <= lo[2] and hi[2] <= 0.10, aid)  # the import side's expectation: z within +-0.10
             if a["kind"] == "window":
                 self.assertAlmostEqual(lo[2], -0.08, places=4, msg=aid)  # outer drip
                 self.assertGreaterEqual(hi[2], 0.08 - 1e-4, aid)  # inner denizlik reaches +0.08
@@ -375,7 +376,7 @@ class GenerationTest(unittest.TestCase):
 class BalconyHandTest(unittest.TestCase):
     def test_r_hand_is_a_mirror_of_l(self):
         p = params()
-        a = next(x for x in p["assets"] if x["assetId"] == "balkon-kapisi-beyaz-90x220")
+        a = next(x for x in p["assets"] if x["assetId"] == "kapi-balkon-beyaz-90x220")
         r = dict(a, assetId=a["assetId"] + "-r", hand="R")
         p["assets"] = [a, r]
         with tempfile.TemporaryDirectory() as tmp:

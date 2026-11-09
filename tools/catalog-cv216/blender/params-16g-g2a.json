@@ -589,7 +589,7 @@
       "priceTry": 10550
     },
     {
-      "assetId": "balkon-kapisi-beyaz-80x220",
+      "assetId": "kapi-balkon-beyaz-80x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "beyaz",
@@ -600,7 +600,7 @@
       "priceTry": 9000
     },
     {
-      "assetId": "balkon-kapisi-antrasit-80x220",
+      "assetId": "kapi-balkon-antrasit-80x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "antrasit",
@@ -611,7 +611,7 @@
       "priceTry": 10350
     },
     {
-      "assetId": "balkon-kapisi-altin-mese-80x220",
+      "assetId": "kapi-balkon-altin-mese-80x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "altin-mese",
@@ -622,7 +622,7 @@
       "priceTry": 10800
     },
     {
-      "assetId": "balkon-kapisi-beyaz-90x220",
+      "assetId": "kapi-balkon-beyaz-90x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "beyaz",
@@ -633,7 +633,7 @@
       "priceTry": 9800
     },
     {
-      "assetId": "balkon-kapisi-antrasit-90x220",
+      "assetId": "kapi-balkon-antrasit-90x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "antrasit",
@@ -644,7 +644,7 @@
       "priceTry": 11250
     },
     {
-      "assetId": "balkon-kapisi-altin-mese-90x220",
+      "assetId": "kapi-balkon-altin-mese-90x220",
       "kind": "balcony",
       "type": "balkon",
       "colour": "altin-mese",
