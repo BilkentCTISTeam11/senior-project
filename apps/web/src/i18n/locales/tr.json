@@ -3264,7 +3264,11 @@
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "sheet": {
       "resize": "Panel yüksekliği",
-      "snap": { "peek": "Küçük", "half": "Yarım", "full": "Tam" }
+      "snap": {
+        "peek": "Küçük",
+        "half": "Yarım",
+        "full": "Tam"
+      }
     },
     "costTitle": "Maliyet özeti",
     "costRuns": {
@@ -4142,7 +4146,11 @@
       },
       "notes": {
         "title": "Tasarımcı notları",
-        "kind": { "COLOR_LIGHT": "Renk ve ışık", "LAYOUT": "Yerleşim", "IDEA": "Fikir" }
+        "kind": {
+          "COLOR_LIGHT": "Renk ve ışık",
+          "LAYOUT": "Yerleşim",
+          "IDEA": "Fikir"
+        }
       },
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",
@@ -5953,7 +5961,12 @@
       "search_products": "Katalogda arıyor…",
       "get_product": "Ürün detayına bakıyor…",
       "compare_products": "Karşılaştırıyor…",
-      "vendor_locations": "Mağaza konumlarına bakıyor…"
+      "vendor_locations": "Mağaza konumlarına bakıyor…",
+      "get_my_rooms": "Odalarına bakıyor…",
+      "get_my_design": "Tasarımını inceliyor…",
+      "check_fit": "Sığmasını kontrol ediyor…",
+      "propose_placement": "Yerleşim kartını hazırlıyor…",
+      "plan_budget": "Bütçeyi paylaştırıyor…"
     },
     "toolStatus": {
       "started": "Çalışıyor",
@@ -5975,7 +5988,8 @@
       "CHAT_FAILED": "Yanıt alınamadı. Yeni bir mesajla tekrar deneyebilirsin.",
       "CHAT_DISABLED": "Planında sohbet kullanılamıyor.",
       "AI_RATE_LIMITED": "Çok fazla istek gönderdin. Biraz sonra tekrar deneyebilirsin.",
-      "TOKEN_INVALID": "Oturumun sona erdi. Tekrar giriş yap."
+      "TOKEN_INVALID": "Oturumun sona erdi. Tekrar giriş yap.",
+      "NOT_FOUND": "Oda veya tasarım bulunamadı."
     },
     "upgrade": "Mevcut planın: {{plan}}. Daha fazla sohbet için planları incele.",
     "plans": "Planları gör",
@@ -5998,6 +6012,27 @@
     "close": "Asistanı kapat",
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
-    "fullPage": "Tam sayfada aç"
+    "fullPage": "Tam sayfada aç",
+    "design": {
+      "placement": "Tasarıma yerleştir",
+      "pending": "Yerleşim önerisi hazır",
+      "reviewHint": "Editörde öneriyi inceleyip uygularsın. Henüz hiçbir ürün yerleştirilmedi.",
+      "fit": "Yaklaşık sığma kontrolü",
+      "fits": "Boyut kontrolüne göre sığabilir",
+      "doesNotFit": "Yerleşim için kontrol gerekiyor",
+      "budget": "Tahmini bütçe dağılımı",
+      "category": "Kategori",
+      "share": "Ayrılan bütçe",
+      "brief": "Seçtiğim ürünleri odama yerleştir. Mevcut ürünleri taşıma.",
+      "blocked": "Devam eden AI önerisini tamamla; ardından yerleşimi yeniden başlatabilirsin.",
+      "reasons": {
+        "UNKNOWN_DIMENSIONS": "Bazı boyutlar bilinmiyor.",
+        "ROOM_TOO_SMALL": "Oda boyutları yetersiz görünüyor.",
+        "INSUFFICIENT_FREE_FLOOR": "Boş zemin alanı yetersiz görünüyor.",
+        "WALKWAY_TIGHT": "Geçiş alanı dar kalabilir.",
+        "DOOR_TOO_NARROW": "Kapıdan geçiş zor olabilir.",
+        "ROUGH_CHECK_ONLY": "Bu yaklaşık bir kontroldür; son yerleşimi editörde incele."
+      }
+    }
   }
 }

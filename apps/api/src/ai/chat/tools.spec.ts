@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ChatTools } from './tools';
+import { ChatTools, untrustedData } from './tools';
 import type { ProductsService } from '../../catalog/products.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 const id = '019a1122-1234-7123-8123-123456789abc';
@@ -57,4 +57,14 @@ describe('read-only chat catalogue tools', () => {
     prisma.product.findFirst.mockResolvedValueOnce(null);
     expect((await tools.execute('vendor_locations', { productId: id })).is_error).toBe(true);
   });
+});
+
+it('advertises owner tools only to authenticated users and forwards only server identity', async () => {
+  const { products, prisma } = setup();
+  const designTools = { definitions: [{ name: 'get_my_rooms' }], execute: vi.fn().mockResolvedValue({ content: untrustedData([]) }) };
+  const tools = new ChatTools(products as never, prisma as never, designTools as never);
+  expect(tools.definitionsFor().some((tool) => tool.name === 'get_my_rooms')).toBe(false);
+  expect(tools.definitionsFor('owner').some((tool) => tool.name === 'get_my_rooms')).toBe(true);
+  await tools.execute('get_my_rooms', {}, 'owner');
+  expect(designTools.execute).toHaveBeenCalledWith('get_my_rooms', {}, 'owner');
 });

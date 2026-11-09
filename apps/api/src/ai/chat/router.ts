@@ -8,14 +8,15 @@ import { ChatError, type ChatMode, type ChatStatus } from './chat.events';
 
 const classification = z.object({ level: z.enum(['simple', 'standard', 'complex']), confidence: z.number().min(0).max(1) }).strict();
 export interface ChatRouteRequest {
-  text: string; conversationLength: number; mode: ChatMode; status: ChatStatus;
+  text: string; conversationLength: number; designId?: string; mode: ChatMode; status: ChatStatus;
   userId?: string; operationId: string; lease?: AiLease; signal?: AbortSignal;
 }
 export interface ChatRoute { tier: 'fast' | 'balanced'; model: string; reason: string; notice?: { code: 'tier_capped'; message: string } }
 /** Deterministic evidence first; only genuinely ambiguous requests need a paid classifier. */
-export function scoreChat(text: string, conversationLength = 0): 'simple' | 'middle' | 'standard' {
+export function scoreChat(text: string, conversationLength = 0, designId?: string): 'simple' | 'middle' | 'standard' {
   const t = text.toLocaleLowerCase('tr');
   const constraints = [/(fiyat|bütçe|budget|price|₺|tl\b)/, /(boyut|ölçü|geniş|dar|\bcm\b|size)/, /(renk|beyaz|siyah|mavi|colour|color)/, /(stil|modern|klasik|style)/].filter((r) => r.test(t)).length;
+  if (designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';
   const products = t.match(/\b(koltuk|sandalye|masa|yatak|dolap|sofa|chair|table|bed)\b/g) ?? [];
   if (products.length > 2) return 'standard';
@@ -33,7 +34,7 @@ export class ChatRouter {
       if (input.mode === 'strong' || !input.status.tiers.includes(input.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { currentPlan: input.status.currentPlan, requiredTier: input.mode });
       tier = input.mode; reason = 'explicit';
     } else {
-      let level: string = scoreChat(input.text, input.conversationLength);
+      let level: string = scoreChat(input.text, input.conversationLength, input.designId);
       reason = `score_${level}`;
       if (level === 'middle') {
         const response = await this.client.streamChat({

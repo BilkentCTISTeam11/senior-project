@@ -2,7 +2,20 @@ export interface ChatEvent {
   event: string;
   data: Record<string, unknown>;
 }
-const EVENTS = new Set(['tier', 'delta', 'tool', 'products', 'map', 'notice', 'usage', 'done', 'error']);
+const EVENTS = new Set([
+  'tier',
+  'delta',
+  'tool',
+  'products',
+  'map',
+  'placement',
+  'fit',
+  'budget',
+  'notice',
+  'usage',
+  'done',
+  'error',
+]);
 /** Incremental UTF-8 SSE reader, bounded by bytes and event size. It never retries a spending request. */
 export async function readChatEvents(
   body: ReadableStream<Uint8Array>,

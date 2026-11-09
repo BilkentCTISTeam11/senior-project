@@ -22,7 +22,7 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const status: ChatStatus = { currentPlan: { id: 'p', code: 'free', name: 'Free' }, enabled: true, tiers: ['fast', 'balanced'], creditsUsed: 1, creditsLeft: 299, dailyLeft: 29, monthlyCostCapMicroUsd: 10000000n, remainingMicroUsd: 299000n };
   const credits = { assertTurn: vi.fn().mockResolvedValue(status), status: vi.fn().mockResolvedValue(status) };
   const router = { choose: vi.fn().mockResolvedValue({ tier: 'fast', model: 'claude-haiku-5-5', reason: 'score_simple' }) };
-  const tools = { definitions: [{ name: 'search_products' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ items: [card] }), products: [card] }) };
+  const tools = { assertDesignOwner: vi.fn().mockResolvedValue(undefined), definitionsFor: vi.fn().mockReturnValue([{ name: 'search_products' }, { name: 'propose_placement' }]), definitions: [{ name: 'search_products' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ items: [card] }), products: [card] }) };
   const ai = { streamChat: vi.fn<(request: AiChatRequest) => Promise<AiChatResult>>().mockResolvedValue(result()) };
   const lease = { renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined), subject: 'user:u' };
   const leases = { acquire: vi.fn().mockResolvedValue(lease) };
@@ -168,5 +168,41 @@ describe('mapFromHistory', () => {
     expect(mapFromHistory([{ type: 'tool_result', content: `<UNTRUSTED_DATA>\n${JSON.stringify(map)}\n</UNTRUSTED_DATA>` }])).toMatchObject({ vendorSlug: 'v', locations: [{ city: 'Ankara' }] });
     expect(mapFromHistory([{ type: 'tool_result', content: '<UNTRUSTED_DATA>\n{"kind":"store_map"}\n</UNTRUSTED_DATA>' }])).toBeUndefined();
     expect(mapFromHistory([{ type: 'text', text: 'x' }])).toBeUndefined();
+  });
+});
+
+describe('P2 design context boundary', () => {
+  it('rejects a foreign open design before routing, saving or model calls', async () => {
+    const h = setup(); h.tools.assertDesignOwner.mockRejectedValue(new NotFoundException());
+    await h.service.send('u', 'c', { text: 'Sığar mı?', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.tools.assertDesignOwner).toHaveBeenCalledWith('u', card.id);
+    expect(h.saved).toHaveLength(0); expect(h.ai.streamChat).not.toHaveBeenCalled();
+    expect(h.events).toEqual([{ event: 'error', data: { code: 'NOT_FOUND' } }]);
+  });
+  it('passes verified context to routing and system, and auth identity to tools', async () => {
+    const h = setup();
+    const placement = { designId: card.id, products: [card] };
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_placement', { designId: card.id, productIds: [card.id] })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, ...placement }), placement } as never);
+    await h.service.send('u', 'c', { text: 'Yerleştir', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.router.choose).toHaveBeenCalledWith(expect.objectContaining({ designId: card.id }));
+    expect(h.ai.streamChat.mock.calls[0]![0].system).toContainEqual(expect.objectContaining({ text: expect.stringContaining(card.id) }));
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_placement', expect.anything(), 'u');
+    expect(h.events).toContainEqual({ event: 'placement', data: placement });
+  });
+  it('never accepts design context or exposes design definitions to anonymous calls', async () => {
+    const h = setup();
+    await h.service.anonymous({ text: 'Hi', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.ai.streamChat).not.toHaveBeenCalled(); expect(h.tools.assertDesignOwner).not.toHaveBeenCalled();
+    h.events.length = 0;
+    await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal);
+    expect(h.tools.definitionsFor).toHaveBeenCalledWith(undefined);
+  });
+  it('rebuilds only allowlisted design cards from tool results', async () => {
+    const { designCardsFromHistory } = await import('./chat.service');
+    const data = { kind: 'placement', designId: card.id, products: [card], secret: 'never' };
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData(data) }])).toEqual({ placement: { designId: card.id, products: [card] } });
+    expect(designCardsFromHistory([{ type: 'text', text: JSON.stringify(data) }])).toEqual({});
+    expect(designCardsFromHistory([{ type: 'tool_result', is_error: true, content: untrustedData(data) }])).toEqual({});
   });
 });

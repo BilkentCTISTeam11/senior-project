@@ -3264,7 +3264,11 @@
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {
       "resize": "Panel height",
-      "snap": { "peek": "Small", "half": "Half", "full": "Full" }
+      "snap": {
+        "peek": "Small",
+        "half": "Half",
+        "full": "Full"
+      }
     },
     "costTitle": "Cost summary",
     "costRuns": {
@@ -4145,7 +4149,11 @@
       },
       "notes": {
         "title": "Designer notes",
-        "kind": { "COLOR_LIGHT": "Colour and light", "LAYOUT": "Layout", "IDEA": "Idea" }
+        "kind": {
+          "COLOR_LIGHT": "Colour and light",
+          "LAYOUT": "Layout",
+          "IDEA": "Idea"
+        }
       },
       "groupOff": "Remove all",
       "groupOn": "Add all",
@@ -5959,7 +5967,12 @@
       "search_products": "Searching the catalogue…",
       "get_product": "Checking product details…",
       "compare_products": "Comparing…",
-      "vendor_locations": "Looking up store locations…"
+      "vendor_locations": "Looking up store locations…",
+      "get_my_rooms": "Checking your rooms…",
+      "get_my_design": "Reading your design…",
+      "check_fit": "Checking fit…",
+      "propose_placement": "Preparing a placement card…",
+      "plan_budget": "Splitting the budget…"
     },
     "toolStatus": {
       "started": "Working",
@@ -5981,7 +5994,8 @@
       "CHAT_FAILED": "The answer could not be completed. Send a new message to try again.",
       "CHAT_DISABLED": "Chat is unavailable on your plan.",
       "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
-      "TOKEN_INVALID": "Your session has expired. Please sign in again."
+      "TOKEN_INVALID": "Your session has expired. Please sign in again.",
+      "NOT_FOUND": "The room or design was not found."
     },
     "upgrade": "Your current plan: {{plan}}. Explore plans for more chat access.",
     "plans": "View plans",
@@ -6004,6 +6018,27 @@
     "close": "Close assistant",
     "mapLabel": "Map of {{vendor}}'s stores",
     "openMap": "Open on the stores page",
-    "fullPage": "Open full page"
+    "fullPage": "Open full page",
+    "design": {
+      "placement": "Place in design",
+      "pending": "Placement proposal ready",
+      "reviewHint": "Review and apply the proposal in the editor. No products have been placed yet.",
+      "fit": "Rough fit check",
+      "fits": "The size check suggests it may fit",
+      "doesNotFit": "Placement needs checking",
+      "budget": "Estimated budget split",
+      "category": "Category",
+      "share": "Allocated budget",
+      "brief": "Place my selected products in my room. Do not move existing products.",
+      "blocked": "Finish the current AI proposal before starting this placement again.",
+      "reasons": {
+        "UNKNOWN_DIMENSIONS": "Some dimensions are unknown.",
+        "ROOM_TOO_SMALL": "The room appears too small.",
+        "INSUFFICIENT_FREE_FLOOR": "There may not be enough free floor space.",
+        "WALKWAY_TIGHT": "Walkways may be tight.",
+        "DOOR_TOO_NARROW": "The product may not pass through the door.",
+        "ROUGH_CHECK_ONLY": "This is a rough check; review the final placement in the editor."
+      }
+    }
   }
 }

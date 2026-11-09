@@ -21,12 +21,18 @@ export interface StoreMap {
   vendorSlug: string;
   locations: { id: string; name: string; address: string; city: string; district: string | null; latitude: number; longitude: number }[];
 }
+export interface Placement { designId: string; products: ProductCard[] }
+export interface Fit { designId: string; productId: string; fits: boolean; reasons: string[] }
+export interface BudgetSplit { budgetTry: number; rows: { category: string; shareTry: number }[] }
 export type ChatEvent =
   | { event: 'tier'; data: { tier: ChatTier; model: string; reason: string } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'tool'; data: { name: string; status: 'started' | 'done' | 'error' } }
   | { event: 'products'; data: { items: ProductCard[] } }
   | { event: 'map'; data: StoreMap }
+  | { event: 'placement'; data: Placement }
+  | { event: 'fit'; data: Fit }
+  | { event: 'budget'; data: BudgetSplit }
   | { event: 'notice'; data: { code: string; message?: string } }
   | { event: 'usage'; data: { creditsUsed: number; creditsLeft: number; dailyLeft: number } }
   | { event: 'done'; data: { messageId: string } }

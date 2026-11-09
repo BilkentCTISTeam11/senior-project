@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   modularCatalogue: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
-vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => vi.fn() }));
+vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useLocation: () => ({ key: 'test', state: null }), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),

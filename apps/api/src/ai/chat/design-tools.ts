@@ -1,0 +1,155 @@
+import type { Tool } from '@anthropic-ai/sdk/resources/messages';
+import { floorArea, roomOpenings } from '@keyif/scene-engine';
+import { effectiveAnchor, RoomDocumentSchema } from '@keyif/scene-schema';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
+import { ProductsService } from '../../catalog/products.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DesignsService } from '../../rooms/designs.service';
+import { fitsRoomAndMax, isValidSize, roomBounds } from '../candidate-fit';
+import { providerSchema } from '../provider-schema';
+import { budgetKeyOf, CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, layerOf, ROOM_TYPES } from '../propose/vocabulary';
+import type { BudgetSplit, Fit, Placement, ProductCard } from './chat.events';
+import { untrustedData } from './tool-data';
+
+const id = z.string().uuid();
+const designInput = z.object({ designId: id }).strict();
+const fitInput = designInput.extend({ productId: id });
+const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
+const budgetInput = z.object({
+  budgetTry: z.number().positive().max(100_000_000).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6),
+  roomType: z.enum(ROOM_TYPES),
+  categories: z.array(z.enum(CATEGORY_SLUGS)).min(1).max(12).refine((values) => new Set(values).size === values.length).optional(),
+}).strict();
+const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, plan_budget: budgetInput };
+const descriptions: Record<keyof typeof schemas, string> = {
+  get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
+  get_my_design: 'Read an owned design: room dimensions, openings, at most 40 item summaries and its current TRY cost.',
+  check_fit: 'Rough size, free-floor and door/walkway check for a public product in an owned design. This is a necessary-condition screen, never a placement guarantee.',
+  propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor.',
+  plan_budget: 'Split a TRY budget in cents over catalogue category slugs using the existing layer shares. roomType uses the app room-type enum. No purchases or design changes.',
+};
+const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
+  BEDROOM: ['yatak', 'gardirop', 'komodin', 'avize-sarkit', 'hali', 'perde'],
+  KIDS: ['cocuk-karyolasi', 'gardirop', 'calisma-masasi', 'avize-sarkit', 'hali'],
+  DINING: ['yemek-masasi', 'sandalye', 'konsol-dresuar', 'avize-sarkit', 'hali'],
+  KITCHEN: ['mutfak-dolabi', 'tezgah', 'buzdolabi', 'firin', 'avize-sarkit'],
+  BATHROOM: ['lavabo-dolabi', 'klozet', 'dusakabin', 'duvar-aplik', 'fayans'],
+  WC: ['lavabo', 'klozet', 'duvar-aplik', 'fayans'],
+  OFFICE: ['calisma-masasi', 'calisma-koltugu', 'kitaplik', 'masa-lambasi', 'hali'],
+  STUDY: ['calisma-masasi', 'calisma-koltugu', 'kitaplik', 'masa-lambasi', 'hali'],
+  HALLWAY: ['ayakkabilik-portmanto', 'ayna', 'duvar-aplik', 'hali'],
+  LAUNDRY: ['camasir-makinesi', 'kurutma-makinesi', 'dolap', 'plafonyer'],
+  OUTDOOR: ['bahce-mobilyasi', 'semsiye-tente', 'bitki'],
+  RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
+};
+const text = (value: string, max = 160) => value.slice(0, max);
+export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
+
+/** Read-only owner-scoped tools; no user identity is ever accepted from a model argument. */
+@Injectable()
+export class ChatDesignTools {
+  readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
+    name, description: descriptions[name as keyof typeof schemas], strict: true,
+    input_schema: providerSchema(schema).schema as Tool['input_schema'],
+  }));
+  constructor(private readonly prisma: PrismaService, private readonly designs: DesignsService, private readonly products: ProductsService) {}
+
+  async assertOwner(userId: string, designId: string) {
+    const design = await this.designs.get(userId, designId);
+    // DesignsService.get checks the design owner; repeat room ownership/deletion before exposing its document.
+    const room = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null }, select: { id: true, name: true, document: true } });
+    if (!room) throw new NotFoundException();
+    return { design, room: RoomDocumentSchema.parse(room.document) };
+  }
+
+  async execute(name: string, input: unknown, userId?: string): Promise<ChatDesignToolResult> {
+    if (!userId) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
+    if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
+    const parsed = schemas[name as keyof typeof schemas].safeParse(input);
+    if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };
+    try {
+      if (name === 'get_my_rooms') {
+        const rooms = await this.prisma.room.findMany({
+          where: { userId, deletedAt: null }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 20,
+          select: { id: true, name: true, document: true, designs: { where: { userId, deletedAt: null }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 20, select: { id: true } } },
+        });
+        let left = 20;
+        const rows = [];
+        for (const row of rooms.slice(0, 20)) {
+          const room = RoomDocumentSchema.parse(row.document);
+          const bound = roomBounds(room);
+          const summaries = [];
+          for (const ref of row.designs.slice(0, left)) {
+            try {
+              const design = await this.designs.get(userId, ref.id);
+              summaries.push({ designId: design.id, name: text(design.name), itemCount: design.itemCount, totalTry: design.cost.total });
+            } catch (error) { if (!(error instanceof NotFoundException)) throw error; }
+            left--;
+          }
+          rows.push({ roomId: row.id, name: text(row.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight, designs: summaries });
+        }
+        return { content: untrustedData(rows) };
+      }
+      if (name === 'plan_budget') {
+        const value = budgetInput.parse(parsed.data);
+        const categories = value.categories ?? defaults[value.roomType] ?? ['kanepe', 'berjer', 'sehpa', 'avize-sarkit', 'hali', 'perde'];
+        const keys = categories.map((category) => budgetKeyOf(layerOf(category)));
+        const counts = new Map(keys.map((key) => [key, keys.filter((entry) => entry === key).length]));
+        const weights = keys.map((key) => DEFAULT_BUDGET_SHARE[key] / counts.get(key)!);
+        const sum = weights.reduce((a, b) => a + b, 0);
+        const cents = Math.round(value.budgetTry * 100);
+        const exact = weights.map((weight) => cents * weight / sum);
+        const shares = exact.map(Math.floor);
+        let remaining = cents - shares.reduce((a, b) => a + b, 0);
+        const order = exact.map((amount, index) => ({ index, fraction: amount - shares[index]! })).sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+        for (const row of order) { if (remaining-- <= 0) break; shares[row.index]!++; }
+        const budget: BudgetSplit = { budgetTry: value.budgetTry, rows: categories.map((category, index) => ({ category, shareTry: shares[index]! / 100 })) };
+        return { content: untrustedData({ kind: 'budget', ...budget }), budget };
+      }
+      const { designId } = designInput.parse({ designId: (parsed.data as { designId: string }).designId });
+      const { design, room } = await this.assertOwner(userId, designId);
+      if (name === 'propose_placement') {
+        const { productIds } = placementInput.parse(parsed.data);
+        const details = await Promise.all(productIds.map((productId) => this.products.detailForAiById(productId)));
+        const products: ProductCard[] = details.map((p) => ({ id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
+          vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+          colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null }));
+        const placement: Placement = { designId, products };
+        return { content: untrustedData({ kind: 'placement', pending: true, ...placement }), placement };
+      }
+      const catalogue = await this.designs.catalogFor(design.scene);
+      if (name === 'get_my_design') {
+        const bound = roomBounds(room);
+        const items = design.scene.items.slice(0, 40).map((item) => {
+          const dims = catalogue.dims.get(item.productId);
+          return { name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
+            dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null };
+        });
+        return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,
+          openingsCount: roomOpenings(room).length, items, itemCount: design.itemCount, totalTry: design.cost.total }) };
+      }
+      const { productId } = fitInput.parse(parsed.data);
+      const product = await this.products.detailForAiById(productId);
+      const size = { width: product.width, depth: product.depth, height: product.height };
+      const reasons: string[] = [];
+      if (!isValidSize(size)) reasons.push('UNKNOWN_DIMENSIONS');
+      else if (!fitsRoomAndMax(size, room)) reasons.push('ROOM_TOO_SMALL');
+      const floorItems = design.scene.items.filter((item) => item.anchor === 'FLOOR' && !item.parentItemId);
+      const occupiedItems = floorItems.reduce((sum, item) => { const dims = catalogue.dims.get(item.productId); return sum + (dims ? dims.width * dims.depth : 0); }, 0);
+      if (floorItems.some((item) => !catalogue.dims.has(item.productId))) reasons.push('UNKNOWN_DIMENSIONS');
+      const occupiedCaptured = room.capturedObjects.filter((item) => item.visible && effectiveAnchor(item) === 'FLOOR').reduce((sum, item) => sum + item.width * item.depth, 0);
+      const free = Math.max(0, floorArea(room) - occupiedItems - occupiedCaptured);
+      if (product.anchorType === 'FLOOR') {
+        if (size.width * size.depth > free + 1e-6) reasons.push('INSUFFICIENT_FREE_FLOOR');
+        else if (size.width * size.depth + 0.6 * Math.max(size.width, size.depth) > free + 1e-6) reasons.push('WALKWAY_TIGHT');
+      }
+      const doors = roomOpenings(room).filter((opening) => opening.type === 'DOOR' || opening.type === 'OPENING');
+      if (doors.length && doors.every((door) => Math.min(size.width, size.depth) > door.width + 1e-6)) reasons.push('DOOR_TOO_NARROW');
+      const fit: Fit = { designId, productId, fits: reasons.length === 0, reasons: [...new Set(reasons), 'ROUGH_CHECK_ONLY'] };
+      return { content: untrustedData({ kind: 'fit', ...fit }), fit };
+    } catch (error) {
+      return { content: untrustedData({ error: error instanceof NotFoundException ? 'NOT_FOUND' : 'DESIGN_UNAVAILABLE' }), is_error: true };
+    }
+  }
+}

@@ -24,7 +24,24 @@ export interface ChatMessage {
   truncated?: boolean;
   tier?: string;
   map?: StoreMap;
+  placement?: Placement;
+  fit?: Fit;
+  budget?: BudgetSplit;
   createdAt?: string;
+}
+export interface Placement {
+  designId: string;
+  products: ProductCard[];
+}
+export interface Fit {
+  designId: string;
+  productId: string;
+  fits: boolean;
+  reasons: string[];
+}
+export interface BudgetSplit {
+  budgetTry: number;
+  rows: { category: string; shareTry: number }[];
 }
 /** A vendor's stores for the small map under an answer (`map` event, or rebuilt in history). */
 export interface StoreMap {

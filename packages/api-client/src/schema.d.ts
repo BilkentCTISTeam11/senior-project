@@ -4863,6 +4863,11 @@ export interface components {
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnonymousChatDto: {
+            /**
+             * Format: uuid
+             * @description Open design context, validated against the authenticated owner.
+             */
+            designId?: string;
             history?: components["schemas"]["AnonymousHistoryDto"][];
             /**
              * @default auto
@@ -5161,6 +5166,11 @@ export interface components {
             newPassword: string;
         };
         ChatMessageDto: {
+            /**
+             * Format: uuid
+             * @description Open design context, validated against the authenticated owner.
+             */
+            designId?: string;
             /**
              * @default auto
              * @enum {string}
@@ -11892,7 +11902,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description tier, delta, tool, products, notice, usage, done or error SSE events */
+            /** @description tier, delta, tool, products, map, placement, fit, budget, notice, usage, done or error SSE events */
             200: {
                 headers: {
                     [name: string]: unknown;

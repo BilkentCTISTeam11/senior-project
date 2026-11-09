@@ -1,11 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Length, Min, ValidateBy, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Min, ValidateBy, ValidateNested } from 'class-validator';
 import type { ChatMode } from './chat.events';
 
 export class ChatMessageDto {
   @ApiProperty({ minLength: 1, maxLength: 4000 })
   @IsString() @Length(1, 4000) text!: string;
+  @ApiPropertyOptional({ format: 'uuid', description: 'Open design context, validated against the authenticated owner.' })
+  @IsOptional() @IsUUID() designId?: string;
   @ApiPropertyOptional({ enum: ['auto', 'fast', 'balanced', 'strong'], default: 'auto' })
   @IsOptional() @IsIn(['auto', 'fast', 'balanced', 'strong']) mode?: ChatMode;
 }

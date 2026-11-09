@@ -31,3 +31,6 @@ describe('chat routing', () => {
     await expect(router.choose({ text: 'hi', conversationLength: 0, mode: 'strong', status: { ...status, tiers: ['strong', 'fast'] }, operationId: 'op' })).rejects.toMatchObject({ code: 'CHAT_UPGRADE_REQUIRED' });
   });
 });
+
+it.each(['odama', 'tasarımıma', 'sığar mı', 'bütçeyi böl'])('routes design intent %s to standard', (text) => { expect(scoreChat(text)).toBe('standard'); });
+it('routes an open design to standard even for a greeting', () => { expect(scoreChat('Merhaba', 0, 'design')).toBe('standard'); });

@@ -52,7 +52,7 @@ function Launcher() {
     </>
   );
 }
-export function AssistantDialog({ onClose }: { onClose: () => void }) {
+export function AssistantDialog({ onClose, designId }: { onClose: () => void; designId?: string }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -126,7 +126,7 @@ export function AssistantDialog({ onClose }: { onClose: () => void }) {
         </header>
         <div className="min-h-0 flex-1">
           <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
-            <Assistant />
+            <Assistant designId={designId} onPlacementConfirmed={onClose} />
           </Suspense>
         </div>
       </div>

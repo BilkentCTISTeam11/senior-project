@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
@@ -13,11 +13,39 @@ import type { ProductCard } from './chat.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('maplibre-gl', () => {
-  class FakeMap { addControl() { return this; } fitBounds() { return this; } remove() {} }
-  class FakeMarker { setLngLat() { return this; } addTo() { return this; } remove() {} }
-  class FakeBounds { extend() { return this; } }
-  return { Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, LngLatBounds: FakeBounds };
+  class FakeMap {
+    addControl() {
+      return this;
+    }
+    fitBounds() {
+      return this;
+    }
+    remove() {}
+  }
+  class FakeMarker {
+    setLngLat() {
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+    remove() {}
+  }
+  class FakeBounds {
+    extend() {
+      return this;
+    }
+  }
+  return {
+    Map: FakeMap,
+    Marker: FakeMarker,
+    NavigationControl: class {},
+    LngLatBounds: FakeBounds,
+  };
 });
+vi.mock('../catalog/categories.api', () => ({
+  useCategoryNameBySlug: () => (slug: string) => slug,
+}));
 vi.mock('../geo/mapStyle', () => ({ MAP_STYLE_URL: 'test-style' }));
 vi.mock('../components/catalog/FavoriteButton', () => ({
   FavoriteToggleButton: ({ productId }: { productId: string }) => (
@@ -294,9 +322,21 @@ describe('Assistant', () => {
     await mount();
     await click('Find comfortable sofas');
     await emit('delta', { text: 'Ankara Bilkent mağazasında görebilirsin.' });
-    await emit('map', { vendorName: 'Nova', vendorSlug: 'nova', locations: [
-      { id: 'l1', name: 'Bilkent', address: 'Üniversiteler Mah.', city: 'Ankara', district: 'Çankaya', latitude: 39.87, longitude: 32.75 },
-    ] });
+    await emit('map', {
+      vendorName: 'Nova',
+      vendorSlug: 'nova',
+      locations: [
+        {
+          id: 'l1',
+          name: 'Bilkent',
+          address: 'Üniversiteler Mah.',
+          city: 'Ankara',
+          district: 'Çankaya',
+          latitude: 39.87,
+          longitude: 32.75,
+        },
+      ],
+    });
     const map = container.querySelector('[data-testid="chat-store-map"]');
     expect(map?.textContent).toContain('Üniversiteler Mah.');
     expect(map?.querySelector('a[href="/map?vendor=nova"]')).not.toBeNull();
@@ -313,5 +353,65 @@ describe('Assistant', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelectorAll('a')).toHaveLength(1);
     expect(container.querySelector('li strong')?.textContent).toBe('Good');
+  });
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <output data-testid="location">
+      {JSON.stringify({ path: location.pathname, state: location.state })}
+    </output>
+  );
+}
+describe('design tools UI', () => {
+  const designId = '019a1122-1234-7123-8123-123456789abc';
+  const productId = '019a1122-1234-7123-8123-123456789abd';
+  it('sends the open editor design and renders inert placement, fit and budget cards before confirmation', async () => {
+    const confirmed = vi.fn();
+    await mount(
+      <>
+        <Assistant designId={designId} onPlacementConfirmed={confirmed} />
+        <LocationProbe />
+      </>,
+    );
+    await click('Find comfortable sofas');
+    const spending = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
+    expect(JSON.parse(spending[1]!.body as string)).toMatchObject({ designId });
+    await emit('placement', { designId, products: [{ ...product, id: productId }] });
+    await emit('fit', {
+      designId,
+      productId,
+      fits: false,
+      reasons: ['WALKWAY_TIGHT', 'ROUGH_CHECK_ONLY'],
+    });
+    await emit('budget', { budgetTry: 100, rows: [{ category: 'kanepe', shareTry: 100 }] });
+    await emit('done', { messageId: 'a1' }, true);
+    expect(document.body.textContent).toContain('Walkways may be tight');
+    expect(container.querySelector('table')?.textContent).toContain('kanepe');
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
+    expect(confirmed).not.toHaveBeenCalled();
+    await click('Place in design');
+    expect(confirmed).toHaveBeenCalledOnce();
+    const location = JSON.parse(container.querySelector('output')!.textContent!);
+    expect(location).toEqual({
+      path: `/editor/${designId}`,
+      state: { chatPlacement: { designId, productIds: [productId], userId: 'u1' } },
+    });
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
+  });
+  it('opens the editor assistant dialog and sends its design context', async () => {
+    const { ToolRail } = await import('../editor/chrome/ToolRail');
+    const { useEditorStore } = await import('../editor/editor.store');
+    useEditorStore.setState({ designId, room: null, scene: null });
+    await mount(<ToolRail />, `/editor/${designId}`);
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Assistant"]');
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger!.click());
+    expect(document.querySelector('dialog')).not.toBeNull();
+    await click('Find comfortable sofas');
+    const spending = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
+    expect(JSON.parse(spending[1]!.body as string)).toMatchObject({ designId });
+    await emit('done', { messageId: 'a1' }, true);
   });
 });

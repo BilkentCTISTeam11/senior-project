@@ -20,6 +20,7 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { ChatText } from './ChatText';
 import { StoreMiniMap } from './StoreMiniMap';
 import {
@@ -37,20 +38,48 @@ import {
 import { readChatEvents, type ChatEvent } from './sse';
 
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
-const toolNames = ['search_products', 'get_product', 'compare_products', 'vendor_locations'];
+const toolNames = [
+  'search_products',
+  'get_product',
+  'compare_products',
+  'vendor_locations',
+  'get_my_rooms',
+  'get_my_design',
+  'check_fit',
+  'propose_placement',
+  'plan_budget',
+];
 interface ConversationPage {
   items: Conversation[];
   page: number;
   hasMore: boolean;
 }
 
-export function Assistant() {
+export function Assistant({
+  designId,
+  onPlacementConfirmed,
+}: { designId?: string; onPlacementConfirmed?: () => void } = {}) {
   const identity = useAuthStore((state) => state.principal?.id ?? null);
   // A session owns all in-memory history and requests. An account change destroys the whole session.
-  return <AssistantSession key={identity ?? 'anonymous'} authenticated={identity !== null} />;
+  return (
+    <AssistantSession
+      key={`${identity ?? 'anonymous'}:${designId ?? ''}`}
+      authenticated={identity !== null}
+      designId={designId}
+      onPlacementConfirmed={onPlacementConfirmed}
+    />
+  );
 }
 
-function AssistantSession({ authenticated }: { authenticated: boolean }) {
+function AssistantSession({
+  authenticated,
+  designId,
+  onPlacementConfirmed,
+}: {
+  authenticated: boolean;
+  designId?: string;
+  onPlacementConfirmed?: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const [config, setConfig] = useState<{ enabled: boolean; anonymousEnabled: boolean } | null>(
     null,
@@ -237,7 +266,9 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
           ? `/conversations/${encodeURIComponent(id!)}/messages`
           : '/anonymous/messages',
         run.signal,
-        authenticated ? { text, mode } : { text, mode: 'fast', history },
+        authenticated
+          ? { text, mode, ...(designId ? { designId } : {}) }
+          : { text, mode: 'fast', history },
       );
       if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream'))
         throw new ChatApiError('CHAT_FAILED');
@@ -248,6 +279,18 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
         if (name === 'tier' && typeof data.tier === 'string') {
           setTier(data.tier);
           update((row) => ({ ...row, tier: data.tier as string }));
+        }
+        if (name === 'placement' && authenticated) {
+          const placement = parsePlacement(data);
+          if (placement) update((row) => ({ ...row, placement }));
+        }
+        if (name === 'fit' && authenticated) {
+          const fit = parseFit(data);
+          if (fit) update((row) => ({ ...row, fit }));
+        }
+        if (name === 'budget' && authenticated) {
+          const budget = parseBudget(data);
+          if (budget) update((row) => ({ ...row, budget }));
         }
         if (name === 'products' && Array.isArray(data.items))
           update((row) => ({ ...row, products: (data.items as ProductCard[]).slice(0, 10) }));
@@ -267,7 +310,15 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
           setTools((old) => ({ ...old, [data.name as string]: String(data.status) }));
         }
         if (name === 'notice' && typeof data.code === 'string') {
-          if (data.code === 'reset_text') update((row) => ({ ...row, text: '', products: [] }));
+          if (data.code === 'reset_text')
+            update((row) => ({
+              ...row,
+              text: '',
+              products: [],
+              placement: undefined,
+              fit: undefined,
+              budget: undefined,
+            }));
           else if (['tier_capped', 'refusal', 'max_tokens'].includes(data.code))
             setNotice(data.code);
           if (data.code === 'max_tokens') update((row) => ({ ...row, truncated: true }));
@@ -323,6 +374,7 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
       'CHAT_DISABLED',
       'AI_RATE_LIMITED',
       'TOKEN_INVALID',
+      'NOT_FOUND',
     ].includes(error)
       ? error
       : 'CHAT_FAILED';
@@ -478,6 +530,7 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
                   {row.truncated && (
                     <p className="mt-2 text-xs text-ink-500">{t('assistant.partial')}</p>
                   )}
+                  <DesignCards message={row} onPlacementConfirmed={onPlacementConfirmed} />
                   {row.map && <StoreMiniMap map={row.map} />}
                   {row.products.length > 0 && (
                     <div className="-mx-1 mt-3 flex snap-x gap-3 overflow-x-auto px-1 pb-2">

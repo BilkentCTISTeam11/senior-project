@@ -1,10 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 import { z } from 'zod';
 import { ProductsService, type ProductCard as CatalogCard } from '../../catalog/products.service';
 import { providerSchema } from '../provider-schema';
 import { searchVariants } from './search-expansion';
-import type { ProductCard, StoreMap } from './chat.events';
+import type { ProductCard, StoreMap, Placement, Fit, BudgetSplit } from './chat.events';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 
@@ -20,11 +20,10 @@ const get = z.object({ id }).strict();
 const locate = z.object({ productId: id }).strict();
 const compare = z.object({ ids: z.array(id).min(2).max(4).refine((ids) => new Set(ids).size === ids.length) }).strict();
 const schemas = { search_products: search, get_product: get, compare_products: compare, vendor_locations: locate };
-export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap }
-/** JSON remains inside an explicit data envelope even if a vendor embeds delimiter-looking text. */
-export function untrustedData(data: unknown): string {
-  return `<UNTRUSTED_DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')}\n</UNTRUSTED_DATA>`;
-}
+export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
+import { untrustedData } from './tool-data';
+export { untrustedData } from './tool-data';
+import { ChatDesignTools } from './design-tools';
 const compactText = (s: string, max = 160): string => s.slice(0, max);
 function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] }): ProductCard {
   return { id: p.id, slug: p.slug, name: compactText(p.name), price: p.price, currency: p.currency,
@@ -38,9 +37,18 @@ export class ChatTools {
     name, description: ({ search_products: 'Search publicly visible catalogue products. Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
     input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: true,
   }));
-  constructor(private readonly products: ProductsService, private readonly prisma: PrismaService) {}
+  constructor(private readonly products: ProductsService, private readonly prisma: PrismaService, @Optional() private readonly designTools?: ChatDesignTools) {}
 
-  async execute(name: string, input: unknown): Promise<ChatToolResult> {
+  definitionsFor(userId?: string): Tool[] {
+    return userId && this.designTools ? [...this.definitions, ...this.designTools.definitions] : this.definitions;
+  }
+  async assertDesignOwner(userId: string, designId: string): Promise<void> {
+    if (!this.designTools) throw new NotFoundException();
+    await this.designTools.assertOwner(userId, designId);
+  }
+
+  async execute(name: string, input: unknown, userId?: string): Promise<ChatToolResult> {
+    if (this.designTools?.definitions.some((tool) => tool.name === name)) return this.designTools.execute(name, input, userId);
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
     const parsed = schemas[name as keyof typeof schemas].safeParse(input);
     if (!parsed.success) return { content: untrustedData({ error: 'INVALID_TOOL_INPUT' }), is_error: true };

@@ -7,11 +7,13 @@ import { AnonymousChatController, ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ChatCreditsService } from './credits.service';
 import { ChatRouter } from './router';
+import { RoomsModule } from '../../rooms/rooms.module';
+import { ChatDesignTools } from './design-tools';
 import { ChatTools } from './tools';
 
 @Module({
-  imports: [AiModule, CatalogModule, RateLimitModule],
+  imports: [AiModule, CatalogModule, RateLimitModule, RoomsModule],
   controllers: [ChatController, AnonymousChatController],
-  providers: [ChatService, ChatCreditsService, ChatRouter, ChatTools, AiUserThrottlerGuard],
+  providers: [ChatService, ChatCreditsService, ChatRouter, ChatTools, ChatDesignTools, AiUserThrottlerGuard],
 })
 export class ChatModule {}

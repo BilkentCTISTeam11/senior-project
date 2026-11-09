@@ -199,6 +199,11 @@
       },
       "AnonymousChatDto": {
         "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/AnonymousHistoryDto"
@@ -1263,6 +1268,11 @@
       },
       "ChatMessageDto": {
         "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
           "mode": {
             "default": "auto",
             "enum": [
@@ -18159,7 +18169,7 @@
         },
         "responses": {
           "200": {
-            "description": "tier, delta, tool, products, notice, usage, done or error SSE events"
+            "description": "tier, delta, tool, products, map, placement, fit, budget, notice, usage, done or error SSE events"
           }
         },
         "security": [

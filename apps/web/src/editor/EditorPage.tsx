@@ -11,6 +11,7 @@ import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
+import { useChatPlacement } from './useChatPlacement';
 import { useEditorDeepLink } from './useEditorDeepLink';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
@@ -40,6 +41,7 @@ export function EditorPage() {
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && (!s.readOnly || outdatedScene));
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
+  const chatPlacementNotice = useChatPlacement(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // The notice goes once no default spot is left (removed, or the placement undone).
@@ -226,7 +228,7 @@ export function EditorPage() {
         saving={save.isPending}
         onSave={saveNow}
         saveError={saveError}
-        placeNotice={placeNotice}
+        placeNotice={chatPlacementNotice ? <p role="status">{chatPlacementNotice}</p> : placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />

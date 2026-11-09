@@ -14,7 +14,7 @@ import { AiUserLimitsService } from '../ai-user-limits.service';
 import { aiCostMicroUsd } from '../ai-pricing';
 import type { AiChatResult } from '../ai.types';
 import { ChatCreditsService } from './credits.service';
-import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap } from './chat.events';
+import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { CHAT_SYSTEM } from './chat.prompt';
 import { ChatRouter } from './router';
@@ -86,6 +86,31 @@ export function mapFromHistory(content: unknown): StoreMap | undefined {
   return found;
 }
 
+const designCardSchemas = {
+  placement: z.object({ kind: z.literal('placement'), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  fit: z.object({ kind: z.literal('fit'), designId: z.string().uuid(), productId: z.string().uuid(), fits: z.boolean(), reasons: z.array(z.string().max(200)).max(10) }),
+  budget: z.object({ kind: z.literal('budget'), budgetTry: z.number().finite().nonnegative(), rows: z.array(z.object({ category: z.string().max(120), shareTry: z.number().finite().nonnegative() })).max(20) }),
+};
+/** Replay structured cards only from validated tool results, never from generated text. */
+export function designCardsFromHistory(content: unknown): { placement?: Placement; fit?: Fit; budget?: BudgetSplit } {
+  const out: { placement?: Placement; fit?: Fit; budget?: BudgetSplit } = {};
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string' || block.is_error) continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const raw: unknown = JSON.parse(match[1]!);
+      const placement = designCardSchemas.placement.safeParse(raw);
+      const fit = designCardSchemas.fit.safeParse(raw);
+      const budget = designCardSchemas.budget.safeParse(raw);
+      if (placement.success) { const { kind: _kind, ...value } = placement.data; out.placement = value; }
+      if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
+      if (budget.success) { const { kind: _kind, ...value } = budget.data; out.budget = value; }
+    } catch { /* Ignore malformed historical cards. */ }
+  }
+  return out;
+}
+
 /** A crash must never cause unmatched tool_use blocks to be replayed or silently discarded. */
 export function completeToolHistory(messages: { role: string; content: unknown }[]): boolean {
   let pending = new Set<string>();
@@ -153,17 +178,21 @@ export class ChatService {
     const rows = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT });
     const products = new Map<string, ProductCard>();
     let pendingMap: StoreMap | undefined;
+    let pendingDesignCards: ReturnType<typeof designCardsFromHistory> = {};
     return { id, title: conversation.title, messages: rows.flatMap((row) => {
       for (const product of productsFromHistory(row.content)) products.set(product.id, product);
       pendingMap = mapFromHistory(row.content) ?? pendingMap;
+      pendingDesignCards = { ...pendingDesignCards, ...designCardsFromHistory(row.content) };
       const text = textOf(row.content);
       if (!text) return [];
       // Only real user text and assistant text are exposed; internal tool rounds remain private. A store map belongs to
       // the first assistant answer after the tool round that found it.
       const map = row.role === 'assistant' ? pendingMap : undefined;
+      const designCards = row.role === 'assistant' && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
+      pendingDesignCards = {};
       if (row.role === 'assistant') pendingMap = undefined;
       if (row.role === 'user') pendingMap = undefined;
-      return [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], ...(map ? { map } : {}), createdAt: row.createdAt }];
+      return [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], ...(map ? { map } : {}), ...designCards, createdAt: row.createdAt }];
     }) };
   }
   async remove(userId: string, id: string) {
@@ -183,6 +212,7 @@ export class ChatService {
       lease = await this.leases.acquire(`user:${userId}`);
       // Recheck ownership under the lease; no stale deleted conversation may start a paid turn.
       const conversation = await this.owned(userId, id);
+      if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
       const status = await this.credits.assertTurn(userId, dto.mode ?? 'auto');
       const history = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT + 1 });
       if (!completeToolHistory(history.map((row) => ({ role: row.role, content: row.content })))) throw new ChatError('CHAT_TOO_LONG');
@@ -194,12 +224,12 @@ export class ChatService {
         await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
       });
       const operationId = `chat-${randomUUID()}`;
-      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal });
+      const route = await this.router.choose({ text, conversationLength: history.length, mode: dto.mode ?? 'auto', status, userId, operationId, lease, signal, designId: dto.designId });
       emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
       if (route.notice) emit({ event: 'notice', data: route.notice });
       const messages: MessageParam[] = history.map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content as unknown as ContentBlock[] }));
       messages.push({ role: 'user', content: [{ type: 'text', text }] });
-      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal });
+      await this.loop({ userId, conversationId: id, operationId, tier: route.tier, model: route.model, messages, lease, emit, signal, designId: dto.designId });
     } catch (error) {
       if (!signal.aborted) emit(this.errorEvent(error));
     } finally { await lease?.release(); }
@@ -210,6 +240,7 @@ export class ChatService {
     if (!this.config.chat.anonEnabled || !this.config.chat.enabled) throw new NotFoundException();
     try {
       this.configured();
+      if (dto.designId) throw new ChatError('NOT_FOUND');
       if (dto.mode && !['auto', 'fast'].includes(dto.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { requiredTier: dto.mode });
       if (!dto.text.trim()) throw new ChatError('CHAT_FAILED');
       const history = dto.history ?? [];
@@ -223,13 +254,15 @@ export class ChatService {
 
   private async loop(ctx: {
     userId?: string; conversationId?: string; operationId: string; tier: 'fast' | 'balanced'; model: string;
-    messages: MessageParam[]; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    messages: MessageParam[]; designId?: string; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
   }) {
     const products = new Map<string, ProductCard>();
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
     let rounds = 0;
     let outputTokens = 0;
     let turnMap: StoreMap | undefined;
+    const turnCards: ReturnType<typeof designCardsFromHistory> = {};
+    const definitions = this.tools.definitionsFor(ctx.userId);
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
@@ -241,7 +274,7 @@ export class ChatService {
         if (ctx.userId && status) await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), status.monthlyCostCapMicroUsd);
         result = await this.ai.streamChat({
           feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
-          system: CHAT_SYSTEM, messages: ctx.messages, tools: this.tools.definitions, effort: ctx.tier === 'fast' ? 'low' : 'medium',
+          system: ctx.designId ? [...CHAT_SYSTEM, { type: 'text', text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : CHAT_SYSTEM, messages: ctx.messages, tools: definitions, effort: ctx.tier === 'fast' ? 'low' : 'medium',
           maxTokens: Math.max(1, 4000 - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd: status?.remainingMicroUsd,
           onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
         });
@@ -290,17 +323,22 @@ export class ChatService {
         ctx.messages.push({ role: 'assistant', content: result.message.content });
         const results: ToolResultBlockParam[] = [];
         for (const call of calls) {
-          const toolName = this.tools.definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
+          const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
           ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
           let output: import('./tools').ChatToolResult;
           try {
             output = ctx.signal.aborted || calls.length > 10
               ? { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_CANCELLED"}\n</UNTRUSTED_DATA>', is_error: true }
-              : await this.tools.execute(call.name, call.input);
+              : await this.tools.execute(call.name, call.input, ctx.userId);
           } catch { output = { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_FAILED"}\n</UNTRUSTED_DATA>', is_error: true }; }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
           for (const product of output.products ?? []) products.set(product.id, product);
           if (output.map) turnMap = output.map;
+          if (ctx.userId && !output.is_error) {
+            if (output.placement) turnCards.placement = output.placement;
+            if (output.fit) turnCards.fit = output.fit;
+            if (output.budget) turnCards.budget = output.budget;
+          }
           ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
         }
         await this.save(ctx, results, undefined, false, 'user');
@@ -317,6 +355,9 @@ export class ChatService {
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
       const lastMessageId = await this.save(ctx, result.message.content, result, false);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+      if (turnCards.placement) ctx.emit({ event: 'placement', data: turnCards.placement });
+      if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
+      if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
       if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
       await this.finish(ctx, lastMessageId); return;
     }
@@ -353,6 +394,7 @@ export class ChatService {
   private errorEvent(error: unknown): ChatEvent {
     if (error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED') return { event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } };
     if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_CREDITS_EXHAUSTED' } };
+    if (error instanceof NotFoundException) return { event: 'error', data: { code: 'NOT_FOUND' } };
     if (error instanceof ChatError) return { event: 'error', data: { code: error.code, ...error.details } } as ChatEvent;
     if (error instanceof AiError) {
       const code = error.code === 'AI_BUDGET_EXCEEDED' || error.code === 'AI_NOT_CONFIGURED' ? error.code : error.code === 'AI_INPUT_TOO_LARGE' ? 'CHAT_TOO_LONG' : 'CHAT_FAILED';
