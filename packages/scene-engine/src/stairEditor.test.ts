@@ -285,3 +285,52 @@ describe('selectors', () => {
     expect(stairEditorPlacement(s, c4).fitsLower).toBe(true);
   });
 });
+
+describe('review follow-ups', () => {
+  const c = ctx();
+  it('dirty tolerates float noise: nudge +/- and four quarter turns', () => {
+    const params = { version: 1, type: 'U', origin: [0.3, 0.2], direction: 0.3, width: 0.75, riserCount: 14, treadDepth: 0.27, turn: 'LEFT', flightSplit: 7, landingDepth: 0.75, flightGap: 0.1 };
+    const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+    expect(stairEditorDirty(run(s, c, { type: 'nudge', dx: 0.1, dz: 0.3 }, { type: 'nudge', dx: -0.1, dz: -0.3 }))).toBe(false);
+    expect(stairEditorDirty(run(s, c, { type: 'rotate', quarterTurns: 1 }, { type: 'rotate', quarterTurns: 1 }, { type: 'rotate', quarterTurns: 1 }, { type: 'rotate', quarterTurns: 1 }))).toBe(false);
+    expect(stairEditorDirty(run(s, c, { type: 'nudge', dx: 0.01, dz: 0 }))).toBe(true);
+  });
+  it('riserCount follows the step rows through toggle, add and remove', () => {
+    let s = run(fresh(c), c, { type: 'toggleSteps', value: true });
+    expect(s.draft.riserCount).toBe(16);
+    s = run(s, c, { type: 'addStep' });
+    expect(s.draft.riserCount).toBe(17);
+    s = run(s, c, { type: 'removeStep', index: 0 }, { type: 'removeStep', index: 0 });
+    expect(s.draft.riserCount).toBe(15);
+    for (let i = 0; i < 20; i++) s = run(s, c, { type: 'removeStep', index: 0 });
+    expect(s.draft.steps).toHaveLength(1);
+    expect(s.draft.riserCount).toBe(2);
+  });
+  it('toggleSteps with 2 risers over 4 m clamps the rises and shows the sum difference', () => {
+    const tall = ctx({ levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 4 }] });
+    const s = run(fresh(tall), tall, { type: 'setRiserCount', value: 2 }, { type: 'toggleSteps', value: true });
+    expect(s.draft.steps!.map((x) => x.rise)).toEqual([0.4, 0.4]);
+    const sum = stairEditorStepsSum(s, tall)!;
+    expect(sum.sum).toBeCloseTo(0.8, 9);
+    expect(sum.rise).toBeCloseTo(4, 9);
+    expect(stairEditorWarnings(s, tall).map((w) => w.code)).toContain('RISER_COUNT');
+  });
+  it('setSpaces keeps riserCount and steps while the riser stays <= 0.25 m, else re-defaults', () => {
+    const c3 = ctx({
+      levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }, { id: 'L2', sortOrder: 2, elevation: 3.0 }, { id: 'L3', sortOrder: 3, elevation: 6 }],
+      spaces: [sp('a', 'L0'), sp('b', 'L1'), sp('c', 'L2'), sp('d', 'L3')] as unknown as HomePlanInput['spaces'],
+    });
+    let s = createStairEditorState(c3, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    s = run(s, c3, { type: 'setRiserCount', value: 12 });
+    const kept = run(s, c3, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'c' }); // 3.0 / 12 = 0.25
+    expect(kept.draft.riserCount).toBe(12);
+    const redo = run(s, c3, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'd' }); // 6 / 12 = 0.5
+    expect(redo.draft.riserCount).toBe(34);
+    const withSteps = run(s, c3, { type: 'toggleSteps', value: true }, { type: 'setSpaces', lowerSpaceId: 'a', upperSpaceId: 'd' });
+    expect(withSteps.draft.steps).toHaveLength(12);
+  });
+  it('flatAfter is rejected on the last step', () => {
+    const s = run(fresh(c), c, { type: 'setRiserCount', value: 3 }, { type: 'toggleSteps', value: true }, { type: 'editStep', index: 2, patch: { flatAfter: 1 } });
+    expect(s.draft.steps![2]!.flatAfter).toBeUndefined();
+  });
+});

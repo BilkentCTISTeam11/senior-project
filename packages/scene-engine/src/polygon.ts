@@ -212,6 +212,20 @@ function convexHull(points: readonly Vec2[]): Vec2[] {
   return [...lower, ...upper];
 }
 
+/** Long-axis angle in (-π/2, π/2]; a square (|e1 - e2| < 1e-9) takes whichever of its two axes is closest to 0. */
+function longAxisAngle(ux: number, uz: number, e1: number, e2: number): number {
+  const norm = (a: number) => {
+    let r = a;
+    if (r > Math.PI / 2 + 1e-12) r -= Math.PI;
+    else if (r <= -Math.PI / 2 + 1e-12) r += Math.PI;
+    return Math.abs(r) < 1e-12 ? 0 : r;
+  };
+  const au = norm(Math.atan2(uz, ux));
+  const av = norm(Math.atan2(ux, -uz));
+  if (Math.abs(e1 - e2) < 1e-9) return Math.abs(au) <= Math.abs(av) ? au : av;
+  return e1 > e2 ? au : av;
+}
+
 /**
  * Minimum-area bounding rectangle (rotating-edge method over the convex hull; one side lies on a hull edge). Works for
  * concave polygons too (the hull bounds them). Degenerate input (fewer than 3 distinct points) gives a zero-size rect.
@@ -222,7 +236,7 @@ export function minAreaRect(polygon: readonly Vec2[]): MinAreaRect {
     const p = hull[0] ?? [0, 0];
     return { centre: [p[0], p[1]], angle: 0, length: 0, width: 0 };
   }
-  let best: { area: number; ux: number; uz: number; e1: number; e2: number; centre: Vec2 } | null = null;
+  let best: { dev: number; area: number; ux: number; uz: number; e1: number; e2: number; centre: Vec2 } | null = null;
   for (let i = 0; i < hull.length; i++) {
     const a = hull[i]!;
     const b = hull[(i + 1) % hull.length]!;
@@ -244,16 +258,16 @@ export function minAreaRect(polygon: readonly Vec2[]): MinAreaRect {
     const e1 = maxU - minU;
     const e2 = maxV - minV;
     const area = e1 * e2;
-    if (best === null || area < best.area - 1e-12) {
+    // Tie (e.g. a square, or the same rectangle from another edge): prefer the axis closest to angle 0.
+    const dev = Math.abs(longAxisAngle(ux, uz, e1, e2));
+    const tie = best !== null && Math.abs(area - best.area) <= 1e-12 && dev < best.dev - 1e-9;
+    if (best === null || area < best.area - 1e-12 || tie) {
       const cu = (minU + maxU) / 2;
       const cv = (minV + maxV) / 2;
-      best = { area, ux, uz, e1, e2, centre: [cu * ux + cv * vx, cu * uz + cv * vz] };
+      best = { dev, area, ux, uz, e1, e2, centre: [cu * ux + cv * vx, cu * uz + cv * vz] };
     }
   }
   if (best === null) return { centre: [hull[0]![0], hull[0]![1]], angle: 0, length: 0, width: 0 };
-  let angle = best.e1 >= best.e2 ? Math.atan2(best.uz, best.ux) : Math.atan2(best.ux, -best.uz);
-  if (angle > Math.PI / 2 + 1e-12) angle -= Math.PI;
-  else if (angle <= -Math.PI / 2 + 1e-12) angle += Math.PI;
-  if (Math.abs(angle) < 1e-12) angle = 0;
+  const angle = longAxisAngle(best.ux, best.uz, best.e1, best.e2);
   return { centre: best.centre, angle, length: Math.max(best.e1, best.e2), width: Math.min(best.e1, best.e2) };
 }

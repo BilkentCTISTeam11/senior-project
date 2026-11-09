@@ -48,7 +48,7 @@ export function defaultStairParams(type: StairType, rise: number, keep: Partial<
     p.turn = keep.turn ?? 'LEFT';
     p.flightSplit = clampInt(keep.flightSplit ?? n / 2, 1, n - 1);
     p.landingDepth = clamp(keep.landingDepth ?? width, 0.5, 3);
-    p.flightGap = keep.flightGap ?? 0.1;
+    p.flightGap = clamp(keep.flightGap ?? 0.1, 0, 0.5);
   }
   for (const k of ['bottomLanding', 'topLanding', 'nosing', 'openRisers', 'wallSide'] as const) {
     if (keep[k] !== undefined) (p as Record<string, unknown>)[k] = keep[k];
@@ -121,7 +121,7 @@ export function pointInOrNearPolygon(p: Vec2, polygon: readonly Vec2[], tol = ST
   return false;
 }
 
-/** Every vertex and every edge midpoint of the footprint lies inside (or within 0.02 m of) the polygon. */
+/** Every vertex and every edge midpoint (a sampled test: a concave notch narrower than half an edge could slip through) of the footprint lies inside (or within 0.02 m of) the polygon. */
 export function stairFits(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): boolean {
   if (polygon.length < 3) return false;
   const ok = Number.isFinite(lowerY) && Number.isFinite(upperY) && upperY - lowerY >= 0.1;

@@ -115,3 +115,20 @@ describe('nudge / rotate / flip', () => {
     expect(flipTurn(s, 0, 2.8)).toBe(s);
   });
 });
+
+describe('more defaults and fit', () => {
+  it('flightGap is clamped to 0..0.5', () => {
+    expect(defaultStairParams('U', 2.8, { flightGap: 2 }).flightGap).toBe(0.5);
+    expect(defaultStairParams('U', 2.8, { flightGap: -1 }).flightGap).toBe(0);
+  });
+  it('fits in a hall rotated by a negative angle', () => {
+    const a = -0.9;
+    const rot = ([x, z]: Vec2): Vec2 => [x * Math.cos(a) - z * Math.sin(a) + 6, x * Math.sin(a) + z * Math.cos(a) + 3];
+    const poly = hall.map(rot);
+    const p = defaultStairParams('STRAIGHT', 2.0, { width: 0.9 });
+    const f = fitStair(p, poly, 0, 2.0);
+    expect(f.fits).toBe(true);
+    const u = defaultStairParams('U', 2.8, { width: 0.75, riserCount: 14 });
+    expect(fitStair(u, poly, 0, 2.8).fits).toBe(true);
+  });
+});

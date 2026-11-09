@@ -112,3 +112,28 @@ describe('minAreaRect', () => {
     expect(minAreaRect([[1, 1], [2, 2]]).width).toBe(0);
   });
 });
+
+describe('minAreaRect determinism', () => {
+  it('a square gives angle 0 in either vertex order (and clockwise)', () => {
+    const sq: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    for (const poly of [sq, [...sq].reverse(), [sq[2]!, sq[3]!, sq[0]!, sq[1]!], [sq[1]!, sq[2]!, sq[3]!, sq[0]!]]) {
+      const r = minAreaRect(poly);
+      expect(r.angle).toBe(0);
+      expect(r.length).toBeCloseTo(2, 9);
+    }
+  });
+  it('a rotated square takes the axis closest to 0', () => {
+    const a = 0.3;
+    const rot = ([x, z]: [number, number]): [number, number] => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
+    expect(minAreaRect([[0, 0], [2, 0], [2, 2], [0, 2]].map((p) => rot(p as [number, number]))).angle).toBeCloseTo(0.3, 9);
+    const b = 1.2; // axes at 1.2 and -0.37: the second is closer to 0
+    const rot2 = ([x, z]: [number, number]): [number, number] => [x * Math.cos(b) - z * Math.sin(b), x * Math.sin(b) + z * Math.cos(b)];
+    expect(minAreaRect([[0, 0], [2, 0], [2, 2], [0, 2]].map((p) => rot2(p as [number, number]))).angle).toBeCloseTo(1.2 - Math.PI / 2, 9);
+  });
+  it('collinear and duplicate vertices change nothing', () => {
+    const r = minAreaRect([[0, 0], [1.5, 0], [3, 0], [3, 0], [3, 1], [3, 1.64], [0, 1.64], [0, 0.8]]);
+    expect(r.length).toBeCloseTo(3, 9);
+    expect(r.width).toBeCloseTo(1.64, 9);
+    expect(r.angle).toBe(0);
+  });
+});

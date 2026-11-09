@@ -155,7 +155,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
   const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft });
   const hasSteps = d.steps !== undefined;
   switch (action.type) {
-    case 'reset':
+    case 'reset': // back to the stored row (or to fresh defaults for a new stair), so undo-to-stored needs no history
       return createStairEditorState(ctx, {
         connection: state.stored
           ? { id: state.connectionId ?? '', spaceAId: state.stored.lowerSpaceId, spaceBId: state.stored.upperSpaceId, params: state.stored.params }
@@ -200,7 +200,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
         const steps: StairStep[] = Array.from({ length: d.riserCount }, (_, i) =>
           clampStep(i < d.riserCount - 1 ? { rise: each, going: d.treadDepth } : { rise: each }),
         );
-        return withDraft({ ...d, steps });
+        return withDraft({ ...d, steps, riserCount: clamp(steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS) });
       }
       if (!d.steps) return state;
       const goings = d.steps.slice(0, -1).map((s) => s.going ?? d.treadDepth);
@@ -215,11 +215,12 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       const last = steps[steps.length - 1]!;
       if (last.going === undefined) last.going = d.treadDepth;
       steps.push({ rise: last.rise });
-      return withDraft({ ...d, steps });
+      return withDraft({ ...d, steps, riserCount: clamp(steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS) });
     }
     case 'removeStep': {
       if (!d.steps || d.steps.length <= 1 || action.index < 0 || action.index >= d.steps.length) return state;
-      return withDraft({ ...d, steps: d.steps.filter((_, i) => i !== action.index) });
+      const steps = d.steps.filter((_, i) => i !== action.index);
+      return withDraft({ ...d, steps, riserCount: clamp(steps.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS) });
     }
     case 'editStep': {
       if (!d.steps || action.index < 0 || action.index >= d.steps.length) return state;
@@ -232,7 +233,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
         if (isLast) delete next.going; // only the last step may have no going
       } else if (p.going !== undefined && Number.isFinite(p.going)) next.going = p.going;
       if (p.flatAfter === null) delete next.flatAfter;
-      else if (p.flatAfter !== undefined && Number.isFinite(p.flatAfter)) next.flatAfter = p.flatAfter;
+      else if (p.flatAfter !== undefined && Number.isFinite(p.flatAfter) && !isLast) next.flatAfter = p.flatAfter; // the last riser lands on the floor: no flat after it
       const steps = d.steps.map((s, i) => (i === action.index ? clampStep(next) : s));
       return withDraft({ ...d, steps });
     }
@@ -242,6 +243,9 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       if (state.stored === null || state.stored.params === null) {
         const rise = stairEditorRise(next, ctx);
         if (rise && validRise(rise)) {
+          // Keep the riser count (and steps) while the new rise still gives a riser <= 0.25 m; otherwise re-default it.
+          const stillOk = d.steps !== undefined || rise.rise / d.riserCount <= 0.25 + 1e-9;
+          if (stillOk) return placeDefault({ ...next }, ctx);
           const keep: Partial<StairParams> = { ...d };
           delete keep.steps;
           delete keep.riserCount;
@@ -274,6 +278,7 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
 
 function stable(v: unknown): string {
   return JSON.stringify(v, (_k, x: unknown) => {
+    if (typeof x === 'number') return Math.round(x * 1e6) / 1e6 + 0; // 1e-6 tolerance; + 0 turns -0 into 0
     if (x && typeof x === 'object' && !Array.isArray(x)) {
       return Object.fromEntries(Object.entries(x as Record<string, unknown>).filter(([, y]) => y !== undefined).sort(([a], [b]) => a.localeCompare(b)));
     }
@@ -363,7 +368,7 @@ export function stairEditorStepsSum(state: StairEditorState, ctx: StairEditorCon
   return { sum: state.draft.steps.reduce((a, s) => a + s.rise, 0), rise: r.rise };
 }
 
-/** The request body for save, or null while the draft is invalid or unchanged. */
+/** The request body for save (params + spaces only: clients add `kind` and `baseUpdatedAt`), or null while the draft is invalid or unchanged. */
 export function stairEditorSavePayload(state: StairEditorState, ctx: StairEditorContext): { params: StairParams; spaceAId: string; spaceBId: string } | null {
   if (!stairEditorDirty(state) || !stairEditorValidation(state, ctx).ok) return null;
   return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId! };
