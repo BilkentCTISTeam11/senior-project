@@ -58,7 +58,7 @@ import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
 import { ToolbarButton } from './ToolbarButton';
-import { createSlideRig, openGlassBounds, type SlideRig } from './slidingProduct';
+import { createSlideRig, type SlideRig } from './slidingProduct';
 import { useOpenProgress } from './useOpenProgress';
 import { type SlideMode } from '@keyif/scene-engine';
 export { ToolbarButton };
@@ -780,10 +780,10 @@ export interface ModelGlass {
   /** Union bounds (x, y) of the glass meshes in the model's parent frame, or null without glass. */
   bounds: { minX: number; maxX: number; minY: number; maxY: number } | null;
   /**
-   * CV2-16g1b-1b-render: a sliding IN_FRAME model's glass bounds with its `Slide_*` parts open (its fixed pane stays glazed), for the daylight
-   * scale. Only set for such a model with glass.
+   * CV2-16g1b-1b-render: how far (m) a sliding IN_FRAME model's `Slide_*` parts move when open, only for such a model that has glass (a sürme: its
+   * fixed pane stays glazed and the strip the moving pane leaves is clear). The daylight scale reads it (`openGlazedShare`).
    */
-  openBounds?: { minX: number; maxX: number; minY: number; maxY: number } | null;
+  slideTravel?: number;
 }
 
 function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlass {
@@ -917,8 +917,8 @@ export function Model({
     });
     const rig = slideMode && slideTravel !== undefined ? createSlideRig(cloned, slideMode, slideTravel) : null;
     const glass = modelGlass(cloned, glassMeshes);
-    // A sürme keeps its fixed glazed pane when open: report the glass with the moving parts aside (IN_FRAME only; a barn or pocket door clears the hole).
-    if (rig && slideMode === 'IN_FRAME' && glass.bounds) glass.openBounds = openGlassBounds(cloned, glassMeshes, rig);
+    // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
+    if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
     return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig };
   }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel]);
   const emissionRef = useRef(emission);

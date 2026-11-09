@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { Box3, Group, type Mesh, MeshStandardMaterial, BoxGeometry, type Object3D, Mesh as ThreeMesh } from 'three';
+import { Box3, Group, MeshStandardMaterial, BoxGeometry, type Object3D, Mesh as ThreeMesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { slideTravel } from '@keyif/scene-engine';
 import { openingProductPose } from './RoomShell';
-import { createSlideRig, openGlassBounds, slidePose, slideSpecOf } from './slidingProduct';
+import { createSlideRig, doorIsOpen, slidePose, slideSpecOf } from './slidingProduct';
 import { roundTrip, slideProduct, syntheticDoorScene } from './slidingTestKit';
 
 // CV2-16g1b-1b-render: the pose of a slide product and the rig that moves the `Slide_*` nodes of a (synthetic) GLB.
@@ -187,27 +187,21 @@ describe('createSlideRig on synthetic GLBs', () => {
   });
 });
 
-describe('openGlassBounds (a sürme keeps its fixed pane)', () => {
-  it('is the union of the fixed pane and the moving pane aside, and leaves the rig shut', async () => {
-    const root = await roundTrip(syntheticDoorScene('IN_FRAME'));
-    const rig = createSlideRig(root, 'IN_FRAME', 0.9);
-    const glass: Object3D[] = [];
-    root.traverse((o) => (o as Mesh).isMesh && o.name.startsWith('Glass') && glass.push(o));
-    expect(glass).toHaveLength(2);
-    root.updateMatrixWorld(true);
-    const shut = new Box3();
-    glass.forEach((m) => shut.expandByObject(m));
-    // Shut: the two panes side by side cover x -0.89 .. 0.89.
-    expect(shut.min.x).toBeCloseTo(-0.89);
-    expect(shut.max.x).toBeCloseTo(0.89);
-    const open = openGlassBounds(root, glass, rig)!;
-    // Open: the moving pane sits over the fixed one, so only the fixed pane's span stays glazed.
-    expect(open.minX).toBeCloseTo(-0.89);
-    expect(open.maxX).toBeCloseTo(-0.01, 3);
-    expect(named(root, 'Slide_Panel').position.x).toBeCloseTo(0.45);
+describe('doorIsOpen (a stale openDoors flag)', () => {
+  const door = (swing?: string) => ({ id: 'd', swing });
+  it('a slide door is open only with a side set; every other door keeps the raw flag', () => {
+    const slide = spec('SURFACE');
+    expect(doorIsOpen(door('INWARD_LEFT'), slide, { d: true })).toBe(true);
+    expect(doorIsOpen(door('OUTWARD_RIGHT'), slide, { d: true })).toBe(true);
+    expect(doorIsOpen(door('NONE'), slide, { d: true })).toBe(false);
+    expect(doorIsOpen(door(undefined), slide, { d: true })).toBe(false);
+    expect(doorIsOpen(door('INWARD_LEFT'), slide, {})).toBe(false);
+    // Not a slide product (hinged, NULL-mode, no product): unchanged, even with swing NONE.
+    expect(doorIsOpen(door('NONE'), null, { d: true })).toBe(true);
+    expect(doorIsOpen(door('INWARD_LEFT'), null, {})).toBe(false);
   });
-  it('is null without Slide nodes or glass', () => {
-    const root = new Group();
-    expect(openGlassBounds(root, [], createSlideRig(root, 'SURFACE', 0.9))).toBeNull();
+  it('agrees with the pose rule', () => {
+    for (const swing of ['NONE', 'INWARD_LEFT', 'OUTWARD_RIGHT'])
+      expect(doorIsOpen(door(swing), spec('IN_FRAME'), { d: true })).toBe(slidePose(swing, true, spec('IN_FRAME')).open);
   });
 });

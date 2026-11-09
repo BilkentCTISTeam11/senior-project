@@ -62,7 +62,7 @@ import { useEditorStore } from '../editor.store';
 import { selectCeilingHoles } from '../ceilingHoleSelectors';
 import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
-import { slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
+import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
 import { requestLampShadowRefresh } from './lampShadows';
@@ -273,15 +273,14 @@ export function OpeningProduct({
       // The model sits on the opening's sill (y −height/2 here); shut, the leaf adds no x offset.
       const b = glass.bounds;
       // The bounds come from the unmirrored model; a mirrored (RIGHT) product shows them flipped about x = 0.
-      const place = (r: NonNullable<ModelGlass['bounds']>) => ({
-        minX: mirror ? -r.maxX : r.minX,
-        maxX: mirror ? -r.minX : r.maxX,
-        minY: r.minY - height / 2,
-        maxY: r.maxY - height / 2,
-      });
+      const minX = b && (mirror ? -b.maxX : b.minX);
+      const maxX = b && (mirror ? -b.minX : b.maxX);
       unregisterGlass.current = registerOpeningGlass(
         openingId,
-        { bounds: b && place(b), ...(glass.openBounds ? { openBounds: place(glass.openBounds) } : {}) },
+        {
+          bounds: b && { minX: minX!, maxX: maxX!, minY: b.minY - height / 2, maxY: b.maxY - height / 2 },
+          ...(glass.slideTravel !== undefined ? { slideTravel: glass.slideTravel } : {}),
+        },
         designId,
       );
     },
@@ -865,10 +864,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     const casterOf = (o: RoomOpening | StructureOpening, wall: FittedCasterInput['wall'] | undefined) => {
       const glass = openingGlass.get(o.id);
       if (!wall || !glass || !fittedIds.has(o.id)) return [];
-      const fullLeaf = o.type === 'DOOR' && !openDoors[o.id];
-      const mode = slideSpecOf(resolveOpeningProduct({ openings: sceneOpenings }, o, products)?.product)?.mode;
+      const slide = slideSpecOf(resolveOpeningProduct({ openings: sceneOpenings }, o, products)?.product);
+      // A slide door is open only with a side set (swing != NONE), like its pose: a stale `openDoors` flag changes nothing.
+      const fullLeaf = o.type === 'DOOR' && !doorIsOpen(o, slide, openDoors);
       // An open barn or pocket leaf stands aside from a frame-less hole: no jamb ring (spec section 2.4).
-      const bare = !fullLeaf && (mode === 'SURFACE' || mode === 'POCKET');
+      const bare = !fullLeaf && (slide?.mode === 'SURFACE' || slide?.mode === 'POCKET');
       return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null, bare }];
     };
     const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));

@@ -1,10 +1,9 @@
 /**
  * CV2-16g1b-1b-render (spec `CV2-16g1b-sliding-doors.md` rev 2, sections 2.2, 2.3, 9.2): how a sliding door product is posed and moved.
- * Pure three.js and engine numbers, no React: `slidePose` (mirror, travel, anchor), `createSlideRig` (the `Slide_*` nodes of a loaded model) and
- * `openGlassBounds` (a sürme's glass while open). `RoomShell.openingProductPose` is the entry the editor calls; the render components are in
+ * Pure three.js and engine numbers, no React: `slidePose` (mirror, travel, anchor) and `createSlideRig` (the `Slide_*` nodes of a loaded model). `RoomShell.openingProductPose` is the entry the editor calls; the render components are in
  * `RoomShell.tsx` (`OpeningProduct`, `SlideRail`) and `PlacedItemMesh.tsx` (`Model`).
  */
-import { Box3, type Object3D } from 'three';
+import { type Object3D } from 'three';
 import {
   openingHoleOf,
   slideSideOf,
@@ -126,20 +125,14 @@ export function createSlideRig(root: Object3D, mode: SlideMode, travel: number):
 }
 
 /**
- * A sürme keeps a glazed fixed pane when its moving pane slides over it: the glass bounds (x/y, in the model's parent frame) with the moving
- * parts open, for the daylight scale. Null unless the rig has `Slide*` nodes. Leaves the rig shut.
+ * Whether a door is drawn and lit as open. A slide product is open only with a side set (`swing != NONE`, as `slidePose`), so a stale
+ * `openDoors` flag left on a door whose swing was set to NONE changes neither its caster nor its daylight; every other door keeps the raw flag.
  */
-export function openGlassBounds(
-  root: Object3D,
-  glassMeshes: readonly Object3D[],
-  rig: SlideRig,
-): { minX: number; maxX: number; minY: number; maxY: number } | null {
-  if (!rig.nodes.length || !glassMeshes.length) return null;
-  rig.set(1);
-  root.updateMatrixWorld(true);
-  const box = new Box3();
-  for (const mesh of glassMeshes) box.expandByObject(mesh);
-  rig.set(0);
-  root.updateMatrixWorld(true);
-  return box.isEmpty() ? null : { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y };
+export function doorIsOpen(
+  opening: { id: string; swing?: string },
+  slide: SlideProductSpec | null,
+  openDoors: Readonly<Record<string, true | boolean | undefined>>,
+): boolean {
+  const flag = Boolean(openDoors[opening.id]);
+  return slide ? flag && (opening.swing ?? 'NONE') !== 'NONE' : flag;
 }

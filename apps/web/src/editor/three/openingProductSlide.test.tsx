@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
 import { useEffect } from 'react';
+import type * as UseOpenProgressModule from './useOpenProgress';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Box3, type Object3D, PerspectiveCamera } from 'three';
@@ -14,6 +15,17 @@ import { roundTrip, slideProduct, type SlideKind, syntheticDoorScene } from './s
 // the sliding animation, the engine-drawn rail and the reported glass for each of the three modes.
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));
 vi.mock('./proxyTexture', () => ({ loadProxyTexture: () => new Promise(() => {}) }));
+const progress = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('./useOpenProgress', async (original) => {
+  const actual = await original<typeof UseOpenProgressModule>();
+  return {
+    ...actual,
+    useOpenProgress: (...args: Parameters<typeof actual.useOpenProgress>) => {
+      progress.calls++;
+      return actual.useOpenProgress(...args);
+    },
+  };
+});
 const models = vi.hoisted(() => new Map<string, { scene: unknown }>());
 vi.mock('@react-three/drei', () => ({
   Edges: () => null,
@@ -227,22 +239,93 @@ describe('OpeningProduct for a slide product', () => {
     expect(leaf.max.x).toBeLessThan(maxX);
   });
 
-  it('reports a sürme glass with its open bounds (the fixed pane), flipped for a RIGHT stack, and none for a barn or pocket', async () => {
+  it('reports a sürme glass with the travel of its moving pane (shut bounds flipped for a RIGHT stack), and none for a barn or pocket', async () => {
     await mount('IN_FRAME');
     const g = probe.glass.get('door')!;
     expect(g.bounds!.minX).toBeCloseTo(-0.89);
     expect(g.bounds!.maxX).toBeCloseTo(0.89);
-    expect(g.openBounds!.minX).toBeCloseTo(-0.89);
-    expect(g.openBounds!.maxX).toBeCloseTo(-0.01);
+    expect(g.slideTravel).toBeCloseTo(0.9);
     // y is relative to the opening's centre: the model starts at the sill, -height/2.
     expect(g.bounds!.minY).toBeCloseTo(0.1 - HOLE_H / 2);
     await mount('IN_FRAME', { swing: 'INWARD_RIGHT' });
     const mirrored = probe.glass.get('door')!;
-    expect(mirrored.openBounds!.minX).toBeCloseTo(0.01);
-    expect(mirrored.openBounds!.maxX).toBeCloseTo(0.89);
+    expect(mirrored.bounds!.minX).toBeCloseTo(-0.89);
+    expect(mirrored.slideTravel).toBeCloseTo(0.9);
     for (const kind of ['SURFACE', 'POCKET'] as const) {
       await mount(kind);
-      expect(probe.glass.get('door')?.openBounds).toBeUndefined();
+      expect(probe.glass.get('door')?.slideTravel).toBeUndefined();
     }
+  });
+
+  it('stands a SURFACE leaf 0.03 off the wall face (z = 0 of the opening frame) for any wall depth; POCKET centres on the wall', async () => {
+    for (const thickness of [0.05, 0.1, 0.3]) {
+      await mount('SURFACE', { wallThickness: thickness });
+      const leaf = worldBox(find('Slide_Leaf'));
+      expect(leaf.min.z).toBeCloseTo(0.03);
+      expect(leaf.max.z).toBeCloseTo(0.07);
+      await mount('POCKET', { wallThickness: thickness });
+      const pocket = worldBox(find('Slide_Leaf'));
+      expect((pocket.min.z + pocket.max.z) / 2).toBeCloseTo(-thickness / 2);
+    }
+  });
+
+  it('two doors sharing one cached GLTF move independently: opening one leaves the other and the cached scene untouched', async () => {
+    const cached = (models.get('SURFACE.glb')!.scene as THREE.Object3D).getObjectByName('Slide_Leaf')!;
+    const baseX = cached.position.x;
+    const element = (id: string, open: boolean) => (
+      <OpeningProduct
+        key={id}
+        opening={{ id, type: 'DOOR', width: 0.9, height: HOLE_H, sillHeight: 0 }}
+        finish={{} as never}
+        url="SURFACE.glb"
+        leaf={{ swing: 'INWARD_LEFT', open }}
+        slide={slideSpecOf(slideProduct('SURFACE'))}
+      />
+    );
+    await mount('SURFACE');
+    await act(async () => root!.render(<>{element('a', true)}{element('b', false)}</>));
+    const leaves: Object3D[] = [];
+    sceneRoot().traverse((o) => o.name === 'Slide_Leaf' && leaves.push(o));
+    expect(leaves).toHaveLength(2);
+    const centres = leaves.map((l) => worldBox(l).getCenter(new THREE.Vector3()).x).sort((x, y) => x - y);
+    expect(centres[0]).toBeCloseTo(-0.95);
+    expect(centres[1]).toBeCloseTo(0);
+    expect(cached.position.x).toBe(baseX);
+    expect(leaves).not.toContain(cached);
+    // Animate the other one open too: the cached scene still holds its authored translation.
+    await act(async () => root!.render(<>{element('a', true)}{element('b', true)}</>));
+    await frame(0);
+    await frame(400);
+    expect(cached.position.x).toBe(baseX);
+  });
+
+  it('a non-slide Model (a hinged-path product) mounts no SlideMover; a slide product mounts one', async () => {
+    progress.calls = 0;
+    await act(async () => root?.unmount());
+    root = undefined;
+    await mount('POCKET');
+    expect(progress.calls).toBeGreaterThan(0);
+    progress.calls = 0;
+    canvas = document.createElement('canvas');
+    root = createRoot(canvas);
+    await root.configure({
+      gl: stubRenderer(canvas) as never,
+      camera: new PerspectiveCamera(50, 1, 0.05, 200),
+      size: SIZE,
+      frameloop: 'never',
+      events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+    });
+    await act(async () =>
+      root!.render(
+        <OpeningProduct
+          opening={{ id: 'hinged', type: 'DOOR', width: 0.9, height: HOLE_H, sillHeight: 0 }}
+          finish={{} as never}
+          url="POCKET.glb"
+          leaf={{ swing: 'INWARD_LEFT', open: true }}
+        />,
+      ),
+    );
+    expect(find('Slide_Leaf')).toBeDefined();
+    expect(progress.calls).toBe(0);
   });
 });

@@ -20,14 +20,16 @@ import {
   type DeviceTier,
   type WindowFillLight,
   windowFillLights,
+  openGlazedShare,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
-import { fittedOpeningIds } from '../openings';
+import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
 import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
 import { glassShare, useOpeningGlass } from './glazedOpenings';
+import { doorIsOpen, slideSpecOf } from './slidingProduct';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
@@ -168,12 +170,15 @@ function WindowFills({
     );
     const glazedOpenings = new Map<string, number>();
     const openGlazedOpenings = new Map<string, number>();
+    const openNow: Record<string, true> = {};
     for (const o of room.openings) {
       const share = loaded.has(o.id) ? glassShare(glass.get(o.id)!, o.width, o.height) : 0;
       if (share > 0) glazedOpenings.set(o.id, share);
-      // CV2-16g1b-1b-render: a sürme still shows its fixed glazed pane when open, so its open fill is scaled by that share.
-      const openBounds = loaded.has(o.id) ? glass.get(o.id)!.openBounds : null;
-      if (openBounds) openGlazedOpenings.set(o.id, glassShare({ bounds: openBounds }, o.width, o.height));
+      // CV2-16g1b-1b-render: a sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel: opening never lowers the fill.
+      const travel = loaded.has(o.id) ? glass.get(o.id)!.slideTravel : undefined;
+      if (share > 0 && travel !== undefined) openGlazedOpenings.set(o.id, openGlazedShare(share, travel, o.width));
+      // A slide door counts as open only with a side set (as its pose and caster), whatever a stale flag says.
+      if (doorIsOpen(o, slideSpecOf(resolveOpeningProduct(scene, o, products)?.product), openDoors)) openNow[o.id] = true;
     }
     const curtains = new Map<string, number>();
     for (const item of scene.items) {
@@ -186,7 +191,7 @@ function WindowFills({
       fittedOpeningIds: loaded,
       glazedOpenings,
       openGlazedOpenings,
-      openDoors,
+      openDoors: openNow,
       curtains,
     });
   }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass]);
