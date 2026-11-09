@@ -468,7 +468,7 @@ export interface ItemCheckContext {
  * CV2-16g1b-0, CV2-16g1b-1a-ii: the door openings (outer wall and interior wall) whose fitted product slides, with that product's opening
  * spec. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT on a SLIDING pick as "stacks left/right", so the quarter arc of
  * `doorSwingPolygon` would block floor items for nothing; its own area is the sliding clearance (`effectiveDoorClearanceOnWall`, on the
- * opening's face; an interior wall's face 0), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
+ * face the leaf hangs on: the room wall, or an interior wall's face 0, or its face 1 for a SURFACE door with an OUTWARD swing, `slideFaceOf`), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
  * - a sliding product with no `slideDepth` (the zone is empty) and
  * - a delisted product (`openingSpec.available === false`): the editor draws the procedural swinging leaf for it (`resolveOpeningProduct`),
  *   so the arc stays in validation too (CV2-16g1b-1a-i; absent `available` = available).
@@ -496,7 +496,7 @@ export function slidingDoorSpecs(
       spec.openingType === 'DOOR' &&
       (spec.slideDepth ?? 0) > 0 &&
       opening?.type === 'DOOR' &&
-      // CV2-16g1b-1a-ii review A: on an interior wall only a product WITH a slide mode has the new clearance (face 0); a NULL-mode sliding door
+      // CV2-16g1b-1a-ii review A: on an interior wall only a product WITH a slide mode has the new clearance (face 0; face 1 for an OUTWARD SURFACE door, 1c); a NULL-mode sliding door
       // there keeps its legacy quarter arc (face 0 for INWARD, face 1 for OUTWARD), as before.
       ('wallIndex' in opening || slideModeOfSpec(spec) !== null)
     )
@@ -564,7 +564,7 @@ function itemCheckContext(
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
     }
     // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
-    // CV2-16g1b-1a-ii: a sliding product has no arc; `openingProductIssues` judges its clearance on face 0.
+    // CV2-16g1b-1a-ii: a sliding product has no arc; `openingProductIssues` judges its clearance on the face it hangs on (face 0, or face 1 for an OUTWARD SURFACE door: `slideFaceOf`).
     if (o.type === 'DOOR' && o.swing !== 'NONE' && !sliding.has(o.id)) {
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
@@ -1524,7 +1524,7 @@ function openingProductIssues(
     const zones = effectiveDoorClearanceOnWall(host.faces[face]!, opening, spec);
     const wallItemClearAbove =
       opening.sillHeight + (mode === 'SURFACE' ? Math.max(opening.height, spec.height + SURFACE_RAIL_TOP) : opening.height);
-    const runs = host.faces.flatMap((face) => pocketRunZones(face, opening, spec));
+    const runs = host.faces.flatMap((hostFace) => pocketRunZones(hostFace, opening, spec));
     for (const p of placed) {
       const wallItem = p.anchor === 'WALL';
       const floorItem = p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug' && p.dims.height > SLIDE_CLEARANCE_MIN_HEIGHT;

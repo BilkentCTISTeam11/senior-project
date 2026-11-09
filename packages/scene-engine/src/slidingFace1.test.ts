@@ -71,6 +71,21 @@ describe('effectiveFit: an interior SURFACE door keeps its face', () => {
     const none = effectiveFit(s, sizeOf(s), opening('OUTWARD_LEFT', { offset: 1.5 }), ctx({ siblings: [{ offset: 0.2, width: 1.2 }, { offset: 2.6, width: 1.2 }] }));
     expect(none.blocked).toBe('NO_STACK_SPACE');
   });
+  it('a hinged OUTWARD interior door swapped to a barn lands on face 1 (OUTWARD = the other room), and a barn swapped back to hinged keeps its swing', () => {
+    // a hinged door's OUTWARD swing opens into the other room; the barn keeps that swing, so it hangs on that room's face
+    const hinged = { openingType: 'DOOR' as const, operation: 'SINGLE_LEAF' as const, width: 0.9, height: 2.1 };
+    for (const swing of ['OUTWARD_LEFT', 'OUTWARD_RIGHT']) {
+      const toBarn = effectiveFit(s, sizeOf(s), opening(swing), ctx());
+      expect(toBarn.patch, swing).toBeNull(); // the swing is kept (no `swing` in a patch)
+      expect(slideFaceOf(swing, 'SURFACE', true)).toBe(1);
+      const back = effectiveFit(hinged, hinged, opening(swing), ctx());
+      expect(back.patch, swing).toBeNull();
+      expect(back.needsSwing).toBe(false);
+    }
+    // an INWARD hinged door stays on face 0 as a barn, and a barn that was NONE gets INWARD
+    expect(effectiveFit(s, sizeOf(s), opening('INWARD_RIGHT'), ctx()).patch).toBeNull();
+    expect(slideFaceOf('INWARD_RIGHT', 'SURFACE', true)).toBe(0);
+  });
   it('a pick on NONE or INWARD still lands on face 0', () => {
     expect(effectiveFit(s, sizeOf(s), opening('NONE'), ctx()).patch).toMatchObject({ swing: 'INWARD_LEFT' });
     expect(effectiveFit(barn({ stackHint: 'RIGHT' }), sizeOf(s), opening('NONE'), ctx()).patch).toMatchObject({ swing: 'INWARD_RIGHT' });
@@ -210,5 +225,72 @@ describe('validation: a barn on face 1 of an interior wall', () => {
     const dims = new Map([['p', product(barn())]]);
     for (const swing of ['INWARD_LEFT', 'OUTWARD_LEFT'])
       expect(slidingDoorSpecs(roomOf(swing), sceneOf([]), dims).size).toBe(1);
+  });
+});
+
+// A wall turned 90 degrees (rotationY = pi/2): dir = (0, -1), normal = (1, 0), so along runs toward -z and face 0 looks +x. The world-space strip numbers
+// must still be the same along range on both faces on each face's own side, with the stack side unchanged ("seen from face 0").
+describe('clearance and validation on a wall turned 90 degrees (world space)', () => {
+  const turned = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 2.5, width: 4, depth: 0.1, rotationY: Math.PI / 2 };
+  const [t0, t1] = interiorWallFaces(turned);
+  // wall axis start (2, 4.5); door offset 1.5 (along 1.5..2.4 = z 3.0..2.1). LEFT strip along 0.5..2.45 = z 4.0..2.05, RIGHT along 1.45..3.4 = z 3.05..1.1.
+  const strips = { LEFT: [2.05, 4.0], RIGHT: [1.1, 3.05] } as const;
+  for (const side of ['LEFT', 'RIGHT'] as const)
+    it(`stack ${side}: z range equal on both faces, x on each face's own side (face 0 x 2.05..2.17, face 1 x 1.83..1.95)`, () => {
+      const a = effectiveDoorClearanceOnWall(t0, opening(`INWARD_${side}`), barn())[0]!;
+      const b = effectiveDoorClearanceOnWall(t1, opening(`OUTWARD_${side}`), barn())[0]!;
+      for (const strip of [a, b]) {
+        expect(Math.min(...zs(strip))).toBeCloseTo(strips[side][0]);
+        expect(Math.max(...zs(strip))).toBeCloseTo(strips[side][1]);
+      }
+      expect(Math.min(...xs(a))).toBeCloseTo(2.05);
+      expect(Math.max(...xs(a))).toBeCloseTo(2.17);
+      expect(Math.min(...xs(b))).toBeCloseTo(1.83);
+      expect(Math.max(...xs(b))).toBeCloseTo(1.95);
+    });
+
+  const roomOf = (swing: string): RoomDocument => ({
+    schemaVersion: 1,
+    source: 'CONFIGURATOR_RECT',
+    originClass: 'C',
+    floorPolygon: rectangularRoomPolygon(5, 5),
+    ceilingHeight: 2.7,
+    openings: [],
+    capturedObjects: [],
+    raisedAreas: [],
+    ceilingAreas: [],
+    structures: [turned],
+    structureOpenings: [{ id: 'sd', structureId: 'iw', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: swing as 'NONE' }],
+  });
+  const dims = new Map<string, ProductDims>([
+    ['p', { productId: 'p', width: 1, depth: 0.1, height: 2.2, anchorType: 'WALL', openingSpec: barn() }],
+    ['crate', { productId: 'crate', width: 0.2, depth: 0.2, height: 0.8, anchorType: 'FLOOR' }],
+  ]);
+  const scene = (items: SceneDocument['items']): SceneDocument => ({
+    schemaVersion: 1,
+    roomId: 'r',
+    items,
+    openings: [{ openingId: 'sd', productId: 'p' }],
+    floor: { key: 'floor/oak-light' },
+    defaultWall: { key: 'wall/paint-white' },
+    walls: [],
+    lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+  });
+  const crate = (id: string, x: number, z: number): SceneDocument['items'][number] => ({
+    id, productId: 'crate', variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+  });
+  const hit = (swing: string, items: SceneDocument['items']) =>
+    validateScene(roomOf(swing), scene(items), dims, { skipWalkway: true }).issues.filter((i) => i.code === 'DOOR_SLIDE_CLEARANCE').map((i) => i.itemIds[0]);
+
+  it('OUTWARD judges the x < 2 side and INWARD the x > 2 side; the stack side runs along -z the same on both', () => {
+    // z 3.6 is in the LEFT strip only (z 2.05..4.0), z 1.5 in the RIGHT strip only (1.1..3.05)
+    const faceItems = (x: number) => [crate('l', x, 3.6), crate('r', x, 1.5)];
+    expect(hit('INWARD_LEFT', faceItems(2.2))).toEqual(['l']);
+    expect(hit('INWARD_RIGHT', faceItems(2.2))).toEqual(['r']);
+    expect(hit('OUTWARD_LEFT', faceItems(1.8))).toEqual(['l']);
+    expect(hit('OUTWARD_RIGHT', faceItems(1.8))).toEqual(['r']);
+    // the other face's side is never in the strip
+    expect(hit('INWARD_LEFT', faceItems(1.8))).toEqual([]);
+    expect(hit('OUTWARD_LEFT', faceItems(2.2))).toEqual([]);
   });
 });
