@@ -96,7 +96,7 @@ GEOMETRY_RANGES = {
     ),
     "cep": (
         ("leafThickness", 0.035, 0.045), ("floorStrip", 0.005, 0.012), ("gap", 0.002, 0.006), ("pullWidth", 0.025, 0.05), ("pullLength", 0.08, 0.2),
-        ("pullInset", 0.03, 0.08), ("pullProud", 0.0005, 0.002), ("pullY", 0.9, 1.1), ("edgeRadius", 0.0005, 0.003),
+        ("pullInset", 0.015, 0.08), ("pullProud", 0.0005, 0.002), ("pullY", 0.9, 1.1), ("edgeRadius", 0.0005, 0.003),
     ),
     "surme": (
         ("frameDepth", 0.1, 0.12), ("frameFace", 0.05, 0.07), ("frameBottom", 0.03, 0.06), ("threshold", 0.02, 0.02), ("ribHeight", 0.008, 0.016),
@@ -222,6 +222,9 @@ def _validate(p):
     c_ = g["cep"]
     if c_["leafThickness"] / 2 + c_["pullProud"] > s["pocketMaxZ"]:
         raise ParamsError("geometry.cep: leaf plus pull must stay within the pocket z extent")
+    # the pull plate stays inside the leaf's edge and is fully visible on the strip of the OPEN leaf that stays in the hole (pocketPullKeep, review of 2026-11-09)
+    if not (c_["pullWidth"] / 2 <= c_["pullInset"] and c_["pullInset"] + c_["pullWidth"] / 2 <= s["pocketPullKeep"] + 1e-9):
+        raise ParamsError("geometry.cep: the pull plate must lie on the leaf and stay fully visible on the pocketPullKeep strip of the open leaf (pullInset + pullWidth / 2 <= pocketPullKeep)")
     s_ = g["surme"]
     if s_["trackOffset"] + s_["sashDepth"] / 2 > s_["frameDepth"] / 2 or s_["trackOffset"] - s_["sashDepth"] / 2 < 0.002:
         raise ParamsError("geometry.surme: the two panels must sit inside the frame depth and not touch")
@@ -307,6 +310,11 @@ def _validate(p):
         _int(a["priceTry"], f"assets[{i}].priceTry", PRICE_BAND[0], PRICE_BAND[1])
         if a["priceTry"] % 50:
             raise ParamsError(f"assets[{i}].priceTry must be a multiple of 50")
+        if a["type"] == "barn":  # the leaf overhangs the hole in height by what the gate allows (OPENING_SURFACE_OVERHANG_HEIGHT_M 0.05-0.20)
+            bg = g["barn"]
+            over = bg["leafBottom"] + bg["leafHeight"] + bg["hangerRise"] - a["height"]
+            if not (0.05 - 1e-9 <= over <= 0.20 + 1e-9):
+                raise ParamsError(f"assets[{i}]: the barn leaf overhangs the hole by {over:.4f} m in height, 0.05-0.20 expected (leafBottom + leafHeight + hangerRise - height)")
         if a["assetId"] != asset_id_of(a):
             raise ParamsError(f"assets[{i}].assetId must be {asset_id_of(a)}")
     return p

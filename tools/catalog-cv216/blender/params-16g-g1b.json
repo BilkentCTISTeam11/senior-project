@@ -102,7 +102,7 @@
       "gap": 0.003,
       "pullWidth": 0.035,
       "pullLength": 0.12,
-      "pullInset": 0.05,
+      "pullInset": 0.02,
       "pullProud": 0.001,
       "pullY": 1.0,
       "edgeRadius": 0.002
