@@ -387,3 +387,125 @@ flight. The upper plan shows the opening outline. Editing the stair moves the ho
   treads inside it solid light with the "Aşağı" arrow, stair parts outside it dashed.
 - **R11 Tests.** L and U stairs, concave room, opening touching a wall, fully inside (hole), rotated room, stair across
   two rooms, raised area under the opening, zero-area result, untouched rooms identical.
+
+---
+
+# P3-6e — Winders, the well, railings (spec rev 1, 2026-11-09)
+
+**Origin.**
+- Owner (E20, 2026-11-09): "korkuluk göremedim".
+- Owner via the M9 window (2026-11-09): "merdivenim hem spiral hem korkuluklu; merdiven arası açıklık oluşturup oraya
+  kolon koyabilmeli ya da o arayı doldurabilmeliyiz".
+- M9's research note (`renoda-m9` worktree, `docs/tasks/mobile/P3-stairs-research-2026-11-09.md`, feature/m9-1a-detector)
+  observed the owner's stair in the Yeşiltepe video:
+  - a U stair with **winders** around a **closed core**: a low curved boarded wall with a handrail on top;
+  - turned balusters and newel posts with ball finials at the start and at the turns;
+  - a wall handrail on brackets;
+  - the upper stairwell guarded by the same balustrade.
+- The note also summarises the Turkish rules (Planlı Alanlar İmar Yönetmeliği Md. 31/38) and prior art: Chief Architect
+  auto stairwell and railings, Revit computed riser/tread.
+
+**What "spiral" means here.** The owner's stair turns with winders. A true spiral (central pole) and a helical stair
+(open well) are new types, deferred to **P3-6f**.
+
+## e1. Today (verified)
+- `StairParams` (P3-6a) supports:
+  - STRAIGHT, L and U;
+  - flat landings only;
+  - `flightGap` (the well width for U);
+  - `wallSide` (stored, unused).
+- Nothing yet:
+  - no winders;
+  - no railing or newel geometry;
+  - no well modes;
+  - no regulation check (warnings are comfort guides).
+- Stairwell opening (P3-6d) is derived from the stair. It has no guard.
+
+## e2. Design
+### E1 Winders (L and U)
+- `landing: { kind: 'LANDING' | 'WINDERS', winderCount?: 2–4 per quarter turn }`, default `LANDING` (current
+  behaviour).
+- Winders replace a quarter-turn landing with pie-shaped treads that pivot on the inner corner. For U, two quarters
+  form the turn and the well sits between them.
+- The rise continues through the winders, so a riser sits on each winder.
+- Geometry per winder: the polygon between two rays from the pivot, clipped to the landing square. Its walking-line
+  going is measured on the line 0.5 × width from the inner edge.
+- Warnings:
+  - `WINDER_NARROW` when the narrow end is under 0.10 m;
+  - `WINDER_GOING` when the walking-line going is under 0.27 m.
+
+### E2 The well (U only; `flightGap` > 0)
+- `well: { mode: 'OPEN' | 'COLUMN' | 'INFILL', column?: { shape: 'SQUARE' | 'ROUND', size: 0.10–0.40 },
+  infill?: { kind: 'LOW_WALL' | 'FULL', height: 0.3–1.2 (LOW_WALL), handrailOnTop: boolean } }`, default `OPEN`.
+- **COLUMN:** a column centred in the well over the full stair height, from the lower floor to the upper slab.
+- **INFILL LOW_WALL:** a wall in the well footprint. Its top follows the nosing line plus `height`, stepping with the
+  flights and the landing or winders. It is the owner's boarded core. With `handrailOnTop`, a handrail sits on its top.
+- **INFILL FULL:** the well filled from floor to the upper slab. The stairwell opening then excludes the well.
+- The plan draws the column or infill in the well. The dollhouse draws them as meshes.
+
+### E3 Railings
+- `railings: { inner: Railing, outer: Railing, wallHandrail: 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH', newel: { at: 'NONE' | 'START' | 'TURNS' |
+  'START_TURNS', finial: 'FLAT' | 'BALL' } }`.
+- `Railing = { kind: 'NONE' | 'BALUSTER' | 'GLASS' | 'BAR', height: 0.85–1.20, spacing: 0.08–0.15 }`.
+- `inner` / `outer` are relative to the turn. For STRAIGHT they are left and right; `wallSide` decides which side
+  is against a wall and gets no railing by default.
+- **Path:**
+  - Along the open edge of each flight, offset 0.03 m inward.
+  - The height is measured vertically from the nosing line.
+  - The handrail follows the pitch and bends level over landings.
+  - Balusters are spaced at most `spacing`, one per tread minimum.
+  - Newels are placed per `newel.at`.
+- **Upper stairwell guard:** a balustrade of height ≥ 1.10 m along the stairwell opening's edges that are not the
+  stair's top edge and not along a wall (`stairwellGuard: boolean`, default true).
+- Meshes are simple primitives:
+  - balusters are boxes or cylinders with ~8 segments;
+  - the handrail is a swept rectangle;
+  - glass is a thin panel;
+  - newels are boxes with a sphere finial.
+- The plan shows the railings as a thin line along the edge.
+
+### E4 Regulation check (optional)
+- `stairCompliance(params, rise, context)` → TR items:
+  - riser ≤ 0.16 (≤ 0.18 with a lift; the user's `hasLift` toggle);
+  - going ≥ 0.27;
+  - 2a+b 0.60–0.64;
+  - width ≥ 1.00 in a dwelling;
+  - winder ends;
+  - railings ≥ 1.10 at the stairwell and landing edges;
+  - gaps ≤ 0.10.
+- Shown as a separate "Yönetmelik" section in the editor, with "uyumlu / uyumsuz / bilinmiyor" per item and a note
+  that it is a guide and the text must be verified (P3-00 §4).
+- Comfort warnings stay as they are.
+
+### E5 Editor
+- **Merdiven:** Sahanlık / Balansman, with the winder count.
+- **Göz (U):** Açık / Kolon / Dolu (alçak duvar + küpeşte or tam), with sizes.
+- **Korkuluk:**
+  - per side: type, height and spacing;
+  - duvar küpeştesi;
+  - babalar and topuz;
+  - "Üst kat boşluğunda korkuluk".
+- **Yönetmelik:** the toggle and the list.
+- All steppers, no keyboard, as in P3-6c, on web and mobile.
+
+### E6 Out of scope
+- Spiral and helical stairs (P3-6f).
+- Materials and colours from the catalogue (railing products later, with the catalogue).
+- Curved strings.
+- Stepped skirting (noted for later).
+
+## e3. Parts
+| Part | Content |
+|---|---|
+| e1 | schema (landing, well, railings, hasLift) + API e2e for the new fields |
+| e2 | engine: winders layout, well column/infill geometry, stairwell opening update, warnings + compliance |
+| e3 | engine: railing paths and meshes, stairwell guard; plan lines |
+| e4 | web + mobile editor sections, dollhouse rendering, plan drawing |
+
+## e4. Phone test (E23)
+On "Evim":
+1. Switch the U stair to winders with an infilled low wall and a handrail on top, turned balusters on the outside and
+   newels with ball finials. Check the 3D view and the plan.
+2. Switch the well to a column, then to open.
+3. Check that the upper stairwell has a 1.10 m guard.
+4. Open "Yönetmelik": the owner's 20 cm risers show as non-compliant.
