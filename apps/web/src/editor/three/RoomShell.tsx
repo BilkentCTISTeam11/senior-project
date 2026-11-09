@@ -36,7 +36,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
-import { fittedOpeningIds, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
+import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { Line } from '@react-three/drei';
 import { takeClick } from './clickGesture';
 import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
@@ -459,6 +459,7 @@ function applyAlpha(group: Group, alpha: number, modeBase = 1): void {
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const products = useEditorStore((s) => s.products);
   const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
+  const openingFinishes = scene.openings;
   const openDoors = useEditorStore((s) => s.openDoors);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
@@ -566,22 +567,23 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     () =>
       new Map(
         room.openings
-          .filter((o) => o.type === 'DOOR')
+          .filter((o) => o.type === 'DOOR' && !isSlidingDoor({ openings: openingFinishes }, o, products))
           .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
       ),
-    [room],
+    // CV2-16g1b-0: a sliding product has no arc, so the fitted products decide too.
+    [room, openingFinishes, products],
   );
   // 55-C: an interior-wall door's arc on the face it opens toward.
   const structureDoorArcs = useMemo(() => {
     const walls = new Map((room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
     return (room.structureOpenings ?? []).flatMap((o) => {
       const host = walls.get(o.structureId);
-      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host) return [];
+      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host || isSlidingDoor({ openings: openingFinishes }, o, products)) return [];
       const faces = interiorWallFaces(host);
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       return [{ id: o.id, points: swingArc(face, o, face.inwardNormal) as [number, number][] }];
     });
-  }, [room]);
+  }, [room, openingFinishes, products]);
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({
