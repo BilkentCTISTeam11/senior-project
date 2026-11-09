@@ -126,3 +126,37 @@ it('keeps floors outside the wall groups that hide with the camera', async () =>
   expect(element.querySelectorAll('group[name^="wall-"] mesh[name^="floor-"]')).toHaveLength(0);
   expect(floors()).toHaveLength(2);
 });
+
+const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 };
+const withStair = () => ({
+  ...home([space('s-a', 'l1'), space('s-c', 'l2', { elevation: 0 })]),
+  connections: [{ id: 'c1', kind: 'STAIR', spaceAId: 's-a', spaceBId: 's-c', openingAId: null, openingBId: null, stale: false, params }],
+}) as unknown as HomeDetail;
+const stairs = () => element.querySelectorAll('mesh[name="stair-c1"]');
+
+it('renders a stair mesh only when its lower level is visible, and disposes it on unmount', async () => {
+  const dispose = vi.spyOn(BufferGeometry.prototype, 'dispose');
+  await render(withStair(), 'l1');
+  expect(stairs()).toHaveLength(1);
+  expect(element.querySelector('mesh[name="stair-c1"]')!.getAttribute('class')).toBeNull();
+  const before = dispose.mock.calls.length;
+  act(() => root!.unmount());
+  expect(dispose.mock.calls.length).toBeGreaterThan(before);
+  element.remove();
+  await render(withStair(), 'l2');
+  expect(stairs()).toHaveLength(1);
+});
+
+it('leaves the stair out when its lower level is above the shown one', async () => {
+  const h = {
+    ...home([space('s-a', 'l1'), space('s-c', 'l2'), space('s-d', 'l3', { elevation: 0 })]),
+    levels: [{ id: 'l1', name: 'G', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'F', elevation: 3, sortOrder: 1 }, { id: 'l3', name: 'S', elevation: 6, sortOrder: 2 }],
+    connections: [{ id: 'c1', kind: 'STAIR', spaceAId: 's-c', spaceBId: 's-d', openingAId: null, openingBId: null, stale: false, params }],
+  } as unknown as HomeDetail;
+  await render(h, 'l1');
+  expect(stairs()).toHaveLength(0);
+  act(() => root!.unmount());
+  element.remove();
+  await render(h, 'l2');
+  expect(stairs()).toHaveLength(1);
+});

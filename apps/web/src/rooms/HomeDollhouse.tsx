@@ -4,7 +4,7 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, type BufferGeometry, type Object3D } from 'three';
-import { homeDollhouse, type DollhouseRoomGeometry, type MeshData } from '@keyif/scene-engine';
+import { homeDollhouse, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -18,6 +18,7 @@ import { roomTone, TONE_HEX } from './roomTone';
  */
 const WALL = '#dcdad5';
 const STRUCTURE = '#c9c6bf';
+const STAIR = '#bdb9b0';
 const SELECTED = '#e0a86a';
 const STEP = 1.25;
 
@@ -143,8 +144,10 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, geos, frame, selectedSpaceId, onSelect, reduced, apiRef }: {
+function Scene({ rooms, stairs, stairGeos, geos, frame, selectedSpaceId, onSelect, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
+  stairs: DollhouseStair[];
+  stairGeos: Map<string, BufferGeometry>;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
   selectedSpaceId: string | null;
@@ -219,6 +222,10 @@ function Scene({ rooms, geos, frame, selectedSpaceId, onSelect, reduced, apiRef 
         const g = geos.get(room.spaceId);
         return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} onSelect={onSelect} registry={registry} /> : null;
       })}
+      {stairs.map((s) => {
+        const g = stairGeos.get(s.connectionId);
+        return g ? <mesh key={s.connectionId} name={`stair-${s.connectionId}`} geometry={g}><Mat color={STAIR} offset /></mesh> : null;
+      })}
     </>
   );
 }
@@ -256,8 +263,11 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   const dollhouse = useMemo(() => homeDollhouse(home), [home.updatedAt]);
   const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse]);
   useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
+  const stairGeos = useMemo(() => new Map(dollhouse.stairs.filter((s) => filled(s.mesh)).map((s) => [s.connectionId, toGeometry(s.mesh)])), [dollhouse]);
+  useEffect(() => () => { for (const g of stairGeos.values()) g.dispose(); }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId), [dollhouse, home.levels, levelId]);
-  const frame = useMemo(() => frameOf(dollhouse.bounds, shown), [dollhouse, shown]);
+  const shownStairs = useMemo(() => visibleRooms(dollhouse.stairs.map((s) => ({ ...s, levelId: s.lowerLevelId })), home.levels, levelId), [dollhouse, home.levels, levelId]);
+  const frame = useMemo(() => frameOf(dollhouse.bounds, shown, shownStairs), [dollhouse, shown, shownStairs]);
   const onError = useCallback(() => setFailed(true), []);
   // The initial camera only: a later frame change is applied imperatively by the scene, and selection never moves it.
   const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: isometricPosition(frame) }));
@@ -283,7 +293,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} geos={geos} frame={frame} selectedSpaceId={selectedSpaceId} onSelect={onSelect} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} selectedSpaceId={selectedSpaceId} onSelect={onSelect} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

@@ -48,6 +48,7 @@ export function homeStairs<S extends HomePlanSpace>(
 ): HomeStair[] {
   const out: HomeStair[] = [];
   for (const c of input.connections) {
+    // STAIR rows ignore `stale` on purpose: stale concerns openings, which a stair does not use.
     if (c.kind !== 'STAIR') continue;
     const a = input.spaces.find((s) => s.id === c.spaceAId);
     const b = c.spaceBId === null ? undefined : input.spaces.find((s) => s.id === c.spaceBId);

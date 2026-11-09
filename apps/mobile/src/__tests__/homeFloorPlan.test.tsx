@@ -338,3 +338,52 @@ describe('My Rooms thumbnails', () => {
     await waitFor(() => expect(detailCalls()).toBe(2));
   });
 });
+
+describe('HomeFloorPlan stairs (P3-6b)', () => {
+  const stairParams = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 };
+  const stairHome = (params: unknown) => ({
+    ...base,
+    levels: [{ ...level('l2', 'Upstairs', 2), elevation: 2.8 }, { ...level('l1', 'Ground', 1), elevation: 0 }],
+    spaces: [space('s-a', 'l1', 0, 0, { roomType: 'LIVING' }), space('s-u', 'l2', 0, 0)],
+    connections: [{ ...connection('st1', 's-a', null, 's-u', null), kind: 'STAIR', params }],
+  }) as unknown as HomeDetail;
+
+  it('lower level: solid outline, Up label, a break, no link dot, count in the label', async () => {
+    const screen = await render(<HomeFloorPlan home={stairHome(stairParams)} />);
+    expect(screen.getByTestId('home-plan-stair-st1')).toBeTruthy();
+    expect(textOf(screen.getByTestId('home-plan-stair-label-st1'))).toBe('Up');
+    expect(screen.getByTestId('home-plan-stair-break-st1')).toBeTruthy();
+    expect(screen.getByTestId('home-plan-stair-outline-st1').props.strokeDasharray).toBeFalsy();
+    expect(screen.queryByTestId('home-plan-link-st1')).toBeNull();
+    expect(screen.getByTestId('home-floor-plan').props.accessibilityLabel).toBe('Floor plan: Ground, 1 room, 1 staircase');
+  });
+  it('upper level: Down label, dashed outline, no break', async () => {
+    const screen = await render(<HomeFloorPlan home={stairHome(stairParams)} />);
+    await act(() => { fireEvent.press(screen.getByTestId('home-plan-level-l2')); });
+    expect(textOf(screen.getByTestId('home-plan-stair-label-st1'))).toBe('Down');
+    expect(screen.queryByTestId('home-plan-stair-break-st1')).toBeNull();
+    expect(screen.getByTestId('home-floor-plan').props.accessibilityLabel).toContain('1 staircase');
+    expect(screen.getByTestId('home-plan-stair-outline-st1').props.strokeDasharray).toBeTruthy();
+  });
+  it('puts the break at the front of the first tread at or above 1.2 m (14 risers of 0.2 m)', async () => {
+    const h = stairHome(stairParams);
+    const [stair] = homePlan(h as unknown as HomePlanInput, 'l1').stairs;
+    if (stair?.role !== 'up') throw new Error('expected an up stair');
+    // Tread i (0-based) tops out at (i + 1) * 0.2 m, so the sixth tread (index 5) is the first at 1.2 m.
+    expect(stair.treadLines).toHaveLength(13);
+    expect(stair.breakLine).toEqual([stair.treadLines[5]!.a, stair.treadLines[5]!.b]);
+    expect(stair.treadLines.map((l) => l.dashed)).toEqual(stair.treadLines.map((_, i) => i > 5));
+    const screen = await render(<HomeFloorPlan home={h} />);
+    const nums = (screen.getByTestId('home-plan-stair-break-st1').props.d as string).match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)!.map(Number);
+    const first = nums.slice(0, 2), last = nums.slice(-2);
+    const a = screenOf(stair.breakLine![0] as [number, number], 'l1', h as unknown as HomePlanInput);
+    const b = screenOf(stair.breakLine![1] as [number, number], 'l1', h as unknown as HomePlanInput);
+    expect(first![0]).toBeCloseTo(a[0], 5); expect(first![1]).toBeCloseTo(a[1], 5);
+    expect(last![0]).toBeCloseTo(b[0], 5); expect(last![1]).toBeCloseTo(b[1], 5);
+  });
+  it('malformed params draw nothing', async () => {
+    const screen = await render(<HomeFloorPlan home={stairHome({ version: 1, type: 'STRAIGHT' })} />);
+    expect(screen.queryByTestId('home-plan-stair-st1')).toBeNull();
+    expect(screen.getByTestId('home-floor-plan').props.accessibilityLabel).toBe('Floor plan: Ground, 1 room');
+  });
+});

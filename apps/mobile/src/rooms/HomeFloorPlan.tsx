@@ -1,4 +1,4 @@
-import { defaultPlanLevel, homePlan, planHitTest, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, planHitTest, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -6,7 +6,7 @@ import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-nati
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedProps, useAnimatedReaction, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { Circle, G, Line, Polygon, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { colors, radii, spacing, typography } from '../theme';
 import { IconButton } from '../ui';
@@ -67,6 +67,53 @@ function DoorMarks({ door, project }: { door: PlanDoor; project: (p: Vec2) => Ve
   return <G>
     <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={6} />
     {[a, b].map((p, i) => <Line key={i} x1={p[0] + nx * tick} y1={p[1] + ny * tick} x2={p[0] - nx * tick} y2={p[1] - ny * tick} stroke={colors.ink[700]} strokeWidth={1.5} />)}
+  </G>;
+}
+
+const STAIR_STROKE = 1.5;
+
+/** P3-6b: one stair of the level (not a tap target). Zig-zag break across the width where the plan cuts the flight. */
+function StairMarks({ stair, project, t }: { stair: PlanStair; project: (p: Vec2) => Vec2; t: (key: string) => string }) {
+  const up = stair.role === 'up';
+  const ink = colors.ink[700];
+  const poly = (points: readonly Vec2[]) => points.map((p) => project(p).join(',')).join(' ');
+  const arrow = stair.arrow.map(project);
+  let head: [Vec2, Vec2, Vec2] | null = null;
+  if (arrow.length >= 2) {
+    const tip = arrow[arrow.length - 1]!, prev = arrow[arrow.length - 2]!;
+    const length = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]);
+    if (length > 0) head = arrowHead(tip, [(tip[0] - prev[0]) / length, (tip[1] - prev[1]) / length], 8, 4);
+  }
+  const [lx, ly] = project(stair.labelPoint);
+  const labelText = t(up ? 'homes.plan.stairUp' : 'homes.plan.stairDown');
+  let zigzag: string | null = null;
+  if (stair.role === 'up' && stair.breakLine) {
+    const a = project(stair.breakLine[0]), b = project(stair.breakLine[1]);
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    if (length > 0) {
+      const nx = -dy / length, ny = dx / length, steps = 6, amp = 4;
+      const pts: Vec2[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps, o = i === 0 || i === steps ? 0 : (i % 2 === 1 ? amp : -amp);
+        pts.push([a[0] + dx * k + nx * o, a[1] + dy * k + ny * o]);
+      }
+      zigzag = pts.map((p) => p.join(',')).join(' ');
+    }
+  }
+  return <G testID={`home-plan-stair-${stair.connectionId}`}>
+    <Polygon testID={`home-plan-stair-outline-${stair.connectionId}`} points={poly(stair.footprint)} fill={colors.white} fillOpacity={0.6} stroke={ink} strokeWidth={STAIR_STROKE} strokeDasharray={up ? undefined : DASH} />
+    {stair.role === 'up' && stair.treadLines.map((line, i) => {
+      const a = project(line.a), b = project(line.b);
+      return <Line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={ink} strokeWidth={STAIR_STROKE} strokeDasharray={line.dashed ? '4 3' : undefined} />;
+    })}
+    {zigzag && <Polyline testID={`home-plan-stair-break-${stair.connectionId}`} points={zigzag} fill="none" stroke={colors.ink[950]} strokeWidth={STAIR_STROKE} />}
+    {stair.role === 'down' && stair.topEdge && (() => {
+      const a = project(stair.topEdge[0]), b = project(stair.topEdge[1]);
+      return <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.ink[950]} strokeWidth={2} />;
+    })()}
+    {arrow.length >= 2 && <Polyline points={arrow.map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.emerald[700]} strokeWidth={STAIR_STROKE} />}
+    {head && <Polygon points={head.map((p) => p.join(',')).join(' ')} fill={colors.emerald[700]} />}
+    <SvgText testID={`home-plan-stair-label-${stair.connectionId}`} x={lx} y={ly - 8} textAnchor="middle" alignmentBaseline="central" fontSize={FONT - 1} fill={colors.ink[950]}>{labelText}</SvgText>
   </G>;
 }
 
@@ -171,7 +218,8 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const count = plan.rooms.filter((r) => r.placed && !r.invalid).length;
   const notPlaced = plan.rooms.filter((r) => !r.placed && !r.invalid).length;
   const label = (count === 1 ? t('homes.plan.labelOne', { level: level.name }) : t('homes.plan.label', { level: level.name, count }))
-    + (notPlaced > 0 ? t('homes.plan.labelNotPlaced', { count: notPlaced }) : '');
+    + (notPlaced > 0 ? t('homes.plan.labelNotPlaced', { count: notPlaced }) : '')
+    + (plan.stairs.length > 0 ? t('homes.plan.labelStairs', { count: plan.stairs.length }) : '');
   const drawn = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3);
   const entranceOwner = (linkId: string) => {
     const connection = home.connections.find((c) => c.id === linkId);
@@ -226,6 +274,7 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
                   <Polygon points={head.map((p) => p.join(',')).join(' ')} fill={colors.emerald[700]} />
                 </G>;
               })}
+              {plan.stairs.map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
               {drawn.map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={!room.placed} t={t} />)}
             </AnimatedGroup>
           </Svg>

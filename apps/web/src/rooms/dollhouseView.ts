@@ -35,10 +35,10 @@ export interface DollhouseFrame {
 }
 
 /** The box of the shown rooms: the home's x/z extent (stable across level switches) and the shown rooms' heights. */
-export function frameOf(bounds: DollhouseBounds | null, shown: readonly DollhouseRoomGeometry[]): DollhouseFrame {
+export function frameOf(bounds: DollhouseBounds | null, shown: readonly DollhouseRoomGeometry[], stairs: readonly { lowerY: number; upperY: number }[] = []): DollhouseFrame {
   if (!bounds || shown.length === 0) return { target: [0, 0, 0], radius: 5 };
-  const minY = Math.min(...shown.map((r) => r.transform.y - 0.1));
-  const maxY = Math.max(...shown.map((r) => r.transform.y + r.height));
+  const minY = Math.min(...shown.map((r) => r.transform.y - 0.1), ...stairs.map((s) => s.lowerY - 0.1));
+  const maxY = Math.max(...shown.map((r) => r.transform.y + r.height), ...stairs.map((s) => s.upperY));
   const dx = bounds.maxX - bounds.minX, dy = maxY - minY, dz = bounds.maxZ - bounds.minZ;
   return {
     target: [(bounds.minX + bounds.maxX) / 2, (minY + maxY) / 2, (bounds.minZ + bounds.maxZ) / 2],

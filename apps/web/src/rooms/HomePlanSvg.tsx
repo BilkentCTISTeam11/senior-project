@@ -1,7 +1,7 @@
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { homePlan, type PlanBounds, type PlanDoor, type PlanRoom } from '@keyif/scene-engine';
+import { homePlan, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
@@ -112,6 +112,48 @@ function RoomLabel({ room, project, tag, area, notPlaced }: { room: PlanRoom; pr
   );
 }
 
+/** P3-6b: one stair of the level; a design drawing from params, not focusable and not clickable. */
+function StairMarks({ stair, project, text }: { stair: PlanStair; project: (p: Vec2) => Vec2; text: string }) {
+  const up = stair.role === 'up';
+  const arrow = stair.arrow.map(project);
+  const last = arrow[arrow.length - 1], prev = arrow[arrow.length - 2];
+  let head: string | null = null;
+  if (last && prev) {
+    const dx = last[0] - prev[0], dy = last[1] - prev[1];
+    const len = Math.hypot(dx, dy);
+    if (len > 0) {
+      const ux = dx / len, uy = dy / len, s = 8, hw = 4;
+      head = [last, [last[0] - ux * s - uy * hw, last[1] - uy * s + ux * hw], [last[0] - ux * s + uy * hw, last[1] - uy * s - ux * hw]].map((p) => p.join(',')).join(' ');
+    }
+  }
+  const [lx, ly] = project(stair.labelPoint);
+  const line = (a: Vec2, b: Vec2, key: string, dashed: boolean, width = 1.5) => {
+    const pa = project(a), pb = project(b);
+    return <line key={key} x1={pa[0]} y1={pa[1]} x2={pb[0]} y2={pb[1]} className="stroke-ink-700" strokeWidth={width} strokeDasharray={dashed ? '4 3' : undefined} />;
+  };
+  return (
+    <g data-testid={`home-plan-stair-${stair.connectionId}`} data-role={stair.role} className="pointer-events-none" aria-hidden>
+      <polygon points={points(stair.footprint, project)} strokeLinejoin="round" strokeWidth={2} strokeDasharray={up ? undefined : DASH} className="fill-white/60 stroke-ink-700" />
+      {up && stair.treadLines.map((l, i) => line(l.a, l.b, `t${i}`, l.dashed))}
+      {up && stair.breakLine && <polyline points={zigzag(project(stair.breakLine[0]), project(stair.breakLine[1]))} fill="none" className="stroke-ink-950" strokeWidth={1.5} />}
+      {!up && stair.topEdge && line(stair.topEdge[0], stair.topEdge[1], 'top', false, 3)}
+      {arrow.length >= 2 && <polyline points={arrow.map((p) => p.join(',')).join(' ')} fill="none" className="stroke-emerald-700" strokeWidth={2} />}
+      {head && <polygon points={head} className="fill-emerald-700" />}
+      <text data-testid={`home-plan-stair-label-${stair.connectionId}`} x={lx} y={ly - 8} textAnchor="middle" dominantBaseline="central" fontSize={FONT - 1} className="select-none fill-ink-950">{text}</text>
+    </g>
+  );
+}
+
+/** A zig-zag cut line between two projected points. */
+function zigzag(a: Vec2, b: Vec2): string {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (!(len > 0)) return `${a.join(',')} ${b.join(',')}`;
+  const nx = -dy / len, ny = dx / len, amp = 4;
+  const mid = (k: number, side: number): Vec2 => [a[0] + dx * k + nx * amp * side, a[1] + dy * k + ny * amp * side];
+  return [a, mid(0.4, 0), mid(0.47, 1), mid(0.53, -1), mid(0.6, 0), b].map((p) => p.join(',')).join(' ');
+}
+
 export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
   home: HomeDetail;
   levelId: string;
@@ -186,7 +228,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
   const placedCount = rooms.filter((r) => r.placed).length;
   const notPlacedCount = rooms.length - placedCount;
   const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
-    + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '');
+    + (notPlacedCount > 0 ? t('homes.plan.labelNotPlaced', { count: notPlacedCount }) : '')
+    + (plan.stairs.length > 0 ? t('homes.plan.labelStairs', { count: plan.stairs.length }) : '');
   const { ppm, project } = plan.extent ? fit(plan.extent) : { ppm: 1, project: (p: Vec2): Vec2 => p };
   const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
@@ -256,6 +299,9 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect }: {
               </g>
             );
           })}
+          {plan.stairs.map((stair) => (
+            <StairMarks key={stair.connectionId} stair={stair} project={project} text={t(stair.role === 'up' ? 'homes.plan.stairUp' : 'homes.plan.stairDown')} />
+          ))}
           {plan.walls.map((wall) => {
             const a = project(wall.a), b = project(wall.b);
             return (

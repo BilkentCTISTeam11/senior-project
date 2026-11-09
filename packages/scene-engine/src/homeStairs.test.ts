@@ -82,6 +82,24 @@ describe('homePlan stairs: break line (R1)', () => {
     // Last riser of flight 1 is at u = 5 x 0.25 = 1.25.
     expect(s.breakLine![0][0]).toBeCloseTo(1 + 1.25, 9);
   });
+  it('U with 1.20 m on the mid landing: the break is flight 1 last-riser edge, flight 2 dashed', () => {
+    const [s] = homePlan(input([stairConn({ ...params, type: 'U', turn: 'LEFT', flightSplit: 6 })]), 'L0').stairs;
+    if (s!.role !== 'up') throw new Error('role');
+    expect(s.treadLines).toHaveLength(12);
+    expect(s.treadLines.slice(0, 5).every((t) => !t.dashed)).toBe(true);
+    expect(s.treadLines.slice(5).every((t) => t.dashed)).toBe(true);
+    expect(s.breakLine![0][0]).toBeCloseTo(1 + 1.25, 9);
+    expect(s.breakLine![1][0]).toBeCloseTo(1 + 1.25, 9);
+  });
+  it('steps mode with a flat at 1.20 m: the break is the front of the tread that reaches it (the flat shares its height)', () => {
+    // 6 risers of 0.2, the tread after riser 6 (at 1.2 m) has a 0.5 m flat after it, then 8 more risers.
+    const steps = Array.from({ length: 14 }, (_, i) => ({ rise: 0.2, going: 0.25, ...(i === 5 ? { flatAfter: 0.5 } : {}) }));
+    const [s] = homePlan(input([stairConn({ version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25, steps })]), 'L0').stairs;
+    if (s!.role !== 'up') throw new Error('role');
+    // Tread 6 (index 5) is the first at 1.2 m; its front is at u = 5 x 0.25.
+    expect(s.breakLine![0][0]).toBeCloseTo(1 + 1.25, 9);
+    expect(s.treadLines.map((t) => t.dashed)).toEqual(Array.from({ length: 13 }, (_, i) => i > 5));
+  });
   it('a stair under 1.2 m has no break and no dashed treads', () => {
     const low = input([stairConn({ ...params, riserCount: 5 })], [sp('a', 'L0'), sp('b', 'L1', { elevation: -1.8 })]);
     const [s] = homePlan(low, 'L0').stairs;
