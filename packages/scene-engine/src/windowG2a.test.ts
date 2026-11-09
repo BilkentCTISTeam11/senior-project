@@ -74,7 +74,8 @@ const fitted = (w: (typeof WINDOWS)[number], base: Partial<RoomOpening> = {}): R
     type: 'WINDOW',
     width: 1.2,
     height: 1.2,
-    sillHeight: 0.6,
+    // the editor's default window sill: a picked window keeps the opening's sill (CV2-16g2a section 9), so the collision test sets it explicitly
+    sillHeight: 0.9,
     offset: 2.4,
     swing: 'NONE',
     ...base,
@@ -96,13 +97,16 @@ const fitted = (w: (typeof WINDOWS)[number], base: Partial<RoomOpening> = {}): R
 };
 
 describe('PVC windows fitted into an opening (CV2-16g2a)', () => {
-  it('picking a PVC window resizes the hole to its outer size (width = nominal, height = nominal + 0.02) and sets the 0.90 sill', () => {
+  it('picking a PVC window resizes the hole to its outer size (width = nominal, height = nominal + 0.02) and keeps the sill of the opening', () => {
     for (const w of WINDOWS) {
       const o = fitted(w);
       expect(o.width).toBeCloseTo(w.width, 9);
       expect(o.height).toBeCloseTo(w.nominalHeight + 0.02, 9);
       expect(o.sillHeight).toBe(0.9);
     }
+    // the spec says 0.90, but the opening's own sill is kept (section 9)
+    for (const sill of [0.6, 1.1])
+      for (const w of WINDOWS) expect(fitted(w, { sillHeight: sill }).sillHeight).toBe(sill);
   });
 
   it('a curtain auto-rail over a fitted 1.2 / 1.5 / 1.8 m window is exactly 1.50 / 1.80 / 2.10 m', () => {
@@ -213,7 +217,7 @@ describe('PVC windows fitted into an opening (CV2-16g2a)', () => {
       swing: 'NONE',
     };
     expect(productIssues(w, unfitted)).toEqual(['OPENING_PRODUCT_MISFIT']);
-    // the picker's default opening (1.2 x 1.2, sill 0.6) is within the 5 cm fit tolerance of a 1.2 x 1.22 window: the pick resizes and sets the sill, no misfit
+    // the picker's default opening (1.2 x 1.2, sill 0.6) is within the 5 cm fit tolerance of a 1.2 x 1.22 window: the pick keeps the sill, no misfit
     expect(productIssues(WINDOWS[0], { ...unfitted, width: 1.2, height: 1.2 })).toEqual([]);
   });
 });
