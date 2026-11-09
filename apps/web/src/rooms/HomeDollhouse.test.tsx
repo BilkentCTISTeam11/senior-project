@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PerspectiveCamera, BufferGeometry } from 'three';
+import { PerspectiveCamera, BufferGeometry, TOUCH } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
 import HomeDollhouse, { type HomeDollhouseProps } from './HomeDollhouse';
-import { isometricPosition } from './dollhouseView';
+import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const gl = vi.hoisted(() => ({ fail: false, invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, cameraProp: undefined as unknown }));
+const ctl = vi.hoisted(() => ({ props: {} as Record<string, unknown>, api: undefined as undefined | { target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (o?.count === undefined ? key : `${key}:${o.count}`) }),
 }));
@@ -27,7 +28,19 @@ vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs) };
 });
-vi.mock('@react-three/drei', () => ({ OrbitControls: () => null }));
+// OrbitControls records its props and exposes a target/update pair like the real controls.
+vi.mock('@react-three/drei', async () => {
+  const React = await import('react');
+  const { Vector3: V3 } = await import('three');
+  return {
+    OrbitControls: React.forwardRef((props: Record<string, unknown>, ref) => {
+      ctl.props = props;
+      ctl.api ??= { target: new V3(), update: () => {} };
+      React.useImperativeHandle(ref, () => ctl.api!);
+      return null;
+    }),
+  };
+});
 
 const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
 const space = (id: string, levelId: string, extra: Record<string, unknown> = {}) => ({
@@ -50,10 +63,11 @@ async function render(h: HomeDetail, levelId: string, onSelect = vi.fn(), select
   await act(async () => { root!.render(<HomeDollhouse home={h} levelId={levelId} selectedSpaceId={selected} onSelect={onSelect} />); });
   return onSelect;
 }
-beforeEach(() => { gl.fail = false; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
-afterEach(() => { act(() => root?.unmount()); root = undefined; element.remove(); vi.restoreAllMocks(); });
+beforeEach(() => { gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; element.remove(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const floors = () => [...element.querySelectorAll('mesh[name^="floor-"]')].map((m) => m.getAttribute('name'));
+const roomFloors = () => floors().filter((n) => !n!.startsWith('floor-hole-'));
 
 it('draws the selected level and the lower ones, on a demand frame loop, with the room count as the label', async () => {
   await render(home(), 'l1');
@@ -120,8 +134,10 @@ it('never moves the camera when the selection changes or the home reloads with t
   expect(gl.cameraProp).toBe(prop);
   expect(gl.camera.position.equals(position)).toBe(true);
   expect(set).not.toHaveBeenCalled();
-  // A level switch changes the frame and does re-frame.
+  // A level switch changes the frame and does re-frame (a fly-to, so it starts on the next animation frame).
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   await rerender(home(), 'l2', null);
+  await act(async () => { vi.advanceTimersByTime(50); });
   expect(set).toHaveBeenCalled();
 });
 
@@ -229,7 +245,9 @@ it('R2: parameter edits (rev bumps) leave the camera alone; a different focus or
   await draftRender(draftOf(0.9), { draft: { rev: 2 }, focus: { target: { ...FOCUS.target }, radius: FOCUS.radius } });
   expect(set).not.toHaveBeenCalled();
   expect(gl.camera.position.equals(position)).toBe(true);
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   await draftRender(draftOf(0.9), { draft: { rev: 2 }, focus: { target: { x: 5, y: 1.5, z: 1.5 }, radius: 4 } });
+  await act(async () => { vi.advanceTimersByTime(50); });
   expect(set).toHaveBeenCalled();
 });
 
@@ -244,4 +262,143 @@ it('without a focus the frame comes from the rooms only: a draft bump never re-f
   await draftRender({ ...withStair(), connections: [] } as unknown as HomeDetail, { draft: { rev: 2 } });
   expect(set).not.toHaveBeenCalled();
   expect(gl.camera.position.equals(position)).toBe(true);
+});
+
+// P3-6h h2a: level mode, stair halves, highlight, fly-to, zoom and pan.
+const threeLevels = () => ({
+  ...home([space('s-a', 'l1'), space('s-c', 'l2'), space('s-d', 'l3', { elevation: 0 })]),
+  levels: [{ id: 'l1', name: 'G', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'F', elevation: 3, sortOrder: 1 }, { id: 'l3', name: 'S', elevation: 6, sortOrder: 2 }],
+  connections: [{ id: 'c1', kind: 'STAIR', spaceAId: 's-a', spaceBId: 's-c', openingAId: null, openingBId: null, stale: false, params }],
+}) as unknown as HomeDetail;
+const modeRender = async (h: HomeDetail, levelId: string, extra: Partial<HomeDollhouseProps> = {}) => {
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await act(async () => { root!.render(<HomeDollhouse home={h} levelId={levelId} selectedSpaceId={null} onSelect={vi.fn()} {...extra} />); });
+};
+
+it('levelMode only draws exactly the chosen level and the stairs starting on it; upTo is the default', async () => {
+  await modeRender(threeLevels(), 'l2', { levelMode: 'only' });
+  expect(roomFloors()).toEqual(['floor-s-c']);
+  expect(stairs()).toHaveLength(0);
+  await act(async () => { root!.render(<HomeDollhouse home={threeLevels()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} levelMode="only" />); });
+  expect(roomFloors()).toEqual(['floor-s-a']);
+  expect(stairs()).toHaveLength(1);
+  await act(async () => { root!.render(<HomeDollhouse home={threeLevels()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+  expect(roomFloors()).toEqual(['floor-s-a', 'floor-s-c']);
+  expect(stairs()).toHaveLength(1);
+});
+
+it('draws the optional meshUpper only while the stair\'s upper level is shown', async () => {
+  const withUpper = (real: typeof engine.homeDollhouseStairs) => (...a: Parameters<typeof engine.homeDollhouseStairs>) => {
+    const d = real(...a);
+    return { ...d, stairs: d.stairs.map((s) => ({ ...s, meshUpper: s.mesh })) };
+  };
+  const real = vi.mocked(engine.homeDollhouseStairs).getMockImplementation()!;
+  vi.mocked(engine.homeDollhouseStairs).mockImplementation(withUpper(real));
+  const upper = () => element.querySelectorAll('mesh[name="stair-upper-c1"]');
+  await modeRender(withStair(), 'l1', { levelMode: 'only' });
+  expect(stairs()).toHaveLength(1);
+  expect(upper()).toHaveLength(0);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} levelMode="only" />); });
+  expect(stairs()).toHaveLength(0);
+  expect(upper()).toHaveLength(0);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+  expect(stairs()).toHaveLength(1);
+  expect(upper()).toHaveLength(1);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} />); });
+  expect(upper()).toHaveLength(0);
+  vi.mocked(engine.homeDollhouseStairs).mockImplementation(real);
+});
+
+it('tints the lower room blue and the upper room amber, with a coloured slab edge, and selection still wins', async () => {
+  const color = (name: string) => element.querySelector(`mesh[name="${name}"] meshstandardmaterial`)!.getAttribute('color');
+  await modeRender(withStair(), 'l2', { highlightSpaceIds: { lower: 's-a', upper: 's-c' } });
+  expect(color('floor-s-a')).toBe(HIGHLIGHT_HEX.lower.floor);
+  expect(color('floor-s-c')).toBe(HIGHLIGHT_HEX.upper.floor);
+  expect(color('slab-edge-s-a')).toBe(HIGHLIGHT_HEX.lower.edge);
+  expect(color('slab-edge-s-c')).toBe(HIGHLIGHT_HEX.upper.edge);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId="s-a" onSelect={vi.fn()} highlightSpaceIds={{ lower: 's-a' }} />); });
+  expect(color('floor-s-a')).toBe('#e0a86a');
+  expect(color('slab-edge-s-a')).toBe(HIGHLIGHT_HEX.lower.edge);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+  expect(color('floor-s-a')).toBe('#e2ebe1');
+  expect(color('slab-edge-s-a')).toBe('#dcdad5');
+});
+
+it('zoom and pan: min distance 0.15 radius, screen-space pan, one finger rotates and two dolly-pan', async () => {
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  expect(ctl.props.enablePan).toBe(true);
+  expect(ctl.props.screenSpacePanning).toBe(true);
+  expect(ctl.props.minDistance).toBeCloseTo(FOCUS.radius * 0.15);
+  expect(ctl.props.touches).toEqual({ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN });
+  expect(element.querySelector('[data-testid="home-dollhouse"]')!.className).toContain('touch-none');
+});
+
+it('clamps the orbit target to the home bounds plus 1 m on each change and moves the camera with it', async () => {
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  const { bounds } = engine.homeDollhouseRooms(withStair());
+  const onChange = ctl.props.onChange as () => void;
+  ctl.api!.target.set(bounds!.maxX + 10, 1, bounds!.minZ - 10);
+  gl.camera.position.set(0, 5, 0);
+  act(() => onChange());
+  expect(ctl.api!.target.x).toBeCloseTo(bounds!.maxX + 1);
+  expect(ctl.api!.target.z).toBeCloseTo(bounds!.minZ - 1);
+  expect(gl.camera.position.x).toBeCloseTo(-9); // moved by the same offset as the target
+  expect(gl.camera.position.z).toBeCloseTo(9);
+});
+
+const flight = async (to: { x: number; y: number; z: number }) => {
+  const target = ctl.api!.target;
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} focus={{ target: to, radius: 4 }} />); });
+  return target;
+};
+const goal = (t: { x: number; y: number; z: number }) => isometricPosition({ target: [t.x, t.y, t.z], radius: 4 });
+
+it('flies to a new frame in 400 ms with ease-in-out, and the first mount is instant', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  expect(gl.camera.position.toArray()).toEqual(isometricPosition({ target: [2, 1.5, 1.5], radius: 4 }));
+  const next = { x: 8, y: 1.5, z: 1.5 };
+  await flight(next);
+  const start = gl.camera.position.clone();
+  expect(start.toArray()).toEqual(isometricPosition({ target: [2, 1.5, 1.5], radius: 4 })); // nothing has jumped yet
+  await act(async () => { vi.advanceTimersByTime(192); });
+  const mid = ctl.api!.target.x;
+  expect(mid).toBeGreaterThan(2);
+  expect(mid).toBeLessThan(5); // just before half time ease-in-out is still behind a linear tween's 4.7
+  await act(async () => { vi.advanceTimersByTime(300); });
+  expect(ctl.api!.target.x).toBeCloseTo(8);
+  goal(next).forEach((n, i) => expect(gl.camera.position.getComponent(i)).toBeCloseTo(n, 6));
+  expect(gl.invalidate).toHaveBeenCalled();
+});
+
+it('a new frame mid-flight starts from the current position and unmount cancels the tween', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  await flight({ x: 8, y: 1.5, z: 1.5 });
+  await act(async () => { vi.advanceTimersByTime(200); });
+  const mid = ctl.api!.target.x;
+  const second = { x: -3, y: 1.5, z: 1.5 };
+  await flight(second);
+  await act(async () => { vi.advanceTimersByTime(16); });
+  expect(Math.abs(ctl.api!.target.x - mid)).toBeLessThan(1); // continues from where it was, no jump to the first goal or the second
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(ctl.api!.target.x).toBeCloseTo(-3);
+  await flight({ x: 20, y: 1.5, z: 1.5 });
+  const before = gl.camera.position.clone();
+  act(() => root!.unmount());
+  root = undefined;
+  vi.advanceTimersByTime(1000);
+  expect(gl.camera.position.equals(before)).toBe(true);
+});
+
+it('jumps instantly under reduced motion', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
+  await modeRender(withStair(), 'l1', { focus: FOCUS });
+  const next = { x: 8, y: 1.5, z: 1.5 };
+  await flight(next);
+  expect(ctl.api!.target.x).toBeCloseTo(8);
+  goal(next).forEach((n, i) => expect(gl.camera.position.getComponent(i)).toBeCloseTo(n, 6));
 });

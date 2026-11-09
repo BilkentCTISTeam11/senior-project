@@ -3,12 +3,15 @@ import { OrbitControls } from '@react-three/drei';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DoubleSide, type BufferGeometry, type Object3D } from 'three';
-import { homeDollhouseRooms, homeDollhouseStairs, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
+import { DoubleSide, TOUCH, type BufferGeometry, type Object3D } from 'three';
+import { homeDollhouseRooms, homeDollhouseStairs, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { FOV, frameOf, isometricPosition, roomWallVisibility, visibleRooms, type DollhouseFrame } from './dollhouseView';
+import {
+  clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, upperLevelShown, visibleRooms, visibleStairs,
+  type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
+} from './dollhouseView';
 import type { HomeDetail } from './homes.api';
 import { roomTone, TONE_HEX } from './roomTone';
 
@@ -101,14 +104,17 @@ function WallGroup({ id, name, registry, children }: { id: string; name: string;
   return <group ref={ref} name={name}>{children}</group>;
 }
 
-const RoomMesh = memo(function RoomMesh({ room, geos, selected, onSelect, registry }: {
+const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight, onSelect, registry }: {
   room: DollhouseRoomGeometry;
   geos: RoomGeos;
   selected: boolean;
+  /** P3-6h: the stair's lower (blue) or upper (amber) room: a tinted floor and a coloured slab edge (not colour alone). */
+  highlight: 'lower' | 'upper' | null;
   onSelect: (spaceId: string) => void;
   registry: MutableRefObject<Registry>;
 }) {
-  const floorColor = selected ? SELECTED : TONE_HEX[roomTone(room)];
+  const floorColor = selected ? SELECTED : highlight ? HIGHLIGHT_HEX[highlight].floor : TONE_HEX[roomTone(room)];
+  const edgeColor = highlight ? HIGHLIGHT_HEX[highlight].edge : WALL;
   const t = room.transform;
   // Wall groups are shown or hidden imperatively (`visible`) by the scene on camera change: no React render per frame.
   return (
@@ -116,7 +122,7 @@ const RoomMesh = memo(function RoomMesh({ room, geos, selected, onSelect, regist
       <mesh name={`floor-${room.spaceId}`} geometry={geos.floor} onClick={(e) => { if (e.delta > 4) return; e.stopPropagation(); onSelect(room.spaceId); }}>
         <Mat color={floorColor} offset />
       </mesh>
-      <mesh geometry={geos.floorEdge}><Mat color={WALL} /></mesh>
+      <mesh name={`slab-edge-${room.spaceId}`} geometry={geos.floorEdge}><Mat color={edgeColor} /></mesh>
       <mesh geometry={geos.floorBottom}><Mat color={WALL} /></mesh>
       {geos.floorHoleSides && <mesh name={`floor-hole-${room.spaceId}`} geometry={geos.floorHoleSides}><Mat color={floorColor} offset /></mesh>}
       {geos.raisedTops.map((g, i) => <mesh key={`rt${i}`} geometry={g}><Mat color={floorColor} offset /></mesh>)}
@@ -142,18 +148,27 @@ const RoomMesh = memo(function RoomMesh({ room, geos, selected, onSelect, regist
   );
 });
 
+/** A stair as the dollhouse draws it: the optional `meshUpper` (the stairwell guard, split by the engine) is drawn only when the upper level shows. */
+type DrawnStair = DollhouseStair & { meshUpper?: MeshData };
+interface StairGeos {
+  main: BufferGeometry | null;
+  upper: BufferGeometry | null;
+}
+
 interface ZoomApi {
   zoom: (factor: number) => void;
   reset: () => void;
 }
 
-function Scene({ rooms, stairs, stairGeos, geos, frame, selectedSpaceId, onSelect, reduced, apiRef }: {
+function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId, highlightSpaceIds, onSelect, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
-  stairs: DollhouseStair[];
-  stairGeos: Map<string, BufferGeometry>;
+  stairs: { stair: DrawnStair; showUpper: boolean }[];
+  stairGeos: Map<string, StairGeos>;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
+  bounds: DollhouseBounds | null;
   selectedSpaceId: string | null;
+  highlightSpaceIds: HighlightSpaceIds | undefined;
   onSelect: (spaceId: string) => void;
   reduced: boolean;
   apiRef: MutableRefObject<ZoomApi | null>;
@@ -163,7 +178,7 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, selectedSpaceId, onSelec
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const registry = useRef<Registry>(new Map());
   const previous = useRef(new Map<string, boolean[]>());
-  const minDistance = frame.radius * 0.4;
+  const minDistance = frame.radius * 0.15;
   const maxDistance = frame.radius * 5;
 
   const applyVisibility = useCallback(() => {
@@ -175,19 +190,69 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, selectedSpaceId, onSelec
     invalidate();
   }, [rooms, camera, invalidate]);
 
+  const tween = useRef<number | null>(null);
+  const cancelTween = useCallback(() => {
+    if (tween.current !== null) cancelAnimationFrame(tween.current);
+    tween.current = null;
+  }, []);
+
   const reset = useCallback(() => {
+    cancelTween();
     const [x, y, z] = isometricPosition(frame);
     camera.position.set(x, y, z);
     controls.current?.target.set(...frame.target);
     controls.current?.update();
     camera.lookAt(...frame.target);
     applyVisibility();
-  }, [camera, frame, applyVisibility]);
+  }, [camera, frame, applyVisibility, cancelTween]);
 
-  // Re-frame on mount and when the shown levels change; rooms re-apply the cut-away when they change.
+  /** P3-6h: tween the camera and the orbit target to the new frame (400 ms, ease-in-out), starting from where they are now. */
+  const flyTo = useCallback(() => {
+    cancelTween();
+    const target = controls.current?.target;
+    const from: CameraFrame = {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: target ? [target.x, target.y, target.z] : frame.target,
+    };
+    const to: CameraFrame = { position: isometricPosition(frame), target: frame.target };
+    let start: number | null = null;
+    const step = (now: number) => {
+      start ??= now;
+      const t = Math.min(1, (now - start) / FLY_MS);
+      const pose = lerpFrame(from, to, easeInOut(t));
+      camera.position.set(...pose.position);
+      controls.current?.target.set(...pose.target);
+      controls.current?.update();
+      camera.lookAt(...pose.target);
+      applyVisibility();
+      tween.current = t < 1 ? requestAnimationFrame(step) : null;
+    };
+    tween.current = requestAnimationFrame(step);
+  }, [camera, frame, applyVisibility, cancelTween]);
+
+  // Frame on mount (instant); when the shown levels or the focus change fly there, unless reduced motion asks for a jump.
+  const mounted = useRef(false);
+  useEffect(() => cancelTween, [cancelTween]);
   const frameKey = [...frame.target, frame.radius].map((n) => n.toFixed(3)).join('|');
-  useLayoutEffect(() => { reset(); }, [frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!mounted.current || reduced) reset();
+    else flyTo();
+    mounted.current = true;
+  }, [frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { applyVisibility(); }, [applyVisibility]);
+
+  // Pan stays near the home: the target is clamped to its box plus 1 m, and the camera moves by the same amount.
+  const onChange = useCallback(() => {
+    const target = controls.current?.target;
+    if (target) {
+      const [x, y, z] = clampTarget([target.x, target.y, target.z], bounds, 1);
+      if (x !== target.x || y !== target.y || z !== target.z) {
+        camera.position.set(camera.position.x + x - target.x, camera.position.y + y - target.y, camera.position.z + z - target.z);
+        target.set(x, y, z);
+      }
+    }
+    applyVisibility();
+  }, [bounds, camera, applyVisibility]);
 
   useEffect(() => {
     apiRef.current = {
@@ -213,21 +278,29 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, selectedSpaceId, onSelec
       <OrbitControls
         ref={controls}
         makeDefault
-        enablePan={false}
+        enablePan
+        screenSpacePanning
+        touches={{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
         enableDamping={!reduced}
         minPolarAngle={(10 * Math.PI) / 180}
         maxPolarAngle={(85 * Math.PI) / 180}
         minDistance={minDistance}
         maxDistance={maxDistance}
-        onChange={applyVisibility}
+        onChange={onChange}
       />
       {rooms.map((room) => {
         const g = geos.get(room.spaceId);
-        return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} onSelect={onSelect} registry={registry} /> : null;
+        return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} /> : null;
       })}
-      {stairs.map((s) => {
-        const g = stairGeos.get(s.connectionId);
-        return g ? <mesh key={s.connectionId} name={`stair-${s.connectionId}`} geometry={g}><Mat color={STAIR} offset /></mesh> : null;
+      {stairs.map(({ stair, showUpper }) => {
+        const g = stairGeos.get(stair.connectionId);
+        if (!g) return null;
+        return (
+          <group key={stair.connectionId}>
+            {g.main && <mesh name={`stair-${stair.connectionId}`} geometry={g.main}><Mat color={STAIR} offset /></mesh>}
+            {showUpper && g.upper && <mesh name={`stair-upper-${stair.connectionId}`} geometry={g.upper}><Mat color={STAIR} offset /></mesh>}
+          </group>
+        );
       })}
     </>
   );
@@ -261,9 +334,13 @@ export interface HomeDollhouseProps {
   draft?: { rev: number };
   /** P3-6g R2: the camera frame from stable inputs (home frame, metres); re-framed only when its values change or on reset. */
   focus?: { target: { x: number; y: number; z: number }; radius: number };
+  /** P3-6h: `upTo` (default) draws the chosen level and those below; `only` draws exactly that level (and the stairs starting on it). */
+  levelMode?: LevelMode;
+  /** P3-6h: the stair's lower room (blue) and upper room (amber) are tinted, with a coloured slab edge. */
+  highlightSpaceIds?: HighlightSpaceIds;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -288,10 +365,21 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     return { geos: map, owned: own };
   }, [dollhouse, roomsCtx, baseGeos]);
   useEffect(() => () => { for (const g of owned) for (const geo of g.all) geo.dispose(); }, [owned]);
-  const stairGeos = useMemo(() => new Map(dollhouse.stairs.filter((s) => filled(s.mesh)).map((s) => [s.connectionId, toGeometry(s.mesh)])), [dollhouse]);
-  useEffect(() => () => { for (const g of stairGeos.values()) g.dispose(); }, [stairGeos]);
-  const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId), [dollhouse, home.levels, levelId]);
-  const shownStairs = useMemo(() => visibleRooms(dollhouse.stairs.map((s) => ({ ...s, levelId: s.lowerLevelId })), home.levels, levelId), [dollhouse, home.levels, levelId]);
+  const stairGeos = useMemo(() => {
+    const map = new Map<string, StairGeos>();
+    for (const s of dollhouse.stairs as DrawnStair[]) {
+      const main = filled(s.mesh) ? toGeometry(s.mesh) : null;
+      const upper = s.meshUpper && filled(s.meshUpper) ? toGeometry(s.meshUpper) : null;
+      if (main || upper) map.set(s.connectionId, { main, upper });
+    }
+    return map;
+  }, [dollhouse]);
+  useEffect(() => () => { for (const g of stairGeos.values()) { g.main?.dispose(); g.upper?.dispose(); } }, [stairGeos]);
+  const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId, levelMode), [dollhouse, home.levels, levelId, levelMode]);
+  const shownStairs = useMemo(
+    () => visibleStairs(dollhouse.stairs as DrawnStair[], home.levels, levelId, levelMode).map((stair) => ({ stair, showUpper: upperLevelShown(stair, home.levels, levelId, levelMode) })),
+    [dollhouse, home.levels, levelId, levelMode],
+  );
   const fx = focus?.target.x, fy = focus?.target.y, fz = focus?.target.z, fr = focus?.radius;
   const frame = useMemo<DollhouseFrame>(
     () => (fx !== undefined && fy !== undefined && fz !== undefined && fr !== undefined ? { target: [fx, fy, fz], radius: fr } : frameOf(roomsCtx.bounds, shown)),
@@ -323,7 +411,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} selectedSpaceId={selectedSpaceId} onSelect={onSelect} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

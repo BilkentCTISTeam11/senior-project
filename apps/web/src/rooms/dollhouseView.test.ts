@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { spaceToHome } from '@keyif/scene-schema';
-import { frameOf, isometricPosition, roomWallVisibility, visibleRooms } from './dollhouseView';
+import { clampTarget, easeInOut, frameOf, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, upperLevelShown, visibleRooms, visibleStairs } from './dollhouseView';
 
 const rect: [number, number][] = [[0, 0], [4, 0], [4, 3], [0, 3]];
 const space = (id: string, over: Partial<Omit<DollhouseSpace, 'room'>> = {}): DollhouseSpace => ({
@@ -78,5 +78,70 @@ describe('frame', () => {
   });
   it('falls back to a default frame without rooms', () => {
     expect(frameOf(null, [])).toEqual({ target: [0, 0, 0], radius: 5 });
+  });
+});
+
+describe('P3-6h level mode', () => {
+  const rooms = [{ levelId: 'L0' }, { levelId: 'L1' }, { levelId: 'L2' }];
+  it('only shows exactly the chosen level; upTo (the default) keeps the lower ones too', () => {
+    expect(visibleRooms(rooms, levels, 'L1', 'only').map((r) => r.levelId)).toEqual(['L1']);
+    expect(visibleRooms(rooms, levels, 'L1', 'upTo').map((r) => r.levelId)).toEqual(['L0', 'L1']);
+    expect(visibleRooms(rooms, levels, 'L1')).toEqual(visibleRooms(rooms, levels, 'L1', 'upTo'));
+    expect(visibleRooms(rooms, levels, 'nope', 'only')).toEqual([]);
+  });
+  const stairs = [{ id: 'a', lowerLevelId: 'L0', upperLevelId: 'L1' }, { id: 'b', lowerLevelId: 'L1', upperLevelId: 'L2' }];
+  it('only shows the stairs whose lower level is the chosen one', () => {
+    expect(visibleStairs(stairs, levels, 'L1', 'only').map((s) => s.id)).toEqual(['b']);
+    expect(visibleStairs(stairs, levels, 'L1').map((s) => s.id)).toEqual(['a', 'b']);
+    expect(visibleStairs(stairs, levels, 'L0', 'only').map((s) => s.id)).toEqual(['a']);
+  });
+  it('the upper half of a stair shows only when its upper level is shown', () => {
+    expect(upperLevelShown(stairs[0]!, levels, 'L0', 'only')).toBe(false);
+    expect(upperLevelShown(stairs[0]!, levels, 'L1', 'only')).toBe(true);
+    expect(upperLevelShown(stairs[0]!, levels, 'L0')).toBe(false);
+    expect(upperLevelShown(stairs[0]!, levels, 'L2')).toBe(true);
+  });
+});
+
+describe('P3-6h highlight', () => {
+  it('picks lower, upper or none; the lower wins when both are the same room', () => {
+    expect(highlightOf('a', { lower: 'a', upper: 'b' })).toBe('lower');
+    expect(highlightOf('b', { lower: 'a', upper: 'b' })).toBe('upper');
+    expect(highlightOf('c', { lower: 'a', upper: 'b' })).toBeNull();
+    expect(highlightOf('a', undefined)).toBeNull();
+    expect(highlightOf('a', { lower: 'a', upper: 'a' })).toBe('lower');
+  });
+});
+
+describe('P3-6h fly-to tween', () => {
+  const from = { position: [0, 0, 0] as [number, number, number], target: [0, 2, 4] as [number, number, number] };
+  const to = { position: [10, 20, 30] as [number, number, number], target: [4, 2, 0] as [number, number, number] };
+  it('easeInOut runs 0 to 1, is symmetric and clamps', () => {
+    expect(easeInOut(0)).toBe(0);
+    expect(easeInOut(1)).toBe(1);
+    expect(easeInOut(0.5)).toBeCloseTo(0.5);
+    expect(easeInOut(0.25)).toBeLessThan(0.25);
+    expect(easeInOut(0.75)).toBeGreaterThan(0.75);
+    expect(easeInOut(0.2) + easeInOut(0.8)).toBeCloseTo(1);
+    expect(easeInOut(-1)).toBe(0);
+    expect(easeInOut(2)).toBe(1);
+  });
+  it('lerpFrame reaches both ends and blends position and target', () => {
+    expect(lerpFrame(from, to, 0)).toEqual(from);
+    expect(lerpFrame(from, to, 1)).toEqual(to);
+    expect(lerpFrame(from, to, 0.5)).toEqual({ position: [5, 10, 15], target: [2, 2, 2] });
+  });
+});
+
+describe('P3-6h clampTarget', () => {
+  const bounds = { minX: 0, minY: 0, minZ: 0, maxX: 10, maxY: 6, maxZ: 8 };
+  it('limits the target to the home box plus the margin on every axis', () => {
+    expect(clampTarget([5, 3, 4], bounds)).toEqual([5, 3, 4]);
+    expect(clampTarget([-20, -20, -20], bounds)).toEqual([-1, -1, -1]);
+    expect(clampTarget([50, 50, 50], bounds)).toEqual([11, 7, 9]);
+    expect(clampTarget([10.5, 6.5, 8.5], bounds, 0)).toEqual([10, 6, 8]);
+  });
+  it('leaves the target alone without bounds', () => {
+    expect(clampTarget([99, 99, 99], null)).toEqual([99, 99, 99]);
   });
 });

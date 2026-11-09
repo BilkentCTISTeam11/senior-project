@@ -3,16 +3,89 @@ import { homeToSpace } from '@keyif/scene-schema';
 
 /** Pure helpers of the 3D home view (kept out of the lazy chunk's three.js code so they test without WebGL). */
 
-/** The selected level and the ones below it (by `sortOrder`); an unknown level shows nothing. */
+/** `upTo`: the chosen level and the ones below it (default); `only`: exactly the chosen level. */
+export type LevelMode = 'upTo' | 'only';
+
+/** The selected level (`only`) or it and the ones below it (`upTo`, by `sortOrder`); an unknown level shows nothing. */
 export function visibleRooms<R extends { levelId: string }>(
   rooms: readonly R[],
   levels: readonly { id: string; sortOrder: number }[],
   levelId: string,
+  levelMode: LevelMode = 'upTo',
 ): R[] {
   const top = levels.find((l) => l.id === levelId);
   if (!top) return [];
+  if (levelMode === 'only') return rooms.filter((r) => r.levelId === levelId);
   const order = new Map(levels.map((l) => [l.id, l.sortOrder]));
   return rooms.filter((r) => (order.get(r.levelId) ?? Infinity) <= top.sortOrder);
+}
+
+/** The stairs shown for the chosen level: `upTo` those whose lower level is at or below it, `only` those starting on it. */
+export function visibleStairs<S extends { lowerLevelId: string }>(
+  stairs: readonly S[],
+  levels: readonly { id: string; sortOrder: number }[],
+  levelId: string,
+  levelMode: LevelMode = 'upTo',
+): S[] {
+  return visibleRooms(stairs.map((s) => ({ s, levelId: s.lowerLevelId })), levels, levelId, levelMode).map((r) => r.s);
+}
+
+/** Whether a stair's upper level is shown (the optional `meshUpper` part is drawn only then). */
+export function upperLevelShown(
+  stair: { upperLevelId: string },
+  levels: readonly { id: string; sortOrder: number }[],
+  levelId: string,
+  levelMode: LevelMode = 'upTo',
+): boolean {
+  return visibleRooms([{ levelId: stair.upperLevelId }], levels, levelId, levelMode).length > 0;
+}
+
+/** Highlight colours for the lower (blue) and upper (amber) room of a stair: a tint for the floor and a stronger edge. */
+export const HIGHLIGHT_HEX = {
+  lower: { floor: '#bcd7f2', edge: '#2f7fd0' },
+  upper: { floor: '#f6d9a0', edge: '#d98a0a' },
+} as const;
+
+export interface HighlightSpaceIds {
+  lower?: string;
+  upper?: string;
+}
+
+/** Which highlight a room gets; a room that is both lower and upper (same id) shows the lower one. */
+export function highlightOf(spaceId: string, ids: HighlightSpaceIds | undefined): 'lower' | 'upper' | null {
+  if (!ids) return null;
+  if (ids.lower === spaceId) return 'lower';
+  if (ids.upper === spaceId) return 'upper';
+  return null;
+}
+
+/** A camera pose: position and orbit target (home frame, metres). */
+export interface CameraFrame {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export const FLY_MS = 400;
+
+/** Ease-in-out (cubic), t clamped to 0..1. */
+export function easeInOut(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+/** Linear blend of two camera poses; `t` is already eased (0 = from, 1 = to). */
+export function lerpFrame(from: CameraFrame, to: CameraFrame, t: number): CameraFrame {
+  const mix = (a: [number, number, number], b: [number, number, number]): [number, number, number] => [
+    a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t,
+  ];
+  return { position: mix(from.position, to.position), target: mix(from.target, to.target) };
+}
+
+/** The orbit target limited to the home's box plus `margin` metres on each side (pan stays near the home). */
+export function clampTarget(target: readonly [number, number, number], bounds: DollhouseBounds | null, margin = 1): [number, number, number] {
+  if (!bounds) return [target[0], target[1], target[2]];
+  const c = (v: number, lo: number, hi: number) => Math.min(hi + margin, Math.max(lo - margin, v));
+  return [c(target[0], bounds.minX, bounds.maxX), c(target[1], bounds.minY, bounds.maxY), c(target[2], bounds.minZ, bounds.maxZ)];
 }
 
 /**
