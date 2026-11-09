@@ -47,11 +47,36 @@ export const stackSideOfSwing = (swing: string): SlideSide | null => (swing === 
 export const effectiveStackSide = (swing: string, spec: Pick<SlideProductSpec, 'stackHint'>): SlideSide => slideSideOf(swing, spec.stackHint);
 
 /**
+ * CV2-16g1b-1c: whether a door gets the face choice ("Bu yüz" / "Diğer yüz"): only a SURFACE (barn) leaf hanging on an INTERIOR wall, which has a
+ * second face (`slideFaceOf` in the engine: `OUTWARD_*` is face 1). `opening` is any opening; an interior-wall one carries `structureId`.
+ */
+export const slideFaceChoice = (spec: Pick<SlideProductSpec, 'mode'> | null | undefined, opening: object): boolean =>
+  spec?.mode === 'SURFACE' && 'structureId' in opening;
+
+/** The face a swing hangs the leaf on, as the engine reads it for a face choice: `OUTWARD_*` is face 1 (the other face), else face 0. */
+export const faceOfSwing = (swing: string): 0 | 1 => (swing.startsWith('OUTWARD') ? 1 : 0);
+
+/**
  * What pressing a stack-side button does: `null` when the door already stacks that way with a real side (`INWARD_*`, or an `OUTWARD_*` that
  * the engine reads as the same side: saving would be a no-op), else the swing to save (`INWARD_<side>`; from `NONE` too, which sets the side).
+ * CV2-16g1b-1c: with `faceChoice` the face is kept (an `OUTWARD_*` door saves `OUTWARD_<side>`: the side is a different thing from the face).
  */
-export const stackSideAction = (swing: string, side: SlideSide): `INWARD_${SlideSide}` | null =>
-  swing !== 'NONE' && stackSideOfSwing(swing) === side ? null : `INWARD_${side}`;
+export const stackSideAction = (swing: string, side: SlideSide, faceChoice = false): `${'INWARD' | 'OUTWARD'}_${SlideSide}` | null => {
+  const prefix = faceChoice && faceOfSwing(swing) === 1 ? 'OUTWARD' : 'INWARD';
+  const target = `${prefix}_${side}` as const;
+  if (faceChoice) return swing === target ? null : target;
+  return swing !== 'NONE' && stackSideOfSwing(swing) === side ? null : target;
+};
+
+/**
+ * CV2-16g1b-1c: what pressing a face button does (only where `slideFaceChoice`): the swing that hangs the leaf on that face while keeping the
+ * stack side as the render reads it (`effectiveStackSide`: the swing's side, with `NONE` the product's `stackHint`, else LEFT; seen from face 0
+ * on both faces). `null` when the door already hangs there with a side set. From `NONE` it sets the face and that side.
+ */
+export const faceAction = (swing: string, face: 0 | 1, spec: Pick<SlideProductSpec, 'stackHint'>): `${'INWARD' | 'OUTWARD'}_${SlideSide}` | null => {
+  const target = `${face === 1 ? 'OUTWARD' : 'INWARD'}_${effectiveStackSide(swing, spec)}` as const;
+  return swing === target ? null : target;
+};
 
 export type OperationFacet = 'ALL' | 'HINGED' | 'SLIDING';
 export type SlideFacet = 'ALL' | SlideMode;

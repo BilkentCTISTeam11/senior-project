@@ -35,7 +35,7 @@ import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
 import { type EditorProduct } from '../editor.api';
 import { type SlideProductSpec } from '../three/slidingProduct';
-import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
+import { effectiveStackSide, faceAction, faceOfSwing, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -485,7 +485,7 @@ function OpeningLook({
   // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
   const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
   /* eslint-disable react-hooks/exhaustive-deps */
-  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, siblingsKey]);
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, context.interiorWall, siblingsKey]);
   const stableOpening = useMemo(
     () => ({ ...opening, type: 'DOOR' as const }),
     [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
@@ -541,6 +541,8 @@ function DoorSwingControls({
   const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
   const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
   const stackSide = slide ? effectiveStackSide(door.swing, slide) : null;
+  // CV2-16g1b-1c: a barn on an interior wall can hang on either face; LEFT/RIGHT stays "seen from face 0".
+  const faceChoice = slideFaceChoice(slide, door);
   return (
     <>
       <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
@@ -553,7 +555,7 @@ function DoorSwingControls({
                 disabled={busy || sideBlocks?.[side] != null}
                 title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
                 onClick={() => {
-                  const swing = stackSideAction(door.swing, side);
+                  const swing = stackSideAction(door.swing, side, faceChoice);
                   if (!swing) return;
                   if (isDraft) setOpeningDraftSwing(swing);
                   else onSave(swing);
@@ -573,6 +575,28 @@ function DoorSwingControls({
               </Chip>
             ))}
       </ChipRow>
+      {slide && faceChoice && (
+        <>
+          <p className="mt-2 text-xs text-ink-500">{t('editor.slideFace.title')}</p>
+          <ChipRow className="mt-1">
+            {([0, 1] as const).map((face) => (
+              <Chip
+                key={face}
+                active={faceOfSwing(door.swing) === face}
+                disabled={busy}
+                onClick={() => {
+                  const swing = faceAction(door.swing, face, slide);
+                  if (!swing) return;
+                  if (isDraft) setOpeningDraftSwing(swing);
+                  else onSave(swing);
+                }}
+              >
+                {t(face === 0 ? 'editor.slideFace.near' : 'editor.slideFace.far')}
+              </Chip>
+            ))}
+          </ChipRow>
+        </>
+      )}
       {slide &&
         (['LEFT', 'RIGHT'] as const)
           .filter((side) => sideBlocks?.[side])
@@ -1079,7 +1103,7 @@ function OpeningsTab() {
                 )}
                 <OpeningLook
                   opening={o}
-                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o), ...(inInteriorWall(o) ? { interiorWall: true } : {}) }}
                   fitted={fitted}
                   isDraft={isDraft}
                 >
@@ -1129,7 +1153,7 @@ function OpeningsTab() {
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker
                     opening={{ ...o, type: o.type }}
-                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o), ...(inInteriorWall(o) ? { interiorWall: true } : {}) }}
                     apply={(product, patch) => pickProduct(o, product, patch)}
                     interiorWallId={inInteriorWall(o) ? o.structureId : undefined}
                     otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}

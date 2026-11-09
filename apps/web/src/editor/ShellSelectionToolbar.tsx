@@ -22,7 +22,7 @@ import { ToolbarButton } from './three/PlacedItemMesh';
 import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
 import { resolveOpeningProduct } from './openings';
 import { openingFitContext } from './newRoomDefaults';
-import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
+import { effectiveStackSide, faceAction, faceOfSwing, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
 import { focusEditorMenu } from './capturedAccessibility';
 
 /**
@@ -150,6 +150,12 @@ function OpeningActions({ id }: { id: string }) {
   // other door (hinged, no product, a NULL-mode SLIDING product) keeps today's three.
   const slide = opening.type === 'DOOR' && scene ? slideProductSpec(resolveOpeningProduct(scene, opening, products)?.product) : null;
   const sideBlocks = slide && room ? slideSideBlocks(slide, opening, openingFitContext(room, opening)) : null;
+  // CV2-16g1b-1c: a barn on an interior wall can hang on either face (OUTWARD_* = the other face); LEFT/RIGHT stays "seen from face 0".
+  const faceChoice = slideFaceChoice(slide, opening);
+  const faces = [
+    { face: 0 as const, label: t('editor.slideFace.near'), icon: <LogIn className="size-4" aria-hidden /> },
+    { face: 1 as const, label: t('editor.slideFace.far'), icon: <LogOut className="size-4" aria-hidden /> },
+  ];
   const target = { kind: 'opening' as const, id };
   // One busy state: a swing save and a removal never run at the same time.
   const busy = pending || removing;
@@ -198,7 +204,7 @@ function OpeningActions({ id }: { id: string }) {
                   unavailable={busy ? t('common.loading') : sideBlocks?.[s.side] ? t('editor.openingNoStackSpace') : undefined}
                   onClick={() => {
                     // The side the door already stacks to (an OUTWARD one too: the engine reads it as the same side) is no action.
-                    const swing = stackSideAction(opening.swing, s.side);
+                    const swing = stackSideAction(opening.swing, s.side, faceChoice);
                     if (swing && !sideBlocks?.[s.side]) setSwing(swing);
                   }}
                 >
@@ -217,6 +223,24 @@ function OpeningActions({ id }: { id: string }) {
               </ToolbarButton>
             ))}
           </div>
+          {slide && faceChoice && (
+            <div role="group" aria-label={t('editor.slideFace.title')} className="flex items-center gap-1">
+              {faces.map((f) => (
+                <ToolbarButton
+                  key={f.face}
+                  label={f.label}
+                  pressed={faceOfSwing(opening.swing) === f.face}
+                  unavailable={busy ? t('common.loading') : undefined}
+                  onClick={() => {
+                    const swing = faceAction(opening.swing, f.face, slide);
+                    if (swing) setSwing(swing);
+                  }}
+                >
+                  {f.icon}
+                </ToolbarButton>
+              ))}
+            </div>
+          )}
           {opening.swing !== 'NONE' && (
             // The label itself says what the press does (aç / kapat), so no aria-pressed on top of it.
             <ToolbarButton
