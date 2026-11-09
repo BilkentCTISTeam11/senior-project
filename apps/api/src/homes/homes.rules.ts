@@ -51,7 +51,7 @@ export function stairParamsIssue(params: unknown): { path: string; message: stri
 /**
  * P3-6e R4 / P3-6f: newer stored STAIR params must not be overwritten by older-version params. Returns the two versions
  * when the sent params are older than the stored ones, else null. Not a downgrade: a deliberate switch from a radial
- * stair (version 3) to a linear type (an old reader opens radial params read-only, so it cannot make this edit).
+ * stair (version 3) to a linear type at version 1 or 2 (an old reader opens radial params read-only, so it cannot make this edit).
  */
 export function stairParamsDowngrade(stored: unknown, sent: unknown): { stored: number; sent: number } | null {
   const sv = (stored as { version?: unknown } | null)?.version;
@@ -59,7 +59,7 @@ export function stairParamsDowngrade(stored: unknown, sent: unknown): { stored: 
   if (typeof sv !== 'number' || typeof nv !== 'number' || nv >= sv) return null;
   const st = (stored as { type?: unknown }).type;
   const nt = (sent as { type?: unknown }).type;
-  if (sv === 3 && nv === 2 && typeof st === 'string' && isRadialStairType(st) && typeof nt === 'string' && !isRadialStairType(nt)) return null;
+  if (sv === 3 && nv <= 2 && typeof st === 'string' && isRadialStairType(st) && typeof nt === 'string' && !isRadialStairType(nt)) return null;
   return { stored: sv, sent: nv };
 }
 

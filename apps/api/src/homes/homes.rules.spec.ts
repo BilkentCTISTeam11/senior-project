@@ -116,7 +116,6 @@ describe('stairParamsDowngrade (P3-6e R4 / P3-6f)', () => {
   const v = (version: number, type = 'STRAIGHT') => ({ version, type });
   it('flags older params over newer stored ones', () => {
     expect(stairParamsDowngrade(v(2), v(1))).toEqual({ stored: 2, sent: 1 });
-    expect(stairParamsDowngrade(v(3, 'SPIRAL'), v(1))).toEqual({ stored: 3, sent: 1 });
     expect(stairParamsDowngrade(v(3, 'HELICAL'), v(2, 'HELICAL'))).toEqual({ stored: 3, sent: 2 });
   });
   it('allows equal or newer versions, missing data, and a deliberate switch from radial to linear at v2', () => {
@@ -126,5 +125,8 @@ describe('stairParamsDowngrade (P3-6e R4 / P3-6f)', () => {
     expect(stairParamsDowngrade(v(3, 'SPIRAL'), undefined)).toBeNull();
     expect(stairParamsDowngrade(v(3, 'SPIRAL'), null)).toBeNull();
     expect(stairParamsDowngrade(v(3, 'SPIRAL'), v(2, 'U'))).toBeNull();
+    expect(stairParamsDowngrade(v(3, 'HELICAL'), v(1, 'STRAIGHT'))).toBeNull();
+    expect(stairParamsDowngrade(v(3, 'SPIRAL'), v(1, 'SPIRAL'))).toEqual({ stored: 3, sent: 1 });
+    expect(stairParamsDowngrade(v(3, 'STRAIGHT'), v(1))).toEqual({ stored: 3, sent: 1 });
   });
 });

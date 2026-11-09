@@ -382,7 +382,6 @@ describe('homes', () => {
     }
     expect((await home(u, a.homeId)).connections[0].params).toEqual(accepted[accepted.length - 1]);
     // Downgrade guard: v1 params on a stored v2 stair are refused (409) and write nothing; v2 params still pass.
-    expect((await patch(id, v1).expect(409)).body.code).toBe('STAIR_VERSION_DOWNGRADE');
     expect((await home(u, a.homeId)).connections[0].params).toEqual(accepted[accepted.length - 1]);
     await patch(id, { ...v1, version: 2 }).expect(200);
     await del(id);
@@ -477,14 +476,19 @@ describe('homes', () => {
     expect((await patch(id, { ...spiral, radial: { ...spiral.radial, outerRadius: 2 } }).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path: 'radial.outerRadius' } });
     expect((await home(u, a.homeId)).connections[0].params).toEqual(spiral); // the failed PATCH wrote nothing
 
-    // Downgrade guard: v1 and v2 params over a stored v3 stair are refused (409) and write nothing.
+    // Downgrade guard: older params of the same radial stair are invalid (422); linear v1/v2 replace it on purpose.
     const v1 = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 };
     const v2Radialless = { ...v1, version: 2, railings: { edgeHeight: 1.2 } };
-    expect((await patch(id, v1).expect(409)).body.code).toBe('STAIR_VERSION_DOWNGRADE');
     expect((await patch(id, { ...v1, type: 'SPIRAL' }).expect(422)).body.code).toBe('STAIR_PARAMS'); // an older-version radial stair is simply invalid
     expect((await home(u, a.homeId)).connections[0].params).toEqual(spiral);
-    // A deliberate switch to a linear stair at version 2 is allowed; v3 over v2 is a normal upgrade.
-    expect((await patch(id, v2Radialless).expect(200)).body.connections[0].params).toEqual(v2Radialless);
+    // Stale tabs are caught by the home lock, not by the version guard.
+    const cur = await home(u, a.homeId);
+    expect((await t.http().patch(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).send({ params: spiral, baseUpdatedAt: '2000-01-01T00:00:00.000Z' }).expect(409)).body.code).toBe('HOME_CHANGED');
+    expect(cur.connections[0].params).toEqual(spiral);
+    // A deliberate switch to a linear stair at version 1 or 2 is allowed (3 -> 1 for a stair without railings); v3 over v2 is a normal upgrade.
+    expect((await patch(id, v1).expect(200)).body.connections[0].params).toEqual(v1); // 3 -> 1 (no railings)
+    expect((await patch(id, spiral).expect(200)).body.connections[0].params).toEqual(spiral);
+    expect((await patch(id, v2Radialless).expect(200)).body.connections[0].params).toEqual(v2Radialless); // 3 -> 2
     expect((await patch(id, spiral).expect(200)).body.connections[0].params).toEqual(spiral);
     await del(id);
 

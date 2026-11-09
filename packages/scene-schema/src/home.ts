@@ -124,7 +124,7 @@ export const RADIAL_MIN_WALKWAY = 0.45;
  */
 export function radialDerived(radial: StairRadial, riserCount: number): { walkway: number; walkR: number; going: number; width: number; treadDepth: number } {
   const walkway = radial.outerRadius - radial.innerRadius;
-  const walkR = radial.innerRadius + (walkway <= 1 ? walkway / 2 : 0.4);
+  const walkR = radial.innerRadius + (walkway <= 1 + 1e-9 ? walkway / 2 : 0.4);
   const going = (walkR * ((radial.totalAngle * Math.PI) / 180)) / Math.max(1, riserCount);
   return { walkway, walkR, going, width: Math.min(3, Math.max(0.5, walkway)), treadDepth: Math.min(0.5, Math.max(0.15, going)) };
 }
@@ -239,15 +239,20 @@ export type NormalizedStairParams = Omit<StairParams, 'version' | 'landing' | 'w
   };
 };
 
-/** Pure: reads a v1, v2 or v3 stair as v2 (v3 for radial types) with defaults for every field it does not set (the input is not modified). */
+/**
+ * Pure: reads a v1, v2 or v3 stair as v2 (v3 for radial types) with defaults for every field it does not set (the input
+ * is not modified). READ-ONLY VIEW: the result is only ever read by the editor and the engine; it must never be sent to
+ * the API or re-validated (it carries defaults the stored params do not). For v3 (radial) `landing` and `well` are NOT
+ * filled in (they do not exist for radial stairs), although the type says they are: radial code must not read them.
+ */
 export function normalizeStairParams(p: StairParams): NormalizedStairParams {
   const r = p.railings;
   const side = (s: StairRailing | undefined): Required<StairRailing> => ({ ...STAIR_RAILING_DEFAULT, ...stripUndefined(s) });
+  const radial = p.version === 3;
   return {
     ...p,
-    version: p.version === 3 ? 3 : 2,
-    landing: { kind: 'LANDING', winderCount: 2, innerRadius: 0.15, ...stripUndefined(p.landing) },
-    well: p.well ?? { mode: 'OPEN' },
+    version: radial ? 3 : 2,
+    ...(radial ? {} : { landing: { kind: 'LANDING', winderCount: 2, innerRadius: 0.15, ...stripUndefined(p.landing) }, well: p.well ?? { mode: 'OPEN' } }),
     railings: {
       inner: side(r?.inner),
       outer: side(r?.outer),
@@ -256,7 +261,7 @@ export function normalizeStairParams(p: StairParams): NormalizedStairParams {
       newel: { at: 'NONE', finial: 'FLAT', ...stripUndefined(r?.newel) },
       stairwellGuard: r?.stairwellGuard ?? true,
     },
-  };
+  } as NormalizedStairParams;
 }
 function stripUndefined<T extends object>(o: T | undefined): Partial<T> {
   return o === undefined ? {} : (Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>);
