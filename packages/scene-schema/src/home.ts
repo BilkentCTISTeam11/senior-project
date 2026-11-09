@@ -78,8 +78,19 @@ export const StairRailingSchema = z.strictObject({
   kind: z.enum(['NONE', 'BALUSTER', 'GLASS', 'BAR']),
   height: finiteIn(0.9, 1.3).optional(),
   spacing: finiteIn(0.08, 0.15).optional(),
+  /** BALUSTER only: SQUARE (default) or TURNED (lathe profile with a bulb and a neck). Ignored by the other kinds. */
+  style: z.enum(['SQUARE', 'TURNED']).optional(),
 });
 export type StairRailing = z.infer<typeof StairRailingSchema>;
+
+/** P3-6h: the stairwell guard (the balustrade along the upper opening), independent of the flight sides. */
+export const StairGuardSchema = z.strictObject({
+  style: z.enum(['SQUARE', 'TURNED']).optional(),
+});
+export type StairGuard = z.infer<typeof StairGuardSchema>;
+
+/** P3-6h: width (diameter) of the neck of a TURNED baluster, m; the clear gap of a TURNED baluster railing is spacing - this. */
+export const STAIR_TURNED_NECK_WIDTH = 0.02;
 
 export const StairRailingsSchema = z.strictObject({
   inner: StairRailingSchema.optional(),
@@ -92,6 +103,8 @@ export const StairRailingsSchema = z.strictObject({
     .optional(),
   /** Balustrade along the upper stairwell opening (default true). */
   stairwellGuard: z.boolean().optional(),
+  /** P3-6h: style of the stairwell guard's balusters; absent = SQUARE. */
+  guard: StairGuardSchema.optional(),
 });
 export type StairRailings = z.infer<typeof StairRailingsSchema>;
 
@@ -222,7 +235,7 @@ export const StairParamsSchema = z
   });
 export type StairParams = z.infer<typeof StairParamsSchema>;
 
-export const STAIR_RAILING_DEFAULT: Required<StairRailing> = { kind: 'NONE', height: 0.9, spacing: 0.12 };
+export const STAIR_RAILING_DEFAULT: Required<StairRailing> = { kind: 'NONE', height: 0.9, spacing: 0.12, style: 'SQUARE' };
 
 /** `StairParams` with every P3-6e field present (defaults filled in); version 2, or 3 for the radial types. */
 export type NormalizedStairParams = Omit<StairParams, 'version' | 'landing' | 'well' | 'railings'> & {
@@ -236,6 +249,7 @@ export type NormalizedStairParams = Omit<StairParams, 'version' | 'landing' | 'w
     wallHandrail: 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH';
     newel: { at: 'NONE' | 'START' | 'TURNS' | 'START_TURNS'; finial: 'FLAT' | 'BALL' };
     stairwellGuard: boolean;
+    guard: { style: 'SQUARE' | 'TURNED' };
   };
 };
 
@@ -260,6 +274,7 @@ export function normalizeStairParams(p: StairParams): NormalizedStairParams {
       wallHandrail: r?.wallHandrail ?? 'NONE',
       newel: { at: 'NONE', finial: 'FLAT', ...stripUndefined(r?.newel) },
       stairwellGuard: r?.stairwellGuard ?? true,
+      guard: { style: r?.guard?.style ?? 'SQUARE' },
     },
   } as NormalizedStairParams;
 }

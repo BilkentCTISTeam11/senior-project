@@ -3,7 +3,10 @@ import {
   normalizeStairParams,
   RADIAL_MIN_WALKWAY,
   spaceToHome,
+  StairGuardSchema,
   StairParamsSchema,
+  StairRailingSchema,
+  StairRailingsSchema,
   type NormalizedStairParams,
   type StairParams,
   type StairRadial,
@@ -245,15 +248,33 @@ export function createStairEditorState(ctx: StairEditorContext, init: StairEdito
 
 /**
  * Params of a newer writer: a plain object whose `version` is a value this reader does not know (not 1, 2 or 3), or a
- * v1/v2/v3 object with keys unknown to v2. Anything else that fails to parse (no version, wrong types, out of range) is INVALID.
+ * v1/v2/v3 object with keys unknown to v2, or (P3-6h) with a key unknown to `railings`, `railings.inner`, `railings.outer`,
+ * `railings.newel` or `railings.guard`. Anything else that fails to parse (no version, wrong types, out of range) is INVALID.
  */
 const KNOWN_STAIR_KEYS = new Set(Object.keys(StairParamsSchema.shape));
+const KNOWN_RAILINGS_KEYS = new Set(Object.keys(StairRailingsSchema.shape));
+const KNOWN_RAILING_SIDE_KEYS = new Set(Object.keys(StairRailingSchema.shape));
+const KNOWN_GUARD_KEYS = new Set(Object.keys(StairGuardSchema.shape));
+const KNOWN_NEWEL_KEYS = new Set(['at', 'finial']);
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+function unknownKeyIn(v: unknown, known: ReadonlySet<string>): boolean {
+  return isPlainObject(v) && Object.keys(v).some((k) => !known.has(k));
+}
 function newerVersion(params: unknown): boolean {
-  if (typeof params !== 'object' || params === null || Array.isArray(params)) return false;
-  const o = params as Record<string, unknown>;
+  if (!isPlainObject(params)) return false;
+  const o = params;
   if (o.version === undefined) return false;
   if (o.version !== 1 && o.version !== 2 && o.version !== 3) return true;
-  return Object.keys(o).some((k) => !KNOWN_STAIR_KEYS.has(k));
+  if (Object.keys(o).some((k) => !KNOWN_STAIR_KEYS.has(k))) return true;
+  const r = o.railings;
+  if (!isPlainObject(r)) return false;
+  return (
+    unknownKeyIn(r, KNOWN_RAILINGS_KEYS) ||
+    unknownKeyIn(r.inner, KNOWN_RAILING_SIDE_KEYS) ||
+    unknownKeyIn(r.outer, KNOWN_RAILING_SIDE_KEYS) ||
+    unknownKeyIn(r.newel, KNOWN_NEWEL_KEYS) ||
+    unknownKeyIn(r.guard, KNOWN_GUARD_KEYS)
+  );
 }
 
 /** P3-6f: clamped radial edit. The walkway (outer - inner) keeps at least RADIAL_MIN_WALKWAY: an inner edit gives way first, an outer edit raises the outer radius. */

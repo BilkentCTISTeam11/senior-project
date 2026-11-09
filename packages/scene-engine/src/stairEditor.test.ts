@@ -73,6 +73,24 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
       expect(stairEditorReadOnly(open(params))).toEqual({ reason: 'NEWER_VERSION' });
     }
   });
+  it('P3-6h: an unknown key inside railings, railings.inner / outer / newel / guard is NEWER_VERSION (read-only), not INVALID', () => {
+    const v2 = { ...v1, version: 2 };
+    for (const railings of [
+      { futureKey: 1 },
+      { inner: { kind: 'NONE', futureKey: 1 } },
+      { outer: { kind: 'BALUSTER', style: 'TURNED', futureKey: true } },
+      { newel: { at: 'START', futureKey: 1 } },
+      { guard: { style: 'TURNED', futureKey: 1 } },
+    ]) {
+      const s = open({ ...v2, railings });
+      expect(stairEditorReadOnly(s)).toEqual({ reason: 'NEWER_VERSION' });
+      expect(s.stored!.params).toEqual({ ...v2, railings });
+    }
+    // the known new keys are editable, and a bad value for a known key is INVALID (not newer)
+    for (const railings of [{ outer: { kind: 'BALUSTER', style: 'TURNED' }, guard: { style: 'TURNED' } }, { guard: {} }]) expect(stairEditorReadOnly(open({ ...v2, railings }))).toBeNull();
+    expect(stairEditorReadOnly(open({ ...v2, railings: { guard: { style: 'ROUND' } } }))).toEqual({ reason: 'INVALID' });
+    expect(stairEditorReadOnly(open({ ...v2, railings: 5 }))).toEqual({ reason: 'INVALID' });
+  });
   it('invalid params open read-only with INVALID, not on defaults', () => {
     for (const params of [{ ...v1, width: 9 }, { foo: 1 }, {}, 'x', 5, [], { ...v1, version: undefined }]) {
       const s = open(params);

@@ -10,6 +10,7 @@ import {
   homeToSpace,
   rotateY,
   spaceToHome,
+  STAIR_TURNED_NECK_WIDTH,
 } from './index';
 
 const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-9);
@@ -254,29 +255,46 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
       expect(n.landing).toEqual({ kind: 'LANDING', winderCount: 2, innerRadius: 0.15 });
       expect(n.well).toEqual({ mode: 'OPEN' });
       expect(n.railings).toEqual({
-        inner: { kind: 'NONE', height: 0.9, spacing: 0.12 },
-        outer: { kind: 'NONE', height: 0.9, spacing: 0.12 },
+        inner: { kind: 'NONE', height: 0.9, spacing: 0.12, style: 'SQUARE' },
+        outer: { kind: 'NONE', height: 0.9, spacing: 0.12, style: 'SQUARE' },
         edgeHeight: 1.1,
         wallHandrail: 'NONE',
         newel: { at: 'NONE', finial: 'FLAT' },
         stairwellGuard: true,
+        guard: { style: 'SQUARE' },
       });
       expect(n.width).toBe(straight.width);
       const set = normalizeStairParams(StairParamsSchema.parse({ ...L, landing: { kind: 'WINDERS' }, railings: { outer: { kind: 'GLASS' }, newel: { at: 'START' } } }));
       expect(set.landing).toEqual({ kind: 'WINDERS', winderCount: 2, innerRadius: 0.15 });
-      expect(set.railings.outer).toEqual({ kind: 'GLASS', height: 0.9, spacing: 0.12 });
+      expect(set.railings.outer).toEqual({ kind: 'GLASS', height: 0.9, spacing: 0.12, style: 'SQUARE' });
       expect(set.railings.newel).toEqual({ at: 'START', finial: 'FLAT' });
       expect(normalizeStairParams(n)).toEqual(n);
     });
 
+    it('P3-6h: baluster style and guard style parse, default to SQUARE and reject unknown values and keys', () => {
+      const ok = (railings: unknown) => StairParamsSchema.safeParse({ ...straight, version: 2, railings }).success;
+      expect(ok({ outer: { kind: 'BALUSTER', style: 'TURNED' }, guard: { style: 'TURNED' } })).toBe(true);
+      expect(ok({ guard: {} })).toBe(true);
+      expect(ok({ outer: { kind: 'BALUSTER', style: 'ROUND' } })).toBe(false);
+      expect(ok({ guard: { style: 'ROUND' } })).toBe(false);
+      expect(ok({ guard: { style: 'TURNED', extra: 1 } })).toBe(false);
+      const n = normalizeStairParams(StairParamsSchema.parse({ ...straight, version: 2, railings: { outer: { kind: 'BALUSTER', style: 'TURNED' }, guard: { style: 'TURNED' } } }));
+      expect(n.railings.outer.style).toBe('TURNED');
+      expect(n.railings.inner.style).toBe('SQUARE');
+      expect(n.railings.guard).toEqual({ style: 'TURNED' });
+      expect(normalizeStairParams(StairParamsSchema.parse({ ...straight, version: 2 })).railings.guard).toEqual({ style: 'SQUARE' });
+      expect(STAIR_TURNED_NECK_WIDTH).toBeLessThan(0.04);
+    });
+
     it('worst-case size: 40 steps with every field that can coexist stays under the limit (mm-rounded and full precision)', () => {
       const fullRailings = {
-        inner: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123 },
-        outer: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123 },
+        inner: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123, style: 'TURNED' },
+        outer: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123, style: 'TURNED' },
         edgeHeight: 1.2345678901234,
         wallHandrail: 'BOTH',
         newel: { at: 'START_TURNS', finial: 'BALL' },
         stairwellGuard: true,
+        guard: { style: 'TURNED' },
       };
       const make = (round: (n: number) => number) => ({
         ...straight,
