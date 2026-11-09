@@ -11,7 +11,7 @@ import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
 const requestSchema = z.object({
-  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing']),
+  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing', 'listing']),
   operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   userId: z.string().min(1).max(128).optional(),
   vendorId: z.string().min(1).max(128).optional(),
@@ -19,8 +19,14 @@ const requestSchema = z.object({
   schema: z.record(z.string(), z.json()),
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
-    // Images stay disabled until AI-09 defines their access and size policy.
-    content: z.array(z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict()).min(1).max(16),
+    // AI-22: only listing accepts server-read, downscaled raster images, within the shared byte envelope.
+    content: z.array(z.discriminatedUnion('type', [
+      z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict(),
+      z.object({ type: z.literal('image'), source: z.object({
+        type: z.literal('base64'), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+        data: z.string().min(4).max(220_000).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+      }).strict() }).strict(),
+    ])).min(1).max(16),
   }).strict()).min(1).max(32).refine(
     // Current models reject assistant prefill with a 400, so refuse it before any (free) count call or billed attempt.
     (messages) => messages.at(0)?.role === 'user' && messages.at(-1)?.role === 'user',
@@ -63,6 +69,8 @@ export class AiClient {
     const parsed = requestSchema.safeParse(request);
     if (!parsed.success || typeof request.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
     const input = parsed.data;
+    const images = input.messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
+    if (images.length && (input.feature !== 'listing' || images.length > 4)) throw new AiError('AI_REQUEST_INVALID');
     if (input.maxTokens > AI_TOKEN_CAPS[input.feature]) throw new AiError('AI_REQUEST_INVALID');
     if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 1_048_576) throw new AiError('AI_INPUT_TOO_LARGE');
     const { key, model, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
@@ -125,9 +133,15 @@ export class AiClient {
     const sdk = this.client(key, baseUrl);
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
     const output_config = { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort };
+    const messages = input.messages.map((message) => ({
+      role: message.role,
+      content: message.content.map((block) => block.type === 'image'
+        ? { type: 'image' as const, source: { type: 'base64' as const, media_type: block.source.mediaType, data: block.source.data } }
+        : block),
+    }));
     let countedInputTokens: number;
     try {
-      const count = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options));
+      const count = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.countTokens({ model, system, messages, output_config }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
@@ -140,7 +154,7 @@ export class AiClient {
     let response;
     try {
       response = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.create({
-        model, system, messages: input.messages, max_tokens: input.maxTokens,
+        model, system, messages, max_tokens: input.maxTokens,
         output_config,
       }, options));
     } catch (error) {

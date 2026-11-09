@@ -9,6 +9,7 @@ export const AI_TOKEN_CAPS = {
   // AI-17 h4 brief with the 50-item ceiling wrote 3,318 tokens and paid a retry); the cap is the retry and stays above the first.
   brief: 6144,
   room: 4096,
+  listing: 900,
   // AI-17 (rev 2 item 5): up to 30 slots; the first attempt scales with the slot count (`selectionTokens`), the retry is the cap.
   selection: 8192,
   relations: 6144,

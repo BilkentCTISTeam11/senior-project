@@ -4140,6 +4140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{id}/ai/listing-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft a Turkish listing description and tags; nothing is saved to the product */
+        post: operations["ListingDraftController_draft_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{id}/deactivate": {
         parameters: {
             query?: never;
@@ -6084,6 +6101,19 @@ export interface components {
         };
         LiftDto: {
             note: string;
+        };
+        ListingDraftDto: Record<string, never>;
+        ListingDraftResponseDto: {
+            categoryNote?: string;
+            colours: string[];
+            description: string;
+            materials: string[];
+            styleTags: string[];
+            usage: components["schemas"]["ListingDraftUsageDto"];
+        };
+        ListingDraftUsageDto: {
+            limit: number;
+            used: number;
         };
         LoginDto: {
             email: string;
@@ -14843,6 +14873,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ListingDraftController_draft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingDraftDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingDraftResponseDto"];
+                };
             };
         };
     };

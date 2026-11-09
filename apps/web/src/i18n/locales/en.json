@@ -535,7 +535,23 @@
       "previewHint": "How the product will look to customers."
     },
     "ai": {
-      "soon": "The AI assistant arrives in a later step."
+      "generate": "Suggest with AI",
+      "loading": "Preparing suggestions…",
+      "usage": "AI usage this month: {{used}} / {{limit}}",
+      "usageLoading": "Loading AI usage…",
+      "usageUnavailable": "AI usage could not be loaded.",
+      "saveFirst": "Save the product before requesting AI suggestions.",
+      "saveHint": "Suggestions use the saved product details and photos. After applying them, save the product with the normal Save button.",
+      "description": "Suggested description",
+      "applyDescription": "Apply description",
+      "applyTags": "Apply tags",
+      "errors": {
+        "quota": "You have reached your AI usage limit for this month.",
+        "off": "Your plan does not include the AI assistant.",
+        "notConfigured": "The AI assistant is currently unavailable. Please try again later.",
+        "invalidOutput": "The AI suggestion could not be used. Please try again.",
+        "network": "Suggestions could not be loaded. Check your connection and try again."
+      }
     },
     "preview": {
       "untitled": "Untitled product",

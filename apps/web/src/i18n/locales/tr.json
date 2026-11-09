@@ -535,7 +535,23 @@
       "previewHint": "Ürünün müşterilere nasıl görüneceği."
     },
     "ai": {
-      "soon": "AI yardımcısı bir sonraki adımda eklenecek."
+      "generate": "AI ile öner",
+      "loading": "Öneri hazırlanıyor…",
+      "usage": "Bu ay AI kullanımı: {{used}} / {{limit}}",
+      "usageLoading": "AI kullanım bilgisi yükleniyor…",
+      "usageUnavailable": "AI kullanım bilgisi alınamadı.",
+      "saveFirst": "AI önerisi almak için önce ürünü kaydedin.",
+      "saveHint": "Öneri, kayıtlı ürün bilgileri ve fotoğraflardan hazırlanır. Uyguladıktan sonra ürünü normal Kaydet düğmesiyle kaydedin.",
+      "description": "Açıklama önerisi",
+      "applyDescription": "Açıklamaya uygula",
+      "applyTags": "Etiketlere uygula",
+      "errors": {
+        "quota": "Bu ayki AI kullanım limitinize ulaştınız.",
+        "off": "Planınızda AI yardımcısı etkin değil.",
+        "notConfigured": "AI yardımcısı şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+        "invalidOutput": "AI önerisi kullanılamadı. Lütfen yeniden deneyin.",
+        "network": "Öneri alınamadı. Bağlantınızı kontrol edip yeniden deneyin."
+      }
     },
     "preview": {
       "untitled": "Adsız ürün",

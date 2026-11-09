@@ -1,6 +1,7 @@
 import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
 import { OpeningSpecFields, openingSpecProblems } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
+import { VendorListingAssistant, type ListingDraft } from '../../vendor/components/VendorListingAssistant';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
 import {
   ArrowDown,
@@ -267,6 +268,7 @@ export function VendorProductEditPage() {
   const [serverError, setServerError] = useState<unknown>();
   const [saveStatus, setSaveStatus] = useState('');
   const [tab, setTab] = useState<EditorTab>('basic');
+  const [listingDraft, setListingDraft] = useState<{ productId: string | undefined; draft: ListingDraft } | null>(null);
   const [uploadStates, setUploadStates] = useState<Record<string, UploadState>>({});
   const [assetUploadState, setAssetUploadState] = useState<UploadState | null>(null);
   const [assetError, setAssetError] = useState<unknown>();
@@ -1398,7 +1400,20 @@ export function VendorProductEditPage() {
         </FormSection>
         )}
 
-        {tab === 'ai' && <AiPlaceholder />}
+        {tab === 'ai' && (
+          <VendorListingAssistant
+            key={id ?? 'new'}
+            productId={id}
+            draft={listingDraft && listingDraft.productId === id ? listingDraft.draft : null}
+            onDraft={(draft) => setListingDraft({ productId: id, draft })}
+            onApplyDescription={(description) => setField('description', description)}
+            onApplyTags={(tags) => {
+              setField('materials', tags.materials);
+              setField('colours', tags.colours);
+              setField('styleTags', tags.styleTags);
+            }}
+          />
+        )}
         {tab === 'preview' && (
           <ProductPreview
             form={form}
@@ -1608,17 +1623,6 @@ function VariantSummary({ form }: { form: ProductFormState }) {
         {t('vendorProducts.variants.summary', { count: form.variants.length, active: enabled })}
       </span>
     </div>
-  );
-}
-
-/** V10 lands in Faz 5; the tab exists now so the editor matches the Figma navigation. */
-function AiPlaceholder() {
-  const { t } = useTranslation();
-  return (
-    <Card className="border-dashed bg-ink-50 p-6 text-sm text-ink-500 lg:[column-span:all]">
-      <p className="font-semibold text-ink-700">{t('vendorProducts.tabs.ai')}</p>
-      <p className="mt-1">{t('vendorProducts.ai.soon')}</p>
-    </Card>
   );
 }
 

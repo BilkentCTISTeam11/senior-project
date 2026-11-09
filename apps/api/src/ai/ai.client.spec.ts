@@ -100,6 +100,27 @@ describe('AiClient SDK boundary', () => {
     await expect(client.generate({ ...request(), messages: [{ role: 'user', content: Array.from({ length: 16 }, () => ({ type: 'text' as const, text: 'a'.repeat(100_000) })) }] })).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
     expect(mock.constructor).not.toHaveBeenCalled();
   });
+  it('maps listing base64 images to the SDK format for count and generation, without logging payloads', async () => {
+    const image = { type: 'image' as const, source: { type: 'base64' as const, mediaType: 'image/jpeg', data: 'YQ==' } };
+    await client.generate({ ...request(), feature: 'listing', vendorId: 'v1', messages: [{ role: 'user', content: [image] }] });
+    const expected = [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YQ==' } }] }];
+    expect(mock.count.mock.calls[0]![0].messages).toEqual(expected);
+    expect(mock.create.mock.calls[0]![0].messages).toEqual(expected);
+    expect(record.mock.calls[0]![0]).toMatchObject({ vendorId: 'v1', feature: 'listing', outcome: 'success' });
+    expect(JSON.stringify(record.mock.calls)).not.toContain('YQ==');
+    expect(mock.create.mock.calls[0]![0]).not.toHaveProperty('tools');
+  });
+  it('keeps images disabled for other features and limits listing image count, format and size', async () => {
+    const image = { type: 'image' as const, source: { type: 'base64' as const, mediaType: 'image/png', data: 'YQ==' } };
+    const messages = [{ role: 'user' as const, content: [image] }];
+    await expect(client.generate({ ...request(), messages })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    await expect(client.generate({ ...request(), feature: 'listing', messages: [{ role: 'user', content: Array(5).fill(image) }] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    for (const source of [{ ...image.source, mediaType: 'image/svg+xml' }, { ...image.source, data: 'a'.repeat(220_004) }, { ...image.source, data: 'not-base64' }]) {
+      await expect(client.generate({ ...request(), feature: 'listing', messages: [{ role: 'user', content: [{ type: 'image', source }] }] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    }
+    expect(mock.count).not.toHaveBeenCalled();
+    expect(mock.create).not.toHaveBeenCalled();
+  });
   it.each([
     ['refusal', 'AI_REFUSAL', 'refusal'], ['max_tokens', 'AI_MAX_TOKENS', 'truncated'],
     ['pause_turn', 'AI_INVALID_OUTPUT', 'invalid_output'],
