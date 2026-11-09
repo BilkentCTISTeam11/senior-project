@@ -5105,6 +5105,7 @@
         "guardStyle": "Kat boşluğu korkuluğu dikmesi",
         "wallHandrailNote": "Duvara sabitlenen yuvarlak küpeşte (tutamak).",
         "alignButton": "Zemine hizala",
+        "useAutoWallButton": "Duvarı otomatik algıla",
         "alignTitle": "Oda zemine hizalansın mı?",
         "alignBody": "\"{{name}}\" odasının tamamı katın zemin seviyesine taşınır ve artık taramayla güncellenmez.",
         "alignOthers": "Bu odayı kullanan diğer merdivenler:",
@@ -5156,7 +5157,8 @@
         "SPIRAL_DIAMETER": "Dönen merdiven çapı küçük ({{cm}} cm); rahat kullanım için 140 cm önerilir",
         "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)",
         "STAIR_OVERLAP": "Bu merdiven başka bir merdivenle çakışıyor.",
-        "STAIR_FLOOR_MISMATCH": "Oda katın zemininden {{value}} m farklı kayıtlı."
+        "STAIR_FLOOR_MISMATCH": "Oda katın zemininden {{value}} m farklı kayıtlı.",
+        "RAILING_IN_WALL": "Korkuluk duvarın içine ya da arkasına taşıyor."
       },
       "changedNewer": "Bu merdiven daha yeni bir sürümle kaydedilmiş; sayfayı yenileyin.",
       "compliance": {

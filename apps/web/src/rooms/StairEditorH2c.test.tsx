@@ -321,6 +321,31 @@ it('a stair against a lower-room wall shows the "wall detected" info row', async
   expect(q('stair-info-autoWall')).toBeNull();
 });
 
+it('a railing in a wall shows the warning with the auto-wall button; the button drops the explicit wall sides and the warning goes', async () => {
+  // Saved before the auto wall existed: explicit wallHandrail RIGHT; the right edge sits 8 cm beyond the wall z = 4.
+  const rails = { inner: { kind: 'BALUSTER' }, outer: { kind: 'BALUSTER' }, wallHandrail: 'RIGHT' };
+  await mount(baseHome([row('c1', 's-b', 's-c', { ...params, version: 2, origin: [1, 3.63], railings: rails })]), 'c1');
+  expect(q('stair-warning-RAILING_IN_WALL')!.textContent).toContain('homes.stairs.warnings.RAILING_IN_WALL');
+  await click(q('stair-use-auto-wall'));
+  expect(q('stair-warning-RAILING_IN_WALL')).toBeNull();
+  expect(q('stair-use-auto-wall')).toBeNull();
+  expect(q('stair-info-autoWall')).toBeTruthy();
+  await click(q('stair-save'));
+  expect(api.update.mock.calls.at(-1)![3].params.railings).toEqual({ inner: { kind: 'BALUSTER' }, outer: { kind: 'BALUSTER' } });
+  act(() => root.unmount()); el.remove();
+  // Free-standing: no warning, no button.
+  await mount(baseHome([row('c1', 's-b', 's-c', { ...params, version: 2, origin: [1, 2], railings: rails })]), 'c1');
+  expect(q('stair-warning-RAILING_IN_WALL')).toBeNull();
+  expect(q('stair-use-auto-wall')).toBeNull();
+});
+
+it('texts: the railing-in-wall warning and its button exist in both languages', () => {
+  expect(tr.homes.stairs.warnings.RAILING_IN_WALL).toBe('Korkuluk duvarın içine ya da arkasına taşıyor.');
+  expect(en.homes.stairs.warnings.RAILING_IN_WALL).toBe('The railing runs into or behind a wall.');
+  expect(tr.homes.stairs.editor.useAutoWallButton).toBe('Duvarı otomatik algıla');
+  expect(en.homes.stairs.editor.useAutoWallButton).toBe('Detect walls automatically');
+});
+
 // ---- h2.9 diagrams, styles, presets ----------------------------------------------------------------------------------
 
 it('the railing section shows the anatomy for the draft type (none for the curved stairs) and the side names', async () => {

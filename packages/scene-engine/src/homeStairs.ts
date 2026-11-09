@@ -5,6 +5,7 @@ import { stairContactWalls, stairWallContact, type StairContactRoom } from './st
 import { stairOverlaps, type StairOverlapEntry } from './stairOverlap';
 import { stairwellObstruction, stairwellOpening, stairwellWarn } from './stairwell';
 import { stairRailings, type StairRailingsGeometry } from './stairRailings';
+import { railingsInWall } from './stairRailingWall';
 import { stairWellGeometry, type StairWellGeometry } from './stairWellGeometry';
 import { stairLayout, stairWarnings, type StairLayout, type StairWarning } from './stairs';
 
@@ -135,9 +136,11 @@ export function homeStairs<S extends HomePlanSpace>(
         }
         // P3-6h h1.1: the walls the stair may stand against are those of the lower level and of every level strictly between.
         const contactRooms: StairContactRoom[] = [];
+        const contactLevelIds: string[] = [];
         for (const sp of input.spaces) {
           const sl = level(input.levels, sp.levelId);
           if (!sl || !(sl.sortOrder >= la.sortOrder && sl.sortOrder < lb.sortOrder) || !usable(sp, sp.levelId)) continue;
+          contactLevelIds.push(sp.levelId);
           contactRooms.push({
             polygon: sp.room.floorPolygon.map((q): Vec2 => {
               const hp = spaceToHome(sp, sl.elevation, [q[0], q[1]]);
@@ -148,6 +151,14 @@ export function homeStairs<S extends HomePlanSpace>(
         }
         const wallContact = stairWallContact(layout, parsed.data, stairContactWalls(contactRooms));
         stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well ?? null, stairwell: stair.stairwell, upperWalls, upperPolygons, wallContact });
+        // P3-6h: a side railing, baluster or newel outside the rooms of the lower level runs into (or behind) a wall.
+        try {
+          const lowerPolygons = contactRooms.filter((_r, i) => contactLevelIds[i] === la.id).map((r) => r.polygon);
+          const hit = railingsInWall(stair.railings, lowerPolygons, upperY);
+          if (hit) stair.warnings.push({ code: 'RAILING_IN_WALL', value: hit.value, ...(hit.side ? { side: hit.side } : {}) });
+        } catch (e) {
+          stairwellWarn('railing wall check failed; no warning', e);
+        }
       } catch (e) {
         stairwellWarn('railings failed; the stair keeps none', e);
         stair.railings = null;

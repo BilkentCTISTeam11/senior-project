@@ -5107,6 +5107,7 @@
         "guardStyle": "Stairwell guard baluster style",
         "wallHandrailNote": "A round handrail fixed to the wall.",
         "alignButton": "Align to floor",
+        "useAutoWallButton": "Detect walls automatically",
         "alignTitle": "Align this room to the floor?",
         "alignBody": "The whole room \"{{name}}\" moves to the floor level of its storey and will no longer be updated by scanning.",
         "alignOthers": "Other stairs that use this room:",
@@ -5158,7 +5159,8 @@
         "SPIRAL_DIAMETER": "Curved stair diameter is small ({{cm}} cm); 140 cm is recommended for comfortable use",
         "SPIRAL_HEADROOM": "Little headroom to the tread one turn above ({{cm}} cm)",
         "STAIR_OVERLAP": "This stair overlaps another stair.",
-        "STAIR_FLOOR_MISMATCH": "The room is recorded {{value}} m off the floor of its storey."
+        "STAIR_FLOOR_MISMATCH": "The room is recorded {{value}} m off the floor of its storey.",
+        "RAILING_IN_WALL": "The railing runs into or behind a wall."
       },
       "changedNewer": "This stair was saved with a newer version; refresh the page.",
       "compliance": {

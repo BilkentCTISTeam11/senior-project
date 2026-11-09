@@ -125,12 +125,14 @@ export type StairWarningCode =
   /** P3-6h: the footprint (or the foot of the stair at an upper floor) overlaps another stair (value = m²; `otherConnectionId` names the other). */
   | 'STAIR_OVERLAP'
   /** P3-6h: info. The lower or upper space floor sits off the other rooms of its level (value = signed m, space minus level reference; `side`, `spaceId`). */
-  | 'STAIR_FLOOR_MISMATCH';
+  | 'STAIR_FLOOR_MISMATCH'
+  /** P3-6h: a side railing, baluster or newel stands outside the rooms below (in or behind a wall); value = the deepest sample, m (`side` = inner / outer when known). */
+  | 'RAILING_IN_WALL';
 export interface StairWarning {
   code: StairWarningCode;
   value: number;
-  /** STAIR_FLOOR_MISMATCH: which end of the stair the space is. */
-  side?: 'lower' | 'upper';
+  /** STAIR_FLOOR_MISMATCH: which end of the stair the space is. RAILING_IN_WALL: which railing side runs into the wall. */
+  side?: 'lower' | 'upper' | 'inner' | 'outer' | 'left' | 'right';
   /** STAIR_FLOOR_MISMATCH: the space whose floor is off, so a UI can offer to align it. */
   spaceId?: string;
   /** `'info'` for notes that are not comfort or safety warnings (STAIR_FLOOR_MISMATCH). Absent = a warning. */

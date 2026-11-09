@@ -32,6 +32,7 @@ import {
 } from './stairDefaults';
 import { stairCompliance, type StairComplianceContext, type StairComplianceItem } from './stairCompliance';
 import { stairFloorMismatches } from './levelFloor';
+import { homeStairs } from './homeStairs';
 import { STAIR_OVERLAP_MIN_AREA, stairOverlapEntry, stairPairOverlapArea } from './stairOverlap';
 import { stairLayout, stairWarnings, type StairWarning } from './stairs';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
@@ -122,6 +123,8 @@ export type StairEditorAction =
   | { type: 'dragEnd' }
   | { type: 'replaceWithDefaults' } // leaves read-only INVALID params for fresh defaults (never for NEWER_VERSION)
   | { type: 'applyPreset'; id: StairPresetId }
+  /** P3-6h: drops `wallSide` and `railings.wallHandrail` so the auto wall detection decides the wall sides (one undo entry). No-op when neither is set. */
+  | { type: 'useAutoWall' }
   | { type: 'undo' }
   | { type: 'reset' };
 
@@ -347,6 +350,18 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       const next = applyStairPreset(state, action.id, ctx);
       if (next === state) return state;
       return { ...next, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
+    }
+    case 'useAutoWall': {
+      if (!stairEditorCanUseAutoWall(state)) return state;
+      // The auto wall applies only while the params set neither `wallSide` nor `railings.wallHandrail` (NONE included; see
+      // stairRailings). It cuts an explicit inner / outer railing where it stands against a wall, so those stay as they are.
+      const { wallSide: _w, ...rest } = d;
+      let next: StairParams = rest;
+      if (d.railings && d.railings.wallHandrail !== undefined) {
+        const { wallHandrail: _h, ...railings } = d.railings;
+        next = { ...rest, railings };
+      }
+      return { ...state, draft: withRadialDerived(withV2(next)), history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
     }
     case 'dragStart':
       return { ...state, dragStartDraft: state.draft };
@@ -597,6 +612,11 @@ export function applyStairPreset(state: StairEditorState, presetId: string, ctx:
   return draft ? { ...state, draft } : state;
 }
 
+/** True when `useAutoWall` would change the draft (never for radial stairs, which have no wall detection): an explicit `wallSide` or `railings.wallHandrail` is set (so the wall detection is off). */
+export function stairEditorCanUseAutoWall(state: StairEditorState): boolean {
+  return !state.readOnly && !isRadialStairType(state.draft.type) && (state.draft.wallSide !== undefined || state.draft.railings?.wallHandrail !== undefined);
+}
+
 /** True when `undo` has a preset to walk back. */
 export function stairEditorCanUndo(state: StairEditorState): boolean {
   return !state.readOnly && (state.history?.length ?? 0) > 0;
@@ -662,6 +682,20 @@ export function stairEditorWarnings(state: StairEditorState, ctx: StairEditorCon
   const lower = spaceById(ctx, state.lowerSpaceId);
   const upper = spaceById(ctx, state.upperSpaceId);
   if (lower && upper) out.push(...stairFloorMismatches(ctx, lower, upper));
+  // P3-6h: a side railing, baluster or newel in or behind a wall of the lower level (the draft run through homeStairs on its own).
+  if (state.lowerSpaceId !== null && state.upperSpaceId !== null && r.rise >= 0.1) {
+    try {
+      const [st] = homeStairs({
+        levels: ctx.levels,
+        spaces: ctx.spaces,
+        connections: [{ id: state.connectionId ?? '__draft__', kind: 'STAIR', spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, openingAId: null, openingBId: null, stale: false, params: state.draft }],
+      });
+      const hit = st?.warnings.find((x) => x.code === 'RAILING_IN_WALL');
+      if (hit) out.push(hit);
+    } catch {
+      /* the check is advisory */
+    }
+  }
   return out;
 }
 

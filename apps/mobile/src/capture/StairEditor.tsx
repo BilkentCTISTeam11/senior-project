@@ -1,6 +1,6 @@
 import {
   createStairEditorState, homeStairs, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
-  stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
+  stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
   nudgeFor, stairFootprintCentre, stairSpaceFloorY,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
@@ -276,6 +276,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
   const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
   const infos = warnings.filter((w) => w.severity === 'info');
+  // A side railing, baluster or newel in or behind a wall: shown next to NO_FIT in Placement, where its auto-wall button is (once, like Align).
+  const railInWall = comfort.some((w) => w.code === 'RAILING_IN_WALL');
+  const canAutoWall = !readOnly && stairEditorCanUseAutoWall(state);
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
   const metres = (n: number) => Math.abs(n).toFixed(2).replace('.', i18n.language === 'tr' ? ',' : '.');
@@ -302,7 +305,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const mismatchText = (w: StairWarning) => L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) });
   // The notes summary under the plan: how many notes there are and the most important one (does not fit / floor mismatch first).
   const noteCount = (noFit ? 1 : 0) + (topOutside ? 1 : 0) + (overlaps ? 1 : 0) + comfort.length + infos.length;
-  const firstNote = (noFit ? L('placement.noFit') : infos[0] ? mismatchText(infos[0]) : topOutside ? L('placement.topOutside') : overlaps ? L('warn.STAIR_OVERLAP') : comfort[0] ? warningText(t, comfort[0]) : '').replace(/[.\u3002]$/, '');
+  const firstNote = (noFit ? L('placement.noFit') : railInWall ? L('warn.RAILING_IN_WALL') : infos[0] ? mismatchText(infos[0]) : topOutside ? L('placement.topOutside') : overlaps ? L('warn.STAIR_OVERLAP') : comfort[0] ? warningText(t, comfort[0]) : '').replace(/[.\u3002]$/, '');
   const jumpToNotes = () => { if (notesY.current !== null) scrollRef.current?.scrollTo({ y: Math.max(0, notesY.current - spacing[2]), animated: true }); };
   const notesSummary = noteCount > 0 ? <Pressable testID="stair-summary" accessibilityRole="button" accessibilityLabel={L('summaryLabel', { count: noteCount, first: firstNote })} accessibilityHint={L('summaryHint')} onPress={jumpToNotes}
     style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], paddingVertical: spacing[2], borderRadius: radii.md, borderWidth: 1, borderColor: colors.warning, backgroundColor: colors.copper[100] }}>
@@ -517,8 +520,12 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L(radial ? 'placement.rotate15' : 'placement.rotate')}</Button>
             {d.type !== 'STRAIGHT' && <Button testID="stair-flip" size="sm" variant="secondary" onPress={() => dispatch({ type: 'flip' })}>{L('placement.flip')}</Button>}
           </View>
-          {(noFit || topOutside || infos.length > 0) && <View testID="stair-placement-notes" style={{ gap: spacing[2] }}>
+          {(noFit || topOutside || railInWall || infos.length > 0) && <View testID="stair-placement-notes" style={{ gap: spacing[2] }}>
             {noFit && <Text testID="stair-place-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('placement.noFit')}`}</Text>}
+            {railInWall && <View testID="stair-place-RAILING_IN_WALL" style={{ gap: spacing[1] }}>
+              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('warn.RAILING_IN_WALL')}`}</Text>
+              {canAutoWall && <Button testID="stair-use-auto-wall" size="sm" variant="secondary" disabled={busy} onPress={() => { dispatch({ type: 'useAutoWall' }); say(L('useAutoWallDone')); }}>{L('useAutoWallButton')}</Button>}
+            </View>}
             {topOutside && <Text testID="stair-place-TOP_OUTSIDE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('placement.topOutside')}`}</Text>}
             {infos.map((w) => <View key={`${w.code}-${w.spaceId ?? w.side ?? ''}`} testID={`stair-place-info-${w.code}`} style={{ gap: spacing[1] }}>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{mismatchText(w)}</Text>

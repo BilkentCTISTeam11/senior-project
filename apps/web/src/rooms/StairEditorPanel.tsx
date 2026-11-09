@@ -20,6 +20,7 @@ import {
   stairEditorStepsSum,
   nudgeFor, stairEditorV2View,
   stairEditorValidation,
+  stairEditorCanUseAutoWall,
   stairEditorWarnings,
   stairFocus,
   stairFootprintCentre,
@@ -400,6 +401,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
   const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
   const infos = warnings.filter((w) => w.severity === 'info');
+  const canAutoWall = !readOnly && stairEditorCanUseAutoWall(state);
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
   const metres = (n: number) => Math.abs(n).toLocaleString(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -620,7 +622,14 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
                   {overlaps && <li data-testid="stair-warning-STAIR_OVERLAP">{t('homes.stairs.warnings.STAIR_OVERLAP')}</li>}
                   {placementWarnings.map((w) => <li key={w}>{w}</li>)}
-                  {comfort.map((w) => <li key={w.code} data-testid={`stair-warning-${w.code}`}>{t(`homes.stairs.warnings.${w.code}`, w.code === 'WINDERS_UNFIT' ? { value: Math.round(w.value) } : { value: Math.round(w.value * 100), cm: Math.round(w.value * 100) })}</li>)}
+                  {comfort.map((w) => (
+                    <li key={w.code} data-testid={`stair-warning-${w.code}`} className={w.code === 'RAILING_IN_WALL' ? 'flex flex-wrap items-center gap-2' : undefined}>
+                      <span>{t(`homes.stairs.warnings.${w.code}`, w.code === 'WINDERS_UNFIT' ? { value: Math.round(w.value) } : { value: Math.round(w.value * 100), cm: Math.round(w.value * 100) })}</span>
+                      {w.code === 'RAILING_IN_WALL' && canAutoWall && (
+                        <button type="button" className={cn(tool, 'min-h-9')} data-testid="stair-use-auto-wall" disabled={busy} onClick={() => request({ type: 'useAutoWall' })}>{t('homes.stairs.editor.useAutoWallButton')}</button>
+                      )}
+                    </li>
+                  ))}
                 </ul>
                 {(infos.length > 0 || hasAutoWall) && (
                   <ul data-testid="stair-info" className="mt-2 space-y-1.5 text-sm text-ink-700">

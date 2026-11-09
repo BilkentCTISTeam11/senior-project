@@ -693,3 +693,44 @@ describe('notes summary under the plan and inline placement notes', () => {
     }
   });
 });
+
+describe('railing in a wall (RAILING_IN_WALL)', () => {
+  // Saved before the auto wall existed: explicit wallHandrail RIGHT and an explicit outer BALUSTER; the right edge sits 8 cm
+  // beyond the wall z = 6, so the stair does not quite fit its room either.
+  const rails = { inner: { kind: 'BALUSTER' }, outer: { kind: 'BALUSTER' }, wallHandrail: 'RIGHT' };
+  const straight = (origin: number[]) => ({ version: 2, type: 'STRAIGHT', origin, direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, railings: rails });
+  const evim = () => homeOf({ connections: [stairRow('cs1', 's-a', 's-b', straight([1, 5.63]))] });
+
+  it('shows the warning in Placement next to NO_FIT and in the notes, counts it in the summary, and the button turns the auto wall on', async () => {
+    const screen = await open(evim());
+    const placement = within(screen.getByTestId('stair-placement'));
+    expect(placement.getByTestId('stair-place-NO_FIT')).toBeTruthy();
+    expect(within(placement.getByTestId('stair-place-RAILING_IN_WALL')).getByText('⚠ Korkuluk duvarın içine ya da arkasına taşıyor.')).toBeTruthy();
+    expect(screen.getByTestId('stair-warning-RAILING_IN_WALL').props.children).toBe('Korkuluk duvarın içine ya da arkasına taşıyor.');
+    const noteCount = screen.queryAllByTestId(/^stair-warning-/).length + screen.queryAllByTestId(/^stair-info-STAIR/).length;
+    expect(noteCount).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId('stair-summary-text').props.children).toContain(`${noteCount} not`);
+    expect(screen.getByText('Duvarı otomatik algıla', { exact: true })).toBeTruthy();
+    await press(screen, 'stair-use-auto-wall');
+    expect(screen.queryByTestId('stair-place-RAILING_IN_WALL')).toBeNull();
+    expect(screen.queryByTestId('stair-warning-RAILING_IN_WALL')).toBeNull();
+    expect(screen.queryByTestId('stair-use-auto-wall')).toBeNull();
+    const saved = await save(screen);
+    expect((saved as { railings: Record<string, unknown> }).railings).toEqual({ inner: { kind: 'BALUSTER' }, outer: { kind: 'BALUSTER' } });
+  });
+
+  it('English texts; the button is rendered once, in Placement', async () => {
+    await i18n.changeLanguage('en');
+    const screen = await open(evim());
+    expect(screen.getByTestId('stair-warning-RAILING_IN_WALL').props.children).toBe('The railing runs into or behind a wall.');
+    expect(screen.getAllByText('Detect walls automatically')).toHaveLength(1);
+    await press(screen, 'stair-use-auto-wall');
+    expect(screen.queryByTestId('stair-warning-RAILING_IN_WALL')).toBeNull();
+  });
+
+  it('a free-standing stair shows neither the warning nor the button', async () => {
+    const screen = await open(homeOf({ connections: [stairRow('cs1', 's-a', 's-b', straight([1, 3]))] }));
+    expect(screen.queryByTestId('stair-warning-RAILING_IN_WALL')).toBeNull();
+    expect(screen.queryByTestId('stair-use-auto-wall')).toBeNull();
+  });
+});
