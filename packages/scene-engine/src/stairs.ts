@@ -3,6 +3,7 @@ import type { MeshData } from './extrude';
 import { MeshBuilder, type V3 } from './meshBuilder';
 import { ensureCounterClockwise } from './polygon';
 import { stairWellGeometry } from './stairWellGeometry';
+import { radialLayout, radialMesh, radialWarnings } from './stairRadial';
 import { buildWinders, winderPlan, type StairWinder } from './stairWinders';
 
 /**
@@ -73,6 +74,21 @@ export interface StairLayout {
   rises: number[];
   /** P3-6e: pie-shaped winder treads in walking order; empty without winders (then L/U have a MID landing). */
   winders: StairWinder[];
+  /** P3-6f: the radial (spiral / helical) frame; null for linear stairs. The wedges are in `winders`, `flights` is empty. */
+  radial: {
+    kind: 'SPIRAL' | 'HELICAL';
+    centre: Vec2;
+    innerR: number;
+    outerR: number;
+    /** Plan angle of the first riser (radians, `rotateY([1, 0], a)`). */
+    startAngle: number;
+    /** +1 counter-clockwise on screen, -1 clockwise. */
+    dir: 1 | -1;
+    /** Height of the lower floor, m. */
+    baseY: number;
+    /** Walking-line radius, m. */
+    walkR: number;
+  } | null;
 }
 
 export type StairWarningCode =
@@ -95,7 +111,17 @@ export type StairWarningCode =
   | 'WELL_COLUMN_CLAMPED'
   | 'STRUCTURAL_NOTE'
   /** P3-6d: the derived stairwell opening overlaps a wall body or structure of an upper room (value = m²); a structural engineer must check. */
-  | 'STAIRWELL_UNDER_WALL';
+  | 'STAIRWELL_UNDER_WALL'
+  /** P3-6f: clear walkway (outer - inner radius) under 0.60 m (value = m). */
+  | 'SPIRAL_WIDTH'
+  /** P3-6f: going on the walking line under 0.20 m (value = m). */
+  | 'SPIRAL_GOING'
+  /** P3-6f: a HELICAL tread's narrow end (chord at the inner radius) under 0.10 m (value = m). */
+  | 'SPIRAL_NARROW'
+  /** P3-6f: outer diameter under 1.40 m, comfort note (value = m). */
+  | 'SPIRAL_DIAMETER'
+  /** P3-6f R1: more than one turn and the clearance one turn up is under 2.10 m (value = m). */
+  | 'SPIRAL_HEADROOM';
 export interface StairWarning {
   code: StairWarningCode;
   value: number;
@@ -227,9 +253,9 @@ const validRise = (lowerY: number, upperY: number): boolean => Number.isFinite(l
 
 /** An invalid level difference (below 0.10 m or not finite) gives an empty layout; `stairWarnings` reports RISE_INVALID. */
 export function stairLayout(params: StairInput, lowerY: number, upperY: number): StairLayout {
-  if (!validRise(lowerY, upperY) || isRadialStairType(params.type))
-    // P3-6f f1: SPIRAL / HELICAL have no layout yet (f2 fills it): empty and neutral, never a throw.
-    return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [], winders: [] };
+  if (!validRise(lowerY, upperY)) return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [], winders: [], radial: null };
+  // P3-6f f2: SPIRAL / HELICAL (empty layout for unusable radial params, never a throw).
+  if (isRadialStairType(params.type)) return radialLayout(params, lowerY, upperY);
   const specs = resolveFlights(params, lowerY, upperY);
   const w = params.width;
   const hw = w / 2;
@@ -344,7 +370,7 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
   }
   const topEdge: [Vec2, Vec2] | null = [topEdgeAt(topEdgeU, -hw), topEdgeAt(topEdgeU, hw)];
   const rises = wp ? [...specs[0]!.rises, ...Array<number>(wp.count - 1).fill(riseEach), ...specs[1]!.rises] : specs.flatMap((s) => s.rises);
-  return { flights, landings, footprint, arrow, topEdge, rises, winders };
+  return { flights, landings, footprint, arrow, topEdge, rises, winders, radial: null };
 }
 
 /**
@@ -355,7 +381,7 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
  */
 export function stairWarnings(params: StairInput, lowerY: number, upperY: number): StairWarning[] {
   if (!validRise(lowerY, upperY)) return [{ code: 'RISE_INVALID', value: upperY - lowerY }];
-  if (isRadialStairType(params.type)) return []; // P3-6f f1: radial warnings come with f2
+  if (isRadialStairType(params.type)) return radialWarnings(params, lowerY, upperY);
   const specs = resolveFlights(params, lowerY, upperY);
   const out: StairWarning[] = [];
   const wp = winderPlan(params);
@@ -440,6 +466,7 @@ const LANDING_THICKNESS = 0.15;
  * are top faces only; the mid landing of L/U stairs is a 0.15 m slab. Open-riser treads are 0.04 m slabs.
  */
 export function stairMesh(layout: StairLayout, params: Pick<StairInput, 'width' | 'openRisers'>): MeshData {
+  if (layout.radial) return radialMesh(layout, params.openRisers === true);
   const m = new MeshBuilder();
   const hw = params.width / 2;
   const open = params.openRisers === true;

@@ -169,7 +169,7 @@ export function pointInOrNearPolygon(p: Vec2, polygon: readonly Vec2[], tol = ST
 export function stairFits(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): boolean {
   if (polygon.length < 3) return false;
   const ok = Number.isFinite(lowerY) && Number.isFinite(upperY) && upperY - lowerY >= 0.1;
-  const fp = isRadialStairType(params.type) ? radialDisc(params) : stairLayout(params, ok ? lowerY : 0, ok ? upperY : 1).footprint;
+  const fp = stairLayout(params, ok ? lowerY : 0, ok ? upperY : 1).footprint;
   if (fp.length < 3) return false;
   for (let i = 0; i < fp.length; i++) {
     const a = fp[i]!;

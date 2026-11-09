@@ -1,4 +1,5 @@
 import { normalizeStairParams, type StairParams } from '@keyif/scene-schema';
+import { radialHeadroom } from './stairRadial';
 import { stairLayout, type StairInput, type StairLayout } from './stairs';
 
 /**
@@ -19,7 +20,9 @@ export type StairComplianceCode =
   | 'EDGE_RAILING'
   | 'FLIGHT_RAILING'
   | 'BALUSTER_GAP'
-  | 'WALL_HANDRAIL';
+  | 'WALL_HANDRAIL'
+  /** P3-6f R1: escape-stair clear height (radial stairs only; UNKNOWN, verify the text). */
+  | 'ESCAPE_HEADROOM';
 export interface StairComplianceItem {
   code: StairComplianceCode;
   status: StairComplianceStatus;
@@ -87,7 +90,14 @@ export function stairCompliance(
       if (r) blondel.push(2 * (r.y1 - r.y0) + going);
     });
   }
-  if (goings.length === 0) {
+  if (layout.radial) {
+    // P3-6f R4: the going rules are written for straight flights; a radial stair's walking-line going is shown, not judged.
+    const wg = layout.winders.map((w) => w.walkingGoing);
+    const r = layout.rises.length > 0 ? max(layout.rises) : undefined;
+    const note = `spiral / helezon: ${VERIFY}`;
+    items.push({ code: 'GOING_MIN', status: 'UNKNOWN', ...(wg.length > 0 ? { value: min(wg) } : {}), limit: 0.27, measuredAt: 'yürüme çizgisinde basamak genişliği (kama basamak)', ref: 'PAİY Md. 31', note });
+    items.push({ code: 'BLONDEL', status: 'UNKNOWN', ...(wg.length > 0 && r !== undefined ? { value: 2 * r + min(wg) } : {}), limit: '0,60–0,64 m', measuredAt: 'yürüme çizgisinde 2a + b', ref: 'PAİY Md. 31', note });
+  } else if (goings.length === 0) {
     items.push({ code: 'GOING_MIN', status: 'UNKNOWN', limit: 0.27, measuredAt: 'basamak genişliği ölçülemedi', ref: 'PAİY Md. 31' });
     items.push({ code: 'BLONDEL', status: 'UNKNOWN', limit: '0,60–0,64 m', measuredAt: 'basamak genişliği ölçülemedi', ref: 'PAİY Md. 31' });
   } else {
@@ -123,12 +133,13 @@ export function stairCompliance(
   // Width.
   const dwelling = ctx.dwelling !== false;
   const widthLimit = dwelling ? 1.0 : 1.2;
+  const clearWidth = layout.radial ? layout.radial.outerR - layout.radial.innerR : params.width;
   items.push({
     code: 'WIDTH_MIN',
-    status: params.width >= widthLimit - EPS ? 'OK' : 'FAIL',
-    value: params.width,
+    status: clearWidth >= widthLimit - EPS ? 'OK' : 'FAIL',
+    value: clearWidth,
     limit: widthLimit,
-    measuredAt: 'merdiven kol genişliği',
+    measuredAt: layout.radial ? 'net yürüme genişliği (dış yarıçap − iç yarıçap)' : 'merdiven kol genişliği',
     ref: 'PAİY Md. 31',
     note: dwelling ? 'konut içi merdiven' : 'ortak merdiven',
   });
@@ -146,7 +157,7 @@ export function stairCompliance(
   });
 
   // Winders: thresholds (0.10 narrow end, 0.27 mid-tread) are not confirmed, so the status stays UNKNOWN.
-  const winders = layout.winders;
+  const winders = layout.radial ? [] : layout.winders;
   const narrow = winders.map((w) => w.narrowEnd);
   const walk = winders.map((w) => w.walkingGoing);
   const hasNarrow = narrow.length > 0;
@@ -169,6 +180,19 @@ export function stairCompliance(
     ref: 'PAİY Md. 31',
     note: VERIFY,
   });
+
+  if (layout.radial) {
+    const hr = radialHeadroom(params, lowerY, upperY);
+    items.push({
+      code: 'ESCAPE_HEADROOM',
+      status: 'UNKNOWN',
+      ...(hr !== null ? { value: hr } : {}),
+      limit: 2.5,
+      measuredAt: hr !== null ? 'bir tur üstteki basamağa net yükseklik (H·360/toplam açı − basamak kalınlığı)' : 'tek turdan az; üst üste binen tur yok',
+      ref: 'BYKHY Md. 43(5)',
+      note: `kaçış merdiveni için ${VERIFY}`,
+    });
+  }
 
   // Edge railing (landing, well, stairwell guard): one height for all, railings.edgeHeight. With the guard on, the
   // height is checked (>= 1.10); with the guard off no edge railing is modelled, so nothing can be said (UNKNOWN).

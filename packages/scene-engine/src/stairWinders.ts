@@ -33,6 +33,8 @@ export interface StairWinder {
   inner: [Vec2, Vec2];
   /** The outer boundary path (outer end of the front ray, box corners, outer end of the back ray). */
   outer: Vec2[];
+  /** P3-6f: radial wedges only: the inner arc (same angles as `outer`), from the front ray to the back ray. */
+  innerArc?: Vec2[];
 }
 
 export interface WinderPlan {

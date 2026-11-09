@@ -88,7 +88,7 @@ export function homeStairs<S extends HomePlanSpace>(
       stair.upperY = upperY;
       const layout = stairLayout(parsed.data, lowerY, upperY);
       stair.warnings = stairWarnings(parsed.data, lowerY, upperY);
-      if (layout.flights.length === 0) continue;
+      if (layout.flights.length === 0 && !layout.radial) continue; // P3-6f R7: radial layouts have no flights
       const ok = [...layout.footprint, ...layout.arrow].every((p) => finite(p[0]) && finite(p[1]));
       if (!ok) continue;
       stair.params = parsed.data;
@@ -196,6 +196,28 @@ const planWell = (s: HomeStair, upper: boolean): PlanStairWell | undefined => {
 /** The stair as drawn on its lower level. The break follows P3-6b R1: first step at or above 1.20 m. */
 function lowerPlanStair(s: HomeStair): PlanStair | null {
   const layout = s.layout!;
+  if (layout.radial) {
+    // P3-6f R12: radial tread lines are the riser edges; the break is the first riser reaching 1.20 m (solid up to it).
+    const limit = s.lowerY! + STAIR_BREAK_HEIGHT - 1e-9;
+    const treadLines: PlanStairLine[] = [];
+    let breakLine: [Vec2, Vec2] | null = null;
+    for (const wd of layout.winders) {
+      const [a, b] = wd.riser;
+      const dashed = breakLine !== null;
+      if (breakLine === null && wd.y >= limit) breakLine = [a, b];
+      treadLines.push({ a, b, dashed });
+    }
+    return {
+      connectionId: s.connectionId,
+      role: 'up',
+      footprint: layout.footprint,
+      treadLines,
+      breakLine,
+      arrow: layout.arrow,
+      labelPoint: layout.arrow[0]!,
+      railings: s.railings?.planLines.lower ?? [],
+    };
+  }
   const nosing = s.params!.nosing ?? 0;
   const hw = s.params!.width / 2;
   const edge = (f: StairLayout['flights'][number], u: number): [Vec2, Vec2] => [

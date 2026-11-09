@@ -137,7 +137,8 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   for (const wd of layout.winders) {
     if (!under(wd.y)) continue;
     pieces.push([toRing(wd.polygon)]);
-    pieces.push([toRing(ensureCounterClockwise([wd.pivot, wd.inner[0], wd.inner[1]]))]);
+    // Radial wedges: the pie between the pole / well centre and the inner arc (exact shared points, no sliver at the arc).
+    pieces.push([toRing(ensureCounterClockwise(wd.innerArc ? [wd.pivot, ...wd.innerArc] : [wd.pivot, wd.inner[0], wd.inner[1]]))]);
   }
   if (pieces.length === 0) return [];
   // U stair: fill the flight gap over the span where both flights are cut, so no floor sliver stays between them.

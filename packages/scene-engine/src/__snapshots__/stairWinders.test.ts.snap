@@ -658,6 +658,7 @@ exports[`landing behaviour unchanged > v1 U stair has no winders and keeps its M
       "y": 1.5999999999999999,
     },
   ],
+  "radial": null,
   "rises": [
     0.2,
     0.2,

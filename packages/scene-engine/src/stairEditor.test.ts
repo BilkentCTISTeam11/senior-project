@@ -721,13 +721,13 @@ describe('P3-6f f1 radial stairs (editor, fit, neutral engine)', () => {
         stairWarnings(s.draft, 0, 0);
         stairCompliance(s.draft, 0, 2.8);
       }).not.toThrow();
-      expect(stairLayout(s.draft, 0, 2.8)).toMatchObject({ flights: [], footprint: [], arrow: [], topEdge: null, winders: [], rises: [] });
-      expect(stairWarnings(s.draft, 0, 2.8)).toEqual([]);
+      expect(stairLayout(s.draft, 0, 2.8)).toMatchObject({ flights: [], landings: [] });
+      expect(stairLayout(s.draft, 0, 2.8).radial).not.toBeNull();
+      expect(stairWarnings(s.draft, 0, 2.8).every((w) => w.code !== 'RISE_INVALID')).toBe(true);
       expect(stairWarnings(s.draft, 0, 0)).toEqual([{ code: 'RISE_INVALID', value: 0 }]);
       expect(stairEditorSavePayload(s, big)).not.toBeNull();
       const hs = homeStairs({ ...big, connections: [{ id: 'c', kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', stale: false, params: s.draft }] } as never);
       expect(hs).toHaveLength(1);
-      expect(hs[0]!.layout).toBeNull();
       expect(stairRailings({ layout: stairLayout(s.draft, 0, 2.8), params: s.draft, lowerY: 0, upperY: 2.8, well: null, stairwell: [], upperWalls: [] })).toBeNull();
     }
   });

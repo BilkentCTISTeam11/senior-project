@@ -220,7 +220,8 @@ function makePath(kind: RailingPathKind, style: RailingStyle, spacing: number, c
 
 export function stairRailings(input: StairRailingsInput): StairRailingsGeometry | null {
   const { layout, upperY } = input;
-  if (layout.flights.length === 0) return null;
+  if (layout.flights.length === 0 && !layout.radial) return null; // P3-6f R7
+  if (layout.radial) return null; // radial railings come with f3
   const p = normalizeStairParams(input.params as unknown as StairParams);
   const raw = (input.params as { railings?: StairParams['railings'] }).railings;
   const r = p.railings;
@@ -230,7 +231,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   const he = r.edgeHeight;
   const [f1, f2] = layout.flights as [StairFlight, StairFlight | undefined];
   const ws = layout.winders;
-  const fillWell = p.well.mode === 'INFILL';
+  const fillWell = p.well?.mode === 'INFILL';
 
   // Which flight side is which.
   const innerSign1 = p.type === 'STRAIGHT' ? (dot2(leftOf(f1), f1.perp) > 0 ? 1 : -1) : 1;
