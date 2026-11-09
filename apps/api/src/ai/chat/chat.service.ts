@@ -14,7 +14,7 @@ import { AiUserLimitsService } from '../ai-user-limits.service';
 import { aiCostMicroUsd } from '../ai-pricing';
 import type { AiChatResult } from '../ai.types';
 import { ChatCreditsService } from './credits.service';
-import { ChatError, type ChatEvent, type ChatTier, type ProductCard } from './chat.events';
+import { ChatError, type ChatEvent, type ChatTier, type ProductCard, type StoreMap } from './chat.events';
 import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
 import { CHAT_SYSTEM } from './chat.prompt';
 import { ChatRouter } from './router';
@@ -65,6 +65,25 @@ export function referencedProducts(text: string, products: Iterable<ProductCard>
   return [...products]
     .filter((product) => text.includes(product.id) || text.includes(`/p/${product.slug}`) || text.includes(`/p/${encodeURIComponent(product.slug)}`))
     .slice(0, 10);
+}
+
+const mapSchema = z.object({
+  kind: z.literal('store_map'), vendorName: z.string(), vendorSlug: z.string(),
+  locations: z.array(z.object({ id: z.string(), name: z.string(), address: z.string(), city: z.string(), district: z.string().nullable(), latitude: z.number(), longitude: z.number() })).max(10),
+});
+/** The last store map a turn's tool results carried, for HTTP history (allowlisted fields only). */
+export function mapFromHistory(content: unknown): StoreMap | undefined {
+  let found: StoreMap | undefined;
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string') continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const value = mapSchema.safeParse(JSON.parse(match[1]!));
+      if (value.success) { const { kind: _kind, ...map } = value.data; found = map; }
+    } catch { /* Historical invalid tool payloads are never rendered. */ }
+  }
+  return found;
 }
 
 /** A crash must never cause unmatched tool_use blocks to be replayed or silently discarded. */
@@ -133,11 +152,18 @@ export class ChatService {
     const conversation = await this.owned(userId, id);
     const rows = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: HISTORY_LIMIT });
     const products = new Map<string, ProductCard>();
+    let pendingMap: StoreMap | undefined;
     return { id, title: conversation.title, messages: rows.flatMap((row) => {
       for (const product of productsFromHistory(row.content)) products.set(product.id, product);
+      pendingMap = mapFromHistory(row.content) ?? pendingMap;
       const text = textOf(row.content);
-      // Only real user text and assistant text are exposed; internal tool rounds remain private.
-      return text ? [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], createdAt: row.createdAt }] : [];
+      if (!text) return [];
+      // Only real user text and assistant text are exposed; internal tool rounds remain private. A store map belongs to
+      // the first assistant answer after the tool round that found it.
+      const map = row.role === 'assistant' ? pendingMap : undefined;
+      if (row.role === 'assistant') pendingMap = undefined;
+      if (row.role === 'user') pendingMap = undefined;
+      return [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], ...(map ? { map } : {}), createdAt: row.createdAt }];
     }) };
   }
   async remove(userId: string, id: string) {
@@ -203,6 +229,7 @@ export class ChatService {
     for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
     let rounds = 0;
     let outputTokens = 0;
+    let turnMap: StoreMap | undefined;
     for (;;) {
       if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
       if (ctx.messages.length >= HISTORY_LIMIT) throw new ChatError('CHAT_TOO_LONG');
@@ -273,6 +300,7 @@ export class ChatService {
           } catch { output = { content: '<UNTRUSTED_DATA>\n{"error":"TOOL_FAILED"}\n</UNTRUSTED_DATA>', is_error: true }; }
           results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
           for (const product of output.products ?? []) products.set(product.id, product);
+          if (output.map) turnMap = output.map;
           ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
         }
         await this.save(ctx, results, undefined, false, 'user');
@@ -289,6 +317,7 @@ export class ChatService {
       if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
       const lastMessageId = await this.save(ctx, result.message.content, result, false);
       ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+      if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
       await this.finish(ctx, lastMessageId); return;
     }
   }

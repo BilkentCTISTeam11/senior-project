@@ -23,7 +23,22 @@ export interface ChatMessage {
   products: ProductCard[];
   truncated?: boolean;
   tier?: string;
+  map?: StoreMap;
   createdAt?: string;
+}
+/** A vendor's stores for the small map under an answer (`map` event, or rebuilt in history). */
+export interface StoreMap {
+  vendorName: string;
+  vendorSlug: string;
+  locations: {
+    id: string;
+    name: string;
+    address: string;
+    city: string;
+    district: string | null;
+    latitude: number;
+    longitude: number;
+  }[];
 }
 export interface Conversation {
   id: string;

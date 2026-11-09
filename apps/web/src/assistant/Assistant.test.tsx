@@ -12,6 +12,13 @@ import { ChatText } from './ChatText';
 import type { ProductCard } from './chat.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('maplibre-gl', () => {
+  class FakeMap { addControl() { return this; } fitBounds() { return this; } remove() {} }
+  class FakeMarker { setLngLat() { return this; } addTo() { return this; } remove() {} }
+  class FakeBounds { extend() { return this; } }
+  return { Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, LngLatBounds: FakeBounds };
+});
+vi.mock('../geo/mapStyle', () => ({ MAP_STYLE_URL: 'test-style' }));
 vi.mock('../components/catalog/FavoriteButton', () => ({
   FavoriteToggleButton: ({ productId }: { productId: string }) => (
     <button data-favorite={productId}>Favorite</button>
@@ -282,6 +289,17 @@ describe('Assistant', () => {
     await emit('error', { code: 'CHAT_DAILY_LIMIT' }, true);
     expect(document.body.textContent).toContain('daily message limit');
     expect(document.body.textContent).toContain('best mode in your plan');
+  });
+  it('shows a store map with addresses and a stores-page link from a map event', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    await emit('delta', { text: 'Ankara Bilkent mağazasında görebilirsin.' });
+    await emit('map', { vendorName: 'Nova', vendorSlug: 'nova', locations: [
+      { id: 'l1', name: 'Bilkent', address: 'Üniversiteler Mah.', city: 'Ankara', district: 'Çankaya', latitude: 39.87, longitude: 32.75 },
+    ] });
+    const map = container.querySelector('[data-testid="chat-store-map"]');
+    expect(map?.textContent).toContain('Üniversiteler Mah.');
+    expect(map?.querySelector('a[href="/map?vendor=nova"]')).not.toBeNull();
   });
   it('renders markdown text safely and only links grounded products', async () => {
     await mount(

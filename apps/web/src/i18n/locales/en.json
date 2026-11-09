@@ -5958,7 +5958,8 @@
     "tools": {
       "search_products": "Searching the catalogue…",
       "get_product": "Checking product details…",
-      "compare_products": "Comparing…"
+      "compare_products": "Comparing…",
+      "vendor_locations": "Looking up store locations…"
     },
     "toolStatus": {
       "started": "Working",
@@ -6001,6 +6002,8 @@
     "stop": "Stop",
     "send": "Send",
     "close": "Close assistant",
+    "mapLabel": "Map of {{vendor}}'s stores",
+    "openMap": "Open on the stores page",
     "fullPage": "Open full page"
   }
 }

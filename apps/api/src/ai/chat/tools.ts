@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { ProductsService, type ProductCard as CatalogCard } from '../../catalog/products.service';
 import { providerSchema } from '../provider-schema';
 import { searchVariants } from './search-expansion';
-import type { ProductCard } from './chat.events';
+import type { ProductCard, StoreMap } from './chat.events';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PUBLIC_PRODUCT_INPUT } from '../../catalog/public-where';
 
 const label = z.string().trim().min(1).max(120);
 const id = z.string().uuid();
@@ -15,9 +17,10 @@ const search = z.object({
   limit: z.number().int().min(1).max(10),
 }).strict();
 const get = z.object({ id }).strict();
+const locate = z.object({ productId: id }).strict();
 const compare = z.object({ ids: z.array(id).min(2).max(4).refine((ids) => new Set(ids).size === ids.length) }).strict();
-const schemas = { search_products: search, get_product: get, compare_products: compare };
-export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[] }
+const schemas = { search_products: search, get_product: get, compare_products: compare, vendor_locations: locate };
+export interface ChatToolResult { content: string; is_error?: boolean; products?: ProductCard[]; map?: StoreMap }
 /** JSON remains inside an explicit data envelope even if a vendor embeds delimiter-looking text. */
 export function untrustedData(data: unknown): string {
   return `<UNTRUSTED_DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')}\n</UNTRUSTED_DATA>`;
@@ -32,10 +35,10 @@ function card(p: CatalogCard, tags?: { colours: string[]; styleTags: string[] })
 @Injectable()
 export class ChatTools {
   readonly definitions: Tool[] = Object.entries(schemas).map(([name, schema]) => ({
-    name, description: ({ search_products: 'Search publicly visible catalogue products. Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.' })[name],
+    name, description: ({ search_products: 'Search publicly visible catalogue products. Product names are mostly English and many products have no colour/style tags, so the server also tries English words, colour words in the text and the category as words, always keeping price and size limits; widenedSearch lists which of these found extra items. Put the colour in colours or the query, not both. Category is a slug (e.g. berjer, kanepe, sehpa); similar items may be filed under a neighbouring category. Dimensions are centimetres.', get_product: 'Read a public product by UUID.', compare_products: 'Compare 2 to 4 public products by UUID.', vendor_locations: 'Where can the user see or buy a product: the store addresses of its vendor. The app shows them on a small map under your answer, so describe them in one short sentence (city, district) and do not list coordinates.' })[name],
     input_schema: providerSchema(schema).schema as Tool['input_schema'], strict: true,
   }));
-  constructor(private readonly products: ProductsService) {}
+  constructor(private readonly products: ProductsService, private readonly prisma: PrismaService) {}
 
   async execute(name: string, input: unknown): Promise<ChatToolResult> {
     if (!Object.hasOwn(schemas, name)) return { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
@@ -65,6 +68,23 @@ export class ChatTools {
         // The tag read repeats visibility: never return an item withdrawn between the two reads.
         const items = limited.filter((p) => byId.has(p.id)).map((p) => card(p, byId.get(p.id)));
         return { content: untrustedData({ items, total, ...(widened.length ? { widenedSearch: [...new Set(widened)] } : {}) }), products: items };
+      }
+      if (name === 'vendor_locations') {
+        const { productId } = locate.parse(parsed.data);
+        const product = await this.prisma.product.findFirst({
+          where: { id: productId, ...PUBLIC_PRODUCT_INPUT },
+          select: { vendor: { select: { companyName: true, slug: true, locations: {
+            where: { latitude: { not: null }, longitude: { not: null } }, take: 10, orderBy: { name: 'asc' },
+            select: { id: true, name: true, address: true, city: true, district: true, latitude: true, longitude: true },
+          } } } },
+        });
+        if (!product) return { content: untrustedData({ error: 'PRODUCT_NOT_FOUND' }), is_error: true };
+        const map: StoreMap = {
+          vendorName: compactText(product.vendor.companyName), vendorSlug: product.vendor.slug,
+          locations: product.vendor.locations.map((l) => ({ id: l.id, name: compactText(l.name), address: compactText(l.address, 200), city: compactText(l.city, 60),
+            district: l.district ? compactText(l.district, 60) : null, latitude: l.latitude!, longitude: l.longitude! })),
+        };
+        return { content: untrustedData({ kind: 'store_map', ...map }), map };
       }
       const ids = name === 'get_product' ? [get.parse(parsed.data).id] : compare.parse(parsed.data).ids;
       const details = await Promise.all(ids.map((productId) => this.products.detailForAiById(productId)));

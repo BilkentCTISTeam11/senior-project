@@ -15,11 +15,18 @@ export interface ProductCard {
   vendor: string; category: string; dimsCm: { width: number; depth: number; height: number };
   colours: string[]; styleTags: string[]; image: string | null;
 }
+/** AI-25: a vendor's store locations for the small map under an answer (public data, coordinates required). */
+export interface StoreMap {
+  vendorName: string;
+  vendorSlug: string;
+  locations: { id: string; name: string; address: string; city: string; district: string | null; latitude: number; longitude: number }[];
+}
 export type ChatEvent =
   | { event: 'tier'; data: { tier: ChatTier; model: string; reason: string } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'tool'; data: { name: string; status: 'started' | 'done' | 'error' } }
   | { event: 'products'; data: { items: ProductCard[] } }
+  | { event: 'map'; data: StoreMap }
   | { event: 'notice'; data: { code: string; message?: string } }
   | { event: 'usage'; data: { creditsUsed: number; creditsLeft: number; dailyLeft: number } }
   | { event: 'done'; data: { messageId: string } }

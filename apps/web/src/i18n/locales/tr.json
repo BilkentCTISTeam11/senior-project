@@ -5952,7 +5952,8 @@
     "tools": {
       "search_products": "Katalogda arıyor…",
       "get_product": "Ürün detayına bakıyor…",
-      "compare_products": "Karşılaştırıyor…"
+      "compare_products": "Karşılaştırıyor…",
+      "vendor_locations": "Mağaza konumlarına bakıyor…"
     },
     "toolStatus": {
       "started": "Çalışıyor",
@@ -5995,6 +5996,8 @@
     "stop": "Durdur",
     "send": "Gönder",
     "close": "Asistanı kapat",
+    "mapLabel": "{{vendor}} mağazalarının haritası",
+    "openMap": "Mağazalar sayfasında aç",
     "fullPage": "Tam sayfada aç"
   }
 }

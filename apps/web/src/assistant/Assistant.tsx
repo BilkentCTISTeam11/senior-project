@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { ChatText } from './ChatText';
+import { StoreMiniMap } from './StoreMiniMap';
 import {
   ChatApiError,
   chatFetch,
@@ -31,11 +32,12 @@ import {
   type ChatStatus,
   type Conversation,
   type ProductCard,
+  type StoreMap,
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
 
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
-const toolNames = ['search_products', 'get_product', 'compare_products'];
+const toolNames = ['search_products', 'get_product', 'compare_products', 'vendor_locations'];
 interface ConversationPage {
   items: Conversation[];
   page: number;
@@ -245,6 +247,13 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
         }
         if (name === 'products' && Array.isArray(data.items))
           update((row) => ({ ...row, products: (data.items as ProductCard[]).slice(0, 10) }));
+        if (
+          name === 'map' &&
+          typeof data.vendorSlug === 'string' &&
+          Array.isArray(data.locations) &&
+          data.locations.length
+        )
+          update((row) => ({ ...row, map: data as unknown as StoreMap }));
         if (
           name === 'tool' &&
           typeof data.name === 'string' &&
@@ -464,6 +473,7 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
                   {row.truncated && (
                     <p className="mt-2 text-xs text-ink-500">{t('assistant.partial')}</p>
                   )}
+                  {row.map && <StoreMiniMap map={row.map} />}
                   {row.products.length > 0 && (
                     <div className="-mx-1 mt-3 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
                       {row.products.map((product) => (

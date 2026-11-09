@@ -160,3 +160,13 @@ it('distinguishes credit exhaustion and the existing per-user budget cap without
   await monthly.send(); expect(monthly.ai.streamChat).not.toHaveBeenCalled();
   expect(monthly.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
 });
+
+describe('mapFromHistory', () => {
+  it('rebuilds only a well-formed store map from a tool result', async () => {
+    const { mapFromHistory } = await import('./chat.service');
+    const map = { kind: 'store_map', vendorName: 'V', vendorSlug: 'v', locations: [{ id: 'l', name: 'S', address: 'A', city: 'Ankara', district: null, latitude: 1, longitude: 2 }] };
+    expect(mapFromHistory([{ type: 'tool_result', content: `<UNTRUSTED_DATA>\n${JSON.stringify(map)}\n</UNTRUSTED_DATA>` }])).toMatchObject({ vendorSlug: 'v', locations: [{ city: 'Ankara' }] });
+    expect(mapFromHistory([{ type: 'tool_result', content: '<UNTRUSTED_DATA>\n{"kind":"store_map"}\n</UNTRUSTED_DATA>' }])).toBeUndefined();
+    expect(mapFromHistory([{ type: 'text', text: 'x' }])).toBeUndefined();
+  });
+});
