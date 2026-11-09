@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { useAllMapLocations } from '../catalog/catalog.api';
 
 interface ReverseGeocodeResult {
   city: string | null;
@@ -15,11 +15,11 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
 
 /** Distinct cities with an active store location, for the manual location picker. */
 export const useAvailableCities = () =>
-  useQuery({
-    queryKey: ['geo', 'cities'],
-    queryFn: async () => {
-      const rows = await api<{ city: string }[]>('/map/locations', { anonymous: true });
-      return Array.from(new Set(rows.map((r) => r.city))).sort((a, b) => a.localeCompare(b, 'tr'));
-    },
-    staleTime: 5 * 60 * 1000,
+  useAllMapLocations((rows) => {
+    const cities = new Map<string, string>();
+    for (const row of rows) {
+      const key = row.city.trim().toLocaleLowerCase('tr');
+      if (!cities.has(key)) cities.set(key, row.city);
+    }
+    return [...cities.values()].sort((a, b) => a.localeCompare(b, 'tr'));
   });

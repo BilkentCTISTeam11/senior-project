@@ -6,9 +6,16 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
+import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 import { useCreateDesign, useDesigns } from './rooms.api';
+
+/** MOD-3a §2.3: the `compose` draft of a configurator hand-off, kept only when it is within the length cap (the editor validates it in 3b). */
+export function composeSearch(value: unknown, place: string): string {
+  if (!place || typeof value !== 'string' || value.length === 0 || value.length > COMPOSE_PARAM_MAX) return '';
+  return `${place.includes('?') ? '&' : '?'}compose=${encodeURIComponent(value)}`;
+}
 
 /**
  * Opens a room in the editor: its latest design (carrying the `place` intent), or, when it has none, asks for a
@@ -20,6 +27,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
   const navigate = useNavigate();
   const location = useLocation();
   const place = placementSearch(new URLSearchParams(location.search).get('place') ?? (location.state as { placeProductId?: string } | null)?.placeProductId);
+  const editorSearch = place + composeSearch(new URLSearchParams(location.search).get('compose'), place);
   const designs = useDesigns();
   const createDesign = useCreateDesign();
   const [pending, setPending] = useState<{ roomId: string; name: string } | null>(null);
@@ -39,7 +47,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
     const latest = (designs.data ?? [])
       .filter((design) => design.roomId === room.id)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (latest) navigate(`/editor/${latest.id}${place}`);
+    if (latest) navigate(`/editor/${latest.id}${editorSearch}`);
     else {
       setError(undefined);
       trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -52,7 +60,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
     setError(undefined);
     try {
       const created = await createDesign.mutateAsync({ roomId: pending.roomId, name: pending.name.trim() });
-      navigate(`/editor/${created.id}${place}`);
+      navigate(`/editor/${created.id}${editorSearch}`);
     } catch (e) {
       if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') navigate('/plans', { state: { reason: 'quota' } });
       else setError(e);

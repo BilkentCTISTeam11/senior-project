@@ -10,6 +10,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AnchorType, FixtureType, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { categoryReserved, isReservedCategorySlug } from '../catalog/reserved-category';
 
 const KINDS = { anchor: 'anchor', fixture: 'fixture' } as const;
 type Kind = keyof typeof KINDS;
@@ -57,7 +58,7 @@ export class RuleDto {
   @IsBoolean()
   acceptsRecessed?: boolean;
 
-  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.' })
   @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
   @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsNumber({ allowNaN: false, allowInfinity: false })
@@ -103,7 +104,8 @@ export class AdminPlacementController {
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, depth: true, parentId: true, status: true } }),
       this.prisma.$queryRaw<{ category_id: string; products: number; mismatched: number }[]>`
         SELECT r.category_id, count(p.id)::int AS products,
-               count(p.id) FILTER (WHERE NOT (p.anchor_type = ANY (r.allowed_anchors)))::int AS mismatched
+               -- An empty allowed list means "the product decides" (CV3-01b mutfak-modulu): nothing can mismatch it.
+               count(p.id) FILTER (WHERE cardinality(r.allowed_anchors) > 0 AND NOT (p.anchor_type = ANY (r.allowed_anchors)))::int AS mismatched
           FROM category_placement_rules r
           LEFT JOIN products p ON p.category_id = r.category_id AND p.kind = 'OBJECT' AND p.deleted_at IS NULL
          GROUP BY r.category_id`,
@@ -158,8 +160,10 @@ export class AdminPlacementController {
     if (!allowed.includes(dto.defaultAnchor)) {
       throw new BadRequestException({ code: 'PLACEMENT_DEFAULT', message: 'The default anchor must be one of the allowed anchors.' });
     }
-    const category = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { name: true } });
+    const category = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { name: true, slug: true } });
     if (!category) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
+    // CV3-01b: the configurable-module leaf's rule (no anchors: the module type decides) is fixed by the system.
+    if (isReservedCategorySlug(category.slug)) throw categoryReserved();
     return this.prisma.$transaction(async (tx) => {
       if (dto.expectedUpdatedAt !== undefined) {
         const current = await tx.categoryPlacementRule.findUnique({ where: { categoryId }, select: { updatedAt: true } });
@@ -186,6 +190,8 @@ export class AdminPlacementController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Remove the expected placement of a category' })
   async deleteRule(@Param('categoryId', ParseUUIDPipe) categoryId: string, @CurrentUser() admin: AuthUser): Promise<void> {
+    const reserved = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { slug: true } });
+    if (isReservedCategorySlug(reserved?.slug)) throw categoryReserved();
     await this.prisma.$transaction(async (tx) => {
       const removed = await tx.categoryPlacementRule.deleteMany({ where: { categoryId } });
       if (removed.count === 0) throw new NotFoundException({ code: 'NOT_FOUND', message: 'No rule for this category.' });

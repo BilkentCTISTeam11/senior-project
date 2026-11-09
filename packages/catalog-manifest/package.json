@@ -30,6 +30,125 @@
       "import": "./dist/family-attach.js",
       "require": "./dist/family-attach.cjs",
       "default": "./dist/family-attach.js"
+    },
+    "./bulk-import": {
+      "types": "./dist/bulk-import.d.ts",
+      "import": "./dist/bulk-import.js",
+      "require": "./dist/bulk-import.cjs",
+      "default": "./dist/bulk-import.js"
+    },
+    "./cv216-overlays": {
+      "types": "./dist/cv216-overlays.d.ts",
+      "import": "./dist/cv216-overlays.js",
+      "require": "./dist/cv216-overlays.cjs",
+      "default": "./dist/cv216-overlays.js"
+    },
+    "./r4-freeze": {
+      "types": "./dist/r4-freeze.d.ts",
+      "import": "./dist/r4-freeze.js",
+      "require": "./dist/r4-freeze.cjs",
+      "default": "./dist/r4-freeze.js"
+    },
+    "./new-room-defaults": {
+      "types": "./dist/new-room-defaults.d.ts",
+      "import": "./dist/new-room-defaults.js",
+      "require": "./dist/new-room-defaults.cjs",
+      "default": "./dist/new-room-defaults.js"
+    },
+    "./surface-spec": {
+      "types": "./dist/surface-spec.d.ts",
+      "import": "./dist/surface-spec.js",
+      "require": "./dist/surface-spec.cjs",
+      "default": "./dist/surface-spec.js"
+    },
+    "./surface-import": {
+      "types": "./dist/surface-import.d.ts",
+      "import": "./dist/surface-import.js",
+      "require": "./dist/surface-import.cjs",
+      "default": "./dist/surface-import.js"
+    },
+    "./object-import": {
+      "types": "./dist/object-import.d.ts",
+      "import": "./dist/object-import.js",
+      "require": "./dist/object-import.cjs",
+      "default": "./dist/object-import.js"
+    },
+    "./opening-delta": {
+      "types": "./dist/opening-delta.d.ts",
+      "import": "./dist/opening-delta.js",
+      "require": "./dist/opening-delta.cjs",
+      "default": "./dist/opening-delta.js"
+    },
+    "./opening-g1a": {
+      "types": "./dist/opening-g1a.d.ts",
+      "import": "./dist/opening-g1a.js",
+      "require": "./dist/opening-g1a.cjs",
+      "default": "./dist/opening-g1a.js"
+    },
+    "./opening-sets": {
+      "types": "./dist/opening-sets.d.ts",
+      "import": "./dist/opening-sets.js",
+      "require": "./dist/opening-sets.cjs",
+      "default": "./dist/opening-sets.js"
+    },
+    "./opening-g2a": {
+      "types": "./dist/opening-g2a.d.ts",
+      "import": "./dist/opening-g2a.js",
+      "require": "./dist/opening-g2a.cjs",
+      "default": "./dist/opening-g2a.js"
+    },
+    "./opening-g3a": {
+      "types": "./dist/opening-g3a.d.ts",
+      "import": "./dist/opening-g3a.js",
+      "require": "./dist/opening-g3a.cjs",
+      "default": "./dist/opening-g3a.js"
+    },
+    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
+    "./slug-refold": {
+      "types": "./dist/slug-refold.d.ts",
+      "import": "./dist/slug-refold.js",
+      "require": "./dist/slug-refold.cjs",
+      "default": "./dist/slug-refold.js"
+    },
+    "./tr-fold": {
+      "types": "./dist/tr-fold.d.ts",
+      "import": "./dist/tr-fold.js",
+      "require": "./dist/tr-fold.cjs",
+      "default": "./dist/tr-fold.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "cv216-overlays": [
+        "./dist/cv216-overlays.d.ts"
+      ],
+      "new-room-defaults": [
+        "./dist/new-room-defaults.d.ts"
+      ],
+      "surface-spec": [
+        "./dist/surface-spec.d.ts"
+      ],
+      "surface-import": [
+        "./dist/surface-import.d.ts"
+      ],
+      "object-import": [
+        "./dist/object-import.d.ts"
+      ],
+      "slug-refold": [
+        "./dist/slug-refold.d.ts"
+      ],
+      "tr-fold": [
+        "./dist/tr-fold.d.ts"
+      ],
+      "opening-g1a": [
+        "./dist/opening-g1a.d.ts"
+      ],
+      "opening-delta": [
+        "./dist/opening-delta.d.ts"
+      ],
+      "seed-import": [
+        "./dist/seed-import.d.ts"
+      ]
     }
   },
   "files": [

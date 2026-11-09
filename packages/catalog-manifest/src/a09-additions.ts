@@ -27,6 +27,8 @@ export const BULK_INPUT_KINDS = Object.freeze({
   candidates: 'bulk_candidates',
   siblingOfSeeded: 'bulk_sibling_of_seeded',
 } as const);
+/** CV2-05f: INPUTS.json kind of the amended families file of a run with reviewed family detachments (present only then; not one of the three required kinds). */
+export const BULK_FAMILIES_INPUT_KIND = 'bulk_families';
 /** A09 reason for the siblings of owner-dropped families (CV2-05f F10); may share a base family. */
 export const OWNER_DROP_FAMILY_REASON = 'owner_drop_family';
 
@@ -44,20 +46,74 @@ export interface BulkReviewedPins {
   /** `selection-r4-bulk.json` / `selection-r4-families.json` sha256 (frozen after run 1). */
   selectionR4BulkSha256: string | null;
   selectionR4FamiliesSha256: string | null;
+  /**
+   * CV2-05f: sha256 of the amended `abo-families` file (reviewed family detachments, e.g. the Dalton sofa models). Absent or null: the run has no detachment and the bundle
+   * must not carry a `bulk_families` input; set: the bundle's `bulk_families` input and the gate's `--families` file are this file.
+   */
+  familiesSha256?: string | null;
+  /**
+   * CV2-05f: sha256 of `category-overrides-bulk-r1.json`, the reviewed category corrections of the additions bundle (a separate list: the frozen K1 list and the seed pins are not
+   * touched). Set: the dry run needs `--category-overrides-bulk` with exactly this file and applies it to additions records only.
+   */
+  categoryOverridesBulkSha256?: string | null;
+  /** CV2-05f: sha256 of `public-name-overrides.json` (reviewed display names); absent or null: no overrides and the CLI refuses the flag. */
+  publicNameOverridesSha256?: string | null;
+  /**
+   * CV2-05f3-0: raw-bytes sha256 of the widened role table (`BULK_ROLES_SHA256`) the bulk run is gated with. A bulk dry run whose `--roles` file differs is refused
+   * (`bulk_roles_pin_mismatch`); a run without a pin is refused too.
+   */
+  bulkRolesSha256?: string | null;
 }
 /**
- * The reviewed pins of the bulk run as values. They do not exist yet: the policy is committed by
- * CV2-05f2a and the bundle is built by 05f2b/05f2c, so every value is `null` and the CLI refuses to
- * merge additions (`bulk_pins_unset`) until a reviewed commit fills them in. No CLI flag can set them.
+ * CV2-05f3a: sha256 of `data/category-roles-bulk-r1.json`, the repository role table plus the owner-approved mount widening, byte-identical to the
+ * `control-v1/category-roles-widened.json` the bulk run was gated with. The repository table `data/category-roles.json` stays frozen (it is pinned by
+ * `SEED_IMPORT_PINS.categoryRolesSha256`); the bulk importer and the wave-2 attach recompute their gate with this file. 05f3-0 exposes the value as
+ * `BULK_REVIEWED_PINS.bulkRolesSha256`.
+ */
+export const BULK_ROLES_SHA256 = '4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54';
+/**
+ * The reviewed pins of the bulk run as values (policy, candidates, sibling list, additions bundle, amended families, public names, bulk category
+ * corrections, widened roles). The CLI refuses to merge additions (`bulk_pins_unset`) while the five run-1 pins are null. No CLI flag can set them.
+ * The two r4 shas are `null` until the r4 freeze (CV2-05f2d, `r4-freeze.ts`) has produced the files and the owner has released them; the
+ * pin-filling commit P1 sets them together with `BULK_IMPORT_PINS.anchorCount`.
  */
 export const BULK_REVIEWED_PINS: Readonly<BulkReviewedPins> = Object.freeze({
-  policySha256: null,
-  candidatesSha256: null,
-  siblingOfSeededSha256: null,
-  additionsManifestSha256: null,
-  candidateCount: null,
-  selectionR4BulkSha256: null,
-  selectionR4FamiliesSha256: null,
+  // CV2-05f2 run 2026-10-30, round 2 (docs/tasks/catalog/CV2-05f2-server-run.md): policy cv2-05f-policy-v3.json (kirlent caps widened), candidates-v3 (category rules v2, 545 category
+  // changes, the Dalton family detachment), sibling_of_seeded (unchanged), the amended families file, the reviewed public names and the additions bundle `bundle-v3` over them (6,840 accepted,
+  // 459 quarantined, 7,299 records). Earlier pins: bundle-v2 03fbd6d3 (policy dcc6a348, candidates 7c84ca47), bundle-v1 ded67635. The r4 shas are the 05f2d freeze (P1).
+  policySha256: '974ce569e9d13931bc51afa2f070efb39b3624a3fd726272d13ded4decb09cbb',
+  candidatesSha256: '5264511dd38b378d3124cf95acda4d25a73336d5288705287cbf5e9708011793',
+  siblingOfSeededSha256: '3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef',
+  additionsManifestSha256: '6a3f7b8271d91c06d458f568015ec284b8a388b83bb037ae1e6bfe54c08f8958',
+  candidateCount: 7299,
+  // CV2-05f2d-4/P1: the frozen revision-4 files (raw bytes = canonical bytes), released by the owner 2026-10-31; derived from the run-1b report `85d37310...`.
+  selectionR4BulkSha256: '260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79',
+  selectionR4FamiliesSha256: '8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad',
+  familiesSha256: 'bb3419e5ebd2a715784296e16b05bf3cba286467384d1385c0ed8cd6c3435c6c',
+  publicNameOverridesSha256: '6bd8f5ed671c3941246b84ad94df9ffbfab9b22355e6b824bd9c4dd7ade05115',
+  categoryOverridesBulkSha256: '08c23558acfd79ba01d56449f0af65db8391bf3e590fd73a7f911ae67eb6264c',
+  bulkRolesSha256: BULK_ROLES_SHA256,
+});
+
+/**
+ * CV2-05f3-0 (Q8): the shas of the run-2 dry run of the bulk bundle, one constant for the wave-1 importer (`BULK_IMPORT_PINS`) and the wave-2 attach
+ * (`FAMILY_ATTACH_PINS`). `dryRunReportSha256` is the run-1 report (re-run at G-0 with this code) the r4 families file was derived from. Filled in by P2
+ * (CV2-05f2d-6) from the accepted run 2 (`a09-bulk-r4-run2`, `freeze-r4 verify-run2` exit 0); a mismatching file fails closed in both consumers.
+ */
+export interface BulkRun2Pins {
+  /** Run-2 `manifests.json`, `registry.json` and `report.json`. */
+  manifestsSha256: string | null;
+  registrySha256: string | null;
+  reportSha256: string | null;
+  /** sha256 of the run-1 `report.json` (`selection-r4-families.json` `derivation.dryRunReportSha256`). */
+  dryRunReportSha256: string | null;
+}
+export const BULK_RUN2_PINS: Readonly<BulkRun2Pins> = Object.freeze({
+  manifestsSha256: 'ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11',
+  registrySha256: '5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d',
+  reportSha256: '81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca',
+  // The run-1b report (`derivation.dryRunReportSha256` of the committed families file).
+  dryRunReportSha256: '85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8',
 });
 
 /** Additions bundle plus the pinned side file; `pins` defaults to `BULK_REVIEWED_PINS`. */
@@ -85,6 +141,8 @@ export interface A09AdditionsInfo {
   sourceIds: string[];
   /** `abo:<modelId>` of every additions record, sorted: the ids the gate evaluates under the bulk profile. */
   gateIds: string[];
+  /** CV2-05f: sha256 of the pinned amended families file; present only for a run with reviewed family detachments. */
+  familiesSha256?: string;
   /** `modelId` of the siblings of seeded families (never anchors), sorted. */
   siblingModelIds: string[];
   /** Quarantined `owner_drop_family` additions that share a (non-seeded) base family, sorted. */
@@ -155,6 +213,16 @@ export function mergeA09Additions(
   input(BULK_INPUT_KINDS.policy, policySha256, 'additions_policy_pin_mismatch');
   input(BULK_INPUT_KINDS.candidates, candidatesSha256, 'additions_candidates_pin_mismatch');
   input(BULK_INPUT_KINDS.siblingOfSeeded, siblingSha256, 'additions_sibling_pin_mismatch');
+  const familyPins = additions.inputs.filter((a) => a.kind === BULK_FAMILIES_INPUT_KIND);
+  if (pins.familiesSha256) {
+    check(
+      HashSchema.safeParse(pins.familiesSha256).success &&
+        familyPins.length === 1 &&
+        familyPins[0]!.root !== 'output' &&
+        familyPins[0]!.sha256 === pins.familiesSha256,
+      'additions_families_pin_mismatch',
+    );
+  } else check(familyPins.length === 0, 'additions_families_unexpected');
   check(
     Number.isSafeInteger(pins.candidateCount) && additions.records.length === pins.candidateCount,
     'additions_count_mismatch',
@@ -239,6 +307,7 @@ export function mergeA09Additions(
     count: additions.records.length,
     sourceIds: additions.records.map((r) => r.sourceId).sort(byteCompare),
     gateIds: additions.records.map((r) => `${r.source}:${r.modelId}`).sort(byteCompare),
+    ...(pins.familiesSha256 ? { familiesSha256: pins.familiesSha256 } : {}),
     siblingModelIds: siblings,
     ownerDropFamilyModelIds: ownerDrop.sort(byteCompare),
     frontReviewer: [...reviewers][0] ?? null,
@@ -271,7 +340,12 @@ export function additionsArtifacts(info: A09AdditionsInfo) {
   ];
 }
 /** The report block carried by an adapter run that merged additions (absent in strict-only runs). */
-export function bulkReportBlock(info: A09AdditionsInfo, records: readonly A09Record[]) {
+export function bulkReportBlock(
+  info: A09AdditionsInfo,
+  records: readonly A09Record[],
+  /** sha256 of the reviewed public-name overrides of this run (absent: none were used). */
+  publicNameOverridesSha256?: string,
+) {
   const additionIds = new Set(info.sourceIds);
   return {
     profile: BULK_GATE_PROFILE,
@@ -288,6 +362,10 @@ export function bulkReportBlock(info: A09AdditionsInfo, records: readonly A09Rec
     completedSha256: info.completedSha256,
     candidatesSha256: info.candidatesSha256,
     siblingOfSeededSha256: info.siblingOfSeededSha256,
+    // CV2-05f3-0: the reviewed side files a run used are named by the report so r4 freeze, attach and the bulk importer can check them. Absent without them:
+    // a report of a run without detachments or name overrides keeps its earlier bytes.
+    ...(info.familiesSha256 ? { familiesSha256: info.familiesSha256 } : {}),
+    ...(publicNameOverridesSha256 ? { publicNameOverridesSha256 } : {}),
     statuses: info.statuses,
     siblingsOfSeeded: info.siblingModelIds.length,
     ownerDropFamilyCollisions: {
@@ -323,6 +401,11 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
       hash(pins.additionsManifestSha256) &&
       hash(pins.selectionR4BulkSha256) &&
       hash(pins.selectionR4FamiliesSha256) &&
+      hash(pins.familiesSha256 ?? null) &&
+      hash(pins.publicNameOverridesSha256 ?? null) &&
+      hash(pins.categoryOverridesBulkSha256 ?? null) &&
+      hash(pins.bulkRolesSha256 ?? null) &&
+      (set === first.length || (pins.familiesSha256 ?? null) === null) &&
       (pins.candidateCount === null ||
         (Number.isSafeInteger(pins.candidateCount) && pins.candidateCount > 0)) &&
       (set === 0 || set === first.length) &&
@@ -332,8 +415,62 @@ export function assertBulkPinShape(pins: BulkReviewedPins): void {
     'bulk_pins_invalid',
   );
 }
+/**
+ * Run-2 pin shape (CV2-05f2d P2, spec 8): the four shas of `BULK_RUN2_PINS` (the three run-2 files and the run-1b report) are either all `null` (before
+ * P2) or all sha256 hex (after it); a partial set or a malformed value is `bulk_pins_invalid`, as for `assertBulkPinShape`. Both consumers run it on the
+ * shipped constant before they judge their own pins.
+ */
+export function assertBulkRun2PinShape(pins: BulkRun2Pins = BULK_RUN2_PINS): void {
+  const values = [
+    pins.manifestsSha256,
+    pins.registrySha256,
+    pins.reportSha256,
+    pins.dryRunReportSha256,
+  ];
+  const allNull = values.every((v) => v === null);
+  const allHex = values.every((v) => HashSchema.safeParse(v).success);
+  check(allNull || allHex, 'bulk_pins_invalid');
+}
 /** Throws `bulk_pins_unset` unless the five run-1 pins are set (fail closed before reading a bundle). */
 export function assertBulkPinsSet(pins: BulkReviewedPins): void {
   assertBulkPinShape(pins);
   check(pins.policySha256 !== null, 'bulk_pins_unset');
+}
+
+/**
+ * CV2-05f: the amended families file of a run with reviewed family detachments is the base families file in which only ids of the additions bundle changed family.
+ * Both are `{ family key: [model ids] }`; the same ids, every id outside `additionIds` in the same family, every moved id in a key that the base file does not have,
+ * no emptied key left behind. (The file itself is pinned by `BulkReviewedPins.familiesSha256`; this proves it cannot touch the 267 seed records or any other base family.)
+ */
+export function assertFamilyAmendment(
+  original: Record<string, string[]>,
+  amended: Record<string, string[]>,
+  additionModelIds: ReadonlySet<string>,
+  /** `sibling_of_seeded` model ids: members of a seeded family, whose family a detachment may never change (`families_amendment_touches_seeded`). */
+  siblingModelIds: ReadonlySet<string> = new Set(),
+): void {
+  const owner = (families: Record<string, string[]>) => {
+    const out = new Map<string, string>();
+    for (const [key, ids] of Object.entries(families))
+      for (const id of ids) {
+        check(!out.has(id), 'families_amendment_invalid');
+        out.set(id, key);
+      }
+    return out;
+  };
+  const before = owner(original);
+  const after = owner(amended);
+  check(
+    before.size === after.size && [...before.keys()].every((id) => after.has(id)),
+    'families_amendment_invalid',
+  );
+  for (const [id, key] of before) {
+    const now = after.get(id)!;
+    if (now === key) continue;
+    check(additionModelIds.has(id), 'families_amendment_touches_base');
+    check(!siblingModelIds.has(id), 'families_amendment_touches_seeded');
+    check(!Object.hasOwn(original, now), 'families_amendment_invalid');
+  }
+  for (const key of Object.keys(amended))
+    check(amended[key]!.length > 0, 'families_amendment_invalid');
 }

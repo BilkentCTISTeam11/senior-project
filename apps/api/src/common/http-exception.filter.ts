@@ -13,6 +13,7 @@ import {
   FAMILY_MEMBER_NOT_BUNDLE_MESSAGE,
   familyConstraintViolation,
 } from '../catalog/product-families';
+import { modularMappingViolation } from '../modular-systems/mapping-errors';
 
 /**
  * One error shape for every client (NFR-USE-04: what went wrong + what to do next):
@@ -78,6 +79,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
         statusCode: HttpStatus.CONFLICT,
         code: FAMILY_ERROR_CODES.constraint,
         message: 'This change would break the rules of the product family the product belongs to.',
+      };
+    }
+    // MOD-1b review: an ordinary product write (vendor category edit, import, admin bundle flag, variant move, category
+    // reparent) that a modular mapping trigger refuses is a 409 naming the rule, never a 500; no SQL text reaches the body.
+    const modular = modularMappingViolation(exception);
+    if (modular) {
+      return {
+        statusCode: HttpStatus.CONFLICT,
+        code: 'PRODUCT_MODULAR_MAPPED',
+        message: 'This product is a module of a modular system, and this change would break its mapping. Unmap it first.',
+        details: { constraint: modular },
       };
     }
     return {

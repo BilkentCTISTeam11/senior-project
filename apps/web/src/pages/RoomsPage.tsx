@@ -22,7 +22,7 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { HomePlanThumb } from '../rooms/HomePlanThumb';
 import { useHomes } from '../rooms/homes.api';
-import { useOpenRoom } from '../rooms/useOpenRoom';
+import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
 import { groupRoomsByHome } from '../rooms/savedHomes';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
@@ -59,6 +59,7 @@ export function RoomsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const place = placementSearch(new URLSearchParams(location.search).get('place') ?? (location.state as { placeProductId?: string } | null)?.placeProductId);
+  const editorSearch = place + composeSearch(new URLSearchParams(location.search).get('compose'), place);
   const [productName, setProductName] = useState('');
   useEffect(() => {
     let active = true;
@@ -103,7 +104,7 @@ export function RoomsPage() {
           roomId: dialog.room.id,
           name: dialog.name.trim(),
         });
-        navigate(`/editor/${created.id}${place}`);
+        navigate(`/editor/${created.id}${editorSearch}`);
         return;
       }
       if (dialog.kind === 'renameRoom')
@@ -250,7 +251,7 @@ export function RoomsPage() {
                   </div>
                   <div className="flex flex-wrap gap-1">
                     <Link
-                      to={`/editor/${design.id}${place}`}
+                      to={`/editor/${design.id}${editorSearch}`}
                       className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
                     >
                       {t(place ? 'placement.here' : 'rooms.actions.openDesign')}

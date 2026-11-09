@@ -1,9 +1,9 @@
-import { BrickWall, MapPin } from 'lucide-react';
+import { BrickWall, MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
-import { useInfiniteProducts } from '../catalog/catalog.api';
+import { useAllMapLocations, useInfiniteProducts } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { useHome } from '../catalog/home.api';
 import { HomeModules } from '../components/catalog/HomeModules';
@@ -11,6 +11,9 @@ import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { Button } from '../components/ui/Button';
 import { Chip, ChipRow } from '../components/ui/Chip';
+import { useAvailableCities } from '../geo/location.api';
+import { cityWithStores } from '../geo/locationForCity';
+import { useLocationStore } from '../geo/location.store';
 
 /**
  * Screen 03 — Discover. First launch lands here as a guest with no login screen (FR-ACC-07);
@@ -21,17 +24,48 @@ import { Chip, ChipRow } from '../components/ui/Chip';
 export function DiscoverPage() {
   const { t } = useTranslation();
   const authed = useIsAuthenticated();
+  const city = useLocationStore((state) => state.city);
+  const clearLocation = useLocationStore((state) => state.clear);
+  // LOC-05: filter only by a city that has a store. A detected city without one (or a failed cities request) shows
+  // the whole catalogue with a note, never an empty Discover. While the city list loads, the chosen city is used.
+  const citiesWithStores = useAvailableCities();
+  const allMapLocations = useAllMapLocations();
+  const filterCity = citiesWithStores.data
+    ? cityWithStores(city, citiesWithStores.data)
+    : citiesWithStores.isError
+      ? undefined
+      : (city ?? undefined);
+  const cityHasNoStores = Boolean(city) && Boolean(citiesWithStores.data) && !filterCity;
+  const mapCity = cityWithStores(
+    city,
+    Array.from(new Set((allMapLocations.data ?? []).map((location) => location.city))),
+  );
+  const mapLocationsInCity = mapCity
+    ? (allMapLocations.data ?? []).filter(
+        (location) =>
+          location.city.trim().localeCompare(mapCity.trim(), 'tr', { sensitivity: 'base' }) === 0,
+      )
+    : [];
+  const mapCityCount = new Set(
+    (allMapLocations.data ?? []).map((location) =>
+      location.city.trim().toLocaleLowerCase('tr'),
+    ),
+  ).size;
+  const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
   const [category, setCategory] = useState<string | undefined>();
+  const section = useRef<HTMLElement>(null);
   // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
   const [mountable, setMountable] = useState(false);
   const categories = useCategoryTree();
   const products = useInfiniteProducts({
     category,
+    city: filterCity,
     mountable: mountable || undefined,
     pageSize: 24,
   });
   const home = useHome();
   const mountableLoading = mountable && products.isPlaceholderData;
+  const cityLoading = Boolean(filterCity) && products.isPlaceholderData;
   // Offset pages can overlap when rows change between requests; show each product once.
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -39,7 +73,11 @@ export function DiscoverPage() {
       .flatMap((page) => page.items)
       .filter((item) => !seen.has(item.id) && !!seen.add(item.id));
   }, [products.data]);
-  const visibleItems = mountableLoading || !products.data ? undefined : items;
+  const visibleItems = mountableLoading || cityLoading || !products.data ? undefined : items;
+  const clearLocationFilter = () => {
+    clearLocation();
+    section.current?.querySelector<HTMLButtonElement>('[data-all-products]')?.focus();
+  };
 
   // Infinite scroll: fetch the next page when the sentinel below the grid comes into view. The
   // "Daha fazla göster" button is the keyboard / no-IntersectionObserver fallback.
@@ -60,7 +98,7 @@ export function DiscoverPage() {
   }, [canLoadMore, fetchNextPage, items.length]);
 
   return (
-    <section className="space-y-5">
+    <section ref={section} className="space-y-5">
       <h1 className="sr-only">{t('app.name')}</h1>
       {/* Search lives in the desktop header; kept here only for phones. */}
       <SearchBar className="md:hidden" />
@@ -85,7 +123,7 @@ export function DiscoverPage() {
       )}
 
       <ChipRow>
-        <Chip active={!category} onClick={() => setCategory(undefined)}>
+        <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
           {t('catalog.all')}
         </Chip>
         <Chip active={mountable} onClick={() => setMountable((on) => !on)}>
@@ -101,23 +139,69 @@ export function DiscoverPage() {
               {c.name}
             </Chip>
           ))}
-        <Link
-          to="/map"
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-medium text-ink-700 hover:bg-ink-100"
-        >
-          <MapPin className="size-3.5" aria-hidden /> {t('map.title')}
-        </Link>
       </ChipRow>
 
-      {(products.isPending || mountableLoading) && (
+      <Link
+        to={mapHref}
+        className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-ink-950 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+          <MapPin className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0">
+          <span className="block font-semibold">{t('map.viewStores')}</span>
+          <span className="block text-sm text-ink-600">
+            {allMapLocations.isPending
+              ? t('common.loading')
+              : mapCity
+                ? t('map.cityStoreSummary', { city: mapCity, count: mapLocationsInCity.length })
+                : t('map.allStoreSummary', {
+                    count: allMapLocations.data?.length ?? 0,
+                    cityCount: mapCityCount,
+                  })}
+          </span>
+        </span>
+      </Link>
+
+      {cityHasNoStores && (
+        <p className="text-sm text-ink-500">
+          <MapPin className="mr-1 inline size-3.5 -translate-y-px" aria-hidden />
+          {t('discover.noStoresInCity', { city })}
+        </p>
+      )}
+      {filterCity && (
+        <div className="flex">
+          <button
+            type="button"
+            onClick={clearLocationFilter}
+            aria-label={t('discover.clearCity', { city: filterCity })}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+          >
+            <MapPin className="size-3.5" aria-hidden />
+            {t('discover.cityFilter', { city: filterCity })}
+            <X className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      )}
+
+      {(products.isPending || mountableLoading || cityLoading) && (
         <p className="text-ink-500">{t('common.loading')}</p>
       )}
       {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
-      {visibleItems && visibleItems.length === 0 && (
-        <p className="text-ink-500">
-          {mountable ? t('catalog.emptyMountable') : t('catalog.empty')}
-        </p>
-      )}
+      {visibleItems &&
+        visibleItems.length === 0 &&
+        (filterCity ? (
+          <div className="space-y-3 rounded-2xl border border-ink-200 bg-ink-50 px-5 py-6 text-center">
+            <p className="text-ink-700">{t('discover.emptyCity', { city: filterCity })}</p>
+            <Button variant="secondary" size="sm" onClick={clearLocationFilter}>
+              {t('discover.showAll')}
+            </Button>
+          </div>
+        ) : (
+          <p className="text-ink-500">
+            {mountable ? t('catalog.emptyMountable') : t('catalog.empty')}
+          </p>
+        ))}
       {visibleItems && <ProductGrid products={visibleItems} />}
       {visibleItems && hasNextPage && (
         <div ref={sentinel} className="flex justify-center pb-2">

@@ -1,6 +1,7 @@
 /**
  * CV2-05a5 B-side, hash-pinned review inputs for the A-09 adapter: the frozen category override list
  * (K1, C6) and the owner-approved SAM equivalents (K8, CV2-05a6). Bytes must match a reviewed pin.
+ * CV2-05f adds the reviewed public-name overrides of the bulk additions.
  */
 import { z } from 'zod';
 import { byteCompare, sha256 } from './identity';
@@ -58,6 +59,46 @@ export function loadCategoryOverrides(
           o.sourceId,
           { categorySlug: o.categorySlug, winner: o.winner ?? 'a', reason: o.reason },
         ]),
+    ),
+  };
+}
+
+/**
+ * CV2-05f: reviewed display names for bulk records whose source title is wrong (e.g. an ottoman listing whose model is a sofa).
+ * `sourceId` is A's id (`abo-<modelId>`); the adapter applies a name only to a record of the additions bundle, keeps
+ * `privateSourceName` as the true source title and still blocks brand tokens in the name.
+ */
+export const PublicNameOverridesSchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    revision: TextSchema,
+    overrides: z
+      .array(z.strictObject({ sourceId: IdSchema, publicName: TextSchema, reason: TextSchema }))
+      .max(1000),
+  })
+  .refine(
+    (input) => new Set(input.overrides.map((o) => o.sourceId)).size === input.overrides.length,
+    'Duplicate public name override identity',
+  );
+export interface PublicNameOverrides {
+  sha256: string;
+  revision: string;
+  bySourceId: ReadonlyMap<string, { publicName: string; reason: string }>;
+}
+export function loadPublicNameOverrides(
+  bytes: Uint8Array,
+  expectedSha256: string,
+): PublicNameOverrides {
+  const parsed = PublicNameOverridesSchema.parse(
+    pinned(bytes, expectedSha256, 'public_name_overrides_pin_mismatch'),
+  );
+  return {
+    sha256: expectedSha256,
+    revision: parsed.revision,
+    bySourceId: new Map(
+      [...parsed.overrides]
+        .sort((a, b) => byteCompare(a.sourceId, b.sourceId))
+        .map((o) => [o.sourceId, { publicName: o.publicName, reason: o.reason }]),
     ),
   };
 }

@@ -4,11 +4,12 @@
  *
  * Owner decisions (2026-10-28): a wall item keeps its RELATIVE position along its wall
  * (`f = along_old / L_old` from the wall's start, in the wall's own frame); a curtain follows the
- * window it hung in front of; a wall too short for an item keeps it centred (never deleted, the
+ * window (or, CV2-16g1b-3, the outer-wall door) it hung in front of; a wall too short for an item keeps it centred (never deleted, the
  * validator warns); a floor item standing against a wall (Q8) moves with that wall and slides
  * proportionally along it, every other floor item keeps its world position.
  */
 import {
+  type CurtainRail,
   type PlacedItem,
   type RoomDocument,
   type RoomOpening,
@@ -16,10 +17,13 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { minCeilingOverFootprint } from './ceilingSurface';
+import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
-import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, type ProductDims } from './validation';
+import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
 import { alongWall, backFaceMidpoint, nearestMountWall } from './wallMount';
+import { itemDims } from './itemDims';
+import { runOwnedPredicate } from './runs/frame';
 
 /** Metres: a correction smaller than this is not applied, so repeated calls are identity. */
 export const REPROJECT_EPSILON = 1e-4;
@@ -64,13 +68,22 @@ const ceilingKey = (room: RoomDocument) =>
 
 const normalizeAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** The window of `openings` on `wallIndex` that overlaps the span `[from, to]` most, or null. */
-function bestWindow(
+/**
+ * The opening a curtain hung over. On a rail owned by an outer-wall DOOR (CV2-16g1b-3, `openingOfRail`) that door. Otherwise the window of
+ * `openings` on `wallIndex` that overlaps the span `[from, to]` most (the rule rails and curtains always had, so a wide curtain on a window
+ * rail stays with its window even when its centre lies beside a door), else the door whose span holds the curtain's centre, or null.
+ * A curtain over a door follows the door when the room is resized (the room form keeps opening offsets), so it stays on its rail.
+ */
+function bestRailOpening(
   openings: readonly RoomOpening[],
+  rails: readonly CurtainRail[] | undefined,
   wallIndex: number,
   from: number,
   to: number,
 ): RoomOpening | null {
+  const rail = railAt(rails, wallIndex, (from + to) / 2);
+  const owner = rail ? openingOfRail(rail, openings) : null;
+  if (owner?.type === 'DOOR') return owner;
   let best: RoomOpening | null = null;
   let bestOverlap = 0;
   for (const o of openings) {
@@ -81,7 +94,9 @@ function bestWindow(
       bestOverlap = overlap;
     }
   }
-  return best;
+  if (best) return best;
+  const centre = (from + to) / 2;
+  return openings.find((o) => o.type === 'DOOR' && openingTakesCurtainRail(o) && o.wallIndex === wallIndex && centre >= o.offset && centre <= o.offset + o.width) ?? null;
 }
 
 /** Lowers `y` so the item's top stays under the lowest ceiling over its footprint (ceiling shrink). */
@@ -160,8 +175,12 @@ export function reprojectWallItems(
   const sameCount = oldWalls.length === newWalls.length;
   let changed = false;
 
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    const dims = products.get(item.productId);
+    // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
+    // MOD-1a §3.3: composition members move only with their group.
+    if (runOwned(item) || item.compositionId !== undefined) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
 
     if (item.anchor === 'FLOOR') {
@@ -198,8 +217,9 @@ export function reprojectWallItems(
       wall = newWalls[item.wallIndex!]!;
       const oldAlong = alongWall(oldWall!, item.position.x, item.position.z);
       const link = CURTAIN_CATEGORIES.has(dims.categorySlug ?? '')
-        ? bestWindow(
+        ? bestRailOpening(
             oldRoom.openings,
+            scene.curtainRails,
             item.wallIndex!,
             oldAlong - dims.width / 2,
             oldAlong + dims.width / 2,
@@ -225,9 +245,12 @@ export function reprojectWallItems(
     }
 
     // Only the ceiling changed: keep the place on the wall, just re-check the height below.
+    // AI-07 E6c: a curtain that hung from a rail stays at the rail standoff, like validation expects.
+    const oldRailAlong = oldWall ? alongWall(oldWall, item.position.x, item.position.z) : along;
+    const gap = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, oldRailAlong) - dims.depth / 2;
     const point = geometryUnchanged
       ? { x: item.position.x, z: item.position.z }
-      : wallItemPoint(wall, along, dims);
+      : wallItemPoint(wall, along, dims, gap);
     const placed: PlacedItem = {
       ...item,
       wallIndex,
@@ -243,8 +266,9 @@ export function reprojectWallItems(
 
 /**
  * The load-time fallback when the previous room is unknown: only wall items that are detached from their wall
- * (`d > depth / 2 + tolerance`) or whose wall index has no wall are repaired, by flush projection that keeps the
- * item's place along the wall (proportion is unrecoverable). Returns the same scene object when nothing moves.
+ * (`d > depth / 2 + tolerance`; a curtain on a rail: `|d - CURTAIN_RAIL_STANDOFF| > tolerance`) or whose wall index has no
+ * wall are repaired, by projection to that distance (flush, or the rail standoff) that keeps the item's place along the
+ * wall (proportion is unrecoverable). Returns the same scene object when nothing moves.
  */
 export function repairDetachedWallItems(
   room: RoomDocument,
@@ -254,17 +278,22 @@ export function repairDetachedWallItems(
 ): SceneDocument {
   const walls = wallsOf(ensureCounterClockwise(room.floorPolygon));
   let changed = false;
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL') return item;
-    const dims = products.get(item.productId);
+    if (item.anchor !== 'WALL' || runOwned(item) || item.compositionId !== undefined) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
     let wall = current;
+    // AI-07 E6c: a curtain hanging from a rail on its wall belongs at the rail standoff, not flush (same rule as validation).
+    let gap = 0;
     if (current) {
       const distance =
         (item.position.x - current.start[0]) * current.inwardNormal[0] +
         (item.position.z - current.start[1]) * current.inwardNormal[1];
-      if (distance <= dims.depth / 2 + tolerance) return item;
+      const expected = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, alongWall(current, item.position.x, item.position.z));
+      gap = expected - dims.depth / 2;
+      if (expected > dims.depth / 2 ? Math.abs(distance - expected) <= tolerance : distance <= expected + tolerance) return item;
     } else {
       const centre: Vec2 = [item.position.x, item.position.z];
       const back = backFaceMidpoint(centre[0], centre[1], item.rotationY, dims.depth);
@@ -274,7 +303,7 @@ export function repairDetachedWallItems(
         undefined;
     }
     if (!wall) return item;
-    const point = wallItemPoint(wall, alongWall(wall, item.position.x, item.position.z), dims);
+    const point = wallItemPoint(wall, alongWall(wall, item.position.x, item.position.z), dims, gap);
     const result = moved(item, {
       ...item,
       wallIndex: wall.index,

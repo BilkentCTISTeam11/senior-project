@@ -5,8 +5,9 @@ import {
   type DeviceTier,
   type FixtureDims,
   fixtureEmission,
-  geometricSize,
   lightBudget,
+  litIdsOf,
+  productDimsOf,
   type ResolvedFixtureLight,
   resolveFixtureLights,
 } from '@keyif/scene-engine';
@@ -14,18 +15,28 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 
-/** The fixture-relevant facts of every product, the input `resolveFixtureLights` / `litFixtureIds` read. */
+/**
+ * The fixture-relevant facts of every product, the input `resolveFixtureLights` / `litFixtureIds` read. CV2-16e0b: derived
+ * from the shared `productDimsOf` (the same size as the editor's dims, geometric bounds included), carrying the stretch
+ * axes and kit, so a stretched LINEAR strip reaches the light count through `itemDims`.
+ */
 export function fixtureDimsOf(products: Record<string, EditorProduct>): Map<string, FixtureDims> {
   return new Map(
-    Object.values(products).map((product) => [
-      product.id,
-      {
-        productId: product.id,
-        fixtureType: product.fixtureType as FixtureDims['fixtureType'],
-        ...geometricSize(product),
-        anchorType: product.anchorType,
-      },
-    ]),
+    Object.values(products).map((product) => {
+      const dims = productDimsOf(product);
+      return [
+        product.id,
+        {
+          productId: product.id,
+          fixtureType: product.fixtureType as FixtureDims['fixtureType'],
+          width: dims.width,
+          depth: dims.depth,
+          height: dims.height,
+          anchorType: product.anchorType,
+          ...(dims.paramAxes ? { paramAxes: dims.paramAxes, kit: dims.kit ?? null, paramMeta: dims.paramMeta } : {}),
+        },
+      ];
+    }),
   );
 }
 
@@ -59,7 +70,8 @@ export function resolveLights(
     budget: lightBudget(tier),
   });
   cacheKey = key;
-  cacheValue = { resolved, litIds: new Set(resolved.map((light) => light.itemId)) };
+  // CV2-16a: a merged spot light is lit for all its members.
+  cacheValue = { resolved, litIds: litIdsOf(resolved) };
   return cacheValue;
 }
 
@@ -101,3 +113,26 @@ export function fixtureProps(
     glowBrightness: emission.brightness,
   };
 }
+
+/**
+ * The slots whose point/spot light casts a shadow. `standard`: the engine's choice (the first `interiorShadows` slots). `high`: an
+ * area light never casts, so its shadow goes to the next real (point/spot) light instead of being wasted. Only slots with a real
+ * light get one: such a light renders its map every frame on desktop, so a newly assigned caster never draws from an unrendered map.
+ */
+export function shadowSlotsOf(
+  resolved: ResolvedFixtureLight[],
+  areaLights: boolean,
+  interiorShadows: number,
+): ReadonlySet<number> {
+  if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
+  return new Set(
+    resolved
+      .filter((light) => !drawnAsArea(light, true))
+      .slice(0, interiorShadows)
+      .map((light) => light.slot),
+  );
+}
+
+/** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
+export const drawnAsArea = (light: ResolvedFixtureLight | undefined, areaLights: boolean) =>
+  areaLights && light?.area !== undefined;

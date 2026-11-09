@@ -7,7 +7,8 @@
  * families into the content facts the planner needs.
  */
 import { z } from 'zod';
-import { parseSiblingOfSeeded } from './a09-additions';
+import { BULK_REVIEWED_PINS, BULK_ROLES_SHA256, parseSiblingOfSeeded } from './a09-additions';
+import type { BulkReviewedPins } from './a09-additions';
 import { DEFAULT_LIMITS, evaluateGate } from './gate';
 import {
   byteCompare,
@@ -18,8 +19,8 @@ import {
   stableJson,
 } from './identity';
 import {
-  anchorRows,
   bulkGateOptions,
+  familiesUniverseRows,
   loadSelectionR4Bulk,
   loadSelectionR4Families,
   type SelectionR4Families,
@@ -35,7 +36,7 @@ import {
   type Selection,
 } from './schema';
 import { loadPinnedSelectionRevision3 } from './selection-r3';
-import { SEED_DATA } from './seed-data';
+import { BULK_ROLES_BYTES, SEED_DATA } from './seed-data';
 import {
   assertEmbeddedSeedData,
   IMAGE_FORMATS,
@@ -222,7 +223,18 @@ export interface AttachInputBytes {
 export interface AttachReviewedData {
   r3: Selection;
   r3FileSha256: string;
+  /**
+   * The widened role table the bulk run (run 2) was gated with, NOT the frozen repository table (CV2-05f3-0a): the gate recompute uses it, so a report made
+   * with another table can never verify (`bulk_roles_mismatch`). The embedded copy is pinned by `BULK_ROLES_SHA256`. It is NOT the placement
+   * fallback of the planner (`placementRoles`).
+   */
   roles: CategoryRoles;
+  /**
+   * The placement fallback of the wave-2 planner (a sibling whose mount differs from the anchor's is admitted when the live rule lists it OR this
+   * table lists the mount): the frozen REPOSITORY table `category-roles.json`, exactly as before 05f3-0. The widened table must not be used here: the
+   * planner would admit a sibling on a mount that only the widened table lists while the live rule still refuses it. Returned as `VerifiedAttachInputs.roles`.
+   */
+  placementRoles: CategoryRoles;
   leaves: readonly string[];
   defaults: SeedImportDefaults;
   /** sha256 of the raw defaults bytes (quoted in the plan inputs). */
@@ -231,6 +243,7 @@ export interface AttachReviewedData {
 /** The reviewed data embedded in the image (the same bytes the seed importer pins). */
 export function embeddedAttachData(): AttachReviewedData {
   assertEmbeddedSeedData();
+  need(sha256(BULK_ROLES_BYTES) === BULK_ROLES_SHA256, 'input_pin_mismatch:bulk_roles');
   const base = SelectionSchema.parse(strict(Buffer.from(SEED_DATA.selectionR2)));
   return {
     r3: loadPinnedSelectionRevision3(
@@ -240,7 +253,8 @@ export function embeddedAttachData(): AttachReviewedData {
     ),
     // the r4 bulk file cites the r3 file by the sha256 of its RAW bytes
     r3FileSha256: sha256(SEED_DATA.selectionR3),
-    roles: CategoryRolesSchema.parse(strict(Buffer.from(SEED_DATA.categoryRoles))),
+    roles: CategoryRolesSchema.parse(strict(Buffer.from(BULK_ROLES_BYTES))),
+    placementRoles: CategoryRolesSchema.parse(strict(Buffer.from(SEED_DATA.categoryRoles))),
     leaves: z.array(z.string()).parse(strict(Buffer.from(SEED_DATA.canonicalLeaves))),
     defaults: SeedImportDefaultsSchema.parse(strict(Buffer.from(SEED_DATA.seedImportDefaults))),
     defaultsSha256: sha256(SEED_DATA.seedImportDefaults),
@@ -248,7 +262,7 @@ export function embeddedAttachData(): AttachReviewedData {
 }
 
 const ReportShape = z.object({
-  gate: z.unknown(),
+  gate: z.object({ categoryRolesSha256: HashSchema }).passthrough(),
   adapter: z
     .object({
       manifestSha256: HashSchema,
@@ -257,6 +271,7 @@ const ReportShape = z.object({
           policySha256: HashSchema,
           candidatesSha256: HashSchema,
           siblingOfSeededSha256: HashSchema,
+          familiesSha256: HashSchema.optional(),
           gateIds: z.array(z.string()),
         })
         .passthrough()
@@ -285,6 +300,7 @@ export interface VerifiedAttachInputs {
   staged: SelectionR4Families['staged'];
   labels: VariantLabelsFile;
   defaults: SeedImportDefaults;
+  /** The placement fallback roles (the repository table), what `planFamilyAttach` consumes; NOT the gate-recompute table. */
   roles: CategoryRoles;
   gate: GateReport;
 }
@@ -301,8 +317,11 @@ export function verifyAttachInputs(
   input: AttachInputBytes,
   pins: FamilyAttachPins = FAMILY_ATTACH_PINS,
   data: AttachReviewedData = embeddedAttachData(),
+  /** The reviewed bulk pins (the amended families file); tests inject synthetic ones. */
+  bulkPins: BulkReviewedPins = BULK_REVIEWED_PINS,
 ): VerifiedAttachInputs {
   assertAttachPinsSet(pins);
+  need(HashSchema.safeParse(bulkPins.familiesSha256).success, 'bulk_pins_unset');
   need(sha256(input.manifests) === pins.manifestsSha256, 'input_pin_mismatch:manifests');
   need(sha256(input.registry) === pins.registrySha256, 'input_pin_mismatch:registry');
   need(sha256(input.report) === pins.reportSha256, 'input_pin_mismatch:report');
@@ -316,6 +335,8 @@ export function verifyAttachInputs(
     bulk!.siblingOfSeededSha256 === pins.siblingOfSeededSha256,
     'input_pin_mismatch:sibling_of_seeded',
   );
+  // CV2-05f3-0c: the run was made with the amended families file (a report without the field, or naming the original, is refused).
+  need(bulk!.familiesSha256 === bulkPins.familiesSha256, 'attach_families_pin_mismatch');
   const siblingModelIds = new Set(
     parseSiblingOfSeeded(input.siblingOfSeeded, pins.siblingOfSeededSha256!),
   );
@@ -326,6 +347,8 @@ export function verifyAttachInputs(
       data.leaves.every((slug) => Object.hasOwn(roles, slug)),
     'category_role_keys_mismatch',
   );
+  // CV2-05f3-0a: the recompute below uses the widened bulk roles; name the cause when the report was made with another table.
+  need(report.gate.categoryRolesSha256 === sha256(stableJson(roles)), 'bulk_roles_mismatch');
   const r3 = SelectionSchema.parse(data.r3);
 
   const selection = loadSelectionR4Bulk(
@@ -346,7 +369,8 @@ export function verifyAttachInputs(
   );
   need(stableJson(gate) === stableJson(report.gate), 'gate_recompute_mismatch');
 
-  const rows = anchorRows(manifests, gate);
+  // The families universe is the one the a09 CLI built the file from: additions plus the selected r3 ABO records.
+  const rows = familiesUniverseRows(manifests, gate, bulk!.gateIds, r3);
   const families = loadSelectionR4Families(
     input.selectionR4Families,
     pins.selectionR4FamiliesSha256!,
@@ -356,6 +380,8 @@ export function verifyAttachInputs(
       siblingModelIds,
       candidatesSha256: bulk!.candidatesSha256,
       dryRunReportSha256: pins.dryRunReportSha256!,
+      familiesSha256: bulkPins.familiesSha256!,
+      reportFamiliesSha256: bulk!.familiesSha256,
       rows,
     },
   );
@@ -450,7 +476,7 @@ export function verifyAttachInputs(
     staged: families.staged,
     labels,
     defaults,
-    roles,
+    roles: CategoryRolesSchema.parse(data.placementRoles),
     gate,
   };
 }

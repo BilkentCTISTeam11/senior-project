@@ -1,13 +1,26 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  type UseQueryOptions,
+} from '@tanstack/react-query';
 import { api } from '../api/client';
 import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 
+/** CV2-16b1a: a SURFACE is priced per m² or per litre. */
+export type SurfacePriceUnit = 'M2' | 'LITRE';
+
 export interface ProductCard {
+  kind?: 'OBJECT' | 'SURFACE';
   id: string;
   slug: string;
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
+  /** CV2-16b1a: a SURFACE's unit; null for an object, absent on older payloads. */
+  priceUnit?: SurfacePriceUnit | null;
   width: number;
   depth: number;
   height: number;
@@ -27,6 +40,8 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: colour/material/size siblings; null (or absent on older payloads) without an effective family. */
   family?: ProductCardFamily | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
 }
 
 export interface ProductPage {
@@ -71,12 +86,26 @@ export interface StoreLocation {
 }
 
 export interface ProductDetail {
+  kind?: 'OBJECT' | 'SURFACE';
+  /** CV2-18: leaf category slug; absent on an older API. */
+  categorySlug?: string;
+  /** CV2-04g: the server-resolved recess depth (m; 0 or absent = ordinary) and the current VALIDATED asset's flange shape, for the "asma tavan gerektirir" line. */
+  resolvedRecessDepth?: number;
+  currentValidatedAsset?: { recessShape?: string | null } | null;
+  /** A SURFACE's spec (CV2-03r); null for an object. */
+  surface?: {
+    priceUnit: SurfacePriceUnit;
+    paintHex?: string | null;
+    paintCode?: string | null;
+  } | null;
   id: string;
   slug: string;
   name: string;
   description: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;
@@ -103,6 +132,8 @@ export interface ProductDetail {
     version: number;
     tier: string;
     glbUrl: string | null;
+    /** CV2-15: the 1024 derivative (≤ 25k triangles) the product viewers open on; returned by detailBySlug. */
+    mobileGlbUrl?: string | null;
     usdzUrl: string | null;
     thumbnailUrl: string | null;
     triangleCount: number | null;
@@ -128,6 +159,8 @@ export interface ProductDetail {
   otherFromVendor: ProductCard[];
   /** CV2-05v-2a: the visible picker members of this product's family (each with its own price, size and mount). */
   family?: ProductFamilyDetail | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
   bundleMembers: {
@@ -200,14 +233,31 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
     allowsAnchor: (p.get('allowsAnchor') as ProductQuery['allowsAnchor']) ?? undefined,
     mountable: p.get('mountable') === 'true' ? true : undefined,
     sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
+    // CV2-16b1a: an explicit kind in the URL survives a reload/share (only the two known values).
+    kind:
+      p.get('kind') === 'OBJECT' || p.get('kind') === 'SURFACE'
+        ? (p.get('kind') as ProductQuery['kind'])
+        : undefined,
     page: num('page'),
   };
+}
+
+/**
+ * CV2-16b1a §8 default listing: with neither a category, search text nor a vendor filter, a catalogue listing asks for
+ * objects only, so surface finishes (the paint palette) do not flood the default grid (a vendor's own listing shows all of
+ * its products, paints included). A caller's own `kind` always wins; paints stay
+ * reachable through their category (Yüzey Malzemeleri → Boya), search and the editor's surface picker (`kind=SURFACE`).
+ * The public API itself is unchanged (an absent `kind` lists both).
+ */
+export function withDefaultKind(query: ProductQuery): ProductQuery {
+  if (query.kind || query.category?.trim() || query.q?.trim() || query.vendor?.trim()) return query;
+  return { ...query, kind: 'OBJECT' };
 }
 
 export const useProducts = (query: ProductQuery) =>
   useQuery({
     queryKey: ['products', query],
-    queryFn: () => api<ProductPage>(`/products?${toSearchParams(query)}`),
+    queryFn: () => api<ProductPage>(`/products?${toSearchParams(withDefaultKind(query))}`),
     placeholderData: keepPreviousData,
   });
 
@@ -216,14 +266,21 @@ export const nextProductPage = (last: ProductPage): number | undefined =>
   last.page * last.pageSize < last.total ? last.page + 1 : undefined;
 
 /** Same listing, loaded a page at a time (the in-editor catalog panel's "Daha fazla göster"). */
-export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
+export const useInfiniteProducts = (
+  query: Omit<ProductQuery, 'page'>,
+  /** Task 60-D: the editor catalogue keeps its pages longer so a reopen restores them without a refetch burst. */
+  options: { staleTime?: number; gcTime?: number; enabled?: boolean } = {},
+) =>
   useInfiniteQuery({
     queryKey: ['products', 'infinite', query],
     queryFn: ({ pageParam }) =>
-      api<ProductPage>(`/products?${toSearchParams({ ...query, page: pageParam })}`),
+      api<ProductPage>(
+        `/products?${toSearchParams(withDefaultKind({ ...query, page: pageParam }))}`,
+      ),
     initialPageParam: 1,
     getNextPageParam: nextProductPage,
     placeholderData: keepPreviousData,
+    ...options,
   });
 
 /** Keeps the shown product only while the requested slug is one of ITS family members; any other slug starts clean. */
@@ -251,18 +308,41 @@ export const useVendor = (slug: string | undefined) =>
     enabled: Boolean(slug),
   });
 
-export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) =>
+const allMapLocationsQuery = {
+  queryKey: ['map', 'locations', 'all'] as const,
+  queryFn: () => api<MapMarker[]>('/map/locations', { anonymous: true }),
+  staleTime: 5 * 60 * 1000,
+};
+
+export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) => {
+  const filtered = Boolean(params.city || params.category || params.vendor);
+  const options: UseQueryOptions<MapMarker[]> = filtered
+    ? {
+        queryKey: ['map', params],
+        queryFn: () =>
+          api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
+        staleTime: 60_000,
+        placeholderData: keepPreviousData,
+      }
+    : allMapLocationsQuery;
+  return useQuery(options);
+};
+
+/** Shared unfiltered store list used by store-finder entry points and location choices. */
+export const useAllMapLocations = <T = MapMarker[]>(select?: (rows: MapMarker[]) => T) =>
   useQuery({
-    queryKey: ['map', params],
-    queryFn: () =>
-      api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
-    staleTime: 60_000,
+    ...allMapLocationsQuery,
+    select,
   });
 
 export const formatPrice = (value: number, currency = 'TRY'): string =>
   new Intl.NumberFormat('tr-TR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(
     value,
   );
+
+/** "/L" or "/m²" after a SURFACE price; empty for an object (priced per piece). */
+export const priceUnitSuffix = (unit: SurfacePriceUnit | null | undefined): string =>
+  unit === 'LITRE' ? '/L' : unit === 'M2' ? '/m²' : '';
 
 export const formatDims = (p: { width: number; depth: number; height: number }): string =>
   `G ${Math.round(p.width * 100)} · D ${Math.round(p.depth * 100)} · Y ${Math.round(p.height * 100)} cm`;

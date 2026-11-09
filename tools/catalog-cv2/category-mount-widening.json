@@ -1,0 +1,49 @@
+{
+  "schema": "keyif.cv2-05f-mount-widening/1",
+  "version": "cv2-05f-mount-widening-v1",
+  "note": "Owner decisions 2026-10-29 (sample Part B): categories whose allowed mounts widen for the bulk run. Defaults stay as they are; the role table in the repository is NOT edited here (it is pinned by the seed import); the widened table is derived into control-v1/category-roles-widened.json and staged as the roles input of the run. The live category placement rules need the matching migration before the importer (05f3) can place these mounts.",
+  "categories": {
+    "klima": {
+      "add": [
+        "floor"
+      ],
+      "source": "Part B cards B07N6RT9SM, B07YPV3KTC, B07YPXCY4Q: portable air conditioners stand on the floor"
+    },
+    "dolap": {
+      "add": [
+        "wall"
+      ],
+      "source": "Part B card B07B8FHTJ4: wall-mounted storage cabinet with doors"
+    },
+    "vantilator": {
+      "add": [
+        "surface"
+      ],
+      "source": "Part B cards B07XGQ9QJF, B07XJB28C7, B07XMV34PX: table and desk fans"
+    },
+    "vazo-obje": {
+      "add": [
+        "floor",
+        "wall"
+      ],
+      "source": "Part B cards B075HWX46K, B07QC8CB15 (vases: surface + floor), B07HSK7RLZ (decorative signs and wall art: wall + surface)"
+    }
+  },
+  "origin": {
+    "floor": {
+      "abo": "bottom-centre",
+      "renoda-fixture": "bottom-centre",
+      "renoda-sam3d": "bottom-centre"
+    },
+    "wall": {
+      "abo": "back-centre",
+      "renoda-fixture": "back-bottom",
+      "renoda-sam3d": "back-bottom"
+    },
+    "surface": {
+      "abo": "bottom-centre",
+      "renoda-fixture": "bottom-centre",
+      "renoda-sam3d": "bottom-centre"
+    }
+  }
+}

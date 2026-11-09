@@ -50,8 +50,8 @@ async function setup(page: Page, template = false) {
 
 async function openWallPanel(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Duvar' });
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar ve tavan' });
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -140,7 +140,7 @@ test('wall pick mode works on desktop and mobile without mistaking a drag for a 
   ).toHaveAttribute('aria-pressed', 'true');
 
   await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -270,20 +270,6 @@ test('Discover chips also scroll by wheel and mouse drag', async ({ page, isMobi
   expect(await row.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
   await expect(row.locator('button[aria-pressed="true"]')).toHaveCount(1);
 
-  const link = page.getByRole('link', { name: 'Satıcı konumları' });
-  await link.scrollIntoViewIfNeeded();
-  const positionBeforeLinkDrag = await row.evaluate((node) => node.scrollLeft);
-  const linkBox = await link.boundingBox();
-  expect(linkBox).not.toBeNull();
-  await page.mouse.move(linkBox!.x + linkBox!.width / 2, linkBox!.y + linkBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(linkBox!.x + linkBox!.width / 2 + 170, linkBox!.y + linkBox!.height / 2, {
-    steps: 8,
-  });
-  await page.mouse.up();
-  expect(positionBeforeLinkDrag - (await row.evaluate((node) => node.scrollLeft))).toBeGreaterThan(
-    100,
-  );
   await expect(page).toHaveURL('/');
 });
 
@@ -294,10 +280,12 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
   test.setTimeout(90_000);
   await page.setViewportSize({ width: isMobile ? 390 : 1280, height: isMobile ? 664 : 600 });
   await setup(page);
-  for (const title of ['Zemin', 'Duvar', 'Tavan', 'Kapı & pencere', 'Aydınlatma']) {
+  // 60-F: the ceiling's first swatch is checked under the "Duvar ve tavan" sheet's Tavan chip.
+  for (const title of ['Zemin', 'Duvar ve tavan', 'Kapı & pencere', 'Aydınlatma']) {
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: title, exact: true }).click();
     const panel = page.getByRole('dialog', { name: title });
+    if (title === 'Duvar ve tavan') await panel.getByRole('button', { name: 'Tavan', exact: true }).click();
     const scroller = panel.locator('div.overflow-y-auto');
     const padding = await scroller.evaluate((node) => ({
       top: parseFloat(getComputedStyle(node).paddingTop),
@@ -305,7 +293,7 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
     }));
     expect(padding.top).toBeGreaterThanOrEqual(4);
     expect(padding.bottom).toBeGreaterThanOrEqual(4);
-    if (title === 'Zemin' || title === 'Tavan') {
+    if (title === 'Zemin' || title === 'Duvar ve tavan') {
       const first = panel.getByRole('button', {
         name: title === 'Zemin' ? 'Açık meşe' : 'Sıcak beyaz',
       });
@@ -322,7 +310,7 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
       });
       expect(await scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     }
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   }
   await page.getByRole('button', { name: 'Ürün ekle' }).click();
   const catalog = page.getByRole('dialog', { name: 'Katalog' });

@@ -3,11 +3,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type StoreLocation } from '../store.api';
+import { MAP_STYLE_URL } from '../../geo/mapStyle';
 
-const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
-const STYLE_URL = MAPTILER_KEY
-  ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${MAPTILER_KEY}`
-  : 'https://demotiles.maplibre.org/style.json'; // key-less fallback for local dev
 const TURKEY_CENTER: [number, number] = [32.85, 39.0];
 
 interface Props {
@@ -36,7 +33,7 @@ export function LocationMap({ locations, selectedId, onMovePin, onSelect }: Prop
     try {
       const map = new MapLibreMap({
         container: container.current,
-        style: STYLE_URL,
+        style: MAP_STYLE_URL,
         center: TURKEY_CENTER,
         zoom: 5.2,
         attributionControl: { compact: true },

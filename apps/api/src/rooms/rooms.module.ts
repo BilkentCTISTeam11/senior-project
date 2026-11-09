@@ -3,6 +3,7 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { Module } from '@nestjs/common';
 import { DesignsController } from './designs.controller';
 import { DesignsService } from './designs.service';
+import { DbModularCatalogProvider, ModularCatalogProvider } from './modular-catalog.provider';
 import { RoomsController } from './rooms.controller';
 import { RoomsService } from './rooms.service';
 import { UsersModule } from '../users/users.module';
@@ -11,7 +12,8 @@ import { HomesModule } from '../homes/homes.module';
 @Module({
   imports: [UsersModule, HomesModule, BullModule.registerQueue({ name: ROOM_CAPTURE_QUEUE })],
   controllers: [RoomsController, DesignsController],
-  providers: [RoomsService, DesignsService],
+  // MOD-1b §6: the DB-backed modular catalogue (MOD-1a bound the empty one).
+  providers: [RoomsService, DesignsService, { provide: ModularCatalogProvider, useClass: DbModularCatalogProvider }],
   exports: [RoomsService, DesignsService],
 })
 export class RoomsModule {}

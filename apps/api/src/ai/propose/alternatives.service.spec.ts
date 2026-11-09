@@ -1,0 +1,184 @@
+import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
+import { describe, expect, it, vi } from 'vitest';
+import type { CompactCandidate } from '../candidate-query.types';
+import { uuid, World } from './__fixtures__/world';
+import { AiAlternativesService } from './alternatives.service';
+import type { AlternativesDto } from './propose.dto';
+import type { StoredProposal } from './propose.types';
+
+const world = new World();
+const roomId = uuid(1);
+const designId = uuid(2);
+const KANEPE = uuid(500);
+const PARKE = uuid(501);
+const KAPI = uuid(502);
+const BOYA = uuid(503);
+const item = { id: 'ai-1', productId: KANEPE, variantId: null, assetVersion: 2, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'AI' as const };
+const scene: SceneDocument = { ...emptyScene(roomId), items: [item] };
+
+const slot = (over: Partial<StoredProposal['slots'][number]>): StoredProposal['slots'][number] => ({
+  slotId: 's0', layer: 'FURNITURE', category: 'kanepe', status: 'PLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null, ...over,
+});
+const stored = (slots: StoredProposal['slots'], over: Partial<StoredProposal> = {}): StoredProposal => ({
+  designId, baseVersion: 1, mode: 'FULL_ROOM', summary: { roomType: 'LIVING', style: ['modern', 'sade'], title: 'Salon' }, scene, aiItemIds: ['ai-1'],
+  cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] },
+  band: { min: 0, max: 100, proposalTotal: 50, withinMax: true, belowMin: false, downgrades: [] }, slots, unplaced: [], warnings: [], unlitFixtureItemIds: [],
+  usage: { replayed: false, calls: 4, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: '7', durationMs: 3, stages: [] },
+  ...over,
+});
+const SLOTS = [
+  slot({ slotId: 'p1', productId: KANEPE, itemIds: ['ai-1'], unitPrice: 17_000 }),
+  slot({ slotId: 's1', productId: KANEPE, itemIds: ['ai-1'], unitPrice: 17_000 }),
+  slot({ slotId: 's2', layer: 'FLOOR', category: 'parke', status: 'FINISH', productId: PARKE, unitPrice: 650, target: { surfaceTarget: 'FLOOR' } }),
+  slot({ slotId: 's3-o1', layer: 'DOOR', category: 'kapi', status: 'FINISH', productId: KAPI, unitPrice: 3500, target: { openingId: 'door-main' } }),
+  slot({ slotId: 's4', layer: 'FURNITURE', category: 'hali', status: 'UNPLACED' }),
+  slot({ slotId: 's5', layer: 'WALL', category: 'boya', status: 'FINISH', productId: BOYA, unitPrice: 250 }), // stored before AI-06: no target
+  slot({ slotId: 's6-o1', layer: 'WINDOW', category: 'pencere', status: 'FINISH', productId: BOYA, unitPrice: 6000, target: { openingId: 'gone' } }),
+];
+
+const cand = (id: string, price: number, style: string[] = []): CompactCandidate => ({
+  id, name: id, price, currency: 'TRY', style, colour: [], material: [], variants: [], variantsTruncated: false,
+  kind: 'OBJECT', dimsM: [1, 1, 1], anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], assetVersion: 1,
+});
+const id = (n: number) => uuid(600 + n);
+
+function make(opts: { receipt?: unknown; found?: CompactCandidate[]; truncated?: boolean; currentStyle?: string[]; owner?: () => unknown } = {}) {
+  const designs = {
+    owned: vi.fn(async () => { if (opts.owner) opts.owner(); return { id: designId, roomId, version: 1, scene }; }),
+    roomDocument: vi.fn(async () => world.room),
+  };
+  const candidates = {
+    candidatesFor: vi.fn(async (s: { slotId: string }) => ({ slotId: s.slotId, candidates: opts.found ?? [], scanned: 0, truncated: opts.truncated ?? false })),
+  };
+  const products = { aiCandidateTagsByIds: vi.fn(async (ids: string[]) => ids.map((i) => ({ id: i, materials: [], colours: [], styleTags: opts.currentStyle ?? [] }))) };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn(async () => ('receipt' in opts ? opts.receipt : { id: 'r1', proposalJson: stored(SLOTS) })) } };
+  const service = new AiAlternativesService(designs as never, candidates as never, products as never, prisma as never);
+  return { service, designs, candidates, products, prisma };
+}
+const dto = (over: Partial<AlternativesDto> = {}): AlternativesDto => ({ requestKey: 'key-1', slotId: 's1', ...over });
+
+describe('AiAlternativesService authorization', () => {
+  it('needs the design to be the caller\'s and the caller\'s own receipt for requestKey', async () => {
+    const h = make();
+    await h.service.alternatives('u1', designId, dto());
+    expect(h.designs.owned).toHaveBeenCalledWith('u1', designId);
+    expect(h.prisma.aiProposalReceipt.findUnique).toHaveBeenCalledWith({ where: { userId_requestKey: { userId: 'u1', requestKey: 'key-1' } } });
+
+    const foreignDesign = make({ owner: () => { throw Object.assign(new Error('nf'), { response: { code: 'NOT_FOUND' } }); } });
+    await expect(foreignDesign.service.alternatives('u2', designId, dto())).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+    expect(foreignDesign.prisma.aiProposalReceipt.findUnique).not.toHaveBeenCalled();
+    expect(foreignDesign.candidates.candidatesFor).not.toHaveBeenCalled();
+  });
+
+  it('is 404 without a receipt (another user\'s key), for a receipt of another design, and for an unreadable snapshot', async () => {
+    for (const receipt of [null, { id: 'r1', proposalJson: stored(SLOTS, { designId: uuid(77) }) }, { id: 'r1', proposalJson: { nope: true } }]) {
+      const h = make({ receipt });
+      await expect(h.service.alternatives('u1', designId, dto())).rejects.toMatchObject({ status: 404, response: { code: 'NOT_FOUND' } });
+      expect(h.candidates.candidatesFor).not.toHaveBeenCalled();
+    }
+  });
+
+  it('has no entitlement, allowance, provider or ledger dependency: it works at allowance 0 and spends nothing', async () => {
+    const h = make({ found: [cand(id(1), 16_000)] });
+    expect(Object.keys(h.service).sort()).toEqual(['candidates', 'designs', 'prisma', 'products']);
+    await expect(h.service.alternatives('u1', designId, dto())).resolves.toEqual({ alternatives: [{ productId: id(1), unitPrice: 16_000 }], more: false });
+  });
+});
+
+describe('AiAlternativesService slot rules', () => {
+  it('refuses a pinned slot with SLOT_PINNED before any catalogue query', async () => {
+    const h = make();
+    await expect(h.service.alternatives('u1', designId, dto({ slotId: 'p1' }))).rejects.toMatchObject({ status: 400, response: { code: 'SLOT_PINNED' } });
+    await expect(h.service.alternatives('u1', designId, dto({ slotId: 'p9' }))).rejects.toMatchObject({ response: { code: 'SLOT_PINNED' } });
+    expect(h.candidates.candidatesFor).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown slot, a slot without a product, a surface slot without target, and a vanished opening with VALIDATION_FAILED', async () => {
+    const h = make();
+    for (const slotId of ['s99', 's4', 's5', 's6-o1']) {
+      await expect(h.service.alternatives('u1', designId, dto({ slotId }))).rejects.toMatchObject({ status: 400, response: { code: 'VALIDATION_FAILED' } });
+    }
+    expect(h.candidates.candidatesFor).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiAlternativesService query and ranking', () => {
+  it('builds the object slot: price window 0.5x..1.5x, ranking-only tags (empty), the first item\'s anchor, the room type, limit 20', async () => {
+    const h = make();
+    await h.service.alternatives('u1', designId, dto());
+    expect(h.candidates.candidatesFor).toHaveBeenCalledTimes(1);
+    expect(h.candidates.candidatesFor).toHaveBeenCalledWith(
+      { slotId: 's1', category: 'kanepe', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 8500, priceMax: 25_500, roomType: 'LIVING', anchorType: 'FLOOR' },
+      { room: world.room, limit: 20 },
+    );
+    expect(h.products.aiCandidateTagsByIds).toHaveBeenCalledWith([KANEPE]);
+  });
+
+  it('maxUnitPrice replaces the upper edge; a cap below the lower edge answers empty without a catalogue query', async () => {
+    const h = make();
+    await h.service.alternatives('u1', designId, dto({ maxUnitPrice: 19_000 }));
+    expect(h.candidates.candidatesFor.mock.calls[0]![0]).toMatchObject({ priceMin: 8500, priceMax: 19_000 });
+    const low = make();
+    await expect(low.service.alternatives('u1', designId, dto({ maxUnitPrice: 100 }))).resolves.toEqual({ alternatives: [], more: false });
+    expect(low.candidates.candidatesFor).not.toHaveBeenCalled();
+  });
+
+  it('a FLOOR slot is a SURFACE query on its target (no anchor); a DOOR slot names its opening', async () => {
+    const floor = make({ found: [cand(id(1), 700), cand(id(2), 400)] });
+    const out = await floor.service.alternatives('u1', designId, dto({ slotId: 's2' }));
+    expect(floor.candidates.candidatesFor).toHaveBeenCalledWith(
+      { slotId: 's2', category: 'parke', kind: 'SURFACE', surfaceTarget: 'FLOOR', style: [], colour: [], material: [], priceMin: 325, priceMax: 975, roomType: 'LIVING' },
+      { room: world.room, limit: 20 },
+    );
+    expect(out.alternatives.map((a) => a.productId)).toEqual([id(1), id(2)]); // 700 is closer to 650 than 400
+    const door = make({ found: [cand(id(3), 3600)] });
+    const doorOut = await door.service.alternatives('u1', designId, dto({ slotId: 's3-o1' }));
+    expect(door.candidates.candidatesFor).toHaveBeenCalledWith(
+      { slotId: 's3-o1', category: 'kapi', kind: 'OBJECT', style: [], colour: [], material: [], priceMin: 1750, priceMax: 5250, roomType: 'LIVING' },
+      { room: world.room, limit: 20, openingId: 'door-main', openingKind: 'DOOR' },
+    );
+    expect(doorOut.alternatives).toEqual([{ productId: id(3), unitPrice: 3600 }]);
+  });
+
+  it('drops exclude and the current product; ranks by style overlap (proposal style and current product tags), then price gap, then id', async () => {
+    const found = [
+      cand(id(1), 17_000), // the current product: dropped
+      cand(id(2), 17_100, ['modern']),
+      cand(id(3), 16_900, ['modern', 'sade']),
+      cand(id(4), 17_500, ['loft']),   // matches the current product's tag only
+      cand(id(5), 17_050),
+      cand(id(6), 17_050),             // same score and gap as id(5): id decides
+      cand(id(7), 9_000, ['modern', 'sade', 'loft']),
+      cand(id(8), 17_020, ['MODERN']), // excluded below
+    ];
+    const h = make({ found: found.map((c) => (c.id === id(1) ? { ...c, id: KANEPE } : c)), currentStyle: ['loft'] });
+    const run = () => h.service.alternatives('u1', designId, dto({ limit: 4, exclude: [id(8)] }));
+    const out = await run();
+    // scores: id7 = 3, id3 = 2, id2 = 1, id4 = 1 (loft via current tags), id5/id6 = 0
+    expect(out.alternatives.map((a) => a.productId)).toEqual([id(7), id(3), id(2), id(4)]);
+    expect(out.more).toBe(true); // id5 and id6 are left over
+    expect(await run()).toEqual(out); // deterministic
+    const tie = await h.service.alternatives('u1', designId, dto({ limit: 4, exclude: [id(7), id(3), id(2), id(4), id(8)] }));
+    expect(tie.alternatives.map((a) => a.productId)).toEqual([id(5), id(6)]);
+    expect(tie.more).toBe(false);
+  });
+
+  it('returns only ids and prices, defaults to 3, and reports more when the bounded search was cut', async () => {
+    const found = Array.from({ length: 20 }, (_, i) => cand(id(10 + i), 17_000 + i + 1, ['modern']));
+    const h = make({ found, truncated: true });
+    const out = await h.service.alternatives('u1', designId, dto());
+    expect(out.alternatives).toHaveLength(3);
+    for (const a of out.alternatives) expect(Object.keys(a).sort()).toEqual(['productId', 'unitPrice']);
+    expect(Object.keys(out).sort()).toEqual(['alternatives', 'more']);
+    expect(out.more).toBe(true);
+    const few = make({ found: found.slice(0, 2), truncated: true });
+    expect((await few.service.alternatives('u1', designId, dto())).more).toBe(false);
+    const full = make({ found: found.slice(0, 3), truncated: false });
+    expect((await full.service.alternatives('u1', designId, dto())).more).toBe(false);
+  });
+
+  it('an old snapshot without target on a FINISH slot does not reach the catalogue (400), while the same snapshot still parses', async () => {
+    const h = make();
+    await expect(h.service.alternatives('u1', designId, dto({ slotId: 's5' }))).rejects.toMatchObject({ response: { details: { rule: 'NO_TARGET' } } });
+  });
+});

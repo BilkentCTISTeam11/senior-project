@@ -48,6 +48,8 @@ model User {
   usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
   vendorProfile VendorProfile?
   subscriptions UserSubscription[]
+  aiCalls       AiCall[]
+  aiProposalReceipts AiProposalReceipt[]
   consents      UserConsent[]
   tokens        UserToken[]
   refreshTokens RefreshToken[]
@@ -209,6 +211,10 @@ model PlanDefinition {
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
   aiEnabled       Boolean      @default(false) @map("ai_enabled")
   aiAllowance     Int          @default(0) @map("ai_allowance")
+  /// AI-12 F5: distinct AI proposals one user may start per UTC day (charged or not); END_USER plans.
+  aiDailyAttempts Int          @default(10) @map("ai_daily_attempts")
+  /// AI-12 F5: per-user ceiling on this UTC month's ai_calls spend, in US cents; END_USER plans.
+  aiMonthlyCostCapCents Int    @default(50) @map("ai_monthly_cost_cap_cents")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
@@ -238,12 +244,63 @@ model UserSubscription {
   startedAt            DateTime           @default(now()) @map("started_at")
   expiresAt            DateTime?          @map("expires_at")
   aiAllowanceRemaining Int                @default(0) @map("ai_allowance_remaining")
+  aiAllowancePeriodStart DateTime?        @map("ai_allowance_period_start")
 
   user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan PlanDefinition @relation(fields: [planId], references: [id])
+  aiProposalReceipts AiProposalReceipt[]
 
   @@index([userId, status])
   @@map("user_subscriptions")
+}
+
+/// Provider accounting only: no prompts, responses or credentials.
+model AiCall {
+  id               String   @id @default(uuid(7))
+  operationId      String   @map("operation_id")
+  userId           String?  @map("user_id")
+  vendorId         String?  @map("vendor_id")
+  feature          String
+  model            String
+  inputTokens      Int?     @map("input_tokens")
+  outputTokens     Int?     @map("output_tokens")
+  cacheReadTokens  Int?     @map("cache_read_tokens")
+  cacheWriteTokens Int?     @map("cache_write_tokens")
+  costMicroUsd     BigInt?  @map("cost_micro_usd")
+  stopReason       String?  @map("stop_reason")
+  outcome          String
+  durationMs       Int      @map("duration_ms")
+  pricingVersion   String   @map("pricing_version")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user   User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vendor VendorProfile? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([operationId, feature])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([feature, createdAt])
+  @@map("ai_calls")
+}
+
+/// A successful proposal and its one-time allowance charge, replayable only by its owner.
+model AiProposalReceipt {
+  id                   String   @id @default(uuid(7))
+  userId               String   @map("user_id")
+  requestKey           String   @map("request_key")
+  inputHash            String   @map("input_hash")
+  subscriptionId       String?  @map("subscription_id")
+  allowancePeriodStart DateTime @map("allowance_period_start")
+  proposalJson         Json     @map("proposal_json")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt])
+  @@map("ai_proposal_receipts")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
@@ -303,11 +360,18 @@ model VendorProfile {
   campaigns    Campaign[]
   appeals      VendorAppeal[]
   aiUsage      VendorAiUsage[]
+  aiCalls      AiCall[]
   documents    VendorDocument[]
 
   catalogImportVendor CatalogImportVendor?
   /// CV2-05v-1: product families of this vendor (a family and all of its members share one vendor).
   families            ProductFamily[]
+  /// CV3-01b: set for the platform's own non-selling owner row (status SUSPENDED by construction).
+  platform            PlatformVendor?
+  /// CV3-01b: configurable lines this vendor owns (the platform row owns the Renoda line).
+  configLines         ConfigLine[]
+  /// MOD-1b: modular systems this vendor owns (for ABO, the import vendor).
+  modularSystems      ModularSystem[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -402,6 +466,8 @@ model Category {
   placementRule CategoryPlacementRule?
   proxyMeshes   ProxyMeshTemplate[]
   fields        CategoryField[]
+  /// MOD-1b: modular systems filed under this category (a `moduler-kanepe` subtree).
+  modularSystems ModularSystem[]
 
   @@index([parentId])
   @@map("categories")
@@ -526,6 +592,7 @@ enum AnchorType {
   SURFACE
 }
 
+/// CV2-16a: PANEL = flat panel / troffer (one wide downward light); LINEAR = batten, slot, linear suspended or recessed, LED profile.
 enum FixtureType {
   NONE
   CHANDELIER
@@ -535,6 +602,8 @@ enum FixtureType {
   FLOOR_LAMP
   TABLE_LAMP
   SCONCE
+  PANEL
+  LINEAR
 }
 
 enum ProductKind {
@@ -561,6 +630,13 @@ enum OpeningOperation {
   FIXED
   TILT_TURN
 }
+/// CV2-16g1b-1a-i: how a SLIDING product moves (importer-only). SURFACE = barn leaf on a wall rail (overhangs its hole), POCKET =
+/// slides into the wall, IN_FRAME = sliding unit in its own frame. NULL on a SLIDING row = IN_FRAME clearance, as before.
+enum OpeningSlideMode {
+  SURFACE
+  POCKET
+  IN_FRAME
+}
 model ProductSurfaceSpec {
   productId String @id @map("product_id")
   targets SurfaceTarget[]
@@ -574,6 +650,8 @@ model ProductSurfaceSpec {
   paintCode String? @map("paint_code")
   coverageM2PerLitre Float? @map("coverage_m2_per_litre")
   coats Int @default(2)
+  wastePct Float? @map("waste_pct")
+  packM2 Float? @map("pack_m2")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_surface_specs")
 }
@@ -581,8 +659,50 @@ model ProductOpeningSpec {
   productId String @id @map("product_id")
   openingType OpeningProductType @map("opening_type")
   operation OpeningOperation
+  /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
+  /// clearWidth/clearHeight are the HOLE size for slideMode SURFACE only (read through the engine's openingHoleOf, CHECK
+  /// opening_spec_surface_hole requires both); for every other row they are display and sort only.
+  clearWidth Float? @map("clear_width")
+  clearHeight Float? @map("clear_height")
+  sillHeight Float? @map("sill_height")
+  /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
+  slideDepth Float? @map("slide_depth")
+  stackHint String? @map("stack_hint")
+  /// CV2-16g1b-1a-i: SLIDING only (CHECK opening_spec_slide_mode_sliding_only), written by the importer, never by vendors.
+  slideMode OpeningSlideMode? @map("slide_mode")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
+}
+/// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
+enum ParamPriceUnit {
+  PIECE
+  METRE
+  M2
+  SLICE
+}
+/// CV2-16e0b: the host kinds a stretchable product may bind to (the `PlacedItem.host` kinds).
+enum ParamHostKind {
+  RAIL
+  OPENING
+  WALL
+}
+/// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
+/// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
+/// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
+/// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
+model ProductParamSpec {
+  productId   String         @id @map("product_id")
+  axes        Json
+  openEnabled Boolean        @default(false) @map("open_enabled")
+  priceUnit   ParamPriceUnit @default(PIECE) @map("price_unit")
+  basePrice   Decimal        @default(0) @map("base_price") @db.Decimal(12, 2)
+  minBillable Float          @default(0) @map("min_billable")
+  hostKinds   ParamHostKind[] @map("host_kinds")
+  kit         Json?
+  maxSlices   Int            @default(64) @map("max_slices")
+  revision    Int            @default(1)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_param_specs")
 }
 model Product {
   id           String        @id @default(uuid(7))
@@ -647,6 +767,8 @@ model Product {
   kind ProductKind @default(OBJECT)
   surface ProductSurfaceSpec?
   opening ProductOpeningSpec?
+  /// CV2-16e0b: the stretch spec (OBJECT only).
+  paramSpec ProductParamSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -671,6 +793,14 @@ model Product {
   catalogSourceFamily  CatalogSourceFamily?
   /// CV2-05v-1: membership of a product family (colour/size sibling set); at most one, absent for standalone products.
   familyMember         ProductFamilyMember?
+  /// CV3-01b: set when this product is a configurable template (category `mutfak-modulu`, price 0, platform owner).
+  configTemplate       ProductConfigTemplate?
+  /// CV3-01b: the immutable revisions of this template (kept while the product exists).
+  configTemplateRevs   ProductConfigTemplateRev[]
+  /// CV2-17: former slugs of this product (each resolves to it; the live slug always wins).
+  slugRedirects        ProductSlugRedirect[]
+  /// MOD-1b: the modular system module × finish this product is mapped to (at most one system).
+  modularMappings      ModularSystemProduct[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -679,6 +809,121 @@ model Product {
   @@index([status, contentUpdatedAt])
   @@index([searchVector(ops: raw("tsvector_ops"))], type: Gin, map: "products_search_vector_idx")
   @@map("products")
+}
+
+// ───────────────────────────── Configurable templates (CV3-01b) ─────────────────────────────
+// Raw SQL in migration 20261030120000_cv3_config_templates adds the CHECKs and triggers Prisma cannot express:
+// revisions are immutable (delete only through the product cascade), `current_rev` only moves forward, line and module
+// type are immutable, and at commit a template product is a price-0 OBJECT of its line owner in `mutfak-modulu`
+// (exclusive both ways) and a PLATFORM line's owner is a `platform_vendors` row.
+
+enum PlatformVendorPurpose {
+  CONFIG_LINE
+}
+
+enum ConfigLineOwnerKind {
+  PLATFORM
+  VENDOR
+}
+
+enum ConfigLineKind {
+  KITCHEN
+  STORAGE
+}
+
+enum ConfigLineStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+}
+
+enum ConfigModuleType {
+  BASE
+  BASE_SINK
+  BASE_DRAWER
+  BASE_CORNER_L
+  BASE_CORNER_BLIND
+  WALL
+  WALL_CORNER
+  TALL
+  TALL_APPLIANCE
+  FILLER
+  END_PANEL
+}
+
+/// CV3-01b §3.3: the platform's own vendor row for one purpose (one row per purpose). Created lazily by the admin API;
+/// the vendor is SUSPENDED so every public APPROVED check hides it, and only explicit allow-list places admit it.
+model PlatformVendor {
+  vendorId  String                @id @map("vendor_id")
+  purpose   PlatformVendorPurpose @unique
+  createdAt DateTime              @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@map("platform_vendors")
+}
+
+/// CV3-01b: a configurable line (the Renoda kitchen line, later vendor lines) and its option catalogue.
+model ConfigLine {
+  id              String              @id @default(uuid(7))
+  slug            String              @unique
+  ownerVendorId   String              @map("owner_vendor_id")
+  ownerKind       ConfigLineOwnerKind @map("owner_kind")
+  name            String
+  kind            ConfigLineKind
+  status          ConfigLineStatus    @default(DRAFT)
+  /// Line-wide carcass defaults in metres (scene-schema ConfigLineCarcassDefaultsSchema).
+  carcassDefaults Json                @map("carcass_defaults")
+  /// Option catalogue {frontFinish|handle|carcass|worktop: [...]} (scene-schema ConfigLineOptionsSchema); add or hide only.
+  options         Json
+  /// Compare-and-set token of the admin PATCH; bumped by every line update.
+  contentVersion  Int                 @default(1) @map("content_version")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  owner     VendorProfile           @relation(fields: [ownerVendorId], references: [id], onDelete: Restrict)
+  templates ProductConfigTemplate[]
+
+  @@index([ownerVendorId])
+  @@map("config_lines")
+}
+
+/// CV3-01b: 1:1 with an OBJECT product; `currentRev` names the revision new placements pin.
+model ProductConfigTemplate {
+  productId  String           @id @map("product_id")
+  lineId     String           @map("line_id")
+  moduleType ConfigModuleType @map("module_type")
+  currentRev Int              @map("current_rev")
+  /// CV3-02c: set only by the line seed CLI (`config-line:seed`), which finds its templates by `(lineId, seedKey)`; never
+  /// the vendor-facing `sku`. NULL for templates authored in the admin API.
+  seedKey    String?          @map("seed_key")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+
+  product         Product                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  line            ConfigLine               @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  currentRevision ProductConfigTemplateRev @relation(fields: [productId, currentRev], references: [productId, rev], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([lineId, seedKey])
+  @@index([lineId])
+  @@map("product_config_templates")
+}
+
+/// CV3-01b: an immutable template revision. The payload holds no `productId`/`rev` (the key) and no finish ids (they
+/// come from the line catalogue); `payloadVersion` selects the schema it is read with.
+model ProductConfigTemplateRev {
+  productId      String   @map("product_id")
+  rev            Int
+  payloadVersion Int      @map("payload_version")
+  payload        Json
+  createdById    String   @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  product   Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  currentOf ProductConfigTemplate[]
+
+  @@id([productId, rev])
+  @@map("product_config_template_revs")
 }
 
 /// CV2-05v-1: how the members of a family differ. Union over the members is shown on cards.
@@ -790,6 +1035,8 @@ model ProductVariant {
   leadTimeDays Int?    @map("lead_time_days")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// MOD-1b: the modular mapping rows naming this variant.
+  modularMappings ModularSystemProduct[]
 
   @@index([productId])
   @@map("product_variants")
@@ -810,7 +1057,8 @@ model ProductImage {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  catalogSourceImage CatalogSourceImage?
+  catalogSourceImage   CatalogSourceImage?
+  catalogSourceTexture CatalogSourceTexture?
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -862,8 +1110,14 @@ model Asset3D {
   heightMap        Json?             @map("height_map")
   /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
   recessDepth      Float?            @map("recess_depth")
-  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// AI-08: immutable source identity for one automatic repair attempt.
+  repairSourceAssetId String? @map("repair_source_asset_id")
+  repairInputHash String? @map("repair_input_hash")
+  repairAlgorithmVersion String? @map("repair_algorithm_version")
+  repairStrategy String? @map("repair_strategy")
+  repairMetadata Json? @map("repair_metadata")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")
@@ -876,8 +1130,12 @@ model Asset3D {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  repairSource Asset3D? @relation("RepairVersions", fields: [repairSourceAssetId], references: [id], onDelete: Restrict)
+  repairChildren Asset3D[] @relation("RepairVersions")
+
   catalogSourceModel CatalogSourceModel?
 
+  @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
@@ -1837,6 +2095,7 @@ model CatalogImportBatch {
   products CatalogSourceProduct[]
   models   CatalogSourceModel[]
   families CatalogSourceFamily[]
+  textures CatalogSourceTexture[]
 
   @@map("catalog_import_batches")
 }
@@ -1863,11 +2122,15 @@ model CatalogSourceProduct {
   productKey        String  @map("product_key")
   familyOriginalKey String? @map("family_original_key")
   productId         String  @unique @map("product_id")
+  /// CV2-16b1a: sha256 of the frozen surface record (CV2-16c1: also of the frozen object record of `renoda-blender`; NULL for the legacy
+  /// object sources); the surface/object plan's NOOP test.
+  recordSha256      String? @map("record_sha256")
 
   batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
   product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
   models  CatalogSourceModel[]
   families CatalogSourceFamily[]
+  textures CatalogSourceTexture[]
 
   @@unique([source, productKey])
   /// CV2-05v-6a: backs the composite FK of catalog_source_families (key and anchor name the same source product).
@@ -1948,4 +2211,155 @@ model CatalogSourceImage {
 
   @@unique([sourceModelId, sha256])
   @@map("catalog_source_images")
+}
+
+/// CV2-16b1a: texture provenance of an imported SURFACE product (the shared renderer maps and the thumbnail object).
+/// Unique (source_product_id, slot, COALESCE(variant_key, '')) is an expression index of migration
+/// 20261102130000_catalog_surface_provenance (Prisma cannot express it).
+model CatalogSourceTexture {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  sourceProductId String   @map("source_product_id")
+  slot            String
+  variantKey      String?  @map("variant_key")
+  shared          Boolean
+  sha256          String
+  objectKey       String?  @map("object_key")
+  productImageId  String?  @unique @map("product_image_id")
+  source          String
+  assetId         String   @map("asset_id")
+  licenceId       String   @map("licence_id")
+  licenceUrl      String   @map("licence_url")
+  author          String
+  sourceUrl       String   @map("source_url")
+  changes         String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
+  image         ProductImage?        @relation(fields: [productImageId], references: [id], onDelete: Cascade)
+
+  @@index([batchId], map: "catalog_source_textures_batch_idx")
+  @@map("catalog_source_textures")
+}
+
+/// CV2-17 §5.1: one slug refold run (scope importer | vendor | manual). The run and its redirect rows are the audit record and the
+/// source of `refold-slugs revert --run`; `rows_sha256` = sha256(stableJson(applied rows {productId, old, new})).
+model SlugRefoldRun {
+  id         String    @id
+  scope      String
+  planSha256 String    @map("plan_sha256")
+  rowsSha256 String    @map("rows_sha256")
+  status     String
+  toolCommit String    @map("tool_commit")
+  counts     Json
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  revertedAt DateTime? @map("reverted_at") @db.Timestamptz
+
+  redirects ProductSlugRedirect[]
+
+  @@map("slug_refold_runs")
+}
+
+/// CV2-17 §5.1: a former product slug. The product's live slug always wins over a redirect; an old slug resolves to the product's
+/// current slug through `product_id` (chains collapse). ON DELETE CASCADE: hard-deleting the product frees the old slug.
+model ProductSlugRedirect {
+  oldSlug   String   @id @map("old_slug")
+  newSlug   String   @map("new_slug")
+  productId String   @map("product_id")
+  runId     String   @map("run_id")
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  run     SlugRefoldRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@index([productId], map: "product_slug_redirects_product_id_idx")
+  @@index([runId], map: "product_slug_redirects_run_id_idx")
+  @@map("product_slug_redirects")
+}
+
+/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v1` in v1).
+enum ModularSystemKind {
+  SOFA
+  WARDROBE
+}
+
+/// MOD-1b: DRAFT -> ACTIVE, ACTIVE <-> HIDDEN only (`modular_systems_status_path`).
+enum ModularSystemStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+}
+
+/// MOD-1b (MOD-00 §3.1): a vendor-owned modular system (a modular sofa series). Its modules, connectors, finishes and
+/// presets live in immutable revisions; `currentRev` names the one new compositions pin. The guards (identity, forward
+/// pointer, status path, delete only while DRAFT) are triggers in 20261105120000_mod_modular_systems.
+model ModularSystem {
+  id               String              @id @default(uuid(7))
+  vendorId         String              @map("vendor_id")
+  slug             String              @unique
+  name             String
+  kind             ModularSystemKind   @default(SOFA)
+  categoryId       String              @map("category_id")
+  status           ModularSystemStatus @default(DRAFT)
+  /// NULL only while DRAFT and before the first revision (`modular_systems_rev_state`).
+  currentRev       Int?                @map("current_rev")
+  /// The highest revision that was ever current while the system was ACTIVE (NULL until first published). Readers who
+  /// cannot see the system as ACTIVE are served revisions up to this one only (`modular_systems_published_rev_*`).
+  publishedRev     Int?                @map("published_rev")
+  /// Compare-and-set token of the admin writes; bumped by the service on every change.
+  contentVersion   Int                 @default(1) @map("content_version")
+  moderatedVersion Int?                @map("moderated_version")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  vendor          VendorProfile          @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  category        Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  currentRevision ModularSystemRev?      @relation("ModularSystemCurrentRev", fields: [id, currentRev], references: [systemId, rev], onDelete: NoAction, onUpdate: NoAction)
+  revisions       ModularSystemRev[]     @relation("ModularSystemRevisions")
+  products        ModularSystemProduct[]
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@map("modular_systems")
+}
+
+/// MOD-1b: an immutable revision of a modular system (scene-schema `ModularSystemRevPayloadSchema`, by
+/// `payloadVersion`). UPDATE is refused; DELETE only through the system's cascade.
+model ModularSystemRev {
+  systemId       String   @map("system_id")
+  rev            Int
+  payloadVersion Int      @map("payload_version")
+  payload        Json
+  createdById    String   @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  system    ModularSystem   @relation("ModularSystemRevisions", fields: [systemId], references: [id], onDelete: Cascade)
+  currentOf ModularSystem[] @relation("ModularSystemCurrentRev")
+
+  @@id([systemId, rev])
+  @@map("modular_system_revs")
+}
+
+/// MOD-1b: module × finish -> product (and variant). Outside the revisions, so adding a finish product needs no new
+/// revision. One system per product and no NULL/variant mix (triggers); the partial uniques are raw SQL.
+model ModularSystemProduct {
+  id        String   @id @default(uuid(7))
+  systemId  String   @map("system_id")
+  moduleKey String   @map("module_key")
+  finishKey String   @map("finish_key")
+  productId String   @map("product_id")
+  variantId String?  @map("variant_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  system  ModularSystem   @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([systemId, moduleKey, finishKey])
+  @@index([productId])
+  @@index([variantId])
+  @@map("modular_system_products")
 }

@@ -11,6 +11,8 @@ export const ChevronLeft = Icon;
 export const ChevronRight = Icon;
 export const Heart = Icon;
 export const Search = Icon;
+export const MapPin = Icon;
+export const LocateFixed = Icon;
 export const LockKeyhole = Icon;
 export const ImageIcon = Icon;
 export const Box = Icon;
@@ -27,3 +29,5 @@ export const Plus = Icon;
 export const MoreHorizontal = Icon;
 export const RotateCcw = Icon;
 export const House = Icon;
+
+export const Sparkles = Icon;

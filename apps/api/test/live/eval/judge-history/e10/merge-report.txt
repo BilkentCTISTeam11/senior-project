@@ -1,0 +1,303 @@
+# Judge merge (rubric.v1; arms E8, E9, E10)
+
+graded 390/390; batches 39/39 accepted
+anchors (mean abs deviation): good 0.72, bad 0.19
+
+| arm | duplicate pairs | mean abs diff overall / placement / fidelity / style | per-cell SD overall |
+| --- | --- | --- | --- |
+| E8 | 10 | 0.20 / 0.10 / 0.20 / 0.20 | 0.32 |
+| E9 | 10 | 0.10 / 0.40 / 0.20 / 0.30 | 0.22 |
+| E10 | 10 | 0.10 / 0.20 / 0.30 / 0.40 | 0.22 |
+
+## round3Gates (spec 6, unrounded)
+
+pass: FAIL; vetoes: CLEAR; held-out: PASS
+
+| id | split | rule | value | verdict |
+| --- | --- | --- | --- | --- |
+| P1 | hard | E10-E8 placementSense Δ ≥ +0.30 | Δ 0.2222222222222222 | FAIL |
+| P2a | hard | E10 CRAMPED count ≤ E9 count + 3 | E10 14, E9 13 | PASS |
+| P2b | hard | E10-E9 CRAMPED exact McNemar, one-sided: not (pAWorse < 0.1) | E10 only 8, E9 only 7, pAWorse 0.5 | PASS |
+| P3 | hard | BLOCKS_DOOR: E10 count ≤ E8 count | E10 2, E8 3 | PASS |
+| P4 | hard | E10-E9 placementSense Δ ≥ 0 | Δ 0.07777777777777778 | PASS |
+| V1 | hard | MISSING_ESSENTIAL: E10 count > E9 count + 3 | E10 47, E9 51 | CLEAR |
+| V2 | hard | briefFidelity E10-E9 Δ ≤ −0.3 | Δ 0.1111111111111111 | CLEAR |
+| V3a | hard | overall E10-E8 Δ ≤ −0.3 | Δ 0.18888888888888888 | CLEAR |
+| V3b | hard | overall E10-E9 Δ ≤ −0.3 | Δ 0.06666666666666667 | CLEAR |
+| H1 | validation | E10-E8 placementSense Δ > 0 | Δ 0.3 | PASS |
+| H2 | validation | E10 CRAMPED count ≤ E9 count | E10 9, E9 9 | PASS |
+
+## hard: 90 requests with every arm graded
+
+left out at render (an arm missing): 15; only one arm missing: E8 0, E9 2, E10 7; several arms missing: 6
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.41 | 3.38 | +0.033 | 0.66 | 0.070 | 13 / 67 / 10 | 0.678 |
+| E10-E8 | placementSense | 3.00 | 2.78 | +0.222 | 0.73 | 0.077 | 29 / 50 / 11 | 0.006 |
+| E10-E8 | briefFidelity | 3.42 | 3.21 | +0.211 | 0.79 | 0.083 | 27 / 53 / 10 | 0.008 |
+| E10-E8 | overall | 2.69 | 2.50 | +0.189 | 0.73 | 0.077 | 29 / 48 / 13 | 0.020 |
+| E10-E9 | styleCoherence | 3.41 | 3.39 | +0.022 | 0.69 | 0.072 | 14 / 64 / 12 | 0.845 |
+| E10-E9 | placementSense | 3.00 | 2.92 | +0.078 | 0.81 | 0.085 | 22 / 51 / 17 | 0.522 |
+| E10-E9 | briefFidelity | 3.42 | 3.31 | +0.111 | 0.87 | 0.091 | 18 / 58 / 14 | 0.597 |
+| E10-E9 | overall | 2.69 | 2.62 | +0.067 | 0.68 | 0.072 | 19 / 57 / 14 | 0.487 |
+| E9-E8 | styleCoherence | 3.39 | 3.38 | +0.011 | 0.46 | 0.049 | 10 / 71 / 9 | 1.000 |
+| E9-E8 | placementSense | 2.92 | 2.78 | +0.144 | 0.70 | 0.073 | 26 / 51 / 13 | 0.053 |
+| E9-E8 | briefFidelity | 3.31 | 3.21 | +0.100 | 0.70 | 0.074 | 20 / 59 / 11 | 0.150 |
+| E9-E8 | overall | 2.62 | 2.50 | +0.122 | 0.60 | 0.063 | 19 / 63 / 8 | 0.052 |
+
+| tag (renders out of 90) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 3 | 2 | 2 |
+| FLOATING_ITEM | 34 | 23 | 20 |
+| CRAMPED | 18 | 13 | 14 |
+| WRONG_STYLE | 1 | 2 | 4 |
+| MISSING_ESSENTIAL | 51 | 51 | 47 |
+| ODD_PRICE_BALANCE | 7 | 8 | 5 |
+| UNLIT | 0 | 1 | 1 |
+| NONE | 21 | 22 | 28 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 14 | 18 | 6 | 10 | 0.454 | 0.895 |
+| E10-E8 | BLOCKS_DOOR | 2 | 3 | 2 | 3 | 1.000 | 0.813 |
+| E10-E8 | MISSING_ESSENTIAL | 47 | 51 | 4 | 8 | 0.388 | 0.927 |
+| E10-E9 | CRAMPED | 14 | 13 | 8 | 7 | 1.000 | 0.500 |
+| E10-E9 | BLOCKS_DOOR | 2 | 2 | 2 | 2 | 1.000 | 0.688 |
+| E10-E9 | MISSING_ESSENTIAL | 47 | 51 | 4 | 8 | 0.388 | 0.927 |
+| E9-E8 | CRAMPED | 13 | 18 | 4 | 9 | 0.267 | 0.954 |
+| E9-E8 | BLOCKS_DOOR | 2 | 3 | 2 | 3 | 1.000 | 0.813 |
+| E9-E8 | MISSING_ESSENTIAL | 51 | 51 | 4 | 4 | 1.000 | 0.637 |
+
+| pairing | null control: byte-identical render pairs | Δ placement | Δ overall | Δ fidelity |
+| --- | --- | --- | --- | --- |
+| E10-E8 | 0 | - | - | - |
+| E10-E9 | 0 | - | - | - |
+| E9-E8 | 4 | +0.25 | -0.25 | +0.00 |
+
+| arm | ROOM_OVER_CAPACITY renders | share | CRAMPED among warned (precision) | warned among CRAMPED |
+| --- | --- | --- | --- | --- |
+| E8 | 0 | 0.00 | 0 (-) | 0/18 (0.00) |
+| E9 | 0 | 0.00 | 0 (-) | 0/13 (0.00) |
+| E10 | 28 | 0.31 | 8 (0.29) | 8/14 (0.57) |
+
+### hard, tight rooms (decided by E10's cell, applied to every arm): 37 requests
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.35 | 3.32 | +0.027 | 0.87 | 0.142 | 6 / 26 / 5 | 1.000 |
+| E10-E8 | placementSense | 2.81 | 2.65 | +0.162 | 0.90 | 0.148 | 11 / 19 / 7 | 0.481 |
+| E10-E8 | briefFidelity | 3.16 | 2.86 | +0.297 | 1.02 | 0.168 | 16 / 15 / 6 | 0.052 |
+| E10-E8 | overall | 2.43 | 2.14 | +0.297 | 0.81 | 0.133 | 14 / 19 / 4 | 0.031 |
+| E10-E9 | styleCoherence | 3.35 | 3.30 | +0.054 | 0.88 | 0.145 | 7 / 25 / 5 | 0.774 |
+| E10-E9 | placementSense | 2.81 | 2.81 | +0.000 | 0.82 | 0.134 | 7 / 24 / 6 | 1.000 |
+| E10-E9 | briefFidelity | 3.16 | 3.08 | +0.081 | 1.06 | 0.175 | 10 / 18 / 9 | 1.000 |
+| E10-E9 | overall | 2.43 | 2.30 | +0.135 | 0.71 | 0.117 | 9 / 24 / 4 | 0.267 |
+| E9-E8 | styleCoherence | 3.30 | 3.32 | -0.027 | 0.50 | 0.082 | 4 / 28 / 5 | 1.000 |
+| E9-E8 | placementSense | 2.81 | 2.65 | +0.162 | 0.60 | 0.099 | 10 / 23 / 4 | 0.180 |
+| E9-E8 | briefFidelity | 3.08 | 2.86 | +0.216 | 0.67 | 0.111 | 11 / 22 / 4 | 0.118 |
+| E9-E8 | overall | 2.30 | 2.14 | +0.162 | 0.50 | 0.082 | 8 / 27 / 2 | 0.109 |
+
+| tag (renders out of 37) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 0 | 1 | 1 |
+| FLOATING_ITEM | 10 | 4 | 4 |
+| CRAMPED | 13 | 10 | 11 |
+| WRONG_STYLE | 0 | 0 | 1 |
+| MISSING_ESSENTIAL | 29 | 26 | 25 |
+| ODD_PRICE_BALANCE | 5 | 5 | 3 |
+| UNLIT | 0 | 0 | 0 |
+| NONE | 2 | 3 | 8 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 11 | 13 | 3 | 5 | 0.727 | 0.855 |
+| E10-E8 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E10-E8 | MISSING_ESSENTIAL | 25 | 29 | 1 | 5 | 0.219 | 0.984 |
+| E10-E9 | CRAMPED | 11 | 10 | 5 | 4 | 1.000 | 0.500 |
+| E10-E9 | BLOCKS_DOOR | 1 | 1 | 1 | 1 | 1.000 | 0.750 |
+| E10-E9 | MISSING_ESSENTIAL | 25 | 26 | 3 | 4 | 1.000 | 0.773 |
+| E9-E8 | CRAMPED | 10 | 13 | 1 | 4 | 0.375 | 0.969 |
+| E9-E8 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E9-E8 | MISSING_ESSENTIAL | 26 | 29 | 0 | 3 | 0.250 | 1.000 |
+
+### hard, other rooms: 53 requests
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.45 | 3.42 | +0.038 | 0.48 | 0.066 | 7 / 41 / 5 | 0.774 |
+| E10-E8 | placementSense | 3.13 | 2.87 | +0.264 | 0.59 | 0.081 | 18 / 31 / 4 | 0.004 |
+| E10-E8 | briefFidelity | 3.60 | 3.45 | +0.151 | 0.57 | 0.078 | 11 / 38 / 4 | 0.118 |
+| E10-E8 | overall | 2.87 | 2.75 | +0.113 | 0.67 | 0.092 | 15 / 29 / 9 | 0.307 |
+| E10-E9 | styleCoherence | 3.45 | 3.45 | +0.000 | 0.52 | 0.071 | 7 / 39 / 7 | 1.000 |
+| E10-E9 | placementSense | 3.13 | 3.00 | +0.132 | 0.81 | 0.111 | 15 / 27 / 11 | 0.557 |
+| E10-E9 | briefFidelity | 3.60 | 3.47 | +0.132 | 0.71 | 0.097 | 8 / 40 / 5 | 0.581 |
+| E10-E9 | overall | 2.87 | 2.85 | +0.019 | 0.66 | 0.091 | 10 / 33 / 10 | 1.000 |
+| E9-E8 | styleCoherence | 3.45 | 3.42 | +0.038 | 0.44 | 0.060 | 6 / 43 / 4 | 0.754 |
+| E9-E8 | placementSense | 3.00 | 2.87 | +0.132 | 0.76 | 0.104 | 16 / 28 / 9 | 0.230 |
+| E9-E8 | briefFidelity | 3.47 | 3.45 | +0.019 | 0.72 | 0.099 | 9 / 37 / 7 | 0.804 |
+| E9-E8 | overall | 2.85 | 2.75 | +0.094 | 0.66 | 0.090 | 11 / 36 / 6 | 0.332 |
+
+| tag (renders out of 53) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 3 | 1 | 1 |
+| FLOATING_ITEM | 24 | 19 | 16 |
+| CRAMPED | 5 | 3 | 3 |
+| WRONG_STYLE | 1 | 2 | 3 |
+| MISSING_ESSENTIAL | 22 | 25 | 22 |
+| ODD_PRICE_BALANCE | 2 | 3 | 2 |
+| UNLIT | 0 | 1 | 1 |
+| NONE | 19 | 19 | 20 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 3 | 5 | 3 | 5 | 0.727 | 0.855 |
+| E10-E8 | BLOCKS_DOOR | 1 | 3 | 1 | 3 | 0.625 | 0.938 |
+| E10-E8 | MISSING_ESSENTIAL | 22 | 22 | 3 | 3 | 1.000 | 0.656 |
+| E10-E9 | CRAMPED | 3 | 3 | 3 | 3 | 1.000 | 0.656 |
+| E10-E9 | BLOCKS_DOOR | 1 | 1 | 1 | 1 | 1.000 | 0.750 |
+| E10-E9 | MISSING_ESSENTIAL | 22 | 25 | 1 | 4 | 0.375 | 0.969 |
+| E9-E8 | CRAMPED | 3 | 5 | 3 | 5 | 0.727 | 0.855 |
+| E9-E8 | BLOCKS_DOOR | 1 | 3 | 1 | 3 | 0.625 | 0.938 |
+| E9-E8 | MISSING_ESSENTIAL | 25 | 22 | 4 | 1 | 0.375 | 0.188 |
+
+## validation: 40 requests with every arm graded
+
+left out at render (an arm missing): 23; only one arm missing: E8 0, E9 0, E10 6; several arms missing: 17
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.60 | 3.65 | -0.050 | 0.55 | 0.087 | 5 / 28 / 7 | 0.774 |
+| E10-E8 | placementSense | 3.33 | 3.02 | +0.300 | 0.79 | 0.125 | 15 / 21 / 4 | 0.019 |
+| E10-E8 | briefFidelity | 4.40 | 4.20 | +0.200 | 0.72 | 0.114 | 11 / 24 / 5 | 0.210 |
+| E10-E8 | overall | 3.23 | 3.02 | +0.200 | 0.69 | 0.109 | 12 / 23 / 5 | 0.143 |
+| E10-E9 | styleCoherence | 3.60 | 3.55 | +0.050 | 0.39 | 0.061 | 4 / 34 / 2 | 0.688 |
+| E10-E9 | placementSense | 3.33 | 3.20 | +0.125 | 0.82 | 0.130 | 12 / 22 / 6 | 0.238 |
+| E10-E9 | briefFidelity | 4.40 | 4.13 | +0.275 | 0.60 | 0.095 | 12 / 26 / 2 | 0.013 |
+| E10-E9 | overall | 3.23 | 3.08 | +0.150 | 0.53 | 0.084 | 9 / 28 / 3 | 0.146 |
+| E9-E8 | styleCoherence | 3.55 | 3.65 | -0.100 | 0.55 | 0.086 | 4 / 28 / 8 | 0.388 |
+| E9-E8 | placementSense | 3.20 | 3.02 | +0.175 | 0.87 | 0.138 | 11 / 21 / 8 | 0.648 |
+| E9-E8 | briefFidelity | 4.13 | 4.20 | -0.075 | 0.62 | 0.097 | 5 / 28 / 7 | 0.774 |
+| E9-E8 | overall | 3.08 | 3.02 | +0.050 | 0.64 | 0.101 | 7 / 27 / 6 | 1.000 |
+
+| tag (renders out of 40) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 0 | 0 | 1 |
+| FLOATING_ITEM | 14 | 7 | 2 |
+| CRAMPED | 9 | 9 | 9 |
+| WRONG_STYLE | 1 | 1 | 0 |
+| MISSING_ESSENTIAL | 5 | 8 | 5 |
+| ODD_PRICE_BALANCE | 15 | 20 | 19 |
+| UNLIT | 5 | 5 | 0 |
+| NONE | 7 | 7 | 16 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 9 | 9 | 5 | 5 | 1.000 | 0.623 |
+| E10-E8 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E10-E8 | MISSING_ESSENTIAL | 5 | 5 | 2 | 2 | 1.000 | 0.688 |
+| E10-E9 | CRAMPED | 9 | 9 | 6 | 6 | 1.000 | 0.613 |
+| E10-E9 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E10-E9 | MISSING_ESSENTIAL | 5 | 8 | 0 | 3 | 0.250 | 1.000 |
+| E9-E8 | CRAMPED | 9 | 9 | 3 | 3 | 1.000 | 0.656 |
+| E9-E8 | BLOCKS_DOOR | 0 | 0 | 0 | 0 | 1.000 | 1.000 |
+| E9-E8 | MISSING_ESSENTIAL | 8 | 5 | 4 | 1 | 0.375 | 0.188 |
+
+| pairing | null control: byte-identical render pairs | Δ placement | Δ overall | Δ fidelity |
+| --- | --- | --- | --- | --- |
+| E10-E8 | 0 | - | - | - |
+| E10-E9 | 0 | - | - | - |
+| E9-E8 | 0 | - | - | - |
+
+| arm | ROOM_OVER_CAPACITY renders | share | CRAMPED among warned (precision) | warned among CRAMPED |
+| --- | --- | --- | --- | --- |
+| E8 | 0 | 0.00 | 0 (-) | 0/9 (0.00) |
+| E9 | 0 | 0.00 | 0 (-) | 0/9 (0.00) |
+| E10 | 10 | 0.25 | 7 (0.70) | 7/9 (0.78) |
+
+### validation, tight rooms (decided by E10's cell, applied to every arm): 17 requests
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.29 | 3.59 | -0.294 | 0.59 | 0.143 | 1 / 10 / 6 | 0.125 |
+| E10-E8 | placementSense | 2.88 | 2.65 | +0.235 | 0.97 | 0.235 | 5 / 10 / 2 | 0.453 |
+| E10-E8 | briefFidelity | 4.18 | 4.06 | +0.118 | 0.70 | 0.169 | 5 / 9 / 3 | 0.727 |
+| E10-E8 | overall | 2.88 | 2.76 | +0.118 | 0.78 | 0.189 | 4 / 10 / 3 | 1.000 |
+| E10-E9 | styleCoherence | 3.29 | 3.29 | +0.000 | 0.35 | 0.086 | 1 / 15 / 1 | 1.000 |
+| E10-E9 | placementSense | 2.88 | 2.94 | -0.059 | 1.03 | 0.250 | 4 / 9 / 4 | 1.000 |
+| E10-E9 | briefFidelity | 4.18 | 4.12 | +0.059 | 0.56 | 0.135 | 3 / 12 / 2 | 1.000 |
+| E10-E9 | overall | 2.88 | 2.88 | +0.000 | 0.50 | 0.121 | 2 / 13 / 2 | 1.000 |
+| E9-E8 | styleCoherence | 3.29 | 3.59 | -0.294 | 0.59 | 0.143 | 1 / 10 / 6 | 0.125 |
+| E9-E8 | placementSense | 2.94 | 2.65 | +0.294 | 1.05 | 0.254 | 6 / 7 / 4 | 0.754 |
+| E9-E8 | briefFidelity | 4.12 | 4.06 | +0.059 | 0.56 | 0.135 | 3 / 12 / 2 | 1.000 |
+| E9-E8 | overall | 2.88 | 2.76 | +0.118 | 0.70 | 0.169 | 3 / 12 / 2 | 1.000 |
+
+| tag (renders out of 17) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 0 | 0 | 0 |
+| FLOATING_ITEM | 5 | 3 | 1 |
+| CRAMPED | 7 | 6 | 7 |
+| WRONG_STYLE | 1 | 1 | 0 |
+| MISSING_ESSENTIAL | 1 | 1 | 1 |
+| ODD_PRICE_BALANCE | 8 | 9 | 10 |
+| UNLIT | 2 | 2 | 0 |
+| NONE | 1 | 3 | 7 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 7 | 7 | 3 | 3 | 1.000 | 0.656 |
+| E10-E8 | BLOCKS_DOOR | 0 | 0 | 0 | 0 | 1.000 | 1.000 |
+| E10-E8 | MISSING_ESSENTIAL | 1 | 1 | 0 | 0 | 1.000 | 1.000 |
+| E10-E9 | CRAMPED | 7 | 6 | 4 | 3 | 1.000 | 0.500 |
+| E10-E9 | BLOCKS_DOOR | 0 | 0 | 0 | 0 | 1.000 | 1.000 |
+| E10-E9 | MISSING_ESSENTIAL | 1 | 1 | 0 | 0 | 1.000 | 1.000 |
+| E9-E8 | CRAMPED | 6 | 7 | 2 | 3 | 1.000 | 0.813 |
+| E9-E8 | BLOCKS_DOOR | 0 | 0 | 0 | 0 | 1.000 | 1.000 |
+| E9-E8 | MISSING_ESSENTIAL | 1 | 1 | 0 | 0 | 1.000 | 1.000 |
+
+### validation, other rooms: 23 requests
+
+| pairing | score | mean A | mean B | paired Δ | SD | SE | win / tie / loss | sign test p |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | styleCoherence | 3.83 | 3.70 | +0.130 | 0.46 | 0.095 | 4 / 18 / 1 | 0.375 |
+| E10-E8 | placementSense | 3.65 | 3.30 | +0.348 | 0.65 | 0.135 | 10 / 11 / 2 | 0.039 |
+| E10-E8 | briefFidelity | 4.57 | 4.30 | +0.261 | 0.75 | 0.157 | 6 / 15 / 2 | 0.289 |
+| E10-E8 | overall | 3.48 | 3.22 | +0.261 | 0.62 | 0.129 | 8 / 13 / 2 | 0.109 |
+| E10-E9 | styleCoherence | 3.83 | 3.74 | +0.087 | 0.42 | 0.087 | 3 / 19 / 1 | 0.625 |
+| E10-E9 | placementSense | 3.65 | 3.39 | +0.261 | 0.62 | 0.129 | 8 / 13 / 2 | 0.109 |
+| E10-E9 | briefFidelity | 4.57 | 4.13 | +0.435 | 0.59 | 0.123 | 9 / 14 / 0 | 0.004 |
+| E10-E9 | overall | 3.48 | 3.22 | +0.261 | 0.54 | 0.113 | 7 / 15 / 1 | 0.070 |
+| E9-E8 | styleCoherence | 3.74 | 3.70 | +0.043 | 0.47 | 0.099 | 3 / 18 / 2 | 1.000 |
+| E9-E8 | placementSense | 3.39 | 3.30 | +0.087 | 0.73 | 0.153 | 5 / 14 / 4 | 1.000 |
+| E9-E8 | briefFidelity | 4.13 | 4.30 | -0.174 | 0.65 | 0.136 | 2 / 16 / 5 | 0.453 |
+| E9-E8 | overall | 3.22 | 3.22 | +0.000 | 0.60 | 0.126 | 4 / 15 / 4 | 1.000 |
+
+| tag (renders out of 23) | E8 | E9 | E10 |
+| --- | --- | --- | --- |
+| BLOCKS_DOOR | 0 | 0 | 1 |
+| FLOATING_ITEM | 9 | 4 | 1 |
+| CRAMPED | 2 | 3 | 2 |
+| WRONG_STYLE | 0 | 0 | 0 |
+| MISSING_ESSENTIAL | 4 | 7 | 4 |
+| ODD_PRICE_BALANCE | 7 | 11 | 9 |
+| UNLIT | 3 | 3 | 0 |
+| NONE | 6 | 4 | 9 |
+
+| pairing | tag | A | B | A only | B only | McNemar exact p (two-sided) | p (A worse, one-sided) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E10-E8 | CRAMPED | 2 | 2 | 2 | 2 | 1.000 | 0.688 |
+| E10-E8 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E10-E8 | MISSING_ESSENTIAL | 4 | 4 | 2 | 2 | 1.000 | 0.688 |
+| E10-E9 | CRAMPED | 2 | 3 | 2 | 3 | 1.000 | 0.813 |
+| E10-E9 | BLOCKS_DOOR | 1 | 0 | 1 | 0 | 1.000 | 0.500 |
+| E10-E9 | MISSING_ESSENTIAL | 4 | 7 | 0 | 3 | 0.250 | 1.000 |
+| E9-E8 | CRAMPED | 3 | 2 | 1 | 0 | 1.000 | 0.500 |
+| E9-E8 | BLOCKS_DOOR | 0 | 0 | 0 | 0 | 1.000 | 1.000 |
+| E9-E8 | MISSING_ESSENTIAL | 7 | 4 | 4 | 1 | 0.375 | 0.188 |
+
+## Test-retest against earlier rounds (same captured scene, joined by cell key; this round minus then)
+
+| earlier round | arms | matched | Δ placement | Δ overall | Δ fidelity | Δ style | equal placement / overall | CRAMPED both / now only / then only |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| /Users/ulasctmac/projects/keyif-ai/apps/api/test/live/eval/judge-history/e9 | E8 vs baseline | 89 | +0.056 | +0.000 | +0.045 | -0.034 | 0.76 / 0.87 | 12 / 6 / 4 |
+| /Users/ulasctmac/projects/keyif-ai/apps/api/test/live/eval/judge-history/e9e | E8 vs baseline | 89 | -0.079 | -0.090 | +0.034 | -0.011 | 0.78 / 0.83 | 11 / 7 / 3 |

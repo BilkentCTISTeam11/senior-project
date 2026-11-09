@@ -1,7 +1,4 @@
-import { refreshRoom } from '../refreshRoom';
-import type { RoomView } from '../../rooms/rooms.api';
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
@@ -9,26 +6,48 @@ import {
   BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
   DEFAULT_BASEBOARD_THICKNESS,
+  fixtureOn,
+  isDefaultSpot,
   lightBudget,
   NIGHT_PRESET,
+  type OpeningFitContext,
+  openingHoleOf,
+  WALL_THICKNESS,
   resolveExterior,
-  railAt,
+  railMount,
+  openingTakesCurtainRail,
+  railOverOpening,
+  type SlideSide,
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
-import { kindAllowed, type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
-import { toErrorText } from '../../lib/errorText';
-import { isApiError } from '../../api/client';
+import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
+import {
+  type AnyOpening,
+  inInteriorWall,
+  inOuterWall,
+  openingPickErrorText,
+  type OpeningProductPatch,
+  useApplyOpeningProduct,
+  useOpeningsPersist,
+} from '../useOpeningsPersist';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import { type RoomView } from '../../rooms/rooms.api';
+import { type EditorProduct } from '../editor.api';
+import { type SlideProductSpec } from '../three/slidingProduct';
+import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
-import { type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
-import { toOpeningInput } from '../openingInput';
-import { resolveLights } from '../three/fixtureLights';
-import { OpeningProductPicker } from './OpeningProductPicker';
+import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
+import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
+import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
+import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
+import { RailCmField } from './RailCmField';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
@@ -41,6 +60,7 @@ import {
 import {
   BASEBOARD_HEIGHT_MAX,
   BASEBOARD_HEIGHT_MIN,
+  curtainsOnRail,
   selectSelectedItem,
   useEditorStore,
   structureTargetId,
@@ -48,6 +68,8 @@ import {
 import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants, hasFamily } from '../variants';
 import { FamilyOptionsSection } from './FamilyOptionsSection';
+import { MemberFinishSheet } from './MemberFinishSheet';
+import { useGroupAccess } from '../useGroupAccess';
 import {
   DOOR_STYLES,
   OPENING_COLORS,
@@ -58,17 +80,18 @@ import {
 import { DimensionsTab } from './DimensionsTab';
 import { StructuresTab } from './StructuresTab';
 import { SurfacePicker } from './SurfaceCatalog';
+import { SheetScrollBoxContext, useLibraryScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
+import { readSurfaceNav, type SurfaceMemoryKey, surfaceLibraryScrollKey, writeSurfaceNav } from '../catalogMemory';
 import { Sheet } from './Sheet';
 import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab =
-  'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'structures' | 'lighting';
+export type RoomTab = 'room' | 'floor' | 'wall' | 'openings' | 'structures' | 'lighting';
 /** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
 const ROOM_TAB_LABEL: Record<RoomTab, string> = {
-  room: 'editor.dimensions',
+  // 60-F Q2: the room sheet holds dimensions and the baseboard, titled like its menu item.
+  room: 'editor.customizeRoom',
   floor: 'editor.floor',
-  wall: 'editor.wall',
-  ceiling: 'editor.ceiling',
+  wall: 'editor.wallsAndCeiling',
   openings: 'editor.openings',
   structures: 'editor.structures.title',
   lighting: 'editor.lighting',
@@ -127,13 +150,19 @@ function Swatches({
 }) {
   const { t } = useTranslation();
   const previews = useSwatchPreviews(items);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   return (
     <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
       {items.map((m) => (
         <button
           key={m.key}
           type="button"
-          onClick={() => onPick(m.key)}
+          onClick={(event) => {
+            // 60-B: a pointer pick lowers the phone sheet so the change shows; keyboard picks (detail 0) keep the place (S6).
+            const sheet = useEditorStore.getState().sheet;
+            onPick(m.key);
+            if (event.detail > 0) collapseSheetAfterPick(sheet);
+          }}
           aria-pressed={current === m.key}
           className={cn(
             'overflow-hidden rounded-xl bg-white text-left ring-2 transition-shadow',
@@ -167,25 +196,47 @@ function FloorTab() {
   const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
   if (!current) return null;
-  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
+    <LibraryScrollMemory memoryKey="FLOOR" />
     <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
   </SurfacePicker>;
 }
 
+/** 60-F: records/restores the library tab's scroll (it is mounted only with that tab). */
+function LibraryScrollMemory({ memoryKey, group }: { memoryKey: SurfaceMemoryKey; group?: string }) {
+  useLibraryScrollMemory(useSheetScrollBox(), surfaceLibraryScrollKey(memoryKey, group));
+  return null;
+}
+
 const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
 
-/** Wall and ceiling share one picker; only the wall panel adds the per-surface target row. */
+/**
+ * Wall and ceiling share one picker; only the wall panel adds the per-surface target row. 60-F: the group chip is
+ * remembered per surface type (`memoryKey`), and so is the library scroll unless `scrollMemory` is off (S4).
+ */
 function WallMaterialPicker({
   current,
   onPick,
+  memoryKey,
+  scrollMemory = true,
 }: {
   current: string;
   onPick: (key: string) => void;
+  memoryKey: SurfaceMemoryKey;
+  scrollMemory?: boolean;
 }) {
   const { t } = useTranslation();
-  const [group, setGroup] = useState<MaterialGroup | undefined>();
+  const [group, setGroupState] = useState<MaterialGroup | undefined>(() => {
+    const saved = readSurfaceNav(memoryKey).group;
+    return WALL_GROUPS.find((g) => g === saved);
+  });
+  const setGroup = (value: MaterialGroup | undefined) => {
+    setGroupState(value);
+    writeSurfaceNav(memoryKey, { group: value });
+  };
   return (
     <>
+      {scrollMemory && <LibraryScrollMemory memoryKey={memoryKey} group={group} />}
       <ChipRow className="-mx-5 mb-3 px-5">
         <Chip active={group === undefined} onClick={() => setGroup(undefined)}>
           {t('editor.wallGroups.all')}
@@ -214,7 +265,10 @@ function WallMaterialPicker({
   );
 }
 
-/** FR-DSN-07: wall colour per wall or for all walls. */
+/**
+ * FR-DSN-07: wall colour per wall or for all walls. 60-F: the sheet is "Duvar ve tavan"; its Tavan chip (after the room
+ * walls, before columns and interior walls) shows the ceiling picker, which used to be a sheet of its own.
+ */
 function WallTab() {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
@@ -229,8 +283,11 @@ function WallTab() {
   // 53-C: columns and interior walls are targets here too, numbered as in Kolon & duvar. Their
   // material is the same `structureFinishes` entry the structure card writes.
   const structures = room.structures ?? [];
-  const structureId = structureTargetId(target);
-  const current =
+  const ceiling = target === 'ceiling';
+  // 60-F B1: the ceiling target is checked before any wall lookup, so it never reaches `setWall(material, undefined)`
+  // (which would repaint every wall).
+  const structureId = ceiling ? null : structureTargetId(target);
+  const wallCurrent = (): MaterialRef =>
     structureId !== null
       ? structureSurfaceRef(scene, structureId)
       : target === 'all'
@@ -259,6 +316,9 @@ function WallTab() {
             {t('editor.wallN', { n: w.index + 1 })}
           </Chip>
         ))}
+        <Chip active={ceiling} onClick={() => setTarget('ceiling')}>
+          {t('editor.ceiling')}
+        </Chip>
         {structures.map((s) => (
           <Chip
             key={s.id}
@@ -271,10 +331,8 @@ function WallTab() {
           </Chip>
         ))}
       </ChipRow>
-      <SurfacePicker target="WALL" current={current} onPick={apply}>
-        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={apply} />
-      </SurfacePicker>
-      <BaseboardSection />
+      {/* Keyed by surface target: WALL <-> CEILING remounts the picker (fresh query, its own remembered tab). */}
+      {ceiling ? <CeilingPicker key="CEILING" /> : <WallSurfacePicker current={wallCurrent()} onPick={apply} />}
     </>
   );
 }
@@ -283,6 +341,9 @@ function WallTab() {
  * unchanged. Colour is limited to the plain-paint wall materials, not a library of its own. */
 function BaseboardSection() {
   const { t } = useTranslation();
+  const headingId = useId();
+  // The separator belongs between the dimensions and this section; without a room id the dimensions render nothing.
+  const afterDimensions = useEditorStore((s) => Boolean(s.room && s.roomId));
   const baseboard = useEditorStore((s) => s.scene?.baseboard);
   const setBaseboardMaterial = useEditorStore((s) => s.setBaseboardMaterial);
   const setBaseboardHeight = useEditorStore((s) => s.setBaseboardHeight);
@@ -303,9 +364,16 @@ function BaseboardSection() {
     if (Number.isFinite(millimetres)) setBaseboardThickness(millimetres / 1000, { transient });
   };
   return (
-    <section className="mt-5 rounded-xl border border-ink-200 bg-ink-50 p-3">
+    // 60-F: its own section of "Odayı özelleştir", below "Ölçüleri kaydet"; applied at once (undo), not a draft.
+    <section
+      aria-labelledby={headingId}
+      data-testid="baseboard-section"
+      className={cn(afterDimensions && 'mt-6 border-t border-ink-200 pt-5')}
+    >
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold">{t('editor.baseboard')}</p>
+        <h3 id={headingId} className="text-sm font-semibold">
+          {t('editor.baseboard')}
+        </h3>
         <button
           type="button"
           role="switch"
@@ -320,6 +388,7 @@ function BaseboardSection() {
           {on ? t('editor.on') : t('editor.off')}
         </button>
       </div>
+      <p className="mt-1 text-xs text-ink-500">{t('editor.baseboardLiveHint')}</p>
       {on && (
         <>
           <label className="mt-3 block text-xs font-medium text-ink-700">
@@ -364,8 +433,20 @@ function BaseboardSection() {
   );
 }
 
-/** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
-function CeilingTab() {
+/** The wall/structure material picker of the "Duvar ve tavan" sheet (every wall chip shares its WALL memory). */
+function WallSurfacePicker({ current, onPick }: { current: MaterialRef; onPick: (material: string | MaterialRef) => void }) {
+  return (
+    <SurfacePicker target="WALL" current={current} onPick={onPick} hideLibrary>
+      <WallMaterialPicker memoryKey="WALL" current={current.productId ? '' : current.key} onPick={onPick} />
+    </SurfacePicker>
+  );
+}
+
+/**
+ * The ceiling's material (60-F: shown under the "Duvar ve tavan" sheet's Tavan chip). New choices use the wall library;
+ * legacy ceiling keys remain visible and render unchanged.
+ */
+function CeilingPicker() {
   const ceiling = useEditorStore((s) => s.scene?.ceiling);
   const key = resolveCeilingKey(ceiling?.key);
   const current = { ...ceiling, key };
@@ -378,9 +459,43 @@ function CeilingTab() {
           <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
         </div>
       )}
-      <WallMaterialPicker current={current.productId ? '' : key} onPick={setCeiling} />
+      <WallMaterialPicker memoryKey="CEILING" current={current.productId ? '' : key} onPick={setCeiling} />
     </SurfacePicker>
   );
+}
+
+/**
+ * The procedural shape and colour choices of an opening card. A fitted product brings its own look, so they step aside (CV2-16d).
+ * CV2-19 C: with `SHOW_BUILTIN_FINISHES` off they are also hidden for a DOOR that has at least one catalogue product that can be fitted
+ * (the product picker is the way to choose its look). A door with no fitting product, a draft being placed, and every window keep them.
+ */
+function OpeningLook({
+  opening,
+  context,
+  fitted,
+  isDraft,
+  children,
+}: {
+  opening: AnyOpening;
+  context: OpeningFitContext;
+  fitted: boolean;
+  isDraft: boolean;
+  children: ReactNode;
+}) {
+  const probe = !SHOW_BUILTIN_FINISHES && opening.type === 'DOOR' && !fitted && !isDraft;
+  // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
+  const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, context.wallDepth, siblingsKey]);
+  const stableOpening = useMemo(
+    () => ({ ...opening, type: 'DOOR' as const }),
+    [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
+  );
+  /* eslint-enable react-hooks/exhaustive-deps */
+  const { classified } = useOpeningCandidates(stableOpening, stableContext, true, probe);
+  if (fitted) return null;
+  if (probe && hasFittableCandidate(classified)) return null;
+  return <>{children}</>;
 }
 
 const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
@@ -393,29 +508,12 @@ interface SizeDraft {
   height: string;
   sillHeight: string;
 }
-/** A door/window in an outer wall, or in an interior wall (task 50-E). */
-type AnyOpening = RoomOpening | StructureOpening;
-const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
-const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
 
 const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): SizeDraft => ({
   width: cm(o.width),
   height: cm(o.height),
   sillHeight: cm(o.sillHeight),
 });
-
-function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
-  return {
-    id: o.id,
-    structureId: o.structureId,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
 
 const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
 
@@ -428,31 +526,63 @@ function DoorSwingControls({
   isDraft,
   busy,
   onSave,
+  slide,
+  sideBlocks,
 }: {
   door: AnyOpening;
   isDraft: boolean;
   busy: boolean;
   onSave: (swing: AnyOpening['swing']) => void;
+  /** CV2-16g1b-1b-UI: the fitted product slides (has a slide mode): two stack-side chips replace the hinge ones. */
+  slide?: SlideProductSpec | null;
+  sideBlocks?: Record<SlideSide, 'NO_STACK_SPACE' | null>;
 }) {
   const { t } = useTranslation();
   const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
   const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
   const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
+  const stackSide = slide ? effectiveStackSide(door.swing, slide) : null;
   return (
     <>
-      <p className="mt-2 text-xs text-ink-500">{t('editor.doorSwing.title')}</p>
+      <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
       <ChipRow className="mt-1">
-        {SWINGS.map((swing) => (
-          <Chip
-            key={swing}
-            active={door.swing === swing}
-            disabled={busy}
-            onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
-          >
-            {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
-          </Chip>
-        ))}
+        {slide
+          ? (['LEFT', 'RIGHT'] as const).map((side) => (
+              <Chip
+                key={side}
+                active={stackSide === side}
+                disabled={busy || sideBlocks?.[side] != null}
+                title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
+                onClick={() => {
+                  const swing = stackSideAction(door.swing, side);
+                  if (!swing) return;
+                  if (isDraft) setOpeningDraftSwing(swing);
+                  else onSave(swing);
+                }}
+              >
+                {t(side === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
+              </Chip>
+            ))
+          : SWINGS.map((swing) => (
+              <Chip
+                key={swing}
+                active={door.swing === swing}
+                disabled={busy}
+                onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
+              >
+                {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
+              </Chip>
+            ))}
       </ChipRow>
+      {slide &&
+        (['LEFT', 'RIGHT'] as const)
+          .filter((side) => sideBlocks?.[side])
+          .map((side) => (
+            // Visible text, so a touch user (no hover title) learns which side is blocked and why.
+            <p key={side} role="status" className="mt-1 text-xs text-ink-500">
+              {t('editor.slideSide.blocked', { side: t(side === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
+            </p>
+          ))}
       {door.swing !== 'NONE' && (
         <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
           {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
@@ -463,48 +593,123 @@ function DoorSwingControls({
 }
 
 /**
- * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
- * one, a bit wider than the window and above its head; its length can be changed or it removed.
+ * 54-C / 57-D: a window's (CV2-16g1b-3: or an outer-wall door's) curtain rail. Curtains hang only from one, so the window card offers a
+ * ceiling korniş (fixed under the ceiling) or a wall rail (its height set here); once there is
+ * one, a toggle switches it in place. Removing one that carries curtains asks first, because the
+ * curtains go with it.
  */
-function CurtainRailControls({ window: o }: { window: RoomOpening }) {
+function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const { t } = useTranslation();
   const rails = useEditorStore((s) => s.scene?.curtainRails);
   const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
   const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
+  const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
+  const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
-  const rail = railAt(rails, o.wallIndex, o.offset + o.width / 2);
-  const [draft, setDraft] = useState<string | null>(null);
+  const siblings = useEditorStore((s) => s.room?.openings);
+  const rail = railOverOpening(rails, o, siblings);
+  const hanging = useEditorStore((s) =>
+    rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
+  );
+  const [confirming, setConfirming] = useState(false);
   if (!rail)
     return (
-      <Button size="sm" variant="secondary" block className="mt-3" onClick={() => addCurtainRail(o.id)}>
-        {t('editor.curtainRail.add')}
-      </Button>
+      <div className="mt-3 flex flex-wrap gap-2 border-t border-ink-200 pt-3">
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => addCurtainRail(o.id, 'CEILING')}
+        >
+          {t('editor.curtainRail.addCeiling')}
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => addCurtainRail(o.id, 'WALL')}
+        >
+          {t('editor.curtainRail.addWall')}
+        </Button>
+      </div>
     );
-  const commit = () => {
-    if (draft !== null && Number.isFinite(Number(draft))) setCurtainRailLength(rail.id, Number(draft) / 100);
-    setDraft(null);
-  };
+  const mount = railMount(rail);
+  const kind = mount === 'CEILING' ? 'Ceiling' : 'Wall';
   return (
-    <div className="mt-3 flex items-end gap-2 border-t border-ink-200 pt-3">
-      <Field
-        className="min-w-0 flex-1"
-        label={t('editor.curtainRail.length')}
-        type="number"
-        inputMode="decimal"
-        min="30"
-        value={draft ?? cm(rail.length)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commit();
-          }
-        }}
-      />
-      <Button size="sm" variant="ghost" onClick={() => removeCurtainRail(rail.id)}>
-        {t('editor.curtainRail.remove')}
-      </Button>
+    <div
+      className="mt-3 border-t border-ink-200 pt-3"
+      data-testid="curtain-rail-controls"
+      data-mount={mount}
+    >
+      <p className="text-xs text-ink-500">{t('editor.curtainRail.mount')}</p>
+      <ChipRow className="mt-1">
+        {(['CEILING', 'WALL'] as const).map((m) => (
+          <Chip key={m} active={mount === m} onClick={() => setCurtainRailMount(rail.id, m)}>
+            {t(
+              m === 'CEILING' ? 'editor.curtainRail.mountCeiling' : 'editor.curtainRail.mountWall',
+            )}
+          </Chip>
+        ))}
+      </ChipRow>
+      <div className="mt-2 flex items-end gap-2">
+        <RailCmField
+          key={`length-${rail.id}-${rail.length}`}
+          label={t(`editor.curtainRail.length${kind}`)}
+          metres={rail.length}
+          min="30"
+          testId="curtain-rail-length"
+          onCommit={(m) => setCurtainRailLength(rail.id, m)}
+        />
+        {mount === 'WALL' && (
+          <RailCmField
+            key={`height-${rail.id}-${rail.height}`}
+            label={t('editor.curtainRail.height')}
+            metres={rail.height}
+            min="50"
+            testId="curtain-rail-height"
+            onCommit={(m) => setCurtainRailHeight(rail.id, m)}
+          />
+        )}
+      </div>
+      {confirming && hanging > 0 ? (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label={t(`editor.curtainRail.remove${kind}`)}
+        >
+          <span className="min-w-0 basis-full text-sm text-ink-700 sm:basis-auto">
+            {t('editor.curtainRail.confirmRemove', { count: hanging })}
+          </span>
+          {/* The two actions stay on one line, even at phone width. */}
+          <div
+            className="flex shrink-0 flex-nowrap items-center gap-2"
+            data-testid="curtain-rail-confirm-actions"
+          >
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                removeCurtainRail(rail.id);
+                setConfirming(false);
+              }}
+            >
+              {t('editor.curtainRail.confirm')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          onClick={() => (hanging > 0 ? setConfirming(true) : removeCurtainRail(rail.id))}
+        >
+          {t(`editor.curtainRail.remove${kind}`)}
+        </Button>
+      )}
     </div>
   );
 }
@@ -518,12 +723,10 @@ function CurtainRailControls({ window: o }: { window: RoomOpening }) {
  */
 function OpeningsTab() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
-  const setRoom = useEditorStore((s) => s.setRoom);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const setActiveOpening = useEditorStore((s) => s.setActiveOpening);
   const cards = useRef<Record<string, HTMLElement | null>>({});
@@ -533,12 +736,15 @@ function OpeningsTab() {
   useEffect(() => () => setActiveOpening(null), [setActiveOpening]);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
-  const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
   const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
   const startWallPick = useEditorStore((s) => s.startWallPick);
   const products = useEditorStore((s) => s.products);
   const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
-  const update = useUpdateRoom();
+  const { persist: persistOpenings, pending } = useOpeningsPersist();
+  const applyOpeningProduct = useApplyOpeningProduct();
+  // Read from the cache the editor page already filled (`designCount` for the picker's note); never an extra request from here.
+  const roomQuery = useQuery({ queryKey: ['room', roomId], queryFn: () => api<RoomView>(`/rooms/${roomId}`), enabled: false });
+  const update = { isPending: pending };
   const [adding, setAdding] = useState(false);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
@@ -561,6 +767,8 @@ function OpeningsTab() {
     inInteriorWall(o)
       ? (interiorWalls.find((s) => s.id === o.structureId)?.width ?? 0)
       : (walls[o.wallIndex]?.length ?? 0);
+  const wallDepthOf = (o: AnyOpening) =>
+    inInteriorWall(o) ? (interiorWalls.find((s) => s.id === o.structureId)?.depth ?? WALL_THICKNESS) : WALL_THICKNESS;
   const siblingsOf = (o: AnyOpening) =>
     allOpenings.filter((x) =>
       x.id !== o.id &&
@@ -573,52 +781,9 @@ function OpeningsTab() {
       ? t('editor.structures.wallN', { n: interiorWalls.findIndex((s) => s.id === o.structureId) + 1 })
       : t('editor.wallN', { n: o.wallIndex + 1 });
 
-  const persist = async (
-    openings: AnyOpening[],
-    onError: (message: string) => void = setError,
-  ): Promise<boolean> => {
+  const persist = (openings: AnyOpening[], onError: (message: string) => void = setError): Promise<boolean> => {
     setError('');
-    try {
-      // A drag can update the Zustand room before this panel's render catches up. The current
-      // draft is authoritative, including its last offset and any locally edited dimensions.
-      const current = useEditorStore.getState();
-      const draft = [...(current.room?.openings ?? []), ...(current.room?.structureOpenings ?? [])].find(
-        (o) => o.id === current.draftOpeningId,
-      );
-      const latestOpenings = openings.map((o) => (o.id === draft?.id ? draft : o));
-      const result = await update.mutateAsync({
-        id: roomId,
-        input: {
-          openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
-          structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
-          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
-        },
-      });
-      qc.setQueryData(['room', roomId], result);
-      if (draft) confirmOpeningDraft(result.document);
-      else setRoom(result.document);
-      return true;
-    } catch (e) {
-      if (isApiError(e) && e.statusCode === 409) {
-        let cancelled: boolean;
-        try { cancelled = await refreshRoom(qc, roomId); } catch {
-          onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
-          return false;
-        }
-        onError(`${toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
-        return false;
-      }
-      onError(
-        !isApiError(e)
-          ? t('common.error')
-          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
-            ? t('editor.structures.blocksOpening')
-            : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
-              ? t('editor.structureOpeningInvalid')
-              : e.message,
-      );
-      return false;
-    }
+    return persistOpenings(openings, onError);
   };
 
   // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).
@@ -647,11 +812,20 @@ function OpeningsTab() {
     TOO_TALL: 'editor.openingSizeTooTall',
     OVERLAP: 'editor.openingSizeOverlap',
   } as const;
+  /** CV2-19 A: a fitted product fixes the opening's width and height (the model is a fixed size); only the sill (windows) stays free. */
+  const isFitted = (o: AnyOpening): boolean => resolveOpeningProduct(scene, o, products) !== null;
   const commitSize = async (o: AnyOpening) => {
     const draft = sizeDrafts[o.id];
     if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
     setSizeStatus(null);
+    if (isFitted(o)) {
+      const saved = sizeDraftOf(o);
+      if (draft.width !== saved.width || draft.height !== saved.height) {
+        fail(t('editor.openingSizeFitted'));
+        return;
+      }
+    }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
     const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
@@ -693,35 +867,22 @@ function OpeningsTab() {
     }
   };
 
-  // Task 50-A: fitting a product sets the opening to the product's frame-inclusive size, with the
-  // same fit/overlap checks as typing a size. The message shows in that opening's card.
-  const resizeTo = async (o: AnyOpening, size: { width: number; height: number }) => {
-    const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
+  // Task 50-A / CV2-16d0c: fitting a product is ONE atomic server call (the opening patch with the same fit/overlap checks as typing a
+  // size, the room's other designs and the product together). The message shows in that opening's card.
+  const pickProduct = async (o: AnyOpening, product: EditorProduct | null, patch: OpeningProductPatch | null) => {
     setSizeStatus(null);
-    const problem = validateOpeningResize({
-      offset: o.offset,
-      width: size.width,
-      height: size.height,
-      sillHeight: o.sillHeight,
-      wallLength: hostLength(o),
-      ceilingHeight: room.ceilingHeight,
-      siblings: siblingsOf(o),
-    });
-    if (problem) {
-      fail(t(SIZE_ERROR_KEY[problem]));
-      return false;
-    }
-    const ok = await persist(
-      allOpenings.map((x) => (x.id === o.id ? { ...o, ...size } : x)),
-      fail,
-    );
-    if (ok)
+    try {
+      await applyOpeningProduct({ openingId: o.id, product, patch });
       setSizeDrafts((prev) => {
         const next = { ...prev };
         delete next[o.id];
         return next;
       });
-    return ok;
+      return true;
+    } catch (e) {
+      setSizeStatus({ id: o.id, tone: 'danger', message: openingPickErrorText(t, e) });
+      return false;
+    }
   };
 
   const startAdd = () => {
@@ -796,7 +957,12 @@ function OpeningsTab() {
             const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
             const isDraft = o.id === draftOpeningId;
             // A fitted product brings its own look: the procedural shape/colour choices step aside.
-            const fitted = resolveOpeningProduct(scene, o, products) !== null;
+            const fitted = isFitted(o);
+            const fittedProduct = fitted ? resolveOpeningProduct(scene, o, products)!.product : null;
+            // CV2-16g1b-1a-ii: the hole the product wants (a barn leaf overhangs a smaller hole), not its outer size.
+            const fittedHole = fittedProduct ? openingHoleOf(fittedProduct.opening, fittedProduct) : null;
+            // CV2-16g1b-1b-UI: a door whose product slides (has a slide mode) shows stack-side chips instead of the hinge ones.
+            const slideSpec = o.type === 'DOOR' ? slideProductSpec(fittedProduct) : null;
             return (
               <section
                 key={o.id}
@@ -855,7 +1021,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).width}
+                      value={fitted ? cm(o.width) : draftFor(o).width}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'width', e.target.value)}
                     />
                     <Field
@@ -865,7 +1032,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).height}
+                      value={fitted ? cm(o.height) : draftFor(o).height}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'height', e.target.value)}
                     />
                     {o.type === 'WINDOW' && (
@@ -881,6 +1049,12 @@ function OpeningsTab() {
                       />
                     )}
                   </div>
+                  {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
+                  {fittedHole && (Math.abs(fittedHole.width - o.width) > 0.001 || Math.abs(fittedHole.height - o.height) > 0.001) && (
+                    <p role="status" className="mt-1 text-xs text-warning-600">
+                      {t('editor.openingSizeMisfit', { w: cm(fittedHole.width), h: cm(fittedHole.height) })}
+                    </p>
+                  )}
                   {sizeStatus?.id === o.id && (
                     <Alert tone={sizeStatus.tone} className="mt-2">
                       {sizeStatus.message}
@@ -904,9 +1078,17 @@ function OpeningsTab() {
                     isDraft={isDraft}
                     busy={update.isPending}
                     onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
+                    slide={slideSpec}
+                    sideBlocks={slideSpec ? slideSideBlocks(slideSpec, o, { wallLength: hostLength(o), siblings: siblingsOf(o) }) : undefined}
                   />
                 )}
-                {o.type !== 'OPENING' && !fitted && (
+                <OpeningLook
+                  opening={o}
+                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                  fitted={fitted}
+                  isDraft={isDraft}
+                >
+                {o.type !== 'OPENING' && (
                   <>
                     <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
                     <ChipRow className="mt-1">
@@ -922,7 +1104,6 @@ function OpeningsTab() {
                     </ChipRow>
                   </>
                 )}
-                {!fitted && (
                 <>
                 <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
                 <div className="mt-1 flex flex-wrap gap-2">
@@ -943,14 +1124,20 @@ function OpeningsTab() {
                   ))}
                 </div>
                 </>
-                )}
-                {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
-                  <CurtainRailControls window={o} />
+                </OpeningLook>
+                {/* A SURFACE barn is offered no new rail (CV2-16g1b-1a-i); one that already hangs there stays editable and removable. */}
+                {!isDraft &&
+                  (openingTakesCurtainRail(o, fittedProduct?.opening) || ('wallIndex' in o && railOverOpening(scene.curtainRails, o, room.openings) !== null)) &&
+                  !inInteriorWall(o) && (
+                  <CurtainRailControls opening={o} />
                 )}
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker
                     opening={{ ...o, type: o.type }}
-                    resize={(size) => resizeTo(o, size)}
+                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
+                    apply={(product, patch) => pickProduct(o, product, patch)}
+                    interiorWallId={inInteriorWall(o) ? o.structureId : undefined}
+                    otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}
                   />
                 )}
                 {isDraft && (
@@ -1107,6 +1294,8 @@ function LightingTab() {
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
+  const lightQuality = useEditorStore((s) => s.lightQuality);
+  const setLightQuality = useEditorStore((s) => s.setLightQuality);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
@@ -1115,13 +1304,20 @@ function LightingTab() {
   // The same cached resolution the viewport lights and the toolbar use (CV2-14 review 7).
   const tier = deviceTier();
   const { resolved, litIds } = resolveLights(room, scene, products, tier);
+  // CV2-16a: in `high` an area light casts no shadow; its shadow goes to the next real light (as the viewport draws it).
+  const shadowSlots = shadowSlotsOf(resolved, tier === 'desktop' && lightQuality === 'high', lightBudget(tier).interiorShadows);
   const shadowCasters = new Set(
-    resolved.filter((light) => light.castShadow).map((light) => light.itemId),
+    resolved.filter((light) => shadowSlots.has(light.slot)).map((light) => light.itemId),
   );
-  // CV2-14d: an `on` lamp outside the lit set only glows.
-  const isOn = (id: string) => scene.lighting.fixtures?.find((entry) => entry.itemId === id)?.on ?? true;
-  const onCount = fixtures.filter((fixture) => isOn(fixture.id)).length;
-  const allOn = fixtures.length > 0 && onCount === fixtures.length;
+  // CV2-14d: an `on` lamp outside the lit set only glows. CV2-16c2: "on" also follows the default-spots switch (`fixtureOn`).
+  const isOn = (id: string) => {
+    const item = fixtures.find((fixture) => fixture.id === id);
+    return item ? fixtureOn(scene, item) : true;
+  };
+  // "All lamps" leaves the default-spots switch alone, so default spots held off by it are not part of its count.
+  const switchable = fixtures.filter((fixture) => !(scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture)));
+  const onCount = switchable.filter((fixture) => isOn(fixture.id)).length;
+  const allOn = switchable.length > 0 && onCount === switchable.length;
   const glowOnlyCount = fixtures.filter((fixture) => isOn(fixture.id) && !litIds.has(fixture.id)).length;
   const option = (active: boolean) =>
     cn(
@@ -1130,6 +1326,7 @@ function LightingTab() {
     );
   return (
     <>
+      <LowLightBanner />
       <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
         {t('editor.addLightingProduct')}
       </button>
@@ -1312,9 +1509,36 @@ function LightingTab() {
                     : 'bg-ink-200 text-ink-600',
               )}
             >
-              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
+              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${switchable.length}` : t('editor.off')}
             </button>
           </div>
+          <DefaultSpotsControls />
+          {/* CV2-16a: area lights for panel/linear fixtures, desktop only (never offered on touch). */}
+          {tier === 'desktop' && (
+            <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{t('editor.lightQuality')}</p>
+                <p id="light-quality-hint" className="text-xs text-ink-500">
+                  {t('editor.lightQualityHint')}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={lightQuality === 'high'}
+                aria-label={t('editor.lightQuality')}
+                aria-describedby="light-quality-hint"
+                data-testid="light-quality"
+                onClick={() => setLightQuality(lightQuality === 'high' ? 'standard' : 'high')}
+                className={cn(
+                  'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                  lightQuality === 'high' ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+                )}
+              >
+                {lightQuality === 'high' ? t('editor.on') : t('editor.off')}
+              </button>
+            </div>
+          )}
           {glowOnlyCount > 0 && (
             <p data-testid="lamp-priority-hint" className="text-xs text-ink-500">
               {t('editor.lampPriorityHint', { slots: lightBudget(tier).interiorSlots, total: onCount })}
@@ -1322,7 +1546,9 @@ function LightingTab() {
           )}
           {fixtures.map((fixture) => {
             const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
-            const on = light?.on ?? true;
+            const on = fixtureOn(scene, fixture);
+            // A default spot held off by the default-spots switch: its own switch would change nothing visible.
+            const heldOff = scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture);
             const intensity = light?.intensity ?? 1;
             const percent = Math.round(intensity * 100);
             const product = products[fixture.productId]!;
@@ -1341,13 +1567,20 @@ function LightingTab() {
                         {t('editor.glowOnly')}
                       </span>
                     )}
+                    {heldOff && (
+                      <p id={`held-off-${fixture.id}`} className="mt-1 text-xs text-ink-500">
+                        {t('editor.defaultSpotsHeldOff')}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={on}
                     aria-label={t('editor.lightOnOff', { name: product.name })}
-                    onClick={() => setFixtureLight(fixture.id, { on: !on })}
+                    aria-disabled={heldOff || undefined}
+                    aria-describedby={heldOff ? `held-off-${fixture.id}` : undefined}
+                    onClick={() => !heldOff && setFixtureLight(fixture.id, { on: !on })}
                     className={cn(
                       'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
                       on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
@@ -1441,30 +1674,49 @@ function LightingTab() {
 }
 
 /**
- * Room panel: dimensions · floor · wall · openings · lighting, one section at a time. The rail's tools
- * open the matching section; the bottom-centre "Odayı özelleştir" button opens the dimensions.
+ * Room panel: one section at a time — "Odayı özelleştir" (dimensions + baseboard), floor, "Duvar ve tavan", openings,
+ * structures, lighting. The rail's tools open the matching section.
  */
 export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void }) {
   const { t } = useTranslation();
+  // 60-F B3: the sheet's scroll box, for the surface pickers' scroll memory and the catalogue's auto-load.
+  // Tagged with its tool: on a tool switch the old (detached) box is never handed to the new tool's pickers.
+  const [attached, setAttached] = useState<{ tab: RoomTab; el: HTMLDivElement } | null>(null);
+  const setBox = useCallback((el: HTMLDivElement | null) => setAttached(el ? { tab, el } : null), [tab]);
+  const box = attached?.tab === tab ? attached.el : null;
   return (
-    <Sheet title={t(ROOM_TAB_LABEL[tab])} onClose={onClose}>
-      <div role="tabpanel">
-        {tab === 'room' && <DimensionsTab />}
-        {tab === 'floor' && <FloorTab />}
-        {tab === 'wall' && <WallTab />}
-        {tab === 'ceiling' && <CeilingTab />}
-        {tab === 'openings' && <OpeningsTab />}
-        {tab === 'structures' && (
-          <StructuresTab
-            materialPicker={(current, onPick) => (
-              <SurfacePicker target="WALL" current={current} onPick={onPick}>
-                <WallMaterialPicker current={current.productId ? '' : current.key} onPick={onPick} />
-              </SurfacePicker>
-            )}
-          />
-        )}
-        {tab === 'lighting' && <LightingTab />}
-      </div>
+    // 60-F review: keyed by tool, so another tool starts in a fresh scroll box at the top and restores its own memory.
+    <Sheet key={tab} title={t(ROOM_TAB_LABEL[tab])} onClose={onClose} scrollRef={setBox}>
+      <SheetScrollBoxContext.Provider value={box}>
+        <div role="tabpanel">
+          {tab === 'room' && (
+            <>
+              <DimensionsTab />
+              {/* 60-F: a sibling of the dimensions, so their draft and "Ölçüleri kaydet" never include it (S3). */}
+              <BaseboardSection />
+            </>
+          )}
+          {tab === 'floor' && <FloorTab />}
+          {tab === 'wall' && <WallTab />}
+          {tab === 'openings' && <OpeningsTab />}
+          {tab === 'structures' && (
+            <StructuresTab
+              materialPicker={(current, onPick) => (
+                // S4: the card picker keeps its own tab/search/group memory and no scroll memory (it sits in one card).
+                <SurfacePicker target="WALL" memoryKey="STRUCTURE" scrollMemory={false} current={current} onPick={onPick}>
+                  <WallMaterialPicker
+                    memoryKey="STRUCTURE"
+                    scrollMemory={false}
+                    current={current.productId ? '' : current.key}
+                    onPick={onPick}
+                  />
+                </SurfacePicker>
+              )}
+            />
+          )}
+          {tab === 'lighting' && <LightingTab />}
+        </div>
+      </SheetScrollBoxContext.Provider>
     </Sheet>
   );
 }
@@ -1475,7 +1727,10 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   const item = useEditorStore(selectSelectedItem);
   const product = useEditorStore((s) => (item ? s.products[item.productId] : undefined));
   const setVariant = useEditorStore((s) => s.setVariant);
+  const member = useGroupAccess(item?.id) !== null;
   if (!item || !product) return null;
+  // MOD-3 §3.2: a modular group member offers only its system's mapped finishes.
+  if (member) return <MemberFinishSheet item={item} onClose={onClose} />;
   const variants = availableVariants(product);
   const family = hasFamily(product);
   const option = (active: boolean) =>

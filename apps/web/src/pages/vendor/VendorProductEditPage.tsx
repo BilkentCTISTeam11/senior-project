@@ -1,5 +1,5 @@
-import { SurfaceSpecFields } from '../../vendor/SurfaceSpecFields';
-import { OpeningSpecFields } from '../../vendor/OpeningSpecFields';
+import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
+import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
 import {
@@ -111,12 +111,20 @@ const FIXTURES: FixtureType[] = [
   'FLOOR_LAMP',
   'TABLE_LAMP',
   'SCONCE',
+  'PANEL',
+  'LINEAR',
 ];
 const VARIANT_TYPES: VariantType[] = ['MATERIAL', 'COLOUR', 'FINISH'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ASSET_EXTENSIONS = ['.glb', '.gltf', '.obj', '.fbx'];
 const MAX_ASSET_BYTES = 60 * 1024 * 1024;
+
+/** The outer size the vendor typed, in metres; null while it is empty or not a positive number. */
+function positiveMetres(cmText: string): number | null {
+  const value = Number(cmText);
+  return cmText && Number.isFinite(value) && value > 0 ? value / 100 : null;
+}
 
 function formatFileSize(bytes: number | null): string {
   if (!bytes) return '';
@@ -178,10 +186,15 @@ function inputFromForm(form: ProductFormState): ProductInput {
                   coverageM2PerLitre: form.surface.coverageM2PerLitre,
                   coats: form.surface.coats,
                 }
-              : {}),
+              : {
+                  // CV2-18: empty input clears the override (null), it is never sent as 0.
+                  wastePct: form.surface.wastePct ?? null,
+                  packM2: form.surface.packM2 ?? null,
+                }),
           }
         : undefined,
-    opening: form.kind === 'OBJECT' ? (form.opening ?? null) : undefined,
+    // CV2-16g1b-1a-i: only the vendor-writable fields (never `productId` or the importer-only `slideMode` the row was hydrated with).
+    opening: form.kind === 'OBJECT' ? (form.opening ? openingSpecBody(form.opening) : null) : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -237,7 +250,8 @@ export function VendorProductEditPage() {
   const editing = Boolean(id);
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const categories = useCategoryTree();
+  // CV2-16a: the sparse tree, so a vendor can pick a new category before it holds the 2 cards that make it public.
+  const categories = useCategoryTree({ sparse: true });
   const product = useVendorProduct(id);
   const create = useCreateProduct();
   const update = useUpdateProduct();
@@ -305,6 +319,10 @@ export function VendorProductEditPage() {
   const rootCategory = categories.data
     ? nodeAtPath(categories.data, form.categoryPath, 0)
     : undefined;
+  const leafCategory =
+    categories.data && form.categoryPath.length
+      ? nodeAtPath(categories.data, form.categoryPath, form.categoryPath.length - 1)
+      : undefined;
   const showFixture =
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
@@ -338,6 +356,16 @@ export function VendorProductEditPage() {
         next.externalUrl = t('vendorProducts.validation.url');
       }
     }
+    if (
+      form.kind === 'OBJECT' &&
+      form.opening &&
+      Object.keys(
+        openingSpecProblems(form.opening, { width: positiveMetres(form.widthCm), height: positiveMetres(form.heightCm) }),
+      ).length
+    )
+      next.opening = t('surfaceProducts.openingInvalid');
+    if (form.kind === 'SURFACE' && Object.keys(surfaceWasteProblems(form.surface)).length)
+      next.surface = t('surfaceProducts.wasteRange');
     if (form.materials.length > 12) next.materials = t('vendorProducts.validation.chips');
     if (form.colours.length > 12) next.colours = t('vendorProducts.validation.chips');
     if (form.styleTags.length > 12) next.styleTags = t('vendorProducts.validation.chips');
@@ -441,7 +469,9 @@ export function VendorProductEditPage() {
 
   const setField = <K extends keyof ProductFormState>(field: K, value: ProductFormState[K]) => {
     setForm((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+    // The opening spec's "net ölçü ≤ dış ölçü" error depends on the outer size, so retyping it clears that error too.
+    const stale = field === 'widthCm' || field === 'heightCm' ? { opening: undefined } : {};
+    setErrors((current) => ({ ...current, ...stale, [field]: undefined, form: undefined }));
     setSaveStatus('');
   };
 
@@ -761,10 +791,18 @@ export function VendorProductEditPage() {
               onChange={(v) => setField('surface', v)}
               productId={id}
               textures={product.data?.surface}
+              categorySlug={leafCategory?.slug}
             />
           )}
           {form.kind === 'OBJECT' && form.opening && (
-            <OpeningSpecFields value={form.opening} onChange={(v) => setField('opening', v)} />
+            <>
+              <OpeningSpecFields
+                value={form.opening}
+                onChange={(v) => setField('opening', v)}
+                outer={{ width: positiveMetres(form.widthCm), height: positiveMetres(form.heightCm) }}
+              />
+              {errors.opening && <p className="text-sm text-danger-600">{errors.opening}</p>}
+            </>
           )}
         </FormSection>
         <FormSection tab="basic" title={t('vendorProducts.form.sections.basics')}>

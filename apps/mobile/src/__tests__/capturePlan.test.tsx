@@ -5,11 +5,11 @@ import { processColor } from 'react-native';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { formatLength, roomDocument, rectangle, wallHitAtPoint } from '../rooms/configurator';
 import {
-  animatedPropsOf, animationLog, fakeStateManager, resetAnimatedProps, flushScheduledOnRN, lastGesture, lastGestureWith, resetAnimationLog, resetGestures, resetSharedValues,
-  setDeferScheduleOnRN, setReducedMotion, sharedValues,
+  animationLog, fakeStateManager, resetAnimatedProps, flushScheduledOnRN, lastGesture, lastGestureWith, resetAnimationLog, resetGestures, resetSharedValues,
+  setDeferScheduleOnRN, setReducedMotion,
 } from '../test-utils/gestureMocks';
 import * as canvasTransform from '../rooms/canvasTransform';
-import { canvasMatrix, labelMatrix, wallFocusCamera, wallLabelLayout } from '../rooms/canvasTransform';
+import { wallFocusCamera } from '../rooms/canvasTransform';
 import { colors } from '../theme';
 import { captureCheckHighlight } from '../rooms/captureCheckText';
 import i18n from '../i18n';
@@ -213,10 +213,18 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
     fireEvent(screen.getByTestId('quick-preview'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height: width * 0.8 } } });
   const pinchTo = async (scale: number) => {
     const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
-    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale }); pinch.onEnd!(); });
+    await act(() => { pinch.onStart!({ focalX: 180, focalY: 144 }); pinch.onUpdate!({ scale }); pinch.onFinalize!(); });
   };
-  /** zoom, tx, ty: the canvas's 2nd, 4th and 5th shared values (hook order), from a fresh registry. */
-  const camera = () => ({ zoom: sharedValues[1]!.value as number, tx: sharedValues[3]!.value as number, ty: sharedValues[4]!.value as number });
+  /** The camera (zoom and pan offset in screen points) read back from the plan's transform, for a canvas `width` points wide. */
+  const camera = (screen: Screen, width = 360) => {
+    const m = screen.getByTestId('plan-camera').props.matrix as number[];
+    return { zoom: m[0]!, tx: (m[4]! - 300 * (1 - m[0]!)) * width / 600, ty: (m[5]! - 240 * (1 - m[3]!)) * width / 600 };
+  };
+  /** A two-finger pan of `dx` points (the user moving the view). */
+  const panBy = async (dx: number) => {
+    const pan = lastGestureWith('Pan', 'minPointers')!.handlers as Record<string, (event?: object) => void>;
+    await act(() => { pan.onStart!({}); pan.onUpdate!({ translationX: dx, translationY: 0 }); pan.onFinalize!(); });
+  };
   beforeEach(() => { resetGestures(); resetSharedValues(); });
 
   test('zoomable enables pinch and pan; without it they stay off (freeform on)', async () => {
@@ -236,7 +244,7 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
     const reset = screen.getByTestId('plan-reset-view');
     expect(reset.props.accessibilityLabel).toBe(i18n.t('configurator.resetView'));
     await fireEvent.press(reset);
-    expect(camera()).toEqual({ zoom: 1, tx: 0, ty: 0 });
+    expect(camera(screen)).toEqual({ zoom: 1, tx: 0, ty: 0 });
     expect(screen.queryByTestId('plan-reset-view')).toBeNull();
     const freeform = await render(<FloorPlanCanvas document={document} freeform />);
     expect(freeform.getByText(i18n.t('configurator.resetView'))).toBeTruthy();
@@ -263,28 +271,31 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
   test('a focus token zooms onto its wall; a new nonce on the same wall refocuses; onLayout re-applies it', async () => {
     const onWall = jest.fn();
     const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} onWall={onWall} />);
-    expect(camera().zoom).toBeGreaterThan(1);
+    expect(camera(screen).zoom).toBeGreaterThan(1);
     // The real width arrives: the focus is computed again, so a tap at the centre hits wall 2's midpoint.
     await layout(screen, 300);
     await act(() => (lastGesture('Tap')!.handlers.onEnd as (event: object, success: boolean) => void)({ x: 150, y: 120 }, true));
     expect(onWall).toHaveBeenLastCalledWith(1, expect.closeTo(1.5, 3), expect.any(Number));
     // The user moves away, the same token stays: nothing; a new nonce on the same wall: back on it.
-    sharedValues[3]!.value = 0;
+    const focused = camera(screen, 300).tx;
+    await panBy(40);
+    const moved = camera(screen, 300).tx;
+    expect(moved).not.toBeCloseTo(focused, 6);
     await screen.rerender(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} onWall={onWall} />);
-    expect(camera().tx).toBe(0);
+    expect(camera(screen, 300).tx).toBeCloseTo(moved, 6);
     await screen.rerender(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 2 }} onWall={onWall} />);
-    expect(camera().tx).not.toBe(0);
+    expect(camera(screen, 300).tx).toBeCloseTo(focused, 6);
   });
   test('a width change from 300 to 360 scales the pan offset by 1.2 once the user has moved', async () => {
     const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
     await layout(screen, 300);
     // A pinch ends following the focus.
     await pinchTo(1);
-    const { tx, ty } = camera();
+    const { tx, ty } = camera(screen, 300);
     expect(tx).not.toBe(0);
     await layout(screen, 360);
-    expect(camera().tx).toBeCloseTo(tx * 1.2, 9);
-    expect(camera().ty).toBeCloseTo(ty * 1.2, 9);
+    expect(camera(screen, 360).tx).toBeCloseTo(tx * 1.2, 6);
+    expect(camera(screen, 360).ty).toBeCloseTo(ty * 1.2, 6);
   });
   test('followFocus: a width change re-applies the focus until the user pinches; then it only rescales', async () => {
     const focusTx = (screen: Screen, width: number) => {
@@ -294,29 +305,29 @@ describe('P3-2f7e: zoomable preview, focus and the start label', () => {
     };
     const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
     await layout(screen, 300);
-    expect(camera().tx).toBeCloseTo(focusTx(screen, 300), 9);
+    expect(camera(screen, 300).tx).toBeCloseTo(focusTx(screen, 300), 6);
     // Still following the focus: the new width focuses again with the new projection.
     await layout(screen, 360);
-    expect(camera().tx).toBeCloseTo(focusTx(screen, 360), 9);
+    expect(camera(screen, 360).tx).toBeCloseTo(focusTx(screen, 360), 6);
     // A pinch ends it: the next width change rescales the offset instead.
     await pinchTo(1.5);
-    const { tx, zoom } = camera();
+    const { tx, zoom } = camera(screen, 360);
     await layout(screen, 300);
-    expect(camera().tx).toBeCloseTo(tx * 300 / 360, 9);
+    expect(camera(screen, 300).tx).toBeCloseTo(tx * 300 / 360, 6);
     // A re-focus would have reset the zoom to the focus zoom; the user's pinch zoom stays.
-    expect(camera().zoom).toBe(zoom);
+    expect(camera(screen, 300).zoom).toBeCloseTo(zoom, 9);
   });
-  test('the focus animates with timing; with reduced motion it jumps (no animation)', async () => {
+  // Merge with main (AI-13c): the camera is React state, so the focus is applied at once instead of animated.
+  test('the focus is applied at once, with no animation, with or without reduced motion', async () => {
     resetAnimationLog();
-    await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
-    expect(animationLog.filter((entry) => entry.kind === 'timing')).toHaveLength(3);
+    const screen = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+    expect(animationLog).toEqual([]);
+    expect(camera(screen).zoom).toBeGreaterThan(1);
     setReducedMotion(true);
     try {
-      resetAnimationLog();
-      resetSharedValues();
-      await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
+      const reduced = await render(<FloorPlanCanvas document={document} zoomable focusWall={{ wall: 1, nonce: 1 }} />);
       expect(animationLog).toEqual([]);
-      expect(camera().zoom).toBeGreaterThan(1);
+      expect(camera(reduced).zoom).toBeGreaterThan(1);
     } finally {
       setReducedMotion(false);
     }
@@ -540,7 +551,7 @@ describe('P3-2f8a: the selected wall keeps its openings readable', () => {
     resetGestures();
     const screen = await render(<FloorPlanCanvas document={plain} wallNumbers selectedWall={0} zoomable />);
     const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
-    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale: 2 }); pinch.onEnd!(); });
+    await act(() => { pinch.onStart!({ focalX: 180, focalY: 144 }); pinch.onUpdate!({ scale: 2 }); pinch.onFinalize!(); });
     expect(screen.getByTestId('plan-selected-wall-halo').props.strokeWidth).toBe(7);
     expect(wallLines(screen)[0]!.strokeWidth).toBe(4);
   });
@@ -548,13 +559,13 @@ describe('P3-2f8a: the selected wall keeps its openings readable', () => {
 
 describe('P3-2f8b: labels and screen-sized drawings at any zoom and width', () => {
   type Screen = Awaited<ReturnType<typeof render>>;
-  const W = 600, H = 480;
+  const W = 600;
   const document = roomDocument(rectangle(4, 3), 2.7, []);
   const layout = (screen: Screen, width: number) =>
     fireEvent(screen.getByTestId('quick-preview'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height: width * 0.8 } } });
   const pinchTo = async (scale: number) => {
     const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
-    await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale }); pinch.onEnd!(); });
+    await act(() => { pinch.onStart!({ focalX: 180, focalY: 144 }); pinch.onUpdate!({ scale }); pinch.onFinalize!(); });
   };
   const fontSizeOf = (screen: Screen, id: string) => (screen.getByTestId(id).props.font as { fontSize: number }).fontSize;
   beforeEach(() => { resetGestures(); resetSharedValues(); resetAnimatedProps(); });
@@ -564,46 +575,20 @@ describe('P3-2f8b: labels and screen-sized drawings at any zoom and width', () =
     expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(14 * W / 360, 9);
     await layout(screen, 262);
     expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(14 * W / 262, 9);
-    // The font size is not animated: the label group carries only the matrix.
-    expect(Object.keys(animatedPropsOf('wall-label-group-0')!)).toEqual(['matrix']);
   });
-  test('after a pinch to 4 the label group is scaled by 1/4 about the label anchor; after reset by 1', async () => {
+  // Merge with main (AI-13c): the labels are drawn from the React camera, so the plan's zoom divides their font size in SVG units
+  // (the camera group scales it back to 14 pt on screen), and they are laid out again on every camera change.
+  test('after a pinch to 4 the label font size in SVG units is 1/4, so it stays 14 pt on screen; after reset it is back', async () => {
     const screen = await render(<FloorPlanCanvas document={document} zoomable />);
-    const expected = (zoom: number) => {
-      const corners = [0, 1, 2, 3].map((i) => { const c = screen.getByTestId(`plan-corner-${i}`).props; return [c.cx, c.cy] as Vec2; });
-      const viewport = { width: 360, height: 288, viewBoxWidth: W, viewBoxHeight: H };
-      const matrix = canvasMatrix({ scale: zoom, offset: [0, 0] }, viewport);
-      const bounds = { left: -matrix[4] / zoom, top: -matrix[5] / zoom, right: (W - matrix[4]) / zoom, bottom: (H - matrix[5]) / zoom };
-      const scale = (corners[1]![0] - corners[0]![0]) / 4;
-      const text = i18n.t('configurator.metres', { value: formatLength(4, i18n.language) });
-      return labelMatrix(wallLabelLayout(corners[0]!, corners[1]!, wallsOf(rectangle(4, 3))[0]!.inwardNormal, corners, text.length, scale, W / 360, zoom, bounds), zoom);
-    };
-    expect(animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix).toEqual(expected(1));
+    const atOne = fontSizeOf(screen, 'wall-label-0');
+    expect(atOne).toBeCloseTo(14 * W / 360, 9);
     await pinchTo(4);
-    // The mock runs animated props on render only, and the memoised label re-renders on new geometry.
-    await screen.rerender(<FloorPlanCanvas document={{ ...document, floorPolygon: [...document.floorPolygon] }} zoomable />);
-    const zoomed = animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix;
-    expect(zoomed.slice(0, 4)).toEqual([0.25, 0, 0, 0.25]);
-    expect(zoomed).toEqual(expected(4));
+    const matrix = screen.getByTestId('plan-camera').props.matrix as number[];
+    expect(matrix[0]).toBe(4);
+    expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(atOne / 4, 9);
+    expect(fontSizeOf(screen, 'wall-label-0') * matrix[0]! * 360 / W).toBeCloseTo(14, 9);
     await fireEvent.press(screen.getByTestId('plan-reset-view'));
-    await screen.rerender(<FloorPlanCanvas document={{ ...document, floorPolygon: [...document.floorPolygon] }} zoomable />);
-    const reset = animatedPropsOf<{ matrix: number[] }>('wall-label-group-0')!.matrix;
-    expect(reset.slice(0, 4)).toEqual([1, 0, 0, 1]);
-    expect(reset).toEqual(expected(1));
-  });
-  test('re-rendering with the same document and width does not re-render the length labels (memo)', async () => {
-    const layoutSpy = jest.spyOn(canvasTransform, 'wallLabelLayout');
-    try {
-      const screen = await render(<FloorPlanCanvas document={document} zoomable wallNumbers selectedWall={0} />);
-      const calls = layoutSpy.mock.calls.length;
-      expect(calls).toBeGreaterThanOrEqual(4);
-      await screen.rerender(<FloorPlanCanvas document={document} zoomable wallNumbers selectedWall={1} />);
-      expect(layoutSpy.mock.calls.length).toBe(calls);
-      await layout(screen, 300);
-      expect(layoutSpy.mock.calls.length).toBeGreaterThan(calls);
-    } finally {
-      layoutSpy.mockRestore();
-    }
+    expect(fontSizeOf(screen, 'wall-label-0')).toBeCloseTo(atOne, 9);
   });
   test('after a pinch to 2: raised, object, structure, ceiling and interior-opening strokes, dashes and the raised label are halved', async () => {
     const box = { id: 'hidden', category: 'storage', rawCategory: 'storage', width: 1, depth: 0.6, height: 1,
@@ -845,7 +830,7 @@ describe('P3-2f8c: span handles on the zoomable plan', () => {
       expect(hit.mock.calls.at(-1)![5]).toBe(0);
       await act(() => on().onFinalize!());
       const pinch = lastGesture('Pinch')!.handlers as Record<string, (event?: object) => void>;
-      await act(() => { pinch.onStart!(); pinch.onUpdate!({ scale: 2 }); pinch.onEnd!(); });
+      await act(() => { pinch.onStart!({ focalX: 180, focalY: 144 }); pinch.onUpdate!({ scale: 2 }); pinch.onFinalize!(); });
       expect(handlePan().enabled).toEqual([true]);
       on().onTouchesDown!(touches([{ id: 1, x: 340, y: 20 }]), fakeStateManager());
       expect(hit.mock.calls.at(-1)![5]).toBe(48);

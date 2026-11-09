@@ -1,0 +1,52 @@
+import { createHash } from 'node:crypto';
+
+/** JSON with object keys sorted at every depth; `undefined` members are dropped like `JSON.stringify` does. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : canonicalJson(v))).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+export interface ProposalHashInput {
+  designId: string;
+  baseVersion: number;
+  /** The scene the client sent, or null when the request means "the saved scene". */
+  scene: unknown;
+  brief: string;
+  /** AI-14 F8: null = no budget. A request with a band hashes exactly as before. */
+  priceBand: { min: number; max: number } | null;
+  mode: string;
+  allowMoveManual: boolean;
+  pinned: readonly string[];
+  /** AI-15: the notes language; `tr` (the default) hashes exactly as before, so earlier receipts still replay. */
+  locale?: 'tr' | 'en';
+  /** AI-20a: existing-item suggestions; on (the default) hashes exactly as before, so earlier receipts still replay. */
+  existingSuggestions?: boolean;
+}
+
+/**
+ * SHA-256 hex of the canonical request, built from the DTO only, never from a database row: the stored design version is
+ * not an input (every save, autosave included, increments it), so a lost-response retry after an autosave still replays.
+ */
+export function proposalInputHash(input: ProposalHashInput): string {
+  const body = {
+    v: 2,
+    designId: input.designId,
+    baseVersion: input.baseVersion,
+    scene: input.scene ?? null,
+    brief: input.brief,
+    priceBand: input.priceBand ? { min: input.priceBand.min, max: input.priceBand.max } : null,
+    mode: input.mode,
+    allowMoveManual: input.allowMoveManual,
+    pinned: [...input.pinned].sort(),
+    ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
+    ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
+  };
+  return createHash('sha256').update(canonicalJson(body)).digest('hex');
+}

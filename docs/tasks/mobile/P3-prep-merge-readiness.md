@@ -90,9 +90,10 @@ of the source is enough).
 ## Deferred to the merge step (after M9 lands on main)
 
 - Renaming the three branch migrations to a date after main's latest and updating `run-migration-chain.cjs`
-  (needs main's final list; also needs the `_prisma_migrations` rows in the two local DBs updated).
+  (done 2026-11-10: `20261031090000_homes` -> `20261110090000_homes`, `20261031100000_home_capture` -> `20261110090100_home_capture`,
+  `20261109120000_home_space_placed` -> `20261110090200_home_space_placed`; needs main's final list; also needs the `_prisma_migrations` rows in the two local DBs updated).
 - The merge itself in a separate worktree, api-client regeneration, migration-chain run, native rebuild.
-- Migration `20261031090000_homes` lock duration on live: check `designs` and `rooms` row counts before deploy.
+- Migration `20261110090000_homes` (renamed from `20261031090000_homes` in the 2026-11-10 merge) lock duration on live: check `designs` and `rooms` row counts before deploy.
 
 ## Checks
 

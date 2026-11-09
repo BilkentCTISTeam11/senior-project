@@ -98,6 +98,39 @@ describe('scene lighting fixtures', () => {
     ).toEqual({ azimuth: 135, elevation: 35, intensity: 1, colorTemp: 2700 });
   });
 
+  it('CV2-16c2: keeps default spot ids and the default-spots switch; absent stays absent; bounds hold', () => {
+    const parsed = parseSceneDocument(legacy);
+    expect('defaultSpotIds' in parsed.lighting).toBe(false);
+    expect('defaultSpotsOn' in parsed.lighting).toBe(false);
+    const withSpots = {
+      ...legacy,
+      lighting: { ...legacy.lighting, defaultSpotIds: ['a', 'dangling'], defaultSpotsOn: false },
+    };
+    expect(parseSceneDocument(withSpots)).toEqual(withSpots);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: [''] } }),
+    ).toThrow();
+    expect(() =>
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, defaultSpotIds: ['x'.repeat(65)] },
+      }),
+    ).toThrow();
+    const ids = Array.from({ length: 65 }, (_, i) => `s${i}`);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: ids } }),
+    ).toThrow();
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, defaultSpotIds: ids.slice(0, 64) },
+      }).lighting.defaultSpotIds,
+    ).toHaveLength(64);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotsOn: 'no' } }),
+    ).toThrow();
+  });
+
   it('rejects invalid exterior-light ranges', () => {
     for (const exterior of [
       { azimuth: -1, elevation: 30 },
@@ -188,5 +221,25 @@ describe('catalog material references', () => {
         parseSceneDocument({ ...legacy, openings: [{ openingId: 'door', [field]: 'bad' }] }),
       ).toThrow();
     }
+  });
+});
+
+describe('curtain rail mount (57-D)', () => {
+  const rail = { id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  it('reads a rail saved before 57-D (no mount) unchanged, as a wall rail', () => {
+    const scene = parseSceneDocument({ ...legacy, curtainRails: [rail] });
+    expect(scene.curtainRails).toEqual([rail]);
+    expect('mount' in scene.curtainRails![0]!).toBe(false);
+  });
+
+  it('keeps a ceiling korniş or a wall rail mount', () => {
+    for (const mount of ['CEILING', 'WALL'] as const) {
+      const scene = parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount }] });
+      expect(scene.curtainRails![0]!.mount).toBe(mount);
+    }
+  });
+
+  it('rejects an unknown mount', () => {
+    expect(() => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount: 'FLOOR' }] })).toThrow();
   });
 });

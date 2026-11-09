@@ -70,8 +70,9 @@ export function OpeningEditors({ polygon, openings, onChange, errors }: { polygo
     <LengthField label={t('configurator.openingWidth')} value={opening.width} onChange={(width) => update(opening.id, { width })} />
     <LengthField label={t('configurator.openingHeight')} value={opening.height} onChange={(height) => update(opening.id, { height })} />
     <LengthField key={`offset-${opening.wallIndex}`} label={t('configurator.offset')} value={opening.offset} onChange={(offset) => update(opening.id, { offset })} />
-    {opening.type === 'WINDOW' ? <LengthField label={t('configurator.sill')} value={opening.sillHeight} onChange={(sillHeight) => update(opening.id, { sillHeight })} />
-      : <Choice label={t('configurator.swing')} value={t(`configurator.swings.${opening.swing}`)} options={SWINGS.map((swing) => ({ value: swing, label: t(`configurator.swings.${swing}`) }))} onSelect={(swing) => update(opening.id, { swing: swing as RoomOpening['swing'] })} />}
+    {/* A plain OPENING (AI drafts, captures) has no leaf to swing but may sit above the floor (a pass-through). */}
+    {opening.type !== 'DOOR' && <LengthField label={t('configurator.sill')} value={opening.sillHeight} onChange={(sillHeight) => update(opening.id, { sillHeight })} />}
+    {opening.type === 'DOOR' && <Choice label={t('configurator.swing')} value={t(`configurator.swings.${opening.swing}`)} options={SWINGS.map((swing) => ({ value: swing, label: t(`configurator.swings.${swing}`) }))} onSelect={(swing) => update(opening.id, { swing: swing as RoomOpening['swing'] })} />}
     <Button variant="ghost" accessibilityLabel={t('configurator.removeOpening', { number: index + 1 })} onPress={() => onChange(openings.filter((o) => o.id !== opening.id))}>{t('configurator.remove')}</Button>
   </Card>)}</View>;
 }

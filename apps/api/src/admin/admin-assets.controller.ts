@@ -15,6 +15,7 @@ import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AssetStatus, ModelRequestStatus, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { assetReviewResponse } from '../assets/vendor-assets.controller';
 
 class RejectAssetDto {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
@@ -110,7 +111,7 @@ export class AdminAssetsController {
       }),
       this.prisma.asset3D.count({ where }),
     ]);
-    return paged(rows, total, query);
+    return paged(await Promise.all(rows.map(row => assetReviewResponse(row, this.storage))), total, query);
   }
 
   @Post(':id/approve')
@@ -152,7 +153,7 @@ export class AdminAssetsController {
         tx,
       );
       const { product: _product, ...row } = asset;
-      return row;
+      return assetReviewResponse(row, this.storage);
     });
   }
 
@@ -217,7 +218,7 @@ export class AdminAssetsController {
     const modelRequest = request?.productId === asset.productId ? { id: request.id, status: request.status } : null;
     const { rawObjectKey: _raw, glbObjectKey, glbUrl: _url, mobileGlbUrl: _mobile, ...rest } = asset;
     const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
-    return { ...rest, product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product) };
+    return { ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product) };
   }
 
   @Post(':id/reject')
@@ -232,7 +233,7 @@ export class AdminAssetsController {
         tx,
       );
       const { product: _product, ...row } = asset;
-      return row;
+      return assetReviewResponse(row, this.storage);
     });
   }
 

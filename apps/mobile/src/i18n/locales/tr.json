@@ -46,6 +46,17 @@
     "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
+  "location": {
+    "title": "Konum seç",
+    "choose": "Konum seç",
+    "selected": "Seçili konum: {{city}}",
+    "detecting": "Konum algılanıyor…",
+    "detect": "Konumumu bul",
+    "pickCity": "Ya da şehir seç",
+    "denied": "Konum izni reddedildi. Ayarlardan izin verebilir veya bir şehir seçebilirsin.",
+    "unavailable": "Konumun şu anda alınamıyor. Lütfen tekrar dene veya bir şehir seç.",
+    "unresolved": "Bu konum için Türkiye'de bir şehir bulunamadı. Listeden seçebilirsin."
+  },
   "auth": {
     "signIn": "Giriş yap",
     "signOut": "Çıkış yap",
@@ -196,9 +207,17 @@
   },
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "cityFilter": "{{city}} mağazaları",
+    "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
+    "emptyCity": "{{city}} için henüz mağaza yok",
+    "emptyCityBody": "Tüm ürünleri görmek için konum filtresini kaldırabilirsin.",
+    "showAll": "Tümünü göster",
+    "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
   "catalog": {
+    "indicative": "Tahmini",
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
     "all": "Tümü",
     "empty": "Bu seçimde ürün yok.",
@@ -236,6 +255,8 @@
       "more": "+{{count}}",
       "priceFrom": "{{price}}'{{suffix}}",
       "priceFromAny": "En düşük {{price}}",
+      "sizeInEditor": "Boyut, yerleştirdikten sonra editörde seçilir.",
+      "needsDrop": "asma tavan gerektirir",
       "openOption": "{{name}}: {{label}} seçeneği",
       "notMatching": "seçili filtrelere uymuyor",
       "unavailableOption": "Şu an yok",
@@ -292,6 +313,123 @@
     "products": "Ürünler"
   },
   "rooms": {
+    "ai": {
+      "title": "Yazarak oluştur",
+      "body": "Odanı bir iki cümleyle anlat; ölçüleri, kapı ve pencereleri aşağıdaki forma biz dolduralım. Kaydetmeden önce her şeyi düzenleyebilirsin.",
+      "textLabel": "Odanı anlat",
+      "placeholder": "Örn. 4x5 salon, kuzeyde kapı, güneyde iki pencere",
+      "counter": "{{count}} / {{max}} karakter",
+      "unitsLabel": "Sayıların birimi",
+      "unitsAuto": "Otomatik",
+      "unitsM": "Metre (m)",
+      "unitsCm": "Santimetre (cm)",
+      "submit": "AI ile doldur",
+      "working": "Hazırlanıyor…",
+      "elapsed": "Geçen süre: yaklaşık {{s}} sn",
+      "retry": "Tekrar dene",
+      "overwrite": {
+        "body": "Formda yaptığın değişikliklerin üzerine yazılacak. Devam edilsin mi?",
+        "confirm": "Üzerine yaz",
+        "cancel": "Vazgeç"
+      },
+      "resultHint": "Bu bir taslak: ölçüleri kontrol et, istediğini değiştir. Kaydet düğmesine basana kadar hiçbir şey oluşturulmaz.",
+      "assumptionsTitle": "Varsayımlar",
+      "warningsTitle": "Taslağa eklenemeyenler",
+      "notesTitle": "Notlar",
+      "structures": {
+        "label": "Kolon ve bölme duvarları",
+        "column_one": "{{count}} kolon",
+        "column_other": "{{count}} kolon",
+        "wall_one": "{{count}} bölme duvarı",
+        "wall_other": "{{count}} bölme duvarı",
+        "hint": "Oda oluşturulduktan sonra editörde düzenlenir.",
+        "dropped_one": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
+        "dropped_other": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
+        "hidden_one": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir.",
+        "hidden_other": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir."
+      },
+      "structureKinds": {
+        "COLUMN": "kolon",
+        "WALL": "bölme duvarı"
+      },
+      "compass": {
+        "N": "kuzey",
+        "E": "doğu",
+        "S": "güney",
+        "W": "batı"
+      },
+      "fields": {
+        "width": "genişlik",
+        "height": "yükseklik",
+        "sillHeight": "denizlik yüksekliği",
+        "offset": "konum"
+      },
+      "reasons": {
+        "WALL_TOO_SHORT": "duvar çok kısa",
+        "NO_FREE_SPACE": "duvarda boş yer yok",
+        "TOO_TALL": "tavana sığmıyor",
+        "STRUCTURE_OUTSIDE": "odanın dışında kalıyor",
+        "STRUCTURE_BLOCKS_OPENING": "kapı veya pencereyi kapatıyor",
+        "STRUCTURE_DOOR_SWING": "kapının açılma alanına giriyor"
+      },
+      "assumptions": {
+        "CEILING_DEFAULT": "Tavan yüksekliği belirtilmedi; {{value}} m alındı.",
+        "CEILING_CLAMPED": "Tavan yüksekliği {{from}} m yerine {{to}} m yapıldı (izin verilen aralık 2–6 m).",
+        "DIM_ORDER": "Ölçüler genişlik {{width}} m (doğu-batı) ve derinlik {{depth}} m (kuzey-güney) olarak alındı.",
+        "OPENING_DEFAULT_SIZE": "{{type}} için ölçü verilmedi; standart ölçü kullanıldı.",
+        "OPENING_STANDARD_SIZE": "{{type}} için genişlik verilmedi; katalogdaki standart ölçü ({{width}} m) kullanıldı.",
+        "OPENING_CENTRED": "{{type}} duvarın ortasına yerleştirildi.",
+        "OPENING_DISTRIBUTED": "{{wall}} üzerindeki {{count}} açıklık eşit aralıkla dağıtıldı.",
+        "OPENING_CLAMPED": "{{type}} için {{field}} makul bir aralığa getirildi.",
+        "OPENING_SWING_DEFAULT": "Kapıların açılma yönü varsayılan (içe, sola) bırakıldı.",
+        "COMPASS_AMBIGUOUS": "“{{compass}}” birden fazla duvara denk geldi; en uzun duvar ({{wall}}) seçildi.",
+        "STRUCTURE_DEFAULT_SIZE": "{{kind}} için ölçü verilmedi; standart ölçü kullanıldı.",
+        "POLYGON_AXIS_SNAPPED": "Birbirine çok yakın köşeler hizalandı.",
+        "RECT_DETECTED": "Oda dikdörtgen olarak algılandı.",
+        "NAME_DEFAULT": "Oda adı belirtilmedi; varsayılan ad verildi."
+      },
+      "warnings": {
+        "UNKNOWN": "İstediklerinden bir kısmı taslağa eklenemedi.",
+        "OPENING_DROPPED": "{{type}} eklenemedi ({{reason}}).",
+        "STRUCTURE_DROPPED": "{{kind}} eklenemedi ({{reason}}).",
+        "OPENINGS_CAPPED": "Bir odada en fazla 20 kapı ve pencere olabilir; fazlası eklenmedi.",
+        "STRUCTURES_CAPPED": "Bir odada en fazla 20 kolon ve bölme duvarı olabilir; fazlası eklenmedi.",
+        "UNSUPPORTED": "Tarifindeki bir istek bu sürümde desteklenmiyor (ör. bölme duvarına kapı); ayrıntı notlarda.",
+        "DOOR_SWING_OVERLAP": "İki kapının açılma alanları çakışıyor; açılma yönlerini editörde kontrol et."
+      },
+      "invalid": {
+        "RECT_DIMS": "Genişlik ve derinlik 1–30 m arasında olmalı.",
+        "POLYGON_INVALID": "Çizilen köşeler geçerli bir oda oluşturmuyor.",
+        "WALL_REF": "Bir kapı, pencere veya kolon için duvar anlaşılamadı.",
+        "STRUCTURE_OUTSIDE": "Bir kolon veya bölme duvarı odanın dışında kalıyor.",
+        "STRUCTURE_BLOCKS_OPENING": "Bir kolon veya bölme duvarı kapı ya da pencereyi kapatıyor.",
+        "STRUCTURE_DOOR_SWING": "Bir kolon veya bölme duvarı kapının açılma alanına giriyor.",
+        "UNIT_RANGE": "Bazı ölçüler santimetre gibi görünüyor; metre cinsinden yaz (ör. 2,60 m)."
+      },
+      "errors": {
+        "ROOM_DRAFT_INVALID": "Bu tarifle geçerli bir oda çıkaramadım. Ölçüleri ve kapı/pencere duvarlarını biraz daha net yazıp tekrar dene.",
+        "AI_BUSY": "Başka bir yapay zekâ isteğin şu anda çalışıyor. Bitince tekrar dene.",
+        "AI_DAILY_LIMIT": "Bugünkü yapay zekâ hakkın doldu. Yarın tekrar dene ya da odayı elle doldur.",
+        "AI_DRAFT_LIMIT": "Bugün için oda taslağı hakkın doldu. Yarın tekrar dene ya da odayı elle doldur.",
+        "AI_USER_BUDGET_EXCEEDED": "Bu ayki yapay zekâ kullanım sınırına ulaştın. Gelecek ay tekrar deneyebilir ya da odayı elle doldurabilirsin.",
+        "AI_RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "AI_BUDGET_EXCEEDED": "Yapay zekâ özelliği bu ay için geçici olarak kapalı. Odayı elle doldurabilirsin.",
+        "AI_UNAVAILABLE": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
+        "AI_NOT_CONFIGURED": "Yapay zekâ özelliği şu anda kullanılamıyor. Odayı elle doldurabilirsin.",
+        "AI_TIMEOUT": "Yanıt çok uzun sürdü. Tekrar dene.",
+        "AI_ABORTED": "İstek yarıda kesildi. Tekrar dene.",
+        "AI_REFUSAL": "Bu açıklamadan oda taslağı hazırlanamadı. Odanı farklı kelimelerle anlatmayı dene.",
+        "AI_OUTPUT_FAILED": "Yapay zekâ geçerli bir yanıt veremedi. Tekrar dene.",
+        "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
+        "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
+        "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
+        "QUOTA_EXCEEDED": "Oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir odayı sil.",
+        "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı.",
+        "NETWORK_ERROR": "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
+        "generic": "Bir şeyler ters gitti. Biraz sonra tekrar dene."
+      }
+    },
     "unlimited": "Sınırsız",
     "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
     "units": {
@@ -311,6 +449,10 @@
       "templates": {
         "title": "Hazır şablon",
         "body": "Hazır bir oda planından başla"
+      },
+      "ai": {
+        "title": "Yazarak oluştur",
+        "body": "Odanı kısaca anlat, ölçüleri yapay zekâ doldursun"
       }
     },
     "new": {
@@ -1205,6 +1347,9 @@
     "ceiling": "Tavan yüksekliği (m)",
     "gridHint": "Köşelere, ardından kapatmak için ilk köşeye dokun. İki parmakla yakınlaştır ve kaydır.",
     "closedHint": "Seçmek veya açıklık eklemek için duvara dokun. İki parmakla yakınlaştır ve kaydır.",
+    "derivedNote": "Bu dikdörtgen “Serbest çizim” planının dış ölçüsüdür, yani yaklaşıktır; “Serbest çizim” tam şekli korur. “Odayı kaydet”, ekrandaki modu kaydeder.",
+    "derivedDropped_one": "{{count}} açıklık dikdörtgene sığmadığı için eklenmedi.",
+    "derivedDropped_other": "{{count}} açıklık dikdörtgene sığmadığı için eklenmedi.",
     "polygonInvalid": "Çokgen kapalı olmalı ve duvarlar birbirini kesmemeli",
     "undo": "Noktayı geri al",
     "clear": "Temizle",
@@ -1247,6 +1392,12 @@
       "OUTWARD_LEFT": "Dışa, sol menteşe",
       "OUTWARD_RIGHT": "Dışa, sağ menteşe"
     }
+  },
+  "modular": {
+    "configure": "Yapılandır",
+    "configureA11y": "{{name}} ürününü yapılandır",
+    "unavailable": "Yapılandırıcı kullanılamıyor",
+    "unavailableBody": "Bu ürün şu anda yapılandırılamıyor."
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",
@@ -2393,6 +2544,12 @@
     }
   },
   "credits": {
+    "texture": "Doku",
+    "texturesTitle": "Dokular ve malzemeler",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
+    },
     "title": "Lisanslar ve katkılar",
     "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
     "productTitle": "Katkılar ve lisanslar",

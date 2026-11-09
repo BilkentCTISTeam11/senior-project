@@ -1,0 +1,39 @@
+{
+  "source": "CONFIGURATOR_RECT",
+  "openings": [
+    {
+      "id": "26d90b27-f600-4d8f-9cf2-15960035be4a",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 0.15,
+      "wallIndex": 0,
+      "sillHeight": 0
+    }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      1.2,
+      0
+    ],
+    [
+      1.2,
+      1.5
+    ],
+    [
+      0,
+      1.5
+    ]
+  ],
+  "ceilingHeight": 2.4,
+  "schemaVersion": 1,
+  "capturedObjects": []
+}

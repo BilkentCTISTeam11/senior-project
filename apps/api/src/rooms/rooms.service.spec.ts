@@ -9,6 +9,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
+import { DesignsService } from './designs.service';
 const document = RoomDocumentSchema.parse({
   schemaVersion: 1,
   source: 'CAPTURE',
@@ -48,6 +49,7 @@ const tx = {
   $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
+  design: { aggregate: vi.fn(), findMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
@@ -62,6 +64,7 @@ beforeEach(async () => {
       { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
+      { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);
@@ -72,6 +75,8 @@ beforeEach(async () => {
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
   homes.lockRoomHome.mockResolvedValue(null);
   homes.createForRoom.mockResolvedValue({ homeId: 'home', spaceId: 'space' });
+  tx.design.aggregate.mockResolvedValue({ _max: { updatedAt: null } });
+  tx.design.findMany.mockResolvedValue([]);
 });
 it('Nest wiring resolves the room-capture queue; rename never enqueues', async () => {
   await service.update('owner', 'room', { name: 'renamed' });
@@ -551,15 +556,22 @@ describe('P3-2g-f part C: capturedObjectVisibility and structure ids', () => {
     const wall = { id: 'new-wall', kind: 'WALL', shape: 'RECT', x: 1, z: 1, width: 1.2, depth: 0.5, rotationY: 0 };
     await service.update('owner', 'room', { structures: [wall], structureOpenings: [], openings: [], capturedObjectVisibility: [{ id: 'cab', visible: false }] });
     expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
-    expect(written().document.structures).toEqual([expect.objectContaining({ id: 'new-wall', width: 1.2, depth: 0.5 })]);
+    // Merge with CV3-01a: an id that names no structure of this room is minted (see rooms.wall-ids.spec 'structure ids').
+    expect(written().document.structures).toEqual([expect.objectContaining({ width: 1.2, depth: 0.5 })]);
+    expect(written().document.structures[0].id).not.toBe('new-wall');
     expect(written().document.capturedObjects[0]).toMatchObject({ id: 'cab', visible: false });
     expect(queue.add).toHaveBeenCalledTimes(1);
   });
-  it('duplicate structure ids are a 400 STRUCTURE_ID_DUPLICATE on update and on capture', async () => {
+  // Merge with CV3-01a: on update a repeated (or unknown) structure id is minted, never refused, so only the capture path still
+  // answers 400 STRUCTURE_ID_DUPLICATE (its local ids are mapped to new ids, where a repeat would attach an opening to the wrong wall).
+  it('a repeated structure id on update keeps the first and mints the second; on capture it is a 400 STRUCTURE_ID_DUPLICATE', async () => {
     const wall = { ...hostWall, id: 'w', x: 2, z: 2, width: 2 };
-    await expect(service.update('owner', 'room', { structures: [wall, { ...wall, x: 1 }] }))
-      .rejects.toMatchObject({ status: 400, response: { code: 'STRUCTURE_ID_DUPLICATE', details: { ids: ['w'] } } });
-    expect(tx.room.updateMany).not.toHaveBeenCalled();
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, structures: [wall] } });
+    await service.update('owner', 'room', { structures: [wall, { ...wall, x: 1 }] });
+    const ids = written().document.structures.map((s: { id: string }) => s.id);
+    expect(ids[0]).toBe('w');
+    expect(ids[1]).not.toBe('w');
+    tx.room.updateMany.mockClear();
     tx.userConsent.findMany.mockResolvedValue([]);
     await expect(service.createCaptureInTx(tx as never, 'owner', {
       name: 'scan', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [], consent: true, consentVersion: 3,
@@ -575,8 +587,11 @@ describe('P3-2g-f part C: capturedObjectVisibility and structure ids', () => {
     await service.update('owner', 'room', { openings: [{ wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, offset: 0.2 }] });
     expect(tx.room.updateMany).toHaveBeenCalledTimes(2);
     expect(written(1).document.structures.map((s: { id: string }) => s.id)).toEqual(['w', 'w']);
-    // Re-sending them is refused.
-    await expect(service.update('owner', 'room', { structures: legacy.structures })).rejects.toMatchObject({ response: { code: 'STRUCTURE_ID_DUPLICATE' } });
+    // Re-sending them heals the duplicate: the first keeps its id, the repeat is minted a new one.
+    await service.update('owner', 'room', { structures: legacy.structures });
+    const healed = written(2).document.structures.map((s: { id: string }) => s.id);
+    expect(healed[0]).toBe('w');
+    expect(healed[1]).not.toBe('w');
   });
 });
 describe('LV-5c: ceiling step in the room document', () => {
@@ -805,4 +820,28 @@ describe('LV-5e: ceiling transition in the room document', () => {
     await service.update('owner', 'room', { ceilingFrame: { width: 0.7, elevation: 0.2, transition: null } });
     expect(written().ceilingFrame).toEqual({ width: 0.7, elevation: 0.2 });
   });
+});
+
+it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON_TOO_LARGE), after the origin shift', () => {
+  const build = (polygon: [number, number][]) =>
+    (service as unknown as { buildDocument: (...args: unknown[]) => { document: { floorPolygon: [number, number][] } } }).buildDocument(
+      'CONFIGURATOR_POLYGON', 'C', polygon, 2.6, [], [], [], [], undefined, [],
+    ).document;
+  // Far from the origin but small: accepted and shifted to the origin.
+  expect(build([[1e6, 1e6], [1e6 + 4, 1e6], [1e6 + 4, 1e6 + 3], [1e6, 1e6 + 3]]).floorPolygon[0]).toEqual([0, 0]);
+  expect(build([[0, 0], [1000, 0], [1000, 3], [0, 3]]).floorPolygon).toHaveLength(4);
+  for (const polygon of [
+    [[0, 0], [1000.01, 0], [1000.01, 3], [0, 3]],
+    [[0, 0], [4, 0], [4, 4e11], [0, 4e11]],
+  ] as [number, number][][]) {
+    let error: unknown;
+    try {
+      build(polygon);
+    } catch (e) {
+      error = e;
+    }
+    expect((error as { getResponse: () => { code: string; details: { code: string }[] } }).getResponse()).toMatchObject({
+      code: 'POLYGON_INVALID', details: [{ code: 'POLYGON_TOO_LARGE' }],
+    });
+  }
 });

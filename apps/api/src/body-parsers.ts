@@ -1,0 +1,69 @@
+import { createRequire } from 'node:module';
+import type { INestApplication } from '@nestjs/common';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { DESIGN_BODY_LIMIT } from '@keyif/scene-schema';
+
+/**
+ * The express module @nestjs/platform-express itself runs on (the API does not depend on express directly), so the
+ * parsers below are exactly the ones Nest would have registered.
+ */
+const express = createRequire(createRequire(__filename).resolve('@nestjs/platform-express'))('express') as {
+  json: (options: { limit: number | string }) => RequestHandler;
+  urlencoded: (options: { extended: boolean; limit: number | string }) => RequestHandler;
+};
+
+/** Exactly `PUT /api/v1/designs/:id` and `POST /api/v1/designs/:id/check`: the design save body (CV3-01a Part F). */
+const DESIGN_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}(\/check)?$/;
+export const DEFAULT_BODY_LIMIT = 100 * 1024;
+
+export function isDesignBodyRoute(method: string, path: string): boolean {
+  const match = DESIGN_ROUTE.exec(path);
+  return match !== null && (match[1] ? method === 'POST' : method === 'PUT');
+}
+
+/** Deepest JSON nesting a request body may have (objects and arrays; the top level is depth 1). */
+export const MAX_BODY_DEPTH = 64;
+
+/**
+ * True when `value` nests objects/arrays deeper than `max`. Iterative, so a hostile body cannot overflow the stack here
+ * (the global validation pipe and serialisers recurse and would answer 500 on a few thousand levels).
+ */
+export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (node === null || typeof node !== 'object') continue;
+    if (depth > max) return true;
+    for (const child of Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)) {
+      if (child !== null && typeof child === 'object') stack.push([child, depth + 1]);
+    }
+  }
+  return false;
+}
+
+/**
+ * Body parsing for the whole API, used by `main.ts` and the e2e app. Create the app with `bodyParser: false`: JSON is
+ * capped at 100 kB, except the two design routes above at `DESIGN_BODY_LIMIT` (192 kB); body-parser skips a body that
+ * an earlier parser already read. A body over its limit is a JSON 413 `PAYLOAD_TOO_LARGE` (these parsers run before
+ * Nest's exception filter). The scoped parser is wrapped, so its handler is never named `jsonParser`, the name Nest
+ * looks for when deciding whether to add its own global parser. A JSON body nested deeper than 64 levels is a JSON 400
+ * `PAYLOAD_TOO_DEEP`.
+ */
+export function configureBodyParsers(app: INestApplication): void {
+  const designJson = express.json({ limit: DESIGN_BODY_LIMIT });
+  app.use(function designBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (isDesignBodyRoute(req.method, req.path)) designJson(req, res, next);
+    else next();
+  });
+  app.use(express.json({ limit: DEFAULT_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: DEFAULT_BODY_LIMIT }));
+  app.use(function bodyTooLarge(err: { type?: string } | undefined, _req: Request, res: Response, next: NextFunction) {
+    if (err?.type !== 'entity.too.large') return next(err);
+    res.status(413).json({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
+  });
+  // CV3-01b-1 review: a body nested deeper than MAX_BODY_DEPTH is a 400 before any pipe or handler sees it (never 500).
+  app.use(function bodyTooDeep(req: Request, res: Response, next: NextFunction) {
+    if (!jsonDepthExceeds(req.body)) return next();
+    res.status(400).json({ statusCode: 400, code: 'PAYLOAD_TOO_DEEP', message: `The request body is nested more than ${MAX_BODY_DEPTH} levels deep.` });
+  });
+}

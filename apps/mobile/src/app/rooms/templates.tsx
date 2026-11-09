@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { newRoomEditorSearch } from '../../editor/bridge';
 import { placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { filterTemplates, templateCategory, templateDimensions } from '../../rooms/model';
@@ -12,14 +13,14 @@ import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Card, EmptyState, Screen, Spinner, toast } from '../../ui';
 
 export default function Templates() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
   const { t } = useTranslation();
   const status = useSession((s) => s.status);
   const templates = useTemplates();
   const [category, setCategory] = useState('all');
   const [selected, setSelected] = useState<Room | null>(null);
   const [busy, setBusy] = useState(false);
-  if (status === 'guest') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: `/rooms/templates${placementSearch(place)}` } }} />;
+  if (status === 'guest') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: `/rooms/templates${placementSearch(place, compose)}` } }} />;
   const rows = templates.data ?? [];
   const categories = ['all', ...new Set(rows.map(templateCategory))];
   async function applyTemplate() {
@@ -28,7 +29,8 @@ export default function Templates() {
     try {
       const room = await createFromTemplate(selected.templateKey);
       const design = await createDesign(room.id, room.name);
-      router.replace(`/editor/${design.id}${placementSearch(place)}`);
+      // CV2-16c2: the new room opens with its default ceiling spots.
+      router.replace(`/editor/${design.id}${newRoomEditorSearch(place, compose)}`);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: { reason: 'quota' } });
       else toast.show(t('common.error'));

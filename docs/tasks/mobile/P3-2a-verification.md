@@ -4,6 +4,12 @@ Date 2026-10-30. Branch `feature/p3-0-home-model`, worktree `renoda-roomplan`. S
 [P3-2-multi-room-capture.md](P3-2-multi-room-capture.md) rev 3 (§5, §8.2, §9 P3-2a, owner decisions §10).
 Nothing is committed. `apps/mobile` was not touched (P3-2b runs in parallel there).
 
+> **2026-11-10 (merge of `origin/main`):** the branch migrations were renamed so they sort after main's latest
+> (`20261109120000_opening_slide_mode`): `20261031090000_homes` -> `20261110090000_homes`,
+> `20261031100000_home_capture` -> `20261110090100_home_capture`,
+> `20261109120000_home_space_placed` -> `20261110090200_home_space_placed`. The SQL is unchanged. Names below are
+> historical; a database that applied the old names needs its `_prisma_migrations.migration_name` updated.
+
 *Update 2026-11-10: committed in `71b16354` (2026-10-30).*
 
 ## Files changed

@@ -17,6 +17,7 @@ import { ensureCounterClockwise } from './polygon';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
+import { itemDims, itemRootGeometry } from './itemDims';
 
 /** Edge margin: every rotated guest corner stays this far inside all four host-local edges (no overhang), metres. */
 export const RECESS_MARGIN = 0.03;
@@ -32,8 +33,19 @@ export const RECESS_MAX_CUTOUTS = 4;
 export const RECESS_OVERLAP_EPSILON = 1e-7;
 /** Round-off slack for exact thresholds (3 cm margin, 2 cm clearance), metres. */
 export const RECESS_NUMERIC_EPSILON = 1e-7;
-/** Category slugs that never host a recess when WALL-anchored. */
-export const RECESS_WALL_NON_HOSTS: ReadonlySet<string> = new Set(['mutfak-dolabi', 'lavabo-dolabi']);
+/** CV2-04g: the flange covers the cut by this much, so the hole radius is the ring radius minus it, metres. */
+export const RECESS_CIRCLE_LIP = 0.008;
+/**
+ * CV2-04g (S2b): the smallest cut-out (hole diameter = ring diameter minus two lips) a circular ceiling guest may open, metres.
+ * A smaller one is `cutout-size` (no GU10/MR16 housing fits it); the old rule only refused a non-positive radius.
+ */
+export const RECESS_CIRCLE_MIN_CUTOUT = 0.05;
+/** CV2-04g: at most this many recessed ceiling guests per ceiling plane (geometry holes, no shader array). */
+export const RECESS_CEILING_MAX_HOLES = 64;
+/** CV2-04g: fixture types that may be recessed into the ceiling; later parts extend it, each with its own review. */
+export const RECESS_CEILING_FIXTURES: ReadonlySet<string> = new Set(['SPOT']);
+/** Category slugs that never host a recess when WALL-anchored (CV3-01b: the template leaf `mutfak-modulu` too). */
+export const RECESS_WALL_NON_HOSTS: ReadonlySet<string> = new Set(['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu']);
 
 /**
  * The complete new `details.reason` vocabulary of this slice (ANCHOR_SURFACE BLOCKs; no new IssueCode).
@@ -96,6 +108,17 @@ export type RecessPlacementResult =
 export function isRecessGuest(dims: ProductDims | undefined): dims is ProductDims & { resolvedRecessDepth: number } {
   const depth = dims?.resolvedRecessDepth;
   return dims?.recessEligible === true && typeof depth === 'number' && Number.isFinite(depth) && depth > 0;
+}
+
+/**
+ * CV2-04g: a product that sinks into the room ceiling: a recess guest with an authored CIRCLE flange and a fixture type in
+ * {@link RECESS_CEILING_FIXTURES}. The item's anchor (CEILING, no parent) is checked by the caller.
+ */
+export function isCeilingRecessGuest<D extends Pick<ProductDims, 'recessEligible' | 'resolvedRecessDepth' | 'recessShape' | 'fixtureType'>>(
+  dims: D | undefined,
+): dims is D & { resolvedRecessDepth: number } {
+  return dims?.recessEligible === true &&
+    typeof dims.resolvedRecessDepth === 'number' && Number.isFinite(dims.resolvedRecessDepth) && dims.resolvedRecessDepth > 0 && dims.recessShape === 'CIRCLE' && RECESS_CEILING_FIXTURES.has(dims.fixtureType ?? '');
 }
 
 /** A WALL kitchen/vanity unit is never a recess host. */
@@ -213,7 +236,9 @@ function recessGroups(scene: Pick<SceneDocument, 'items'>, products: ReadonlyMap
   const index = surfaceItemIndex(scene);
   const groups = new Map<string, RecessGroup>();
   for (const item of scene.items) {
-    if (!isRecessGuest(products.get(item.productId))) continue;
+    const dims = itemDims(item, products);
+    // CV2-04g: a CIRCLE guest is a ceiling spot; on a surface it is a `recess-shape` BLOCK, never a rectangular cutout.
+    if (!isRecessGuest(dims) || dims.recessShape === 'CIRCLE') continue;
     const host = surfaceHostOf(item, index);
     if (!host || !products.has(host.productId)) continue;
     const group = groups.get(host.id) ?? { host, children: [] };
@@ -247,10 +272,10 @@ export function recessCutoutsByHost(
   const poly = ensureCounterClockwise(polygon);
   const result = new Map<string, { cutouts: RecessCutout[]; overflow: boolean }>();
   for (const [hostId, { host, children }] of recessGroups(scene, dimsById)) {
-    const hostDims = withRootGeometry(dimsById.get(host.productId)!, rootGeometry);
+    const hostDims = itemRootGeometry(host, itemDims(host, dimsById)!, rootGeometry);
     const cutouts: RecessCutout[] = [];
     for (const child of children.slice(0, RECESS_MAX_CUTOUTS)) {
-      const dims = dimsById.get(child.productId)!;
+      const dims = itemDims(child, dimsById)!;
       const geometry = recessGeometry(host, hostDims, child, dims, poly);
       const cutout = geometry.supported
         ? geometry.cutout
@@ -293,10 +318,12 @@ export function recessPlacement(
   rootGeometry?: RecessRootGeometryMap,
 ): RecessPlacementResult {
   const fail = (reason: RecessFailureReason): RecessPlacementResult => ({ supported: false, reason });
-  const guestDims = products.get(guest.productId);
+  const guestDims = itemDims(guest, products);
   if (!guestDims) return fail('unknown-product');
   if (guest.anchor !== 'SURFACE') return fail('not-recessed');
   if (!isRecessGuest(guestDims)) return fail(guestDims.recessPlacementReason ?? 'not-recessed');
+  // CV2-04g: a CIRCLE flange only recesses into the ceiling.
+  if (guestDims.recessShape === 'CIRCLE') return fail('recess-shape');
 
   const matches = scene.items.filter((item) => item.id === candidateHost.id);
   if (matches.length === 0) return fail('missing-host');
@@ -305,20 +332,20 @@ export function recessPlacement(
   if (host.id === guest.id) return fail('self-host');
   if (guest.parentItemId !== host.id) return fail('invalid-host');
   if (host.parentItemId !== undefined || (host.anchor !== 'FLOOR' && host.anchor !== 'WALL')) return fail('invalid-host');
-  const rawHostDims = products.get(host.productId);
+  const rawHostDims = itemDims(host, products);
   if (!rawHostDims) return fail('unknown-host');
   if (isRecessWallHost(host, rawHostDims)) return fail('recess-wall-host');
   if (rawHostDims.acceptsRecessed !== true) return fail('recess-host-disabled');
 
   const poly = ensureCounterClockwise(polygon);
-  const geometry = recessGeometry(host, withRootGeometry(rawHostDims, rootGeometry), guest, guestDims, poly);
+  const geometry = recessGeometry(host, itemRootGeometry(host, rawHostDims, rootGeometry), guest, guestDims, poly);
   if (!geometry.supported) return geometry;
 
   const others = (recessGroups(scene, products).get(host.id)?.children ?? []).filter((child) => child.id !== guest.id);
   if (others.length + 1 > RECESS_MAX_CUTOUTS) return fail('cutout-limit');
   const mine = footprintCorners(footprint(guest, guestDims, poly));
   for (const other of others) {
-    const otherCorners = footprintCorners(footprint(other, products.get(other.productId)!, poly));
+    const otherCorners = footprintCorners(footprint(other, itemDims(other, products)!, poly));
     if (recessFootprintsOverlap(mine, otherCorners)) return fail('recess-overlap');
   }
   return geometry;

@@ -1,11 +1,12 @@
-import { Box, BrickWall } from 'lucide-react';
+import { Box, BrickWall, Sofa } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { formatPrice, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
-import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
+import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
+import { type FamilySwatch, familyPickerHidden, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
+import { IndicativeBadge } from './IndicativeBadge';
 
 /** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
 const SWATCH_LIMIT = 6;
@@ -19,7 +20,8 @@ const SWATCH_LIMIT = 6;
 function FamilySwatches({ product }: { product: ProductCardData }) {
   const { t } = useTranslation();
   const family = product.family;
-  if (!family) return null;
+  // CV2-04g S4: a spot family's size is chosen in the editor; the card shows the family "from" price and no swatches.
+  if (!family || familyPickerHidden(family)) return null;
   const swatches = family.swatches.filter((s) => isPickerMember(s.axis)).slice(0, SWATCH_LIMIT);
   if (swatches.length === 0) return null;
   const more = Math.max(0, family.memberCount - swatches.length);
@@ -134,6 +136,11 @@ export function ProductCardView({
                 <BrickWall className="size-3" aria-hidden /> {t('catalog.mountableBadge')}
               </span>
             )}
+            {product.modular && (
+              <span data-testid="card-modular-badge" className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
+                <Sofa className="size-3" aria-hidden /> {t('catalog.modularBadge')}
+              </span>
+            )}
           </div>
           {product.bundleItemCount > 0 && (
             <span className="absolute bottom-2 left-2 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
@@ -159,13 +166,15 @@ export function ProductCardView({
         <div className={cn('flex flex-col pt-2.5', !product.family && 'flex-1')}>
           <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{product.name}</p>
           <p className="mt-0.5 text-xs text-ink-500">{product.vendor.companyName}</p>
-          <p className="mt-1 text-sm font-semibold">
+          <p className="mt-1 text-sm font-semibold" data-testid="card-price">
             {product.family && product.family.priceMin < product.family.priceMax
               ? t('catalog.family.priceFrom', {
                   price: formatPrice(product.family.priceMin, product.currency),
                   suffix: trAblativeSuffix(product.family.priceMin),
                 })
               : formatPrice(product.price, product.currency)}
+            {priceUnitSuffix(product.priceUnit)}
+            {product.priceIndicative && <IndicativeBadge />}
           </p>
         </div>
       </Link>

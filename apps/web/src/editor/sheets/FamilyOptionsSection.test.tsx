@@ -269,7 +269,7 @@ it('one tap fetches the present and the chosen product fresh, swaps in one step 
   mocks.fetchProductsBatch.mockResolvedValue([current, editorProduct('b', { width: 1.1 })]);
   await render();
   await act(async () => radio('Bej').click());
-  expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['a', 'b']);
+  expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['a', 'b'], { saved: true });
   expect(useEditorStore.getState().scene!.items[0]!.productId).toBe('b');
   expect(useEditorStore.getState().past).toHaveLength(1);
   expect(useEditorStore.getState().sheet).toBeNull(); // the store closes the variant sheet
@@ -312,4 +312,46 @@ it('reports a network failure without mutating', async () => {
   await act(async () => radio('Bej').click());
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('Seçenek değiştirilemedi');
   expect(useEditorStore.getState().past).toHaveLength(0);
+});
+
+it('CV2-04g S4: a family with pickerScope EDITOR still lists its options in the variant sheet', async () => {
+  mocks.family = {
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+    data: {
+      ...fam([
+        member({ productId: 'a', slug: 'a', label: 'Ø75', selected: true }),
+        member({ productId: 'b', slug: 'b', label: 'Ø90' }),
+      ]),
+      pickerScope: 'EDITOR',
+    },
+  };
+  await render();
+  expect(host.querySelector('[role="radiogroup"]')).not.toBeNull();
+  expect(radio('Ø90')).not.toBeNull();
+});
+
+it('CV2-04g S2b: a swap refused by the ceiling rules shows the clearance numbers in the inline error', async () => {
+  mocks.family = {
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+    data: fam([
+      member({ productId: 'a', slug: 'a', label: 'Gri', selected: true }),
+      member({ productId: 'b', slug: 'b', label: 'Bej' }),
+    ]),
+  };
+  mocks.fetchProductsBatch.mockResolvedValue([current, editorProduct('b')]);
+  const refuse = vi.fn().mockReturnValue({
+    ok: false,
+    reason: 'editor.recess.ceiling.clearance',
+    params: { need: 12, have: 10 },
+  });
+  useEditorStore.setState({ swapFamilyMember: refuse as never });
+  await render();
+  await act(async () => radio('Bej').click());
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain(
+    '12 cm gerekiyor, burada 10 cm; asma tavan altına koy ya da daha küçük boy seç.',
+  );
 });

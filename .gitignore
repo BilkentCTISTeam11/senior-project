@@ -46,3 +46,5 @@ apps/mobile/modules/capabilities/ios/Detector/
 tools/p3/**/*.json
 !tools/p3/fixtures/
 !tools/p3/fixtures/**
+__pycache__/
+*.pyc

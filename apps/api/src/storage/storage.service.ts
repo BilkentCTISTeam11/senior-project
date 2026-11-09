@@ -123,6 +123,15 @@ export class StorageService implements OnModuleInit {
     });
   }
 
+  /** Review PNGs require a separately provisioned private bucket, never the public asset route. */
+  async presignReviewGet(key: string, expiresInSeconds = 300): Promise<string> {
+    const bucket = process.env.S3_REVIEW_BUCKET;
+    if (!bucket || bucket === this.bucket || !/^review\/scan-repair\/[A-Za-z0-9-]+\/(before|after)\/[a-f0-9]{64}-(front|back|left|right|top|bottom)\.png$/.test(key)) {
+      throw new Error('Private review storage unavailable or invalid review key');
+    }
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: Math.min(300, Math.max(1, expiresInSeconds)) });
+  }
+
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */
   async presignPut(key: string, contentType: string, expiresInSeconds = 900): Promise<string> {
     return getSignedUrl(

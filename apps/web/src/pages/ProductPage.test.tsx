@@ -7,14 +7,36 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
 import type * as CatalogApi from '../catalog/catalog.api';
 import type * as CreditsApi from '../catalog/credits.api';
+import { useLocationStore } from '../geo/location.store';
 import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const scene = vi.hoisted(() => ({ inquiry: true as boolean | undefined, noPrefs: false }));
+const scene = vi.hoisted(() => ({
+  inquiry: true as boolean | undefined,
+  noPrefs: false,
+  kind: 'OBJECT' as 'OBJECT' | 'SURFACE',
+  priceUnit: 'M2' as 'M2' | 'LITRE',
+  textures: [] as CreditsApi.TextureCredit[],
+  placeholder: false,
+  modular: null as { systemId: string; slug: string; name: string } | null,
+  locations: [] as {
+    id: string;
+    name: string;
+    address: string;
+    city: string;
+    district: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  }[],
+}));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) => `${i18nKey} ${JSON.stringify(values)}`,
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
 }));
 vi.mock('../components/catalog/FavoriteButton', () => ({ FavoriteToggleButton: () => null }));
 vi.mock('../components/catalog/MediaViewer', () => ({ MediaViewer: () => null }));
@@ -41,6 +63,7 @@ vi.mock('../catalog/credits.api', async (importOriginal) => ({
           images: [],
         },
       ],
+      textures: scene.textures,
     },
   }),
 }));
@@ -49,10 +72,14 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   useProduct: () => ({
     isPending: false,
     isError: false,
+    isPlaceholderData: scene.placeholder,
     data: {
       id: 'p1',
       slug: 'clock',
       name: 'Clock',
+      kind: scene.kind,
+      surface: scene.kind === 'SURFACE' ? { priceUnit: scene.priceUnit } : null,
+      priceIndicative: scene.kind === 'SURFACE',
       description: '',
       price: 10,
       currency: 'TRY',
@@ -63,10 +90,17 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       materials: [],
       colours: [],
       externalUrl: null,
-      images: [],
+      images:
+        scene.kind === 'SURFACE'
+          ? [
+              { id: 'i1', url: 'https://cdn.test/parke-512.webp' },
+              { id: 'i2', url: 'https://cdn.test/parke-variant-512.webp' },
+            ]
+          : [],
       variants: [],
       asset: null,
       isBundle: false,
+      modular: scene.modular,
       bundleMembers: [],
       otherFromVendor: [],
       vendor: {
@@ -75,7 +109,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
         companyName: 'Renoda Açık Katalog',
         averageRating: 0,
         ratingCount: 0,
-        locations: [],
+        locations: scene.locations,
         contactPrefs: scene.noPrefs
           ? undefined
           : { inquiry: scene.inquiry, directions: true, website: true },
@@ -85,10 +119,12 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
 }));
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
-async function mount() {
+let lastRouter: ReturnType<typeof createMemoryRouter> | null = null;
+async function mount(path = '/p/clock') {
   const router = createMemoryRouter([{ path: '/p/:slug', Component: ProductPage }], {
-    initialEntries: ['/p/clock'],
+    initialEntries: [path],
   });
+  lastRouter = router;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -107,6 +143,91 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
   }
+  scene.placeholder = false;
+  scene.locations = [];
+  useLocationStore.setState({ city: null, district: null, source: null, autoAttempted: false });
+});
+
+it('shows a labelled map button and deep-links to the coordinate store in the chosen city', async () => {
+  scene.locations = [
+    {
+      id: 'ankara-store',
+      name: 'Ankara',
+      address: 'A',
+      city: 'Ankara',
+      district: null,
+      latitude: 39.9,
+      longitude: 32.8,
+    },
+    {
+      id: 'izmir-no-coordinates',
+      name: 'İzmir',
+      address: 'B',
+      city: 'İzmir',
+      district: null,
+      latitude: null,
+      longitude: null,
+    },
+  ];
+  useLocationStore.setState({
+    city: 'Ankara',
+    district: null,
+    source: 'manual',
+    autoAttempted: true,
+  });
+  const el = await mount();
+  const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find((entry) =>
+    entry.textContent?.includes('map.viewStores'),
+  )!;
+  expect(link).toBeDefined();
+  expect(link.getAttribute('href')).toBe('/map?vendor=renoda-acik-katalog&location=ankara-store');
+});
+
+it('does not deep-link to a coordinate-less or wrong-city store', async () => {
+  scene.locations = [
+    {
+      id: 'ankara-store',
+      name: 'Ankara',
+      address: 'A',
+      city: 'Ankara',
+      district: null,
+      latitude: 39.9,
+      longitude: 32.8,
+    },
+    {
+      id: 'izmir-no-coordinates',
+      name: 'İzmir',
+      address: 'B',
+      city: 'İzmir',
+      district: null,
+      latitude: null,
+      longitude: null,
+    },
+  ];
+  useLocationStore.setState({
+    city: 'İzmir',
+    district: null,
+    source: 'manual',
+    autoAttempted: true,
+  });
+  const el = await mount();
+  const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find((entry) =>
+    entry.textContent?.includes('map.viewStores'),
+  )!;
+  expect(link.getAttribute('href')).toBe('/map?vendor=renoda-acik-katalog');
+});
+
+it('CV2-17: a former slug is replaced by the canonical slug the API answers with (history replaced, not pushed)', async () => {
+  const container = await mount('/p/old-clock');
+  expect(lastRouter!.state.location.pathname).toBe('/p/clock');
+  expect(lastRouter!.state.historyAction).toBe('REPLACE');
+  expect(container.querySelector('h1')!.textContent).toBe('Clock');
+});
+
+it('CV2-17: placeholder data (a family switch in flight) never triggers the canonical replace', async () => {
+  scene.placeholder = true;
+  await mount('/p/sibling-loading');
+  expect(lastRouter!.state.location.pathname).toBe('/p/sibling-loading');
 });
 
 it('shows the ask-the-vendor action when the vendor accepts inquiries', async () => {
@@ -134,4 +255,125 @@ it('does not crash and keeps the action when an older API sends no contactPrefs'
   } finally {
     scene.noPrefs = false;
   }
+});
+
+it('offers no "place in room" for a surface finish (CV2-16b1a); the vendor action stays', async () => {
+  scene.inquiry = true;
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.textContent).not.toContain('catalog.placeInRoom');
+    expect(el.textContent).toContain('catalog.askVendor');
+  } finally {
+    scene.kind = 'OBJECT';
+  }
+});
+
+it('shows no empty action bar for a surface finish whose vendor takes no inquiries', async () => {
+  scene.inquiry = false;
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.textContent).not.toContain('catalog.placeInRoom');
+    expect(el.querySelector('.fixed.bottom-16')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+    scene.inquiry = true;
+  }
+});
+
+it('keeps "place in room" for an object', async () => {
+  scene.inquiry = true;
+  const el = await mount();
+  expect(el.textContent).toContain('catalog.placeInRoom');
+});
+
+it('shows "/m²", "Tahmini", the thumbnail gallery and one texture licence line for an M2 surface (CV2-16b1b)', async () => {
+  scene.kind = 'SURFACE';
+  scene.textures = [
+    {
+      source: 'polyhaven',
+      slot: 'color',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://polyhaven.com/license',
+      author: 'Rob Tuytel / Poly Haven',
+      attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+      sourceUrl: 'https://polyhaven.com/a/wood_floor_deck',
+      changes: 'resized',
+    },
+  ];
+  try {
+    const el = await mount();
+    const price = el.querySelector('[data-testid="product-price"]')?.textContent ?? '';
+    expect(price).toContain('/m²');
+    expect(price).toContain('catalog.indicative');
+    const lines = el.querySelectorAll('[data-testid="product-texture-line"]');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.textContent).toBe(
+      'credits.textureLine {"sources":"credits.textureSources.polyhaven","licence":"CC0"}',
+    );
+    const gallery = [...el.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(gallery).toEqual(
+      expect.arrayContaining([
+        'https://cdn.test/parke-512.webp',
+        'https://cdn.test/parke-variant-512.webp',
+      ]),
+    );
+    // A litre-priced surface (paint) gets no texture line.
+    scene.priceUnit = 'LITRE';
+    const litre = await mount();
+    expect(litre.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+    scene.priceUnit = 'M2';
+    scene.textures = [];
+  }
+});
+
+it('shows no texture line for a surface without credited textures', async () => {
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+  }
+});
+
+it('MOD-4: a modular product shows the series block and a Yapılandır button that opens the configurator with ?from', async () => {
+  scene.inquiry = true;
+  scene.modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  try {
+    const el = await mount();
+    const block = el.querySelector('[data-testid="product-modular-block"]')!;
+    expect(block.textContent).toContain('catalog.modularPart');
+    expect(block.textContent).toContain('Bagley');
+    expect(el.querySelector('[data-testid="product-configure-bar"]')).not.toBeNull();
+    // "Odaya yerleştir" stays.
+    expect(el.textContent).toContain('catalog.placeInRoom');
+    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure"]')!.click());
+    expect(lastRouter!.state.location.pathname).toBe('/configure/bagley');
+    expect(lastRouter!.state.location.search).toBe('?from=p1');
+  } finally {
+    scene.modular = null;
+  }
+});
+
+it('MOD-4: the phone bar button also opens the configurator', async () => {
+  scene.modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  try {
+    const el = await mount();
+    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure-bar"]')!.click());
+    expect(lastRouter!.state.location.pathname + lastRouter!.state.location.search).toBe('/configure/bagley?from=p1');
+  } finally {
+    scene.modular = null;
+  }
+});
+
+it('MOD-4: a product without a modular system shows no block', async () => {
+  const el = await mount();
+  expect(el.querySelector('[data-testid="product-modular-block"]')).toBeNull();
+  expect(el.querySelector('[data-testid="product-configure-bar"]')).toBeNull();
+  expect(el.textContent).not.toContain('catalog.configure');
 });

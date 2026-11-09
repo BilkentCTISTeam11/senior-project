@@ -1,0 +1,15 @@
+{"batch":"batch-14","scores":[
+{"id":"j63e53823","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Klasik brief 24 kalem; ~9 yerleşti, yemek sandalyesi, halı, perde yok; koltuklar TV'ye bakmıyor."},
+{"id":"ja4f758db","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","FLOATING_ITEM"],"comment":"Küçük masa ve sandalyeler köşede yığılmış, oda boş; misafir sandalyeleri ortada havada."},
+{"id":"ja3753f9d","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Ofis-misafir odası çalışıyor; kanepe ve koltuk sıkışık, kitaplık pencereye yakın; klima ve perde yok."},
+{"id":"j879d2a8a","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Mutfak hattı yok; iki ayrı masa ve sadece 2 sandalye, 6 kişilik köşe sağlanmamış."},
+{"id":"jcc447b27","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar geniş salona yayılmış ama sahne ve DJ masası görünmüyor; sandalye sayısı belirsiz."},
+{"id":"jb5d4dad9","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Yatak, komodinler, berjer, halı düzgün; yatak başlığı yataktan ayrı yerde, ayna yok."},
+{"id":"j6edbff68","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Genç odasında yalnız yatak ve koltuk; masa, gardırop, LED yok, koltuk masasız ortada."},
+{"id":"j71ee8602","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Koyu bordo ve kömür açık ton talebine aykırı; kanepe kapıyı kapatıyor, TV ve sehpa yok, fiyat dengesiz."},
+{"id":"jed7f6afb","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brief; seyrek ama tutarlı halı-kanepe-tablo düzeni, yanıt kısmi."},
+{"id":"j53952f8c","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencerenin önünde, aksi halde düzen mantıklı."},
+{"id":"jc516b431","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Ranza yok; kitaplık pencereyi kapatıyor, halı sandalyelerle iç içe, iki stor yersiz."},
+{"id":"jee6c8ffd","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Berjer ve döndürülmüş halı yatağa girmiş, ikinci komodin yatağın ayak ucunda; ayna ve başlık yok."},
+{"id":"j4d6d8a18","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Dar stüdyoda masa kapı önünde sıkışık, geniş boşluk boş; mutfak hattı, kanepe, TV, masa yok."}
+]}

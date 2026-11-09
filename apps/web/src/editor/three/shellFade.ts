@@ -1,4 +1,5 @@
 import { type Group, type Material, type Mesh } from 'three';
+import { requestLampShadowRefresh } from './lampShadows';
 
 /**
  * 54-E: how visible the room shell is right now, written by RoomShell's fade loop every frame
@@ -6,6 +7,13 @@ import { type Group, type Material, type Mesh } from 'three';
  * A plain mutable object, not React state: it changes every frame while the camera moves.
  */
 export const shellFade: { walls: number[]; ceiling: number } = { walls: [], ceiling: 1 };
+
+/**
+ * The `useFrame` priority of RoomShell's fade loop: after the orbit controls (-1) move the camera, before the items (0),
+ * so an item reads the alpha its wall shows in the same frame and the two fade in step (CV3-03c phone test). Never above
+ * 0: a positive priority takes over rendering.
+ */
+export const SHELL_FADE_PRIORITY = -0.5;
 
 /**
  * How far a ceiling item fades at most. The default 3D view looks in from above the ceiling, and
@@ -17,24 +25,36 @@ export const CEILING_ITEM_GHOST = 0.3;
 /** Below this an item no longer takes clicks (a faded wall's items; never a ceiling ghost). */
 const PICKABLE_FROM = 0.25;
 
-/** The alpha an item fixed to a wall or the ceiling should have; 1 for anything else. */
+/**
+ * The alpha an item fixed to a wall or the ceiling should have; 1 for anything else. CV3-03 D10: `fadeWall` (from
+ * `RunsLayout.fadeWall`) makes a run module, its slot guests and the SURFACE guests on it fade with the run's room wall,
+ * whatever its anchor; interior-wall runs and free furniture have none.
+ */
 export function itemFadeAlpha(
   item: { anchor: string; wallIndex?: number },
   fade: { walls: readonly number[]; ceiling: number } = shellFade,
+  fadeWall?: number,
 ): number {
+  if (fadeWall !== undefined) return fade.walls[fadeWall] ?? 1;
   if (item.anchor === 'CEILING') return Math.max(CEILING_ITEM_GHOST, fade.ceiling);
   if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;
   return 1;
 }
 
-type FadingMaterial = Material & { opacity: number; userData: { itemOpacity?: number; itemTransparent?: boolean } };
+type FadingMaterial = Material & {
+  opacity: number;
+  userData: { itemOpacity?: number; itemTransparent?: boolean; itemDepthWrite?: boolean };
+};
 
 /**
  * Fades every mesh under `group` to `alpha` times its own opacity, remembering the original so
  * 1 restores it exactly. Nearly gone, the meshes stop taking clicks, like a faded wall.
  */
 export function applyItemFade(group: Group, alpha: number): void {
-  group.visible = alpha > 0.02;
+  const visible = alpha > 0.02;
+  // A hidden item casts no shadow: static shadow maps (the sun, touch lamps) must be redrawn when it appears or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh & { userData: { itemRaycast?: Mesh['raycast'] } };
     if (!mesh.isMesh) return;
@@ -53,10 +73,20 @@ export function applyItemFade(group: Group, alpha: number): void {
       if (material.userData.itemOpacity === undefined) {
         material.userData.itemOpacity = material.opacity;
         material.userData.itemTransparent = material.transparent;
+        material.userData.itemDepthWrite = material.depthWrite;
       }
       material.opacity = material.userData.itemOpacity * alpha;
-      material.transparent = alpha < 1 || Boolean(material.userData.itemTransparent);
-      material.depthWrite = alpha > 0.5;
+      const transparent = alpha < 1 || Boolean(material.userData.itemTransparent);
+      // three bakes an opaque material's alpha to 1 in its compiled program (`OPAQUE`), so a flag change alone would leave
+      // the item solid until it vanishes at the end of the fade (CV3-03c phone test). Recompile on the flip only: once as
+      // the fade starts, once as it ends (three caches both programs), never per frame.
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
+        material.needsUpdate = true;
+      }
+      // Back at full alpha a material writes depth exactly as it did (see-through glass never does, CV3-02b review 4).
+      const ownDepthWrite = material.userData.itemDepthWrite ?? true;
+      material.depthWrite = alpha >= 1 ? ownDepthWrite : ownDepthWrite && alpha > 0.5;
     }
   });
 }

@@ -24,7 +24,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@keyif/scene-schema": "workspace:*"
+    "@keyif/scene-schema": "workspace:*",
+    "zod": "4.6.1"
   },
   "devDependencies": {
     "earcut": "3.0.2",

@@ -31,14 +31,16 @@ const rectRoom: Vec2[] = [
 const base = { floorPolygon: rectRoom, ceilingHeight: 2.7 };
 
 // Hashes recorded from the pre-LV-5e extrudeRoom: rooms without `transition` must not change.
+// Re-baselined at the merge with main (2026-11-10) for main's 61-G slab geometry (closed roof boxes, `ceilingEdge`): everything else
+// in the geometry was verified byte-identical to the pre-merge branch output, and the non-polygon fixtures to main's own output.
 const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: string }> = {
   rectArea: {
     room: { ...base, ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }] },
-    hash: '4b56cae212e5d56759898a5b3d6ff0a5c171d79a74bb9eebf3d0d6577f7d6354',
+    hash: '675fbb5b6f9d8b68ead24626bf13f9517e2534a94c2286c348d9184144b63e51',
   },
   wallFlushRect: {
     room: { ...base, ceilingAreas: [{ id: 'a', x: 0, z: 0, width: 2, depth: 4, elevation: 0.3 }] },
-    hash: '97639bfb2c9f72661dd38736db234ca8a8916cefa94fdcb58cb42aaee6c0a74e',
+    hash: '8100e5f59bea915ddaa678f496decffed2194b120be26e89cbb9ba7412c3efac',
   },
   polygonArea: {
     room: {
@@ -61,7 +63,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
         },
       ],
     },
-    hash: 'b866ecfeb483042f58b0bf25cc9500eb2846301e59ee47e614081375496b0f31',
+    hash: 'f284faa4352c00a336a1269412b1394c2774834dac0bdc7689832f496f364931',
   },
   splitArea: {
     room: {
@@ -83,16 +85,16 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
         },
       ],
     },
-    hash: '9264521be4957d5e5ddec7ee9a5620a425f016c10f1879b324a0d1f494d9053a',
+    hash: '105b223c8ff17b98f73ddee7cb48679f625076e654b06957ba05a7ada1d7d04c',
   },
-  frame: { room: { ...base, ceilingFrame: { width: 0.4, elevation: 0.2 } }, hash: '1c7b615350fcc6955b0321effe66e62b9f0ffbb5d16c1a3e097a3b9f75a34311' },
+  frame: { room: { ...base, ceilingFrame: { width: 0.4, elevation: 0.2 } }, hash: 'b1d9a7c7facfe37cf9b391e02236545339b1f54474ffc769fbf42977b5c6ddbb' },
   lRoomPartialEdge: {
     room: {
       floorPolygon: [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]],
       ceilingHeight: 2.7,
       ceilingAreas: [{ id: 'a', x: 0, z: 0, width: 3, depth: 2, elevation: 0.3 }],
     },
-    hash: 'd5702e7575abaaeea48f7e563dd3ffa1cebe8e8b3e032008eb36bab31d01294d',
+    hash: '1165699ab27bd579e0fa459dd44ee3a3a207473ed7938230a61d336d534f93d6',
   },
   cwFloor: {
     room: {
@@ -100,7 +102,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       ceilingHeight: 2.7,
       ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }],
     },
-    hash: '4b56cae212e5d56759898a5b3d6ff0a5c171d79a74bb9eebf3d0d6577f7d6354',
+    hash: '675fbb5b6f9d8b68ead24626bf13f9517e2534a94c2286c348d9184144b63e51',
   },
   sharpCornerFrame: {
     room: {
@@ -108,7 +110,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       ceilingHeight: 2.7,
       ceilingFrame: { width: 0.4, elevation: 0.2 },
     },
-    hash: '0b878a58c14b1d74ffee946b33e5ceaccb5cc4fad1b3d523eb4729731894a784',
+    hash: '7a54bca98822345b6f75cf18168ae9adca0b312cd1f06db4c9e60424a0a10224',
   },
   areaAndFrame: {
     room: {
@@ -116,7 +118,7 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
       ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3 }],
       ceilingFrame: { width: 0.4, elevation: 0.2 },
     },
-    hash: 'a84c76ceb20ea07e733ea4a092487863aa0f6ea2993612beb314f2e397d072d9',
+    hash: 'e6231e7f43680e892a32587d3d58dd00e228e11d34310c38c9ca2346b72bfa0e',
   },
 };
 

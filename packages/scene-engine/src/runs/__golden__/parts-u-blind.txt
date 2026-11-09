@@ -1,0 +1,18 @@
+# a open=start@9000
+a:WORKTOP:0 slab=a:WORKTOP:0 12000x6200x400 cut=0,0 e:lengthA+widthB y=8200..8600 worktop.white-stone white-stone q=0,21000 0,9000 6200,9000 6200,21000
+a:PLINTH:0 slab=a:PLINTH:0 12000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,21000 5320,9000 5500,9000 5500,21000
+a:PLINTH_RETURN:0 slab=a:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,21000 0,20820 5320,20820 5320,21000
+# b open=end@15000,start@29450
+b:WORKTOP:0 slab=b:WORKTOP:0 15000x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=0,0 15000,0 15000,6200 0,6200
+b:WORKTOP:1 slab=a:WORKTOP:0 2800x6200x400 cut=0,0 e:lengthA y=8200..8600 worktop.white-stone white-stone q=0,6200 6200,6200 6200,9000 0,9000
+b:WORKTOP:2 slab=b:WORKTOP:2 10550x6200x400 cut=0,0 e:lengthA+widthB y=8200..8600 worktop.white-stone white-stone q=29450,0 40000,0 40000,6200 29450,6200
+b:PLINTH:0 slab=b:PLINTH:0 9680x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,5320 15000,5320 15000,5500 5320,5500
+b:PLINTH:1 slab=b:PLINTH:1 3500x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,5500 5500,5500 5500,9000 5320,9000
+b:PLINTH:2 slab=b:PLINTH:2 5050x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=29450,5320 34500,5320 34500,5500 29450,5500
+b:PLINTH_RETURN:0 slab=b:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=14820,0 15000,0 15000,5320 14820,5320
+b:PLINTH_RETURN:1 slab=b:PLINTH_RETURN:1 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=29450,0 29630,0 29630,5320 29450,5320
+# c open=end@18000
+c:WORKTOP:0 slab=c:WORKTOP:0 11800x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=40000,6200 40000,18000 33800,18000 33800,6200
+c:PLINTH:0 slab=c:PLINTH:0 12680x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=34680,5320 34680,18000 34500,18000 34500,5320
+c:PLINTH_RETURN:0 slab=c:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=40000,17820 40000,18000 34680,18000 34680,17820
+inRun a1,a2,b0,b1,b2,c1,c2

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampOrbitTarget,
   type CameraPose,
   easeInOutCubic,
   interpolateOrbit,
@@ -90,5 +91,22 @@ describe('overheadPose', () => {
     expect(pose.position[0]).toBe(0);
     expect(pose.position[2]).toBeGreaterThan(pose.target[2]);
     expect(orbitPoseOf(pose).yaw).toBeCloseTo(0);
+  });
+});
+
+describe('clampOrbitTarget', () => {
+  const room = { minX: 0, maxX: 4, minZ: 0, maxZ: 3, ceilingHeight: 2.7 };
+
+  it('keeps a panned target inside the room box (x/z margin, floor to ceiling)', () => {
+    expect(clampOrbitTarget({ x: 9, y: -1, z: -5 }, room)).toEqual({ x: 5.5, y: 0, z: -1.5 });
+    expect(clampOrbitTarget({ x: 2, y: 3.5, z: 1 }, room)).toEqual({ x: 2, y: 2.7, z: 1 });
+  });
+
+  it('leaves a target the rig placed outside the room where it is (60-C lighting frame)', () => {
+    const rig = { x: 2, y: -0.9, z: 1.5 };
+    expect(clampOrbitTarget({ ...rig }, room, rig)).toEqual(rig);
+    // The widened range still stops a pan that goes farther than the rig's point.
+    expect(clampOrbitTarget({ x: 2, y: -2, z: 1.5 }, room, rig).y).toBe(-0.9);
+    expect(clampOrbitTarget({ x: 2, y: 3, z: 1.5 }, room, rig).y).toBe(2.7);
   });
 });

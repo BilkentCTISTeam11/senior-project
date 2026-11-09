@@ -48,7 +48,7 @@ test('a dropped ceiling area is off by default, and adding one persists through 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   const ceilingArea = sheet.getByRole('region', { name: 'Alçak tavan alanı' });
   // Off by default: no add-area fields until "Alan ekle" is pressed.
   await expect(ceilingArea.getByRole('spinbutton')).toHaveCount(0);
@@ -61,7 +61,7 @@ test('a dropped ceiling area is off by default, and adding one persists through 
   await ceilingArea.getByRole('spinbutton', { name: 'İniş miktarı (cm)' }).fill('30');
   await sheet.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
   await expect(sheet.getByText('Oda ölçüleri güncellendi.')).toBeVisible();
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
@@ -100,7 +100,7 @@ test('switching the dropped-ceiling area to "Tüm oda (çerçeve)" mode saves a 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   const ceilingArea = sheet.getByRole('region', { name: 'Alçak tavan alanı' });
 
   // The two dropped-ceiling styles share one section and are mutually exclusive: adding one
@@ -128,7 +128,7 @@ test('switching the dropped-ceiling area to "Tüm oda (çerçeve)" mode saves a 
   // Never both at once (task 15 follow-up feedback): the positioned area stays empty.
   expect(savedRoom.document.ceilingAreas).toEqual([]);
 
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();

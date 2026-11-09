@@ -17,6 +17,7 @@ import {
 } from './zoom';
 import {
   type CameraPose,
+  clampOrbitTarget,
   easeInOutCubic,
   interpolateOrbit,
   type OrbitPose,
@@ -24,6 +25,7 @@ import {
   overheadPose,
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
+import { lightingVisibleWindow } from '../sheets/sheetSnap';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -49,6 +51,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const selectedId = useEditorStore((s) => s.selectedId);
   const scene = useEditorStore((s) => s.scene);
   const sheet = useEditorStore((s) => s.sheet);
+  const sheetSnap = useEditorStore((s) => s.sheetSnap);
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
@@ -56,6 +59,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     ? mode
     : null;
 
+  // CV2-19 B: every persisted edit ends in `setRoom(serverDocument)` with a fresh `floorPolygon` array of the same values; keyed on the
+  // reference, `bounds` changed and the effect below re-framed the camera on each toolbar change. So `bounds` is memoised on a value
+  // key: the polygon rounded to 1e-4, the ceiling height and the room id (a room or design switch re-frames even for the same polygon).
+  const roomId = useEditorStore((s) => s.roomId);
+  const boundsKey = `${roomId ?? ''}|${room.ceilingHeight}|${room.floorPolygon
+    .map((p) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`)
+    .join(';')}`;
   const bounds = useMemo(() => {
     const xs = room.floorPolygon.map((p) => p[0]);
     const zs = room.floorPolygon.map((p) => p[1]);
@@ -72,28 +82,26 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       cz: (minZ + maxZ) / 2,
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
-    // Keyed on the shape fields alone, not `room` itself: an openings-only update (adding, moving,
-    // or confirming a door/window) spreads a new `room` object but keeps the same `floorPolygon`
-    // reference, so this must not recompute for that — recomputing re-triggers the reset-camera
-    // effect below (bounds is one of its deps) and snaps the camera away mid-drag.
-  }, [room.floorPolygon, room.ceilingHeight]);
+    // Keyed on `boundsKey` (values, not references): an openings-only or round-trip update must not recompute this, because bounds is
+    // a dep of the reset-camera effect below and would snap the camera away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundsKey]);
   const aspect = size.width / Math.max(size.height, 1);
+  const targetBox = useMemo(() => ({ ...bounds, ceilingHeight: room.ceilingHeight }), [bounds, room.ceilingHeight]);
   // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
   const top3dDistance = useMemo(
     () => room.ceilingHeight + topViewDistanceToFit(bounds.span, aspect),
     [room.ceilingHeight, bounds.span, aspect],
   );
-  // 54-F: the lighting frame is fitted to what the open panel leaves visible (see Sheet.tsx: on
-  // desktop a 420 px card 108 px from the right edge, on a phone a bottom sheet up to 78% tall),
-  // below the top bar. Never let the zoom limit pull it closer.
-  const lightingWindow = useMemo((): VisibleWindow => {
-    const width = Math.max(size.width, 1);
-    const height = Math.max(size.height, 1);
-    const top = Math.min(0.3, 90 / height);
-    return width >= 768
-      ? { left: 0, right: Math.max(0.3, (width - 528) / width), top, bottom: 1 }
-      : { left: 0, right: 1, top, bottom: Math.max(top + 0.1, 0.22) };
-  }, [size.width, size.height]);
+  // 54-F / 60-C: the lighting frame is fitted to what the open panel leaves visible (see Sheet.tsx: on
+  // desktop a 420 px card 108 px from the right edge, on a phone everything above the bottom sheet at its
+  // current snap), below the top bar. Never let the zoom limit pull it closer.
+  const phoneLightingSnap = lightingMode && size.width < 768 ? sheetSnap : null;
+  const lightingWindow = useMemo(
+    (): VisibleWindow =>
+      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null),
+    [size.width, size.height, sheet, sheetSnap],
+  );
   const lightingDistance = useMemo(() => {
     if (!lightingMode) return 0;
     const pose = sunHandleFrame(bounds, room.ceilingHeight, lightingMode, aspect, DEFAULT_FOV, lightingWindow);
@@ -119,6 +127,14 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // Written by the frame loop every frame: the pose is never allocated per frame.
   const flight = useRef<CameraPose>({ position: [0, 0, 0], target: [0, 0, 0], fov: DEFAULT_FOV });
   const initialFrame = useRef(true);
+  // 60-C (S4, Q7): the user orbited, panned or zoomed since the last lighting frame; a later sheet snap keeps their view.
+  // Set only when the camera pose actually changed by the user (a tap, a pinch that has not moved yet, or a sun-handle
+  // drag, which disables the controls, do not count); `applyingPose` marks the rig's own pose writes.
+  const userMovedSinceFrame = useRef(false);
+  const applyingPose = useRef(false);
+  // The target of the rig's last pose write; the pan clamp keeps it reachable (see clampOrbitTarget).
+  const rigTarget = useRef(new Vector3());
+  const rigPlacedTarget = useRef(false);
   const [transitioning, setTransitioning] = useState(false);
   // A mode change relaxes the limits in the very render that carries it, so the outgoing pose is
   // never clamped to the new mode's bounds for a frame before the flight starts.
@@ -208,8 +224,33 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const cam = mutableCamera.current as PerspectiveCamera;
     cam.position.set(pose.position[0], pose.position[1], pose.position[2]);
     c.target.set(pose.target[0], pose.target[1], pose.target[2]);
+    rigTarget.current.copy(c.target);
+    rigPlacedTarget.current = true;
     setPerspectiveFov(pose.fov);
-    c.update();
+    applyingPose.current = true;
+    try {
+      c.update();
+    } finally {
+      applyingPose.current = false;
+    }
+  };
+
+  /**
+   * Ends OrbitControls' damping glide (the inertia a swipe or pinch leaves behind) at once. Without this the
+   * leftover `sphericalDelta` / `panOffset` is added on top of every frame of a rig flight and keeps moving the
+   * camera after it lands, which also reads as a user move (60-C, Q7).
+   */
+  const stopInertia = () => {
+    const c = controls.current;
+    if (!c || !c.enableDamping) return;
+    c.enableDamping = false;
+    applyingPose.current = true;
+    try {
+      c.update(); // undamped: applies and clears what is left
+    } finally {
+      applyingPose.current = false;
+      c.enableDamping = true;
+    }
   };
 
   const frame = (kind: 'reset' | 'focus') => {
@@ -219,6 +260,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       return;
     }
     const pose = poseForFrame(kind);
+    if (lightingMode && kind === 'reset') userMovedSinceFrame.current = false;
     const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
     const instant =
       initialFrame.current ||
@@ -227,6 +269,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     initialFrame.current = false;
     if (instant) {
       transition.current = null;
+      stopInertia();
       applyPose(pose);
       setTransitioning(false);
       if ((framed as OrthographicCamera).isOrthographicCamera) framed.zoom = 1;
@@ -241,6 +284,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       to: pose,
       startedAt: null,
     };
+    // After the live pose is captured: the flight's first frame overwrites whatever this moves.
+    stopInertia();
     c.enabled = false;
     setTransitioning(true);
   };
@@ -283,6 +328,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // camera is never left at an in-between position or field of view.
     if (transition.current) applyPose(transition.current.to);
     transition.current = null;
+    userMovedSinceFrame.current = true;
     setTransitioning(false);
     const cam = mutableCamera.current;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
@@ -305,10 +351,59 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     mutableCamera.current = camera;
   }, [camera]);
+  // MOD-3 §3.4: the Viewport is unmounted while the configurator sheet is open. The pose is read the moment the sheet opens (the
+  // store notifies subscribers synchronously, before React unmounts this rig) and put back when the rig mounts again.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((state, previous) => {
+        if (!state.modularSheet || previous.modularSheet) return;
+        // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
+        if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
+        const pose = currentPose();
+        state.setModularCameraPose({ position: pose.position, target: pose.target });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   useEffect(() => {
+    const saved = useEditorStore.getState().modularCameraPose;
+    if (saved && initialFrame.current) {
+      const restore = () => {
+        initialFrame.current = false;
+        useEditorStore.getState().setModularCameraPose(null);
+        applyPose({ position: saved.position, target: saved.target, fov: DEFAULT_FOV });
+        publishZoomLimits();
+      };
+      if (controls.current) {
+        restore();
+        return;
+      }
+      // The controls attach a frame late on some mounts: try again on the next frame, then frame the room as usual.
+      const id = requestAnimationFrame(() => {
+        if (controls.current && initialFrame.current) restore();
+        else frame('reset');
+      });
+      return () => cancelAnimationFrame(id);
+    }
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, elevationWall, bounds, lightingMode]);
+  }, [mode, elevationWall, bounds]);
+  // CV2-19 B (owner): opening or closing the lighting sheet keeps the camera where it is, so no lighting frame was made and nothing
+  // moved: the phone snap effect below must not reframe either (it would fly the camera at the first snap change). The sun handle stays
+  // reachable by orbiting; `maxDistance` still allows the zoom-out the lighting frame needed.
+  useEffect(() => {
+    if (lightingMode) userMovedSinceFrame.current = true;
+  }, [lightingMode]);
+  // 60-C: a phone lighting sheet that settles at another height reframes into the new visible area, unless the user
+  // has moved the camera since the last lighting frame. Opening and closing the panel are the effect above.
+  const seenLightingSnap = useRef(phoneLightingSnap);
+  useEffect(() => {
+    const previous = seenLightingSnap.current;
+    seenLightingSnap.current = phoneLightingSnap;
+    if (previous === phoneLightingSnap || previous === null || phoneLightingSnap === null) return;
+    if (!userMovedSinceFrame.current) frame('reset');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneLightingSnap]);
   // A request that predates this mount (mode switches remount the rig) is not ours to replay.
   const handledNonce = useRef(request?.nonce ?? 0);
   useEffect(() => {
@@ -334,6 +429,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const pose = interpolateOrbit(active.from, active.goal, amount, flight.current);
     cam.position.set(pose.position[0], pose.position[1], pose.position[2]);
     c.target.set(pose.target[0], pose.target[1], pose.target[2]);
+    rigTarget.current.copy(c.target);
+    rigPlacedTarget.current = true;
     setPerspectiveFov(pose.fov);
     c.update();
     if (progress === 1) {
@@ -342,7 +439,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       setTransitioning(false);
       publishZoomLimits();
     }
-  });
+    // With the orbit controls (-1), before the shell fade (SHELL_FADE_PRIORITY): a flight's pose is the one the walls fade
+    // for in the same frame (phone round 2, review N1).
+  }, -1);
 
   // 3D top-down and the wall view are the ordinary 3D camera with a different starting position: the
   // overhead one needs a minimum polar angle of 0 (not 10°) to be reachable, the eye-level one a maximum
@@ -382,11 +481,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       onChange={() => {
         const c = controls.current;
         if (!c) return;
-        const t = c.target;
-        const m = 1.5;
-        t.x = MathUtils.clamp(t.x, bounds.minX - m, bounds.maxX + m);
-        t.z = MathUtils.clamp(t.z, bounds.minZ - m, bounds.maxZ + m);
-        t.y = MathUtils.clamp(t.y, 0, room.ceilingHeight);
+        // A change outside the rig's own pose writes and flights is the user's (orbit, pan, pinch, wheel, damping).
+        if (!applyingPose.current && !transition.current) userMovedSinceFrame.current = true;
+        clampOrbitTarget(
+          c.target,
+          targetBox,
+          rigPlacedTarget.current ? rigTarget.current : null,
+        );
         publishZoomLimits();
       }}
       mouseButtons={{ LEFT: rotate ? 0 : 2, MIDDLE: 1, RIGHT: 2 }}

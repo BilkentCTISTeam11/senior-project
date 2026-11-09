@@ -1,0 +1,14 @@
+{"batch":"batch-19","scores":[
+{"id":"j5156f77a","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuklar kanepeden 3 m uzakta, yüzen; zemin seramik değil meşe; bitki yok."},
+{"id":"j0d2e7f7e","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba, spot düzgün; kitaplık, monitör, yazıcı eksik."},
+{"id":"j3d87edb8","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba mantıklı; kitaplık eksik, bant korunmuş."},
+{"id":"ja58f406d","styleCoherence":5,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["BLOCKS_DOOR"],"comment":"Açık tonlar uygun, hepsi var; ama kanepe 2.4 m pencerenin önünü kapatıyor."},
+{"id":"jbf5f7e95","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Hepsi var ama kitaplık ve lambader uzakta; masa halıya bitişik, odak yok."},
+{"id":"jf404bb32","styleCoherence":2,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Akvaryum ve şömine yok, belirtilmemiş; renkler doğrulanmıyor; yerleşim düzgün."},
+{"id":"j297c555f","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı, TV düzenli; istek tamam, bant içinde, TV biraz uzak."},
+{"id":"j13ad5885","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Ayna ve başlık yok; halı yataktan uzak, ikinci komodin yatağın yanında değil."},
+{"id":"j1ab13522","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Koltuk masaya dönük değil, yana bakıyor; kitaplık eksik; bant içinde."},
+{"id":"j4d3c3994","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, loş; 3.4 m kanepe kapıyı kapatıyor; TV ünitesi/sehpa yok."},
+{"id":"jf339a1cf","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Yalnız plafonyer var, altı kalem eşleşmedi; banyo boş, bandın altında."},
+{"id":"j538ec16e","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Okuma köşesi iyi; TV yemek sandalyelerine bitişik, kanepe TV'ye bakmıyor; piyano görünmüyor."}
+]}

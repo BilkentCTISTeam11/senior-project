@@ -1,0 +1,1565 @@
+import { spreadByPrice } from '../price-spread';
+import {
+  BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  itemDims, openingHoleOf, roomOpenings, solveLayout,
+  type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+} from '@keyif/scene-engine';
+import { Logger } from '@nestjs/common';
+import { SceneDocumentSchema, type AnchorType, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import type { ProductsService } from '../../catalog/products.service';
+import { surfaceSpecProblem } from '../../catalog/surface-spec';
+import { openingFits } from '../candidate-fit';
+import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from '../candidate-query.types';
+import type { CatalogSnapshot } from '../../rooms/designs.service';
+import {
+  candidateOf, enforceBudget, minimumTotal, proposalTotal, RELAXED_UNIT_FACTOR, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
+  type Pick, type UnitBudget,
+} from './budget';
+import { codeRelations, curtainedWindowIds, isCodePlaced, type CodeRelation } from './code-placed';
+import { breakCrossChunkCycles, CHUNK_MAX_ITEMS, planRelationChunks } from './relation-chunks';
+import { compactFirst, compactPlan, type CompactPlan } from './compact';
+import { requestedFloorItems, ROOM_OVER_CAPACITY, roomCapacity } from './capacity';
+import { composeFinishes } from './compose';
+import { densityCapFor, densityDrops } from './density';
+import { rankOpeningProducts } from './opening-resize';
+import { pinnedPick, type PinnedProduct } from './pinned';
+import { AiProposalFailedException } from './propose.errors';
+import {
+  MAX_OPENING_RESIZES, type OpeningResize, type ProposalCore, type ProposeMode, type RationaleReason, type SlotTarget, type UnplacedCause, type UnplacedCode,
+} from './propose.types';
+import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
+import { promptText, safeNote, unmetOf } from './sanitize';
+import { retargetSeats } from './seat-retarget';
+import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
+import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
+import {
+  a5MinUsableShare, relationsMessage, relationsParserTolerant, relationsPrefix, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
+} from './stages/relations';
+import {
+  selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
+} from './stages/selection';
+import { buildSuggestions, eligibleExisting, type ExistingSuggestion } from './existing-suggestions';
+import { existingMaxTokens, existingMessage, existingParser, existingPrefix, existingProvider, existingTypicalInputTokens } from './stages/existing';
+import { notesMessage, notesParser, notesPrefix, notesProvider, notesTypicalInputTokens, type DesignerNote, type NoteLocale } from './stages/notes';
+import {
+  DEFAULT_OPTIONS, EXISTING_CALL_MS, EXISTING_CODE_RESERVE_MS, EXISTING_MIN_MS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
+} from './stage-runner';
+import { AI_TOKEN_CAPS } from '../ai.types';
+import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+
+/** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
+export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
+export const inlineLayoutRunner: LayoutRunner = { run: async (input) => solveLayout(input) };
+
+type EditorRow = Awaited<ReturnType<ProductsService['editorBatch']>>[number];
+
+/** What A5 did with the model's relations, as counts (AI-07 E6b); `a5Items` counts only the items sent to A5. */
+export interface RelationStats {
+  a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number;
+  /** 1 when the accepted answer had fewer usable relations than the 50 % floor, i.e. only the small-set rule kept it (AI-07 E10c). */
+  belowFloor: number;
+  /** AI-17b: one entry per relations chunk; absent when A5 ran as one request (so earlier cells and aggregates read the same). */
+  chunks?: RelationChunkStats[];
+  /** AI-17b: relations a chunk returned for another chunk's item (discarded, not counted as dropped); absent when unchunked. */
+  foreign?: number;
+  /** AI-17b: pair closures split because they exceeded the chunk size; absent when unchunked. */
+  splitClosures?: number;
+  /** AI-17b: dependency edges removed by the cross-chunk cycle breaker (`CONFLICT` trims); absent when unchunked. */
+  cycleBreaks?: number;
+}
+
+/** AI-17b: one relations chunk as the observer sees it (counts, codes and times only). */
+export interface RelationChunkStats {
+  items: number; others: number; outcome: 'ok' | 'retried' | 'failed'; ms: number; maxTokens: number; retryReason?: string; failReason?: string;
+}
+
+export interface PipelinePorts extends StagePorts {
+  candidates: { candidatesFor(slot: CandidateSlot, ctx: CandidateContext): Promise<CandidateResult> };
+  catalog: {
+    catalogForProductIds(ids: Iterable<string>): Promise<CatalogSnapshot>;
+    evaluate(roomId: string, scene: SceneDocument, stored: SceneDocument): Promise<{ validation: ValidationResult; cost: CostSummary; dims: Map<string, ProductDims> }>;
+  };
+  products: { editorBatch(ids: string[]): Promise<EditorRow[]> };
+  layout: LayoutRunner;
+  /** Optional observer (the AI-07 eval harness); never part of the response, a no-op in production. */
+  observe?: {
+    relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void;
+    layout?(capture: LayoutCapture): void;
+    /** AI-07 E9e (review finding 4): the density check of a proposal (estimate before and after, cap, instances dropped). */
+    density?(stats: DensityStats): void;
+    /** AI-07 E10e-c: the tight-room decision of a FULL_ROOM proposal and what A3 offered to its compact-eligible slots. */
+    compact?(stats: CompactStats): void;
+  };
+}
+
+/**
+ * AI-07 E10e-c: the tight-room decision of a FULL_ROOM proposal (`applied`: compact-first A3 was used) and, per compact-eligible
+ * slot of a tight room, the OBJECT candidates A3 offered in order (catalogue ids, dims and prices only). Eval observer only.
+ */
+export interface CompactStats {
+  tight: boolean; applied: boolean; usableFloorM2: number; floorItems: number; plannedFloorItems: number;
+  slots: { slotId: string; category: string; offered: { id: string; dimsM: [number, number, number]; price: number; anchorType: AnchorType; allowedAnchors: AnchorType[] }[] }[];
+}
+
+/**
+ * AI-07 E9a: the solve whose result the proposal uses (`best`), as the eval harness captures it for an offline replay: the exact
+ * solver input, its result and the wall time of that one `layout.run`. Reported once per proposal, never per solve attempt; the
+ * pipeline itself never writes it anywhere.
+ */
+export interface LayoutCapture {
+  input: LayoutInput; result: LayoutResult; solveMs: number;
+  /** AI-19 F: the proposal's operation id (the dev/phone capture stores only its hash). */
+  operationId?: string;
+}
+
+/** AI-07 E9e: counts only (no ids, no user text), so a live run can report its `ROOM_FULL` rate. */
+export interface DensityStats { before: number; after: number; cap: number; dropped: number }
+
+/**
+ * AI-07 E6d: the candidate phase as the eval harness sees it: its wall time, and per finished slot the number of
+ * `candidatesFor` calls and their wall time (`ms`). `unfinished` counts slots the phase deadline cut off (they become `NO_MATCH`).
+ */
+export interface CandidatePhaseStats { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }
+
+export interface PipelineInput {
+  roomId: string;
+  userId: string;
+  designId: string;
+  baseVersion: number;
+  operationId: string;
+  lease: import('../ai-lease.service').AiLease;
+  /** Request start (`Clock.now()`), the origin of the wall-time deadline. */
+  startedAt: number;
+  mode: ProposeMode;
+  /** The normalised brief (untrusted user text). */
+  brief: string;
+  /** AI-14 F8 (owner decision D1): null = no budget (no unit budgets, no downgrade, no BUDGET_TOO_LOW, `band: null`). */
+  priceBand: { min: number; max: number } | null;
+  allowMoveManual: boolean;
+  pinned: readonly PinnedProduct[];
+  room: RoomDocument;
+  /** What the editor shows now (the proposal is computed from it). */
+  working: SceneDocument;
+  /** The saved scene: the compatibility baseline for validation. */
+  stored: SceneDocument;
+  /** Items the design may still receive, null = unlimited. */
+  maxNewItems: number | null;
+  /** The cached style vocabulary. */
+  /** Catalogue style tags beyond the curated vocabulary (each used by several vendors); untrusted data. */
+  styles: readonly string[];
+  /** The save rules repeated on the finished scene (`assertProductRules` + the `design.place` quota); throws on a violation. */
+  finalChecks?: (scene: SceneDocument) => Promise<void>;
+  /** AI-15: the language of the designer notes (default `tr`). */
+  locale?: NoteLocale;
+  /** AI-15: catalogue category slugs with at least one live product (an IDEA note may name one); none = no IDEA categories. */
+  catalogueCategories?: readonly string[];
+  /** AI-20a: ask for existing-item suggestions (default true; PLACE_ONLY never gets any). */
+  existingSuggestions?: boolean;
+}
+
+const CANDIDATE_LIMIT = 8;
+/** The relaxed query reads this many rows (the service maximum) so the nearest-to-budget ones can be chosen before the limit. */
+const RELAXED_POOL = 20;
+const CANDIDATE_CONCURRENCY = 4;
+/** AI-07 E6f: options tried per opening when the nearest suggestion changed since the candidate list. */
+const RESIZE_TRIES = 3;
+const REPAIRABLE = new Set(['NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'NO_SUPPORT', 'NO_WINDOW', 'INVALID_RELATION']);
+const NOT_REPAIRABLE_ERRORS = new Set(['FIXED_ITEM', 'ANCHOR_NOT_ALLOWED', 'UNKNOWN_PRODUCT']);
+const isRepairableReason = (reason: string): boolean => REPAIRABLE.has(reason) || reason.startsWith('DEPENDENCY_');
+/** AI-07 E10e-w (review F9): content-free production log of the opening rule. */
+const pipelineLogger = new Logger('ProposalPipeline');
+/**
+ * Approximate "the brief mentions a door or window" flag for that log only (monitoring; never a decision input). Letter-bounded
+ * (JS `\b` is ASCII-only): Turkish suffixes are allowed on kapı/pencere, but not `kapit…` (kapitone), `indoor` or `windowsill`.
+ */
+const OPENING_WORDS = /(?<!\p{L})(?:kap[ıi](?!t)\p{L}*|pencere\p{L}*|doors?(?!\p{L})|windows?(?!\p{L}))/iu;
+export const mentionsOpening = (text: string): boolean => OPENING_WORDS.test(text);
+
+/** AI-06 S1: `{ target }` for a surface or opening slot (absent keys are omitted), `{}` for an object slot. */
+function targetOf(slot: PlanSlot): { target?: SlotTarget } {
+  const target: SlotTarget = {
+    ...(slot.surfaceTarget !== undefined ? { surfaceTarget: slot.surfaceTarget } : {}),
+    ...(slot.accentWallIndex !== undefined ? { accentWallIndex: slot.accentWallIndex } : {}),
+    ...(slot.openingId !== undefined ? { openingId: slot.openingId } : {}),
+  };
+  return Object.keys(target).length > 0 ? { target } : {};
+}
+
+/**
+ * The strict price window of one slot (AI-07 seam S1, behaviour-neutral for callers). Objects: 0.3x to 1.25x the unit budget.
+ * Surfaces: no floor, ceiling from `surfaceUnitWindow`.
+ */
+export function candidateSlotFor(slot: PlanSlot, budget: UnitBudget, room: RoomDocument, roomType: Brief['roomType'] | undefined): CandidateSlot {
+  const window = slot.kind === 'SURFACE'
+    ? surfaceUnitWindow(budget.slotBudget, surfaceAreaOf(slot, room))
+    : { min: 0.3 * budget.unitBudget, max: 1.25 * budget.unitBudget };
+  return windowSlot(slot, window, roomType);
+}
+
+/**
+ * AI-14 F8 (D1 update): the selection query of a slot. No per-slot share pre-filters a good product: the only ceiling is the whole
+ * `available` budget (an object whose unit price alone exceeds it, or a surface that alone would, is left out), or none at all
+ * without a budget (`NO_BUDGET_MAX`). There is no floor.
+ */
+export function openSlotFor(slot: PlanSlot, available: number, room: RoomDocument, roomType: Brief['roomType'] | undefined): CandidateSlot {
+  const max = available >= NO_BUDGET_MAX ? NO_BUDGET_MAX
+    : slot.kind === 'SURFACE' ? Math.min(NO_BUDGET_MAX, surfaceUnitWindow(available, surfaceAreaOf(slot, room)).max) : available;
+  return windowSlot(slot, { min: 0, max }, roomType);
+}
+
+function windowSlot(slot: PlanSlot, window: { min: number; max: number }, roomType: Brief['roomType'] | undefined): CandidateSlot {
+  return {
+    slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
+    priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
+    ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
+    ...(roomType ? { roomType } : {}),
+  };
+}
+
+/**
+ * The one relaxed query of an object slot whose strict window was empty: no floor, ceiling `min(available, 4 x unitBudget)`.
+ * Null when that is not wider than the strict window (nothing new could be found). Every other filter is kept.
+ */
+export function relaxedSlotFor(strict: CandidateSlot, budget: UnitBudget, available: number): CandidateSlot | null {
+  if (strict.kind !== 'OBJECT') return null;
+  const priceMax = Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget));
+  if ((strict.priceMin ?? 0) <= 0 && priceMax <= strict.priceMax) return null;
+  return { ...strict, priceMin: 0, priceMax };
+}
+
+/**
+ * AI-07 E5: the one retry of a slot that came back empty with `CATEGORY_EMPTY` while it carried a roomType filter. A category whose
+ * `room_types` do not list the brief's room type (a bed in a studio, a tile in a salon) looks empty only because of that filter.
+ * The retry drops the roomType; every other filter is kept. An object slot also gets the relaxed price window
+ * `[0, min(available, 4 x unitBudget)]`; a surface slot (AI-07 E6d) keeps its strict window. Null for a slot without a roomType.
+ */
+export function roomTypeRetrySlotFor(strict: CandidateSlot, budget: UnitBudget, available: number): CandidateSlot | null {
+  if (!strict.roomType) return null;
+  const { roomType: _roomType, ...rest } = strict;
+  if (strict.kind !== 'OBJECT') return rest;
+  return { ...rest, priceMin: 0, priceMax: Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget)) };
+}
+
+/**
+ * A slot's candidates and, when empty, the cause the response reports (AI-07 E6d adds `ROOM_TYPE`). AI-07 E6f: an opening slot that
+ * ended `NO_FIT` also carries the door/window products of any size (`resizeOptions`); they never fill the slot.
+ */
+type SlotCandidates = CandidateResult & { cause?: UnplacedCause; resizeOptions?: CompactCandidate[] };
+
+const folded = (tags: readonly string[]): Set<string> => new Set(tags.map((t) => t.normalize('NFKC').toLocaleLowerCase('tr-TR')));
+/**
+ * AI-07 E6d: true when the product's colour tags include one of the wished colours. The candidate keeps all its colour tags (up to
+ * `COLOUR_TAGS_MAX`, review item 6), not only the eight the selection prompt shows.
+ */
+export function meetsWish(colourTags: readonly string[], wish: readonly string[]): boolean {
+  const tags = folded(colourTags);
+  return [...folded(wish)].some((w) => tags.has(w));
+}
+
+/** AI-14 F8: the price ceiling of "no budget" (finite, as the candidate query requires). */
+export const NO_BUDGET_MAX = Number.MAX_SAFE_INTEGER;
+
+/** AI-14 F8: re-exported for the pipeline tests; the pool itself is read price-spread by the candidate service (`pricing: 'SPREAD'`). */
+export { spreadByPrice };
+
+interface Instance {
+  alias: string;
+  requestId: string;
+  slotId: string;
+  productId: string;
+  variantId: string | null;
+  assetVersion: number;
+  category: string;
+  primaryAnchor: AnchorType;
+  allowedAnchors: readonly AnchorType[];
+  sizeM: [number, number, number];
+  /** Set for an existing item that the solver may move (PLACE_ONLY + allowMoveManual). */
+  moved?: PlacedItem;
+  /** AI-07 E9e: the slot's priority, the 1-based instance number in its slot, and whether the density drop must keep it. */
+  priority: number;
+  instance: number;
+  /** A must-have, pinned or moved instance. */
+  keep: boolean;
+  /** AI-07 E9g: the user's own choice (a pinned slot or a pinned product); unlike `keep`, a brief must-have is not one. */
+  userPinned: boolean;
+}
+
+/**
+ * AI-07 E9g: the headboard category, and the beds that carry their own: only the adult `yatak` of `LAYOUT_KIND_SLUGS.bed` (review
+ * finding 5: `ranza`, `cocuk-karyolasi` and `besik` do not; filtered from the scene-engine list, not a copy).
+ */
+const HEADBOARD_CATEGORY = 'yatak-basligi';
+const BED_CATEGORIES: ReadonlySet<string> = new Set(LAYOUT_KIND_SLUGS.bed.filter((slug) => slug === 'yatak'));
+/** AI-07 E9g (review findings 1, 6): a headboard slot the user did not pin, while the plan or the room has a bed, yields first. */
+const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
+  hasBed && slot.category === HEADBOARD_CATEGORY && slot.pinnedProductId === undefined;
+
+/**
+ * AI-19 B (rev 2 items 6-7): what a bar stool stands at. Orchestrator default (owner may override): a counter, a kitchen island, a
+ * bar table, or a placed kitchen-cabinet run. Slugs not (yet) in the category tree are harmless.
+ */
+export const STOOL_HOSTS: ReadonlySet<string> = new Set(['tezgah', 'mutfak-adasi', 'ada', 'bar-masasi', 'mutfak-dolabi']);
+const DINING_TABLE_CATEGORIES: ReadonlySet<string> = new Set(['yemek-masasi', 'toplanti-masasi']);
+/** Seats of a dining table other than stools. */
+const DINING_SEAT_CATEGORIES: ReadonlySet<string> = new Set(['sandalye', 'misafir-sandalyesi']);
+
+/**
+ * AI-19 B: the bar-stool instances to leave out as `HOST_MISSING`, pre-solve (after the density and headboard drops): only when no
+ * host survived as an instance or stands in the room (`roomCategories`). A `bar-taburesi` always needs a host; a generic `tabure`
+ * only when a dining table (instance or room) already has seats of another category (else it stays a generic stool). Never a
+ * pinned or moved instance. Pure.
+ */
+export function stoolsWithoutHost(
+  instances: readonly { requestId: string; category: string; userPinned: boolean; moved?: unknown }[],
+  roomCategories: ReadonlySet<string>,
+): Set<string> {
+  const present = new Set([...roomCategories, ...instances.map((i) => i.category)]);
+  const has = (set: ReadonlySet<string>) => [...set].some((c) => present.has(c));
+  if (has(STOOL_HOSTS)) return new Set();
+  const diningSeated = has(DINING_TABLE_CATEGORIES) && has(DINING_SEAT_CATEGORIES);
+  return new Set(
+    instances
+      .filter((i) => !i.userPinned && !i.moved && BAR_STOOLS.has(i.category) && (i.category !== 'tabure' || diningSeated))
+      .map((i) => i.requestId),
+  );
+}
+
+/**
+ * AI-07 E10a1 (spec 3.1, 4.2.2): the importance a solver request carries. A moved item keeps `priority: 0, keep: true` on its
+ * instance (the density drop never ranks a kept item) but reaches the solver as 5 and essential.
+ */
+const importanceOfInstance = (inst: Instance): { priority: number; essential: boolean } => ({
+  priority: inst.moved ? 5 : inst.priority, essential: inst.keep || !!inst.moved,
+});
+
+/**
+ * AI-07 E10a1 (spec 4.2.3, review finding 5, E10a1 review finding 1): whether a later solve of the repair round (`tieKeepsNext`
+ * false) or the neutral round (true) replaces the current best. With importance in its solver input: never when it loses an
+ * essential `current` places; when it places more essentials, by the solver's keep rule (`keepWithImportance`: side-on cap,
+ * essential drift veto), even at a lower total; otherwise, as without importance, by the placed count (`>` for the repair, `>=`
+ * for the neutral round). The E9 no-loss rule is deliberately not applied to the repair round. Pure; exported for tests.
+ */
+export function keepLayoutSolve(
+  next: { solverInput: LayoutInput; result: LayoutResult }, current: { result: LayoutResult }, tieKeepsNext = false,
+): boolean {
+  const gain = next.result.placed.length - current.result.placed.length;
+  const byCount = tieKeepsNext ? gain >= 0 : gain > 0;
+  if (!hasImportance(next.solverInput)) return byCount;
+  const importance = importanceOf(next.solverInput);
+  const essential = (id: string) => importance.get(id)?.essential === true;
+  const placed = new Set(next.result.placed.map((i) => i.id));
+  if (!current.result.placed.every((i) => !essential(i.id) || placed.has(i.id))) return false;
+  const essentials = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
+  if (essentials(next.result) > essentials(current.result)) return keepWithImportance(next.solverInput, current.result, next.result);
+  return byCount;
+}
+
+/** Request ids whose relation was discarded or trimmed (A5 and repair), for the `RELATION_DROPPED` / `RELATION_TRIMMED` warnings. */
+interface RelationLog { dropped: string[]; trimmed: string[] }
+
+/**
+ * The tolerant parse, translated and checked against the AI-03 schema. It should always pass after the parser's conflict rules;
+ * if it does not, every item an issue points at (`['items', i, ...]`, mapped through the translated item's request id because
+ * `translate` skips instances whose anchor is not allowed) is neutralised to `{ item }` and the check runs once more. A remaining
+ * failure (for example a zone polygon) throws as before: the stage's one retry. The parser already applies every AI-03
+ * refinement (self reference, positional conflict, wall conflict), so neutralisation is a defensive path that should be
+ * unreachable; it therefore does not re-run the usability count.
+ */
+export function conformRelations(
+  parsed: RelationsParse,
+  build: (rels: readonly RelationAlias[]) => { relations: { items: Record<string, unknown>[] } },
+  aliasOfRequest: ReadonlyMap<string, string>,
+): RelationsParse {
+  const first = build(parsed.relations).relations;
+  const check = LayoutRelationsSchema.safeParse(first);
+  if (check.success) return parsed;
+  const aliases = new Set(check.error.issues.flatMap((issue) => {
+    if (issue.path[0] !== 'items' || typeof issue.path[1] !== 'number') return [];
+    const alias = aliasOfRequest.get(String(first.items[issue.path[1]]?.item));
+    return alias ? [alias] : [];
+  }));
+  if (aliases.size === 0) throw new Error('relations schema');
+  const trimmed = [...parsed.trimmed];
+  const relations = parsed.relations.map((r) => {
+    if (!aliases.has(r.item)) return r;
+    const fields = Object.keys(r).filter((k) => k !== 'item');
+    if (fields.length > 0) trimmed.push({ item: r.item, fields, code: 'SHAPE' });
+    return { item: r.item };
+  });
+  if (!LayoutRelationsSchema.safeParse(build(relations).relations).success) throw new Error('relations schema');
+  return { ...parsed, relations, trimmed };
+}
+
+/**
+ * AI-16 A: the response warning when the final layout used the seat-TV pair re-target (the TV moved to face the seat, or the seat
+ * floats in front of the TV). Display only (web locale `editor.ai.warnings.TV_RETARGETED`); `itemIds` are the TV and its seat.
+ * The repair prompt still shows the model's own relations, not the re-targeted ones (accepted, rev 2 item 9).
+ */
+export const TV_RETARGETED = 'TV_RETARGETED';
+
+/** The next free `sN` number after the given server-minted slot ids (`s4`, `s4-o2`; pinned `p1` ignored). */
+export function nextSlotNumber(ids: Iterable<string>): number {
+  let max = 0;
+  for (const id of ids) {
+    const m = /^s(\d+)(?:-o\d+)?$/.exec(id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max + 1;
+}
+
+const clamp = (lo: number, value: number, hi: number): number => Math.min(hi, Math.max(lo, Math.ceil(value)));
+/**
+ * AI-17 (rev 2 item 5): A4 tokens scale with the slot count (up to 30 slots). Up to 18 slots the first attempt is today's 4096
+ * (and up to 11 slots the typical input is today's 5600), so small and medium proposals send byte-identical requests.
+ */
+export const selectionTokens = (slots: number): { firstMaxTokens: number; retryMaxTokens: number; typicalInputTokens: number } => ({
+  firstMaxTokens: clamp(4096, 1024 + 170 * slots, 6144),
+  retryMaxTokens: AI_TOKEN_CAPS.selection,
+  typicalInputTokens: clamp(5600, 1000 + 400 * slots, 13_000),
+});
+
+/** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
+export class ProposalPipeline {
+  constructor(
+    private readonly ports: PipelinePorts,
+    private readonly options: PipelineOptions = DEFAULT_OPTIONS,
+    private readonly clock: Clock = realClock,
+  ) {}
+
+  /**
+   * The deadline is enforced twice: each provider call is bound to it (abort signal, SDK timeout, client hard cutoff), and this
+   * outer race is the last resort. A proposal that is still running `graceMs` past its deadline is cut off with `WALL_TIME`
+   * (the caller releases the lease; the abandoned run can start no further call), and one that only finishes after that is
+   * not returned either.
+   */
+  async run(input: PipelineInput): Promise<ProposalCore> {
+    const runner = new StageRunner(this.ports, { userId: input.userId, operationId: input.operationId, lease: input.lease, startedAt: input.startedAt }, this.options, this.clock);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cutoff = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { runner.cancel(); reject(new AiProposalFailedException('WALL_TIME')); }, Math.max(0, runner.timeLeftMs() + runner.graceMs));
+    });
+    const inner = this.runWithin(input, runner);
+    inner.catch(() => undefined);
+    try {
+      const core = await Promise.race([inner, cutoff]);
+      if (runner.timeLeftMs() < -runner.graceMs) throw new AiProposalFailedException('WALL_TIME');
+      return core;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private solveReserveMs(): number { return this.options.solveReserveMs ?? SOLVE_RESERVE_MS; }
+
+  private async runWithin(input: PipelineInput, runner: StageRunner): Promise<ProposalCore> {
+    const { room, working, mode } = input;
+    const pinnedPicks = input.pinned.map((p, i) => pinnedPick(p, i));
+    const pinnedTotal = proposalTotal(input.roomId, room, pinnedPicks).total;
+    const moved = mode === 'PLACE_ONLY' && input.allowMoveManual ? working.items : [];
+    const movedIds = new Set(moved.map((i) => i.id));
+
+    const baseCatalog = await this.ports.catalog.catalogForProductIds(working.items.map((i) => i.productId));
+    const existing = existingAliases(working, new Set<string>());
+    // AI-07 E10e-b/c (spec 4.6.2, R2-5): one capacity number (frozen `CAPACITY_RULE`) for the brief guide, the warning and the
+    // tight-room trigger. Room-only: the existing furniture is subtracted, the brief never enters it.
+    // Review F4: PLACE_ONLY has no brief, no warning and no tight trigger, so no capacity.
+    const capacity = mode === 'PLACE_ONLY' ? null : roomCapacity(room, working, baseCatalog.dims);
+
+    // ── A1 brief ──────────────────────────────────────────────────────────────────────────────────────────────────
+    let brief: Brief | null = null;
+    let plan: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE }, omittedOpenings: 0 };
+    if (mode !== 'PLACE_ONLY') {
+      const stage = briefStage(input.styles);
+      const parsed = await runner.run({
+        // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; AI-18 3.4: 3072 truncated an AI-17 h4 brief (3,318
+        // tokens), so the first attempt is 4096. The retry stays at the 'brief' cap.
+        feature: 'brief', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: AI_TOKEN_CAPS.brief, typicalInputTokens: 2800,
+        systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
+        messages: briefMessage({
+          mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
+          // Review F5 (orchestrator): the guide is a layout signal; PICK_ONLY places nothing, so its block 1 has no capacity.
+          ...(mode === 'FULL_ROOM' && capacity ? { capacity: { band: capacity.band, usableFloorM2: capacity.usableFloorM2, floorItems: capacity.floorItems } } : {}),
+          existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
+          pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: promptText(p.candidate.name, 120), priceTry: p.candidate.price })),
+          catalogueStyles: stage.extraStyles.map((t) => promptText(t, 40)).filter(Boolean),
+        }),
+        // AI-12 F4 (m9): an off-topic answer becomes the OFF_TOPIC sentinel before strict validation, so it never costs a retry.
+        parse: briefParser(stage.zod),
+      });
+      if (parsed === OFF_TOPIC) {
+        // Content-free rate counter (m11): no brief, summary or model text is logged or returned.
+        pipelineLogger.log({ code: 'AI_OFF_TOPIC', mode });
+        throw new AiProposalFailedException('OFF_TOPIC');
+      }
+      // AI-07 E8 (review M4): the list bounds the provider cannot see are cut on the server instead of failing the brief:
+      // style/accents silently here, slots in `planSlots` (reported as `TOO_MANY_SLOTS`).
+      const cut = trimBrief(parsed);
+      brief = cut.brief;
+      const pinnedObjects = input.pinned.length;
+      plan = planSlots({
+        brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
+        maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
+        briefText: input.brief,
+        // AI-14 review S3 (AI-16 E): a named curtain asks for one curtain per window that is still bare. Same width test as the
+        // code placement (`arrangeAndSolve`); `moved` items exist only in PLACE_ONLY, which never plans slots.
+        curtainedWindowIds: curtainedWindowIds(room, working, (productId) => {
+          const d = baseCatalog.dims.get(productId);
+          return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
+        }),
+      });
+      try {
+        this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed, openings: plan.omittedOpenings });
+      } catch { /* an observer never fails a proposal */ }
+      // AI-07 E10e-w (review F9): content-free production signal for the silent opening rule. `mentionsOpening` is an approximate
+      // lexical flag for monitoring missed requests only; it never decides anything and no text is logged.
+      if (plan.omittedOpenings > 0) {
+        pipelineLogger.log({ code: 'AI_OPENINGS_OMITTED', count: plan.omittedOpenings, mentionsOpening: mentionsOpening(input.brief) });
+      }
+    }
+    const dropped = new Map<string, DroppedSlot>(plan.dropped.map((d) => [d.slotId, d]));
+    const resizeOptions = new Map<string, CompactCandidate[]>();
+
+    // ── A3 candidates ─────────────────────────────────────────────────────────────────────────────────────────────
+    const band = input.priceBand;
+    // AI-14 F8 (D1): without a budget nothing is capped; the unit budgets only rank opening-size suggestions (never a filter).
+    const available = band ? Math.max(0, band.max - pinnedTotal) : NO_BUDGET_MAX;
+    const budgets = unitBudgets(plan.slots, plan.share, band ? available : 0);
+    // AI-07 E10e-c (spec 4.6.3): compact-first A3 for the floor-object slots of a tight FULL_ROOM proposal; otherwise today's A3.
+    // `compactSelection: false` (the eval's "off" arm) decides the same plan but applies nothing.
+    const compact: CompactPlan | null = mode === 'FULL_ROOM' && capacity
+      ? compactPlan(plan.slots, input.pinned.map((p) => p.categorySlug), capacity)
+      : null;
+    // AI-07 E10e-b (spec 4.6.2.4, decision 5b): an honest warning, FULL_ROOM only; nothing is removed for it.
+    const overCapacity = mode === 'FULL_ROOM' && !!capacity && requestedFloorItems(plan.slots, input.pinned.map((p) => p.categorySlug)) > capacity.floorItems;
+    const applied = compact !== null && this.options.compactSelection !== false;
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set());
+    if (compact && this.ports.observe?.compact) {
+      const categoryOfSlot = new Map(plan.slots.map((x) => [x.slotId, x.category]));
+      try {
+        this.ports.observe.compact({
+          tight: compact.tight, applied, usableFloorM2: compact.usableFloorM2, floorItems: compact.floorItems, plannedFloorItems: compact.plannedFloorItems,
+          slots: [...compact.slotIds].sort().map((slotId) => ({
+            slotId, category: categoryOfSlot.get(slotId)!,
+            offered: (found.get(slotId)?.candidates ?? []).flatMap((c) => (c.kind === 'OBJECT' ? [{ id: c.id, dimsM: c.dimsM, price: c.price, anchorType: c.anchorType, allowedAnchors: c.allowedAnchors }] : [])),
+          })),
+        });
+      } catch { /* an observer never fails a proposal */ }
+    }
+    const eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[] = [];
+    for (const slot of plan.slots) {
+      const result = found.get(slot.slotId);
+      if (result?.resizeOptions?.length) resizeOptions.set(slot.slotId, result.resizeOptions);
+      if (result && result.candidates.length > 0) eligible.push({ slot, candidates: result.candidates });
+      else dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: result?.emptyReason ?? 'NO_MATCH', ...(result?.cause ? { cause: result.cause } : {}) });
+    }
+    if (mode !== 'PLACE_ONLY' && eligible.length === 0 && input.pinned.length === 0) throw new AiProposalFailedException('NO_CANDIDATES');
+
+    // ── A3b feasibility (before the largest call) ─────────────────────────────────────────────────────────────────
+    const asPick = (e: { slot: PlanSlot; candidates: CompactCandidate[] }): Pick => ({ slot: e.slot, candidates: e.candidates, candidateIndex: 0, variantIndex: null, pinned: false });
+    // AI-07 E9g (review finding 1): with a bed in the plan or the room, a headboard the user did not pin counts as a non-must-have
+    // here, so an item that would be skipped as `BED_HAS_HEADBOARD` anyway never makes the band infeasible.
+    const roomHasBed = working.items.some((it) => BED_CATEGORIES.has(itemDims(it, baseCatalog.dims)?.categorySlug ?? ''));
+    const planHasBed = roomHasBed || pinnedPicks.some((p) => BED_CATEGORIES.has(p.slot.category)) || eligible.some((e) => BED_CATEGORIES.has(e.slot.category));
+    const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave && !yieldsToBed(e.slot, planHasBed)).map(asPick));
+    if (band && minimum > band.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
+
+    // ── A4 selection ──────────────────────────────────────────────────────────────────────────────────────────────
+    const rationale = new Map<string, { reason: RationaleReason; note: string | null }>();
+    let picks: Pick[] = [...pinnedPicks];
+    let downgrades: NonNullable<ProposalCore['band']>['downgrades'] = [];
+    if (eligible.length > 0) {
+      const selection = await this.select(runner, brief!, eligible);
+      const chosen: Pick[] = [];
+      for (const e of eligible) {
+        const pick = selection.picks.find((p) => p.slotId === e.slot.slotId)!;
+        if (pick.choice === 'none') { dropped.set(e.slot.slotId, { slotId: e.slot.slotId, category: e.slot.category, layer: e.slot.layer, reason: 'NOT_SELECTED' }); continue; }
+        const candidateIndex = Number(pick.choice.slice(1)) - 1;
+        const variantIndex = pick.variant === 'base' ? null : Number(pick.variant.slice(1)) - 1;
+        chosen.push({ slot: e.slot, candidates: e.candidates, candidateIndex, variantIndex, pinned: false });
+        rationale.set(e.slot.slotId, { reason: pick.reason, note: safeNote(pick.note, 80) });
+      }
+      const fresh = await this.revalidate(chosen, room);
+      for (const stale of fresh.stale) {
+        dropped.set(stale.slot.slotId, { slotId: stale.slot.slotId, category: stale.slot.category, layer: stale.slot.layer, reason: 'STALE_PRODUCT' });
+        rationale.delete(stale.slot.slotId);
+      }
+      // AI-07 E9g (review finding 1): over the band, a yielding headboard is shed before any downgrade or `OVER_BUDGET` drop, so
+      // it never costs the bed a downgrade or another item its place. It leaves as `BED_HAS_HEADBOARD`, the reason it would get
+      // after the density drop anyway. Accepted residual: a bed `enforceBudget` then drops itself does not bring it back.
+      let affordable = fresh.ok;
+      const hasBed = roomHasBed || [...pinnedPicks, ...fresh.ok].some((p) => BED_CATEGORIES.has(p.slot.category));
+      if (band && proposalTotal(input.roomId, room, [...pinnedPicks, ...fresh.ok]).total > band.max + 1e-9) {
+        for (const p of fresh.ok.filter((x) => yieldsToBed(x.slot, hasBed))) {
+          dropped.set(p.slot.slotId, { slotId: p.slot.slotId, category: p.slot.category, layer: p.slot.layer, reason: 'BED_HAS_HEADBOARD' });
+          rationale.delete(p.slot.slotId);
+        }
+        affordable = fresh.ok.filter((x) => !yieldsToBed(x.slot, hasBed));
+      }
+      // AI-14 F8 (D1 update): the selection picks what an interior architect finds ideal; only a total over the budget runs the
+      // deterministic downgrade (least important slots first). No budget, no downgrade.
+      const settled = enforceBudget(input.roomId, room, [...pinnedPicks, ...affordable], band ? band.max : Number.POSITIVE_INFINITY);
+      if (!settled.ok) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: settled.minimumTotal });
+      for (const d of settled.dropped) {
+        const slot = affordable.find((p) => p.slot.slotId === d.slotId)!.slot;
+        dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
+        rationale.delete(slot.slotId);
+      }
+      // AI-16 E (AI-14 review B1): each trimmed instance (an unprotected named curtain) is its own honest `OVER_BUDGET` row, with a
+      // fresh server id after every planned and dropped one (minted like the F10a extras in `planSlots`).
+      let nextId = nextSlotNumber([...plan.slots.map((x) => x.slotId), ...dropped.keys()]);
+      for (const t of settled.trimmed) {
+        const slot = affordable.find((p) => p.slot.slotId === t.slotId)!.slot;
+        const slotId = `s${nextId++}`;
+        dropped.set(slotId, { slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
+      }
+      picks = settled.picks;
+      downgrades = settled.downgrades;
+    }
+
+    const surfaceAndOpening = picks.filter((p) => p.slot.kind === 'SURFACE' || p.slot.openingId !== undefined);
+    const objectPicks = picks.filter((p) => p.slot.kind === 'OBJECT' && p.slot.openingId === undefined);
+    const briefFinish = brief ? { baseboard: brief.baseboard, lighting: brief.lighting, tone: brief.palette.tone } : null;
+    let scene: SceneDocument;
+    let placedIds: string[] = [];
+    let result: LayoutResult | null = null;
+    const instanceOf = new Map<string, Instance>();
+    const preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[] = [];
+    let repairSkipped = false;
+    let relationLog: RelationLog = { dropped: [], trimmed: [] };
+    let tvRetargeted: string[] = [];
+    let keptRelations: unknown = null;
+
+    if (mode === 'PICK_ONLY') {
+      if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+      scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
+    } else {
+      // ── A5 relations + A6 solve ─────────────────────────────────────────────────────────────────────────────────
+      const catalog = await this.ports.catalog.catalogForProductIds([...working.items.map((i) => i.productId), ...objectPicks.map((p) => candidateOf(p).id)]);
+      const nonce = input.operationId.replace(/^prop-/, '').replace(/-/g, '').slice(0, 10);
+      const instances = this.buildInstances(objectPicks, moved, catalog, nonce);
+      for (const inst of instances) instanceOf.set(inst.alias, inst);
+      if (instances.length > 0) {
+        const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced);
+        result = solved.result;
+        repairSkipped = solved.repairSkipped;
+        relationLog = solved.relationLog;
+        tvRetargeted = solved.tvRetargeted;
+        keptRelations = solved.relations;
+        if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
+        placedIds = result.placed.map((i) => i.id);
+        scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
+      } else {
+        scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
+      }
+      // Owner decision (AI-07): finishes alone are a proposal; the unplaced objects are listed with their reason and cause.
+      if (placedIds.length === 0 && surfaceAndOpening.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
+    }
+
+    // ── final validation (code) ───────────────────────────────────────────────────────────────────────────────────
+    const placedBySlot = new Map<string, string[]>();
+    for (const inst of instanceOf.values()) {
+      if (inst.moved || !placedIds.includes(inst.requestId)) continue;
+      placedBySlot.set(inst.slotId, [...(placedBySlot.get(inst.slotId) ?? []), inst.requestId]);
+    }
+    const finalPicks = picks.map((p) => (mode === 'PICK_ONLY' || p.slot.kind !== 'OBJECT' || p.slot.openingId ? p : { ...p, instances: placedBySlot.get(p.slot.slotId)?.length ?? 0 }))
+      .filter((p) => (p.instances ?? 1) > 0 || p.slot.kind !== 'OBJECT');
+    const added = proposalTotal(input.roomId, room, mode === 'PICK_ONLY' ? picks : finalPicks);
+    if (band && added.total > band.max + 1e-9) throw new AiProposalFailedException('SAVE_RULES', { stage: 'BAND' });
+    const parsedScene = SceneDocumentSchema.safeParse(scene);
+    if (!parsedScene.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'SCHEMA' });
+    scene = parsedScene.data;
+    const evaluated = await this.ports.catalog.evaluate(input.roomId, scene, input.stored);
+    const blocks = evaluated.validation.issues.filter((i) => i.severity === 'BLOCK');
+    const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
+    const mine = new Set([...placedIds, ...surfaceAndOpening.map((p) => (p.slot.openingId ? `opening:${p.slot.openingId}` : `surface:${p.slot.surfaceTarget}`))]);
+    const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
+    if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
+    }
+    try {
+      await input.finalChecks?.(scene);
+    } catch (error) {
+      if (error instanceof AiProposalFailedException) throw error;
+      throw new AiProposalFailedException('SAVE_RULES', { stage: 'SAVE_RULES' });
+    }
+
+    // AI-07 E6f: suggestions only; nothing here touches the room, the scene or the totals.
+    const openingResizes = await this.suggestResizes(plan.slots, dropped, resizeOptions, budgets, room, added.total, band ? band.max : Number.POSITIVE_INFINITY);
+
+    const core = this.respond({
+      input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
+      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
+    });
+    // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
+    const [notes, existingSuggestions] = await Promise.all([
+      this.options.notes === false ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
+      // Code review 1 (belt and braces): the optional stage never holds the finished proposal past half the grace.
+      new Promise<ExistingSuggestion[]>((resolve) => {
+        const timer = setTimeout(() => resolve([]), Math.max(0, runner.timeLeftMs() + runner.graceMs / 2));
+        this.existingSuggestions(runner, input, brief, core, evaluated, keptRelations, added.total)
+          .then(resolve, () => resolve([])).finally(() => clearTimeout(timer));
+      }),
+    ]);
+    return {
+      ...core,
+      ...(notes.length > 0 ? { notes } : {}),
+      ...(existingSuggestions.length > 0 ? { existingSuggestions } : {}),
+    };
+  }
+
+  /**
+   * AI-20a: one best-effort call that may suggest moving, swapping or removing EXISTING items, then code that keeps only the
+   * suggestions safe in any subset (`existing-suggestions.ts`). Never changes the proposal; anything going wrong means none.
+   */
+  private async existingSuggestions(
+    runner: StageRunner, input: PipelineInput, brief: Brief | null, core: ProposalCore,
+    evaluated: { cost: CostSummary; dims: Map<string, ProductDims> }, relations: unknown, addedTotal: number,
+  ): Promise<ExistingSuggestion[]> {
+    if (this.options.existingSuggestions === false || input.existingSuggestions === false || input.mode === 'PLACE_ONLY') return [];
+    try {
+      const existing = existingAliases(input.working, new Set<string>());
+      const scene = core.scene;
+      const inScene = new Set(scene.items.map((i) => i.id));
+      const present = existing.filter((e) => inScene.has(e.item.id)).map((e) => ({ alias: e.alias, item: scene.items.find((i) => i.id === e.item.id)! }));
+      const newItemIds = new Set(core.aiItemIds);
+      const eligible = eligibleExisting({ mode: input.mode, existing: present, scene, newItemIds, relations, dims: evaluated.dims });
+      if (eligible.size === 0) return [];
+      const rows = present.filter((e) => eligible.has(e.alias)).map((e) => ({ ...existingItemRow(e, evaluated.dims), actions: eligible.get(e.alias)! }));
+      const newItems = scene.items.filter((i) => newItemIds.has(i.id)).map((i) => {
+        const d = itemDims(i, evaluated.dims);
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        return {
+          category: d?.categorySlug ?? 'unknown', ...(i.wallIndex !== undefined ? { wall: i.wallIndex } : {}),
+          centreM: [r2(i.position.x), r2(i.position.z)], ...(d ? { sizeM: [r2(d.width), r2(d.depth), r2(d.height)] } : {}),
+        };
+      });
+      const bandMax = input.priceBand ? input.priceBand.max : null;
+      const zones = new Set(serverZones(input.room).map((z) => z.id));
+      const parsed = await runner.runBestEffort({
+        feature: 'existing', effort: 'low', firstMaxTokens: existingMaxTokens(rows.length), typicalInputTokens: existingTypicalInputTokens(rows.length + newItems.length),
+        systemPrefix: existingPrefix, schema: existingProvider.schema as Record<string, unknown>,
+        messages: existingMessage({
+          mode: input.mode, locale: input.locale ?? 'tr', room: input.room, existing: rows, newItems,
+          brief: brief ? { roomType: brief.roomType, style: brief.style, palette: brief.palette } : null,
+          budgetLeftTry: bandMax === null ? null : bandMax - addedTotal,
+        }),
+        parse: existingParser(eligible, input.room.floorPolygon.length, zones),
+      }, {
+        minMs: (this.options.existingMinMs ?? EXISTING_MIN_MS) + EXISTING_CODE_RESERVE_MS,
+        capMs: Math.max(0, Math.min(this.options.existingCallMs ?? EXISTING_CALL_MS, runner.timeLeftMs() - EXISTING_CODE_RESERVE_MS)),
+      });
+      if (!parsed || parsed.intents.length === 0) {
+        // AI-20c: the empty outcomes are counted too (eligible rows, parse drops), so live runs show why nothing was offered.
+        pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, eligible: rows.length, offered: 0, kept: 0, answered: parsed !== null, parseDropped: parsed?.dropped ?? 0 });
+        return [];
+      }
+      const snapshot = await this.ports.catalog.catalogForProductIds(scene.items.map((i) => i.productId));
+      const { suggestions, stats } = await buildSuggestions({
+        mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
+        costLines: new Map(evaluated.cost.lines.map((l) => [l.itemId, l.unitPrice])), addedTotal, bandMax,
+        style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), timeLeftMs: () => runner.timeLeftMs(),
+      }, parsed.intents, {
+        solve: (layoutInput) => this.ports.layout.run(layoutInput),
+        candidatesFor: (slot, ctx) => this.ports.candidates.candidatesFor(slot, ctx),
+        dimsFor: async (ids) => { const s = await this.ports.catalog.catalogForProductIds(ids); return { dims: s.dims, fixtures: s.fixtures }; },
+      });
+      // Code review 5: content-free counts only (no ids, no text), so live runs show what the code dropped and why.
+      pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, eligible: rows.length, offered: stats.offered, kept: stats.kept, dropped: stats.dropped, parseDropped: parsed.dropped });
+      return suggestions;
+    } catch (error) {
+      pipelineLogger.warn({ code: 'AI_EXISTING_SUGGESTIONS_FAILED', error: error instanceof Error ? error.name : 'unknown' });
+      return [];
+    }
+  }
+
+  /**
+   * AI-15: one best-effort Haiku call over the finished proposal (parsed brief fields, plan-view room, placed categories by wall and
+   * area, unplaced reasons, catalogue categories; never the user's text). Own time floor and cap, no retry, outside `maxCalls`;
+   * anything going wrong means no notes.
+   */
+  private async designerNotes(
+    runner: StageRunner, input: PipelineInput, brief: Brief | null, core: ProposalCore, dims: ReadonlyMap<string, ProductDims>, picks: readonly Pick[],
+  ): Promise<DesignerNote[]> {
+    try {
+      const colours = (target: 'FLOOR' | 'WALL') => picks.filter((p) => p.slot.kind === 'SURFACE' && p.slot.surfaceTarget === target)
+        .flatMap((p) => candidateOf(p).colour).map((t) => promptText(t, 40)).filter(Boolean).slice(0, 6);
+      const notes = await runner.runBestEffort({
+        feature: 'notes', effort: 'low', firstMaxTokens: AI_TOKEN_CAPS.notes, typicalInputTokens: notesTypicalInputTokens(core.scene.items.length),
+        systemPrefix: notesPrefix, schema: notesProvider.schema as Record<string, unknown>,
+        messages: notesMessage({
+          mode: input.mode, locale: input.locale ?? 'tr', room: input.room, core, dims,
+          brief: brief ? { roomType: brief.roomType, style: brief.style, palette: brief.palette } : null,
+          finishColours: { floor: colours('FLOOR'), wall: colours('WALL') },
+          catalogueCategories: input.catalogueCategories ?? [],
+        }),
+        parse: notesParser(input.mode),
+      }, { minMs: this.options.notesMinMs ?? NOTES_MIN_MS, capMs: this.options.notesCallMs ?? NOTES_CALL_MS });
+      return notes ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  // ── A3 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * One strict `candidatesFor` per slot, at most 4 in flight, the whole phase bounded: slots not finished in time are `NO_MATCH`.
+   * An object slot whose strict window is empty (and whose category is not empty) gets exactly one relaxed query, inside the
+   * same deadline; `candidatesFor` itself never relaxes anything. A slot that is empty as `CATEGORY_EMPTY` while it carries a
+   * roomType filter gets exactly one retry without the roomType (AI-07 E5; surfaces too since E6d), so a category hidden by
+   * `room_types` is still found.
+   *
+   * AI-07 E6d: a surface slot with a colour wish runs, in this order, and takes the first non-empty result: strict + colour;
+   * without roomType + colour (only when the first was hidden by the roomType); strict without colour; without roomType and
+   * without colour (only when the third was hidden). At most 4 queries. The cause of an empty slot comes from the last
+   * colour-free query only (a colour query says nothing about the category): hidden by the roomType and still empty is
+   * `ROOM_TYPE` (or the retry's `PRICE_WINDOW`), otherwise that query's own `emptyCause`.
+   */
+  private async fetchCandidates(
+    slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
+    compactSlots: ReadonlySet<string> = new Set(),
+  ): Promise<Map<string, SlotCandidates>> {
+    const out = new Map<string, SlotCandidates>();
+    const timing: CandidatePhaseStats['slots'] = [];
+    const queue = [...slots];
+    const phaseStart = this.clock.now();
+    const deadline = phaseStart + this.options.candidatePhaseMs;
+    const inTime = () => this.clock.now() < deadline;
+    const work = async () => {
+      for (;;) {
+        const slot = queue.shift();
+        if (!slot || !inTime()) return;
+        const slotStart = this.clock.now();
+        let queries = 0;
+        const query = (s: CandidateSlot, c: CandidateContext) => { queries += 1; return this.ports.candidates.candidatesFor(s, c); };
+        const finish = (result: SlotCandidates) => {
+          out.set(slot.slotId, result);
+          timing.push({ slotId: slot.slotId, queries, ms: this.clock.now() - slotStart });
+        };
+        // AI-14 F8 (D1 update): one open window per slot (ceiling = the whole budget, or none), read as the relaxed pool and spread
+        // over its price order (`spreadByPrice`): no per-slot share pre-filters a good product. `budget` here is that ceiling, so
+        // the relaxed and roomType retries below can never reach wider than the whole budget.
+        const candidateSlot = openSlotFor(slot, available, room, roomType);
+        const budget: UnitBudget = { slotBudget: candidateSlot.priceMax, unitBudget: candidateSlot.priceMax };
+        // AI-07 E10e-c (spec 4.6.3.3-4): a compact slot keeps `compactFirst` of the pool ("today's order" is the spread).
+        const compact = compactSlots.has(slot.slotId);
+        // AI-14 follow-up 4: the pool is read across the whole price range of the window, not cheapest-first.
+        const ctx: CandidateContext = { room, limit: RELAXED_POOL, pricing: 'SPREAD', ...(slot.openingId ? { openingId: slot.openingId, openingKind: slot.openingKind } : {}) };
+        const ranked = (pool: readonly CompactCandidate[], today: readonly CompactCandidate[]): CompactCandidate[] =>
+          (compact ? compactFirst(pool, today, CANDIDATE_LIMIT) : today.slice(0, CANDIDATE_LIMIT));
+        const spread = (pool: readonly CompactCandidate[]) => ranked(pool, spreadByPrice(pool, CANDIDATE_LIMIT));
+        /** The roomType retry: objects read the pool and keep the price spread. */
+        const withoutRoomType = async (strict: CandidateSlot, retryCtx: CandidateContext = ctx): Promise<CandidateResult | null> => {
+          const retry = roomTypeRetrySlotFor(strict, budget, available);
+          if (!retry) return null;
+          if (retry.kind !== 'OBJECT') return query(retry, retryCtx);
+          const wide = await query(retry, { ...retryCtx, limit: RELAXED_POOL });
+          return { ...wide, candidates: spread(wide.candidates) };
+        };
+
+        if (slot.kind === 'SURFACE' && slot.wishColours && slot.wishColours.length > 0) {
+          const coloured: CandidateSlot = { ...candidateSlot, colour: [...slot.wishColours] };
+          const first = await query(coloured, ctx);
+          if (first.candidates.length > 0) { finish({ ...first, candidates: spreadByPrice(first.candidates, CANDIDATE_LIMIT) }); continue; }
+          if (first.hiddenByRoomType && inTime()) {
+            // Its empty diagnostics are never read (only the colour-free queries give the cause): no count probes.
+            const second = await withoutRoomType(coloured, { ...ctx, diagnostics: 'NONE' });
+            if (second && second.candidates.length > 0) { finish({ ...second, candidates: spreadByPrice(second.candidates, CANDIDATE_LIMIT) }); continue; }
+          }
+          // Out of time before any colour-free query: empty, and no cause (a colour query cannot tell an empty category).
+          if (!inTime()) {
+            const { emptyCause: _cause, hiddenByRoomType: _hidden, ...empty } = first;
+            finish(empty);
+            continue;
+          }
+        }
+
+        let result: SlotCandidates = await query(candidateSlot, ctx);
+        if (result.candidates.length > 0) result = { ...result, candidates: spread(result.candidates) };
+        // The open window is already the widest one: `relaxedSlotFor` returns null for it (kept for a narrower future window).
+        if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
+          const relaxed = relaxedSlotFor(candidateSlot, budget, available);
+          if (relaxed) {
+            const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
+            result = { ...wide, candidates: spread(wide.candidates) };
+          }
+        }
+        if (result.candidates.length === 0) {
+          result = { ...result, ...(result.emptyCause ? { cause: result.emptyCause } : {}) };
+          // A category that is empty only because of the roomType filter (the service says so): one retry without it. A truly empty category costs nothing.
+          if (result.hiddenByRoomType) result = this.afterRoomTypeRetry(result, inTime() ? await withoutRoomType(candidateSlot) : null);
+        }
+        // AI-07 E6f: an outer-wall opening that no product fits gets one query of any size, relaxed window, for the suggestion only.
+        if (result.candidates.length === 0 && result.emptyReason === 'NO_FIT' && slot.openingId && inTime()
+          && room.openings.some((o) => o.id === slot.openingId)) {
+          const { roomType: _roomType, ...withoutType } = candidateSlot;
+          const base = result.hiddenByRoomType ? withoutType : candidateSlot;
+          const priceMax = Math.max(0, Math.min(available, RELAXED_UNIT_FACTOR * budget.unitBudget));
+          const anySize = await query({ ...base, priceMin: 0, priceMax }, { ...ctx, openingFit: 'ANY_SIZE', limit: RELAXED_POOL });
+          if (anySize.candidates.length > 0) result = { ...result, resizeOptions: anySize.candidates };
+        }
+        finish(result);
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.candidatePhaseMs); });
+    const pool = Promise.all(Array.from({ length: Math.min(CANDIDATE_CONCURRENCY, queue.length) }, work));
+    try { await Promise.race([pool, timeout]); } finally { clearTimeout(timer); queue.length = 0; }
+    // Late results of a call that outlived the phase must not leak into the proposal.
+    pool.catch(() => undefined);
+    const done = new Map(out);
+    try {
+      this.ports.observe?.candidates?.({
+        phaseMs: this.clock.now() - phaseStart, slots: timing.filter((t) => done.has(t.slotId)).map((t) => ({ ...t })), unfinished: slots.length - done.size,
+      });
+    } catch { /* an observer never fails a proposal */ }
+    return done;
+  }
+
+  /**
+   * The outcome of a slot hidden by the roomType filter (AI-07 E5/E6d review item 4). The retry found products: they are the
+   * result. It found nothing at all (or never ran: the phase deadline): `ROOM_TYPE`. Otherwise the retry's own reason stands,
+   * so a price miss is `PRICE_WINDOW` and products without a usable asset or fit are `NO_USABLE_ASSET` / `NO_FIT` (no cause).
+   */
+  private afterRoomTypeRetry(hidden: SlotCandidates, retry: CandidateResult | null): SlotCandidates {
+    if (retry && retry.candidates.length > 0) return retry;
+    const nothing = !retry || ((retry.emptyReason ?? 'NO_MATCH') === 'NO_MATCH' && retry.emptyCause !== 'PRICE_WINDOW');
+    if (nothing) return { ...hidden, cause: 'ROOM_TYPE' };
+    const { cause: _cause, ...rest } = hidden;
+    return { ...rest, emptyReason: retry.emptyReason, ...(retry.emptyCause ? { cause: retry.emptyCause } : {}) };
+  }
+
+  /**
+   * AI-07 E6f: the nearest-size product per opening slot that ended `NO_FIT` (one per opening, at most `MAX_OPENING_RESIZES`).
+   * Band (orchestrator default 5), jointly: the proposal total plus every suggestion offered so far (slot order) stays within the
+   * band, and the band filter runs before ranking, so an in-band option is offered when the nearest one is not. Each offer must
+   * be unchanged since the candidate list (available, TRY, no bundle, same opening type, asset version, price and frame size);
+   * when the best one is stale the next one is tried (at most `RESIZE_TRIES` per opening). Variant-free.
+   */
+  private async suggestResizes(
+    slots: readonly PlanSlot[], dropped: ReadonlyMap<string, DroppedSlot>, options: ReadonlyMap<string, CompactCandidate[]>,
+    budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, addedTotal: number, bandMax: number,
+  ): Promise<OpeningResize[]> {
+    const headroom = bandMax - addedTotal;
+    const wanted: { slot: PlanSlot; ranked: ReturnType<typeof rankOpeningProducts> }[] = [];
+    const openings = new Set<string>();
+    for (const slot of slots) {
+      if (!slot.openingId || !slot.openingKind || dropped.get(slot.slotId)?.reason !== 'NO_FIT' || openings.has(slot.openingId)) continue;
+      const opening = room.openings.find((o) => o.id === slot.openingId);
+      const found = options.get(slot.slotId);
+      if (!opening || !found?.length) continue;
+      const ranked = rankOpeningProducts(found, opening, room, budgets.get(slot.slotId)?.unitBudget ?? 0, headroom).slice(0, RESIZE_TRIES);
+      if (ranked.length === 0) continue;
+      openings.add(slot.openingId);
+      wanted.push({ slot, ranked });
+    }
+    if (wanted.length === 0) return [];
+    const ids = [...new Set(wanted.flatMap((w) => w.ranked.map((r) => r.candidate.id)))];
+    const rows = new Map((await this.ports.products.editorBatch(ids)).map((r) => [r.id, r]));
+    const same = (a: number, b: number) => Math.abs(a - b) < 0.0015;
+    const out: OpeningResize[] = [];
+    let left = headroom;
+    for (const { slot, ranked } of wanted) {
+      if (out.length >= MAX_OPENING_RESIZES) break;
+      const pick = ranked.find(({ candidate: c }) => {
+        const row = rows.get(c.id);
+        return c.price <= left + 1e-9 && !!row && row.available && row.kind === 'OBJECT' && row.currency === 'TRY' && !row.isBundle
+          && Math.abs(row.price - c.price) < 0.005 && row.opening?.openingType === slot.openingKind && row.currentValidatedAsset?.version === c.assetVersion
+          && same(row.width, c.opening.frameSizeM[0]) && same(row.height, c.opening.frameSizeM[1]);
+      });
+      if (!pick) continue;
+      left -= pick.candidate.price;
+      out.push({
+        slotId: slot.slotId, openingId: slot.openingId!, openingKind: slot.openingKind!, productId: pick.candidate.id, variantId: null,
+        unitPrice: pick.candidate.price, from: { ...pick.from }, to: { ...pick.to },
+      });
+    }
+    return out;
+  }
+
+  // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private async select(
+    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[],
+  ): Promise<Selection> {
+    const slots: SelectionSlotInfo[] = eligible.map((e) => ({
+      slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count, candidates: e.candidates,
+      ...(e.slot.wishColours ? { wishColours: e.slot.wishColours } : {}),
+    }));
+    const aliases = new Map(eligible.map((e) => [e.slot.slotId, e.candidates.map((c) => c.variants.length)]));
+    return runner.run({
+      feature: 'selection', effort: 'low', ...selectionTokens(slots.length),
+      systemPrefix: selectionPrefix, schema: selectionProvider.schema as Record<string, unknown>,
+      messages: selectionMessage({ style: brief.style, palette: brief.palette, slots }),
+      parse: selectionParser(aliases),
+    });
+  }
+
+  /** Re-reads what will be written: the product must still be usable and unchanged since the candidate list was built. */
+  private async revalidate(chosen: readonly Pick[], room: RoomDocument): Promise<{ ok: Pick[]; stale: Pick[] }> {
+    if (chosen.length === 0) return { ok: [], stale: [] };
+    const rows = new Map((await this.ports.products.editorBatch([...new Set(chosen.map((p) => candidateOf(p).id))])).map((r) => [r.id, r]));
+    const openings = new Map(roomOpenings(room).map((o) => [o.id, o]));
+    const ok: Pick[] = [];
+    const stale: Pick[] = [];
+    for (const pick of chosen) {
+      const c = candidateOf(pick);
+      const row = rows.get(c.id);
+      let good = !!row && row.available && row.kind === c.kind && row.currency === 'TRY' && !row.isBundle && Math.abs(row.price - c.price) < 0.005;
+      if (good && row) {
+        const variantId = variantIdOf(pick);
+        if (variantId) {
+          const v = row.variants.find((x) => x.id === variantId);
+          good = !!v && v.available && Math.abs(Math.round((row.price + v.priceDelta) * 100) / 100 - unitPriceOf(pick)) < 0.005;
+        }
+        if (good && c.kind === 'OBJECT') {
+          good = row.currentValidatedAsset?.version === c.assetVersion;
+          const opening = pick.slot.openingId ? openings.get(pick.slot.openingId) : undefined;
+          if (good && pick.slot.openingId) {
+            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits(openingHoleOf(row.opening, row), opening);
+          }
+        }
+        if (good && c.kind === 'SURFACE') {
+          good = !!row.surface && !!pick.slot.surfaceTarget && row.surface.targets.includes(pick.slot.surfaceTarget) && surfaceSpecProblem(row.surface, true) === null;
+        }
+      }
+      (good ? ok : stale).push(pick);
+    }
+    return { ok, stale };
+  }
+
+  // ── A5 / A6 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private buildInstances(objectPicks: readonly Pick[], moved: readonly PlacedItem[], catalog: CatalogSnapshot, nonce: string): Instance[] {
+    const out: Instance[] = [];
+    let n = 0;
+    for (const pick of objectPicks) {
+      const c = candidateOf(pick);
+      if (c.kind !== 'OBJECT') continue;
+      for (let i = 1; i <= pick.slot.count; i++) {
+        n += 1;
+        out.push({
+          alias: `a${n}`, requestId: `ai-${nonce}-${pick.slot.slotId}${pick.slot.count > 1 ? `-${i}` : ''}`, slotId: pick.slot.slotId,
+          productId: c.id, variantId: variantIdOf(pick), assetVersion: c.assetVersion, category: pick.slot.category,
+          primaryAnchor: c.anchorType, allowedAnchors: c.allowedAnchors, sizeM: c.dimsM,
+          priority: pick.slot.priority, instance: i, keep: pick.slot.mustHave || pick.pinned || pick.slot.pinnedProductId !== undefined,
+          userPinned: pick.pinned || pick.slot.pinnedProductId !== undefined,
+        });
+      }
+    }
+    for (const item of moved) {
+      const d = itemDims(item, catalog.dims);
+      n += 1;
+      out.push({
+        alias: `a${n}`, requestId: item.id, slotId: 'moved', productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
+        category: d?.categorySlug ?? 'unknown', primaryAnchor: item.anchor, allowedAnchors: d?.allowedAnchors ?? [item.anchor],
+        sizeM: d ? [d.width, d.depth, d.height] : [0.5, 0.5, 0.5], moved: item, priority: 0, instance: 1, keep: true, userPinned: false,
+      });
+    }
+    return out;
+  }
+
+  private async arrangeAndSolve(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
+  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown }> {
+    const { room } = input;
+    const zones = serverZones(room);
+    const openings = openingAliases(room);
+    // AI-07 E6c: curtains and spots are placed by code (decided by category, moved items too); A5 never sees them.
+    const codePlaced = instances.filter((i) => isCodePlaced(i.category));
+    const code = codeRelations(
+      codePlaced.map((i) => ({ alias: i.alias, category: i.category, width: i.sizeM[0] })), room,
+      { ...input.working, items: fixed.map((f) => f.item) }, new Set(zones.map((z) => z.id)),
+      (productId) => {
+        const d = catalog.dims.get(productId);
+        return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
+      },
+    );
+    // Curtains beyond the windows' capacity are never sent to the solver (review M1): one honest `WINDOW_FULL` each.
+    const full = new Set(code.full);
+    for (const inst of instances.filter((i) => full.has(i.alias))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'WINDOW_FULL', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !full.has(i.alias));
+    // AI-19 B (review 3): hosts only ever leave in the density drop, so a stool hostless now stays hostless: leave it out before the
+    // density check, where it would otherwise take floor capacity and push a real item out as `ROOM_FULL`. A second pass after the
+    // drop catches stools whose host the drop removed.
+    const roomCategories = new Set(input.working.items.map((it) => itemDims(it, catalog.dims)?.categorySlug ?? ''));
+    const hostlessEarly = stoolsWithoutHost(instances, roomCategories);
+    for (const inst of instances.filter((i) => hostlessEarly.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !hostlessEarly.has(i.requestId));
+    // AI-07 E9e (spec 5 E9e, R10/R11): above the room type's density cap the lowest-ranked instances are dropped here, before A5
+    // sees them (no relation can reference them), as honest `ROOM_FULL` (not repairable, no extra warning, priced nowhere).
+    // AI-07 E9g (review finding 6): with a bed, a headboard the user neither pinned nor moved ranks lowest and is never kept here,
+    // so its footprint cannot push another item out as `ROOM_FULL`.
+    const roomHasBed = input.working.items.some((it) => BED_CATEGORIES.has(itemDims(it, catalog.dims)?.categorySlug ?? ''));
+    const yields = (i: Instance, hasBed: boolean) => hasBed && i.category === HEADBOARD_CATEGORY && !i.userPinned && !i.moved;
+    const plannedBed = roomHasBed || instances.some((i) => BED_CATEGORIES.has(i.category));
+    const crowd = densityDrops(
+      room, { ...input.working, items: fixed.map((f) => f.item) }, catalog.dims,
+      instances.map((i) => yields(i, plannedBed)
+        ? { id: i.requestId, productId: i.productId, anchor: i.primaryAnchor, priority: 0, instance: i.instance, keep: false }
+        : { id: i.requestId, productId: i.productId, anchor: i.moved ? i.moved.anchor : i.primaryAnchor, priority: i.priority, instance: i.instance, keep: i.keep || !!i.moved }),
+      densityCapFor(brief?.roomType),
+    );
+    try {
+      this.ports.observe?.density?.({ before: crowd.before, after: crowd.after, cap: crowd.cap, dropped: crowd.dropped.length });
+    } catch { /* an observer never fails a proposal */ }
+    // Code relations were computed above for the code-placed instances (curtains, spots). They take no floor and are never group
+    // members, so the drop cannot remove one (review finding 9); a future code-placed floor category must filter `code.relations`.
+    const roomFull = new Set(crowd.dropped);
+    // AI-07 E9g (owner decision 6a, review findings 1, 2, 4): the catalogue beds carry their own headboard and stand flush to the
+    // wall, so a separate one only floats. With a bed that survived the density drop (an instance, or any existing item of the
+    // whole working scene, not the 40-capped `fixed` list; a moved bed is also an instance), a headboard the user neither pinned
+    // nor moved leaves as honest `BED_HAS_HEADBOARD`, like `ROOM_FULL`; also when the drop itself took it (verification 2: the
+    // bed is the real reason). Accepted residual: a bed the solver later leaves unplaced does not bring it back.
+    const hasBed = roomHasBed || instances.some((i) => !roomFull.has(i.requestId) && BED_CATEGORIES.has(i.category));
+    for (const inst of instances.filter((i) => roomFull.has(i.requestId))) {
+      const reason: UnplacedCode = yields(inst, hasBed) ? 'BED_HAS_HEADBOARD' : 'ROOM_FULL';
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason, issueCodes: [] });
+    }
+    instances = instances.filter((i) => !roomFull.has(i.requestId));
+    const headboards = new Set(instances.filter((i) => yields(i, hasBed)).map((i) => i.requestId));
+    for (const inst of instances.filter((i) => headboards.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'BED_HAS_HEADBOARD', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !headboards.has(i.requestId));
+    // AI-19 B: bar stools without a counter, island or bar table (none survived, none in the room) leave as honest `HOST_MISSING`,
+    // like `BED_HAS_HEADBOARD`: never sent to A5 or the solver, priced nowhere.
+    const hostless = stoolsWithoutHost(instances, roomCategories);
+    for (const inst of instances.filter((i) => hostless.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !hostless.has(i.requestId));
+    const codeIds = new Set(codePlaced.map((i) => i.requestId));
+    const a5Instances = instances.filter((i) => !isCodePlaced(i.category));
+    const sets: TolerantSets = {
+      items: new Set(a5Instances.map((i) => i.alias)),
+      refs: new Set([...a5Instances.map((i) => i.alias), ...fixed.map((f) => f.alias)]),
+      openings: new Set(openings.map((o) => o.alias)),
+      zones: new Set(zones.map((z) => z.id)),
+      wallCount: room.floorPolygon.length,
+      anchors: new Map(a5Instances.map((i) => [i.alias, i.allowedAnchors])),
+      curtains: new Set(a5Instances.filter((i) => CURTAIN_CATEGORIES.has(i.category)).map((i) => i.alias)),
+    };
+    const map = {
+      alias: new Map<string, string>([...instances.map((i) => [i.alias, i.requestId] as const), ...fixed.map((f) => [f.alias, f.item.id] as const)]),
+      opening: new Map(openings.map((o) => [o.alias, o.id])),
+      zone: new Map(zones.map((z) => [z.id, z.polygon])),
+    };
+    const rows: RelationItemRow[] = a5Instances.map((i) => ({
+      alias: i.alias, slot: i.slotId, category: i.category, anchor: i.primaryAnchor, allowedAnchors: i.allowedAnchors, sizeM: i.sizeM.map((v) => Math.round(v * 100) / 100),
+    }));
+
+    // AI-07 E6b: one bad relation costs that relation (or a field of it); only a mostly unusable answer uses the retry budget.
+    const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
+    const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map, code.relations);
+    // AI-07 E10c: one or two items accept whatever survives (a5MinUsableShare); a missing item is defaulted to bare by `translate`.
+    const a5Parser = relationsParserTolerant(sets, { minUsableShare: a5MinUsableShare(sets.items.size), max: 64 });
+    let usable = 0; // of the last parse the runner accepted (the parser's own count, before `conformRelations`)
+    const parse = (json: unknown): RelationsParse => {
+      const raw = a5Parser(json);
+      usable = usableRelations(raw);
+      return conformRelations(raw, build, aliasOfRequest);
+    };
+    const messageBase = () => ({
+      style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
+      fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), brief: input.brief,
+    });
+    // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
+    const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)
+      ? planRelationChunks(rows.map((r) => ({ alias: r.alias, slotId: r.slot, category: r.category })), { maxItems: this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS })
+      : null;
+    let chunkExtras: { chunks?: RelationChunkStats[]; foreign?: number; splitClosures?: number; cycleBreaks?: number } = {};
+    let a5: RelationsParse;
+    if (a5Instances.length === 0) {
+      // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
+      a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
+    } else if (!chunkPlan || chunkPlan.chunks.length < 2) {
+      a5 = await runner.run({
+        feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
+        // AI-17 (rev 2 item 2): the solve after A5 keeps its own time; A5 never eats it.
+        reserveMs: this.solveReserveMs(),
+        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        messages: relationsMessage({ ...messageBase(), items: rows }),
+        parse,
+      });
+    } else {
+      const chunked = await this.relationsInChunks(runner, chunkPlan.chunks, { rows, sets, messageBase: messageBase(), build, aliasOfRequest });
+      a5 = chunked.parse;
+      usable = chunked.usable;
+      chunkExtras = { chunks: chunked.chunks, foreign: chunked.parse.foreign ?? 0, splitClosures: chunkPlan.splitClosures, cycleBreaks: chunked.cycleBreaks };
+    }
+    const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
+    const logs: RelationsParse[] = [a5];
+    try {
+      this.ports.observe?.relations?.({
+        a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
+        nullItemDrops: a5.nullItemDrops, bare: a5.bare, belowFloor: a5Instances.length > 0 && usable < Math.ceil(a5Instances.length * 0.5) ? 1 : 0,
+        ...chunkExtras,
+      });
+    } catch { /* an observer never fails a proposal */ }
+
+    const solve = async (rels: ReadonlyMap<string, RelationAlias>, exclude: ReadonlySet<string> = new Set()) => {
+      const built = this.translate([...rels.values()], instances.filter((i) => !exclude.has(i.alias)), map, code.relations);
+      for (const bad of built.notAllowed) {
+        if (!preSolveUnplaced.some((u) => u.itemId === bad.requestId)) {
+          preSolveUnplaced.push({ slotId: bad.slotId, itemId: bad.requestId, category: bad.category, reason: 'ANCHOR_NOT_ALLOWED', issueCodes: [] });
+        }
+      }
+      const solverInput: LayoutInput = {
+        room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
+        relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
+      };
+      const timed = async (layoutInput: LayoutInput) => {
+        const started = this.clock.now();
+        const result = await this.ports.layout.run(layoutInput);
+        return { solverInput: layoutInput, result, solveMs: this.clock.now() - started };
+      };
+      const plain = await timed(solverInput);
+      // AI-16 A (rev 2 item 7): the seat-TV pair check on the translated relations of every solve (first, repair-merged, neutral),
+      // in code, before the solver; `solveLayout` itself never rewrites a model field. Moved instances are never edited. With a
+      // re-target both inputs are solved and the re-targeted one is kept only when every changed pair ends inside the viewing band
+      // facing its TV (`viewingOf`) and the model's own does not place more (`keepLayoutSolve`: more placed items, never fewer
+      // essentials), so the pair rule can never cost an item or leave a seat turned away. The kept input is what the eval captures.
+      // AI-18 EXT (rev 2 item 6): then a wall-less seat the kept solve left outside the band floats in front of its TV (one more
+      // solve, kept only when every change is in the band, nothing placed or essential is lost and group cohesion improves);
+      // `retargetSeats` holds both rules (shared with the eval seat metrics).
+      // Review fix 3: an extra solve is skipped when less than `repairMinMs` is left (the optional repair's own floor), and
+      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of all. AI-17 (rev 2 item 2): nor with
+      // less than one solve reserve left.
+      const parsed = LayoutRelationsSchema.safeParse(built.relations);
+      const chosen = await retargetSeats(plain, parsed.success ? parsed.data : undefined, {
+        solve: timed,
+        canSolve: () => runner.timeLeftMs() >= Math.max(this.options.repairMinMs, this.solveReserveMs()),
+        keep: (next, current) => keepLayoutSolve(next, current),
+        locked: new Set(instances.filter((i) => i.moved).map((i) => i.requestId)),
+      });
+      return { ...chosen, built };
+    };
+    // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
+    // arbitrary wall without a rail): that item leaves every later solve and stays unplaced with its error, and the rest is
+    // solved again right away, before the repair decision, so the model items keep their repair chance (review F3).
+    let first = await solve(byItem);
+    const broken = new Map<string, { inst: Instance; codes: string[] }>();
+    for (const e of first.result.relationErrors) {
+      const inst = e.itemId && codeIds.has(e.itemId) ? instances.find((i) => i.requestId === e.itemId) : undefined;
+      if (inst) broken.set(inst.alias, { inst, codes: [...(broken.get(inst.alias)?.codes ?? []), e.code] });
+    }
+    const excluded = new Set(broken.keys());
+    if (excluded.size > 0) {
+      for (const { inst, codes } of broken.values()) {
+        preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'INVALID_RELATION', issueCodes: [...new Set(codes)].slice(0, 6) });
+      }
+      first = await solve(byItem, excluded);
+    }
+    let best = first;
+    let repairSkipped = false;
+
+    // Code-placed items never ask for a paid repair that cannot help them (review M2b).
+    const needsRepair = (r: LayoutResult) =>
+      r.unplaced.some((u) => isRepairableReason(u.reason) && !codeIds.has(u.itemId))
+      || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code) && !(e.itemId && codeIds.has(e.itemId)));
+    if (first.result.status !== 'COMPLETE' && first.result.status !== 'BASELINE_BLOCKED' && needsRepair(first.result)) {
+      // AI-17b (rev 2 item 5): the repair keeps the solve reserve too (its own floor plus the reserve must be left).
+      const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400, reserveMs: this.solveReserveMs() };
+      let patched: RelationsParse | null = null;
+      if (await runner.canRepair(repairSpec)) {
+        const lines = this.repairLines(first.result, a5Instances, byItem);
+        // The repair is optional: an empty or fully dropped patch is "no patch", never a failure.
+        const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
+        patched = await runner.run({
+          feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400, reserveMs: this.solveReserveMs(),
+          systemPrefix: repairPrefix, schema: repairProvider.schema as Record<string, unknown>,
+          messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: (json) => conformRelations(repairParser(json), build, aliasOfRequest),
+        }, true);
+      }
+      if (!patched) repairSkipped = true;
+      else {
+        logs.push(patched);
+        const merged = new Map(byItem);
+        // A patch entry the parser trimmed down to `{ item }` lost its content: it must not erase the model's first relation.
+        const emptied = new Set(patched.trimmed.map((t) => t.item));
+        for (const r of patched.relations) if (Object.keys(r).length > 1 || !emptied.has(r.item)) merged.set(r.item, r);
+        const check = this.translate([...merged.values()], instances.filter((i) => !excluded.has(i.alias)), map, code.relations);
+        if (!LayoutRelationsSchema.safeParse(check.relations).success) repairSkipped = true;
+        else {
+          const second = await solve(merged, excluded);
+          if (keepLayoutSolve(second, first)) best = second;
+        }
+      }
+    }
+    // Still invalid after the repair round: neutralise the offending model relations (pure code) and solve once more.
+    if (best.result.status === 'INVALID_INPUT' && best.result.relationErrors.length > 0) {
+      const neutral = new Map<string, RelationAlias>(byItem);
+      for (const e of best.result.relationErrors) {
+        const inst = e.itemId ? a5Instances.find((i) => i.requestId === e.itemId) : undefined;
+        if (inst) neutral.set(inst.alias, { item: inst.alias });
+      }
+      const again = await solve(neutral, excluded);
+      if (keepLayoutSolve(again, best, true)) best = again;
+    }
+    // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
+    try {
+      this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs, operationId: input.operationId });
+    } catch { /* an observer never fails a proposal */ }
+    const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
+    return {
+      result: best.result, repairSkipped,
+      // AI-20a (rule 1): the kept solve's relations, so no suggestion touches an existing item a new item refers to.
+      relations: best.solverInput.relations,
+      // AI-16 A (rev 2 item 9): the warning follows the final best solve only; the pair ids are the TV and its seat.
+      tvRetargeted: [...new Set(best.retargeted.flatMap((c) => [c.tv, c.seat]))],
+      // A DUPLICATE drop is left out: the item's first relation was applied, so nothing of it was discarded.
+      relationLog: {
+        dropped: requestIds(logs.flatMap((l) => l.dropped.filter((d) => d.code !== 'DUPLICATE').map((d) => d.item))),
+        trimmed: requestIds(logs.flatMap((l) => l.trimmed.map((t) => t.item))),
+      },
+    };
+  }
+
+  /**
+   * AI-17b (spec B3-B5 + rev 2): the relations stage as parallel chunks. Every chunk gets the unchanged prefix and the full request
+   * (room, zones, fixed, style, brief) with only its own `items`, plus `part: { rule, others }` naming the other chunks' items, which
+   * it may reference but never place; its parser accepts only its own aliases (another chunk's alias as `item` is counted as
+   * `foreign`), references every A5 alias and the fixed items, with the usability floor of its own size. A failed chunk leaves its
+   * items without a relation (`forgotten`; `translate` places them bare) while the usable share over ALL items still meets
+   * `a5MinUsableShare(n)`; otherwise, or when every chunk failed, the proposal fails `RETRIES_EXHAUSTED` as an unusable answer does
+   * today. The merged relations pass the cross-chunk cycle breaker before the solve.
+   */
+  private async relationsInChunks(
+    runner: StageRunner, chunks: readonly string[][],
+    ctx: {
+      rows: readonly RelationItemRow[]; sets: TolerantSets; messageBase: Omit<Parameters<typeof relationsMessage>[0], 'items' | 'part'>;
+      build: (rels: readonly RelationAlias[]) => { relations: { items: Record<string, unknown>[] } };
+      aliasOfRequest: ReadonlyMap<string, string>;
+    },
+  ): Promise<{ parse: RelationsParse; usable: number; chunks: RelationChunkStats[]; cycleBreaks: number }> {
+    const n = ctx.rows.length;
+    const usableOf = new Array<number>(chunks.length).fill(0);
+    const specs = chunks.map((aliases, ci) => {
+      const own = new Set(aliases);
+      const items = ctx.rows.filter((r) => own.has(r.alias));
+      const others = ctx.rows.filter((r) => !own.has(r.alias)).map((r) => ({ alias: r.alias, category: r.category, anchor: r.anchor, sizeM: r.sizeM }));
+      const parser = relationsParserTolerant(
+        { ...ctx.sets, items: own, foreign: new Set(others.map((o) => o.alias)) },
+        { minUsableShare: a5MinUsableShare(own.size), max: 64 },
+      );
+      return {
+        feature: 'relations' as const, effort: 'low' as const, firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low' as const,
+        typicalInputTokens: Math.min(5200, Math.max(3200, 2600 + 60 * items.length + 20 * others.length)),
+        reserveMs: this.solveReserveMs(),
+        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        messages: relationsMessage({ ...ctx.messageBase, items, part: { others } }),
+        parse: (json: unknown): RelationsParse => {
+          const raw = parser(json);
+          usableOf[ci] = usableRelations(raw);
+          return conformRelations(raw, ctx.build, ctx.aliasOfRequest);
+        },
+      };
+    });
+    const group = await runner.runGroup(specs, { reserveMs: this.solveReserveMs() });
+    const ok = group.results.map((r, i) => ({ r, i })).filter((x): x is { r: RelationsParse; i: number } => x.r !== null);
+    const usable = ok.reduce((sum, x) => sum + usableOf[x.i]!, 0);
+    const stats: RelationChunkStats[] = group.calls.map((c, i) => ({
+      items: chunks[i]!.length, others: n - chunks[i]!.length, outcome: c.outcome, ms: c.ms, maxTokens: c.maxTokens,
+      ...(c.retryReason ? { retryReason: c.retryReason } : {}), ...(c.failReason ? { failReason: c.failReason } : {}),
+    }));
+    if (ok.length === 0 || usable < Math.ceil(n * a5MinUsableShare(n))) {
+      // Review fix 3: the eval sees the chunks of a failed group too (per-chunk times and reasons).
+      try {
+        this.ports.observe?.relations?.({
+          a5Items: n, dropped: ok.reduce((s, x) => s + x.r.dropped.length, 0), trimmed: 0, forgotten: n - ok.reduce((s, x) => s + chunks[x.i]!.length, 0),
+          nullItemDrops: 0, bare: 0, belowFloor: 1, chunks: stats, foreign: ok.reduce((s, x) => s + (x.r.foreign ?? 0), 0), splitClosures: 0, cycleBreaks: 0,
+        });
+      } catch { /* an observer never fails a proposal */ }
+      throw new AiProposalFailedException('RETRIES_EXHAUSTED');
+    }
+    const chunkOf = new Map(chunks.flatMap((aliases, ci) => aliases.map((a) => [a, ci] as const)));
+    const broken = breakCrossChunkCycles(ok.flatMap((x) => x.r.relations), chunkOf);
+    const failedAliases = group.results.flatMap((r, i) => (r === null ? chunks[i]! : []));
+    const parse: RelationsParse = {
+      relations: broken.relations,
+      dropped: ok.flatMap((x) => x.r.dropped),
+      trimmed: [...ok.flatMap((x) => x.r.trimmed), ...broken.trimmed],
+      forgotten: [...ok.flatMap((x) => x.r.forgotten), ...failedAliases],
+      nullItemDrops: ok.reduce((s, x) => s + x.r.nullItemDrops, 0),
+      bare: ok.reduce((s, x) => s + x.r.bare, 0),
+      foreign: ok.reduce((s, x) => s + (x.r.foreign ?? 0), 0),
+    };
+    return { parse, usable, chunks: stats, cycleBreaks: broken.trimmed.length };
+  }
+
+  /** Aliases to real ids; the anchor of every request follows from its relation; unusable anchors drop the item. */
+  private translate(
+    rels: readonly RelationAlias[],
+    instances: readonly Instance[],
+    map: { alias: Map<string, string>; opening: Map<string, string>; zone: Map<string, [number, number][]> },
+    code: ReadonlyMap<string, CodeRelation> = new Map(),
+  ) {
+    const id = (alias: string) => map.alias.get(alias) ?? alias;
+    const byAlias = new Map(rels.map((r) => [r.item, r]));
+    const usedZones = new Set<string>();
+    const requests: LayoutRequest[] = [];
+    const items: Record<string, unknown>[] = [];
+    const notAllowed: Instance[] = [];
+    for (const inst of instances) {
+      const fromCode = code.get(inst.alias);
+      if (fromCode) {
+        // AI-07 E6c: a server relation in real ids; a curtain hangs on its window (WALL), a spot keeps its own anchor.
+        const anchor: AnchorType = fromCode.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
+        if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
+        requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor, ...importanceOfInstance(inst) });
+        if (fromCode.zone) usedZones.add(fromCode.zone);
+        items.push({ item: inst.requestId, ...fromCode });
+        continue;
+      }
+      const r = byAlias.get(inst.alias);
+      const anchor: AnchorType = r?.onSurface ? 'SURFACE' : r?.above ? 'CEILING' : r?.onWindow ? 'WALL' : inst.moved ? inst.moved.anchor : inst.primaryAnchor;
+      if (!inst.allowedAnchors.includes(anchor)) { notAllowed.push(inst); continue; }
+      requests.push({ itemId: inst.requestId, productId: inst.productId, variantId: inst.variantId, assetVersion: inst.assetVersion, anchor, ...importanceOfInstance(inst) });
+      if (!r) { items.push({ item: inst.requestId }); continue; }
+      if (r.zone) usedZones.add(r.zone);
+      if (r.centeredOn?.type === 'zone') usedZones.add(r.centeredOn.zoneId);
+      items.push({
+        item: inst.requestId,
+        ...(r.against ? { against: r.against } : {}),
+        ...(r.centeredOn ? { centeredOn: r.centeredOn.type === 'item' ? { type: 'item', itemId: id(r.centeredOn.itemId) } : r.centeredOn } : {}),
+        ...(r.facing ? { facing: id(r.facing) } : {}),
+        ...(r.beside ? { beside: { itemId: id(r.beside.itemId), side: r.beside.side, ...(r.beside.gapM !== undefined ? { gapM: r.beside.gapM } : {}) } } : {}),
+        ...(r.under ? { under: r.under.map(id) } : {}),
+        ...(r.onWindow ? { onWindow: map.opening.get(r.onWindow) ?? r.onWindow } : {}),
+        ...(r.above ? { above: id(r.above) } : {}),
+        ...(r.onSurface ? { onSurface: id(r.onSurface) } : {}),
+        ...(r.zone ? { zone: r.zone } : {}),
+      });
+    }
+    const zones = [...usedZones].filter((z) => map.zone.has(z)).map((z) => ({ id: z, polygon: map.zone.get(z)! }));
+    return { requests, relations: { zones, items }, notAllowed };
+  }
+
+  private repairLines(result: LayoutResult, instances: readonly Instance[], relations: ReadonlyMap<string, RelationAlias>) {
+    const byRequest = new Map(instances.map((i) => [i.requestId, i]));
+    const aliasOf = (requestId: string) => byRequest.get(requestId)?.alias;
+    const failing: RepairLine[] = [];
+    const seen = new Set<string>();
+    const add = (itemId: string, reason: string, codes: string[]) => {
+      const inst = byRequest.get(itemId);
+      if (!inst || seen.has(itemId) || failing.length >= 12) return;
+      seen.add(itemId);
+      const blockers = result.validation.issues.filter((i) => i.itemIds.includes(itemId)).slice(0, 4)
+        .map((i) => ({ code: i.code, with: i.itemIds.filter((x) => x !== itemId).map(aliasOf).find((a): a is string => !!a) ?? 'room' }));
+      failing.push({ alias: inst.alias, category: inst.category, sizeM: inst.sizeM.map((v) => Math.round(v * 100) / 100), reason, issueCodes: codes.slice(0, 6), blockers, relation: relations.get(inst.alias) ?? { item: inst.alias } });
+    };
+    for (const u of result.unplaced) if (isRepairableReason(u.reason)) add(u.itemId, u.reason, u.issueCodes);
+    for (const e of result.relationErrors) if (e.itemId && !NOT_REPAIRABLE_ERRORS.has(e.code)) add(e.itemId, 'INVALID_RELATION', [e.code]);
+    const wanted = new Set(failing.flatMap((f) => {
+      const rel = relations.get(f.alias);
+      return rel ? [rel.facing, rel.above, rel.onSurface, rel.beside?.itemId, ...(rel.under ?? [])].filter((x): x is string => !!x && x.startsWith('a')) : [];
+    }));
+    const related = [...wanted].filter((a) => relations.has(a) && !seen.has(byRequest.get(instances.find((i) => i.alias === a)?.requestId ?? '')?.requestId ?? '')).slice(0, 12).map((a) => relations.get(a));
+    return { failing, related };
+  }
+
+  // ── response ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private respond(s: {
+    input: PipelineInput;
+    brief: Brief | null;
+    scene: SceneDocument;
+    picks: Pick[];
+    finalPicks: Pick[];
+    rationale: ReadonlyMap<string, { reason: RationaleReason; note: string | null }>;
+    dropped: ReadonlyMap<string, DroppedSlot>;
+    plan: { slots: PlanSlot[] };
+    downgrades: NonNullable<ProposalCore['band']>['downgrades'];
+    placedIds: string[];
+    placedBySlot: ReadonlyMap<string, string[]>;
+    result: LayoutResult | null;
+    instanceOf: ReadonlyMap<string, Instance>;
+    preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[];
+    repairSkipped: boolean;
+    relationLog: RelationLog;
+    evaluated: { validation: ValidationResult; cost: CostSummary };
+    addedTotal: number;
+    openingResizes: OpeningResize[];
+    overCapacity: boolean;
+    tvRetargeted: string[];
+  }): ProposalCore {
+    const { input, brief } = s;
+    const mode = input.mode;
+    const slots: ProposalCore['slots'] = [];
+    const unplaced: ProposalCore['unplaced'] = [];
+    const pickBySlot = new Map(s.picks.map((p) => [p.slot.slotId, p]));
+    const requestSlot = new Map([...s.instanceOf.values()].map((i) => [i.requestId, i]));
+
+    for (const slot of [...input.pinned.map((_, i) => `p${i + 1}`).map((id) => pickBySlot.get(id)!.slot), ...s.plan.slots]) {
+      const pick = pickBySlot.get(slot.slotId);
+      const gone = s.dropped.get(slot.slotId);
+      const base = { slotId: slot.slotId, layer: slot.layer, category: slot.category };
+      if (!pick) {
+        slots.push({ ...base, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
+        unplaced.push({ slotId: slot.slotId, itemId: null, category: slot.category, reason: gone?.reason ?? 'NO_MATCH', ...(gone?.cause ? { cause: gone.cause } : {}), issueCodes: [] });
+        continue;
+      }
+      const c = candidateOf(pick);
+      const filled = { ...base, productId: c.id, variantId: variantIdOf(pick), unitPrice: unitPriceOf(pick), rationale: s.rationale.get(slot.slotId) ?? null };
+      // AI-07 E6d: `matched` follows the product actually chosen (after a budget downgrade too), not the query that found it.
+      const wish = slot.kind === 'SURFACE' && slot.wishColours?.length ? { wish: { colours: [...slot.wishColours], matched: meetsWish(c.colour, slot.wishColours) } } : {};
+      if (slot.kind === 'SURFACE' || slot.openingId) { slots.push({ ...filled, status: 'FINISH', itemIds: [], ...targetOf(slot), ...wish }); continue; }
+      if (mode === 'PICK_ONLY') { slots.push({ ...filled, status: 'PICKED', itemIds: [] }); continue; }
+      const itemIds = s.placedBySlot.get(slot.slotId) ?? [];
+      slots.push({ ...filled, status: itemIds.length > 0 ? 'PLACED' : 'UNPLACED', itemIds });
+    }
+    for (const dropSlot of s.dropped.values()) {
+      if (slots.some((x) => x.slotId === dropSlot.slotId)) continue;
+      slots.push({ slotId: dropSlot.slotId, layer: dropSlot.layer, category: dropSlot.category, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
+      unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, ...(dropSlot.cause ? { cause: dropSlot.cause } : {}), issueCodes: [] });
+    }
+    for (const u of s.preSolveUnplaced) unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes });
+    for (const u of s.result?.unplaced ?? []) {
+      const inst = requestSlot.get(u.itemId);
+      if (!inst) continue;
+      unplaced.push({ slotId: inst.slotId, itemId: u.itemId, category: inst.category, reason: u.reason, issueCodes: u.issueCodes });
+    }
+    const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
+    if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
+    if (s.overCapacity) warnings.push({ code: ROOM_OVER_CAPACITY, itemIds: [] });
+    if (s.tvRetargeted.length > 0) warnings.push({ code: TV_RETARGETED, itemIds: s.tvRetargeted.slice(0, 20) });
+    // AI-07 E6b diagnostics: request ids whose relation the tolerant parser discarded or trimmed (capped; not a metric source).
+    if (s.relationLog.dropped.length > 0) warnings.push({ code: 'RELATION_DROPPED', itemIds: s.relationLog.dropped.slice(0, 20) });
+    if (s.relationLog.trimmed.length > 0) warnings.push({ code: 'RELATION_TRIMMED', itemIds: s.relationLog.trimmed.slice(0, 20) });
+
+    const roomType = brief?.roomType ?? null;
+    const style = brief?.style ?? [];
+    const fallbackTitle = roomType ? `${ROOM_TYPE_LABEL_TR[roomType]} · ${style[0] ?? 'öneri'}` : 'Yerleşim önerisi';
+    const placedSet = new Set(s.placedIds);
+    return {
+      designId: input.designId,
+      baseVersion: input.baseVersion,
+      mode,
+      summary: { roomType, style: [...style], title: (brief ? safeNote(brief.summary, 200) : null) ?? fallbackTitle },
+      scene: s.scene,
+      aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
+      cost: s.evaluated.cost as unknown as ProposalCore['cost'],
+      // AI-14 review S5 (AI-16 E): the real added total (per m2/L finishes priced by `summarizeCost`), with or without a band.
+      addedTotalTry: s.addedTotal,
+      band: input.priceBand ? {
+        min: input.priceBand.min, max: input.priceBand.max, proposalTotal: s.addedTotal, withinMax: true,
+        belowMin: s.addedTotal < input.priceBand.min, downgrades: s.downgrades,
+      } : null,
+      slots,
+      unplaced,
+      warnings,
+      unlitFixtureItemIds: s.result?.unlitFixtureItemIds ?? [],
+      // AI-07 E6e: display text only (sanitised, at most 5); it never reaches a prompt. PLACE_ONLY has no brief: [].
+      unmet: unmetOf(brief, brief?.slots.map((x) => x.category) ?? []),
+      // AI-07 E6f: suggestions the user approves in the editor; the room and the scene above are unchanged by them.
+      openingResizes: s.openingResizes,
+    };
+  }
+}

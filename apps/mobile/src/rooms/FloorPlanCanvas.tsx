@@ -1,9 +1,9 @@
-import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedProps, useAnimatedReaction, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
 import { RotateCcw } from 'lucide-react-native';
@@ -12,12 +12,14 @@ import { colors } from '../theme';
 import { Button, IconButton } from '../ui';
 import { MIN_WIDTH } from '../capture/openingEdits';
 import { formatLength, wallHitAtPoint } from './configurator';
-import { arrowHead, canvasMatrix, labelMatrix, offsetDimensionPoints, panOffset, pinchScale, screenToPlan, spanHandleHit, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallFocusCamera, wallLabelLayout, wallStartArrow, type SpanGeometry } from './canvasTransform';
+import {
+  arrowHead, canvasMatrix, fitCamera, freeformFrame, gestureCamera, IDENTITY_CAMERA, offsetDimensionPoints, screenToPlan, spanHandleHit,
+  visibleBounds, wallAlongAtScreen, wallBadgePoint, wallBadgeRadius, wallBadgeVisible, wallFocusCamera, wallLabelLayout, wallStartArrow,
+  type CanvasCamera, type SpanGeometry,
+} from './canvasTransform';
 
 const W = 600;
 const H = 480;
-const AnimatedGroup = Animated.createAnimatedComponent(G);
-const web = Platform.OS === 'web';
 /** The reset overlay's corner: a 44 pt button 4 pt from the edges. */
 const RESET_CORNER = 48;
 /** P3-2f8c: a touch within 24 pt of a bar point (a 48 pt target) grabs it; a drag starts after 6 pt of movement. */
@@ -27,27 +29,10 @@ export type SpanHandleTarget = 'start' | 'end' | 'body';
 /** P3-2g-g D1/D2/D4: a marked end of a wall being added: filled when snapped, an outline when free, with its number. */
 export interface FreeMark { point: Vec2; snapped?: boolean; label?: string }
 
-/**
- * P3-2f8b (§4.4): never animate `fontSize` or `fontWeight` (or any prop react-native-svg folds into `font`) through
- * `useAnimatedProps` on a react-native-svg element: on iOS the static `font` object overrides it. The label's size is a
- * plain prop, and a wrapping group scaled by `matrix` (1/zoom about the anchor) keeps it 14 pt on screen.
- */
-const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width, zoom, tx, ty, danger, index }: {
-  start: Vec2; end: Vec2; inwardNormal: Vec2; corners: Vec2[]; text: string; scale: number; width: number;
-  zoom: SharedValue<number>; tx: SharedValue<number>; ty: SharedValue<number>; danger: boolean; index: number;
-}) {
-  const props = useAnimatedProps<{ transform?: string; matrix?: number[] }>(() => {
-    const matrix = canvasMatrix({ scale: zoom.value, offset: [tx.value, ty.value] }, { width, height: width * H / W, viewBoxWidth: W, viewBoxHeight: H });
-    const bounds = { left: -matrix[4] / zoom.value, top: -matrix[5] / zoom.value, right: (W - matrix[4]) / zoom.value, bottom: (H - matrix[5]) / zoom.value };
-    const label = labelMatrix(wallLabelLayout(start, end, inwardNormal, corners, text.length, scale, W / width, zoom.value, bounds), zoom.value);
-    return web ? { transform: `matrix(${label.join(' ')})` } : { matrix: label };
-  });
-  return <AnimatedGroup testID={`wall-label-group-${index}`} animatedProps={props}>
-    <SvgText testID={`wall-label-${index}`} x={0} y={0} fontSize={14 * W / width} textAnchor="middle" alignmentBaseline="middle"
-      fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
-  </AnimatedGroup>;
-});
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
+/** The camera: fitted to the closed freeform plan, the untransformed view, or set by pinch/pan (and by a wall focus). */
+type CameraView = 'fit' | 'grid' | CanvasCamera;
+
+type PlanProps = {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -126,26 +111,55 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   onMultiTouch?: (active: boolean) => void;
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
-}) {
+};
+
+/** Everything the static drawing needs; the camera-dependent labels and gestures stay in `FloorPlanCanvas`. */
+type DrawingProps = Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed' | 'focusWall' | 'preferWall' | 'onMiss' | 'onFreePoint' | 'spanHandles' | 'onMultiTouch'> & {
+  closed: boolean; scale: number; ox: number; oz: number; labelFontSize: number; width: number; committedZoom: number;
+  /** The span being edited with handles (zoomable only), and the bar being dragged. */
+  spanGeometry: SpanGeometry | null; handleWall?: WallSegment; activeHandle: SpanHandleTarget | null;
+};
+
+function planWalls(points: Vec2[], closed: boolean) {
+  return points.length >= 2 ? wallsOf(points).filter((wall) => closed || wall.index < points.length - 1) : [];
+}
+
+/**
+ * The camera is React state and the whole plan, labels included, is drawn from it in one render, so the labels can
+ * never drift from the walls (AI-13c). The static drawing is memoised, so a gesture frame only re-renders the transform
+ * and the labels. The span-handle gesture runs on the UI thread and reads a shared-value mirror of the camera.
+ */
+export function FloorPlanCanvas({
+  document, freeform = false, closed = true, invalidEdges, selectedWall, onPoint, onWall, onFreePoint, preferWall, onMiss,
+  zoomable = false, focusWall, spanHandles, onMultiTouch, ...drawing
+}: PlanProps) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
-  const multiTouch = useSharedValue(false);
-  const zoom = useSharedValue(1);
-  const zoomStart = useSharedValue(1);
-  const tx = useSharedValue(0);
-  const ty = useSharedValue(0);
-  const panX = useSharedValue(0);
-  const panY = useSharedValue(0);
-  const reducedMotion = useReducedMotion();
-  // P3-2f7e: the zoom after the last pinch, focus or reset; screen-sized drawings are divided by it (F7).
+  const points = document.floorPolygon;
+  const zoomGestures = freeform || zoomable;
+  const canFit = freeform && closed && points.length >= 3;
+  // A plan that arrives closed (an AI draft, a mode switch) opens fitted; drawing from scratch keeps the grid.
+  const [view, setView] = useState<CameraView>(() => canFit ? 'fit' : 'grid');
+  const [wasClosed, setWasClosed] = useState(closed);
+  // P3-2f7e: the zoom after the last pinch, focus or reset; screen-sized drawings are divided by it (F7). It is state of its
+  // own, committed when a pinch ends, so a pinch does not redraw the plan on every frame.
   const [committedZoom, setCommittedZoom] = useState(1);
-  const [cameraChanged, setCameraChanged] = useState(false);
   // While true, a width change re-applies the last focus; a pinch or pan by the user ends it.
   const followFocus = useSharedValue(false);
   const appliedFocus = useRef<number | undefined>(undefined);
   const previousWidth = useRef(width);
-  const zoomGestures = freeform || zoomable;
-  const points = document.floorPolygon;
+  // Gesture bookkeeping only (read in JS callbacks, never rendered). Pinch and pan share one start camera; when one
+  // starts while the other runs, the start is rebased on the current camera and the other's progress so far.
+  const multiTouch = useSharedValue(false);
+  const gestureStart = useSharedValue<CanvasCamera>(IDENTITY_CAMERA);
+  const focal = useSharedValue<Vec2>([0, 0]);
+  const factor = useSharedValue(1);
+  const factorBase = useSharedValue(1);
+  const translation = useSharedValue<Vec2>([0, 0]);
+  const translationBase = useSharedValue<Vec2>([0, 0]);
+  const lastCamera = useSharedValue<CanvasCamera>(IDENTITY_CAMERA);
+  const pinchActive = useSharedValue(false);
+  const panActive = useSharedValue(false);
   const xs = points.map((p) => p[0]);
   const zs = points.map((p) => p[1]);
   const minX = freeform ? 0 : Math.min(0, ...xs);
@@ -155,44 +169,58 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   const labelFontSize = 14 * W / width;
   const labelPaddingX = labelFontSize * 0.65 * 7 + 10 + 4 * W / width;
   const labelPaddingY = labelFontSize * 1.2 + 10 + 4 * W / width;
-  const scale = freeform ? 40 : Math.min((W - 2 * labelPaddingX) / (spanX + 0.7), (H - 2 * labelPaddingY) / (spanZ + 0.7));
-  const ox = freeform ? 0 : (W - spanX * scale) / 2 - minX * scale;
-  const oz = freeform ? 0 : (H - spanZ * scale) / 2 - minZ * scale;
-  // P3-2f8b (R4): stable inputs, so the label mappers are not restarted on every render of the editor.
-  const viewport = useMemo(() => ({ width, height: width * H / W, viewBoxWidth: W, viewBoxHeight: H }), [width]);
+  // Freeform keeps the fixed 15 × 12 m grid unless the plan (e.g. an AI draft) is larger; then the grid grows to fit.
+  const frame = freeformFrame(points, W, H);
+  const scale = freeform ? frame.pixelsPerMetre : Math.min((W - 2 * labelPaddingX) / (spanX + 0.7), (H - 2 * labelPaddingY) / (spanZ + 0.7));
+  const ox = freeform ? frame.origin[0] : (W - spanX * scale) / 2 - minX * scale;
+  const oz = freeform ? frame.origin[1] : (H - spanZ * scale) / 2 - minZ * scale;
+  // P3-2f8b (R4): stable inputs, so the handle gesture is not rebuilt on every render of the editor.
+  const viewport = { width, height: width * H / W, viewBoxWidth: W, viewBoxHeight: H };
   const project = ([x, z]: Vec2): Vec2 => [ox + x * scale, oz + z * scale];
-  const walls = useMemo(() => (points.length >= 2 ? wallsOf(points).filter((wall) => closed || wall.index < points.length - 1) : []), [points, closed]);
-  const projectedCorners = useMemo(() => points.map(([x, z]): Vec2 => [ox + x * scale, oz + z * scale]), [points, ox, oz, scale]);
-  const wallEnds = useMemo(() => walls.map((wall): [Vec2, Vec2] => [
-    [ox + wall.start[0] * scale, oz + wall.start[1] * scale], [ox + wall.end[0] * scale, oz + wall.end[1] * scale],
-  ]), [walls, ox, oz, scale]);
+  // The padding is in screen-constant view-box units: room for the outward wall labels at any zoom.
+  const planFit = freeform && points.length >= 3
+    ? fitCamera({ left: ox + Math.min(...xs) * scale, right: ox + Math.max(...xs) * scale, top: oz + Math.min(...zs) * scale, bottom: oz + Math.max(...zs) * scale }, viewport, [labelPaddingX, labelPaddingY])
+    : IDENTITY_CAMERA;
+  const fitted = canFit ? planFit : IDENTITY_CAMERA;
+  const resolve = (current: CameraView): CanvasCamera => !zoomGestures || current === 'grid' ? IDENTITY_CAMERA : current === 'fit' ? fitted : current;
+  const camera = resolve(view);
+  // P3-2f7e (F11): the reset overlay shows while the camera is off its start.
+  const cameraChanged = camera.scale !== 1 || camera.offset[0] !== 0 || camera.offset[1] !== 0;
+  if (wasClosed !== closed) {
+    // Undo opens a fitted plan: freeze that view so nothing jumps under the user's finger. Clear goes back to the
+    // grid, so drawing a new outline behaves like a fresh session (closing it does not jump into a fitted view).
+    setWasClosed(closed);
+    if (!closed && view === 'fit') setView(points.length >= 3 ? planFit : 'grid');
+  }
+  // An empty plan (Clear, or undo down to nothing) always starts over on the plain grid.
+  if (freeform && !points.length && view !== 'grid') setView('grid');
+  const walls = planWalls(points, closed);
+  // The UI-thread span-handle gesture reads the camera from here (set after each render that changed it).
+  const cameraMirror = useSharedValue<CanvasCamera>(IDENTITY_CAMERA);
+  useEffect(() => { cameraMirror.set(camera); }, [camera.scale, camera.offset[0], camera.offset[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const tap = Gesture.Tap().enabled(!!onPoint || !!onWall || (closed && !!onFreePoint)).maxDistance(8).runOnJS(true).onBegin(() => { multiTouch.set(false); }).onTouchesDown((event) => { if (event.numberOfTouches > 1) multiTouch.set(true); }).onEnd((event, success) => {
     if (!success || multiTouch.get()) return;
     // P3-2f7e: a tap on the reset overlay (top-right 44 pt button, 4 pt inset) is not a plan tap.
     if (zoomable && cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
-    const point = screenToPlan([event.x, event.y], { scale: zoom.value, offset: [tx.value, ty.value] }, viewport, { origin: [ox, oz], pixelsPerMetre: scale });
+    const point = screenToPlan([event.x, event.y], camera, viewport, { origin: [ox, oz], pixelsPerMetre: scale });
     if (!closed) {
-      if (point[0] >= 0 && point[0] <= 15 && point[1] >= 0 && point[1] <= 12) onPoint?.(point);
+      if (point[0] >= frame.minX && point[0] <= frame.maxX && point[1] >= frame.minZ && point[1] <= frame.maxZ) onPoint?.(point);
     } else if (onFreePoint) {
-      onFreePoint(point, W / width / scale / zoom.value);
+      onFreePoint(point, W / width / scale / camera.scale);
     } else {
-      const hit = wallHitAtPoint(points, point, 22 * W / width / scale / zoom.value, preferWall);
-      if (hit) onWall?.(hit.index, hit.along, W / width / scale / zoom.value);
+      const hit = wallHitAtPoint(points, point, 22 * W / width / scale / camera.scale, preferWall);
+      if (hit) onWall?.(hit.index, hit.along, W / width / scale / camera.scale);
       else onMiss?.();
     }
   });
-  const pinch = Gesture.Pinch().enabled(zoomGestures).onStart(() => { zoomStart.value = zoom.value; followFocus.value = false; })
-    .onUpdate((event) => { zoom.value = pinchScale(zoomStart.value, event.scale); })
-    .onEnd(() => { if (zoomable) scheduleOnRN(setCommittedZoom, zoom.value); });
-  const pan = Gesture.Pan().enabled(zoomGestures).minPointers(2).averageTouches(true).onStart(() => { panX.value = tx.value; panY.value = ty.value; followFocus.value = false; }).onUpdate((event) => { const offset = panOffset([panX.value, panY.value], [event.translationX, event.translationY]); tx.value = offset[0]; ty.value = offset[1]; });
   // P3-2f8c: the span handles. The gesture reads plain captured geometry on the UI thread (never `wallsOf`); the
   // drag state lives in shared values, and only the dragged bar's look is React state (set on activate and finalize).
   const handleWall = zoomable && closed && spanHandles ? walls[spanHandles.wallIndex] : undefined;
   const handleOffset = spanHandles?.offset ?? Number.NaN, handleWidth = spanHandles?.width ?? Number.NaN;
-  const spanGeometry = useMemo((): SpanGeometry | null => (handleWall && handleWall.length >= MIN_WIDTH - 1e-9
+  const spanGeometry: SpanGeometry | null = handleWall && handleWall.length >= MIN_WIDTH - 1e-9
     && Number.isFinite(handleOffset) && Number.isFinite(handleWidth)
     ? { start: handleWall.start, dir: handleWall.dir, length: handleWall.length, offset: handleOffset, width: handleWidth, origin: [ox, oz], pixelsPerMetre: scale }
-    : null), [handleWall, handleOffset, handleWidth, ox, oz, scale]);
+    : null;
   const [activeHandle, setActiveHandle] = useState<SpanHandleTarget | null>(null);
   /** 0 idle, 1 a handle is touched (not yet moved 6 pt), 2 dragging. */
   const handleState = useSharedValue(0);
@@ -229,7 +257,6 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     twoFingers.set(false);
     onMultiTouch?.(false);
   }, [onMultiTouch, twoFingers]);
-  const planGestures = onMultiTouch ? Gesture.Simultaneous(tap, pinch, pan, touchWatch) : Gesture.Simultaneous(tap, pinch, pan);
   // JS side of the coalescing (R4): at most one call in flight; it takes the latest value. The gesture is rebuilt on
   // every render, so these call the current `onDrag`.
   const onDrag = spanHandles?.onDrag;
@@ -244,7 +271,7 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   };
   const handleCamera = () => {
     'worklet';
-    return { scale: zoom.value, offset: [tx.value, ty.value] as Vec2 };
+    return { scale: cameraMirror.value.scale, offset: cameraMirror.value.offset };
   };
   /** The dragged edge (or the body's start) under the first pointer, grab removed, clamped to the wall. */
   const dragValue = (geometry: SpanGeometry) => {
@@ -305,26 +332,37 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
       dragLatest.value = value;
       if (dragPending.value) return;
       dragPending.value = true;
-      scheduleOnRN(deliverDrag, target, W / width / scale / zoom.value);
+      scheduleOnRN(deliverDrag, target, W / width / scale / cameraMirror.value.scale);
     })
     .onFinalize(() => {
       const target = handleTarget.value;
       // R8: an ended or cancelled drag emits its last value once, so the span stays where the finger left it.
-      if (handleState.value === 2 && target && spanGeometry) scheduleOnRN(finishDrag, target, dragValue(spanGeometry), W / width / scale / zoom.value);
+      if (handleState.value === 2 && target && spanGeometry) scheduleOnRN(finishDrag, target, dragValue(spanGeometry), W / width / scale / cameraMirror.value.scale);
       else if (handleState.value === 2) scheduleOnRN(setActiveHandle, null);
       handleState.value = 0;
       handleTarget.value = null;
       lastSentCm.value = Number.NaN;
     });
-  // P3-2f7e (F11): the reset overlay shows while the camera is off its start.
-  useAnimatedReaction(() => zoom.value !== 1 || tx.value !== 0 || ty.value !== 0, (changed, previous) => {
-    if (changed !== previous) scheduleOnRN(setCameraChanged, changed);
-  });
-  // Transform the drawing within the SVG viewport, so pan can reveal walls beyond the initial grid.
-  const transform = useAnimatedProps<{ transform?: string; matrix?: number[] }>(() => {
-    const matrix = canvasMatrix({ scale: zoom.value, offset: [tx.value, ty.value] }, viewport);
-    return web ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
-  });
+  // Pinch zooms about its focal point and two-finger pan moves; they run together from one shared start camera.
+  // Whenever one starts or ends while the other may continue, the start is rebased on the last applied camera, so a
+  // finger lifting a frame early never undoes the other gesture's progress.
+  const rebase = () => { gestureStart.set(lastCamera.get()); factorBase.set(factor.get()); translationBase.set(translation.get()); };
+  const apply = () => {
+    const [tx, ty] = translation.get();
+    const [bx, by] = translationBase.get();
+    const next = gestureCamera(gestureStart.get(), factor.get() / factorBase.get(), focal.get(), [tx - bx, ty - by], viewport);
+    lastCamera.set(next);
+    setView(next);
+  };
+  const pinch = Gesture.Pinch().enabled(zoomGestures).runOnJS(true)
+    .onStart((event) => { followFocus.set(false); if (!panActive.get()) lastCamera.set(camera); factor.set(1); focal.set([event.focalX, event.focalY]); rebase(); pinchActive.set(true); })
+    .onUpdate((event) => { factor.set(event.scale); apply(); })
+    .onFinalize(() => { if (pinchActive.get()) { rebase(); pinchActive.set(false); if (zoomable) setCommittedZoom(lastCamera.get().scale); } });
+  const pan = Gesture.Pan().enabled(zoomGestures).minPointers(2).averageTouches(true).runOnJS(true)
+    .onStart(() => { followFocus.set(false); if (!pinchActive.get()) lastCamera.set(camera); translation.set([0, 0]); rebase(); panActive.set(true); })
+    .onUpdate((event) => { translation.set([event.translationX, event.translationY]); apply(); })
+    .onFinalize(() => { if (panActive.get()) { rebase(); panActive.set(false); } });
+  const planGestures = onMultiTouch ? Gesture.Simultaneous(tap, pinch, pan, touchWatch) : Gesture.Simultaneous(tap, pinch, pan);
   // P3-2f7e (F2): a focus token zooms onto its wall after layout; a width change (expand, keyboard) re-applies a focus
   // the user has not moved away from, else rescales the pan offset (screen points), so the same part stays in view.
   useEffect(() => {
@@ -334,25 +372,89 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     const wall = focusWall ? walls[focusWall.wall] : undefined;
     if (focusWall && wall?.length && (focusWall.nonce !== appliedFocus.current || (previous !== width && followFocus.get()))) {
       appliedFocus.current = focusWall.nonce;
-      const camera = wallFocusCamera(wall, { origin: [ox, oz], pixelsPerMetre: scale }, viewport);
-      const move = (value: number) => (reducedMotion ? value : withTiming(value, { duration: 250 }));
-      zoom.set(move(camera.scale));
-      tx.set(move(camera.offset[0]));
-      ty.set(move(camera.offset[1]));
+      const next = wallFocusCamera(wall, { origin: [ox, oz], pixelsPerMetre: scale }, viewport);
+      lastCamera.set(next);
+      setView(next);
       followFocus.set(true);
-      setCommittedZoom(camera.scale);
+      setCommittedZoom(next.scale);
       return;
     }
     if (previous !== width && previous > 0) {
-      tx.set(tx.get() * width / previous);
-      ty.set(ty.get() * width / previous);
+      setView((current) => (typeof current === 'object'
+        ? { ...current, offset: [current.offset[0] * width / previous, current.offset[1] * width / previous] }
+        : current));
     }
   }, [focusWall?.nonce, width]); // eslint-disable-line react-hooks/exhaustive-deps
   const resetCamera = () => {
-    zoom.set(1); tx.set(0); ty.set(0);
+    setView(canFit ? 'fit' : 'grid');
+    lastCamera.set(IDENTITY_CAMERA);
     followFocus.set(false);
     setCommittedZoom(1);
   };
+  const matrix = canvasMatrix(camera, viewport);
+  const bounds = visibleBounds(camera, viewport);
+  const corners = points.map(project);
+  return <View style={{ gap: 8 }}>
+    <GestureDetector gesture={Gesture.Race(handlePan, planGestures)}>
+      <View testID={freeform ? 'freeform-grid' : 'quick-preview'} accessibilityLabel={t('configurator.gridLabel')} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: W / H, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
+          <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`}><G testID="plan-camera" transform={`matrix(${matrix.join(' ')})`}>
+            {freeform && <PlanGrid scale={scale} ox={ox} oz={oz} {...gridExtent(frame, bounds, ox, oz, scale)} />}
+            <PlanDrawing document={document} closed={closed} invalidEdges={invalidEdges} selectedWall={selectedWall} scale={scale} ox={ox} oz={oz}
+              labelFontSize={labelFontSize} width={width} committedZoom={committedZoom} zoomable={zoomable}
+              spanGeometry={spanGeometry} handleWall={handleWall} activeHandle={activeHandle} {...drawing} />
+            {walls.map((wall) => {
+              const text = t('configurator.metres', { value: formatLength(wall.length, i18n.language) });
+              const placed = wallLabelLayout(project(wall.start), project(wall.end), wall.inwardNormal, corners, text.length, scale, W / width, camera.scale, bounds);
+              return <SvgText key={wall.index} testID={`wall-label-${wall.index}`} x={placed.x} y={placed.y} fontSize={placed.fontSize} textAnchor="middle" alignmentBaseline="middle"
+                fill={invalidEdges?.includes(wall.index) ? colors.danger : colors.ink[700]}>{text}</SvgText>;
+            })}
+          </G></Svg>
+        {zoomable && cameraChanged && <View testID="plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>
+          <IconButton testID="plan-reset-view" accessibilityLabel={t('configurator.resetView')} onPress={resetCamera}
+            icon={<RotateCcw size={20} color={colors.ink[950]} />} />
+        </View>}
+      </View>
+    </GestureDetector>
+    {freeform && <Button testID="canvas-reset-view" variant="ghost" accessibilityLabel={t('configurator.resetView')} onPress={resetCamera}>{t('configurator.resetView')}</Button>}
+  </View>;
+}
+
+/** Half-metre grid indices covering the frame and everything the camera shows (so a fitted or zoomed-out view has no blank edges). */
+function gridExtent(frame: { minX: number; maxX: number; minZ: number; maxZ: number }, bounds: { left: number; right: number; top: number; bottom: number }, ox: number, oz: number, scale: number) {
+  const cap = 400; // half-metre lines per axis; zoom is clamped, so this only guards degenerate input
+  const fromX = Math.max(-cap, Math.min(frame.minX * 2, Math.floor((bounds.left - ox) / scale * 2)));
+  const toX = Math.min(cap, Math.max(frame.maxX * 2, Math.ceil((bounds.right - ox) / scale * 2)));
+  const fromZ = Math.max(-cap, Math.min(frame.minZ * 2, Math.floor((bounds.top - oz) / scale * 2)));
+  const toZ = Math.min(cap, Math.max(frame.maxZ * 2, Math.ceil((bounds.bottom - oz) / scale * 2)));
+  return { fromX, toX, fromZ, toZ };
+}
+
+/** Memoised on whole half-metre indices, so a gesture frame re-renders the grid only when new lines come into view. */
+const PlanGrid = memo(function PlanGrid({ scale, ox, oz, fromX, toX, fromZ, toZ }: { scale: number; ox: number; oz: number; fromX: number; toX: number; fromZ: number; toZ: number }) {
+  const x1 = ox + fromX / 2 * scale;
+  const x2 = ox + toX / 2 * scale;
+  const z1 = oz + fromZ / 2 * scale;
+  const z2 = oz + toZ / 2 * scale;
+  const line = (i: number) => ({ stroke: i % 2 ? colors.ink[100] : colors.ink[200], strokeWidth: i % 2 ? 1 : 1.5 });
+  return <G testID="plan-grid">
+    {Array.from({ length: toX - fromX + 1 }, (_, n) => fromX + n).map((i) => <Line key={`x${i}`} x1={ox + i / 2 * scale} y1={z1} x2={ox + i / 2 * scale} y2={z2} {...line(Math.abs(i))} />)}
+    {Array.from({ length: toZ - fromZ + 1 }, (_, n) => fromZ + n).map((i) => <Line key={`z${i}`} x1={x1} y1={oz + i / 2 * scale} x2={x2} y2={oz + i / 2 * scale} {...line(Math.abs(i))} />)}
+  </G>;
+});
+
+const PlanDrawing = memo(function PlanDrawing({
+  document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, width, committedZoom, zoomable = false,
+  wallNumbers = false, wallStart, offsetDimension, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId,
+  highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, objects = [], structures = [], structureOpenings = [], structureLabels,
+  freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], markAlong, spanGeometry, handleWall, activeHandle,
+}: DrawingProps) {
+  const { t, i18n } = useTranslation();
+  const points = document.floorPolygon;
+  const project = ([x, z]: Vec2): Vec2 => [ox + x * scale, oz + z * scale];
+  const walls = useMemo(() => planWalls(points, closed), [points, closed]);
+  const wallEnds = useMemo(() => walls.map((wall): [Vec2, Vec2] => [
+    [ox + wall.start[0] * scale, oz + wall.start[1] * scale], [ox + wall.end[0] * scale, oz + wall.end[1] * scale],
+  ]), [walls, ox, oz, scale]);
   const svgPerPoint = W / width;
   // F7: in zoomable mode, screen-sized strokes and radii keep their size at any committed zoom.
   const k = zoomable ? 1 / committedZoom : 1;
@@ -418,12 +520,7 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     const side = freeLength.halfThickness + 12 * pt / scale;
     return project([freeA.point[0] + freeDir[0] * freeRun / 2 - freeDir[1] * side, freeA.point[1] + freeDir[1] * freeRun / 2 + freeDir[0] * side]);
   })() : null;
-  return <View style={{ gap: 8 }}>
-    <GestureDetector gesture={Gesture.Race(handlePan, planGestures)}>
-      <View testID={freeform ? 'freeform-grid' : 'quick-preview'} accessibilityLabel={t('configurator.gridLabel')} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: W / H, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
-          <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`}><AnimatedGroup animatedProps={transform}>
-            {freeform && <G>{Array.from({ length: 31 }, (_, i) => <Line key={`x${i}`} x1={i * 20} y1={0} x2={i * 20} y2={H} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}
-              {Array.from({ length: 25 }, (_, i) => <Line key={`z${i}`} x1={0} y1={i * 20} x2={W} y2={i * 20} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}</G>}
+  return <>
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
             {raisedAreas.map((area) => <G key={area.id}>
               <Polygon testID={`raised-footprint-${area.id}`} points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')}
@@ -505,7 +602,6 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 <Line x1={start[0]} y1={start[1]} x2={end[0]} y2={end[1]}
                   stroke={danger ? colors.danger : selected && !wallNumbers ? colors.copper[600] : colors.ink[950]}
                   strokeWidth={(wallNumbers && selected ? 8 : 5) * k} />
-                <WallLengthLabel index={wall.index} start={start} end={end} inwardNormal={wall.inwardNormal} corners={projectedCorners} scale={scale} width={width} zoom={zoom} tx={tx} ty={ty} danger={danger} text={t('configurator.metres', { value: formatLength(wall.length, i18n.language) })} />
               </G>;
             })}
             {closed && document.openings.map((opening) => {
@@ -614,13 +710,5 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               </G>;
             })}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}
-          </AnimatedGroup></Svg>
-        {zoomable && cameraChanged && <View testID="plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>
-          <IconButton testID="plan-reset-view" accessibilityLabel={t('configurator.resetView')} onPress={resetCamera}
-            icon={<RotateCcw size={20} color={colors.ink[950]} />} />
-        </View>}
-      </View>
-    </GestureDetector>
-    {freeform && <Button variant="ghost" accessibilityLabel={t('configurator.resetView')} onPress={resetCamera}>{t('configurator.resetView')}</Button>}
-  </View>;
-}
+  </>;
+});

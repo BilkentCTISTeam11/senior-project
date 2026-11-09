@@ -3,10 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { GripVertical } from 'lucide-react';
 import { useEditorStore } from './editor.store';
 
-export function FloatingSelectionToolbar({ children }: { children: ReactNode }) {
+/** `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description (e.g. a keyboard alternative). */
+export function FloatingSelectionToolbar({ children, label, hint }: { children: ReactNode; label: string; hint?: string }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  // 60.4: over a small phone sheet (catalogue after an add) the docked toolbar rides up with the bottom row
+  // (`--editor-sheet-h`, 0 on md+), so it never covers the camera/undo buttons. A dragged position is kept as is.
+  const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   const viewport = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -42,10 +46,14 @@ export function FloatingSelectionToolbar({ children }: { children: ReactNode }) 
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
       <div
         ref={toolbar}
+        role="toolbar"
+        aria-label={label}
+        title={hint}
+        aria-description={hint}
         className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,
-          top: position.y,
+          top: !storedPosition && sheetLifted ? `calc(${position.y}px - var(--editor-sheet-h, 0px))` : position.y,
           maxWidth: Math.max(0, viewportSize.width - 16),
         }}
         onPointerDown={stopCanvasEvent}

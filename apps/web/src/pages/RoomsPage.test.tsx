@@ -4,13 +4,16 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { expect, it, vi } from 'vitest';
+import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
 import { RoomsPage } from './RoomsPage';
+vi.mock('../rooms/FloorPlanSvg', () => ({ FloorPlanSvg: () => null }));
+const data = vi.hoisted(() => ({ rooms: [] as unknown[], designs: [] as unknown[] }));
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { onboardingSeen: true, entitlements: {} } }) }));
 vi.mock('../editor/editor.api', () => ({ fetchProductsBatch: async () => [{ name: 'Chair' }] }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof ReactI18next>(), useTranslation: () => ({ t: (key: string, vars?: { name?: string }) => key === 'placement.choose' ? `Choose where to place ${vars?.name}` : key, i18n: {} }) }));
 vi.mock('../rooms/homes.api', () => ({ useHomes: () => ({ data: undefined, isError: true }), useHome: () => ({ data: undefined }) }));
 vi.mock('../rooms/rooms.api', () => ({
-  useRooms: () => ({ data: [] }), useDesigns: () => ({ data: [] }),
+  useRooms: () => ({ data: data.rooms }), useDesigns: () => ({ data: data.designs }),
   useCreateDesign: () => ({}), useUpdateRoom: () => ({}), useRenameDesign: () => ({}),
   useDuplicateDesign: () => ({}), useDeleteRoom: () => ({}), useDeleteDesign: () => ({}),
 }));
@@ -26,4 +29,22 @@ it.each(['query', 'state'])('shows the product banner and preserves intent in th
   expect(element.textContent).not.toContain('Choose where to place');
   expect(router.state.location.state).toBeNull();
   act(() => root.unmount()); element.remove();
+});
+
+it.each([
+  ['a compose draft', 'abc_DEF-123', '&compose=abc_DEF-123'],
+  ['an over-long compose draft', 'x'.repeat(COMPOSE_PARAM_MAX + 1), ''],
+])('carries %s into the editor link of a design next to place', async (_name, compose, suffix) => {
+  const id = '0192f0a1-7c3e-7000-8000-000000000000';
+  data.rooms = [{ id: 'r1', name: 'Salon', area: 20, ceilingHeight: 2.6, document: {}, designCount: 1 }];
+  data.designs = [{ id: 'd1', roomId: 'r1', name: 'Tasarım', itemCount: 0, thumbnailUrl: null, updatedAt: '2026-01-01T00:00:00Z' }];
+  const router = createMemoryRouter([{ path: '/rooms', element: <RoomsPage /> }], { initialEntries: [`/rooms?place=${id}&compose=${compose}`] });
+  const element = document.createElement('div'); document.body.appendChild(element); const root = createRoot(element);
+  await act(async () => { root.render(<RouterProvider router={router} />); });
+  const hrefs = [...element.querySelectorAll('a')].map((link) => link.getAttribute('href')).filter((href) => href?.startsWith('/editor/'));
+  expect(hrefs).toEqual([`/editor/d1?place=${id}${suffix}`]);
+  // the room-creation links keep only the product intent
+  expect([...element.querySelectorAll('a')].filter((link) => link.getAttribute('href')?.startsWith('/rooms/new')).every((link) => link.getAttribute('href') === `/rooms/new?place=${id}`)).toBe(true);
+  act(() => root.unmount()); element.remove();
+  data.rooms = []; data.designs = [];
 });

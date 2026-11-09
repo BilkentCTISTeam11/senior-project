@@ -1,0 +1,7 @@
+a @11000,0,3000 r0 w-
+b @19000,0,3000 r0 w-
+--
+ROOM_BOUNDARY BLOCK [b] {}
+RUN_OVERFLOW BLOCK [b] {"runId":"r0"}
+RUN_GAP WARNING [] {"runId":"r0","t0":0,"width":0.8,"suggestion":"module"}
+RUN_GAP WARNING [] {"runId":"r0","t0":1.4,"width":0.2,"suggestion":"module"}

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# CV2-05f3 G-D1 step 3.6 (docs/tasks/catalog/CV2-05f3-gd1-deploy-plan.md): read-only checks after `infra/deploy.sh origin/main`.
+# Compares with the evidence directory of gd1-pre.sh and writes only into a fresh subdirectory of it. Run in the owner's pane:
+#   bash ~/cv2-05f3-gd1-scripts/gd1-post.sh ~/cv2-05f3-gd1-<UTC>
+# The last line is `G-D1 POST: OK ...` or `G-D1 POST: FAIL ...`. Rev 4: m.renoda.app expects 200 (rev 3 bug found in the 2026-11-01 run).
+set -uo pipefail
+set -o noclobber
+
+readonly TARGET=8323225227c2
+# expected `verify --self-check` output at 8323225 (run locally on 2026-11-01 with GIT_SHA=8323225227c2; runbook 3.2 figures)
+readonly SELF_CHECK='{"ok":true,"mode":"self-check","gitSha":"8323225227c2","pins":{"selection":"7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc","categoryRoles":"2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9","canonicalLeaves":"4ff6a88e6b0604266650a49e953209ffabb488ef1dac58cba7b0473e1dbbcf6c","defaults":"e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c","seedMetadata":"4dc646674581ecf313979e37b4e1946874c119bcbed7a99d6b633f74a8b186c5","seedHeightMaps":"5018b53205e1d85fc4b51a17755933c73f49cc13f23d79ce81a9c03d08a19493"},"records":267,"objects":1068,"bytes":711783057,"uploadPlanSha256":"8381f04777faadcdd2c4109ba2db5d1881f7ce0956a34eae61ef05d2adadd818"}'
+
+EV=${1:-}
+[[ -n "$EV" && -d "$EV" && -s "$EV/fp-before.txt" && -s "$EV/counts-before.txt" && -s "$EV/ps-before.txt" && -s "$EV/postgres-image-before.txt" ]] \
+  || { echo "G-D1 POST: FAIL (usage: gd1-post.sh EVIDENCE_DIR of gd1-pre.sh)"; exit 1; }
+cd /srv/renoda/app || { echo "G-D1 POST: FAIL (no deployment checkout)"; exit 1; }
+c() { docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production "$@"; }
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+P="$EV/post-$(stamp)"; mkdir -m 700 "$P" || { echo "G-D1 POST: FAIL (cannot create $P)"; exit 1; }
+q() { c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At -c "$1"; }
+FP='SELECT count(*) || chr(58) || coalesce(max(finished_at)::text, chr(32)) FROM _prisma_migrations'
+COUNTS="SELECT 'products=' || (SELECT count(*) FROM products) || ' products_live=' || (SELECT count(*) FROM products WHERE deleted_at IS NULL)
+ || ' batches=' || (SELECT count(*) FROM catalog_import_batches) || ' families=' || (SELECT count(*) FROM product_families)
+ || ' placement_rules=' || (SELECT count(*) FROM category_placement_rules)"
+precheck() {
+  local file out
+  file="$P/precheck-$RANDOM.sql"
+  if ! git show "HEAD:apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql" > "$file" \
+     || [[ ! -s "$file" ]] || ! grep -q 'surface_integrity preflight' "$file"; then
+    echo "precheck: the SQL is not readable" >&2; return 2
+  fi
+  out=$(c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At -f - < "$file") || { echo "precheck: refused" >&2; return 1; }
+  [[ "$out" == $'BEGIN\nDO\nDO\nROLLBACK' ]] || { echo "precheck: unexpected output '$out'" >&2; return 2; }
+  echo "precheck=ok"
+}
+
+(
+  set -e
+  echo "== 3.6 after the deploy $(stamp)"
+  h=$(git rev-parse --short=12 HEAD); [[ "$h" == "$TARGET" ]] || { echo "FAIL: checkout HEAD is $h, not $TARGET"; exit 1; }
+  for s in api worker; do
+    id=$(c ps -q "$s"); [[ -n "$id" ]] || { echo "FAIL: $s is not running"; exit 1; }
+    rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker inspect -f '{{.Image}}' "$id")")
+    echo "$s revision=$rev"; [[ "$rev" == "$TARGET" ]] || { echo "FAIL: $s runs $rev"; exit 1; }
+  done
+  wid=$(c ps -q web); [[ -n "$wid" ]] || { echo "FAIL: web is not running"; exit 1; }
+  web=$(docker inspect -f '{{.Config.Image}}' "$wid"); echo "web image=$web"
+  [[ "$web" == "renoda/web:$TARGET" ]] || { echo "FAIL: web runs $web"; exit 1; }
+  aid=$(c ps -q api); [[ -n "$aid" ]] || { echo "FAIL: api is not running"; exit 1; }
+  health=$(docker inspect -f '{{.State.Health.Status}}' "$aid"); echo "api health=$health"
+  [[ "$health" == healthy ]] || { echo "FAIL: api health $health"; exit 1; }
+  c exec -T api node -e 'fetch("http://localhost:3000/api/v1/health").then(r=>{console.log("in-container health "+r.status);process.exit(r.ok?0:1)}).catch(()=>process.exit(1))' \
+    || { echo "FAIL: in-container health"; exit 1; }
+  # renoda.app is behind Cloudflare Access (302); m.renoda.app is not (200). Rev 4: rev 3 wrongly expected 302 for both.
+  for uc in https://renoda.app/=302 https://m.renoda.app/=200; do
+    u=${uc%=*}; want=${uc##*=}
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$u") || code=000
+    echo "$u $code"; [[ "$code" == "$want" ]] || { echo "FAIL: $u answered $code ($want expected)"; exit 1; }
+  done
+  ms=$(docker ps -a --filter 'name=^/?keyif-prod-migrate-1$' --format '{{.Status}}'); echo "migrate status=$ms"
+  [[ "$ms" == "Exited (0)"* ]] || { echo "FAIL: migrate did not exit 0"; exit 1; }
+
+  c ps --format '{{.Name}} {{.ID}} {{.Image}} {{.RunningFor}}' | tee "$P/ps-after.txt"
+  for s in postgres valkey backup cloudflared; do
+    b=$(awk -v s="$s" '$1 ~ "-"s"-[0-9]+$" {print $2}' "$EV/ps-before.txt"); a=$(awk -v s="$s" '$1 ~ "-"s"-[0-9]+$" {print $2}' "$P/ps-after.txt")
+    echo "$s container before=$b after=$a"; [[ -n "$b" && "$b" == "$a" ]] || { echo "FAIL: $s was recreated or is missing"; exit 1; }
+  done
+  pi=$(docker inspect -f '{{.Image}}' "$(c ps -q postgres)")
+  [[ "$pi" == "$(cat "$EV/postgres-image-before.txt")" ]] || { echo "FAIL: postgres image changed"; exit 1; }
+
+  precheck | tee "$P/precheck-live-after.txt"; grep -qx 'precheck=ok' "$P/precheck-live-after.txt" || { echo "FAIL: live precheck"; exit 1; }
+  um=$(q 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL')
+  [[ "$um" == 0 ]] || { echo "FAIL: unfinished migration row"; exit 1; }
+  fp=$(q "$FP"); echo "fp before=$(cat "$EV/fp-before.txt") after=$fp"
+  [[ "$fp" == "$(cat "$EV/fp-before.txt")" ]] || { echo "FAIL: migration history moved"; exit 1; }
+  n=$(q "$COUNTS"); echo "counts before=$(cat "$EV/counts-before.txt")"; echo "counts after =$n"
+  [[ "$n" == "$(cat "$EV/counts-before.txt")" ]] || { echo "FAIL: counts changed"; exit 1; }
+
+  infra/catalog-import.sh self-check 2>&1 | tee "$P/self-check.txt"
+  grep -qxF "$SELF_CHECK" "$P/self-check.txt" || { echo "FAIL: self-check output differs from the expected line"; exit 1; }
+  infra/catalog-import.sh smoke 2>&1 | tee "$P/smoke.txt"
+  grep -qF '{"ok":true,"mode":"smoke"' "$P/smoke.txt" || { echo "FAIL: smoke not ok"; exit 1; }
+  ! grep -qF ':false' "$P/smoke.txt" || { echo "FAIL: a smoke check is false"; exit 1; }
+  t=$(grep -F '{"ok":true,"mode":"smoke"' "$P/smoke.txt" | grep -o '":true' | wc -l); [[ "$t" == 14 ]] || { echo "FAIL: $t true values in smoke (14 = ok + 13 checks)"; exit 1; }
+  echo "POST_OK"
+) 2>&1 | tee "$P/post.txt"
+rc=${PIPESTATUS[0]}
+if [[ $rc == 0 ]] && grep -qx 'POST_OK' "$P/post.txt"; then echo "G-D1 POST: OK. Evidence $P"; else echo "G-D1 POST: FAIL (exit $rc). Read $P/post.txt"; fi

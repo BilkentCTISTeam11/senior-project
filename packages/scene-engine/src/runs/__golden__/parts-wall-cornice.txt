@@ -1,0 +1,8 @@
+# p open=-
+p:CORNICE:0 slab=p:CORNICE:0 6000x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=3320,12000 3320,6000 3500,6000 3500,12000
+p:CORNICE_RETURN:0 slab=p:CORNICE_RETURN:0 3320x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=0,12000 0,11820 3320,11820 3320,12000
+# q open=-
+q:CORNICE:0 slab=q:CORNICE:0 8680x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=3320,3320 12000,3320 12000,3500 3320,3500
+q:CORNICE:1 slab=q:CORNICE:1 2500x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=3320,3500 3500,3500 3500,6000 3320,6000
+q:CORNICE_RETURN:0 slab=q:CORNICE_RETURN:0 3320x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=11820,0 12000,0 12000,3320 11820,3320
+inRun -

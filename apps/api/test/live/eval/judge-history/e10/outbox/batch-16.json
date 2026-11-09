@@ -1,0 +1,15 @@
+{"batch":"batch-16","scores":[
+{"id":"j9eb87719","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa kuzeyde, koltuk masaya dönük, raf/lamba/spot yerinde; monitör ve yazıcı katalogda yok."},
+{"id":"j51f34354","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Cıktı kesik; masalar gruplu ama sandalye sayisi gorunenden az, sahne/DJ dogrulanamiyor."},
+{"id":"ja2620db9","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["WRONG_STYLE"],"comment":"Bej duvar kagidi/ceviz parke yerine beyaz boya/acik mese; kanepe TV'ye bakmiyor, masada az sandalye."},
+{"id":"j2ed238b9","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, hali tamam ve duzgun; oda yarisi bos, karsida odak yok."},
+{"id":"j943d2a1d","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED","MISSING_ESSENTIAL"],"comment":"Ranza yok, gardirop odanin ortasinda, yemek sandalyeleri havada, stor pencere olmayan duvarda."},
+{"id":"j2fddd5f2","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa-koltuk-lamba duzgun; istenen kitaplik secilmeden birakilmis."},
+{"id":"j7785ffe2","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Minik odada masa sigmamis; masasiz koltuk ve raf anlamsiz, lamba da yok."},
+{"id":"je7544fa1","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["BLOCKS_DOOR","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Stor kapi onunde, koltuk masadan uzak kosede, gardirop ortada; ranza ve hali yok, koltuk celiskili."},
+{"id":"j289c7070","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe-TV-hali-sehpa duzenli, avize sehpa ustunde; studyoda yatak yok, aydinlatma az."},
+{"id":"jb6b69980","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe kuzeyde, TV guneyde, hali ve avize sehpa ustunde; yatak/yemek alani yok."},
+{"id":"j1803b2e7","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Kanepe kapiyi kapatiyor, lambaderler pencere onunde; bordo duvar/kasvetli, TV unitesi ve sehpa yok."},
+{"id":"j7269d46c","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sade salon, tum istekler var; kanepe pencere onunde ve hali/sehpa merkez disi."},
+{"id":"jf3b00538","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe-sehpa-TV duzeni makul, avize sehpa ustunde; stüdyoda yatak yok, kapi onu temiz."}
+]}

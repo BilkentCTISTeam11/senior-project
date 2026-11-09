@@ -37,23 +37,32 @@ def reviewer_for(front_features_tool_sha256, calibration_sha256):
     return 'numeric-gate:cv2-05f-front-features-' + digest(f'{front_features_tool_sha256}:{calibration_sha256}'.encode())[:12]
 
 
-def anchor_for(defaults, source_id, category):
-    """(A-04 anchor, manifest mount, SURFACE hint) from the committed table; unknown category stops."""
+MOUNT_ANCHOR = dict(floor='FLOOR', wall='WALL', ceiling='CEILING', surface='FLOOR')
+
+
+def anchor_for(defaults, source_id, category, mount_override=None):
+    """(A-04 anchor, manifest mount, SURFACE hint) from the committed table; unknown category stops.
+
+    Precedence: the table's own per-item override, then the candidate's per-item mount (`mountOverride`, chosen from the ABO name by category-rules.json: a SURFACE mount keeps
+    the A-04 FLOOR anchor and carries the hint), then the category default."""
     override = defaults.get('itemOverrides', {}).get(source_id)
     entry = defaults['categories'].get(category)
     need(entry is not None, 'category_missing_from_mount_defaults')
+    if override is None and mount_override is not None:
+        need(mount_override in MOUNT_ANCHOR, 'mount_override_invalid')
+        return MOUNT_ANCHOR[mount_override], mount_override, mount_override == 'surface'
     chosen = override or entry
     need(chosen['a04Anchor'] in ANCHORS, 'anchor_invalid')
     return chosen['a04Anchor'], chosen['mount'], bool(entry.get('surfaceHint'))
 
 
-def build_contract(source_id, category, s1_receipt, s1_receipt_ref, features_ref, reviewer, defaults):
+def build_contract(source_id, category, s1_receipt, s1_receipt_ref, features_ref, reviewer, defaults, mount_override=None):
     """One A-04 contract row for an S1 `numeric_pass` primary (S1 preserves the bytes: its primary sha is the input sha)."""
     need(REVIEWER_PATTERN.fullmatch(reviewer or ''), 'reviewer_pattern')
     need(s1_receipt.get('status') == 'numeric_pass' and s1_receipt.get('source_id') == source_id, 's1_receipt_identity')
     primary = s1_receipt['primary']
     need(primary['sha256'] == s1_receipt['input_sha256'], 's1_primary_not_preserved')
-    anchor, mount, hint = anchor_for(defaults, source_id, category)
+    anchor, mount, hint = anchor_for(defaults, source_id, category, mount_override)
     rationale = f'{RATIONALE}; {category}: {anchor} anchor; front +Z by convention'
     if hint:
         rationale += '; catalogue anchor hint SURFACE (bottom-centre origin is identical)'

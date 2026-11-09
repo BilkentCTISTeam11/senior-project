@@ -1,0 +1,153 @@
+{
+  "fixtureTypeOverrides": {
+    "panel-armatur": "PANEL"
+  },
+  "leaves": {
+    "baslik-duvari": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 30000,
+        "min": 6000
+      },
+      "priceUnit": "PIECE"
+    },
+    "beton-mikrocement": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 3500,
+        "min": 1000
+      },
+      "priceUnit": "M2"
+    },
+    "cam-bolme": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 9000,
+        "min": 3000
+      },
+      "priceUnit": "M2"
+    },
+    "duvar-kaplama": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 4000,
+        "min": 800
+      },
+      "priceUnit": "M2"
+    },
+    "duvar-nisi-ve-raf": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 15000,
+        "min": 2500
+      },
+      "priceUnit": "PIECE"
+    },
+    "duvar-paneli-cita": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 4500,
+        "min": 1200
+      },
+      "priceUnit": "M2"
+    },
+    "gizli-aydinlatma": {
+      "fixtureType": "LED_STRIP",
+      "priceTry": {
+        "max": 2500,
+        "min": 600
+      },
+      "priceUnit": "METRE"
+    },
+    "hali-kaplama": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 1800,
+        "min": 400
+      },
+      "priceUnit": "M2"
+    },
+    "led-profil": {
+      "fixtureType": "LINEAR",
+      "priceTry": {
+        "max": 2000,
+        "min": 400
+      },
+      "priceUnit": "METRE"
+    },
+    "lineer-armatur": {
+      "fixtureType": "LINEAR",
+      "priceTry": {
+        "max": 6000,
+        "min": 800
+      },
+      "priceUnit": "PIECE"
+    },
+    "tas": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 6000,
+        "min": 1500
+      },
+      "priceUnit": "M2"
+    },
+    "tavan-kaplama": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 2500,
+        "min": 500
+      },
+      "priceUnit": "M2"
+    },
+    "tv-dolap-duvari": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 25000,
+        "min": 6000
+      },
+      "priceUnit": "METRE"
+    },
+    "zemin-kaplama": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 1500,
+        "min": 400
+      },
+      "priceUnit": "M2"
+    }
+  },
+  "note": "CV2-16a importer defaults for the CV2-16 importers only (05b/05f/attach keep seed-import-defaults.json). leaves: the 14 new leaves of catalog-cv216-tree-v1.json (fixture type, price unit, band in TRY, multiples of 50); price = round(min + (max-min)*h, to 50) with h = first 32 bits of sha256(productKey) / 2^32 (seedProductDefaults). unitBands: unit and band of the four existing surface leaves. fixtureTypeOverrides: the importer default fixture type of a pinned leaf (panel-armatur emits PANEL); the pinned attach planner does not read it (attach-cli refuses a new run into such a leaf). PIECE/METRE take effect with 16e0.",
+  "priceRoundingTry": 50,
+  "revision": "cv2-16-defaults-1",
+  "schemaVersion": 1,
+  "unitBands": {
+    "boya": {
+      "priceTry": {
+        "max": 550,
+        "min": 250
+      },
+      "priceUnit": "LITRE"
+    },
+    "duvar-kagidi": {
+      "priceTry": {
+        "max": 1500,
+        "min": 300
+      },
+      "priceUnit": "M2"
+    },
+    "fayans": {
+      "priceTry": {
+        "max": 2500,
+        "min": 500
+      },
+      "priceUnit": "M2"
+    },
+    "parke": {
+      "priceTry": {
+        "max": 3500,
+        "min": 900
+      },
+      "priceUnit": "M2"
+    }
+  }
+}

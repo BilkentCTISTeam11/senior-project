@@ -27,6 +27,8 @@ export interface RoomView {
   ceilingHeight: number;
   document: RoomDocument;
   designCount: number;
+  /** CV2-16d0b: PATCH only; the designs of this room the edit rewrote (rails and curtains followed a moved window). */
+  designVersions?: { id: string; version: number }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +57,8 @@ export interface RectRoomInput {
   width: number;
   depth: number;
   openings?: OpeningInput[];
+  /** Columns and interior walls (e.g. from an AI draft); the configurator has no editor for them. */
+  structures?: RoomStructure[];
 }
 
 export interface PolygonRoomInput {
@@ -62,6 +66,41 @@ export interface PolygonRoomInput {
   ceilingHeight: number;
   floorPolygon: Vec2[];
   openings?: OpeningInput[];
+  structures?: RoomStructure[];
+}
+
+/** `POST /rooms/ai/draft` request (AI-05). Nothing is saved by the call. */
+export interface AiRoomDraftInput {
+  /** 3-2000 characters, Turkish or English. */
+  text: string;
+  locale?: 'tr' | 'en';
+  /** Unit of bare numbers in `text`; omitted = the model infers it. */
+  units?: 'm' | 'cm';
+}
+
+/** A server-made assumption or warning: a code the web localises, plus its numbers/words. */
+export interface AiDraftNotice {
+  code: string;
+  params?: Record<string, number | string>;
+}
+
+/** `POST /rooms/ai/draft` response: `draft.body` is the body of the matching create endpoint. */
+export interface AiRoomDraftResponse {
+  operationId: string;
+  draft:
+    | {
+        kind: 'RECT';
+        body: { name: string; ceilingHeight: number; width: number; depth: number; openings: OpeningInput[]; structures?: RoomStructure[] };
+      }
+    | {
+        kind: 'POLYGON';
+        body: { name: string; ceilingHeight: number; floorPolygon: Vec2[]; openings: OpeningInput[]; structures?: RoomStructure[] };
+      };
+  document: RoomDocument;
+  summary: string;
+  assumptions: AiDraftNotice[];
+  warnings: AiDraftNotice[];
+  notes: string[];
 }
 
 const roomsKey = ['rooms'] as const;
@@ -121,6 +160,13 @@ export const useCreatePolygonRoom = () =>
     api<RoomView>('/rooms/polygon', { method: 'POST', body: input }),
   );
 
+/** Text to room draft. No cache invalidation: it neither creates a room nor debits the plan allowance. */
+export const useAiRoomDraft = () =>
+  useMutation({
+    mutationFn: (input: AiRoomDraftInput) =>
+      api<AiRoomDraftResponse>('/rooms/ai/draft', { method: 'POST', body: input }),
+  });
+
 export const useCreateFromTemplate = () =>
   useRoomMutation((input: { templateKey: string; name?: string }) =>
     api<RoomView>('/rooms/from-template', { method: 'POST', body: input }),
@@ -142,6 +188,8 @@ export const useUpdateRoom = () =>
         name?: string;
         ceilingHeight?: number;
         floorPolygon?: Vec2[];
+        /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
+        wallIds?: string[];
         openings?: OpeningInput[];
         raisedAreas?: RaisedArea[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.

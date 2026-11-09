@@ -1,0 +1,23 @@
+## 0.018x0.86x0.6
+end-panel END_PANEL carcass x 8200x6000x180 @0,4100,0 gL e:lengthA+widthA
+worktop WORKTOP_STUB carcass y 180x6000x400 @0,8400,0 gL e:lengthA
+
+## 0.018x2.17x0.6
+end-panel END_PANEL carcass x 21700x6000x180 @0,10850,0 gL e:lengthA+widthA
+
+## 0.018x2.35x0.6
+end-panel END_PANEL carcass x 23500x6000x180 @0,11750,0 gL e:lengthA+widthA
+
+## 0.018x2.4x0.6
+end-panel END_PANEL carcass x 24000x6000x180 @0,12000,0 gL e:lengthA+widthA
+
+## default inRun
+end-panel END_PANEL carcass x 8200x6000x180 @0,4100,0 gL e:lengthA+widthA
+
+## default knob
+end-panel END_PANEL carcass x 8200x6000x180 @0,4100,0 gL e:lengthA+widthA
+worktop WORKTOP_STUB carcass y 180x6000x400 @0,8400,0 gL e:lengthA
+
+## default gola
+end-panel END_PANEL carcass x 8200x6000x180 @0,4100,0 gL e:lengthA+widthA
+worktop WORKTOP_STUB carcass y 180x6000x400 @0,8400,0 gL e:lengthA

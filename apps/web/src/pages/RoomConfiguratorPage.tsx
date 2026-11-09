@@ -16,8 +16,9 @@ import {
   type SwingDirection,
   type Vec2,
 } from '@keyif/scene-schema';
-import { placementSearch } from '../editor/usePlaceProduct';
+import { newRoomSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
+import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
@@ -27,7 +28,15 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { toErrorText } from '../lib/errorText';
+import { AiRoomDraftCard } from '../rooms/AiRoomDraftCard';
 import {
+  aiOpeningId,
+  currentStructures,
+  keepFittingAiOpenings,
+  type DraftStructures,
+} from '../rooms/aiDraft';
+import {
+  type AiRoomDraftResponse,
   type OpeningInput,
   useCreateDesign,
   useCreatePolygonRoom,
@@ -70,6 +79,8 @@ export function RoomConfiguratorPage() {
   const createRect = useCreateRectRoom();
   const createPolygon = useCreatePolygonRoom();
   const createDesign = useCreateDesign();
+  const me = useMe();
+  const aiEnabled = me.data?.entitlements?.aiEnabled === true;
   const [mode, setMode] = useState<Mode>('quick');
   const [name, setName] = useState(t('rooms.configurator.defaultName'));
   const [ceilingCm, setCeilingCm] = useState('270');
@@ -96,6 +107,24 @@ export function RoomConfiguratorPage() {
   const [serverEdges, setServerEdges] = useState<number[]>([]);
   const [error, setError] = useState<unknown>();
   const [fieldError, setFieldError] = useState('');
+  // AI-05: columns and interior walls of the last draft. They have no editor here; they are carried along
+  // while the geometry changes and sent on save (see `currentStructures`).
+  const [draftStructures, setDraftStructures] = useState<DraftStructures | null>(null);
+  // A draft request is running: the form is locked so its answer can never overwrite edits made meanwhile.
+  const [aiPending, setAiPending] = useState(false);
+  const formSignature = JSON.stringify([
+    mode,
+    name,
+    ceilingCm,
+    widthCm,
+    depthCm,
+    quickOpenings,
+    points,
+    closed,
+    freeformOpenings,
+  ]);
+  // What the form looked like when it was last filled (start, or the last AI draft); any difference is a user edit.
+  const [filledSignature, setFilledSignature] = useState(formSignature);
 
   const width = Number(widthCm) / 100;
   const depth = Number(depthCm) / 100;
@@ -124,12 +153,90 @@ export function RoomConfiguratorPage() {
   const freeformDoc = closed
     ? roomDocument(normalizedPoints, ceiling || 2.7, freeformOpenings)
     : null;
+  const structureState = currentStructures(
+    draftStructures,
+    mode,
+    mode === 'quick' ? quickPolygon : closed ? normalizedPoints : null,
+    mode === 'quick' ? quickOpenings : freeformOpenings,
+  );
   const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
 
   const setActiveMode = (next: Mode) => {
     setMode(next);
     setError(undefined);
     setFieldError('');
+  };
+
+  /** Fills the form from a draft. Nothing is saved: the user edits and presses the normal save button. */
+  const applyDraft = ({ draft }: AiRoomDraftResponse) => {
+    const body = draft.body;
+    const openings: RoomOpening[] = body.openings.map((opening, index) => ({
+      ...opening,
+      id: aiOpeningId(index),
+    }));
+    const next = {
+      name: body.name,
+      ceilingCm: String(Math.round(body.ceilingHeight * 100)),
+      widthCm,
+      depthCm,
+      quickOpenings,
+      points,
+      closed,
+      freeformOpenings,
+    };
+    let nextMode: Mode;
+    if (draft.kind === 'RECT') {
+      nextMode = 'quick';
+      next.widthCm = String(Math.round(draft.body.width * 100));
+      next.depthCm = String(Math.round(draft.body.depth * 100));
+      next.quickOpenings = openings;
+      setDraftStructures({
+        items: body.structures ?? [],
+        mode: 'quick',
+        polygon: [
+          [0, 0],
+          [draft.body.width, 0],
+          [draft.body.width, draft.body.depth],
+          [0, draft.body.depth],
+        ],
+      });
+    } else {
+      nextMode = 'freeform';
+      next.points = draft.body.floorPolygon;
+      next.closed = true;
+      next.freeformOpenings = openings;
+      setDraftStructures({
+        items: body.structures ?? [],
+        mode: 'freeform',
+        polygon: draft.body.floorPolygon,
+      });
+    }
+    setMode(nextMode);
+    setName(next.name);
+    setCeilingCm(next.ceilingCm);
+    setWidthCm(next.widthCm);
+    setDepthCm(next.depthCm);
+    setQuickOpenings(next.quickOpenings);
+    setPoints(next.points);
+    setClosed(next.closed);
+    setFreeformOpenings(next.freeformOpenings);
+    setSelectedEdge(undefined);
+    setServerEdges([]);
+    setError(undefined);
+    setFieldError('');
+    setFilledSignature(
+      JSON.stringify([
+        nextMode,
+        next.name,
+        next.ceilingCm,
+        next.widthCm,
+        next.depthCm,
+        next.quickOpenings,
+        next.points,
+        next.closed,
+        next.freeformOpenings,
+      ]),
+    );
   };
 
   const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
@@ -185,7 +292,8 @@ export function RoomConfiguratorPage() {
     const endpoint = (selectedEdge + 1) % next.length;
     next[endpoint] = [wall.start[0] + wall.dir[0] * value, wall.start[1] + wall.dir[1] * value];
     setPoints(next);
-    setFreeformOpenings([]);
+    // AI openings that still fit survive (a draft can carry several); anything else resets as before.
+    setFreeformOpenings((current) => keepFittingAiOpenings(current, wallsOf(next)));
     setServerEdges([]);
   };
 
@@ -280,15 +388,18 @@ export function RoomConfiguratorPage() {
               width,
               depth,
               openings: quickOpenings.map(openingInput),
+              ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             })
           : await createPolygon.mutateAsync({
               name: name.trim(),
               ceilingHeight: ceiling,
               floorPolygon: normalizedPoints,
               openings: freeformOpenings.map(openingInput),
+              ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
+      // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
@@ -302,6 +413,24 @@ export function RoomConfiguratorPage() {
   return (
     <section className="mx-auto max-w-4xl pb-4">
       <PageHeader title={t('rooms.configurator.title')} back="/rooms/new" />
+      {aiEnabled && (
+        <AiRoomDraftCard
+          autoFocus={search.get('ai') === '1'}
+          dirty={formSignature !== filledSignature}
+          onApply={applyDraft}
+          structures={structureState.items}
+          droppedStructures={structureState.dropped}
+          hiddenStructures={structureState.hidden}
+          structuresMode={draftStructures?.mode ?? mode}
+          onPendingChange={setAiPending}
+        />
+      )}
+      <fieldset
+        disabled={aiPending}
+        inert={aiPending}
+        aria-busy={aiPending}
+        className="m-0 min-w-0 border-0 p-0"
+      >
       <div
         className="mb-4 flex gap-2"
         role="tablist"
@@ -476,9 +605,10 @@ export function RoomConfiguratorPage() {
           ) : null}
         </div>
       </div>
+      </fieldset>
 
       <div className="sticky bottom-3 z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
-        <Button block loading={busy} onClick={() => void save()}>
+        <Button block loading={busy} disabled={aiPending} onClick={() => void save()}>
           {t('rooms.configurator.save')}
         </Button>
       </div>
@@ -568,10 +698,14 @@ function OpeningEditors({
         itemIndex === index ? { ...opening, ...patch } : opening,
       ),
     );
-  const hasWindow = openings.some((opening) => opening.type === 'WINDOW');
+  const windowCount = openings.filter((opening) => opening.type === 'WINDOW').length;
+  const hasWindow = windowCount > 0;
   const toggleWindow = () => {
-    if (hasWindow) setOpenings(openings.filter((opening) => opening.type !== 'WINDOW'));
-    else {
+    if (hasWindow) {
+      // One tap removes one window (the last), so an AI draft with several windows does not lose them all at once.
+      const last = openings.map((opening) => opening.type).lastIndexOf('WINDOW');
+      setOpenings(openings.filter((_, itemIndex) => itemIndex !== last));
+    } else {
       const wall = walls[2] ?? walls[0];
       if (!wall) return;
       const width = Math.min(1.2, Math.max(0.3, wall.length - 0.1));
@@ -604,7 +738,7 @@ function OpeningEditors({
           <div key={opening.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
             <div className="flex items-center justify-between">
               <p className="font-medium">{t(`rooms.openings.${opening.type}`)}</p>
-              {embedded && (
+              {(embedded || (allowWindowToggle && opening.type === 'WINDOW' && windowCount > 1)) && (
                 <button
                   type="button"
                   aria-label={t('rooms.openings.remove')}

@@ -947,7 +947,7 @@ describe('package entries and sizes (R2-3)', () => {
         const text = readFileSync(dist(name), 'utf8');
         for (const marker of embeddedMarkers) expect(text).not.toContain(marker);
         expect(text).not.toContain('SEED_IMPORT_PINS');
-        expect(statSync(dist(name)).size).toBeLessThan(170_000); // CV2-05f1b: code growth (gate profile, additions, r4 loaders), not embedded data
+        expect(statSync(dist(name)).size).toBeLessThan(195_000); // CV2-16g3a: +~5 KB in index.cjs (G3a curtain tables, textile origin rule and set test used by the gate), 186 -> 191.8 KB; CV2-16d1: +2.7 KB (glass contract, 16d0a columns, kind map), 179.1 -> 181.8 KB; CV2-05f1b/05f3: code growth (gate profile, additions, r4 loaders, families universe), not embedded data; CV2-16d1-lite: +7.4 KB (opening rules, pinned opening fixture set), 171.5 -> 179.1 KB
       }
     },
   );
@@ -1313,6 +1313,44 @@ describe('seed metadata file (05b-3 generate, R2-2)', () => {
     expect(() => planSeedImport({ verified: v, metadata, imageFormats: {} })).toThrow(
       'plan_input_invalid',
     );
+  });
+  it('CV2-16d1-lite: a door record plans CREATE, then NOOP with record_sha256 unchanged on re-apply; opening_spec_* guards hold', () => {
+    const { s, bytes, mapBytes, pins } = build();
+    const loaded = loadSeedMetadata(bytes, pins, s.data, mapBytes);
+    const door = (patch: Record<string, unknown>) => {
+      const file = structuredClone(loaded.file);
+      Object.assign(file.records[0]!, {
+        categorySlug: 'kapi',
+        mount: 'wall',
+        anchorType: 'WALL',
+        opening: { type: 'DOOR', operation: 'SINGLE_LEAF', nominal: { width: 0.9, height: 2.1 } },
+        ...patch,
+      });
+      return { ...loaded, file };
+    };
+    const open = openSnapshot(s);
+    const key = loaded.file.records[0]!;
+    const first = planSeedImport({ metadata: door({}), imageFormats: {}, snapshot: open });
+    const created = first.records.find((r) => r.productKey === key.productKey)!;
+    expect(created).toMatchObject({ class: 'CREATE', anchorType: 'WALL' });
+    const bound = openSnapshot(s, {
+      boundProducts: { [created.productKey]: { productId: created.productId } },
+      boundModels: {
+        [created.modelKey]: { productKey: created.productKey, recordSha256: created.recordSha256 },
+      },
+    });
+    const again = planSeedImport({ metadata: door({}), imageFormats: {}, snapshot: bound });
+    const noop = again.records.find((r) => r.productKey === key.productKey)!;
+    expect(noop).toMatchObject({ class: 'NOOP', code: null });
+    expect(noop.recordSha256).toBe(created.recordSha256);
+    // The committed row must still match its category and wall anchor.
+    const check = (patch: Record<string, unknown>) =>
+      assertMetadataDerivations(door(patch).file, loaded.defaults);
+    expect(() => check({ anchorType: 'FLOOR', mount: 'floor' })).toThrow(
+      'metadata_derivation_mismatch',
+    );
+    expect(() => check({ categorySlug: 'pencere' })).toThrow('metadata_derivation_mismatch');
+    expect(() => check({ opening: undefined })).toThrow('metadata_derivation_mismatch');
   });
   it('pinSeedMetadataSource rewrites exactly the marked line and refuses anything else', () => {
     const source = readFileSync(new URL('./seed-import.ts', import.meta.url), 'utf8');

@@ -1,0 +1,72 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+} from 'class-validator';
+import { PROPOSE_MODES, type ProposeMode } from './propose.types';
+import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
+
+export class PriceBandDto {
+  @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
+  @ApiProperty({ description: 'TRY, hard ceiling for what the AI adds' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) @Max(10_000_000) max!: number;
+}
+
+export class ProposeDto {
+  @ApiProperty({ description: 'One per click; reused only for a network retry with exactly the same body.' })
+  @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
+
+  @ApiProperty({ description: 'Saved-design version the editor scene is based on (as in PUT /designs/:id).' })
+  @IsInt() @Min(0) baseVersion!: number;
+
+  @ApiProperty({ description: '1..2000 characters after normalisation (raw input up to 8000)' }) @IsString() @Length(1, 8000) brief!: string;
+
+  @ApiPropertyOptional({ type: PriceBandDto, description: 'AI-14 F8: absent = no budget (the AI picks what fits the design best).' })
+  @IsOptional() @ValidateNested() @Type(() => PriceBandDto) priceBand?: PriceBandDto;
+
+  @ApiProperty({ enum: PROPOSE_MODES }) @IsIn(PROPOSE_MODES) mode!: ProposeMode;
+
+  @ApiPropertyOptional({ description: 'Consent to move the design\'s own items; only with mode PLACE_ONLY.' })
+  @IsOptional() @IsBoolean() allowMoveManual?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'Products the user chose (OBJECT, non-opening, non-bundle).' })
+  @IsOptional() @ArrayMaxSize(12) @ArrayUnique() @IsUUID('all', { each: true }) pinnedProductIds?: string[];
+
+  @ApiPropertyOptional({ description: 'The editor\'s current SceneDocument; absent means the saved scene.' })
+  @IsOptional() @IsObject() scene?: Record<string, unknown>;
+  @ApiPropertyOptional({ enum: NOTE_LOCALES, description: 'AI-15: language of the designer notes (the UI language); default tr.' })
+  @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
+  @ApiPropertyOptional({ description: 'AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).' })
+  @IsOptional() @IsBoolean() existingSuggestions?: boolean;
+}
+
+export class AppliedDto {
+  @ApiProperty({ description: 'Items the user kept when applying the proposal (0..200).' }) @IsInt() @Min(0) @Max(200) itemCount!: number;
+  @ApiProperty({ description: 'TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).' })
+  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-10_000_000) @Max(10_000_000) totalTry!: number;
+  @ApiPropertyOptional({ description: 'AI-20a: existing-item suggestions the review offered (0..200).' }) @IsOptional() @IsInt() @Min(0) @Max(200) suggestionsOffered?: number;
+  @ApiPropertyOptional({ description: 'AI-20a: existing-item suggestions the user approved (0..200).' }) @IsOptional() @IsInt() @Min(0) @Max(200) suggestionsAccepted?: number;
+}
+
+export class AcceptDto {
+  @ApiProperty() @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
+
+  @ApiPropertyOptional({ type: AppliedDto, description: 'What the user actually applied; absent = the proposal-level counts.' })
+  @IsOptional() @ValidateNested() @Type(() => AppliedDto) applied?: AppliedDto;
+}
+
+/** `POST /designs/:id/ai/alternatives`: authorised by the caller's stored proposal receipt only. */
+export class AlternativesDto {
+  @ApiProperty({ description: 'The key of a stored proposal of this user for this design.' })
+  @IsString() @Matches(/^[\x21-\x7e]{1,128}$/) requestKey!: string;
+
+  @ApiProperty({ description: 'A slot of that proposal; pinned slots (p1, p2...) are refused.' })
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) slotId!: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Product ids already shown; never returned again.' })
+  @IsOptional() @ArrayMaxSize(40) @IsUUID('all', { each: true }) exclude?: string[];
+
+  @ApiPropertyOptional({ description: 'TRY per-unit price cap (object and opening slots).' })
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @IsPositive() @Max(10_000_000) maxUnitPrice?: number;
+
+  @ApiPropertyOptional({ description: '1..4, default 3' }) @IsOptional() @IsInt() @Min(1) @Max(4) limit?: number;
+}

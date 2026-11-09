@@ -7,12 +7,14 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+import { configureBodyParsers } from './body-parsers';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { AppConfigService } from './config/app-config.service';
 import { buildOpenApiDocument, configureRouting } from './openapi';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  // Body parsing is configured explicitly (configureBodyParsers): 100 kB, the design save routes 192 kB.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, bodyParser: false });
   app.useLogger(app.get(Logger));
 
   const config = app.get(AppConfigService);
@@ -20,6 +22,7 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cookieParser());
+  configureBodyParsers(app);
   app.enableCors({ origin: config.corsOrigins, credentials: true });
   app.enableShutdownHooks();
 

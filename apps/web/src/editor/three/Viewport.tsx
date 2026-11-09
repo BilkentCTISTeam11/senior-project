@@ -1,24 +1,29 @@
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
+import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { sceneBackground } from '@keyif/scene-engine';
+import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
+import { installClickGesture, takeClick } from './clickGesture';
+import { ShellSelectionToolbar } from '../ShellSelectionToolbar';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
 import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
+import { RunPartsLayer } from './RunPartsLayer';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -48,6 +53,19 @@ export function PointerCaptureSafetyNet() {
   return null;
 }
 
+/** B2: the canvas's click-or-drag tracking (see clickGesture.ts); a tap also drops any shell hover (S4). */
+function ClickGestureTracker() {
+  const { gl } = useThree();
+  useEffect(
+    () =>
+      installClickGesture(gl.domElement, () => {
+        if (useEditorStore.getState().hoveredShell) useEditorStore.getState().setHoveredShell(null);
+      }),
+    [gl],
+  );
+  return null;
+}
+
 function CaptureView() {
   const { gl, scene, camera } = useThree();
   useEffect(() => registerCapture(() => new Promise<Blob>((resolve, reject) => {
@@ -71,11 +89,13 @@ function CaptureView() {
 function SceneContents() {
   const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
+  // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
+  const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
-  const validation = useEditorStore((s) => s.validation);
+  const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
@@ -83,6 +103,7 @@ function SceneContents() {
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
+  const selectedShell = useEditorStore((s) => s.selectedShell);
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
@@ -95,6 +116,7 @@ function SceneContents() {
       structureDrafts,
       activeStructureId,
       activeOpeningId,
+      selectedShell,
       invalidate,
     ],
   );
@@ -114,7 +136,7 @@ function SceneContents() {
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = !readOnly && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -124,6 +146,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
       <Lights room={room} scene={scene} products={products} />
@@ -142,7 +165,10 @@ function SceneContents() {
       {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
         <RoomMeasurements room={room} mode={mode} />
       )}
+      {/* CV3-04 §8.3: the run parts, a sibling of the item loop (worktop, plinth, cornice per run). */}
+      <RunPartsLayer />
       {scene.items.map((item) => {
+        // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];
         if (!product) return null;
         return (
@@ -154,7 +180,12 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
+            {...fixtureProps(
+              product,
+              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
+              { ...fixtureOverrides.get(item.id), on: fixtureOn(scene, item) },
+              litIds.has(item.id),
+            )}
           />
         );
       })}
@@ -179,6 +210,7 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const orbiting = useEditorStore((s) => s.orbiting);
   const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
   const hoveredCaptured = useEditorStore((s) => s.hoveredCapturedId !== null);
+  const hoveredShell = useEditorStore((s) => s.hoveredShell !== null);
   const hoveredCapturedMovable = useEditorStore((s) => {
     if (!s.hoveredCapturedId || s.selectedCapturedId !== s.hoveredCapturedId) return false;
     const raw = s.room?.capturedObjects.find((object) => object.id === s.hoveredCapturedId);
@@ -192,11 +224,11 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
       : cursorFor({
           editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-          hoveredHandle, mode,
+          hoveredShell, hoveredHandle, mode,
         });
   }, [
     editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-    hoveredHandle, hoveredWall, wallPick, mode,
+    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode,
   ]);
   return null;
 }
@@ -223,6 +255,9 @@ export function Viewport() {
     return () => window.clearTimeout(safety);
   }, [ortho, reducedMotion]);
 
+  // CV3-02 §10: draw calls and triangles next to the PerfMeter fps (dev builds with ?perf=1 only).
+  const rendererOverlay = rendererOverlayEnabled(window.location.search);
+
   const revealCanvas = () => {
     if (reducedMotion) return;
     requestAnimationFrame(() => setCanvasVisible(true));
@@ -239,6 +274,8 @@ export function Viewport() {
             : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
         }
         key={ortho ? 'ortho' : 'persp'}
+        // Task 61 review (N5): the always-on-top orange handle wins the raycast over nearer furniture or the ceiling.
+        events={editorPointerEvents}
         className="touch-none transition-opacity duration-[180ms]"
         style={{ opacity: canvasVisible || reducedMotion ? 1 : 0 }}
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
@@ -251,17 +288,25 @@ export function Viewport() {
           camera.rotation.x = -MathUtils.degToRad(30);
           revealCanvas();
         }}
-        // A click that hits nothing interactive — a wall, the ceiling, the background — clears the
-        // selection; R3F only fires this for a click, never for an orbit/pan drag.
+        // A click that hits nothing interactive — the sky/background, the ground outside the room —
+        // clears every selection (task 58-C: a wall or the floor is now selected instead). B2: only a
+        // short, still, single-pointer press counts, never an orbit/pan drag.
         onPointerMissed={(event) => {
           const s = useEditorStore.getState();
-          if (!s.readOnly && (s.selectedId || s.selectedCapturedId) && clickClearsSelection(event, s))
+          if (
+            !s.readOnly &&
+            (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
+            clickClearsSelection(event, s) &&
+            takeClick(event)
+          )
             s.select(null);
         }}
       >
         <SceneContents />
+        {rendererOverlay && <RendererInfoProbe />}
       </Canvas>
       <SelectedItemToolbar />
+      <ShellSelectionToolbar />
     </div>
   );
 }

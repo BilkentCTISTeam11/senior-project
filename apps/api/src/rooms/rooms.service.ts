@@ -1,13 +1,16 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import { Queue } from 'bullmq';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
   kindAllowed,
   type RoomDocument,
   RoomDocumentSchema,
+  SceneDocumentSchema,
+  type SceneDocument,
+  type RoomWall,
   CeilingAreaSchema,
   type CeilingArea,
   type CeilingFrame,
@@ -15,25 +18,36 @@ import {
   RaisedAreaSchema,
   RoomStructureSchema,
   SCHEMA_VERSION,
+  WALL_ID_PATTERN,
   rectangularRoomPolygon,
   type Vec2,
 } from '@keyif/scene-schema';
 import {
   captureStatus,
-  captureFingerprint,
   captureReportView,
   deriveSplitRegion,
   footprintInsidePolygon,
   type CaptureReport,
   type CaptureStatus,
   ensureCounterClockwise,
+  newCeilingOffenders,
+  openingsAboveCeiling,
+  openingsChanged,
+  openingProductRuleIssues,
+  previousOpeningProductsOf,
+  reconcileOpeningBindings,
+  mintWallIds,
   openingsOverlap,
   reanchorStructures,
+  reconcileWallIds,
+  roomCaptureFingerprint,
+  signedArea,
   validateCeilingAreas,
   validatePolygon,
   validateRaisedAreas,
   validateStructures,
   validateStructureOpenings,
+  wallAttachmentOf,
   wallsOf,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
@@ -41,6 +55,8 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DesignsService } from './designs.service';
+import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
@@ -52,6 +68,29 @@ import {
   type StructureOpeningInputDto,
   type UpdateRoomDto,
 } from './dto/room.dto';
+
+/** 61-H: at most this many designs are named in a `ROOM_ITEMS_ABOVE_CEILING` error (`count` has the total). */
+const MAX_LISTED_DESIGNS = 10;
+/** CV2-16d0b: a room PATCH that changes its openings rewrites every live design of the room; above this many it is refused. */
+export const MAX_RECONCILED_DESIGNS = 50;
+
+/** The live designs of a room as one check or fan-out sees them (loaded once, outside the transaction). */
+interface LoadedRoomDesigns {
+  /** `designsStamp` at load time: the race guard compares it again inside the transaction. */
+  stamp: number;
+  /** Every live row, parsed or not; the cap counts these. */
+  total: number;
+  designs: { id: string; name: string; version: number; scene: SceneDocument }[];
+  /** One catalogue snapshot for all designs, built on first use. */
+  catalog: () => Promise<Awaited<ReturnType<DesignsService['catalogFor']>>>;
+}
+
+/** 61-H: whether an edit changes anything the ceiling check depends on (ceiling, dropped areas, frame, floor shape). */
+function ceilingShapeChanged(a: RoomDocument, b: RoomDocument): boolean {
+  const shape = (r: RoomDocument) =>
+    JSON.stringify([r.ceilingHeight, r.ceilingAreas ?? [], r.ceilingFrame ?? null, r.raisedAreas ?? [], r.floorPolygon]);
+  return shape(a) !== shape(b);
+}
 
 export interface RoomView {
   id: string;
@@ -69,6 +108,8 @@ export interface RoomView {
   /** P3-0: the room's home and space; null for templates and legacy rooms without an owner. */
   homeId: string | null;
   spaceId: string | null;
+  /** CV2-16d0b: PATCH only; the designs this edit rewrote (rails and curtains followed a moved window), with their new versions. */
+  designVersions?: { id: string; version: number }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -84,6 +125,9 @@ type RoomRow = Room & { _count: { designs: number }; space: { id: string; homeId
  * FR-ROOM-01/02/04/05/06/07/08: rooms are stored as one client-independent document
  * (NFR-MNT-01) plus a few indexed columns; openings are also rows for reporting.
  */
+/** The largest room extent (m) on either axis; far beyond any real room, small enough for exact float geometry. */
+export const ROOM_EXTENT_MAX = 1000;
+
 @Injectable()
 export class RoomsService {
   private readonly log = new Logger(RoomsService.name);
@@ -93,6 +137,7 @@ export class RoomsService {
     private readonly homes: HomesService,
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
+    private readonly designs: DesignsService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -133,6 +178,7 @@ export class RoomsService {
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     const polygon = rectangularRoomPolygon(dto.width, dto.depth);
     return this.create(
       userId,
@@ -150,6 +196,7 @@ export class RoomsService {
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     return this.create(
       userId,
       dto.name,
@@ -236,11 +283,24 @@ export class RoomsService {
     return created;
   }
 
-  async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateRoomDto,
+    /** CV2-16d0c: extra writes that must land with the room or not at all; runs in the transaction after the fan-out (a throw rolls everything back). */
+    inTransaction?: (
+      tx: Prisma.TransactionClient,
+      reconciled: { id: string; version: number; scene: SceneDocument }[],
+      document: RoomDocument,
+    ) => Promise<void>,
+  ): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
       throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // CV3-01a: wall ids describe the edges of the polygon sent with them, one id per edge.
+    if (dto.wallIds != null && dto.wallIds.length !== dto.floorPolygon?.length)
+      throw new BadRequestException({ code: 'WALL_IDS_INVALID', message: 'Send one wall id per edge of floorPolygon.' });
     // Renames must work even for legacy documents and cannot overwrite geometry.
     if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
       const result = await this.prisma.room.updateMany({
@@ -257,6 +317,10 @@ export class RoomsService {
       return this.view(room, room._count.designs);
     }
     const current = RoomDocumentSchema.parse(existing.document);
+    // Reversing a clockwise ring would move every wall-keyed record (and wall id) to another wall.
+    if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
+      && hasWallKeyedData(current))
+      throw new BadRequestException({ code: 'POLYGON_WINDING', message: 'The floor polygon must be counter-clockwise.' });
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
@@ -293,19 +357,19 @@ export class RoomsService {
         : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
-    // P3-2g-f §12 A1: ids are stored verbatim on update, so two sent structures may not share one (finishes key by
-    // it). Only what the client sends is checked: a stored room with legacy duplicates can still be renamed or edited.
-    if (dto.structures !== undefined) assertUniqueStructureIds(dto.structures);
+    // Structure ids follow the opening-id rule: kept only when they name a structure of this room.
+    const structureIds = new Map<string, string>();
     const structuresInput =
       dto.structures !== undefined
-        ? dto.structures
+        ? keepRoomIds(dto.structures, new Set((current.structures ?? []).map((s) => s.id)), structureIds)
         : dto.floorPolygon
           ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
           : (current.structures ?? []);
     // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
     const structureOpenings = dto.structureOpenings
       ? this.buildStructureOpenings(
-          dto.structureOpenings,
+          // An opening sent with a new interior wall follows that wall's minted id.
+          dto.structureOpenings.map((o) => ({ ...o, structureId: structureIds.get(o.structureId) ?? o.structureId })),
           new Map((current.structureOpenings ?? []).map((o) => [o.id, o])),
           new Set(openings.map((o) => o.id)),
         )
@@ -332,17 +396,36 @@ export class RoomsService {
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
+      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
+    // Task 61-H: nothing may end up above the ceiling. Doors/windows (room walls, `ceilingHeight` only) for every PATCH;
+    // the room's designs when the ceiling or floor shape changed (owner Q1).
+    this.assertOpeningsFit(current, document);
+    // 61-H: the designs are checked when the ceiling or floor shape changed. CV2-16d0b: they are also followed (rails and curtains move
+    // with their window) when the openings changed. Both need the same load and the same race guard, so `designsStamp` exists for either.
+    const ceilingChanged = ceilingShapeChanged(current, document);
+    const openingsDiffer = openingsChanged(current, document);
+    const startedAt = Date.now();
+    const loaded = ceilingChanged || openingsDiffer ? await this.loadRoomDesigns(id) : undefined;
+    if (loaded && openingsDiffer && loaded.total > MAX_RECONCILED_DESIGNS)
+      throw new UnprocessableEntityException({
+        code: 'ROOM_TOO_MANY_DESIGNS',
+        message: 'This room has too many designs to update them all. Delete some designs and try again.',
+        details: { count: loaded.total, limit: MAX_RECONCILED_DESIGNS },
+      });
+    if (loaded && ceilingChanged) await this.assertDesignsFit(id, current, document, loaded);
+    const designsStamp = loaded?.stamp;
+    const reconciled = loaded && openingsDiffer ? await this.reconcileDesigns(current, document, loaded) : [];
     const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
     const changed =
       existing.source === RoomSource.CAPTURE &&
       scannedByUser &&
       // Q6 (P3-2f): a kind or confidence change is not a geometry change, so it does not re-queue the capture check.
-      captureFingerprint(withoutOpeningKinds(current)) !== captureFingerprint(withoutOpeningKinds(document));
+      roomCaptureFingerprint(withoutOpeningKinds(current)) !== roomCaptureFingerprint(withoutOpeningKinds(document));
     const room = await this.prisma.$transaction(async (tx) => {
       // Home lock first (lock order home → room, P3-0 §5.1/§5.3).
       const space = await this.homes.lockRoomHome(tx, id);
@@ -358,17 +441,272 @@ export class RoomsService {
       });
       if (result.count === 0)
         throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+      // 61-H (architect 3, review 5): a design saved since the check was not checked; refuse with its own code (the room
+      // itself did not change, so the client does not reload it, it asks to try again).
+      if (designsStamp !== undefined && (await this.designsStamp(id, tx)) !== designsStamp)
+        throw new ConflictException({
+          code: 'ROOM_DESIGNS_CHANGED',
+          message: 'A design of this room was saved while the room was checked. Try again.',
+        });
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
         await tx.roomOpening.createMany({
           data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
         });
       }
+      // CV2-16d0b: only the writes run here. Each reconciled design is a compare-and-set on the version it was loaded at; a design
+      // saved in between (the stamp above also catches a new one) rolls the whole PATCH back as ROOM_DESIGNS_CHANGED.
+      for (const design of reconciled) {
+        const written = await tx.design.updateMany({
+          where: { id: design.id, version: design.version, deletedAt: null },
+          data: {
+            scene: design.scene as unknown as Prisma.InputJsonValue,
+            version: { increment: 1 },
+            itemCount: design.scene.items.length,
+          },
+        });
+        if (written.count !== 1)
+          throw new ConflictException({
+            code: 'ROOM_DESIGNS_CHANGED',
+            message: 'A design of this room was saved while the room was checked. Try again.',
+          });
+      }
+      await inTransaction?.(tx, reconciled, document);
       if (space) await this.homes.afterRoomDocument(tx, space, originShift, document);
       return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
+    if (loaded && openingsDiffer)
+      this.log.log({
+        event: 'room.openings_reconcile',
+        roomId: id,
+        designs: loaded.total,
+        rewritten: reconciled.length,
+        durationMs: Date.now() - startedAt,
+      });
     if (changed) await this.enqueueCapture(room.id);
-    return this.view(room, room._count.designs);
+    return {
+      ...this.view(room, room._count.designs),
+      designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
+    };
+  }
+
+  /**
+   * CV2-16d0c (spec §2.5 item 4): the atomic pick. One transaction applies the room patch (with the fan-out to every design of the
+   * room, the same stamp and compare-and-set as `PATCH /rooms/:id`) and sets the opening's product on this design (compare-and-set
+   * on `baseVersion`). A failure anywhere (a refused patch, a stale version, a changed room, a product that is not valid) leaves the
+   * room and every design as they were.
+   */
+  async applyOpeningProduct(
+    userId: string,
+    designId: string,
+    dto: ApplyOpeningProductDto,
+  ): Promise<{ design: Awaited<ReturnType<DesignsService['get']>>; room: RoomView }> {
+    const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null } });
+    if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+    if (design.version !== dto.baseVersion)
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'This design was changed elsewhere. Reload to continue.',
+        details: { currentVersion: design.version },
+      });
+    const roomRow = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null } });
+    if (!roomRow) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const roomDoc = RoomDocumentSchema.parse(roomRow.document);
+    const outer = roomDoc.openings.find((o) => o.id === dto.openingId);
+    const inner = outer ? undefined : (roomDoc.structureOpenings ?? []).find((o) => o.id === dto.openingId);
+    const target = outer ?? inner;
+    if (!target || target.type === 'OPENING')
+      throw new UnprocessableEntityException({
+        code: 'OPENING_PRODUCT_INVALID',
+        field: dto.openingId,
+        message: 'Choose a door or window of this room.',
+      });
+    const storedScene = SceneDocumentSchema.parse(design.scene);
+    const stored = (storedScene.openings ?? []).find((f) => f.openingId === dto.openingId);
+    // Same rule as a save: only a new or changed reference is checked, so clearing always works.
+    if (dto.productId && (stored?.productId !== dto.productId || stored?.variantId !== dto.variantId))
+      await this.designs.assertOpeningProducts(
+        [{ openingId: dto.openingId, productId: dto.productId, ...(dto.variantId ? { variantId: dto.variantId } : {}) }],
+        roomDoc,
+      );
+    const patch = dto.productId ? dto.patch : undefined;
+    const merge = <T extends { id: string; swing: string }>(o: T): T => (o.id === dto.openingId && patch ? { ...o, ...patch, swing: patch.swing ?? o.swing } : o);
+    const roomDto: UpdateRoomDto = {
+      baseUpdatedAt: dto.baseUpdatedAt ?? roomRow.updatedAt.toISOString(),
+      ...(outer
+        ? { openings: roomDoc.openings.map((o) => merge(o)) as UpdateRoomDto['openings'] }
+        : { structureOpenings: (roomDoc.structureOpenings ?? []).map((o) => merge(o)) as UpdateRoomDto['structureOpenings'] }),
+    };
+    const room = await this.update(userId, design.roomId, roomDto, async (tx, reconciled, document) => {
+      // The fan-out may already have rewritten this design (a rail followed the window): build on that scene and version.
+      const fanned = reconciled.find((d) => d.id === designId);
+      // The fan-out loaded this design after the check at the top; if a save landed in between, its version is no longer the one the client based on.
+      if (fanned && fanned.version !== dto.baseVersion)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: fanned.version },
+        });
+      const row = await tx.design.findFirst({ where: { id: designId, deletedAt: null } });
+      const expected = fanned ? fanned.version + 1 : dto.baseVersion;
+      if (!row || row.version !== expected)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: row?.version ?? null },
+        });
+      const base = fanned ? fanned.scene : SceneDocumentSchema.parse(row.scene);
+      const existing = base.openings ?? [];
+      const { productId: _p, variantId: _v, ...rest } = existing.find((f) => f.openingId === dto.openingId) ?? { openingId: dto.openingId };
+      const next = {
+        ...rest,
+        openingId: dto.openingId,
+        ...(dto.productId ? { productId: dto.productId, ...(dto.variantId ? { variantId: dto.variantId } : {}) } : {}),
+      };
+      const others = existing.filter((f) => f.openingId !== dto.openingId);
+      // A finish left with nothing but its id is dropped, as the editor's `setOpeningProduct` does.
+      const openings = Object.keys(next).length > 1 ? [...others, next] : others;
+      if (JSON.stringify(openings) === JSON.stringify(existing)) return;
+      // Only the door/window product rules run here, not a full `validateScene` (the next save does that): a sliding door that is new
+      // or changed on this opening must not block an item. Rolled back with the room patch.
+      if (dto.productId) {
+        const scene = { ...base, openings };
+        const { dims } = await this.designs.catalogFor(scene, undefined, { templates: true });
+        const blocks = openingProductRuleIssues(document, scene, dims, previousOpeningProductsOf(storedScene)).filter((i) => i.severity === 'BLOCK');
+        if (blocks.length)
+          throw new UnprocessableEntityException({
+            code: 'OPENING_PRODUCT_BLOCKED',
+            message: blocks[0]!.message,
+            details: { issues: blocks },
+          });
+      }
+      const written = await tx.design.updateMany({
+        where: { id: designId, version: expected, deletedAt: null },
+        data: {
+          scene: { ...base, openings } as unknown as Prisma.InputJsonValue,
+          version: { increment: 1 },
+        },
+      });
+      if (written.count !== 1)
+        throw new ConflictException({
+          code: 'VERSION_CONFLICT',
+          message: 'This design was changed elsewhere. Reload to continue.',
+          details: { currentVersion: null },
+        });
+    });
+    return { design: await this.designs.get(userId, designId), room };
+  }
+
+  /** The room's live designs, parsed; an unparsable scene is skipped and logged (the cap still counts it). */
+  private async loadRoomDesigns(roomId: string): Promise<LoadedRoomDesigns> {
+    const stamp = await this.designsStamp(roomId);
+    const rows = await this.prisma.design.findMany({
+      where: { roomId, deletedAt: null },
+      select: { id: true, name: true, version: true, scene: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const designs = rows.flatMap((row) => {
+      const parsed = SceneDocumentSchema.safeParse(row.scene);
+      if (!parsed.success) {
+        this.log.warn({ event: 'room.ceiling_check.unparsed_design', roomId, designId: row.id });
+        return [];
+      }
+      return [{ id: row.id, name: row.name, version: row.version, scene: parsed.data }];
+    });
+    let catalog: ReturnType<LoadedRoomDesigns['catalog']> | undefined;
+    return {
+      stamp,
+      total: rows.length,
+      designs,
+      // Merge with CV3: the template catalogue too, so kitchen runs are derived under each room as the save derives them.
+      catalog: () => {
+        if (!catalog) {
+          const items = designs.flatMap((d) => d.scene.items);
+          catalog = this.designs.catalogFor(
+            { ...(designs[0]!.scene as SceneDocument), items },
+            new Set(items.map((i) => i.productId)),
+            { templates: true },
+          );
+        }
+        return catalog;
+      },
+    };
+  }
+
+  /**
+   * CV2-16d0b (spec §2.3): the pure `reconcileOpeningBindings` for every live design of the room, so a rail in another design is not
+   * stranded. Runs outside the transaction; returns only the designs whose scene changed. It writes no new scene key, so no
+   * `X-Scene-Capabilities` check is needed.
+   */
+  private async reconcileDesigns(
+    current: RoomDocument,
+    next: RoomDocument,
+    loaded: LoadedRoomDesigns,
+  ): Promise<{ id: string; version: number; scene: SceneDocument }[]> {
+    if (loaded.designs.length === 0) return [];
+    // Curtains are the only items it moves: the catalogue is read only when some design has a rail to follow.
+    const needsProducts = loaded.designs.some((d) => (d.scene.curtainRails?.length ?? 0) > 0 && d.scene.items.length > 0);
+    const dims = needsProducts ? (await loaded.catalog()).dims : new Map();
+    return loaded.designs.flatMap((d) => {
+      const { scene } = reconcileOpeningBindings(current, next, d.scene, dims);
+      return scene === d.scene ? [] : [{ id: d.id, version: d.version, scene }];
+    });
+  }
+
+  /** 61-H: refuses a room-wall door/window that this edit puts above the ceiling (`openingsAboveCeiling`). */
+  private assertOpeningsFit(current: RoomDocument, next: RoomDocument): void {
+    const openings = openingsAboveCeiling(current, next);
+    if (openings.length === 0) return;
+    throw new BadRequestException({
+      code: 'OPENING_ABOVE_CEILING',
+      message: 'A door or window would be taller than the ceiling. Lower it or raise the ceiling.',
+      details: {
+        ceilingCm: Math.round(next.ceilingHeight * 100),
+        openings: openings.map((o) => ({
+          id: o.id,
+          type: o.type,
+          wallIndex: o.wallIndex,
+          headCm: Math.round((o.sillHeight + o.height) * 100),
+        })),
+      },
+    });
+  }
+
+  /** The newest `updatedAt` of the room's live designs (ms), or 0 without any (61-H race guard). */
+  private async designsStamp(roomId: string, client: Pick<PrismaService, 'design'> = this.prisma): Promise<number> {
+    const result = await client.design.aggregate({ where: { roomId, deletedAt: null }, _max: { updatedAt: true } });
+    return result._max.updatedAt?.getTime() ?? 0;
+  }
+
+  /**
+   * 61-H (owner Q1/Q2): refuses a room edit that puts an item or a visible scanned object of any live design of this room
+   * above the ceiling, or further above it (`newCeilingOffenders`: the validator's predicate on the editor's load
+   * pipeline), and (CV2-04g S2b) one that leaves a recessed ceiling spot without its drop (`recessSpotIds`; nothing is clamped). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
+   */
+  private async assertDesignsFit(
+    roomId: string,
+    current: RoomDocument,
+    next: RoomDocument,
+    loaded: LoadedRoomDesigns,
+  ): Promise<void> {
+    const designs = loaded.designs;
+    if (designs.length === 0) return;
+    const { dims, templates } = await loaded.catalog();
+    const offenders = designs
+      .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims, undefined, templates) }))
+      .filter((d) => d.items.length > 0 || d.captured.length > 0 || d.recessSpots.length > 0);
+    if (offenders.length === 0) return;
+    this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
+    throw new BadRequestException({
+      code: 'ROOM_ITEMS_ABOVE_CEILING',
+      message: 'Designs of this room have products that would not fit under the new ceiling.',
+      details: {
+        count: offenders.length,
+        designs: offenders
+          .slice(0, MAX_LISTED_DESIGNS)
+          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured, recessSpotIds: d.recessSpots })),
+      },
+    });
   }
 
   async retypeCapturedObject(
@@ -426,6 +764,38 @@ export class RoomsService {
       to: key,
     });
     return this.view(room, room._count.designs);
+  }
+
+  /**
+   * CV3-01a: gives a room saved before wall ids its ids, without touching its geometry (an older room
+   * may fail today's geometry checks). Idempotent: a room that has them is returned unchanged. Uses the
+   * same `updatedAt` compare-and-set as `update`, so an open editor tab sees ROOM_CHANGED and reloads.
+   */
+  async ensureWallIds(userId: string, id: string): Promise<RoomView> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const existing = await this.prisma.room.findFirst({
+        where: { id, userId, deletedAt: null },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+      if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const current = RoomDocumentSchema.parse(existing.document);
+      if (current.walls) return this.view(existing, existing._count.designs);
+      const document = RoomDocumentSchema.parse({ ...current, walls: mintWallIds(current.floorPolygon.length) });
+      const room = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.room.updateMany({
+          where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+          data: { document: document as unknown as Prisma.InputJsonValue },
+        });
+        if (result.count === 0) return null;
+        return tx.room.findUniqueOrThrow({
+          where: { id },
+          include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        });
+      });
+      // A lost race is retried once: the other write has usually minted the ids already.
+      if (room) return this.view(room, room._count.designs);
+    }
+    throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
   }
 
   async confirmCaptureCheck(userId: string, id: string, key: string, checkedAt: string): Promise<RoomView> {
@@ -548,7 +918,7 @@ export class RoomsService {
     return { room: this.view(room, 0), originShift };
   }
 
-  /** Internal copy path: remap opening ids with the scene and omit captured object data. */
+  /** Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept. */
   async copyDocument(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -604,6 +974,8 @@ export class RoomsService {
     surfaceColors?: RoomDocument['surfaceColors'],
     structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
     dropOrphanOpenings = false,
+    // CV3-01a: gets the normalised polygon before re-anchoring (the stored frame); new rooms mint.
+    wallIdsFor: (polygon: readonly Vec2[]) => RoomWall[] = (polygon) => mintWallIds(polygon.length),
   ): { document: RoomDocument; originShift: Vec2 } {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -616,6 +988,19 @@ export class RoomsService {
         details: issues,
       });
     }
+    // CV3-04b security review (CWE-835 defence in depth): the room's extent is capped, so every coordinate after the
+    // origin shift below is at most ROOM_EXTENT_MAX m. Interior walls and columns must lie inside the room and are
+    // size-capped, so they inherit the bound.
+    const extentX = Math.max(...polygon.map((p) => p[0])) - Math.min(...polygon.map((p) => p[0]));
+    const extentZ = Math.max(...polygon.map((p) => p[1])) - Math.min(...polygon.map((p) => p[1]));
+    if (!(extentX <= ROOM_EXTENT_MAX && extentZ <= ROOM_EXTENT_MAX))
+      throw new BadRequestException({
+        code: 'POLYGON_INVALID',
+        message: `A room may be at most ${ROOM_EXTENT_MAX} m across.`,
+        details: [{ code: 'POLYGON_TOO_LARGE', message: `A room may be at most ${ROOM_EXTENT_MAX} m across.`, extent: Math.max(extentX, extentZ) }],
+      });
+    // Re-anchoring and rounding never touch wall ids; any future simplification must go through reconcileWallIds.
+    const roomWalls = wallIdsFor(polygon);
     // Re-anchor at the origin so every room starts at (0,0): keeps templates and configurator rooms comparable.
     const minX = Math.min(...polygon.map((p) => p[0]));
     const minZ = Math.min(...polygon.map((p) => p[1]));
@@ -773,6 +1158,7 @@ export class RoomsService {
       ...(structures.length > 0 ? { structures } : {}),
       ...(surfaceColors === undefined ? {} : { surfaceColors }),
       ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
+      walls: roomWalls,
     });
     if (!parsed.success) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid room document.', details: parsed.error.issues });
     const document = parsed.data;
@@ -1033,6 +1419,37 @@ function keepStoredCeilingTransitions(incoming: unknown, stored: readonly Ceilin
   });
 }
 
+/** Openings, wall colours, attached interior walls or wall ids: data that names a wall by its index or id. */
+function hasWallKeyedData(room: RoomDocument): boolean {
+  return room.walls !== undefined
+    || room.openings.length > 0
+    || (room.surfaceColors?.walls?.length ?? 0) > 0
+    || (room.structures ?? []).some((s) => s.kind === 'WALL' && wallAttachmentOf(s, room.floorPolygon) !== null);
+}
+
+/**
+ * The opening-id rule for client-sent records (`structures`): an id is kept only when it names a record
+ * of this room and is not repeated, else minted. `minted` maps a new client id (first use) to its
+ * minted id. Malformed values pass through for the schema errors.
+ */
+function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<string, string>): unknown {
+  if (!Array.isArray(value)) return value;
+  const used = new Set<string>();
+  return value.map((item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const sent = (item as { id?: unknown }).id;
+    // A missing or non-string id is malformed: the schema answers STRUCTURE_SCHEMA, as on create.
+    if (typeof sent !== 'string') return item;
+    if (existing.has(sent) && !used.has(sent)) {
+      used.add(sent);
+      return item;
+    }
+    const id = randomUUID();
+    if (!existing.has(sent) && !minted.has(sent)) minted.set(sent, id);
+    return { ...item, id };
+  });
+}
+
 /**
  * LV-5e: a frame object without a `transition` key keeps the stored frame's transition whenever the stored frame has
  * one. Width and elevation are not compared (the web draft rounds them to whole centimetres); the incoming values win
@@ -1119,6 +1536,23 @@ export function captureStructureIds(
       structureId: (!duplicate && remap.get(o.structureId)) || randomUUID(),
     })),
   };
+}
+
+/**
+ * Create keeps the client's structure ids (capture replaces them), and CV3 stores `{structureId, side}`
+ * references, so a client id gets the wall-id charset and length. Stored rooms are not re-checked; a
+ * non-string id is left to the schema (STRUCTURE_SCHEMA).
+ */
+function assertCreateStructureIds(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const details = value.flatMap((item: unknown, index) => {
+    const id = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && !WALL_ID_PATTERN.test(id)
+      ? [{ code: 'STRUCTURE_SCHEMA', path: `${index}.id`, message: 'A structure id is 1–64 characters of A–Z, a–z, 0–9, _ or -.' }]
+      : [];
+  });
+  if (details.length > 0)
+    throw new BadRequestException({ code: 'STRUCTURE_INVALID', message: details[0]!.message, details });
 }
 
 /** Capture ids are local indices. Preserve malformed values for the existing schema errors. */

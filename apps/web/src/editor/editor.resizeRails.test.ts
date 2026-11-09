@@ -100,34 +100,47 @@ describe('setRoom with a wall span remap (P3-2f5)', () => {
     expect(railOn(0).offset).toBeCloseTo(1.25, 9);
   });
 
-  it('leaves every rail alone without a remap (all other setRoom callers)', () => {
+  // Merge with CV2-16d0b: a rail over a window follows that window in every room edit (`reconcileOpeningBindings`), remap or not.
+  // The wall-span remap (a rectangle resize) only moves the rails that follow no window, so nothing is moved twice.
+  it('without a remap a rail moves only with its window: the same openings leave every rail alone, new ones move it once', () => {
     const rails = useEditorStore.getState().scene!.curtainRails!;
-    useEditorStore.getState().setRoom(wider());
+    useEditorStore.getState().setRoom({ ...wider(), openings: room.openings });
     expect(useEditorStore.getState().scene!.curtainRails).toEqual(rails);
+    useEditorStore.getState().setRoom(wider());
+    expect(railOn(2).offset).toBeCloseTo(1.85, 9);
+  });
+
+  it('a rail over no window follows the wall spans of a rectangle resize; one over a window is moved once, by its window', () => {
+    const free: CurtainRail = { id: 'free', wallIndex: 2, offset: 2.6, length: 1, height: 2.25, mount: 'WALL' };
+    useEditorStore.setState((s) => ({ scene: { ...s.scene!, curtainRails: [...(s.scene!.curtainRails ?? []), free] } }));
+    useEditorStore.getState().setRoom(wider(), remap);
+    const rails = useEditorStore.getState().scene!.curtainRails!;
+    expect(rails.find((r) => r.id === 'free')!.offset).toBeCloseTo(3.6, 9);
+    expect(railOn(2, { ...useEditorStore.getState().scene!, curtainRails: rails.filter((r) => r.id !== 'free') }).offset).toBeCloseTo(1.85, 9);
   });
 
   it('keeps the rail over its window through undo and redo, because past and future were remapped too', () => {
-    // History: [no rails] -> [top rail] -> [top + bottom rails] -> [+ curtain] -> current (curtain on the rail).
-    expect(useEditorStore.getState().past).toHaveLength(4);
+    // History: [no rails] -> [top rail] -> [top + bottom rails] -> current (curtain on the rail; main's addItem + moveItem is one step).
+    expect(useEditorStore.getState().past).toHaveLength(3);
     useEditorStore.getState().setRoom(wider(), remap);
     const topOffset = () => useEditorStore.getState().scene!.curtainRails?.find((r) => r.wallIndex === 2)?.offset;
     const bottomOffset = () => useEditorStore.getState().scene!.curtainRails?.find((r) => r.wallIndex === 0)?.offset;
-    // Undo walks back through current, +curtain, top+bottom, top only, no rails.
-    const expectedTop = [1.85, 1.85, 1.85, 1.85, undefined];
-    const expectedBottom = [1.25, 1.25, 1.25, undefined, undefined];
+    // Undo walks back through current, top+bottom, top only, no rails.
+    const expectedTop = [1.85, 1.85, 1.85, undefined];
+    const expectedBottom = [1.25, 1.25, undefined, undefined];
     const seen: [number | undefined, number | undefined][] = [[topOffset(), bottomOffset()]];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       useEditorStore.getState().undo();
       seen.push([topOffset(), bottomOffset()]);
     }
     expect(seen.map(([t]) => t)).toEqual(expectedTop);
     expect(seen.map(([, b]) => b)).toEqual(expectedBottom);
     const redone: [number | undefined, number | undefined][] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       useEditorStore.getState().redo();
       redone.push([topOffset(), bottomOffset()]);
     }
-    expect(redone).toEqual(seen.slice(0, 4).reverse());
+    expect(redone).toEqual(seen.slice(0, 3).reverse());
     expect(covers(railOn(2), wider().openings[0]!)).toBe(true);
   });
 });

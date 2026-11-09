@@ -23,7 +23,10 @@ describe('interior wall openings', () => {
       .send({ name: 'Interior wall openings', width: 5, depth: 3, ceilingHeight: 2.6 })
       .expect(201);
     roomId = room.body.id;
-    await patch({ structures: [wall, column] }).expect(200);
+    const saved = await patch({ structures: [wall, column] }).expect(200);
+    // Structure ids are server-owned (CV3-01a §3.3 rule 9): use the ones the room got.
+    [wall.id, column.id] = saved.body.document.structures.map((s: { id: string }) => s.id);
+    door.structureId = wall.id;
   });
   afterAll(async () => {
     await t?.close();
@@ -43,7 +46,7 @@ describe('interior wall openings', () => {
 
   it('rejects a door in a column, past the wall end, or across a junction', async () => {
     for (const [body, code] of [
-      [{ structureOpenings: [{ ...door, structureId: 'col' }] }, 'STRUCTURE_OPENING_HOST'],
+      [{ structureOpenings: [{ ...door, structureId: column.id }] }, 'STRUCTURE_OPENING_HOST'],
       [{ structureOpenings: [{ ...door, offset: 2.5 }] }, 'STRUCTURE_OPENING_FIT'],
       [
         {
@@ -87,10 +90,10 @@ describe('interior wall openings', () => {
       .set(bearer(user))
       .send({
         baseVersion: 1,
-        scene: { ...design.body.scene, structureFinishes: [{ structureId: 'iw', material: { key: 'wall/paint-white', productId: paint.id } }] },
+        scene: { ...design.body.scene, structureFinishes: [{ structureId: wall.id, material: { key: 'wall/paint-white', productId: paint.id } }] },
       })
       .expect(200);
-    const line = saved.body.cost.surfaceLines.find((l: { structureIds?: string[] }) => l.structureIds?.includes('iw'));
+    const line = saved.body.cost.surfaceLines.find((l: { structureIds?: string[] }) => l.structureIds?.includes(wall.id));
     // Both faces of the 3 m wall, 2.6 m high, less the 0.8 x 2 m door on each.
     expect(line).toMatchObject({ target: 'WALL', productId: paint.id });
     expect(line.area).toBeCloseTo(2 * (3 * 2.6 - 0.8 * 2), 5);
@@ -100,7 +103,7 @@ describe('interior wall openings', () => {
       .set(bearer(user))
       .send({
         baseVersion: 2,
-        scene: { ...saved.body.scene, structureFinishes: [{ structureId: 'iw', material: { key: 'floor/oak-light', productId: floorOnly.id } }] },
+        scene: { ...saved.body.scene, structureFinishes: [{ structureId: wall.id, material: { key: 'floor/oak-light', productId: floorOnly.id } }] },
       })
       .expect(422);
     expect(wrong.body.code).toBe('SURFACE_PRODUCT_INVALID');

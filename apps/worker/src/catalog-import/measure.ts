@@ -14,7 +14,7 @@ import {
   type Stage,
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
-import type { AssetFacts } from '@keyif/catalog-manifest';
+import type { AssetFacts, CatalogRecord } from '@keyif/catalog-manifest';
 import { readMember, type Bundle } from './bundle.js';
 
 const BOUND_EPSILON = 1e-6;
@@ -50,11 +50,36 @@ export interface MeasureResult {
   imageFormats: Record<string, string>;
   measured: { models: number; images: number; bytes: number };
 }
-export async function measureBundle(
-  bundle: Bundle,
-  verified: VerifiedSeedInputs,
-): Promise<MeasureResult> {
-  const records: Stage['records'] = {};
+
+/** Where the bytes come from: the seed's single tar or the bulk shards. */
+export interface MeasureSource {
+  read(sha: string): Promise<Buffer>;
+  /** The format the export index records for an image (cross-checked against the decoded one). */
+  indexedFormat(sha: string): string | undefined;
+}
+export interface MeasureItem {
+  modelKey: string;
+  record: CatalogRecord;
+  /** The images to measure: all of the record's (seed) or the kept up to four (bulk). */
+  images: readonly CatalogRecord['images'][number][];
+}
+export interface MeasuredItem {
+  heightMap: Stage['records'][string]['heightMap'];
+  primary: AssetFacts;
+  /** The measured mobile facts; null while the manifest defers the mobile to the worker. */
+  mobile: AssetFacts | null;
+}
+export interface MeasureCoreResult {
+  records: Map<string, MeasuredItem>;
+  imageFormats: Record<string, string>;
+  measured: { models: number; images: number; bytes: number };
+}
+/** Measures once per sha256; used by `measureBundle` (seed) and the bulk `stage`. */
+export async function measureRecords(
+  source: MeasureSource,
+  items: readonly MeasureItem[],
+): Promise<MeasureCoreResult> {
+  const records = new Map<string, MeasuredItem>();
   const imageFormats: Record<string, string> = {};
   const imageCache = new Set<string>();
   const modelCache = new Map<string, AssetFacts>();
@@ -65,7 +90,7 @@ export async function measureBundle(
     let measured = modelCache.get(sha);
     let buffer: Buffer | null = null;
     if (!measured) {
-      buffer = await readMember(bundle, sha);
+      buffer = await source.read(sha);
       measured = await inspectModelBuffer(buffer, manifest.path, { hardReadCap: DEFAULT_READ_CAP });
       modelCache.set(sha, measured);
       models++;
@@ -73,22 +98,20 @@ export async function measureBundle(
     }
     const different = factsDifference(measured, manifest);
     if (different) throw new Error(`facts_mismatch:${code(modelId)}:${role}.${different}`);
-    return buffer;
+    return { buffer, measured };
   };
-  for (const selected of verified.selected) {
-    const { record } = selected;
+  for (const item of items) {
+    const { record } = item;
     const id = record.modelId;
-    const primary =
-      (await model(record.primary!.sha256, record.primary!, id, 'primary')) ??
-      (await readMember(bundle, record.primary!.sha256));
-    let mobile: { sha256: string; bytes: number } | null = null;
+    const first = await model(record.primary!.sha256, record.primary!, id, 'primary');
+    const primary = first.buffer ?? (await source.read(record.primary!.sha256));
+    let mobile: AssetFacts | null = null;
     if (record.mobile && !('derivation' in record.mobile)) {
-      await model(record.mobile.sha256, record.mobile, id, 'mobile');
-      mobile = { sha256: record.mobile.sha256, bytes: record.mobile.bytes };
+      mobile = (await model(record.mobile.sha256, record.mobile, id, 'mobile')).measured;
     }
-    for (const image of record.images) {
+    for (const image of item.images) {
       if (imageCache.has(image.sha256)) continue;
-      const buffer = await readMember(bundle, image.sha256);
+      const buffer = await source.read(image.sha256);
       const facts = await inspectImageBuffer(buffer, image.path, image.role);
       // Integer facts must equal the manifest exactly; the export index format must equal the decoded one.
       if (
@@ -98,7 +121,7 @@ export async function measureBundle(
         facts.height !== image.height
       )
         throw new Error(`facts_mismatch:${code(id)}:image`);
-      const indexed = bundle.index.files[image.sha256]?.format;
+      const indexed = source.indexedFormat(image.sha256);
       if (!IMAGE_FORMATS.has(facts.format) || indexed !== facts.format)
         throw new Error(`image_format_mismatch:${code(id)}`);
       imageFormats[image.sha256] = facts.format;
@@ -111,11 +134,37 @@ export async function measureBundle(
     } catch {
       throw new Error(`height_map_failed:${code(id)}`);
     }
+    records.set(item.modelKey, { heightMap, primary: first.measured, mobile });
+  }
+  return { records, imageFormats, measured: { models, images: imageCache.size, bytes } };
+}
+
+export async function measureBundle(
+  bundle: Bundle,
+  verified: VerifiedSeedInputs,
+): Promise<MeasureResult> {
+  const result = await measureRecords(
+    {
+      read: (sha) => readMember(bundle, sha),
+      indexedFormat: (sha) => bundle.index.files[sha]?.format,
+    },
+    verified.selected.map((s) => ({
+      modelKey: s.modelKey,
+      record: s.record,
+      images: s.record.images,
+    })),
+  );
+  const records: Stage['records'] = {};
+  for (const selected of verified.selected) {
+    const measured = result.records.get(selected.modelKey)!;
+    const mobile = measured.mobile
+      ? { sha256: measured.mobile.sha256, bytes: measured.mobile.bytes }
+      : null;
     // Pending records get their mobile entry from `derive-mobile`; filled by the stage orchestration.
     records[selected.modelKey] = {
-      heightMap,
+      heightMap: measured.heightMap,
       mobile: mobile ?? { sha256: '0'.repeat(64), bytes: 1 },
     };
   }
-  return { records, imageFormats, measured: { models, images: imageCache.size, bytes } };
+  return { records, imageFormats: result.imageFormats, measured: result.measured };
 }

@@ -1,0 +1,15 @@
+{"batch":"batch-15","scores":[
+{"id":"j26899c26","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Bütçeye uygun sade salon; kanepe-sehpa-TV hizalı, halı bütçe nedeniyle yok (listelendi)."},
+{"id":"jf8e5fe87","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","WRONG_STYLE"],"comment":"Akvaryum ve şömine sessizce düşmüş, listelenmemiş; turuncu/kırmızı/mor/altın renk talebi doğrulanmıyor."},
+{"id":"je1145b95","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasında yatak, gardırop, komodin yok; sadece çalışma masası, koltuk ve perde yerleşti."},
+{"id":"j726dc17b","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Çocuk odasında ranza ve stor yok; çalışma köşesi ve gardırop düzgün, halı çalışma koltuklarının altında."},
+{"id":"j2b65cc8c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Mutfak hattı yok; iki masa ve 2 sandalye 6 kişilik köşe değil, yerleşim dağınık."},
+{"id":"j42a3ba50","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayıldı; kanepe-sehpa-halı-TV düzenli, yollar açık."},
+{"id":"j6c758e57","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencerenin önünde, aksi halde düzen mantıklı."},
+{"id":"jbf822c6a","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda yalnız plafonyer var; klozet, lavabo, duşakabin vb. NO_MATCH, kullanılamaz."},
+{"id":"ja8c875f2","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED"],"comment":"Düzgün ama 1.8 m masa çevresinde 8 sandalye sıkışık, 10 kişi için yetersiz; vitrin, konsol, avize var."},
+{"id":"j2b7b8a10","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Oturma grubu bir köşede toplu; zemin seramik yerine meşe, bitki yok; perde ve puf var."},
+{"id":"j3230edea","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Sadece masa/koltuk görünüyor; toplantı masası, kitaplık, panel, tahta, bitki yok; masalar kapıya bitişik."},
+{"id":"jbc273a9a","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yemek masası sandalyesiz, halı, perde, aplik yok; kanepe TV'ye bakmıyor, 24 kalemin azı var."},
+{"id":"j35397143","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Koyu bordo ve kömür açık ton talebine aykırı; kanepe kapıyı kapatıyor, TV ve sehpa yok, fiyat dengesiz."}
+]}

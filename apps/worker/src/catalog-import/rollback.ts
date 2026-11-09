@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import type pg from 'pg';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
+import { surfaceVariantId } from '@keyif/catalog-manifest/surface-import';
 import type { SeedObject } from '@keyif/catalog-manifest/seed-import';
 import { transaction, insert, vendorFingerprint } from './apply.js';
-import type { ImportTarget } from './profile.js';
+import { isLiveClass, type ImportTarget } from './profile.js';
 import type { ObjectStore } from './target.js';
 export interface BatchMutation {
   batchId: string;
@@ -17,7 +18,28 @@ const ident = (value: string) => `"${value.replace(/"/g, '""')}"`;
 export const SEED_BATCH_KINDS = ['SEED', 'BULK_ABO'] as const;
 /** Batch kinds that attach sibling models to an existing anchor (wave 2; the attach rollback itself is 05v-6c). */
 export const ATTACH_BATCH_KINDS = ['FAMILY_ATTACH'] as const;
-export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH';
+/**
+ * CV2-16b1a: batch kinds that created SURFACE products (no model rows: the source product binds the product; texture provenance in
+ * `catalog_source_textures`). Always passed explicitly to `batch`, `rollback` and `changeStatus`; never a default.
+ */
+export const SURFACE_BATCH_KINDS = ['BULK_SURFACE'] as const;
+/**
+ * CV2-16c1: batch kinds that created CV2-16 OBJECT products (`--kind object`). They are model-bound like seed/bulk (one model row per
+ * product), so `rollback` takes the model delete order with the retain rule and `changeStatus` binds via `catalog_source_models`.
+ * Always passed explicitly; never mixed with another kind (`invalid_arguments`).
+ */
+export const OBJECT_BATCH_KINDS = ['BULK_OBJECT'] as const;
+export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH' | 'BULK_SURFACE' | 'BULK_OBJECT';
+const isSurfaceKinds = (kinds: readonly BatchKind[]) => kinds.includes('BULK_SURFACE');
+/**
+ * The surface and object kinds are always passed alone: a mixed list (e.g. BULK_OBJECT + BULK_SURFACE) would make one batch row take the
+ * other kind's delete order or binding (CV2-16c1 §4).
+ */
+export function assertKindSet(kinds: readonly BatchKind[]) {
+  for (const single of ['BULK_SURFACE', 'BULK_OBJECT'] as const)
+    if (kinds.includes(single) && kinds.some((k) => k !== single))
+      throw new Error('invalid_arguments');
+}
 
 /** Tables that must always show up in the discovered FK set; a smaller set aborts before any delete. */
 const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
@@ -31,9 +53,17 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'product_family_members',
     'catalog_source_models',
     'catalog_source_families',
+    // CV2-16b1a: the spec row of a SURFACE product (ON DELETE CASCADE; ignored by the surface rollback, never deleted explicitly).
+    'product_surface_specs',
+    // CV2-16d1-lite: the spec row of a seed door/window (ON DELETE CASCADE; ignored by the rollback, never deleted explicitly).
+    'product_opening_specs',
   ],
   assets_3d: ['catalog_source_models'],
-  product_images: ['catalog_source_images'],
+  // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
+  product_images: ['catalog_source_images', 'catalog_source_textures'],
+  // CV2-16b1b review item 4: the importer's own colourway rows are scanned like images (nothing references them today; a future FK
+  // to product_variants must keep the product instead of being deleted under it).
+  product_variants: [],
   vendor_profiles: ['products', 'vendor_members', 'inquiry_threads'],
   users: ['designs', 'favorites', 'vendor_profiles'],
 };
@@ -98,6 +128,7 @@ export async function childReferenced(
   refs: ReferenceMap,
   table: 'assets_3d' | 'product_images',
   productId: string,
+  surface = false,
 ) {
   const ids = await client.query(`SELECT id FROM ${ident(table)} WHERE product_id=$1`, [productId]);
   for (const row of ids.rows)
@@ -105,6 +136,9 @@ export async function childReferenced(
       await referenced(client, refs, table, row.id, [
         'catalog_source_models',
         'catalog_source_images',
+        // CV2-16b1a: only a surface rollback ignores the thumbnail provenance row (it deletes it before the image); seed/bulk
+        // rollbacks keep exactly their old ignore list, so a texture row on one of their images retains the product.
+        ...(surface ? ['catalog_source_textures'] : []),
       ])
     )
       return true;
@@ -145,17 +179,30 @@ async function anchorsWithSiblings(client: pg.Client, batchId: string) {
  * and then the batch stays `APPLIED` (the kill switch keeps working on them and a later `rollback` retries).
  * `ROLLED_BACK` is set only when nothing is left.
  */
-export async function rollback(client: pg.Client, input: BatchMutation) {
+export async function rollback(
+  client: pg.Client,
+  input: BatchMutation,
+  kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
+) {
+  assertKindSet(kinds);
+  const surface = isSurfaceKinds(kinds);
+  const object = kinds.includes('BULK_OBJECT');
   return transaction(client, input.target, async () => {
-    const b = await batch(client, input);
+    const b = await batch(client, input, kinds);
     if (b.status === 'ROLLED_BACK') return { removed: [], retained: [], anchorHasSiblings: [] };
     const refs = await loadReferences(client);
+    // CV2-16c1 rev 5 §11.10 item 3: the size families of an object batch first, before `anchorsWithSiblings`; every member id handled
+    // there (removed or retained) is left out of the generic loop below.
+    const families = object ? await rollbackObjectFamilies(client, refs, input.batchId) : null;
+    // CV2-16g1a: the opening delta's size families (SEED batch, source `renoda-fixture`) go before any product of the batch.
+    const openingFamilies =
+      !object && !surface ? await rollbackOpeningFamilies(client, refs, input.batchId) : null;
     const products = await client.query(
       'SELECT p.id,p.product_id FROM catalog_source_products p JOIN products t ON t.id=p.product_id WHERE p.batch_id=$1 ORDER BY p.product_id FOR UPDATE OF t',
       [input.batchId],
     );
-    const removed: string[] = [],
-      retained: string[] = [],
+    const removed: string[] = [...(families?.removed ?? [])],
+      retained: string[] = [...(families?.retained ?? [])],
       anchorHasSiblings: string[] = [];
     // Retain rule (CV2-05v-6a): decided for the whole batch before the first delete below.
     const withSiblings = await anchorsWithSiblings(client, input.batchId);
@@ -165,12 +212,16 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
       products.rows.map((p) => p.product_id as string),
     );
     for (const product of products.rows) {
+      if (families?.handled.has(product.product_id)) continue;
       if (withSiblings.has(product.product_id)) {
         retained.push(product.product_id);
         anchorHasSiblings.push(product.product_id);
         continue;
       }
       const scene = { rowCount: inScenes.has(product.product_id) ? 1 : 0 };
+      // CV2-16b1b §6: a surface product's own colourways (ids derived from the DB, never from a set file) are ignored by the FK scan; any
+      // other variant (an owner/admin one) keeps the product, and a retained product keeps ALL its variants. Decided before any write.
+      const ownVariants = surface ? await ownSurfaceVariantIds(client, product.id) : [];
       // Ignored: only the importer's own provenance rows and the asset/image rows deleted below. Every
       // other FK (variants, favourites, reviews, bundles, requests, family membership, ...) keeps the product
       // (R2-1, F19). `catalog_source_models` is ignored here only because the retain rule above already kept
@@ -182,11 +233,36 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
           'catalog_source_models',
           'assets_3d',
           'product_images',
+          // CV2-16b1a: a surface product's own spec row goes with it (ON DELETE CASCADE).
+          ...(surface ? ['product_surface_specs', 'product_variants'] : []),
+          // CV2-16d1-lite: a seed door/window's own spec row goes with it (ON DELETE CASCADE); without this every door is retained.
+          'product_opening_specs',
         ])) ||
+        (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
+        (surface &&
+          (await ownVariantKept(client, refs, ownVariants, b.counts as SurfaceBatchCounts))) ||
         (await childReferenced(client, refs, 'assets_3d', product.product_id)) ||
-        (await childReferenced(client, refs, 'product_images', product.product_id))
+        (await childReferenced(client, refs, 'product_images', product.product_id, surface))
       ) {
         retained.push(product.product_id);
+        continue;
+      }
+      if (surface) {
+        // CV2-16b1a §6: texture rows first, explicitly (no FK scan of catalog_source_products: its composite FK from
+        // catalog_source_families would make `referencingColumns` refuse every rollback); then the source product, the images and
+        // the product. The spec row goes by ON DELETE CASCADE, which the delete guard and the deferred consistency trigger accept.
+        await client.query('DELETE FROM catalog_source_textures WHERE source_product_id=$1', [
+          product.id,
+        ]);
+        if (ownVariants.length)
+          await client.query(
+            'DELETE FROM product_variants WHERE product_id=$1 AND id=ANY($2::text[])',
+            [product.product_id, ownVariants],
+          );
+        await client.query('DELETE FROM catalog_source_products WHERE id=$1', [product.id]);
+        await client.query('DELETE FROM product_images WHERE product_id=$1', [product.product_id]);
+        await client.query('DELETE FROM products WHERE id=$1', [product.product_id]);
+        removed.push(product.product_id);
         continue;
       }
       await client.query(
@@ -227,18 +303,275 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
       await client.query('DELETE FROM vendor_profiles WHERE id=$1', [v.vendor_profile_id]);
       await client.query('DELETE FROM users WHERE id=$1', [v.user_id]);
     }
-    if (retained.length)
+    const familyResult = families
+      ? {
+          familiesRemoved: families.familiesRemoved,
+          familiesDetached: families.familiesDetached,
+          familiesRetained: families.familiesRetained,
+          detached: families.detached,
+          detachedDeactivated: families.detachedDeactivated,
+        }
+      : {};
+    // A retained family keeps the batch APPLIED even when it has no own product (security re-review #5). An object batch always records its
+    // family outcome (re-review #1: the detached product ids), also when it becomes ROLLED_BACK.
+    const keepApplied =
+      retained.length > 0 ||
+      (families?.familiesRetained.length ?? 0) > 0 ||
+      (openingFamilies?.retained.length ?? 0) > 0;
+    // A seed batch without opening families keeps the exact result shape of before.
+    const openingResult = openingFamilies?.touched
+      ? {
+          openingFamiliesRemoved: openingFamilies.removed,
+          openingFamiliesRetained: openingFamilies.retained,
+        }
+      : {};
+    if (keepApplied || families)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
-        [b.id, JSON.stringify({ rollback: { removed, retained, anchorHasSiblings } })],
+        [
+          b.id,
+          JSON.stringify({
+            rollback: { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult },
+          }),
+        ],
       );
-    else
+    if (!keepApplied)
       await client.query(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
       );
-    return { removed, retained, anchorHasSiblings };
+    return { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult };
   });
+}
+/**
+ * CV2-16g1a: removes the opening delta's size families created by this batch (`catalog_source_families` rows with source `renoda-fixture`):
+ * provenance row, then the members, then the family. A family any of whose members is referenced beyond the importer's own rows (a saved
+ * scene, a favourite, ...) is kept whole, so the generic loop below retains those products through their family membership.
+ */
+async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
+  const removed: string[] = [];
+  const retained: string[] = [];
+  const rows = await client.query(
+    "SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 AND source='renoda-fixture' ORDER BY id FOR UPDATE",
+    [batchId],
+  );
+  for (const family of rows.rows) {
+    // Fail closed: every member must be a product of the delta itself (it has a `renoda-fixture` source product). A foreign member someone added
+    // to the family is never detached or left behind by this rollback; the operator resolves it first.
+    const members = (
+      await client.query(
+        `SELECT m.product_id, (sp.id IS NOT NULL) AS own
+           FROM product_family_members m
+           LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id AND sp.source='renoda-fixture'
+          WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF m`,
+        [family.family_id],
+      )
+    ).rows as { product_id: string; own: boolean }[];
+    if (members.some((m) => !m.own)) throw new Error('opening_family_foreign_member');
+    const ids = members.map((m) => m.product_id);
+    const inScenes = await scenesReferencing(client, ids);
+    let keep = false;
+    for (const id of ids)
+      if (
+        inScenes.has(id) ||
+        (await referenced(client, refs, 'products', id, [
+          'catalog_source_products',
+          'catalog_source_models',
+          'catalog_source_families',
+          'product_family_members',
+          'assets_3d',
+          'product_images',
+          'product_opening_specs',
+        ])) ||
+        (await childReferenced(client, refs, 'assets_3d', id)) ||
+        (await childReferenced(client, refs, 'product_images', id))
+      ) {
+        keep = true;
+        break;
+      }
+    if (keep) {
+      retained.push(family.family_id as string);
+      continue;
+    }
+    await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
+    await client.query(
+      'DELETE FROM product_family_members WHERE family_id=$1 AND product_id=ANY($2::text[])',
+      [family.family_id, ids],
+    );
+    await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
+    removed.push(family.family_id as string);
+  }
+  return { removed, retained, touched: rows.rowCount! > 0 };
+}
+/**
+ * CV2-16c1 rev 5 §11.10 items 1 and 3: the family-first step of an object batch's rollback. Per `catalog_source_families` row of the batch,
+ * all-or-nothing over its OWN members (members whose `catalog_source_products.batch_id` is this batch; a foreign member is never deleted):
+ * if any own member is referenced (a saved scene, or any FK beyond the importer's provenance, the family rows, its asset and images — the
+ * `attach-rollback.ts` ignore list — or a child reference of its asset/images) the whole family is retained. Otherwise: source images →
+ * models → `catalog_source_families` → `product_family_members` (all members: a foreign one is detached) → `product_families` → source
+ * products → images → assets → products of the own members. A detached foreign member is recorded (`detached`) and set INACTIVE in the same
+ * transaction (`detachedDeactivated`). A family with no own member whose members' batches are all live is retained (security re-review #5).
+ */
+async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
+  const handled = new Set<string>();
+  const removed: string[] = [];
+  const retained: string[] = [];
+  const familiesRemoved: string[] = [];
+  const familiesDetached: string[] = [];
+  const familiesRetained: string[] = [];
+  const detached: string[] = [];
+  const detachedDeactivated: string[] = [];
+  const rows = await client.query(
+    'SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 ORDER BY id FOR UPDATE',
+    [batchId],
+  );
+  for (const family of rows.rows) {
+    const members = (
+      await client.query(
+        `SELECT m.product_id,sp.id AS source_product_id,sp.batch_id,ob.status AS batch_status,
+                t.status,t.deleted_at,t.content_version,t.content_updated_at
+           FROM product_family_members m
+           JOIN products t ON t.id=m.product_id LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id
+           LEFT JOIN catalog_import_batches ob ON ob.id=sp.batch_id
+         WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF t`,
+        [family.family_id],
+      )
+    ).rows as {
+      product_id: string;
+      source_product_id: string | null;
+      batch_id: string | null;
+      batch_status: string | null;
+      status: string;
+      deleted_at: unknown;
+      content_version: unknown;
+      content_updated_at: unknown;
+    }[];
+    const own = members.filter((m) => m.batch_id === batchId);
+    const foreignMembers = members.filter((m) => m.batch_id !== batchId);
+    const foreign = foreignMembers.length;
+    // Security re-review #5: a family none of whose members this batch created, while every member's own batch is still live, is not
+    // this batch's to drop: it is retained (only its provenance row names this batch).
+    if (
+      !own.length &&
+      members.length &&
+      foreignMembers.every((m) => m.batch_id !== null && m.batch_status !== 'ROLLED_BACK')
+    ) {
+      familiesRetained.push(family.family_id as string);
+      continue;
+    }
+    for (const m of own) handled.add(m.product_id);
+    const ids = own.map((m) => m.product_id);
+    const inScenes = await scenesReferencing(client, ids);
+    let keep = false;
+    for (const id of ids)
+      if (
+        inScenes.has(id) ||
+        (await referenced(client, refs, 'products', id, [
+          'catalog_source_products',
+          'catalog_source_models',
+          'catalog_source_families',
+          'product_family_members',
+          'assets_3d',
+          'product_images',
+        ])) ||
+        (await childReferenced(client, refs, 'assets_3d', id)) ||
+        (await childReferenced(client, refs, 'product_images', id))
+      ) {
+        keep = true;
+        break;
+      }
+    if (keep) {
+      retained.push(...ids);
+      familiesRetained.push(family.family_id as string);
+      continue;
+    }
+    for (const m of own) {
+      await client.query(
+        'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT id FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2)',
+        [m.source_product_id, m.product_id],
+      );
+      await client.query(
+        'DELETE FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2',
+        [m.source_product_id, m.product_id],
+      );
+    }
+    await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
+    await client.query('DELETE FROM product_family_members WHERE family_id=$1', [family.family_id]);
+    await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
+    for (const m of own) {
+      await client.query('DELETE FROM catalog_source_products WHERE id=$1', [m.source_product_id]);
+      await client.query('DELETE FROM product_images WHERE product_id=$1', [m.product_id]);
+      await client.query('DELETE FROM assets_3d WHERE product_id=$1', [m.product_id]);
+      await client.query('DELETE FROM products WHERE id=$1', [m.product_id]);
+      removed.push(m.product_id);
+    }
+    // Re-review #1: a detached foreign member is no family member any more; it must not stay an ACTIVE standalone card. It becomes INACTIVE
+    // here (status is not a content edit: the version columns are restored as `changeStatus` does) and is recorded.
+    for (const m of foreignMembers) {
+      detached.push(m.product_id);
+      if (m.status !== 'ACTIVE' || m.deleted_at !== null) continue;
+      await client.query("UPDATE products SET status='INACTIVE' WHERE id=$1", [m.product_id]);
+      await client.query(
+        'UPDATE products SET content_version=$2,content_updated_at=$3 WHERE id=$1',
+        [m.product_id, m.content_version, m.content_updated_at],
+      );
+      detachedDeactivated.push(m.product_id);
+    }
+    (foreign ? familiesDetached : familiesRemoved).push(family.family_id as string);
+  }
+  return {
+    handled,
+    removed,
+    retained,
+    familiesRemoved,
+    familiesDetached,
+    familiesRetained,
+    detached,
+    detachedDeactivated,
+  };
+}
+/**
+ * CV2-16b1b §6: the importer's own variant ids of one surface source product, derived from the DB: `uuid5("surface:" || product_key ||
+ * ":variant:" || variant_key)` over the DISTINCT non-null `variant_key`s of its texture rows (a unit test asserts this equals the set's ids).
+ */
+export async function ownSurfaceVariantIds(client: pg.Client, sourceProductId: string) {
+  const rows = await client.query(
+    `SELECT DISTINCT sp.product_key, t.variant_key FROM catalog_source_textures t JOIN catalog_source_products sp ON sp.id = t.source_product_id
+      WHERE t.variant_key IS NOT NULL AND sp.id = $1 ORDER BY t.variant_key`,
+    [sourceProductId],
+  );
+  return rows.rows.map((r) => surfaceVariantId(r.product_key as string, r.variant_key as string));
+}
+interface SurfaceBatchCounts {
+  variantFingerprints?: Record<string, string>;
+}
+/**
+ * An own variant that must not be deleted (decided before any write): any FK points at it (review item 4, every FK examined, like
+ * `childReferenced` for images), or its row differs from what this batch wrote (security review L6: an owner/admin edit of the value,
+ * SKU, name, availability, ...), or the batch recorded no fingerprint for it (fail closed). Any of these keeps the product.
+ */
+async function ownVariantKept(
+  client: pg.Client,
+  refs: ReferenceMap,
+  own: readonly string[],
+  counts: SurfaceBatchCounts | null,
+) {
+  if (!own.length) return false;
+  for (const id of own) if (await referenced(client, refs, 'product_variants', id, [])) return true;
+  const rows = await client.query(
+    'SELECT id, md5(to_jsonb(v)::text) AS h FROM product_variants v WHERE id = ANY($1::text[])',
+    [own],
+  );
+  const recorded = counts?.variantFingerprints ?? {};
+  return rows.rows.some((r) => recorded[r.id as string] !== r.h);
+}
+/** A variant of the product that the importer did not create (an owner/admin one): it keeps the product. */
+async function foreignVariant(client: pg.Client, productId: string, own: readonly string[]) {
+  const row = await client.query(
+    'SELECT 1 FROM product_variants WHERE product_id = $1 AND id <> ALL($2::text[]) LIMIT 1',
+    [productId, own],
+  );
+  return !!row.rowCount;
 }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 /**
@@ -282,7 +615,8 @@ export async function assertPurgePreconditions(
   batchId: string,
   uploadPlan: readonly SeedObject[],
 ) {
-  if (target.profile === 'live' || target.bucket !== store.bucket)
+  // CV2-16b1a: the throw-away `scratch` profile shares the local bucket with the developer's stacks; it never deletes objects.
+  if (isLiveClass(target.profile) || target.profile === 'scratch' || target.bucket !== store.bucket)
     throw new Error('purge_local_only');
   const row = (
     await client.query(
@@ -367,14 +701,19 @@ export async function changeStatus(
   kind: 'DEACTIVATE' | 'REACTIVATE',
   kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
 ) {
+  assertKindSet(kinds);
   return transaction(client, input.target, async () => {
     const b = await batch(client, input, kinds);
     // Guarded on the provenance rows, not on the batch status: a batch that still has products (a partial
     // rollback) keeps its kill switch. The bound products are the products of the batch's model rows
     // (CV2-05v-6a): identical to the source products' for a seed batch (one model per product), and the siblings
     // (never their anchor) for an attach batch.
+    // CV2-16b1a: a surface batch has no model rows; its products are bound through its source products. CV2-16c1: an object batch has
+    // one model row per product, so it takes the model binding like seed/bulk.
     const bound = await client.query(
-      'SELECT product_id FROM catalog_source_models WHERE batch_id=$1 ORDER BY product_id',
+      isSurfaceKinds(kinds)
+        ? 'SELECT product_id FROM catalog_source_products WHERE batch_id=$1 ORDER BY product_id'
+        : 'SELECT product_id FROM catalog_source_models WHERE batch_id=$1 ORDER BY product_id',
       [b.id],
     );
     if (!bound.rowCount) throw new Error('batch_rolled_back');
@@ -384,7 +723,9 @@ export async function changeStatus(
       "SELECT kind,counts FROM catalog_import_batches WHERE ref_batch_id=$1 AND kind IN ('DEACTIVATE','REACTIVATE') ORDER BY created_at,id",
       [b.id],
     );
-    const pending = new Set<string>();
+    // CV2-16d1: a batch created hidden (`counts.initialStatus = 'INACTIVE'`, the opening delta's canary/batch 2) starts with all its
+    // products pending, so `reactivate` is the ACTIVE flip; a later `deactivate` + `reactivate` pair still replays from the events.
+    const pending = new Set<string>(b.counts?.initialStatus === 'INACTIVE' ? boundIds : []);
     for (const e of events.rows)
       for (const id of (e.counts?.productIds ?? []) as string[])
         if (e.kind === 'DEACTIVATE') pending.add(id);

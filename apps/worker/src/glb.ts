@@ -2,7 +2,7 @@
  * GLB inspection, normalisation and CON-06 validation with glTF-Transform.
  * Pure functions over buffers so they are unit-testable without storage or a database.
  */
-import { Document, NodeIO, Primitive } from '@gltf-transform/core';
+import { Document, NodeIO, Primitive, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { cloneDocument, dedup, flatten, meshopt, prune, resample, simplify, weldPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -45,11 +45,14 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
   'meshopt.encoder': MeshoptEncoder,
 });
 
+// The meshopt WASM modules load asynchronously: a cold worker that reads or writes a meshopt GLB before they are ready throws inside the decoder.
 export async function readGlb(buffer: Buffer): Promise<Document> {
+  await MeshoptDecoder.ready;
   return io.readBinary(new Uint8Array(buffer));
 }
 
 export async function writeGlb(doc: Document): Promise<Buffer> {
+  await MeshoptEncoder.ready;
   return Buffer.from(await io.writeBinary(doc));
 }
 
@@ -78,12 +81,20 @@ export interface MobileDerivativeReport extends NormalRepairReport {
   bytesAfter: number;
 }
 
+export interface MobileDerivativeOptions {
+  /** Do not merge materials with identical parameters in `dedup` (every other property type still is deduplicated). */
+  keepMaterials?: boolean;
+}
+/** `dedup` property types without `MATERIAL` (the glTF-Transform default list otherwise: accessors, meshes, textures, skins). */
+const DEDUP_WITHOUT_MATERIALS: string[] = [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE, PropertyType.SKIN];
+
 /** Build a separate document so a failed derivative cannot change the validated source. */
 export async function buildMobileDerivative(
   source: Document,
   budget: MobileDerivativeBudget,
   sourceBytes?: number,
   normalPass: typeof addMissingSmoothNormals = addMissingSmoothNormals,
+  options: MobileDerivativeOptions = {},
 ): Promise<{ buffer: Buffer; report: MobileDerivativeReport }> {
   if (budget.maxTriangles < 1 || budget.maxTexturePx < 1) throw new Error('Invalid mobile derivative budget');
   const before = await inspectGlb(source);
@@ -142,7 +153,8 @@ export async function buildMobileDerivative(
     converted = true;
   }
   if (converted) doc.createExtension(EXTTextureWebP).setRequired(true);
-  await doc.transform(dedup(), prune());
+  // CV2-16g2a: `keepMaterials` leaves materials un-merged (distinct material objects with identical factors keep their names); the default is today's dedup.
+  await doc.transform(options.keepMaterials ? dedup({ propertyTypes: DEDUP_WITHOUT_MATERIALS }) : dedup(), prune());
   await MeshoptEncoder.ready;
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   const after = await inspectGlb(doc);

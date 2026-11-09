@@ -44,10 +44,69 @@ export interface ModelCredit {
   images: ImageCredit[];
 }
 
+/** CV2-16b1a: a credited texture source of a surface product (Renoda's own textures are not credited); Poly Haven 16b1b. */
+export type TextureCreditSource = 'ambientcg' | 'polyhaven';
+
+export interface TextureCredit {
+  source: TextureCreditSource;
+  slot: string;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  author: string;
+  attribution: string;
+  sourceUrl: string | null;
+  changes: string;
+}
+
+export interface TextureCreditGroup {
+  source: TextureCreditSource;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  attribution: string;
+  productCount: number;
+}
+
 export interface ProductCredits {
   productSlug: string;
   productName: string;
   models: ModelCredit[];
+  /** CV2-16b1a; absent on older payloads. */
+  textures?: TextureCredit[];
+}
+
+/** One line per texture source (a product's normal and roughness maps of one source share it). */
+export function textureSourceCredits(
+  textures: readonly TextureCredit[] | undefined,
+): TextureCredit[] {
+  const seen = new Map<string, TextureCredit>();
+  for (const texture of textures ?? []) {
+    const key = [
+      texture.source,
+      texture.licenceId,
+      texture.author,
+      texture.sourceUrl,
+      texture.changes,
+    ].join('|');
+    if (!seen.has(key)) seen.set(key, texture);
+  }
+  return [...seen.values()];
+}
+
+/** CV2-16b1b: the short licence label of the product page's texture line ("CC0" for CC0-1.0). */
+const shortLicence = (texture: TextureCredit): string =>
+  texture.licenceId === 'CC0-1.0' ? 'CC0' : texture.licenceName;
+
+/** The distinct credited texture sources and licences of a product, for "Doku: Poly Haven, CC0". */
+export function textureLineParts(
+  textures: readonly TextureCredit[] | undefined,
+): { sources: TextureCreditSource[]; licences: string[] } | null {
+  if (!textures?.length) return null;
+  return {
+    sources: [...new Set(textures.map((texture) => texture.source))],
+    licences: [...new Set(textures.map(shortLicence))],
+  };
 }
 
 export interface CreditGroup {
@@ -64,6 +123,8 @@ export type CreditItem = Omit<ModelCredit, 'images'> & { productSlug: string; pr
 
 export interface CatalogCredits {
   groups: CreditGroup[];
+  /** CV2-16b1a: texture licences; absent on older payloads. */
+  textureGroups?: TextureCreditGroup[];
   items: CreditItem[];
   page: number;
   pageSize: number;

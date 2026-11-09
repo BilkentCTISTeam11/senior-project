@@ -1,6 +1,7 @@
 import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './surface-spec';
 import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-families.query';
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
+import { withFreshSlug } from './product-identity';
 import {
   BadRequestException,
   Body,
@@ -24,12 +25,15 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags
 import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
+import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { AppConfigService } from '../config/app-config.service';
+import { assertParamSpec, assertParamsWritable, paramSpecData, paramSpecOf } from './param-spec';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -54,25 +58,9 @@ type SerializableProduct = {
   [k: string]: unknown;
 };
 
-/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
-function isSlugConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
-  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
-}
 
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 70);
-}
+/** Object keys under `catalog/` belong to the catalogue importer (content-addressed, possibly shared); never vendor-deleted. */
+export const isImporterOwnedObjectKey = (key: string): boolean => key.startsWith('catalog/');
 
 /**
  * FR-VND-01/02/05/06 + FR-SUB-03: vendor product management, web-only (FR-VND-14).
@@ -89,6 +77,7 @@ export class VendorProductsController {
     private readonly tenant: TenantService,
     private readonly storage: StorageService,
     private readonly entitlements: EntitlementsService,
+    private readonly config: AppConfigService,
   ) {}
 
   @Get()
@@ -108,8 +97,10 @@ export class VendorProductsController {
           opening: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
-          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          // The version in use; without one, the newest UPLOAD, so a model in review or turned down shows as such.
+          // AI-08 repair children are system-made versions: they never stand in for the scan the vendor uploaded
+          // (their PENDING/REJECTED/FAILED states say nothing about it) unless an admin approved one as the current model.
+          assets: { where: { OR: [{ isCurrent: true }, { repairSourceAssetId: null }] }, orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
@@ -167,8 +158,9 @@ export class VendorProductsController {
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
-    const { surface, opening, variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
+    this.assertParamsEnabled(paramSpec);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.withFreshSlug(dto.name, (slug) =>
       this.prisma.product.create({
@@ -177,6 +169,7 @@ export class VendorProductsController {
         ...fields,
         surface: surface ? { create: surface } : undefined,
         opening: opening ? { create: opening } : undefined,
+        paramSpec: paramSpec ? { create: paramSpecData(assertParamSpec('OBJECT', false, paramSpec)!) } : undefined,
         isBundle: isBundle ?? false,
         sku: fields.sku?.trim() || null,
         brand: fields.brand?.trim() || null,
@@ -191,7 +184,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     }),
     ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
@@ -208,7 +201,7 @@ export class VendorProductsController {
   @Patch(':id')
   @ApiOperation({ summary: 'Edit a listing; variants array (when present) replaces the set, matched by id' })
   @ApiResponse({ status: 200, description: '' })
-  @ApiResponse({ status: 409, description: 'SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to' })
+  @ApiResponse({ status: 409, description: 'SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to, or PRODUCT_MODULAR_MAPPED {constraint} when it would break the listing\'s modular system mapping (category outside the system subtree, bundle)' })
   async update(
     @VendorId() vendorId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -224,6 +217,7 @@ export class VendorProductsController {
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
+    this.assertParamsEnabled(dto.paramSpec);
     const { fields, specs, nextSpec } = surfaceUpdateData(product, dto);
     // An ACTIVE surface cannot be edited into an unpublishable state (spec, price, category).
     if (product.kind === 'SURFACE' && product.status === ProductStatus.ACTIVE) {
@@ -282,6 +276,7 @@ export class VendorProductsController {
         include: {
           surface: true,
           opening: true,
+          paramSpec: true,
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
@@ -310,7 +305,8 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
     }
     // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
-    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW } });
+    // An unreviewed AI-08 repair child must not hold the vendor back once the scan they uploaded has been decided.
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW, repairSourceAssetId: null } });
     if (inReview > 0) {
       throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }
@@ -420,7 +416,9 @@ export class VendorProductsController {
     const image = await this.prisma.productImage.findFirst({ where: { id: imageId, productId: product.id } });
     if (!image) return;
     await this.prisma.productImage.delete({ where: { id: image.id } });
-    await this.storage.delete(image.objectKey);
+    // CV2-16b1a: a `catalog/` key is content-addressed and owned by the catalogue importer (other rows may share it, and
+    // its rollback accounts for it); only the vendor's own uploads are removed from storage.
+    if (!isImporterOwnedObjectKey(image.objectKey)) await this.storage.delete(image.objectKey);
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -431,6 +429,7 @@ export class VendorProductsController {
       include: {
         surface: true,
         opening: true,
+        paramSpec: true,
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
         bundleMembers: this.bundleMembersInclude,
@@ -529,6 +528,9 @@ export class VendorProductsController {
     const cat = await this.prisma.category.findUnique({ where: { id: categoryId }, include: { _count: { select: { children: true } } } });
     if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
+    // CV3-01b §3.4: the configurable-module leaf holds platform template products only (a DB trigger enforces it too).
+    if (cat.slug === CONFIG_MODULE_CATEGORY_SLUG)
+      throw new BadRequestException({ code: 'CATEGORY_RESERVED', message: 'This category is reserved for configurable modules.' });
   }
 
   /** Variant columns from the input; reaching stock 0 switches the combination off (V14 auto-pause). */
@@ -564,28 +566,9 @@ export class VendorProductsController {
     if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
   }
 
-  /**
-   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
-   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
-   */
-  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await create(await this.uniqueSlug(name));
-      } catch (error) {
-        if (attempt >= 3 || !isSlugConflict(error)) throw error;
-      }
-    }
-  }
-
-  private async uniqueSlug(name: string): Promise<string> {
-    const base = slugify(name) || 'urun';
-    for (let i = 0; i < 50; i++) {
-      const candidate = i === 0 ? base : `${base}-${i + 1}`;
-      const taken = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
-      if (!taken) return candidate;
-    }
-    return `${base}-${Date.now().toString(36)}`;
+  /** Creates with a free slug (CV2-17: the shared `product-identity` minter, which also skips former slugs). */
+  private withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    return withFreshSlug(this.prisma, name, create);
   }
 
   private serialize(p: SerializableProduct) {
@@ -596,6 +579,13 @@ export class VendorProductsController {
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+      // CV2-16e0b: decimals as numbers, json columns through the shared schema (null when the listing is not resizable).
+      ...('paramSpec' in p ? { paramSpec: paramSpecOf(p.paramSpec as Parameters<typeof paramSpecOf>[0]) } : {}),
     };
+  }
+
+  /** CV2-16e0b: resize settings can only be written while ITEM_PARAMS_ENABLED is on (422 FEATURE_DISABLED); reads are not gated. */
+  private assertParamsEnabled(paramSpec: unknown): void {
+    assertParamsWritable(this.config.get('ITEM_PARAMS_ENABLED'), paramSpec);
   }
 }

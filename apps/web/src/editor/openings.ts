@@ -1,4 +1,4 @@
-import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 
 /** Door leaf shapes (FR-DSN-07 spirit: a small curated set, no free-form geometry). */
@@ -68,6 +68,41 @@ export function resolveOpeningProduct(
   const product = finish?.productId ? products[finish.productId] : undefined;
   if (!product?.available || product.opening?.openingType !== opening.type) return null;
   return { product, glbUrl: product.asset?.glbUrl ?? null, variantId: finish?.variantId ?? null };
+}
+
+/**
+ * CV2-16g1b-0, CV2-16g1b-1a-ii: true when the product fitted into a door (an outer wall's or, from 1a-ii, an interior wall's, there only with a
+ * `slideMode`) slides and has a clearance zone (`slideDepth` > 0). Such a door has no swing arc (INWARD_LEFT/RIGHT only say which side the panel stacks to), so the 3D
+ * overlay and the plan skip it, as `validateScene` skips its DOOR_SWING block (`slidingDoorIds`).
+ */
+export function isSlidingDoor(
+  scene: Pick<SceneDocument, 'openings'>,
+  opening: Pick<RoomOpening, 'id' | 'type'> & { structureId?: string },
+  products: Record<string, EditorProduct>,
+): boolean {
+  if (opening.type !== 'DOOR') return false;
+  const spec = resolveOpeningProduct(scene, opening, products)?.product.opening;
+  // An interior-wall door drops its arc only with a slide mode; a NULL-mode sliding product keeps the legacy arc there (as `slidingDoorSpecs`).
+  return spec?.operation === 'SLIDING' && (spec.slideDepth ?? 0) > 0 && (opening.structureId === undefined || !!spec.slideMode);
+}
+
+/**
+ * Task 57: openings (outer and interior-wall) that draw a fitted door/window product's model, so the
+ * sunlight (RoomShell's shadow stand-in) and the window fill (Lights) follow the product, not the
+ * procedural style. The opening being placed (`draftId`) draws its procedural preview, so it is left
+ * out. Callers further keep only the ids whose model has loaded (`useOpeningGlass`): until then, or if
+ * it fails, the procedural fallback is on screen and its finish style decides both.
+ */
+export function fittedOpeningIds(
+  room: Pick<RoomDocument, 'openings' | 'structureOpenings'>,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: Record<string, EditorProduct>,
+  draftId: string | null,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const opening of [...room.openings, ...(room.structureOpenings ?? [])])
+    if (opening.id !== draftId && resolveOpeningProduct(scene, opening, products)?.glbUrl) ids.add(opening.id);
+  return ids;
 }
 
 /** Slightly darker shade of a hex colour (for recessed panels / frame edges). */

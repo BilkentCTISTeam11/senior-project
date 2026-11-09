@@ -18,7 +18,7 @@ vi.mock('../../api/client', async (original) => ({
 }));
 vi.mock('react-i18next', async (original) => ({
   ...await original<typeof ReactI18next>(),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'tr' } }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -205,12 +205,12 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     await choose('CHAMFER');
     setValue(runField(), '1000'); // a 15 cm drop allows at most about 171 cm
     expect(errorKey()).toBe('angleRange');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
     setValue(runField(), '1');
     expect(errorKey()).toBe('angleRange');
     setValue(runField(), '20');
     expect(errorKey()).toBeNull();
-    expect(button('editor.applyDimensions').disabled).toBe(false);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBeNull();
   });
 
   it('frame: a run that is not narrower than the border says so, and the hinted maximum stays below the border', async () => {
@@ -219,7 +219,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     expect(runField().max).toBe('29');
     setValue(runField(), '30');
     expect(errorKey()).toBe('frameNarrower');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('an empty run shows the run error in the field, not the generic invalid-numbers alert, and blocks the save', async () => {
@@ -230,7 +230,7 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
     expect(runField().getAttribute('aria-invalid')).toBe('true');
     expect(runField().getAttribute('aria-describedby')).toContain(container.querySelector('[data-testid="ceiling-transition-error"]')!.id);
     expect(container.textContent).not.toContain('editor.ceilingArea.invalidNumbers');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
     setValue(runField(), '-5');
     expect(errorKey()).toBe('run');
     setValue(runField(), '15');
@@ -245,11 +245,11 @@ describe('LV-5e-m2: the Geçiş control in the Ölçüler tab', () => {
 
   it('a wall resize that leaves the stored slope without a valid frame blocks the save', async () => {
     mount(withDoc({ ceilingFrame: { width: 0.45, elevation: 0.15, transition: { kind: 'FULL' } } }));
-    expect(button('editor.applyDimensions').disabled).toBe(false);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBeNull();
     const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')];
     setValue(inputs.find((i) => i.value === '400')!, '100');
     setValue(inputs.find((i) => i.value === '300')!, '100');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('the 409 reload keeps showing the stored transition and re-sends it on retry', async () => {

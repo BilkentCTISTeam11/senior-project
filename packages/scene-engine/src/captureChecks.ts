@@ -70,6 +70,10 @@ export function captureFingerprint(value: unknown): string {
       .join(',')}}`;
   return JSON.stringify(value) ?? 'null';
 }
+/** A room's capture-check identity. Wall ids (CV3-01a) are not geometry: minting them never re-queues checks. */
+export function roomCaptureFingerprint(room: RoomDocument): string {
+  return captureFingerprint({ ...room, walls: undefined });
+}
 export function captureReport(
   items: CaptureCheck[],
   previous: CaptureReport | null = null,

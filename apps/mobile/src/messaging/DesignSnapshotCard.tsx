@@ -23,7 +23,7 @@ export function DesignSnapshotCard({ design, recipientVendorId }: { design: { id
     if (opening) return;
     setOpening(true);
     try {
-      const products = await unwrap<{ id: string; slug: string }[]>(client.GET('/api/v1/products/batch', { params: { query: { ids: id } } }));
+      const products = await unwrap<{ id: string; slug: string }[]>(client.GET('/api/v1/products/batch', { params: { query: { ids: id, placement: 'saved' } } }));
       const product = products.find((p) => p.id === id);
       if (product) router.push({ pathname: '/product/[slug]', params: { slug: product.slug } });
       else toast.show(t('mobile.productUnavailable'));

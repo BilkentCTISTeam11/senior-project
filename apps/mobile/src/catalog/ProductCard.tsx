@@ -9,8 +9,9 @@ import { useSession } from '../auth/session';
 import { requireAuth } from '../auth/requireAuth';
 import { colors, radii, spacing, typography } from '../theme';
 import { useFavoriteIds, useToggleFavorite } from './favorites';
-import { formatPrice } from './catalog';
-import { familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
+import { formatPrice, priceUnitSuffix } from './catalog';
+import { IndicativeLabel } from './IndicativeLabel';
+import { familyPickerHidden, familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
 
 /** CV2-05v-4: visible swatch face is 24 pt, the touch target around it 44 pt. */
 const SWATCH_FACE = 24;
@@ -29,7 +30,8 @@ function FamilySwatches({ product }: { product: Product }) {
   const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const family = product.family;
-  if (!family) return null;
+  // CV2-04g S4: a spot family's size is chosen in the editor; the card keeps the "from" price and shows no swatches.
+  if (!family || familyPickerHidden(family)) return null;
   const all = family.swatches.filter((swatch) => isPickerMember(swatch.axis)).slice(0, SWATCH_LIMIT);
   if (!all.length) return null;
   const swatches = width === 0 ? [] : swatchesThatFit(all, family.memberCount, Math.max(1, Math.floor(width / SWATCH_SLOT)));
@@ -79,8 +81,8 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
   const signedIn = useSession((state) => state.status === 'authenticated');
   const favorited = favoriteIds.data?.includes(product.id) ?? false;
   // CV2-05v-4: "₺min'den" when the family's options differ in price, else the card's own price.
-  const price = (product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language);
-  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}`;
+  const price = ((product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language)) + priceUnitSuffix(product.priceUnit);
+  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}${product.priceIndicative ? `, ${t('catalog.indicative')}` : ''}`;
 
   const open = () => {
     if (Date.now() - lastSwipe.current < 300) return;
@@ -123,7 +125,10 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={cardLabel} style={{ paddingTop: spacing[2], minHeight: 68 }}>
       <Text numberOfLines={2} style={{ color: colors.ink[950], fontSize: typography.sizes[15], fontWeight: typography.weights.semibold }}>{product.name}</Text>
       <Text numberOfLines={1} style={{ color: colors.ink[500], fontSize: typography.sizes[12], marginTop: 2 }}>{product.vendor.companyName}</Text>
-      <Text style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold, marginTop: spacing[1] }}>{price}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2], marginTop: spacing[1] }}>
+        <Text testID={`card-price-${product.slug}`} style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold }}>{price}</Text>
+        {product.priceIndicative && <IndicativeLabel testID={`price-indicative-${product.slug}`} />}
+      </View>
     </Pressable>
     <FamilySwatches product={product} />
   </View>;

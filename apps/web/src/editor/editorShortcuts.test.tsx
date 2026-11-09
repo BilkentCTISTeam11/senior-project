@@ -68,9 +68,106 @@ it('allows Escape, undo and save with a non-modal sheet focused; modal confirmat
     dialog.removeAttribute('aria-modal');
     act(() => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(useEditorStore.getState().sheet).toBeNull();
+    // 60-A: Escape with focus on the phone sheet's height handle closes the sheet too.
+    act(() => useEditorStore.setState({ sheet: 'catalog' }));
+    const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
+    handle.focus();
+    act(() => handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(useEditorStore.getState().sheet).toBeNull();
   } finally {
     window.removeEventListener('keydown', listener);
     act(() => root.unmount());
     host.remove();
   }
+});
+
+it('Ctrl/Cmd+D duplicates the selected item and keeps the browser bookmark shortcut away', () => {
+  const duplicateItem = vi.fn(() => ({ ok: true as const, value: 'copy' }));
+  useEditorStore.setState({
+    selectedId: 'item',
+    sheet: null,
+    readOnly: false,
+    dragging: false,
+    surfacePick: null,
+    deleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT',
+    duplicateItem,
+  });
+  const press = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true, ...init });
+    editorKeydown(event, vi.fn());
+    return event;
+  };
+  // The plan limit is read by the store action itself (`placementLimit`), not passed by the shortcut.
+  expect(press({ ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(duplicateItem).toHaveBeenLastCalledWith('item');
+  expect(press({ metaKey: true }).defaultPrevented).toBe(true);
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+  expect(press({}).defaultPrevented).toBe(false);
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+  useEditorStore.setState({ selectedId: null });
+  press({ ctrlKey: true });
+  expect(duplicateItem).toHaveBeenCalledTimes(2);
+});
+
+it('58-C: Delete on a selected door/window asks to confirm; never with a sheet open; a wall, the floor or a structure say why; Esc deselects and announces', () => {
+  useEditorStore.setState({
+    readOnly: false,
+    dragging: false,
+    surfacePick: null,
+    deleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT',
+    sheet: null,
+    selectedId: null,
+    selectedCapturedId: null,
+    selectedShell: { kind: 'opening', id: 'door' },
+    draftOpeningId: null,
+    openingRemoveRequest: null,
+    openingDeleteTarget: null,
+    placementNotice: null,
+    room: {
+      schemaVersion: 1,
+      source: 'CONFIGURATOR_RECT',
+      originClass: 'C',
+      floorPolygon: rectangularRoomPolygon(8, 8),
+      ceilingHeight: 3,
+      openings: [{ id: 'door', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' }],
+      capturedObjects: [],
+      raisedAreas: [],
+      ceilingAreas: [],
+    },
+  });
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
+    editorKeydown(event, vi.fn());
+    return event;
+  };
+  // With a panel open the key belongs to the panel.
+  useEditorStore.setState({ sheet: 'catalog' });
+  press('Delete');
+  expect(useEditorStore.getState().openingDeleteTarget).toBeNull();
+  useEditorStore.setState({ sheet: null });
+  expect(press('Delete').defaultPrevented).toBe(true);
+  // Only the confirmation is asked for; nothing is removed yet, and the dialog then owns the keys.
+  expect(useEditorStore.getState()).toMatchObject({ openingDeleteTarget: 'door', openingRemoveRequest: null });
+  press('Escape');
+  expect(useEditorStore.getState().selectedShell).toEqual({ kind: 'opening', id: 'door' });
+  useEditorStore.getState().cancelRemoveOpening();
+  for (const [selectedShell, notice] of [
+    [{ kind: 'wall', index: 1 }, 'editor.shell.cannotDelete.wall'],
+    [{ kind: 'floor' }, 'editor.shell.cannotDelete.floor'],
+    [{ kind: 'ceiling' }, 'editor.shell.cannotDelete.ceiling'],
+    [{ kind: 'structure', id: 'col' }, 'editor.shell.cannotDelete.structure'],
+  ] as const) {
+    useEditorStore.setState({ selectedShell, placementNotice: null });
+    press('Backspace');
+    press('r');
+    press('d', { ctrlKey: true });
+    expect(useEditorStore.getState()).toMatchObject({ openingDeleteTarget: null, selectedShell, placementNotice: notice });
+  }
+  press('Escape');
+  expect(useEditorStore.getState().selectedShell).toBeNull();
+  expect(useEditorStore.getState().shellNotice).toMatchObject({ key: 'editor.shell.deselected' });
 });

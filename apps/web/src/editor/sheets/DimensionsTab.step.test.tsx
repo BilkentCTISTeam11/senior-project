@@ -16,7 +16,7 @@ vi.mock('../../api/client', async (original) => ({
 }));
 vi.mock('react-i18next', async (original) => ({
   ...await original<typeof ReactI18next>(),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'tr' } }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -138,7 +138,7 @@ describe('LV-5c-m2: diagonal ceiling step in the Ölçüler tab', () => {
     }));
     await save();
     expect(container.textContent).toContain('editor.ceilingStep.errors.CEILING_SPLIT_INVALID');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
     await click('editor.ceilingStep.move');
     expect(container.textContent).toContain('editor.ceilingStep.tapHint');
     expect(container.textContent).not.toContain('editor.ceilingStep.errors.CEILING_SPLIT_INVALID');
@@ -183,7 +183,7 @@ describe('LV-5c-m2: diagonal ceiling step in the Ölçüler tab', () => {
     tapPlan(3, 0); // both on the same wall: the line runs along it
     expect(container.textContent).toContain('editor.ceilingStep.errors.NO_SPLIT');
     expect(container.textContent).not.toContain('editor.ceilingStep.errors.CEILING_SPLIT_INVALID');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps the saved line exactly: a height change sends the same a and b', async () => {
@@ -225,7 +225,7 @@ describe('LV-5c-m2: diagonal ceiling step in the Ölçüler tab', () => {
     vi.mocked(api).mockClear();
     await click('editor.ceilingArea.modeStep');
     expect(container.textContent).toContain('editor.ceilingStep.tapHint');
-    expect(button('editor.applyDimensions').disabled).toBe(true);
+    expect(button('editor.applyDimensions').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('a free outline the room no longer holds offers removal, which sends []', async () => {

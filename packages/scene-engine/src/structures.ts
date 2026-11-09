@@ -8,6 +8,8 @@ import { type RoomDocument, type RoomStructure, type Vec2 } from '@keyif/scene-s
 import {
   convexPolygonsOverlap,
   doorSwingPolygon,
+  effectiveDoorClearance,
+  type DoorClearanceSpec,
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
@@ -150,6 +152,15 @@ function maxFloorElevationUnder(
   return max;
 }
 
+export interface StructureValidationOptions {
+  /**
+   * CV2-16g1b-1a-ii: the outer-wall doors (by opening id) whose fitted product slides, with its opening spec (`slidingDoorSpecs`). Such a
+   * door sweeps no quarter arc: `STRUCTURE_DOOR_SWING` then tests its sliding clearance (`effectiveDoorClearance`) instead. Absent = every door
+   * keeps its arc, which is what a caller without the design's products (the room PATCH on the server) gets.
+   */
+  slidingDoors?: ReadonlyMap<string, DoorClearanceSpec>;
+}
+
 /**
  * The rules a room's structures must satisfy; the editor shows them inline and the API rejects a
  * room that breaks any of them. Structures may overlap each other — two interior walls meeting in an
@@ -159,7 +170,10 @@ function maxFloorElevationUnder(
  * under it ≥ 1.80 m`. It blocks an outer opening only when the opening's top is above its underside,
  * and its door-swing check applies only when the underside is lower than the door.
  */
-export function validateStructures(room: StructureValidationRoom): StructureIssue[] {
+export function validateStructures(
+  room: StructureValidationRoom,
+  options: StructureValidationOptions = {},
+): StructureIssue[] {
   const structures = room.structures ?? [];
   const issues: StructureIssue[] = [];
   if (structures.length > MAX_STRUCTURES) {
@@ -180,8 +194,11 @@ export function validateStructures(room: StructureValidationRoom): StructureIssu
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR')
     .flatMap((o) => {
+      const top = o.sillHeight + o.height;
+      const sliding = options.slidingDoors?.get(o.id);
+      if (sliding) return effectiveDoorClearance(polygon, o, sliding).map((corners) => ({ corners, top }));
       const arc = doorSwingPolygon(polygon, o);
-      return arc ? [{ corners: arc, top: o.sillHeight + o.height }] : [];
+      return arc ? [{ corners: arc, top }] : [];
     });
   for (const s of structures) {
     if (s.kind === 'WALL' && s.shape !== 'RECT') {

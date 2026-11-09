@@ -4,10 +4,10 @@
  */
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
-import type { PlanSource, SeedImportPlan } from '@keyif/catalog-manifest/seed-import';
-import { headObject } from './upload.js';
+import type { SeedObject } from '@keyif/catalog-manifest/seed-import';
+import { classifyObjectsParallel } from './upload.js';
 import type { ObjectStore } from './target.js';
-import type { ImportTarget } from './profile.js';
+import { isLiveClass, type ImportTarget } from './profile.js';
 import { httpRequest, LOCAL_HTTP_POLICY, R2_HTTP_POLICY } from './public-http.js';
 
 export interface ReportOptions {
@@ -15,12 +15,28 @@ export interface ReportOptions {
   sample?: number;
   remoteAssets?: boolean;
 }
+/** The facts of a planned record the report compares (the seed metadata record and the bulk one both have them). */
+export interface ReportEntry {
+  source: string;
+  slug: string;
+  modelKey: string;
+  recordSha256: string;
+  vendorSlug: string;
+  ids: { productId: string; assetId: string };
+  primary: { key: string; triangles: number };
+  mobile: { key: string };
+  images: ReadonlyArray<{ key: string }>;
+}
+export interface ReportSource {
+  records: ReadonlyArray<{ record: ReportEntry }>;
+  vendors: ReadonlyArray<{ slug: string }>;
+}
 export async function buildReport(
   client: pg.Client,
   store: ObjectStore,
   target: ImportTarget,
-  plan: SeedImportPlan,
-  source: PlanSource,
+  plan: { uploadPlan: readonly SeedObject[] },
+  source: ReportSource,
   options: ReportOptions = {},
 ) {
   const base = target.publicUrl.replace(/\/$/, '');
@@ -99,16 +115,17 @@ export async function buildReport(
   }
   // Bucket: HEAD every planned object (length + sha256 metadata).
   const objects = { checked: 0, equal: 0, missing: 0, different: 0 };
-  for (const object of plan.uploadPlan) {
+  // Parallel under the shared cap of 8 (a bulk plan has tens of thousands of keys); the counts do not depend on the order.
+  for (const state of (await classifyObjectsParallel(store, plan.uploadPlan)).values()) {
     objects.checked++;
-    objects[await headObject(store, object)]++;
+    objects[state]++;
   }
   if (objects.equal !== objects.checked) note('objects_not_equal');
   // Public URL: a deterministic sample of primary GLBs fetched and re-hashed.
   const sample = { requested: options.sample ?? 0, ok: 0, failed: 0 };
   if (sample.requested > 0) {
     const policy =
-      options.remoteAssets || target.profile === 'live' ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
+      options.remoteAssets || isLiveClass(target.profile) ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
     const glbs = plan.uploadPlan.filter((o) => o.contentType === 'model/gltf-binary');
     const step = Math.max(1, Math.floor(glbs.length / sample.requested));
     for (let i = 0; i < glbs.length && sample.ok + sample.failed < sample.requested; i += step) {

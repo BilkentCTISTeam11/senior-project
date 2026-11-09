@@ -6,6 +6,7 @@ import { AdminAssetsController } from './admin-assets.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
+import { AiModule } from '../ai/ai.module';
 import { AdminCostsController } from './admin-costs.controller';
 import { AdminHomeController } from './admin-home.controller';
 import { AdminInsightsController } from './admin-insights.controller';
@@ -23,13 +24,14 @@ import { AdminSettingsController } from './admin-settings.controller';
 import { AdminTeamController } from './admin-team.controller';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminVendorAppealsController } from './admin-vendor-appeals.controller';
+import { AdminVendorBindOwnerService } from './admin-vendor-bind-owner.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule],
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule],
   controllers: [
     AdminVendorsController,
     AdminAssetsController,
@@ -53,6 +55,11 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminPlansController,
     AdminCostsController,
   ],
-  providers: [AdminVendorInsightsService, AdminProductModerationService, AdminProductFamilyService],
+  providers: [
+    AdminVendorInsightsService,
+    AdminProductModerationService,
+    AdminProductFamilyService,
+    AdminVendorBindOwnerService,
+  ],
 })
 export class AdminModule {}

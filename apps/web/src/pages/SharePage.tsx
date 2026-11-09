@@ -1,16 +1,15 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
-import { type CostSummary } from '@keyif/scene-engine';
+import { type CostSummary, templateCatalogOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { Button } from '../components/ui/Button';
 import { EditorShell } from '../editor/EditorShell';
-import { mapMobileAssetUrls, type EditorProduct } from '../editor/editor.api';
+import { mapEditorAssetUrls, type EditorProduct } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
 import { usePublicShare } from '../editor/share/share.api';
-import { deviceTier } from '../lib/device';
 import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
 export function SharePage() {
@@ -39,6 +38,7 @@ export function SharePage() {
   useEffect(() => {
     if (!share.data) return;
     const { design, room, products } = share.data;
+    const editorProducts = mapEditorAssetUrls(products as EditorProduct[]);
     // Public geometry intentionally omits scan metadata; renderer defaults are synthetic, never owner data.
     useEditorStore
       .getState()
@@ -56,7 +56,15 @@ export function SharePage() {
           originClass: 'C',
           capturedObjects: [],
         }),
-        products: mapMobileAssetUrls(products as EditorProduct[], deviceTier()),
+        products: editorProducts,
+        // CV3-01b §5: the share carries the revisions and line catalogues its configured modules need (absent on an older API).
+        templates: templateCatalogOf({
+          products: editorProducts,
+          revisions: share.data.configRevisions ?? [],
+          lines: share.data.configLines ?? [],
+        }),
+        // Review C2: the share lists configured modules when custom furniture is on (absent on an older API: off).
+        customFurnitureEnabled: share.data.features?.customFurniture ?? false,
       });
   }, [share.data]);
   if (share.isError)

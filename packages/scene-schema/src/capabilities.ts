@@ -1,0 +1,67 @@
+/**
+ * CV3-01a Part D — scene capabilities. A key names a scene feature an older client cannot round-trip: it would drop
+ * the fields on its next save. Clients declare what they support in the `X-Scene-Capabilities` request header
+ * (absent = none); the API refuses a design write with 409 `SCENE_CAPABILITY_REQUIRED` when the stored or the
+ * submitted scene needs a key the client did not declare. CV2-04 and CV2-10 add their keys here.
+ */
+import type { SceneDocument } from './index';
+
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1'] as const;
+export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
+
+/** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED';
+
+/** The flag each capability's content is gated by; every capability has one (a test asserts it). */
+export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
+  'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED',
+  'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED',
+  'modular-v1': 'MODULAR_ENABLED',
+  'recess-ceiling-v1': 'RECESS_ENABLED',
+  'item-params-v1': 'ITEM_PARAMS_ENABLED',
+  'item-host-v1': 'ITEM_PARAMS_ENABLED',
+};
+
+/** Request header carrying the client's comma-separated capability keys. */
+export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
+
+/**
+ * The capabilities a scene needs to be saved without loss, in `SCENE_CAPABILITIES` order. CV3-03 (ADR-03-1):
+ * `custom-furniture-v1` means "round-trips the CV3 scene fields as of 03" (runs in the frame-independent shape,
+ * `runOffset`); any later CV3 field gets a new key. CV3-04 (ADR-04-1): `custom-furniture-v2` adds `KitchenRun.worktop`;
+ * a scene with a run that has one needs both keys. MOD-1a: `modular-v1` when the scene has a composition record or
+ * an item with `compositionId`. CV2-04g: `recess-ceiling-v1` when the scene holds a recessed ceiling spot; the scene alone cannot
+ * know products, so the caller (server `catalogFor`, web `productDimsOf`) passes the ids of its eligible CIRCLE ceiling
+ * guests as `recessedCeilingItemIds`. The argument defaults to empty, so every existing caller is unchanged.
+ * CV2-16e0a: `item-params-v1` when an item has `params`, `item-host-v1` when one has `host`.
+ */
+export function requiredSceneCapabilities(
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>,
+  recessedCeilingItemIds: ReadonlySet<string> = new Set(),
+): SceneCapability[] {
+  const custom =
+    (scene.kitchenRuns?.length ?? 0) > 0 ||
+    scene.items.some(
+      (item) => item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined,
+    );
+  const modular = (scene.compositions?.length ?? 0) > 0 || scene.items.some((item) => item.compositionId !== undefined);
+  const recessCeiling = scene.items.some((item) => recessedCeilingItemIds.has(item.id));
+  const params = scene.items.some((item) => item.params !== undefined);
+  const host = scene.items.some((item) => item.host !== undefined);
+  const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
+  const needed = new Set<SceneCapability>([
+    ...(custom ? (['custom-furniture-v1'] as const) : []),
+    ...(worktop ? (['custom-furniture-v2'] as const) : []),
+    ...(modular ? (['modular-v1'] as const) : []),
+    ...(recessCeiling ? (['recess-ceiling-v1'] as const) : []),
+    ...(params ? (['item-params-v1'] as const) : []),
+    ...(host ? (['item-host-v1'] as const) : []),
+  ]);
+  return SCENE_CAPABILITIES.filter((key) => needed.has(key));
+}
+
+/** The keys of an `X-Scene-Capabilities` header value; absent or empty is none, unknown keys are kept (and ignored). */
+export function parseSceneCapabilities(header: string | string[] | undefined): Set<string> {
+  const value = Array.isArray(header) ? header.join(',') : (header ?? '');
+  return new Set(value.split(',').map((key) => key.trim()).filter(Boolean));
+}

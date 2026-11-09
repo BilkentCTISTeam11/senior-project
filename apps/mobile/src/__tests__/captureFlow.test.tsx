@@ -440,7 +440,7 @@ it.each([1, 2])(
     await fireEvent.press(screen.getByTestId('capture-save'));
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith(
-        '/editor/design?place=11111111-1111-4111-8111-111111111111',
+        '/editor/design?newRoom=1&place=11111111-1111-4111-8111-111111111111',
       ),
     );
     expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
@@ -525,7 +525,7 @@ it('design quota redirects to plans, retains room id and retries without a dupli
   expect(useCaptureStore.getState().roomId).toBe('room');
   expect(screen.getByTestId('capture-name').props.editable).toBe(false);
   await fireEvent.press(screen.getByTestId('capture-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
   expect(client.POST).toHaveBeenCalledTimes(1);
   expect(createDesign).toHaveBeenCalledTimes(2);
 });
@@ -633,7 +633,7 @@ it('refreshes stale consent and replaces review; acceptance makes the next save 
   await capture.unmount();
   const retry = await renderScreen(CaptureReview);
   await fireEvent.press(retry.getByTestId('capture-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
   expect((client.POST as jest.Mock).mock.calls[1]![1].body.consent).toBe(true);
 });
 it.each(['NO_FLOOR', 'TOO_COMPLEX', 'INVALID_POLYGON'] as const)(
@@ -718,7 +718,7 @@ it.each(['en', 'tr'])('renders translated hints and object names in %s, keeps hi
     expect(screen.getByTestId('capture-hints')).toBeTruthy();
     expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
     await fireEvent.press(screen.getByTestId('capture-save'));
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
     const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
     expect(body).not.toHaveProperty('hints');
     expect(body.capturedObjects.every((object: object) => !('hints' in object))).toBe(true);

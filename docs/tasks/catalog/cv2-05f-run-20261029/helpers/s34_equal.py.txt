@@ -1,0 +1,71 @@
+"""Operator step: per item, the new S3/S4 results against the superseded ones (read-only). Output bytes must not depend on the category or the anchor."""
+import glob, json, os, re, sys, collections
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+OUT = sys.argv[1] if len(sys.argv) > 1 else None
+
+def load(p):
+    with open(p) as f:
+        return json.load(f)
+
+def shas(node, prefix=''):
+    out = {}
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == 'sha256' and isinstance(v, str):
+                out[prefix + '.sha256'] = v
+            elif isinstance(v, (dict, list)):
+                out.update(shas(v, prefix + '.' + k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out.update(shas(v, prefix + f'[{i}]'))
+    return out
+
+counts = collections.Counter(); diffs = []
+for sup in sorted(glob.glob(B + '/s4-v1/shard-*-superseded-1')):
+    m = re.search(r'shard-(\d+)-superseded-1$', sup); k = m.group(1)
+    old = load(sup + '/SUMMARY.json')['items']; new = load(f'{B}/s4-v1/shard-{k}/SUMMARY.json')['items']
+    assert set(old) == set(new), k
+    for sid in sorted(new):
+        o, n = old[sid], new[sid]
+        counts['items'] += 1
+        fix = lambda p: p.replace(f'/shard-{k}/', f'/shard-{k}-superseded-1/')
+        facts = {}
+        for name, a, b in (('summary', {x: o.get(x) for x in ('action', 'codes', 'mount', 'passed', 'status', 'translation', 'terminal')}, {x: n.get(x) for x in ('action', 'codes', 'mount', 'passed', 'status', 'translation', 'terminal')}),):
+            facts[name] = (a == b, a, b)
+        anchor_old = anchor_new = None
+        if 's3' in o['receipts'] and 's3' in n['receipts']:
+            r_o = load(fix(o['receipts']['s3']['path'])); r_n = load(n['receipts']['s3']['path'])
+            anchor_old, anchor_new = r_o['metadata'].get('anchor'), r_n['metadata'].get('anchor')
+            strip = lambda n: json.dumps({k: (strip(v) if isinstance(v, dict) else v) for k, v in n.items() if k != 'path'}, sort_keys=True) if isinstance(n, dict) else n
+            facts['s3_action_translation_input'] = ((r_o.get('action'), r_o.get('translation'), strip(r_o.get('downstream') or {})) == (r_n.get('action'), r_n.get('translation'), strip(r_n.get('downstream') or {})), None, None)
+            facts['s3_identity'] = (r_o.get('identity') == r_n.get('identity'), None, None)
+        if 's4' in o['receipts'] and 's4' in n['receipts']:
+            r_o = load(fix(o['receipts']['s4']['path'])); r_n = load(n['receipts']['s4']['path'])
+            so = {k: v for k, v in shas(r_o.get('primary', {}), 'primary').items() if not k.endswith('receipt.sha256')}
+            sn = {k: v for k, v in shas(r_n.get('primary', {}), 'primary').items() if not k.endswith('receipt.sha256')}
+            facts['s4_primary_shas'] = (so == sn, None, None)
+            mo = shas(r_o.get('mobile') or {}, 'mobile'); mn = shas(r_n.get('mobile') or {}, 'mobile')
+            facts['s4_mobile_shas'] = (mo == mn, None, None)
+            facts['s4_status'] = (r_o.get('status') == r_n.get('status'), None, None)
+            if anchor_old != anchor_new:      # the files themselves, for every item whose anchor changed
+                import hashlib
+                for name in ('primary', 'mobile'):
+                    po, pn = (r_o.get(name) or {}).get('path'), (r_n.get(name) or {}).get('path')
+                    if po and pn:
+                        counts['anchor_changed_files_hashed'] += 1
+                        same = hashlib.sha256(open(fix(po), 'rb').read()).hexdigest() == hashlib.sha256(open(pn, 'rb').read()).hexdigest()
+                        facts['file_' + name + '_bytes'] = (same, None, None)
+        changed_anchor = anchor_old != anchor_new
+        counts['anchor_changed'] += changed_anchor
+        for name, (ok, a, b) in facts.items():
+            counts[name + ('_equal' if ok else '_DIFF')] += 1
+            if not ok:
+                diffs.append(dict(id=sid, fact=name, anchorChanged=changed_anchor, old=a, new=b))
+print(json.dumps(dict(sorted(counts.items())), indent=1))
+unchanged_bad = [d for d in diffs if not d['anchorChanged'] and d['fact'] not in ('s3_identity',)]
+print('differences total', len(diffs), '; with an unchanged anchor (excluding the S3 identity hash)', len(unchanged_bad))
+by = collections.Counter((d['fact'], d['anchorChanged']) for d in diffs); print(dict(by))
+for d in diffs[:12]:
+    print(json.dumps(d)[:300])
+if OUT:
+    json.dump(diffs, open(OUT, 'x'), indent=0)

@@ -73,3 +73,76 @@ describe('category counts are distinct cards (CV2-05v-2b)', () => {
     expect(by(root)).toEqual({ root: 3, a: 2, b: 2, c: 1 });
   });
 });
+
+describe('CV2-16a gated categories (hidden until 2 cards)', () => {
+  const slugRow = (slug: string, parentId: string | null, depth: number, status = 'ACTIVE') => ({
+    id: slug, name: slug, nameEn: null, slug, parentId, depth, roomTypes: [] as RoomType[], status,
+  });
+  const rows = [
+    slugRow('aydinlatma', null, 0),
+    slugRow('spot', 'aydinlatma', 1),
+    slugRow('lineer-armatur', 'aydinlatma', 1),
+    slugRow('tasarim-uygulamalari', null, 0),
+    slugRow('led-profil', 'tasarim-uygulamalari', 1),
+    slugRow('baslik-duvari', 'tasarim-uygulamalari', 1),
+    slugRow('yuzey-malzemeleri', null, 0),
+    slugRow('parke', 'yuzey-malzemeleri', 1),
+    slugRow('zemin-kaplama', 'yuzey-malzemeleri', 1),
+  ];
+  const tree = async (
+    singles: { categoryId: string; count: bigint }[],
+    families: { categoryId: string; familyId: string }[] = [],
+    sparse?: string,
+    statusOf: Record<string, string> = {},
+  ) => {
+    const prisma = {
+      category: { findMany: vi.fn().mockResolvedValue(rows.map((r) => ({ ...r, status: statusOf[r.slug] ?? r.status }))) },
+      $queryRaw: counts(singles, families),
+    };
+    return new CategoriesController(prisma as unknown as PrismaService).tree(sparse);
+  };
+  const slugs = (nodes: Awaited<ReturnType<typeof tree>>): string[] => nodes.flatMap((n) => [n.slug, ...slugs(n.children)]);
+
+  it('drops a gated leaf with 0 or 1 card and shows it from 2; a gated root without a visible child goes too', async () => {
+    const none = slugs(await tree([]));
+    expect(none).toEqual(['aydinlatma', 'spot', 'yuzey-malzemeleri', 'parke']);
+    const one = slugs(await tree([{ categoryId: 'lineer-armatur', count: 1n }, { categoryId: 'led-profil', count: 1n }]));
+    expect(one).not.toContain('lineer-armatur');
+    expect(one).not.toContain('tasarim-uygulamalari');
+    const two = await tree([{ categoryId: 'lineer-armatur', count: 2n }, { categoryId: 'led-profil', count: 2n }]);
+    expect(slugs(two)).toEqual([
+      'aydinlatma', 'spot', 'lineer-armatur', 'tasarim-uygulamalari', 'led-profil', 'yuzey-malzemeleri', 'parke',
+    ]);
+    // Counts are not recomputed: the root keeps the cards of its visible leaf only because baslik-duvari has none.
+    expect(two.find((n) => n.slug === 'tasarim-uygulamalari')!.productCount).toBe(2);
+  });
+
+  it('a gated root with 2 cards spread over two thin leaves is still dropped (no visible child)', async () => {
+    const out = slugs(await tree([{ categoryId: 'led-profil', count: 1n }, { categoryId: 'baslik-duvari', count: 1n }]));
+    expect(out).not.toContain('tasarim-uygulamalari');
+  });
+
+  it('counts cards: one family of 30 colourways keeps a leaf hidden, a second card shows it', async () => {
+    const family = [{ categoryId: 'zemin-kaplama', familyId: 'f1' }];
+    expect(slugs(await tree([], family))).not.toContain('zemin-kaplama');
+    expect(slugs(await tree([{ categoryId: 'zemin-kaplama', count: 1n }], family))).toContain('zemin-kaplama');
+    expect(slugs(await tree([], [...family, { categoryId: 'zemin-kaplama', familyId: 'f2' }]))).toContain('zemin-kaplama');
+  });
+
+  it('sparse=1 returns the gated nodes too; any other value is the public tree', async () => {
+    const sparse = slugs(await tree([], [], '1'));
+    for (const r of rows) expect(sparse).toContain(r.slug);
+    expect(slugs(await tree([], [], 'true'))).not.toContain('lineer-armatur');
+  });
+
+  it('HIDDEN wins over the threshold and over sparse', async () => {
+    const out = slugs(await tree([{ categoryId: 'lineer-armatur', count: 5n }], [], '1', { 'lineer-armatur': 'HIDDEN' }));
+    expect(out).not.toContain('lineer-armatur');
+  });
+
+  it('non-gated categories are unchanged, even when empty', async () => {
+    const out = slugs(await tree([]));
+    expect(out).toContain('spot');
+    expect(out).toContain('parke');
+  });
+});

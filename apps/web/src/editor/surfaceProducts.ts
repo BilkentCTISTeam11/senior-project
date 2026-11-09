@@ -1,5 +1,5 @@
 import { type MaterialRef, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { openingProductIds, surfaceReferences } from '@keyif/scene-engine';
+import { openingProductIds, pricedSurface, surfaceReferences, type PricedSurface } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { materialByKey, resolveCeilingKey } from './materials';
 
@@ -17,11 +17,25 @@ export interface SurfaceSpec {
   paintCode: string | null;
   coverageM2PerLitre: number | null;
   coats: number;
+  /** CV2-18: vendor waste override (percent) and m² per box/roll; absent from an older API. */
+  wastePct?: number | null;
+  packM2?: number | null;
 }
 export interface OpeningSpec {
   productId: string;
   openingType: 'DOOR' | 'WINDOW';
   operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  /** CV2-16d0a: optional (null = as before). Metres. */
+  clearWidth?: number | null;
+  clearHeight?: number | null;
+  sillHeight?: number | null;
+  slideDepth?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
+  /**
+   * CV2-16g1b-1a-i: how a SLIDING product moves (importer-only; the vendor form never sends it and the API refuses it). Read-only here.
+   * For SURFACE `clearWidth/clearHeight` are the hole the leaf overhangs.
+   */
+  slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
 
 export function surfaceRef(
@@ -94,4 +108,30 @@ export function wallBodyColorOf(
   const product = resolveSurface(ref, products, 'WALL').product;
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
   return paint ?? materialByKey(ref.key).color;
+}
+
+/**
+ * 57-C: the solid colour of the ceiling slab's cut (the rim's top and room-facing face), resolved
+ * like the ceiling plane: a vendor ceiling paint gives its own colour, otherwise (no product, or a
+ * textured / unusable one) the resolved ceiling key's library colour.
+ */
+export function ceilingColorOf(scene: SceneDocument, products: Record<string, EditorProduct>): string {
+  const ref = surfaceRef(scene, 'CEILING');
+  const product = resolveSurface(ref, products, 'CEILING').product;
+  const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
+  return paint ?? materialByKey(ref.key).color;
+}
+
+/**
+ * CV2-18: the one typed place that builds the cost-side surface of an editor product (the API does the same through
+ * `pricedSurface(row, category.slug)`). A payload without a slug can only be a legacy shape; it is priced without a category
+ * default (waste 0) on purpose (a dev warning is logged), never by an accidental empty string at the call site.
+ * Every live source (editor batch, share view via the batch, product detail) carries the slug; see `catalog-surfaces.e2e.ts`.
+ */
+export const LEGACY_SURFACE_CATEGORY = 'legacy-no-category';
+export function pricedEditorSurface(p: EditorProduct): PricedSurface | undefined {
+  if (p.kind !== 'SURFACE' || !p.available || !p.surface) return undefined;
+  if (p.categorySlug === undefined && import.meta.env.DEV)
+    console.warn(`[CV2-18] surface product ${p.id} has no categorySlug: priced without a category waste default.`);
+  return pricedSurface(p.surface, p.categorySlug ?? LEGACY_SURFACE_CATEGORY);
 }

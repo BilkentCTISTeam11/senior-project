@@ -3,6 +3,12 @@
 Date 2026-10-29. Branch `feature/p3-0-home-model`, worktree `renoda-roomplan`. Spec: [P3-0-home-model.md](P3-0-home-model.md).
 Nothing has been committed or pushed; every change is in the working tree.
 
+> **2026-11-10 (merge of `origin/main`):** the branch migrations were renamed so they sort after main's latest
+> (`20261109120000_opening_slide_mode`): `20261031090000_homes` -> `20261110090000_homes`,
+> `20261031100000_home_capture` -> `20261110090100_home_capture`,
+> `20261109120000_home_space_placed` -> `20261110090200_home_space_placed`. The SQL is unchanged. Names below are
+> historical; a database that applied the old names needs its `_prisma_migrations.migration_name` updated.
+
 *Update 2026-11-10: committed in `90d8d1b7` on `feature/p3-0-home-model` (2026-10-29). The branch was pushed to origin as a backup on 2026-11-10; there is no PR yet.*
 
 ## Files changed

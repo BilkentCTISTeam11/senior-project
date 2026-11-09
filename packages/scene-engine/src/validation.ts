@@ -7,12 +7,16 @@ import {
   effectiveAnchor,
   toCaptureKey,
   type CapturedObject,
+  type CurtainRail,
   type AnchorType,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
+import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProducts';
+import { POCKET_MIN_WALL_DEPTH, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
+import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
@@ -20,11 +24,12 @@ import {
   isRecessWallHost,
   recessFootprintsOverlap,
   recessGeometry,
-  withRootGeometry,
   RECESS_MAX_CUTOUTS,
   type RecessRootGeometryMap,
 } from './recessPlacement';
 import type { RecessPlacementReason } from './recessMetadata';
+import { ceilingRecessIssues, ceilingRecessShapeMismatch } from './recessCeiling';
+import { effectiveCeilingRecess } from './mountRules';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -35,6 +40,8 @@ import {
   openingCollisionVolumes,
   openingFrameFootprint,
   swingArc,
+  effectiveDoorClearanceOnWall,
+  pocketRunZones,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -42,15 +49,25 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
-import { minCeilingOverFootprint } from './ceilingSurface';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CEILING_EDGE_THICKNESS } from './extrude';
-import { railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
+import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
+import { itemDims, itemRootGeometry } from './itemDims';
+import { paramSpecIssues, type ItemParamsBaseline } from './paramValidation';
+import type { ParamDims } from './paramQuant';
+import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBaseline } from './customFurniture';
+import type { TemplateCatalog } from './templateCatalog';
+import { compositionReport, structuralCompositionIssues, type ModularBaseline, type ModularCatalog } from './compositions';
+import { deriveRuns } from './runs/layout';
+import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
+import { runParts, type RunPartsResult } from './runs/parts';
+import { itemWallSegment } from './runs/walls';
+import type { RunsLayout } from './runs/types';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -76,6 +93,14 @@ export interface ProductDims {
   carriesItems?: boolean;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
+  /**
+   * Task 61 review (C2): the catalogue `fixtureType` (CHANDELIER, PENDANT, SPOT, LED_STRIP, PANEL, LINEAR, …). Tells a
+   * rod-hung ceiling item from a flush fixture for the headroom warnings; server and web set it from the product row
+   * through `productDimsOf`. Missing means a rod-hung item (the pre-61 default of `isHeightAdjustable`).
+   */
+  fixtureType?: string;
+  /** CV3-01b §6.4: the category id a template slot accepts a guest by (ids are stable, slugs are not). */
+  categoryId?: string;
   heightMap?: HeightMap | null;
   /**
    * CV2-09a2 recess inputs, all server-derived from catalogue data (CV2-09a1) and never client authority.
@@ -89,6 +114,26 @@ export interface ProductDims {
   recessEligible?: boolean;
   recessAssetId?: string | null;
   recessAssetVersion?: number | null;
+  /** CV2-16e0b: stretch axes, kit and spec facts of a product with a `paramSpec` (see `ParamDims`). */
+  paramAxes?: ParamDims['paramAxes'];
+  kit?: ParamDims['kit'];
+  paramMeta?: ParamDims['paramMeta'];
+  /**
+   * CV2-16d0c: set when the product has a door/window spec (`ProductOpeningSpec`): its type and operation, the sliding track and stack
+   * side, and the outer size the opening is fitted to. Present means the product belongs in an opening, not in the room as an item
+   * (`OPENING_PRODUCT_AS_ITEM`).
+   */
+  openingSpec?: OpeningFitSpec & {
+    slideDepth?: number | null;
+    width: number;
+    height: number;
+    /**
+     * CV2-16g1b-1a-i: the product is still offered (`productDimsOf` sets it from the server's `placeable` / the editor product's
+     * `available`). `false` = delisted: the editor then draws the procedural swinging leaf, so validation keeps the arc too.
+     * Absent = available (hand-built dims, the AI pipeline).
+     */
+    available?: boolean;
+  };
 }
 
 /**
@@ -106,10 +151,60 @@ const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
 export const CURTAIN_CATEGORIES = new Set(['perde']);
+
+/**
+ * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at
+ * `along`) is centred on the rod, `CURTAIN_RAIL_STANDOFF` off the wall (`curtainOnRail`); every other wall item has its back
+ * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver.
+ */
+export function wallCentreDistance(
+  dims: Pick<ProductDims, 'depth' | 'categorySlug'>,
+  rails: readonly CurtainRail[] | undefined,
+  wallIndex: number | undefined,
+  along: number,
+): number {
+  return CURTAIN_CATEGORIES.has(dims.categorySlug ?? '') && railAt(rails, wallIndex, along) !== null
+    ? CURTAIN_RAIL_STANDOFF
+    : dims.depth / 2;
+}
+const CURTAIN_NOT_ON_RAIL_MESSAGE =
+  'A curtain can only hang from a ceiling korniş or a wall rail. Add one over the window first.';
+const CURTAIN_LEGACY_MESSAGE =
+  'This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.';
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
 /** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
 export const WALL_LENGTH_EPSILON = 1e-6;
+/**
+ * Metres: how far a wall item's back face may sit inside its own wall line and still count as flush for the
+ * room-boundary check (millimetre rounding of stored positions, float noise on slanted walls). Deeper sinks are
+ * judged as they are (WALL_PENETRATION keeps its own, wider `wallTolerance`).
+ */
+export const WALL_FLUSH_EPSILON = 0.002;
+
+/**
+ * CV2-16e0a (spec 2.3, 6.1): `params` is exclusive with `config`; `host` is exclusive with `runId`, `slot`, `compositionId`
+ * and `parentItemId`. A BLOCK, one issue per offending item, naming the clashing fields.
+ */
+export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementIssue[] {
+  const issues: PlacementIssue[] = [];
+  for (const item of scene.items) {
+    const clashes: string[] = [];
+    if (item.params !== undefined && item.config !== undefined) clashes.push('params+config');
+    if (item.host !== undefined)
+      for (const key of ['runId', 'slot', 'compositionId', 'parentItemId'] as const)
+        if (item[key] !== undefined) clashes.push(`host+${key}`);
+    if (clashes.length)
+      issues.push({
+        code: 'PARAM_EXCLUSIVE',
+        severity: 'BLOCK',
+        itemIds: [item.id],
+        message: 'A resized item cannot be a configured module, and a hosted item cannot belong to a run, slot, composition or surface.',
+        details: { clashes: clashes.join(',') },
+      });
+  }
+  return issues;
+}
 
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
@@ -141,7 +236,91 @@ export type IssueCode =
   | 'WALL_ITEM_DETACHED'
   | 'WALL_TOO_SHORT'
   | 'CURTAIN_NOT_ON_RAIL'
-  | 'UNKNOWN_PRODUCT';
+  // CV2-16d0c opening products (openingProductIssues)
+  | 'OPENING_PRODUCT_MISFIT'
+  | 'OPENING_PRODUCT_TYPE_MISMATCH'
+  | 'OPENING_PRODUCT_AS_ITEM'
+  | 'DOOR_SLIDE_CLEARANCE'
+  // CV2-16g1b-1a-ii sliding door rules (openingProductIssues)
+  | 'OPENING_SLIDE_NO_SPACE'
+  | 'OPENING_POCKET_WALL_THIN'
+  | 'DOOR_POCKET_RUN_ITEM'
+  | 'TOO_TALL_FOR_ROOM'
+  | 'CEILING_ITEM_LOW'
+  | 'CEILING_ITEM_CLASH'
+  | 'OPENING_ABOVE_CEILING'
+  | 'UNKNOWN_PRODUCT'
+  // CV3-01a custom furniture (customFurniture.ts)
+  | 'RUN_UNKNOWN'
+  | 'RUN_ITEM_UNCONFIGURED'
+  | 'SLOT_HOST_INVALID'
+  | 'CORNER_NOT_RECIPROCAL'
+  | 'RUN_DUPLICATE_ID'
+  | 'RUN_ITEM_LIMIT'
+  | 'SLOT_DUPLICATE'
+  | 'SLOT_LIMIT'
+  | 'ITEM_DUPLICATE_ID'
+  // CV3-01b template rules (customFurniture.ts `templateIssues`)
+  | 'CONFIG_REQUIRED'
+  | 'CONFIG_TEMPLATE_UNKNOWN'
+  | 'CONFIG_LINE_UNAVAILABLE'
+  | 'CONFIG_REVISION_STALE'
+  | 'CONFIG_INVALID'
+  | 'CONFIG_REVISION_RETIRED'
+  | 'RUN_MODULE_NOT_TEMPLATE'
+  | 'SLOT_KEY_UNKNOWN'
+  | 'SLOT_GUEST_NOT_ACCEPTED'
+  // CV3-03 run engine, structural (runs/structural.ts)
+  | 'RUN_ITEM_UNPLACED'
+  | 'RUN_OFFSET_ORPHAN'
+  | 'RUN_KIND_MISMATCH'
+  | 'RUN_LINE_MIXED'
+  | 'RUN_MODULE_OVERLAP'
+  | 'RUN_PLINTH_MISMATCH'
+  | 'CORNER_INVALID'
+  | 'CORNER_MODULE_MISPLACED'
+  | 'CORNER_CONFLICT'
+  | 'SLOT_GUEST_IN_RUN'
+  // CV3-03 run engine, geometric and warnings (runs/issues.ts)
+  | 'RUN_DETACHED'
+  | 'RUN_OVERFLOW'
+  | 'RUN_SPAN_OVERLAP'
+  | 'RUN_OPENING_CONFLICT'
+  | 'WALL_UNIT_OVER_WINDOW'
+  | 'RUN_STACK_CONFLICT'
+  | 'CORNER_MISMATCH'
+  | 'CORNER_COLLISION'
+  | 'BLIND_CORNER_CLEARANCE'
+  | 'RUN_GAP'
+  | 'CORNER_GAP'
+  | 'CORNER_DEAD'
+  // CV3-04 run parts: structural (runs/structural.ts) and warnings (runs/parts.ts)
+  | 'RUN_PART_INVALID'
+  | 'WORKTOP_CUTOUT_UNCUT'
+  | 'WORKTOP_CORNER_OPEN'
+  // MOD-1a modular compositions (compositions.ts)
+  | 'COMPOSITION_UNKNOWN'
+  | 'COMPOSITION_DUPLICATE_ID'
+  | 'COMPOSITION_MEMBER_MISMATCH'
+  | 'COMPOSITION_MEMBER_INVALID'
+  | 'COMPOSITION_INVALID'
+  | 'COMPOSITION_SYSTEM_UNKNOWN'
+  | 'COMPOSITION_SYSTEM_UNAVAILABLE'
+  | 'COMPOSITION_REVISION_STALE'
+  | 'COMPOSITION_REVISION_RETIRED'
+  | 'COMPOSITION_FINISH_MISMATCH'
+  | 'COMPOSITION_MEMBER_MISSING'
+  | 'COMPOSITION_LAYOUT_MISMATCH'
+  | 'COMPOSITION_SELF_OVERLAP'
+  | 'COMPOSITION_OPEN_END'
+  | 'COMPOSITION_UNEVEN_FLOOR'
+  // CV2-16e0a item params and host (itemParamIssues)
+  | 'PARAM_EXCLUSIVE'
+  // CV2-16e0b catalogue-dependent param rules (paramSpecIssues)
+  | 'PARAM_NOT_ALLOWED'
+  | 'PARAM_OUT_OF_RANGE'
+  | 'PARAM_OFF_STEP'
+  | 'HOST_KIND_NOT_ALLOWED';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -182,10 +361,50 @@ export interface ValidationOptions {
    * path (never merged into the shared dims). The server's dims are already strict-current.
    */
   recessRootGeometry?: RecessRootGeometryMap;
+  /**
+   * CV3-04a review mn4: a precomputed `runParts` result of this very scene (derived poses, the same templates and dims);
+   * its issues are used as they are. Without it `validateScene` computes it.
+   */
+  runParts?: RunPartsResult;
+  /** CV3-01a: the stored scene's custom-furniture issues (`customFurnitureBaselineOf`); those stay WARNINGs. */
+  previousCustomFurniture?: CustomFurnitureBaseline;
+  /**
+   * CV3-01b §6.1: the template catalogue for the template rules (`templateIssues`). Defaults to the one the baseline
+   * was built with; with neither, those rules are not run (the server always passes one).
+   */
+  templates?: TemplateCatalog;
+  /**
+   * MOD-1a §3.2: the modular catalogue for the catalogue-dependent `COMPOSITION_*` rules. Defaults to the one the
+   * baseline was built with; with neither, only the catalogue-free composition rules run. Server callers must always
+   * pass one (an empty Map when no system is loaded): a composition then gets `COMPOSITION_SYSTEM_UNKNOWN`, never a
+   * silent pass.
+   */
+  modular?: ModularCatalog;
+  /** MOD-1a: the stored scene's composition baseline (`modularBaselineOf`). */
+  previousModular?: ModularBaseline;
+  /**
+   * MOD-1a: the product ids the reader may see, for `COMPOSITION_MEMBER_MISSING` (the server passes them); absent =
+   * that code is not evaluated. The dims map is not used for it.
+   */
+  visibleProductIds?: ReadonlySet<string>;
+  /**
+   * CV2-16e0b: the stored scene's params/host (`itemParamsBaselineOf`); a value kept as stored is a WARNING, a new or
+   * changed one a BLOCK. Absent = every value counts as new.
+   */
+  previousItemParams?: ItemParamsBaseline;
+  /**
+   * CV2-16d0c: the stored scene's door/window products by opening id (`previousOpeningProductsOf`), the baseline of
+   * `DOOR_SLIDE_CLEARANCE`: a sliding product that is new or changed on its opening may BLOCK, an unchanged one only warns.
+   * Absent means no baseline, so it only warns.
+   */
+  previousOpeningProducts?: ReadonlyMap<string, string>;
 }
 
 const DEFAULTS: Required<
-  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry'>
+  Omit<
+    ValidationOptions,
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts'
+  >
 > = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
@@ -211,65 +430,101 @@ export function footprintOf(
   };
 }
 
-export function validateScene(
+/** One resolved item of the per-item checks. */
+export interface PlacedEntry {
+  id: string;
+  dims: ProductDims;
+  fp: Footprint;
+  corners: Vec2[];
+  anchor: AnchorType;
+  item: SceneDocument['items'][number];
+}
+
+interface OpeningFrame {
+  wall: WallSegment;
+  volumes: ReturnType<typeof openingCollisionVolumes>;
+  type: RoomDocument['openings'][number]['type'];
+  offset: number;
+  width: number;
+}
+
+/** What the per-item checks need from the room and the scene (`itemIssues`), built once per scene. */
+export interface ItemCheckContext {
+  room: RoomDocument;
+  scene: SceneDocument;
+  polygon: Vec2[];
+  walls: WallSegment[];
+  /** `bottom` is a hanging wall's underside (P3-2g-i), 0 for the rest. */
+  structures: { id: string; corners: Vec2[]; bottom: number; hanging: boolean }[];
+  doorArcs: { id: string; poly: Vec2[] }[];
+  doorFronts: { id: string; poly: Vec2[] }[];
+  openingFrames: OpeningFrame[];
+  wallTolerance: number;
+  walkwayWidth: number;
+  /** CV3-03 §9.2: the wall a WALL item hangs on (run members: their run frame's wall, room wall or face). */
+  wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
+}
+
+/**
+ * CV2-16g1b-0, CV2-16g1b-1a-ii: the door openings (outer wall and interior wall) whose fitted product slides, with that product's opening
+ * spec. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT on a SLIDING pick as "stacks left/right", so the quarter arc of
+ * `doorSwingPolygon` would block floor items for nothing; its own area is the sliding clearance (`effectiveDoorClearanceOnWall`, on the
+ * opening's face; an interior wall's face 0), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
+ * - a sliding product with no `slideDepth` (the zone is empty) and
+ * - a delisted product (`openingSpec.available === false`): the editor draws the procedural swinging leaf for it (`resolveOpeningProduct`),
+ *   so the arc stays in validation too (CV2-16g1b-1a-i; absent `available` = available).
+ * A product of the wrong opening type is ignored, as `openingProductIssues` ignores it. Like the editor's `find`, the first finish of an opening wins
+ * (the schema does not forbid two).
+ */
+export function slidingDoorSpecs(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: ReadonlyMap<string, ProductDims>,
+): Map<string, NonNullable<ProductDims['openingSpec']>> {
+  const out = new Map<string, NonNullable<ProductDims['openingSpec']>>();
+  if (!scene.openings?.length) return out;
+  const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
+  const seen = new Set<string>();
+  for (const finish of scene.openings) {
+    if (seen.has(finish.openingId)) continue;
+    seen.add(finish.openingId);
+    const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;
+    const opening = byId.get(finish.openingId);
+    if (
+      spec?.operation === 'SLIDING' &&
+      // CV2-16g1b-1a-i: a delisted product is not drawn by the editor (the procedural swinging leaf is), so its arc stays here too.
+      spec.available !== false &&
+      spec.openingType === 'DOOR' &&
+      (spec.slideDepth ?? 0) > 0 &&
+      opening?.type === 'DOOR' &&
+      // CV2-16g1b-1a-ii review A: on an interior wall only a product WITH a slide mode has the new clearance (face 0); a NULL-mode sliding door
+      // there keeps its legacy quarter arc (face 0 for INWARD, face 1 for OUTWARD), as before.
+      ('wallIndex' in opening || slideModeOfSpec(spec) !== null)
+    )
+      out.set(finish.openingId, spec);
+  }
+  return out;
+}
+
+/** The ids of `slidingDoorSpecs`. */
+export function slidingDoorIds(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: ReadonlyMap<string, ProductDims>,
+): Set<string> {
+  return new Set(slidingDoorSpecs(room, scene, products).keys());
+}
+
+function itemCheckContext(
   room: RoomDocument,
   scene: SceneDocument,
-  products: ReadonlyMap<string, ProductDims>,
-  options: ValidationOptions = {},
-): ValidationResult {
-  const opt = { ...DEFAULTS, ...options };
-  const polygon = ensureCounterClockwise(room.floorPolygon);
+  polygon: Vec2[],
+  opt: { walkwayWidth: number; wallTolerance: number },
+  layout?: RunsLayout,
+  products: ReadonlyMap<string, ProductDims> = new Map(),
+): ItemCheckContext {
   const walls = wallsOf(polygon);
-  const issues: PlacementIssue[] = [];
-  const clearances: ItemClearance[] = [];
-
-  const surfaceIndex = surfaceItemIndex(scene);
-  const surfaceHosts = new Map<string, string>();
-
-  // Resolve footprints once.
-  const placed: {
-    id: string;
-    dims: ProductDims;
-    fp: Footprint;
-    corners: Vec2[];
-    anchor: AnchorType;
-    item: SceneDocument['items'][number];
-  }[] = [];
-  for (const item of scene.items) {
-    const dims = products.get(item.productId);
-    if (!dims) {
-      issues.push({
-        code: 'UNKNOWN_PRODUCT',
-        severity: 'BLOCK',
-        itemIds: [item.id],
-        message: 'This product is no longer available.',
-      });
-      continue;
-    }
-    const fp = footprintOf(item, dims, polygon);
-    placed.push({
-      id: item.id,
-      dims,
-      fp,
-      corners: footprintCorners(fp),
-      anchor: item.anchor,
-      item,
-    });
-  }
-
-  const captured = effectiveCapturedObjects(room, scene)
-    .filter(isCapturedFloorObstacle)
-    .map((c) => ({
-      id: c.id,
-      corners: footprintCorners({
-        cx: c.position.x,
-        cz: c.position.z,
-        width: c.width,
-        depth: c.depth,
-        rotationY: c.rotationY,
-      }),
-    }));
-
+  const sliding = slidingDoorIds(room, scene, products);
   // Columns and interior walls (task 40) are solid from floor to ceiling.
   // A hanging wall (P3-2g-i) stops short of the floor: `bottom` is its underside, 0 for the rest.
   const structures = (room.structures ?? []).map((s) => ({
@@ -280,7 +535,7 @@ export function validateScene(
   }));
 
   const doorArcs = room.openings
-    .filter((o) => o.type === 'DOOR')
+    .filter((o) => o.type === 'DOOR' && !sliding.has(o.id))
     .map((o) => ({ id: o.id, poly: doorSwingPolygon(polygon, o) }))
     .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
   // The strip just inside every door (any swing direction): keep it free so the door stays usable.
@@ -292,13 +547,6 @@ export function validateScene(
   // Every door/window frame's world-space footprint, for OPENING_FRAME_COLLISION below — any
   // anchor type (floor, wall, surface or ceiling) can physically collide with the frame's 6 cm
   // protrusion into the room, not just wall-mounted items.
-  interface OpeningFrame {
-    wall: WallSegment;
-    volumes: ReturnType<typeof openingCollisionVolumes>;
-    type: RoomDocument['openings'][number]['type'];
-    offset: number;
-    width: number;
-  }
   const openingFrames = room.openings
     .map((o): OpeningFrame | null => {
       const wall = walls[o.wallIndex];
@@ -323,11 +571,481 @@ export function validateScene(
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
     }
     // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
-    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+    // CV2-16g1b-1a-ii: a sliding product has no arc; `openingProductIssues` judges its clearance on face 0.
+    if (o.type === 'DOOR' && o.swing !== 'NONE' && !sliding.has(o.id)) {
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
     }
   }
+
+  return {
+    room, scene, polygon, walls, structures, doorArcs, doorFronts, openingFrames,
+    wallTolerance: opt.wallTolerance, walkwayWidth: opt.walkwayWidth,
+    wallOf: (item) => itemWallSegment(item, room, layout, walls) ?? undefined,
+  };
+}
+
+/**
+ * Task 61 (B1): an item taller than the room allows anywhere (`tallerThanRoom`) resting at its lowest legal y (its local
+ * floor; 0 for wall and ceiling items). Moving it cannot help, so poking through the ceiling gets the TOO_TALL_FOR_ROOM
+ * copy. A SURFACE guest inherits it from its host, which only `validateScene` knows (merge with CV3: the geometric
+ * baseline calls `itemIssues` without it, so a guest there reports VERTICAL_BOUNDARY).
+ */
+function selfTooTall(p: PlacedEntry, room: RoomDocument): boolean {
+  if (p.anchor === 'SURFACE' || !tallerThanRoom(room, p.dims.height)) return false;
+  const floor = p.anchor === 'FLOOR' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
+  return Math.abs(p.item.position.y - floor) <= 1e-3;
+}
+
+/**
+ * CV3-03 §6.3: the per-item room checks of one item (boundary, vertical, step, wall, curtain, opening frame, structure,
+ * door swing and door front), factored out of `validateScene` so the geometric baseline runs them for its scope items.
+ */
+export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boolean = selfTooTall(p, ctx.room)): PlacementIssue[] {
+  const { room, scene, polygon } = ctx;
+  const issues: PlacementIssue[] = [];
+  // A wall item wider than its wall (CV2-12b) is kept centred on it and only warned about: its ends
+  // then reach past the wall, so the boundary check softens for exactly that item.
+  const itemWall = p.anchor === 'WALL' ? ctx.wallOf(p.item) : undefined;
+  const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
+
+  // Room boundary. A wall item whose back face is at most WALL_FLUSH_EPSILON inside its OWN wall line (the
+  // editor's millimetre rounding of a stored position, float noise on a slanted wall) is tested pulled flush onto
+  // that wall, so it is not "outside the room". A deeper sink is tested as it stands; its ends past the wall's ends
+  // or into a neighbouring wall are always caught.
+  let boundaryCorners = p.corners;
+  if (itemWall) {
+    const sink = p.dims.depth / 2 - signedDistanceToWall(p.fp.cx, p.fp.cz, itemWall.start, itemWall.inwardNormal);
+    if (sink > 0 && sink <= WALL_FLUSH_EPSILON) {
+      boundaryCorners = footprintCorners({
+        ...p.fp,
+        cx: p.fp.cx + itemWall.inwardNormal[0] * sink,
+        cz: p.fp.cz + itemWall.inwardNormal[1] * sink,
+      });
+    }
+  }
+  if (!footprintInsidePolygon(boundaryCorners, polygon)) {
+    issues.push({
+      code: 'ROOM_BOUNDARY',
+      severity: wallTooShort ? 'WARNING' : 'BLOCK',
+      itemIds: [p.id],
+      message: 'Part of this item is outside the room.',
+    });
+  }
+
+  // Floor/surface items cannot penetrate their local floor, and no item may stick through the
+  // local ceiling — flat everywhere except under a dropped ceiling area (task 15). Task 61-H: the one shared
+  // predicate (`verticalFit`): the lowest ceiling sampled over the whole footprint (a corner under a dropped area or
+  // the ceiling frame counts) plus a recessed spot's slab recess (54-B).
+  const fit = verticalFit(room, scene, p.item, p.dims, effectiveCeilingRecess(scene, { ...p.item, id: p.id }, p.dims, room));
+  if (fit.belowFloor || fit.overflow > 1e-6) {
+    // Task 61-H: every above-ceiling case is a BLOCK. `tooTall` only picks the message copy: an item taller than the
+    // room anywhere gets TOO_TALL_FOR_ROOM ("remove it, choose a lower one or raise the ceiling").
+    if (!fit.belowFloor && tooTall) {
+      issues.push({
+        code: 'TOO_TALL_FOR_ROOM',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'This item is taller than the room.',
+        details: { heightCm: Math.round(p.dims.height * 100), ceilingCm: Math.round(room.ceilingHeight * 100) },
+      });
+    } else {
+      issues.push({
+        code: 'VERTICAL_BOUNDARY',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: fit.belowFloor ? 'Part of this item is below the floor.' : 'Part of this item is above the ceiling.',
+        details: { reason: fit.belowFloor ? 'below-floor' : 'above-ceiling' },
+      });
+    }
+  }
+  if (
+    p.anchor === 'FLOOR' &&
+    footprintTouchesBothLevels(room, p.fp)
+  ) {
+    issues.push({
+      code: 'STEP_STRADDLE',
+      severity: 'BLOCK',
+      itemIds: [p.id],
+      message: 'This item spans both floor levels.',
+    });
+  }
+
+  // Wall penetration: floor items must not sink into walls beyond the tolerance; wall items may touch.
+  if (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') {
+    const wallDist = clearanceToWalls(p.corners, polygon);
+    // A corner outside is already a boundary block; a corner inside but closer than −tolerance cannot happen,
+    // so penetration reduces to "footprint crosses a wall": covered by footprintInsidePolygon. Nothing extra here.
+    void wallDist;
+  } else if (p.anchor === 'WALL') {
+    const wall = ctx.wallOf(p.item);
+    if (!wall) {
+      issues.push({
+        code: 'WALL_PENETRATION',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'Choose a wall for this item.',
+      });
+    } else {
+      // The item's back face must sit on the wall line: centre depth/2 from the wall, within tolerance, and not through it.
+      const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
+      // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
+      // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
+      const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+      if (d - p.dims.depth / 2 < -ctx.wallTolerance) {
+        issues.push({
+          code: 'WALL_PENETRATION',
+          severity: 'BLOCK',
+          itemIds: [p.id],
+          message: 'This item goes through the wall.',
+        });
+      } else if (Math.abs(d - expected) > ctx.wallTolerance) {
+        // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
+        issues.push({
+          code: 'WALL_ITEM_DETACHED',
+          severity: 'WARNING',
+          itemIds: [p.id],
+          message: 'This wall item is not on its wall.',
+          details: { gap: Math.round((d - expected) * 100) / 100 },
+        });
+      }
+      if (wallTooShort) {
+        issues.push({
+          code: 'WALL_TOO_SHORT',
+          severity: 'WARNING',
+          itemIds: [p.id],
+          message: 'This item is wider than its wall.',
+          details: { width: Math.round(p.dims.width * 100) / 100, length: Math.round(wall.length * 100) / 100 },
+        });
+      }
+
+      // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
+      // WINDOW or (CV2-16g1b-3) an outer-wall DOOR that can carry a rail (`openingTakesCurtainRail`) on the same wall — a decorative
+      // curtain elsewhere is still allowed.
+      if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
+        const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
+        const half = p.dims.width / 2;
+        const curtainRail = railAt(scene.curtainRails, p.item.wallIndex, along);
+        const onAWindow = room.openings.some(
+          (o) =>
+            openingTakesCurtainRail(o) &&
+            o.wallIndex === p.item.wallIndex &&
+            along + half > o.offset &&
+            o.offset + o.width > along - half &&
+            // A door counts only for a curtain on a rail over that door (a window's rail beside it keeps the window rule).
+            (o.type === 'WINDOW' || (curtainRail !== null && openingOfRail(curtainRail, room.openings)?.id === o.id)),
+        );
+        if (!onAWindow) {
+          issues.push({
+            code: 'CURTAIN_NOT_ON_WINDOW',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: 'This curtain is not on a wall with a window.',
+          });
+        }
+        // 54-C / 57-D: a curtain hangs only from a ceiling korniş or a wall rail on its wall.
+        if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
+          issues.push({
+            code: 'CURTAIN_NOT_ON_RAIL',
+            severity: 'BLOCK',
+            itemIds: [p.id],
+            message: CURTAIN_NOT_ON_RAIL_MESSAGE,
+          });
+        }
+      }
+    }
+  }
+
+  // Opening frame collision (BLOCK) — any anchor type: a door/window frame protrudes
+  // OPENING_FRAME_DEPTH into the room, and nothing may occupy that space, floor-standing
+  // furniture included. The proximity filter skips items nowhere near the wall before paying
+  // for the (still cheap) polygon overlap test. Exception: a curtain (task 18) is meant to hang
+  // in front of a window, so it is exempt from that window's own frame — it still collides with
+  // any door frame like everything else.
+  const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
+  const curtainWall = isCurtain && p.anchor === 'WALL' ? ctx.wallOf(p.item) : undefined;
+  const curtainAlong = curtainWall ? projectAlongWall(p.fp.cx, p.fp.cz, curtainWall) : undefined;
+  const curtainHalf = p.dims.width / 2;
+  for (const oframe of ctx.openingFrames) {
+    // Only the specific window this curtain is actually hanging over (same wall, along-wall span
+    // overlapping that window's own offset/width) is exempt — a curtain must still collide
+    // normally with every other opening, including a second window on the same wall or a
+    // different window elsewhere in the room that it happens to geometrically overlap.
+    if (
+      isCurtain &&
+      curtainAlong !== undefined &&
+      oframe.type === 'WINDOW' &&
+      oframe.wall.index === p.item.wallIndex &&
+      curtainAlong + curtainHalf > oframe.offset &&
+      oframe.offset + oframe.width > curtainAlong - curtainHalf
+    ) {
+      continue;
+    }
+    const distToWall = Math.min(
+      ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
+    );
+    if (distToWall > Math.max(OPENING_FRAME_DEPTH, WINDOW_SILL_INWARD_REACH) + OPENING_PROXIMITY_MARGIN) continue;
+    if (!oframe.volumes.some((volume) => footprintOverlapsOpening(
+      p.fp, p.item.position.y, p.dims.height, p.dims.heightMap, volume,
+    ))) continue;
+    issues.push({
+      code: 'OPENING_FRAME_COLLISION',
+      severity: 'BLOCK',
+      itemIds: [p.id],
+      message: 'This item collides with a door or window frame.',
+    });
+    break;
+  }
+
+  // Column / interior wall (BLOCK, task 40): they reach from the floor to the ceiling, so nothing —
+  // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
+  // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
+  if (productKind(p.dims, p.anchor) !== 'rug') {
+    // P3-2g-i R10: an item passes under a hanging wall when its top (absolute) is not above the underside.
+    const itemTop = p.item.position.y + p.dims.height;
+    const hit = ctx.structures.find(
+      (s) => !(s.hanging && itemTop <= s.bottom + 1e-6) && convexPolygonsOverlap(p.corners, s.corners),
+    );
+    if (hit) {
+      issues.push({
+        code: 'STRUCTURE_COLLISION',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'This item goes into a column or wall.',
+      });
+    }
+  }
+
+  // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
+  if (p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug') {
+    let inArc = false;
+    for (const arc of ctx.doorArcs) {
+      if (convexPolygonsOverlap(p.corners, arc.poly)) {
+        issues.push({
+          code: 'DOOR_SWING',
+          severity: 'BLOCK',
+          itemIds: [p.id],
+          message: 'This item blocks a door from opening.',
+        });
+        inArc = true;
+        break;
+      }
+    }
+    // Door front (WARNING): the walkway-wide strip inside the doorway, also for outward-opening doors.
+    if (!inArc) {
+      for (const front of ctx.doorFronts) {
+        if (convexPolygonsOverlap(p.corners, front.poly)) {
+          issues.push({
+            code: 'DOOR_CLEARANCE',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: `This item is closer than ${ctx.walkwayWidth.toFixed(2)} m to a door.`,
+            details: { width: ctx.walkwayWidth },
+          });
+          break;
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+/** CV3-03 §6.3: the per-item codes a run member or its guest can get from a room edit; softened by the baseline. */
+export const RUN_SOFTENED_ITEM_CODES: ReadonlySet<IssueCode> = new Set<IssueCode>([
+  'ROOM_BOUNDARY', 'VERTICAL_BOUNDARY', 'TOO_TALL_FOR_ROOM', 'STEP_STRADDLE', 'OPENING_FRAME_COLLISION', 'DOOR_SWING', 'STRUCTURE_COLLISION',
+  'WALL_PENETRATION',
+]);
+
+/** §6.3 step 2: members of runs that exist, their slot guests, and SURFACE guests whose root is one of them. */
+export function runScopeOf(scene: Pick<SceneDocument, 'items'>, layout: Pick<RunsLayout, 'runs'>): Set<string> {
+  const scope = new Set<string>();
+  for (const item of scene.items) if (item.runId !== undefined && !item.slot && layout.runs.has(item.runId)) scope.add(item.id);
+  if (!scope.size) return scope;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const item of scene.items) {
+      if (scope.has(item.id)) continue;
+      const host = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);
+      if (host !== undefined && scope.has(host)) {
+        scope.add(item.id);
+        grew = true;
+      }
+    }
+  }
+  return scope;
+}
+
+function placedEntryOf(
+  item: SceneDocument['items'][number],
+  products: ReadonlyMap<string, ProductDims>,
+  polygon: readonly Vec2[],
+): PlacedEntry | null {
+  const dims = itemDims(item, products);
+  if (!dims) return null;
+  const fp = footprintOf(item, dims, polygon);
+  return { id: item.id, dims, fp, corners: footprintCorners(fp), anchor: item.anchor, item };
+}
+
+/**
+ * CV3-03 §6.3 (B1 + M1): the geometric baseline of the stored scene under the **current** room: the issue keys of every
+ * run G code and of the softened per-item codes of the scope items, after deriving the stored scene's run poses. Put it
+ * in `CustomFurnitureBaseline.geometry`; a room or structure edit that only produces these on unchanged run content is
+ * then a WARNING. Cost: the per-item checks of the scope items only (no floor-pair or walkway pass).
+ */
+export function runGeometryBaselineOf(
+  room: RoomDocument,
+  stored: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  templates: TemplateCatalog | null | undefined,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): Set<string> {
+  const keys = new Set<string>();
+  if (!stored.kitchenRuns?.length) return keys;
+  const { scene, layout } = deriveRuns(room, stored, products, templates);
+  const signatures = runGeometrySignatures(stored);
+  for (const issue of runIssues(layout)) if (RUN_GEOMETRIC_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
+  const scope = runScopeOf(scene, layout);
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout, products);
+  const surfaceIndex = surfaceItemIndex(scene);
+  for (const item of scene.items) {
+    if (!scope.has(item.id)) continue;
+    const p = placedEntryOf(item, products, polygon);
+    if (!p) continue;
+    // 61-H (merge review): a SURFACE guest inherits its host's too-tall copy, as in `validateScene`, so the baseline key
+    // and the live key name the same code.
+    let tooTall = selfTooTall(p, room);
+    if (p.anchor === 'SURFACE') {
+      const rawHost = surfaceHostOf(p.item, surfaceIndex);
+      const host = rawHost ? placedEntryOf(rawHost, products, polygon) : null;
+      tooTall = host !== null && selfTooTall(host, room);
+    }
+    for (const issue of itemIssues(p, ctx, tooTall)) if (RUN_SOFTENED_ITEM_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
+  }
+  return keys;
+}
+
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * Review M3: the geometric signature of everything a run issue can name, from the scene as submitted (before poses are
+ * derived): a member's product, run offset, size and run frame; a guest's pose relative to its host; a run's frame and
+ * member extent. A changed
+ * member or guest changes its signature, so its issue no longer matches the baseline and blocks, while finish and
+ * option changes, and room edits, leave it unchanged.
+ */
+export function runGeometrySignatures(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): Map<string, string> {
+  const out = new Map<string, string>();
+  const runs = new Map<string, NonNullable<SceneDocument['kitchenRuns']>[number]>();
+  for (const run of scene.kitchenRuns ?? []) if (!runs.has(run.id)) runs.set(run.id, run);
+  const frameOf = (runId: string) => {
+    const run = runs.get(runId);
+    return run ? JSON.stringify([run.kind, run.wall, run.fixedEnd, r4(run.inset)]) : '';
+  };
+  const byId = new Map<string, SceneDocument['items'][number]>();
+  for (const item of scene.items) if (!byId.has(item.id)) byId.set(item.id, item);
+  // Re-review r1: an issue that names no module (a span overlap) is keyed by the runs' frames **and** their far end, so
+  // members that push a run further into a softened overlap change the key. 03b review m1: only the far end (the
+  // layout's extent is always [0, far]), so deleting a module at the fixed end keeps the key.
+  const far = new Map<string, number>();
+  for (const item of byId.values())
+    if (item.runId !== undefined && item.runOffset !== undefined && item.config && item.slot === undefined)
+      far.set(item.runId, Math.max(far.get(item.runId) ?? -Infinity, item.runOffset + item.config.width));
+  for (const runId of runs.keys()) {
+    const end = far.get(runId);
+    out.set(`run:${runId}`, JSON.stringify([frameOf(runId), end === undefined ? null : r4(end)]));
+  }
+  for (const item of byId.values()) {
+    if (item.runId !== undefined) {
+      const c = item.config;
+      // Re-review r2: the product too (a swap can change the line, hence the wall-unit top), not the finishes.
+      out.set(item.id, JSON.stringify([item.runId, item.productId, frameOf(item.runId), item.runOffset === undefined ? null : r4(item.runOffset), c ? [r4(c.width), r4(c.depth), r4(c.height)] : null]));
+      continue;
+    }
+    const hostId = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);
+    const host = hostId === undefined ? undefined : byId.get(hostId);
+    if (!host) continue;
+    const dx = item.position.x - host.position.x, dz = item.position.z - host.position.z;
+    const c = Math.cos(host.rotationY), sn = Math.sin(host.rotationY);
+    out.set(item.id, JSON.stringify([hostId, r4(dx * c - dz * sn), r4(item.position.y - host.position.y), r4(dx * sn + dz * c), r4(item.rotationY - host.rotationY), item.config ? [r4(item.config.width), r4(item.config.depth)] : null]));
+  }
+  return out;
+}
+
+/** The baseline key of a run issue: its `issueKey` plus the signatures of the items (or, without items, the runs) it names. */
+function geometryKey(issue: PlacementIssue, signatures: ReadonlyMap<string, string>): string {
+  const named = issue.itemIds.length
+    ? [...issue.itemIds].sort().map((id) => signatures.get(id) ?? '')
+    : [issue.details?.runId, issue.details?.otherRunId].filter((id) => id !== undefined).map((id) => signatures.get(`run:${id}`) ?? '');
+  return `${issueKey(issue)}#${named.join('#')}`;
+}
+
+export function validateScene(
+  room: RoomDocument,
+  input: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  options: ValidationOptions = {},
+): ValidationResult {
+  const opt = { ...DEFAULTS, ...options };
+  const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
+  const modular = opt.modular ?? opt.previousModular?.catalog;
+  // CV3-03 §6.3 step 1: derive the run poses first (the server stores exactly these) and lay the runs out once.
+  // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
+  const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const issues: PlacementIssue[] = [];
+  const clearances: ItemClearance[] = [];
+
+  const surfaceIndex = surfaceItemIndex(scene);
+  const surfaceHosts = new Map<string, string>();
+
+  // MOD-1a §3.2: the composition rules, and the groups laid out cleanly on this validation (their members are exempt
+  // from ITEM_OVERLAP against each other; COMPOSITION_SELF_OVERLAP covers them). Without a catalogue: structural only.
+  const compositions = modular
+    ? compositionReport(scene, modular, opt.previousModular, {
+        room,
+        ...(opt.visibleProductIds ? { visibleProductIds: opt.visibleProductIds } : {}),
+      })
+    : { issues: structuralCompositionIssues(scene), cleanLayouts: new Set<string>() };
+
+  // Resolve footprints once.
+  const placed: PlacedEntry[] = [];
+  for (const item of scene.items) {
+    const entry = placedEntryOf(item, products, polygon);
+    if (!entry) {
+      issues.push({
+        code: 'UNKNOWN_PRODUCT',
+        severity: 'BLOCK',
+        itemIds: [item.id],
+        message: 'This product is no longer available.',
+      });
+      continue;
+    }
+    placed.push(entry);
+  }
+
+  const captured = effectiveCapturedObjects(room, scene)
+    .filter(isCapturedFloorObstacle)
+    .map((c) => ({
+      id: c.id,
+      corners: footprintCorners({
+        cx: c.position.x,
+        cz: c.position.z,
+        width: c.width,
+        depth: c.depth,
+        rotationY: c.rotationY,
+      }),
+    }));
+
+  const ctx = itemCheckContext(room, scene, polygon, opt, layout, products);
+  const { structures } = ctx;
+
+  // Task 61 (B1): items taller than the room that rest at their lowest legal y (`selfTooTall`); 61-H: a BLOCK like every
+  // above-ceiling case, this set only picks the message; a SURFACE guest inherits it from its host.
+  const tooTall = new Set(placed.filter((p) => selfTooTall(p, room)).map((p) => p.id));
+  /** Items with a vertical issue: the headroom warnings below do not pile onto them. */
+  const verticalIssueIds = new Set<string>();
 
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   const seenItemIds = new Set<string>();
@@ -377,7 +1095,10 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (isRecessGuest(p.dims)) {
+        if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
+          // CV2-04g: a CIRCLE flange only recesses into the ceiling; on a surface it is a loud shape BLOCK, never a cutout.
+          block('recess-shape');
+        } else if (isRecessGuest(p.dims)) {
           // CV2-09a2: a positive-depth guest needs a root that accepts recess (carriesItems is
           // independent), a wall kitchen/vanity unit never does, and the stored y is the derived base.
           recessed.push({ id: p.id, hostId: host.id, corners: p.corners });
@@ -391,7 +1112,7 @@ export function validateScene(
             else block('recess-host-disabled');
           }
           const geometry = recessGeometry(
-            host.item, withRootGeometry(host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
+            host.item, itemRootGeometry(host.item, host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
           );
           if (!geometry.supported) block(geometry.reason);
           else if (!Number.isFinite(p.item.position.y) ||
@@ -416,237 +1137,43 @@ export function validateScene(
       }
     }
 
-    // A wall item wider than its wall (CV2-12b) is kept centred on it and only warned about: its ends
-    // then reach past the wall, so the boundary check softens for exactly that item.
-    const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
-    const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
-
-    // Room boundary.
-    if (!footprintInsidePolygon(p.corners, polygon)) {
+    // CV2-04g: a ceiling item whose product resolves a recess depth must be a circular SPOT (the rest is in `ceilingRecessIssues`).
+    if (ceilingRecessShapeMismatch(p))
       issues.push({
-        code: 'ROOM_BOUNDARY',
-        severity: wallTooShort ? 'WARNING' : 'BLOCK',
-        itemIds: [p.id],
-        message: 'Part of this item is outside the room.',
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
+        message: 'This item cannot be recessed into the ceiling.', details: { reason: 'recess-shape', host: 'ceiling' },
       });
-    }
+    const host = p.anchor === 'SURFACE' ? surfaceHosts.get(p.id) : undefined;
+    const own = itemIssues(p, ctx, p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id));
+    if (own.some((i) => i.code === 'VERTICAL_BOUNDARY' || i.code === 'TOO_TALL_FOR_ROOM')) verticalIssueIds.add(p.id);
+    issues.push(...own);
 
-    // Floor/surface items cannot penetrate their local floor, and no item may stick through the
-    // local ceiling — flat everywhere except under a dropped ceiling area (task 15).
-    const localFloor =
-      p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
-    // The lowest ceiling sampled anywhere over the footprint, not just its centre — a footprint that
-    // straddles a dropped-ceiling area or the ceiling frame's lowered border can have its centre in
-    // the full-height region while a corner sits under the lower one; the minimum keeps that corner
-    // from silently poking through.
-    // LV-5e-m1b: the footprint minimum (per-face clip), so a slope kink or a thin step between the
-    // corners is caught too.
-    const localCeiling = minCeilingOverFootprint(room, p.corners);
-    // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
-    const recess =
-      p.anchor === 'CEILING'
-        ? Math.min(
-            CEILING_EDGE_THICKNESS,
-            Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
-          )
-        : 0;
-    if (
-      p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6
-    ) {
+    // CV2-16d0c: a door/window product belongs in an opening (its hole, frame and price come from there), never in the room as an
+    // item. A new reference is blocked; one the stored design already holds (same item id, product and anchor) only warns.
+    if (p.dims.openingSpec)
       issues.push({
-        code: 'VERTICAL_BOUNDARY',
-        severity: 'BLOCK',
+        code: 'OPENING_PRODUCT_AS_ITEM',
+        severity: unchanged ? 'WARNING' : 'BLOCK',
         itemIds: [p.id],
-        message: 'Part of this item is below the floor or above the ceiling.',
+        message: 'A door or window product is fitted into an opening, not placed in the room as an item.',
       });
-    }
-    if (
-      p.anchor === 'FLOOR' &&
-      footprintTouchesBothLevels(room, p.fp)
-    ) {
+    // 57-D: a curtain attaches to nothing but a korniş or a rail, so one standing on the floor, a
+    // surface or the ceiling is blocked the same way. 57-D review: a curtain saved like this before 57-D (same id, product and anchor in the stored design) keeps
+    // the design saveable: a WARNING asking to move it onto a korniş or rail or delete it (as C1's
+    // ANCHOR_NO_LONGER_ALLOWED); a new or changed one is blocked.
+    if (p.anchor !== 'WALL' && CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
       issues.push({
-        code: 'STEP_STRADDLE',
-        severity: 'BLOCK',
+        code: 'CURTAIN_NOT_ON_RAIL',
+        severity: unchanged ? 'WARNING' : 'BLOCK',
         itemIds: [p.id],
-        message: 'This item spans both floor levels.',
+        message: unchanged ? CURTAIN_LEGACY_MESSAGE : CURTAIN_NOT_ON_RAIL_MESSAGE,
+        ...(unchanged ? { details: { reason: 'legacy-anchor' } } : {}),
       });
-    }
-
-    // Wall penetration: floor items must not sink into walls beyond the tolerance; wall items may touch.
-    if (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') {
-      const wallDist = clearanceToWalls(p.corners, polygon);
-      // A corner outside is already a boundary block; a corner inside but closer than −tolerance cannot happen,
-      // so penetration reduces to "footprint crosses a wall": covered by footprintInsidePolygon. Nothing extra here.
-      void wallDist;
-    } else if (p.anchor === 'WALL') {
-      const wall = p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
-      if (!wall) {
-        issues.push({
-          code: 'WALL_PENETRATION',
-          severity: 'BLOCK',
-          itemIds: [p.id],
-          message: 'Choose a wall for this item.',
-        });
-      } else {
-        // The item's back face must sit on the wall line: centre depth/2 from the wall, within tolerance, and not through it.
-        const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
-        const expected = p.dims.depth / 2;
-        if (d < expected - opt.wallTolerance) {
-          issues.push({
-            code: 'WALL_PENETRATION',
-            severity: 'BLOCK',
-            itemIds: [p.id],
-            message: 'This item goes through the wall.',
-          });
-        } else if (d > expected + opt.wallTolerance) {
-          // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
-          issues.push({
-            code: 'WALL_ITEM_DETACHED',
-            severity: 'WARNING',
-            itemIds: [p.id],
-            message: 'This wall item is not on its wall.',
-            details: { gap: Math.round((d - expected) * 100) / 100 },
-          });
-        }
-        if (wallTooShort) {
-          issues.push({
-            code: 'WALL_TOO_SHORT',
-            severity: 'WARNING',
-            itemIds: [p.id],
-            message: 'This item is wider than its wall.',
-            details: { width: Math.round(p.dims.width * 100) / 100, length: Math.round(wall.length * 100) / 100 },
-          });
-        }
-
-        // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
-        // WINDOW opening on the same wall — a decorative curtain elsewhere is still allowed.
-        if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
-          const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
-          const half = p.dims.width / 2;
-          const onAWindow = room.openings.some(
-            (o) =>
-              o.type === 'WINDOW' &&
-              o.wallIndex === p.item.wallIndex &&
-              along + half > o.offset &&
-              o.offset + o.width > along - half,
-          );
-          if (!onAWindow) {
-            issues.push({
-              code: 'CURTAIN_NOT_ON_WINDOW',
-              severity: 'WARNING',
-              itemIds: [p.id],
-              message: 'This curtain is not on a wall with a window.',
-            });
-          }
-          // 54-C: a curtain hangs only from a curtain rail (korniş) on its wall.
-          if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
-            issues.push({
-              code: 'CURTAIN_NOT_ON_RAIL',
-              severity: 'BLOCK',
-              itemIds: [p.id],
-              message: 'A curtain can only hang from a curtain rail. Add one over the window first.',
-            });
-          }
-        }
-      }
-    }
-
-    // Opening frame collision (BLOCK) — any anchor type: a door/window frame protrudes
-    // OPENING_FRAME_DEPTH into the room, and nothing may occupy that space, floor-standing
-    // furniture included. The proximity filter skips items nowhere near the wall before paying
-    // for the (still cheap) polygon overlap test. Exception: a curtain (task 18) is meant to hang
-    // in front of a window, so it is exempt from that window's own frame — it still collides with
-    // any door frame like everything else.
-    const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
-    const curtainWall =
-      isCurtain && p.anchor === 'WALL' && p.item.wallIndex !== undefined
-        ? walls[p.item.wallIndex]
-        : undefined;
-    const curtainAlong = curtainWall ? projectAlongWall(p.fp.cx, p.fp.cz, curtainWall) : undefined;
-    const curtainHalf = p.dims.width / 2;
-    for (const oframe of openingFrames) {
-      // Only the specific window this curtain is actually hanging over (same wall, along-wall span
-      // overlapping that window's own offset/width) is exempt — a curtain must still collide
-      // normally with every other opening, including a second window on the same wall or a
-      // different window elsewhere in the room that it happens to geometrically overlap.
-      if (
-        isCurtain &&
-        curtainAlong !== undefined &&
-        oframe.type === 'WINDOW' &&
-        oframe.wall.index === p.item.wallIndex &&
-        curtainAlong + curtainHalf > oframe.offset &&
-        oframe.offset + oframe.width > curtainAlong - curtainHalf
-      ) {
-        continue;
-      }
-      const distToWall = Math.min(
-        ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
-      );
-      if (distToWall > Math.max(OPENING_FRAME_DEPTH, WINDOW_SILL_INWARD_REACH) + OPENING_PROXIMITY_MARGIN) continue;
-      if (!oframe.volumes.some((volume) => footprintOverlapsOpening(
-        p.fp, p.item.position.y, p.dims.height, p.dims.heightMap, volume,
-      ))) continue;
-      issues.push({
-        code: 'OPENING_FRAME_COLLISION',
-        severity: 'BLOCK',
-        itemIds: [p.id],
-        message: 'This item collides with a door or window frame.',
-      });
-      break;
-    }
-
-    // Column / interior wall (BLOCK, task 40): they reach from the floor to the ceiling, so nothing —
-    // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
-    // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
-    if (productKind(p.dims, p.anchor) !== 'rug') {
-      // P3-2g-i R10: an item passes under a hanging wall when its top (absolute) is not above the underside.
-      const itemTop = p.item.position.y + p.dims.height;
-      const hit = structures.find(
-        (s) => !(s.hanging && itemTop <= s.bottom + 1e-6) && convexPolygonsOverlap(p.corners, s.corners),
-      );
-      if (hit) {
-        issues.push({
-          code: 'STRUCTURE_COLLISION',
-          severity: 'BLOCK',
-          itemIds: [p.id],
-          message: 'This item goes into a column or wall.',
-        });
-      }
-    }
-
-    // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
-    if (p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug') {
-      let inArc = false;
-      for (const arc of doorArcs) {
-        if (convexPolygonsOverlap(p.corners, arc.poly)) {
-          issues.push({
-            code: 'DOOR_SWING',
-            severity: 'BLOCK',
-            itemIds: [p.id],
-            message: 'This item blocks a door from opening.',
-          });
-          inArc = true;
-          break;
-        }
-      }
-      // Door front (WARNING): the walkway-wide strip inside the doorway, also for outward-opening doors.
-      if (!inArc) {
-        for (const front of doorFronts) {
-          if (convexPolygonsOverlap(p.corners, front.poly)) {
-            issues.push({
-              code: 'DOOR_CLEARANCE',
-              severity: 'WARNING',
-              itemIds: [p.id],
-              message: `This item is closer than ${opt.walkwayWidth.toFixed(2)} m to a door.`,
-              details: { width: opt.walkwayWidth },
-            });
-            break;
-          }
-        }
-      }
     }
   }
+
+  // CV2-04g: the room ceiling as a virtual recess host (margins, depth, overlaps, hole cap); no cost without a ceiling guest.
+  issues.push(...ceilingRecessIssues(room, scene, placed));
 
   // More than four positive-depth guests on one root: one host-level BLOCK marking the host and all of
   // them (ascending id, whatever the item order); the saved scene never demotes a single sink by id.
@@ -683,12 +1210,29 @@ export function validateScene(
         message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }
 
+  // CV3-03 §6.3 step 6: pairs exempt from ITEM_OVERLAP — members of one resolved run with derived poses (m5), the
+  // corner-end members of a resolved corner, and a slot guest with its host. Detached and unplaced members keep it.
+  const derivedRun = new Map<string, string>();
+  for (const run of layout.runs.values()) for (const m of run.members) if (m.derived) derivedRun.set(m.item.id, run.run.id);
+  const cornerPairs = new Set(
+    layout.corners.flatMap((c) => (c.checked ? [`${c.ownerItemId}|${c.joinerItemId}`, `${c.joinerItemId}|${c.ownerItemId}`] : [])),
+  );
+  const overlapExempt = (a: PlacedEntry, b: PlacedEntry) =>
+    (a.item.compositionId !== undefined &&
+      a.item.compositionId === b.item.compositionId &&
+      compositions.cleanLayouts.has(a.item.compositionId)) ||
+    (derivedRun.has(a.id) && derivedRun.get(a.id) === derivedRun.get(b.id)) ||
+    cornerPairs.has(`${a.id}|${b.id}`) ||
+    a.item.slot?.hostItemId === b.id ||
+    b.item.slot?.hostItemId === a.id;
+
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).
   const floorItems = placed.filter((p) => p.anchor === 'FLOOR');
   for (let i = 0; i < floorItems.length; i++) {
     for (let j = i + 1; j < floorItems.length; j++) {
       const a = floorItems[i]!,
         b = floorItems[j]!;
+      if (overlapExempt(a, b)) continue;
       const ka = productKind(a.dims, a.anchor);
       const kb = productKind(b.dims, b.anchor);
       // Rugs lie under everything.
@@ -726,6 +1270,57 @@ export function validateScene(
         });
       }
     }
+  }
+
+  // Task 61 (owner Q2): a hanging item over walkable floor keeps HEADROOM_BOTTOM of headroom; over a
+  // table or other furniture a low pendant is normal (WARNING only). One that reaches into a floor item
+  // below it is a CEILING_ITEM_CLASH (WARNING). Items already in a vertical issue are left to that one.
+  // Review C2: only rod-hung items (`isHangingItem`, from the product's `fixtureType`): a flush spot, panel,
+  // LED strip or linear light has no drop to shorten, so under a ceiling frame or over a podium it gets no
+  // permanent warning.
+  for (const p of placed) {
+    if (p.anchor !== 'CEILING' || verticalIssueIds.has(p.id)) continue;
+    if (!isHangingItem(p.item, { fixtureType: p.dims.fixtureType ?? 'NONE', categorySlug: p.dims.categorySlug })) continue;
+    const under = floorItems.filter(
+      (f) => productKind(f.dims, f.anchor) !== 'rug' && convexPolygonsOverlap(p.corners, f.corners),
+    );
+    const bottom = p.item.position.y - floorElevationAt(room, p.fp.cx, p.fp.cz);
+    if (under.length === 0 && bottom < HEADROOM_BOTTOM - 1e-6) {
+      issues.push({
+        code: 'CEILING_ITEM_LOW',
+        severity: 'WARNING',
+        itemIds: [p.id],
+        message: `This ceiling item hangs lower than ${HEADROOM_BOTTOM.toFixed(2)} m above the floor.`,
+        details: { bottomCm: Math.round(bottom * 100), minCm: Math.round(HEADROOM_BOTTOM * 100) },
+      });
+    }
+    for (const f of under) {
+      if (f.item.position.y + f.dims.height <= p.item.position.y + 1e-6) continue;
+      issues.push({
+        code: 'CEILING_ITEM_CLASH',
+        severity: 'WARNING',
+        itemIds: [p.id, f.id],
+        message: 'This ceiling item reaches into the item below it.',
+      });
+    }
+  }
+
+  // Task 61 (owner Q1, S3/N2): room-wall doors and windows whose head is above the room's ceiling height —
+  // the same rule as `isOpeningResizeSafe` (not the local ceiling, so a ceiling frame does not flag every
+  // door). One aggregated room-level WARNING; the renderer clips them at the ceiling.
+  const highOpenings = room.openings.filter((o) => o.sillHeight + o.height > room.ceilingHeight + 1e-6);
+  if (highOpenings.length > 0) {
+    issues.push({
+      code: 'OPENING_ABOVE_CEILING',
+      severity: 'WARNING',
+      itemIds: [],
+      message: `${highOpenings.length === 1 ? 'A door or window is' : `${highOpenings.length} doors or windows are`} taller than the ceiling.`,
+      details: {
+        count: highOpenings.length,
+        headCm: Math.round(Math.max(...highOpenings.map((o) => o.sillHeight + o.height)) * 100),
+        ceilingCm: Math.round(room.ceilingHeight * 100),
+      },
+    });
   }
 
   // Clearances (FR-DSN-19) for every placed item, incl. distance to captured objects.
@@ -775,7 +1370,215 @@ export function validateScene(
     }
   }
 
+  // CV3-03 m16: two wall-anchored items whose footprints and heights overlap, one of them a run member, unless exempt
+  // (members of one resolved run, a resolved corner pair, slot guest and host). Covers free shelves against wall units
+  // and T-joins of different runs.
+  const wallItems = placed.filter((p) => p.anchor === 'WALL');
+  for (let i = 0; i < wallItems.length; i++)
+    for (let j = i + 1; j < wallItems.length; j++) {
+      const a = wallItems[i]!, b = wallItems[j]!;
+      if (!layout.memberOf.has(a.id) && !layout.memberOf.has(b.id)) continue;
+      if (overlapExempt(a, b)) continue;
+      const band = Math.min(a.item.position.y + a.dims.height, b.item.position.y + b.dims.height) - Math.max(a.item.position.y, b.item.position.y);
+      if (band > 1e-4 && convexPolygonsOverlap(a.corners, b.corners))
+        issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id], message: 'Two wall items overlap.', details: { kind: 'wall' } });
+    }
+
+  issues.push(...itemParamIssues(scene));
+  issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
+  issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
+  // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
+  issues.push(...runIssues(layout));
+  // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
+  // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
+  if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
+  if (templates) issues.push(...templateIssues(scene, templates, products, opt.previousCustomFurniture));
+  issues.push(...compositions.issues);
+
+  // §6.3 steps 3–4: a G issue, or a softened per-item issue of a scope item, whose key the stored scene's geometric
+  // baseline holds is a WARNING (free items keep today's behaviour: the baseline only holds scope keys).
+  const geometry = opt.previousCustomFurniture?.geometry;
+  if (layout.runs.size) {
+    const scope = runScopeOf(scene, layout);
+    const signatures = runGeometrySignatures(input);
+    for (let k = 0; k < issues.length; k++) {
+      const issue = issues[k]!;
+      if (issue.severity !== 'BLOCK') continue;
+      const softenable =
+        RUN_GEOMETRIC_CODES.has(issue.code) ||
+        (RUN_SOFTENED_ITEM_CODES.has(issue.code) && issue.itemIds.length > 0 && issue.itemIds.every((id) => scope.has(id)));
+      if (softenable && geometry?.has(geometryKey(issue, signatures))) issues[k] = { ...issue, severity: 'WARNING' };
+    }
+  }
+
+  issues.push(...openingProductIssues(room, scene, polygon, products, placed, opt.previousOpeningProducts));
+
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
+}
+
+/** CV2-16d0c: the stored scene's door/window products by opening id, for `ValidationOptions.previousOpeningProducts`. */
+export function previousOpeningProductsOf(scene: Pick<SceneDocument, 'openings'>): Map<string, string> {
+  return new Map((scene.openings ?? []).flatMap((f) => (f.productId ? [[f.openingId, f.productId] as [string, string]] : [])));
+}
+
+/** A sliding door's clearance counts for wall items up to the door's head and floor items taller than this (a rug or mat is fine). */
+const SLIDE_CLEARANCE_MIN_HEIGHT = 0.3;
+
+/**
+ * CV2-16g1b-1a-ii: the wall an opening is cut in, for the sliding rules: its face(s) (an outer wall; an interior wall's two faces, face 0
+ * first), the wall's length and depth (m: an outer wall `WALL_THICKNESS`, an interior wall its `depth`), and the other openings on that wall.
+ */
+function openingHostOf(
+  room: RoomDocument,
+  polygon: readonly Vec2[],
+  opening: RoomDocument['openings'][number] | NonNullable<RoomDocument['structureOpenings']>[number],
+): { faces: WallSegment[]; length: number; depth: number; siblings: { offset: number; width: number }[] } | null {
+  if ('wallIndex' in opening) {
+    const wall = wallsOf(polygon)[opening.wallIndex];
+    if (!wall) return null;
+    return {
+      faces: [wall],
+      length: wall.length,
+      depth: WALL_THICKNESS,
+      siblings: room.openings.filter((o) => o.id !== opening.id && o.wallIndex === opening.wallIndex),
+    };
+  }
+  const host = (room.structures ?? []).find((s) => s.kind === 'WALL' && s.id === opening.structureId);
+  if (!host) return null;
+  return {
+    faces: interiorWallFaces(host),
+    length: host.width,
+    depth: host.depth,
+    siblings: (room.structureOpenings ?? []).filter((o) => o.id !== opening.id && o.structureId === opening.structureId),
+  };
+}
+
+/**
+ * CV2-16d0c (spec §2.4): what the door/window products fitted into this scene's openings say about the scene.
+ * - `OPENING_PRODUCT_TYPE_MISMATCH` (WARNING): the product's type is not the opening's (the type was edited, or stale data); the product is
+ *   ignored for render and cost as before.
+ * - `OPENING_PRODUCT_MISFIT` (WARNING): the opening no longer matches the product (`effectiveFit` says RESIZE); it still renders at scale 1.
+ * - `DOOR_SLIDE_CLEARANCE`: a wall item or tall floor item inside a sliding door's track volume (outer walls and, from CV2-16g1b-1a-ii,
+ *   interior walls, on face 0). BLOCK when the sliding product is new or changed on its opening (`previousOpeningProducts`), WARNING
+ *   when the stored design already had it (or there is no baseline).
+ * - CV2-16g1b-1a-ii, same BLOCK/WARNING rule: `OPENING_SLIDE_NO_SPACE` (a barn or pocket leaf has no free wall beside the hole: a sibling
+ *   opening or the wall end), `OPENING_POCKET_WALL_THIN` (a pocket door in a wall thinner than `POCKET_MIN_WALL_DEPTH`; carries it). Always
+ *   a WARNING: `DOOR_POCKET_RUN_ITEM` (a wall item over the wall a pocket leaf slides into).
+ * A finish whose opening or product is unknown is left to the cost sheet ("unpriced").
+ */
+function openingProductIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  polygon: readonly Vec2[],
+  products: ReadonlyMap<string, ProductDims>,
+  placed: readonly PlacedEntry[],
+  previous?: ReadonlyMap<string, string>,
+): PlacementIssue[] {
+  const issues: PlacementIssue[] = [];
+  if (!scene.openings?.length) return issues;
+  const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
+  for (const finish of scene.openings) {
+    const opening = byId.get(finish.openingId);
+    const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;
+    if (!opening || !spec || (opening.type !== 'DOOR' && opening.type !== 'WINDOW')) continue;
+    if (spec.openingType !== opening.type) {
+      issues.push({
+        code: 'OPENING_PRODUCT_TYPE_MISMATCH',
+        severity: 'WARNING',
+        itemIds: [],
+        message: 'The product fitted into this door or window is not made for this type of opening.',
+        details: { openingId: opening.id },
+      });
+      continue;
+    }
+    if (effectiveFit(spec, spec, opening).state === 'RESIZE')
+      issues.push({
+        code: 'OPENING_PRODUCT_MISFIT',
+        severity: 'WARNING',
+        itemIds: [],
+        message: 'This door or window no longer matches the size of the product fitted into it.',
+        details: { openingId: opening.id },
+      });
+    if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR') continue;
+    // A NULL-mode sliding door on an interior wall has no sliding rules (as before; its legacy arc stays).
+    if (!('wallIndex' in opening) && slideModeOfSpec(spec) === null) continue;
+    // CV2-16g1b-1a-i: a delisted product is drawn as the procedural swinging leaf (and `slidingDoorIds` keeps its arc), so it has no slide zone.
+    if (spec.available === false) continue;
+    const host = openingHostOf(room, polygon, opening);
+    if (!host) continue;
+    const changed = previous === undefined ? false : previous.get(opening.id) !== finish.productId;
+    const severity = changed ? 'BLOCK' : 'WARNING';
+    const mode = slideModeOfSpec(spec);
+    // CV2-16g1b-1a-ii: a barn or pocket leaf stacks into the wall beside the hole; a sibling opening or the wall end may leave no room.
+    if (
+      slideNeedsRun(mode) &&
+      !slideStackSpace(slideSideOf(opening.swing, spec.stackHint), opening, spec.width, host.length, host.siblings)
+    )
+      issues.push({
+        code: 'OPENING_SLIDE_NO_SPACE',
+        severity,
+        itemIds: [],
+        message: 'There is not enough free wall beside this sliding door for its leaf to slide into.',
+        details: { openingId: opening.id },
+      });
+    // A pocket leaf runs inside the wall: it needs the cassette's depth (the editor offers to thicken an interior wall).
+    if (mode === 'POCKET' && host.depth < POCKET_MIN_WALL_DEPTH - 1e-9)
+      issues.push({
+        code: 'OPENING_POCKET_WALL_THIN',
+        severity,
+        itemIds: [],
+        message: 'This wall is too thin for a pocket door.',
+        details: { openingId: opening.id, depth: host.depth, minDepth: POCKET_MIN_WALL_DEPTH },
+      });
+    const zones = effectiveDoorClearanceOnWall(host.faces[0]!, opening, spec);
+    const wallItemClearAbove =
+      opening.sillHeight + (mode === 'SURFACE' ? Math.max(opening.height, spec.height + SURFACE_RAIL_TOP) : opening.height);
+    const runs = host.faces.flatMap((face) => pocketRunZones(face, opening, spec));
+    for (const p of placed) {
+      const wallItem = p.anchor === 'WALL';
+      const floorItem = p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug' && p.dims.height > SLIDE_CLEARANCE_MIN_HEIGHT;
+      if (!wallItem && !floorItem) continue;
+      // A wall item's `position.y` is its base: it is clear when that base is at or above the top of what moves. A SURFACE leaf and its rail
+      // stand above the hole head, up to the rail top (CV2-16g1b-1a-ii review B).
+      if (wallItem && p.item.position.y >= wallItemClearAbove) continue;
+      if (zones.some((zone) => convexPolygonsOverlap(p.corners, zone)))
+        issues.push({
+          code: 'DOOR_SLIDE_CLEARANCE',
+          severity,
+          itemIds: [p.id],
+          message: 'This item is in the way of a sliding door.',
+          details: { openingId: opening.id },
+        });
+      // The pocket's cassette wall cannot take fixings: a wall item over its run only warns, new or not (spec section 9.8).
+      if (wallItem && runs.some((zone) => convexPolygonsOverlap(p.corners, zone)))
+        issues.push({
+          code: 'DOOR_POCKET_RUN_ITEM',
+          severity: 'WARNING',
+          itemIds: [p.id],
+          message: 'This item hangs on the wall a pocket door slides into; the wall cannot take fixings there.',
+          details: { openingId: opening.id },
+        });
+    }
+  }
+  return issues;
+}
+
+/**
+ * CV2-16d0c: only the door/window product rules (`OPENING_PRODUCT_*`, `DOOR_SLIDE_CLEARANCE`) of a scene, without the rest of
+ * `validateScene`. The atomic pick uses it to refuse a sliding door that would block an item.
+ */
+export function openingProductRuleIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  previous?: ReadonlyMap<string, string>,
+): PlacementIssue[] {
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const placed = scene.items.flatMap((item) => {
+    const entry = placedEntryOf(item, products, polygon);
+    return entry ? [entry] : [];
+  });
+  return openingProductIssues(room, scene, polygon, products, placed, previous);
 }
 
 /** Rectangle just inside a doorway: door width along the wall × `depth` into the room. */

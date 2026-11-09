@@ -15,6 +15,26 @@ export class AppConfigService {
     return this.get('NODE_ENV') === 'production';
   }
 
+  get ai(): {
+    model: string; key: string; baseUrl: string; monthlyBudgetMicroUsd: bigint; leaseTtlSeconds: number;
+    draftDailyLimit: number;
+  } {
+    return {
+      model: this.get('AI_MODEL'),
+      key: this.get('ANTHROPIC_API_KEY'),
+      baseUrl: this.get('AI_BASE_URL') || 'https://api.anthropic.com',
+      monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_MONTHLY_BUDGET_USD') * 1_000_000)),
+      leaseTtlSeconds: this.get('AI_LEASE_TTL_SECONDS'),
+      draftDailyLimit: this.get('AI_DRAFT_DAILY_LIMIT'),
+    };
+  }
+
+  /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
+  get layoutCaptureDir(): string | null {
+    const dir = this.get('AI_CAPTURE_LAYOUT_DIR')?.trim();
+    return dir && !this.isProduction ? dir : null;
+  }
+
   get isTest(): boolean {
     return this.get('NODE_ENV') === 'test';
   }

@@ -34,6 +34,7 @@ const card = (over: Partial<ProductCard> = {}): ProductCard => ({
   vendor: { id: 'v', slug: 'v', companyName: 'Lâl' },
   category: { id: 'c', slug: 'kanepe', name: 'Kanepe' },
   family: cardFamily(),
+  modular: null,
   ...over,
 });
 
@@ -151,4 +152,51 @@ it('says "1 more option" in the singular in English', async () => {
   expect(
     many.querySelector('[data-testid="card-swatches"] li[aria-label]')!.getAttribute('aria-label'),
   ).toBe('3 more options');
+});
+
+it('shows the litre unit and "Tahmini" on an importer-bound paint card (CV2-16b1a)', async () => {
+  const paint = await mount(
+    card({
+      kind: 'SURFACE',
+      family: null,
+      price: 300,
+      priceUnit: 'LITRE',
+      priceIndicative: true,
+      has3d: false,
+    }),
+  );
+  const price = paint.querySelector('[data-testid="card-price"]');
+  expect(price?.textContent).toContain('/L');
+  expect(price?.querySelector('[data-testid="price-indicative"]')?.textContent).toContain(
+    'Tahmini',
+  );
+  // WCAG AA text colour (warning-700, 7.11:1 on white), not the 3.64:1 warning-600 accent.
+  expect(price?.querySelector('[data-testid="price-indicative"]')?.className).toContain(
+    'text-warning-700',
+  );
+  const plain = await mount(card({ family: null, priceUnit: null, priceIndicative: false }));
+  const plainPrice = plain.querySelector('[data-testid="card-price"]');
+  expect(plainPrice?.textContent).not.toContain('/');
+  expect(plainPrice?.querySelector('[data-testid="price-indicative"]')).toBeNull();
+});
+
+it('MOD-4: the shop card shows the Modüler badge only for a modular product', async () => {
+  const modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  const on = await mount(card({ family: null, modular }));
+  expect(on.querySelector('[data-testid="card-modular-badge"]')!.textContent).toContain('Modüler');
+  const off = await mount(card({ family: null, modular: null }));
+  expect(off.querySelector('[data-testid="card-modular-badge"]')).toBeNull();
+});
+
+it('CV2-04g S4: pickerScope EDITOR hides the swatches but keeps the family "from" price', async () => {
+  const el = await mount(card({ family: cardFamily({ pickerScope: 'EDITOR' }) }));
+  expect(el.querySelector('[data-testid="card-swatches"]')).toBeNull();
+  expect(el.querySelector('[data-testid="card-price"]')!.textContent).toBe("₺58.900'den");
+});
+
+it('CV2-04g S4: pickerScope ALL, or none at all (older API), keeps the swatches', async () => {
+  const all = await mount(card({ family: cardFamily({ pickerScope: 'ALL' }) }));
+  expect(all.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
+  const none = await mount(card());
+  expect(none.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
 });

@@ -1,5 +1,5 @@
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -22,29 +22,50 @@ import {
   swingArc,
   structureBaseboards,
   CURTAIN_RAIL_STANDOFF,
+  railHeight,
+  railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
+  type OpeningRect,
+  type WallSegment,
+  ceilingVisible,
   nextWallVisibility,
+  openingFrameCaster,
   surfaceVisible,
   WALL_THICKNESS,
   wallsOf,
+  barnRailBoxes,
+  SLIDING_TRACK,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
-import { resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
-import { clickClearsSelection } from './deselect';
+import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
+import { Line } from '@react-three/drei';
+import { takeClick } from './clickGesture';
+import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { frontmost, shellHandlers } from './shellPointer';
+import { sameShell, type ShellSelection } from '../shellSelection';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
-import { Model } from './PlacedItemMesh';
+import { Model, type ModelGlass } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { shellFade } from './shellFade';
-import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
+import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
+import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
+import { CeilingKornis } from './CeilingKornis';
+import { CeilingHolePreview } from './CeilingHolePreview';
+import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
-import { toGeometry } from '../../lib/meshGeometry';
+import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelief';
 import { useEditorStore } from '../editor.store';
+import { selectCeilingHoles } from '../ceilingHoleSelectors';
+import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
+import { arcVisible } from './doorArc';
+import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
+import { toGeometry } from './meshData';
+import { requestLampShadowRefresh } from './lampShadows';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -79,14 +100,20 @@ function SurfaceMaterial({
   const maps = surfaceMaps(materialKey);
   const productMaps = useProductSurfaceMaps(product, variantId);
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface : undefined;
+  // CV2-16b1a: every paint gets the shared plaster relief; null while loading or after a failed load (plain colour).
+  const relief = usePaintRelief(isPaintProduct(product));
   const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
   return (
     <meshStandardMaterial
+      // A normal map appearing on an already compiled material needs a new shader program (USE_NORMALMAP): remount the
+      // material when the paint relief arrives or goes, instead of mutating it in place (CV2-16b1a review).
+      key={relief ? 'paint-relief' : 'plain'}
       ref={materialRef}
       color={paint?.paintHex ?? (productMaps ? tint : '#ffffff')}
       map={paint ? null : productMaps?.map ?? maps.map}
-      normalMap={productMaps?.normalMap ?? null}
-      roughnessMap={productMaps?.roughnessMap ?? null}
+      normalMap={relief?.normalMap ?? productMaps?.normalMap ?? null}
+      normalScale={relief ? [PAINT_NORMAL_SCALE, PAINT_NORMAL_SCALE] : [1, 1]}
+      roughnessMap={relief?.roughnessMap ?? productMaps?.roughnessMap ?? null}
       bumpMap={paint || productMaps?.normalMap ? null : maps.bumpMap}
       bumpScale={maps.bumpScale}
       roughness={paint ? materialByKey('wall/paint-white').roughness : material.roughness}
@@ -161,46 +188,181 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
  * so it is set down on the opening's sill and centred in the wall's thickness. Until the model
  * has loaded, or if it fails, the procedural frame stands in.
  */
-function OpeningProduct({
+/**
+ * 55-B / CV2-16g1a: where an opening product's leaf pivots. The hinge sits at `hingeX` (RIGHT swings: +width/2); an open
+ * leaf turns 90 degrees about it; a RIGHT swing of a DOOR also mirrors the (hinge-left) model.
+ */
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
+  type?: string,
+  slide?: null,
+): { hingeX: number; angle: number; mirror: boolean };
+/** CV2-16g1b-1b-render: a slide product (a SLIDING product with a `slideMode`) never pivots: it slides (`slidePose`). */
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
+  type: string | undefined,
+  slide: SlideProductSpec,
+): SlidePose;
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
+  type: string = 'DOOR',
+  slide?: SlideProductSpec | null,
+): { hingeX: number; angle: number; mirror: boolean } | SlidePose {
+  if (slide) return slidePose(swingIn, open, slide);
+  const swing = swingIn ?? 'NONE';
+  const rightHinged = swing.endsWith('RIGHT');
+  // Only door models are modelled hinge-left and mirrored for a right swing; a window product is never mirrored.
+  const mirror = rightHinged && type === 'DOOR';
+  const hingeX = rightHinged ? width / 2 : -width / 2;
+  const angle =
+    open && swing !== 'NONE'
+      ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
+      : 0;
+  return { hingeX, angle, mirror };
+}
+
+/**
+ * CV2-16g1a: the opening group's frame has z = 0 on the wall's INNER face with +z into the room (OpeningMesh; the wall
+ * body occupies z in [-thickness, 0]). Every opening product GLB (the seeded fixtures and the CV2-16g1a doors) is
+ * modelled z-centred: model z = 0 is the WALL CENTRE, +z toward the room. So the model's origin goes to
+ * z = -wallThickness / 2, and a door leaf turns about that same wall-centre line.
+ */
+export function openingProductWallCentreZ(wallThickness: number): number {
+  return -wallThickness / 2;
+}
+
+export function OpeningProduct({
   opening,
   finish,
   url,
-  depth,
   wallThickness = WALL_THICKNESS,
   leaf = {},
+  slide = null,
 }: {
-  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
+  opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
-  depth: number;
+  /** CV2-16g1b-1b-render: set for a SLIDING product with a `slideMode` (`slideSpecOf`): it slides instead of pivoting. */
+  slide?: SlideProductSpec | null;
+  /** The product's outer depth; kept for callers, no longer used for placement (the model is z-centred). */
+  depth?: number;
   wallThickness?: number;
   leaf?: LeafState;
 }) {
   const fallback = <OpeningMesh opening={opening} finish={finish} {...leaf} />;
+  // Task 57-A/B: the model's glass (its bounds in the opening's frame) decides a door's window fill and
+  // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
+  const openingId = opening.id;
+  const height = opening.height;
+  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide) : null;
+  const swingPosed = slidePosed ? null : openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
+  const mirror = (slidePosed ?? swingPosed!).mirror;
+  const designId = useEditorStore((s) => s.designId);
+  const unregisterGlass = useRef<(() => void) | null>(null);
+  const onGlass = useCallback(
+    (glass: ModelGlass | null) => {
+      unregisterGlass.current?.();
+      unregisterGlass.current = null;
+      if (!glass) return;
+      // The model sits on the opening's sill (y −height/2 here); shut, the leaf adds no x offset.
+      const b = glass.bounds;
+      // The bounds come from the unmirrored model; a mirrored (RIGHT) product shows them flipped about x = 0.
+      const minX = b && (mirror ? -b.maxX : b.minX);
+      const maxX = b && (mirror ? -b.minX : b.maxX);
+      unregisterGlass.current = registerOpeningGlass(
+        openingId,
+        {
+          bounds: b && { minX: minX!, maxX: maxX!, minY: b.minY - height / 2, maxY: b.maxY - height / 2 },
+          ...(glass.slideTravel !== undefined ? { slideTravel: glass.slideTravel } : {}),
+        },
+        designId,
+      );
+    },
+    [openingId, height, designId, mirror],
+  );
+  const centreZ = slidePosed?.anchorZ ?? openingProductWallCentreZ(wallThickness);
+  if (slide && slidePosed)
+    return (
+      <ModelErrorBoundary fallback={fallback}>
+        <Suspense fallback={fallback}>
+          {/* A slide product has no pivot and no rotation. The mirror group flips the authored stack-left model (and its rail) for a
+              RIGHT stack, so a leaf moving along -x slides toward the right. A SURFACE model stands at z = -0.05 from the wall face. */}
+          <group position={[0, -opening.height / 2, centreZ]}>
+            <group scale={[slidePosed.mirror ? -1 : 1, 1, 1]}>
+              <Model
+                url={url}
+                variantValue={null}
+                fixture={false}
+                emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
+                touch={false}
+                cutouts={[]}
+                castShadows={false}
+                onGlass={onGlass}
+                slide={{ mode: slide.mode, travel: slidePosed.travel, open: slidePosed.open }}
+              />
+              {slide.mode === 'SURFACE' && <SlideRail slide={slide} />}
+            </group>
+          </group>
+        </Suspense>
+      </ModelErrorBoundary>
+    );
+  const { hingeX, angle } = swingPosed!;
   // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
-  const swing = leaf.swing ?? 'NONE';
-  const hingeX = swing.endsWith('RIGHT') ? opening.width / 2 : -opening.width / 2;
-  const angle =
-    leaf.open && swing !== 'NONE'
-      ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
-      : 0;
   return (
     <ModelErrorBoundary fallback={fallback}>
       <Suspense fallback={fallback}>
-        <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
-          <group position={[-hingeX, -opening.height / 2, -(wallThickness + depth) / 2]}>
-            <Model
-              url={url}
-              variantValue={null}
-              fixture={false}
-              emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
-              touch={false}
-              cutouts={[]}
-            />
+        <group position={[hingeX, 0, centreZ]} rotation={[0, angle, 0]}>
+          <group position={[-hingeX, -opening.height / 2, 0]}>
+            {/* CV2-16g1a: door GLBs are modelled hinge-left (INWARD_LEFT). A RIGHT swing mirrors the model about its
+                own centre line (x = 0), so the hinge side follows the toolbar toggle; three.js flips the winding. */}
+            <group scale={[mirror ? -1 : 1, 1, 1]}>
+              <Model
+                url={url}
+                variantValue={null}
+                fixture={false}
+                emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
+                touch={false}
+                cutouts={[]}
+                // Task 57-B: seed window GLBs carry a solid frame box over the whole opening, which would
+                // block every ray through the glass. The shadow comes from `openingFrameCaster` instead.
+                castShadows={false}
+                onGlass={onGlass}
+              />
+            </group>
           </group>
         </group>
       </Suspense>
     </ModelErrorBoundary>
+  );
+}
+
+/**
+ * CV2-16g1b-1b-render (spec section 2.5): the barn rail, drawn by the engine because it cannot be in the GLB (x-centring, outer - nominal and the hole
+ * rule). Model space, stack-left (the caller's mirror group flips it with the model); numbers from `barnRailBoxes`. Black steel, transparent with
+ * `userData.base` like every opening part, so it fades with its wall.
+ */
+export function SlideRail({ slide }: { slide: SlideProductSpec }) {
+  const boxes = barnRailBoxes({
+    holeWidth: slide.holeWidth,
+    outerWidth: slide.outerWidth,
+    outerHeight: slide.outerHeight,
+    slideDepth: slide.slideDepth,
+  });
+  return (
+    <group name="slide-rail">
+      {boxes.map((box, index) => (
+        <mesh key={`${box.name}-${index}`} name={box.name} position={box.center}>
+          <boxGeometry args={box.size} />
+          <meshStandardMaterial color={SLIDING_TRACK.color} roughness={SLIDING_TRACK.roughness} metalness={0.6} transparent userData={{ base: 1 }} />
+        </mesh>
+      ))}
+    </group>
   );
 }
 
@@ -269,9 +431,11 @@ function FadingOpening({ opening, finish, leaf = {}, onFinished }: { opening: Pi
 function ShadowCaster({
   geometry,
   position,
+  userData,
 }: {
   geometry: BufferGeometry;
   position?: [number, number, number];
+  userData?: Record<string, unknown>;
 }) {
   const writes = useRef({ color: true, depth: true });
   return (
@@ -279,6 +443,7 @@ function ShadowCaster({
       name="shell-shadow-caster"
       geometry={geometry}
       position={position}
+      userData={userData}
       castShadow
       raycast={() => null}
       ref={(mesh) => mesh?.layers.set(SHADOW_ONLY_LAYER)}
@@ -298,14 +463,68 @@ function ShadowCaster({
   );
 }
 
-/** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
-function applyAlpha(group: Group, alpha: number): void {
-  group.visible = alpha > 0.02;
+/**
+ * Task 57-B: the sun shadow of a fitted door/window product, from `openingFrameCaster` (the product's
+ * own meshes cast none). Owns its geometry, rebuilt when the frame changes.
+ */
+interface FittedCasterInput {
+  opening: Pick<RoomOpening, 'id' | 'type' | 'offset' | 'width' | 'height' | 'sillHeight'>;
+  wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>;
+  fullLeaf: boolean;
+  glassHole: OpeningRect | null;
+  /** An open SURFACE/POCKET sliding door: the frame-less hole casts nothing (the leaf stands aside). */
+  bare?: boolean;
+}
+
+function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole, bare = false }: FittedCasterInput) {
+  // Rebuilt only when what the caster is made of changes (not on every new room/scene object).
+  const signature = JSON.stringify([
+    opening.type,
+    opening.offset,
+    opening.width,
+    opening.height,
+    opening.sillHeight,
+    wall.start,
+    wall.dir,
+    wall.inwardNormal,
+    fullLeaf,
+    glassHole,
+    bare,
+  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the signature of its inputs
+  const geometry = useMemo(() => toGeometry(openingFrameCaster(opening, wall, { fullLeaf, glassHole, bare })), [signature]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const userData = useMemo(() => ({ fittedOpening: opening.id, leaf: fullLeaf }), [opening.id, fullLeaf]);
+  return <ShadowCaster geometry={geometry} userData={userData} />;
+}
+
+/**
+ * Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). 61-G: a material marked
+ * `userData.normalised` (the ceiling slab's rim) takes the alpha normalised to the camera mode's resting opacity
+ * (`modeBase`, 0.85 in dollhouse): it is fully opaque — an opaque material — whenever its wall is at rest, and only
+ * goes transparent while the wall fades out, so the rim is never half-transparent over a standing wall.
+ */
+function applyAlpha(group: Group, alpha: number, modeBase = 1): void {
+  const visible = alpha > 0.02;
+  // Openings and curtain rails in a wall group cast shadows: static shadow maps redraw when the group comes or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
+    for (const m of mats as (Material & { opacity: number; userData: { base?: number; normalised?: boolean } })[]) {
+      if (m.userData.normalised) {
+        const opacity = Math.min(1, alpha / modeBase);
+        const transparent = opacity < 0.999;
+        if (m.transparent !== transparent) {
+          m.transparent = transparent;
+          m.needsUpdate = true;
+        }
+        m.opacity = transparent ? opacity : 1;
+        m.depthWrite = opacity > 0.5;
+        continue;
+      }
       m.transparent = true;
       m.opacity = (m.userData.base ?? 1) * alpha;
       m.depthWrite = alpha > 0.5;
@@ -321,6 +540,7 @@ function applyAlpha(group: Group, alpha: number): void {
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const products = useEditorStore((s) => s.products);
   const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
+  const openingFinishes = scene.openings;
   const openDoors = useEditorStore((s) => s.openDoors);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
@@ -331,9 +551,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorBottomGeo = useMemo(() => toGeometry(geometry.floorBottom), [geometry]);
   const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
   const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
-  // Task 44: the roof over each wall body, rendered inside that wall's own fade group (see wallGeos
-  // below), and over each corner block, inside that corner's group — a roof piece over a wall that
-  // has faded away would otherwise hang in the air with a hole under its corner.
+  // 61-G: the ceiling slab's 10 cm edge along the inner wall lines, `floorEdge`'s counterpart.
+  const ceilingEdgeGeo = useMemo(() => toGeometry(geometry.ceilingEdge), [geometry]);
+  // Task 44: the roof over each wall body. With the convex corner pieces it is the slab's rim; 61-G: each band
+  // fades with its wall and each corner square with its corner block, like the floor slab (see the render below).
   const roofBandGeos = useMemo(
     () =>
       geometry.roofBands.map((b) => ({
@@ -364,6 +585,50 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     [geometry],
   );
   const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
+  // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
+  // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
+  const holeValidation = useEditorStore((s) => s.validation);
+  const holeDragging = useEditorStore((s) => s.dragging);
+  const holeSelectedId = useEditorStore((s) => s.selectedId);
+  const holeFeed = selectCeilingHoles({
+    scene,
+    room,
+    products,
+    validation: holeValidation,
+    dragging: holeDragging,
+    selectedId: holeSelectedId,
+  });
+  // The flat ceiling mesh sits at `ceilingHeight` (position prop); dropped areas and the frame ring are drawn at world y.
+  const holeGeos = useMemo(() => {
+    const next = new Map<string, BufferGeometry>();
+    for (const [key, plane] of holeFeed) next.set(key, ceilingPlaneGeometry(plane, key !== 'flat'));
+    return next;
+  }, [holeFeed]);
+  // Dispose only what left the map (a plane whose holes changed or went away); everything on unmount.
+  const heldHoleGeos = useRef<Map<string, BufferGeometry>>(new Map());
+  useEffect(() => {
+    const kept = new Set(holeGeos.values());
+    heldHoleGeos.current.forEach((geo) => {
+      if (!kept.has(geo)) geo.dispose();
+    });
+    heldHoleGeos.current = holeGeos;
+  }, [holeGeos]);
+  useEffect(
+    () => () => {
+      heldHoleGeos.current.forEach((geo) => geo.dispose());
+    },
+    [],
+  );
+  // Dev-server only (never in a build): the number of cut holes, read by the Playwright editor spec.
+  const holeCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.length, 0);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    document.documentElement.dataset.ceilingHoles = String(holeCount);
+    return () => void delete document.documentElement.dataset.ceilingHoles;
+  }, [holeCount]);
+  const flatCeilingGeo = holeGeos.get('flat') ?? floorGeo;
+  const frameHoleGeo = holeGeos.get('frame') ?? null;
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
     [geometry],
@@ -383,22 +648,23 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     () =>
       new Map(
         room.openings
-          .filter((o) => o.type === 'DOOR')
+          .filter((o) => o.type === 'DOOR' && !isSlidingDoor({ openings: openingFinishes }, o, products))
           .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
       ),
-    [room],
+    // CV2-16g1b-0: a sliding product has no arc, so the fitted products decide too.
+    [room, openingFinishes, products],
   );
-  // 55-C: an interior-wall door's arc on the face it opens toward.
+  // 55-C: an interior-wall door's arc on the face it opens toward. CV2-16g1b-1a-ii: a sliding product has none (its clearance is judged on face 0).
   const structureDoorArcs = useMemo(() => {
     const walls = new Map((room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
     return (room.structureOpenings ?? []).flatMap((o) => {
       const host = walls.get(o.structureId);
-      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host) return [];
+      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host || isSlidingDoor({ openings: openingFinishes }, o, products)) return [];
       const faces = interiorWallFaces(host);
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       return [{ id: o.id, points: swingArc(face, o, face.inwardNormal) as [number, number][] }];
     });
-  }, [room]);
+  }, [room, openingFinishes, products]);
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({
@@ -467,18 +733,21 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // two-wall rule, so a post vanishes when either adjoining strip fades.
   const cornerRenderGeos = useMemo(() => {
     return [
-      ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
+      ...cornerGeos.map((c) => ({
+        ...c,
+        baseboard: null,
+      })),
       ...baseboardGeos.corners
         .map((c) => ({
           ...c,
           prev: null,
           next: null,
-          roof: null,
-          roofPrevSide: null,
-          roofNextSide: null,
           floor: null,
           floorPrevSide: null,
           floorNextSide: null,
+          roof: null,
+          roofPrevSide: null,
+          roofNextSide: null,
           baseboard: c.geo,
         })),
     ];
@@ -489,6 +758,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorBottomGeo.dispose();
       floorEdgeGeo.dispose();
       ceilingTopGeo.dispose();
+      ceilingEdgeGeo.dispose();
       roofBandGeos.forEach(({ geo, side }) => {
         geo.dispose();
         side.dispose();
@@ -533,6 +803,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorBottomGeo,
       floorEdgeGeo,
       ceilingTopGeo,
+      ceilingEdgeGeo,
       roofBandGeos,
       floorBandGeos,
       raisedTopGeos,
@@ -549,36 +820,65 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  // Dollhouse is an open cutaway; walkthrough remains inside, below the slab.
-  const roofSectionBase = cameraMode === 'WALKTHROUGH' || cameraMode === 'DOLLHOUSE' ? 0 : 1;
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
+  // 57-C: the slab rim's cut (top, room-facing face) in the colour the ceiling plane resolves to.
+  const ceilingColor = ceilingColorOf(scene, products);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const readOnly = useEditorStore((s) => s.readOnly);
-  const select = useEditorStore((s) => s.select);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
   const setHoveredWall = useEditorStore((s) => s.setHoveredWall);
   const finishWallPick = useEditorStore((s) => s.finishWallPick);
-  const setWallTarget = useEditorStore((s) => s.setWallTarget);
-  // A click (not an orbit/pan drag) on the floor clears the selection. A click event reaches every
-  // mesh under the ray, so only act when the floor itself is the nearest hit — clicking an item that
-  // stands on the floor must keep that item selected.
-  const deselectOnFloorClick = (e: ThreeEvent<MouseEvent>) => {
-    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
-    if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
-  };
+  // Task 58-C: the room shell takes hover and click selection in the editable 3D views only.
+  const fadeBase = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
+  const interactive = !readOnly && cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
+  const floorShell = shellHandlers({ kind: 'floor' });
+  // Addendum D: the ceiling (its dropped areas and frame included) is one selectable surface, hit only while it is
+  // actually shown (from below; faded out from above, a click falls through to what is behind it).
+  const ceilingPick = interactive
+    ? { raycast: ceilingRaycast, ...shellHandlers({ kind: 'ceiling' }, { enabled: ceilingSolid }) }
+    : { raycast: () => null };
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
   useEffect(() => () => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
-  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  // Task 57-B: the sun-shadow stand-ins of fitted door/window products, outside every fade group so a
+  // faded wall's product still shapes the sunlight (see `ShadowCaster`). A window casts its frame ring.
+  // A shut door casts its whole leaf, with a hole at its glass's bounds when the model has glass; an
+  // open one only its frame ring (its swung leaf casts no sun shadow). Only once the model has loaded:
+  // until then, or if it fails, the procedural fallback casts its own shadow.
+  const openingGlass = useOpeningGlass();
+  const sceneOpenings = scene.openings;
+  const fittedIds = useMemo(
+    () => fittedOpeningIds(room, { openings: sceneOpenings }, products, draftOpeningId),
+    [room, sceneOpenings, products, draftOpeningId],
+  );
+  // Each entry is built into geometry by its own `FittedOpeningCaster`, which rebuilds only when its own
+  // inputs change, so opening one door does not rebuild every caster.
+  const fittedCasters = useMemo(() => {
+    const casterOf = (o: RoomOpening | StructureOpening, wall: FittedCasterInput['wall'] | undefined) => {
+      const glass = openingGlass.get(o.id);
+      if (!wall || !glass || !fittedIds.has(o.id)) return [];
+      const slide = slideSpecOf(resolveOpeningProduct({ openings: sceneOpenings }, o, products)?.product);
+      // A slide door is open only with a side set (swing != NONE), like its pose: a stale `openDoors` flag changes nothing.
+      const fullLeaf = o.type === 'DOOR' && !doorIsOpen(o, slide, openDoors);
+      // An open barn or pocket leaf stands aside from a frame-less hole: no jamb ring (spec section 2.4).
+      const bare = !fullLeaf && (slide?.mode === 'SURFACE' || slide?.mode === 'POCKET');
+      return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null, bare }];
+    };
+    const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
+    const inner = (room.structureOpenings ?? []).flatMap((o) => {
+      const host = room.structures?.find((x) => x.id === o.structureId && x.kind === 'WALL');
+      return casterOf(o, host ? interiorWallFaces(host)[0] : undefined);
+    });
+    return [...outer, ...inner];
+  }, [room, walls, fittedIds, openingGlass, openDoors, sceneOpenings, products]);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
-  const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
   // a click on the floor.
@@ -642,69 +942,31 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     store.requestStructureMove(drag.id, store.structureDrafts);
   };
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
-    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly) return;
+    // Task 58-C (S5): outside a pick, a click selects the column or interior wall (and points an open
+    // structures or wall sheet at it); a drag still moves it.
+    if (!pickingStructure) {
+      if (interactive) shellHandlers({ kind: 'structure', id }).onClick(e);
+      return;
+    }
+    if (!frontmost(e)) return;
     e.stopPropagation();
     // Task 50-E: picking a wall for a new door/window also takes an interior wall, at the clicked
     // point (a column is refused by the store, which says so in the pick prompt). 53-C: a wall
     // material pick takes either.
-    if (pickingStructure) {
-      const gesture = clickGesture.current;
-      if (!gesture || performance.now() - gesture.time > 450 ||
-        Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) return;
-      clickGesture.current = null;
+    {
+      if (!takeClick(e)) return;
       const s = room.structures?.find((x) => x.id === id);
       const axis = s ? interiorWallAxis(s) : null;
       finishStructurePick(
         id,
         axis ? (e.point.x - axis.start[0]) * axis.dir[0] + (e.point.z - axis.start[1]) * axis.dir[1] : undefined,
       );
-      return;
     }
-    if (sheet === 'structures') setActiveStructure(id);
-    else if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
   };
-  const { camera, gl } = useThree();
-  const clickGesture = useRef<{ x: number; y: number; time: number } | null>(null);
-  useEffect(() => {
-    const canvas = gl.domElement;
-    const pointers = new Map<number, { x: number; y: number; eligible: boolean }>();
-    const down = (event: PointerEvent) => {
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, eligible: true });
-      clickGesture.current = null;
-      if (pointers.size > 1) for (const pointer of pointers.values()) pointer.eligible = false;
-    };
-    const move = (event: PointerEvent) => {
-      const pointer = pointers.get(event.pointerId);
-      if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 8)
-        pointer.eligible = false;
-    };
-    const up = (event: PointerEvent) => {
-      const pointer = pointers.get(event.pointerId);
-      clickGesture.current = pointer?.eligible && pointers.size === 1
-        ? { x: event.clientX, y: event.clientY, time: performance.now() }
-        : null;
-      pointers.delete(event.pointerId);
-    };
-    const cancel = (event: PointerEvent) => {
-      pointers.delete(event.pointerId);
-      clickGesture.current = null;
-    };
-    canvas.addEventListener('pointerdown', down, true);
-    canvas.addEventListener('pointermove', move, true);
-    canvas.addEventListener('pointerup', up, true);
-    canvas.addEventListener('pointercancel', cancel, true);
-    return () => {
-      canvas.removeEventListener('pointerdown', down, true);
-      canvas.removeEventListener('pointermove', move, true);
-      canvas.removeEventListener('pointerup', up, true);
-      canvas.removeEventListener('pointercancel', cancel, true);
-    };
-  }, [gl]);
-
-  const activateWall = (index: number, along?: number) => {
-    if (readOnly) return;
-    if (wallPick) finishWallPick(index, along);
-    else setWallTarget(index);
+  const { camera } = useThree();
+  // The wall sheet's short highlight of a wall picked in 3D (a pick, or a canvas selection with the sheet open).
+  const flashWall = (index: number) => {
     setHighlightedWall(index);
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
     highlightTimer.current = window.setTimeout(() => setHighlightedWall(null), 850);
@@ -726,6 +988,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const ceilingFrameTopMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingFrameRiserMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingMesh = useRef<Mesh | null>(null);
+  const ceilingEdgeMesh = useRef<Mesh | null>(null);
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
   const ceilingAlpha = useRef(1);
@@ -742,22 +1005,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       if (mesh) mesh.visible = floorVisibility.current;
     });
 
-    ceilingVisibility.current = surfaceVisible(
-      cam.y,
-      room.ceilingHeight,
-      'below',
-      ceilingVisibility.current,
-    );
-    const ceilingTarget = ceilingVisibility.current ? 1 : 0;
-    const ceilingCurrent = ceilingAlpha.current;
-    const ceilingNext = MathUtils.damp(ceilingCurrent, ceilingTarget, FADE_SPEED, delta);
-    ceilingAlpha.current = Math.abs(ceilingNext - ceilingTarget) < 0.005 ? ceilingTarget : ceilingNext;
-    if (ceilingMesh.current) {
-      const ceilingMaterial = ceilingMesh.current.material as Material & { opacity: number };
-      ceilingMesh.current.visible = ceilingAlpha.current > 0.02;
-      ceilingMaterial.transparent = true;
-      ceilingMaterial.opacity = ceilingAlpha.current;
-      ceilingMaterial.depthWrite = ceilingAlpha.current > 0.5;
+    // Task 57-C: the ceiling (plane, dropped areas, frame) goes the moment the camera rises above it,
+    // with no hysteresis or fade-out on that side: a plane at h seen from just above reads as a
+    // ledge 10 cm under the slab rim's top. It fades back in once the camera is back below it.
+    ceilingVisibility.current = ceilingVisible(cam.y, room.ceilingHeight, ceilingVisibility.current);
+    if (!ceilingVisibility.current) {
+      ceilingAlpha.current = 0;
+    } else {
+      const ceilingNext = MathUtils.damp(ceilingAlpha.current, 1, FADE_SPEED, delta);
+      ceilingAlpha.current = Math.abs(ceilingNext - 1) < 0.005 ? 1 : ceilingNext;
+    }
+    // 61-G: the slab's inner edge goes with the ceiling plane it belongs to.
+    for (const mesh of [ceilingMesh.current, ceilingEdgeMesh.current]) {
+      if (!mesh) continue;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
     }
     // Task 15: the dropped-ceiling area is part of the interior ceiling surface, so it fades with
     // the same camera-height threshold as the flat ceiling above (both hidden from TOP_DOWN/TOP_3D).
@@ -810,8 +1075,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const g = groups.current[w.index];
       if (!g) continue;
       const a = alphas.current[w.index]!;
-      g.visible = a > 0.02;
-      applyAlpha(g, a);
+      applyAlpha(g, a, base);
     }
     // 54-E: share the fade with items fixed to a wall or the ceiling (see shellFade.ts).
     shellFade.ceiling = ceilingAlpha.current;
@@ -822,9 +1086,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const a = Math.min(alphas.current[corner.prevWall] ?? 1, alphas.current[corner.nextWall] ?? 1);
       if (cornerAlphas.current[k] === a) return;
       cornerAlphas.current[k] = a;
-      applyAlpha(group, a);
+      applyAlpha(group, a, base);
     });
-  });
+  }, SHELL_FADE_PRIORITY);
 
   return (
     <group>
@@ -832,11 +1096,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ref={floorMesh}
         geometry={floorGeo}
         receiveShadow
-        onClick={deselectOnFloorClick}
+        {...(interactive ? floorShell : {})}
       >
         <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
       </mesh>
       <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
+      <FloorOutline polygon={room.floorPolygon} />
+      <CeilingOutline polygon={room.floorPolygon} height={room.ceilingHeight} />
       {/*
         Task 14: the floor slab's underside and perimeter edge — a flat, textureless colour (no
         SurfaceMaterial/texture map), matching how the wall body's own outer/cap faces are drawn.
@@ -857,7 +1123,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            onClick={deselectOnFloorClick}
+            {...(interactive ? floorShell : {})}
           >
             <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
           </mesh>
@@ -886,13 +1152,14 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               droppedCeilingTopMeshes.current[index] = mesh;
             }}
-            geometry={geo}
+            name="shell-ceiling-dropped-top"
+            geometry={holeGeos.get(`area:${index}`) ?? geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
-          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
+          <SurfaceTransitionOverlay geometry={holeGeos.get(`area:${index}`) ?? geo} materialKey={ceilingKey} />
         </group>
       ))}
       {droppedCeilingRiserGeos.map((geo, index) => (
@@ -901,9 +1168,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               droppedCeilingRiserMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-dropped-riser"
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -912,15 +1180,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
           same pattern as the positioned dropped-ceiling area above. */}
-      {ceilingFrameTopGeos.map((geo, index) => (
-        <group key={`ceiling-frame-top-${index}`}>
+      {(frameHoleGeo ? [frameHoleGeo] : ceilingFrameTopGeos).map((geo, index) => (
+        <group key={frameHoleGeo ? 'ceiling-frame-top-holes' : `ceiling-frame-top-${index}`}>
           <mesh
             ref={(mesh) => {
               ceilingFrameTopMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-frame-top"
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -933,9 +1202,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             ref={(mesh) => {
               ceilingFrameRiserMeshes.current[index] = mesh;
             }}
+            name="shell-ceiling-frame-riser"
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -944,10 +1214,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ))}
       <mesh
         ref={ceilingMesh}
-        geometry={floorGeo}
+        name="shell-ceiling"
+        geometry={flatCeilingGeo}
         position={[0, room.ceilingHeight, 0]}
         receiveShadow
-        raycast={() => null}
+        {...ceilingPick}
       >
         {ceilingKey === DEFAULT_CEILING_KEY && !ceilingSurface.product ? (
           // Drawn flat, as before this was selectable: the paint texture would add roller noise and
@@ -962,8 +1233,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
-      {/* Roof tops stay camera-invisible; their shadow stand-ins below remain active. */}
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, roofPrevSide, roofNextSide, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
+      <CeilingKornis room={room} rails={scene.curtainRails} />
+      <CeilingHolePreview room={room} scene={scene} />
+      {/*
+        61-G: the ceiling slab's 10 cm edge along each inner wall line, facing out of the room — the
+        counterpart of the floor's `floorEdge`. It fades with the ceiling plane, so over a faded wall
+        the ceiling reads as one 10 cm slab at one height. The rim over the wall bodies (roof bands and
+        corner squares) fades with its wall / corner block, like the floor slab (this reverses 57-C).
+      */}
+      <mesh ref={ceilingEdgeMesh} name="shell-ceiling-edge" geometry={ceilingEdgeGeo} receiveShadow raycast={() => null}>
+        <meshStandardMaterial color={ceilingColor} roughness={0.9} transparent />
+      </mesh>
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, floor, floorPrevSide, floorNextSide, roof, roofPrevSide, roofNextSide, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -988,33 +1269,26 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           ))}
-          {/* Task 44: the roof over this corner block, and (task 45) the floor slab under it. */}
-          {roof && cameraMode !== 'DOLLHOUSE' && (
-            <mesh name="shell-roof-corner" geometry={roof} receiveShadow raycast={() => null}>
-              <meshStandardMaterial
-                color={materialByKey(ceilingKey).color}
-                roughness={0.9}
-                transparent
-                userData={{ base: roofSectionBase }}
-              />
+          {/*
+            61-G: the ceiling slab's rim over this corner block (top, underside, two outer edges), fading
+            with it. `normalised`: opaque whenever the block is at rest, dollhouse included (applyAlpha).
+          */}
+          {roof && (
+            <mesh name="shell-roof-corner" userData={{ rimWalls: [prevWall, nextWall] }} geometry={roof} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={ceilingColor} roughness={0.9} userData={{ normalised: true }} />
             </mesh>
           )}
-          {cameraMode !== 'DOLLHOUSE' &&
-            (
-              [
-                [roofPrevSide, prevWall],
-                [roofNextSide, nextWall],
-              ] as const
-            ).map(([geo, wallIndex]) => geo && (
-              <mesh key={`roof-side-${wallIndex}`} name="shell-roof-corner" geometry={geo} receiveShadow raycast={() => null}>
-                <meshStandardMaterial
-                  color={wallBodyColor(wallIndex)}
-                  roughness={0.9}
-                  transparent
-                  userData={{ base: roofSectionBase }}
-                />
-              </mesh>
-            ))}
+          {(
+            [
+              [roofPrevSide, prevWall, 'prev'],
+              [roofNextSide, nextWall, 'next'],
+            ] as const
+          ).map(([geo, wallIndex, part]) => geo && (
+            <mesh key={`roof-${part}`} name="shell-roof-corner" userData={{ rimWalls: [prevWall, nextWall] }} geometry={geo} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={wallBodyColor(wallIndex)} roughness={0.9} userData={{ normalised: true }} />
+            </mesh>
+          ))}
+          {/* Task 45: the floor slab under this corner block. */}
           {floor && (
             <mesh geometry={floor} receiveShadow raycast={() => null}>
               <meshStandardMaterial
@@ -1045,6 +1319,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         // The rest of the wall body — outer face, top, both ends, opening reveals — is one solid
         // colour: the wall's own.
         const bodyColor = wallBodyColor(index);
+        // B1: a wall faded below half opacity (and every door/window in it) takes no hover or click.
+        // Read from the shared fade (normalised to the mode's base), the same value the raycast gate above uses.
+        const wallSolid = () => (shellFade.walls[index] ?? 1) * fadeBase >= 0.5;
+        // Built per event (not during render): the wall sheet's flash touches a timer ref.
+        const wallShell = () =>
+          shellHandlers(
+            { kind: 'wall', index },
+            { enabled: wallSolid, onSelect: () => sheet === 'wall' && flashWall(index) },
+          );
+        // three.js (r159+) skips an object's children when its `raycast` returns `false`; the cast is needed because
+        // the typings declare `void`. So a faded wall's doors and windows are never hit (B1).
+        const openingGate = (() => (wallSolid() ? undefined : false)) as unknown as Group['raycast'];
         return (
           <group
             key={index}
@@ -1064,29 +1350,29 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               onPointerOver={wallPick ? (event) => {
                 event.stopPropagation();
                 if ((alphas.current[index] ?? 1) >= 0.5) setHoveredWall(index);
-              } : undefined}
+              } : interactive ? (event) => wallShell().onPointerOver(event) : undefined}
+              onPointerMove={!wallPick && interactive ? (event) => wallShell().onPointerMove(event) : undefined}
               onPointerOut={wallPick ? (event) => {
                 event.stopPropagation();
                 if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
-              } : undefined}
-              onClick={!readOnly && (sheet === 'wall' || wallPick) ? (event) => {
-                const gesture = clickGesture.current;
-                if (!gesture || performance.now() - gesture.time > 450 ||
-                  Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;
-                clickGesture.current = null;
+              } : interactive ? () => wallShell().onPointerOut() : undefined}
+              onClick={readOnly ? undefined : wallPick ? (event) => {
+                if (!takeClick(event)) return;
                 event.stopPropagation();
                 // Where along the wall the click landed: a door/window pick places the new opening there.
                 const along = wall
                   ? (event.point.x - wall.start[0]) * wall.dir[0] + (event.point.z - wall.start[1]) * wall.dir[1]
                   : undefined;
-                activateWall(index, along);
-              } : undefined}
+                finishWallPick(index, along);
+                flashWall(index);
+              } : interactive ? (event) => wallShell().onClick(event) : undefined}
             >
               <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
                 (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
               } />
             </mesh>
             <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
+            {wall && <WallOutline wall={wall} height={room.ceilingHeight} index={index} />}
             {/*
               Every wall face is single-sided: a semi-transparent wall then reads as one solid body,
               never as a hollow box whose inside (the back of the outer face, the underside of the
@@ -1106,35 +1392,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
-            {/* Task 44: the roof over this wall body (top, outer edge, end faces), fading with this
-                wall via the same `applyAlpha` traversal as the wall body above, so the roof never
-                outlives the wall it sits on. Task 45: shown wherever the camera can be above the
-                ceiling (`roofSectionBase`), so the slab's cut tops the walls like their own caps.
-                The floor slab under the wall comes right after it. */}
-            {roofBandGeos
-              .filter(() => cameraMode !== 'DOLLHOUSE')
-              .filter((c) => c.wallIndex === index)
-              .map((c) => (
-                <group key={`roof-band-${index}`}>
-                  <mesh name="shell-roof-band" geometry={c.geo} receiveShadow raycast={() => null}>
-                    <meshStandardMaterial
-                      color={materialByKey(ceilingKey).color}
-                      roughness={0.9}
-                      transparent
-                      userData={{ base: roofSectionBase }}
-                    />
-                  </mesh>
-                  {/* 54-A: the slab's outer edge is this wall's outer face carried up. */}
-                  <mesh name="shell-roof-band" geometry={c.side} receiveShadow raycast={() => null}>
-                    <meshStandardMaterial
-                      color={bodyColor}
-                      roughness={0.9}
-                      transparent
-                      userData={{ base: roofSectionBase }}
-                    />
-                  </mesh>
-                </group>
-              ))}
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
@@ -1153,6 +1410,23 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   </mesh>
                 </group>
               ))}
+            {/*
+              61-G: the ceiling slab's rim over this wall body — top, underside and the cut toward the room
+              in the ceiling colour, the outer edge and end faces in the wall's (54-A) — fading with the wall
+              like its floor band. `normalised`: opaque whenever the wall is at rest, dollhouse included.
+            */}
+            {roofBandGeos
+              .filter((c) => c.wallIndex === index)
+              .map((c) => (
+                <group key={`roof-band-${index}`}>
+                  <mesh name="shell-roof-band" userData={{ rimWalls: [index] }} geometry={c.geo} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial color={ceilingColor} roughness={0.9} userData={{ normalised: true }} />
+                  </mesh>
+                  <mesh name="shell-roof-band" userData={{ rimWalls: [index] }} geometry={c.side} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial color={bodyColor} roughness={0.9} userData={{ normalised: true }} />
+                  </mesh>
+                </group>
+              ))}
             {scene.baseboard &&
               baseboardGeos.strips
                 .filter((b) => b.wallIndex === index)
@@ -1166,20 +1440,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                     />
                   </mesh>
                 ))}
-            {/* 54-C: curtain rails on this wall, a rod with round ends, fading with the wall. */}
+            {/* 54-C / 57-D: wall rails on this wall, a rod with round ends on two wall brackets at
+                its effective height (`railHeight`), fading with the wall. A ceiling korniş is
+                drawn by CeilingKornis and fades with the ceiling. */}
             {wall &&
               (scene.curtainRails ?? [])
-                .filter((r) => r.wallIndex === index)
+                .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
                 .map((r) => {
                   const along = r.offset + r.length / 2;
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const at = (a: number): [number, number, number] => [
-                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-                    r.height,
-                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
+                  const rod = railHeight(r, room);
+                  const at = (a: number, out = CURTAIN_RAIL_STANDOFF): [number, number, number] => [
+                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * out,
+                    rod,
+                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * out,
                   ];
+                  const inset = Math.min(0.1, r.length / 4);
                   return (
-                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`}>
+                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`} userData={{ railMount: 'WALL' }}>
                       <mesh position={at(along)} rotation={[0, angle, Math.PI / 2]} castShadow raycast={() => null}>
                         <cylinderGeometry args={[0.012, 0.012, r.length, 12]} />
                         <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
@@ -1187,6 +1465,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                       {[r.offset, r.offset + r.length].map((a) => (
                         <mesh key={a} position={at(a)} raycast={() => null}>
                           <sphereGeometry args={[0.022, 12, 8]} />
+                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
+                        </mesh>
+                      ))}
+                      {[r.offset + inset, r.offset + r.length - inset].map((a) => (
+                        <mesh key={`bracket-${a}`} name="rail-bracket" position={at(a, CURTAIN_RAIL_STANDOFF / 2)} rotation={[0, angle, 0]} raycast={() => null}>
+                          <boxGeometry args={[0.018, 0.03, CURTAIN_RAIL_STANDOFF]} />
                           <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
                         </mesh>
                       ))}
@@ -1202,17 +1486,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2);
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
+                  // B1: no shell handlers on the draft (DraggableOpening owns it).
+                  const handlers =
+                    interactive && o.id !== draftOpeningId
+                      ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
+                      : {};
                   return (
-                    <group key={o.id} userData={{ editorInteraction: 'opening' }}>
+                    <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} raycast={openingGate} {...handlers}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
                       <group
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        {o.id === activeOpeningId && <mesh userData={{ openingHighlight: o.id }} raycast={() => null} renderOrder={10}>
-                          <boxGeometry args={[o.width + 0.08, o.height + 0.08, 0.04]} />
-                          <meshBasicMaterial color="#059669" wireframe depthTest={false} />
-                        </mesh>}
+                        {o.id !== draftOpeningId && (
+                          <OpeningOutline
+                            id={o.id}
+                            size={{ width: o.width + 0.04, height: o.height + 0.04, depth: WALL_THICKNESS + 0.04 }}
+                            position={[0, 0, -WALL_THICKNESS / 2]}
+                          />
+                        )}
                         {o.id === draftOpeningId ? (
                           <DraggableOpening
                             opening={o}
@@ -1227,6 +1519,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                             url={fittedOf(o)!.glbUrl!}
                             depth={fittedOf(o)!.product.depth}
                             leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
+                            slide={slideSpecOf(fittedOf(o)!.product)}
                           />
                         ) : (
                           <OpeningTransition
@@ -1236,7 +1529,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                           />
                         )}
                       </group>
-                      {arc && <ArcOverlay points={arc} />}
+                      {arc && <ArcOverlay openingId={o.id} points={arc} />}
                     </group>
                   );
                 })}
@@ -1256,6 +1549,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex
             ? surface.product.surface.paintHex
             : materialByKey(ref.key).color;
+        const structureShell = shellHandlers({ kind: 'structure', id });
         return (
         <group key={`structure-${id}`}>
           <mesh
@@ -1263,14 +1557,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             onClick={clickStructure(id)}
             onPointerDown={structureDown(id)}
-            onPointerMove={structureMove}
+            onPointerMove={(event) => {
+              structureMove(event);
+              if (!pickingStructure && interactive) structureShell.onPointerMove(event);
+            }}
             onPointerUp={structureUp}
             onPointerCancel={structureUp}
             onPointerOver={pickingStructure ? (event) => {
               event.stopPropagation();
               setHoveredStructure(id);
-            } : undefined}
-            onPointerOut={pickingStructure ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
+            } : interactive ? structureShell.onPointerOver : undefined}
+            onPointerOut={pickingStructure
+              ? () => setHoveredStructure((h) => (h === id ? null : h))
+              : interactive ? structureShell.onPointerOut : undefined}
           >
             <SurfaceMaterial
               materialKey={ref.key}
@@ -1284,6 +1583,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             />
           </mesh>
           <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
+          <ShellOutline geometry={sides} shell={{ kind: 'structure', id }} />
           <mesh geometry={top} receiveShadow raycast={() => null}>
             <meshStandardMaterial color={topColor} roughness={0.9} />
           </mesh>
@@ -1297,7 +1597,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           </mesh>
         ))}
       {structureDoorArcs.map((arc) => (
-        <ArcOverlay key={`arc-${arc.id}`} points={arc.points} />
+        <ArcOverlay key={`arc-${arc.id}`} openingId={arc.id} points={arc.points} />
       ))}
       {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
           centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
@@ -1308,17 +1608,30 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         const finish = resolveOpeningFinish(scene, o);
         const fitted = fittedOf(o);
         const along = o.offset + o.width / 2;
-        return interiorWallFaces(host).map((face, side) => {
+        // S5: one group per door/window (every face), selectable as a whole; never the draft (B1).
+        const handlers =
+          interactive && o.id !== draftOpeningId ? shellHandlers({ kind: 'opening', id: o.id }) : {};
+        return (
+          <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} {...handlers}>
+        {interiorWallFaces(host).map((face, side) => {
           const position: [number, number, number] = [
             face.start[0] + face.dir[0] * along,
             o.sillHeight + o.height / 2,
             face.start[1] + face.dir[1] * along,
           ];
           const rotation: [number, number, number] = [0, Math.atan2(face.inwardNormal[0], face.inwardNormal[1]), 0];
+          const outline = side === 0 && o.id !== draftOpeningId && (
+            <OpeningOutline
+              id={o.id}
+              size={{ width: o.width + 0.04, height: o.height + 0.04, depth: host.depth + 0.04 }}
+              position={[0, 0, -host.depth / 2]}
+            />
+          );
           if (fitted?.glbUrl && o.id !== draftOpeningId)
             return side === 0 ? (
               <group key={`${o.id}-product`} position={position} rotation={rotation}>
-                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} />
+                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slideSpecOf(fitted.product)} />
+                {outline}
               </group>
             ) : null;
           return (
@@ -1334,9 +1647,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   leaf={side === 0 ? { swing: o.swing, open: Boolean(openDoors[o.id]) } : { leaf: !openDoors[o.id] }}
                 />
               )}
+              {outline}
             </group>
           );
-        });
+        })}
+          </group>
+        );
       })}
       {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
           siblings of the fading groups above, not children of them, so a faded wall or hidden
@@ -1347,6 +1663,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         <ShadowCaster geometry={floorEdgeGeo} />
         <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingTopGeo} />
+        {fittedCasters.map(({ key, ...caster }) => (
+          <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
+        ))}
         {roofBandGeos.map((c, i) => (
           <group key={`shadow-roof-band-${i}`}>
             <ShadowCaster geometry={c.geo} />
@@ -1413,7 +1732,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
 }
 
-function ArcOverlay({ points }: { points: [number, number][] }) {
+/**
+ * A door's swing arc on the floor, drawn only while it is relevant (task 58-B, `arcVisible`): the boolean selector keeps
+ * RoomShell from re-rendering on hover. It never takes a click (`raycast` null), so it cannot steal one from the floor.
+ */
+function ArcOverlay({ openingId, points }: { openingId: string; points: [number, number][] }) {
+  const visible = useEditorStore((s) => arcVisible(openingId, s));
+  return visible ? <ArcMesh openingId={openingId} points={points} /> : null;
+}
+
+function ArcMesh({ openingId, points }: { openingId: string; points: [number, number][] }) {
   const geo = useMemo(() => {
     const g = new BufferGeometry();
     const pos: number[] = [];
@@ -1437,7 +1765,7 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
   }, [points]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
-    <mesh geometry={geo}>
+    <mesh geometry={geo} name={`door-arc-${openingId}`} raycast={() => null}>
       <meshBasicMaterial
         color="#c9643a"
         transparent
@@ -1448,4 +1776,143 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
       />
     </mesh>
   );
+}
+
+/** Task 58-C: whether a shell element is hovered / selected, as booleans so only this leaf re-renders on hover. */
+function useShellHighlight(shell: ShellSelection) {
+  const hovered = useEditorStore((s) => sameShell(s.hoveredShell, shell));
+  const selected = useEditorStore(
+    (s) => sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id),
+  );
+  return { hovered, selected };
+}
+
+/** The item-style outline of a door/window (N3), replacing the active card's old emerald wireframe (B3). */
+function OpeningOutline({
+  id,
+  size,
+  position,
+}: {
+  id: string;
+  size: { width: number; height: number; depth: number };
+  position: [number, number, number];
+}) {
+  const { hovered, selected } = useShellHighlight({ kind: 'opening', id });
+  return hovered || selected ? (
+    <group name={`opening-outline-${id}`}>
+      <ItemOutline size={size} selected={selected} position={position} />
+    </group>
+  ) : null;
+}
+
+/** The outline of a column's or interior wall's sides (their boundary edges). */
+function ShellOutline({ geometry, shell }: { geometry: BufferGeometry; shell: ShellSelection }) {
+  const { hovered, selected } = useShellHighlight(shell);
+  return hovered || selected ? (
+    <mesh
+      geometry={geometry}
+      raycast={() => null}
+      name={`structure-outline-${shell.kind === 'structure' ? shell.id : ''}`}
+    >
+      <meshBasicMaterial visible={false} />
+      <ShellEdgesLine selected={selected} />
+    </mesh>
+  ) : null;
+}
+
+/**
+ * A room wall's outline: the rectangle of its inner face, a hair into the room. (An `Edges` of the inner-face mesh
+ * also traced the T-junctions of its triangulation round the openings, which read as stray lines.)
+ */
+function WallOutline({ wall, height, index }: { wall: WallSegment; height: number; index: number }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'wall', index });
+  const points = useMemo(() => {
+    const inset = 0.006;
+    const at = (along: number, y: number): [number, number, number] => [
+      wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * inset,
+      y,
+      wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * inset,
+    ];
+    return [at(0, 0.005), at(wall.length, 0.005), at(wall.length, height - 0.005), at(0, height - 0.005), at(0, 0.005)];
+  }, [wall, height]);
+  return hovered || selected ? (
+    <Line
+      name={`wall-outline-${index}`}
+      points={points}
+      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+      lineWidth={selected ? 2.5 : 2}
+      depthTest={false}
+      transparent
+      renderOrder={20}
+      raycast={() => null}
+    />
+  ) : null;
+}
+
+/** Addendum D: the ceiling takes clicks and hover only while at least half shown (`shellFade.ceiling`). */
+export const ceilingSolid = () => shellFade.ceiling >= 0.5;
+
+/** How far behind its true distance a ceiling hit is reported, so a flush/recessed ceiling spot wins the tie. */
+export const CEILING_HIT_BIAS = 1e-3;
+
+/**
+ * The ceiling meshes' raycast: no hit while the ceiling is faded out (three.js raycasts invisible meshes too). A hit is
+ * pushed back by `CEILING_HIT_BIAS`, so an item whose face lies in the ceiling plane is always the frontmost.
+ */
+function ceilingRaycast(this: Mesh, ...args: Parameters<Mesh['raycast']>): void {
+  if (!ceilingSolid()) return;
+  const hits = args[1];
+  const before = hits.length;
+  Mesh.prototype.raycast.apply(this, args);
+  for (let i = before; i < hits.length; i++) hits[i]!.distance += CEILING_HIT_BIAS;
+}
+
+/**
+ * Addendum D: the ceiling polygon's outline just below the ceiling, in the item colours. Hidden while the ceiling is
+ * faded out, so a selected ceiling leaves no floating line in a view from above.
+ */
+function CeilingOutline({ polygon, height }: { polygon: [number, number][]; height: number }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'ceiling' });
+  const group = useRef<Group | null>(null);
+  const points = useMemo(
+    () => [...polygon, polygon[0]!].map(([x, z]) => [x, height - 0.005, z] as [number, number, number]),
+    [polygon, height],
+  );
+  useFrame(() => {
+    if (group.current) group.current.visible = ceilingSolid();
+  });
+  return hovered || selected ? (
+    <group ref={group} name="ceiling-outline">
+      <Line
+        points={points}
+        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+        lineWidth={selected ? 2.5 : 2}
+        depthTest={false}
+        transparent
+        renderOrder={20}
+        raycast={() => null}
+      />
+    </group>
+  ) : null;
+}
+
+/** The floor polygon's outline just above the floor, in the item colours. */
+function FloorOutline({ polygon }: { polygon: [number, number][] }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'floor' });
+  const points = useMemo(
+    () => [...polygon, polygon[0]!].map(([x, z]) => [x, 0.005, z] as [number, number, number]),
+    [polygon],
+  );
+  return hovered || selected ? (
+    <Line
+      name="floor-outline"
+      points={points}
+      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+      lineWidth={selected ? 2.5 : 2}
+      depthTest={false}
+      transparent
+      renderOrder={20}
+      raycast={() => null}
+    />
+  ) : null;
 }
