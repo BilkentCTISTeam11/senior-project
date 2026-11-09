@@ -8,9 +8,14 @@ import {
   ArrowRight,
   ArrowUp,
   Box,
+  Eye,
+  FileText,
   ImagePlus,
+  Layers,
+  type LucideIcon,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -90,6 +95,7 @@ interface ProductFormState {
 
 type EditorTab = 'basic' | 'media' | 'variants' | 'ai' | 'preview';
 const TABS: EditorTab[] = ['basic', 'media', 'variants', 'ai', 'preview'];
+const TAB_ICONS: Record<EditorTab, LucideIcon> = { basic: FileText, media: ImagePlus, variants: Layers, ai: Sparkles, preview: Eye };
 /** Which tab holds each field, to bring the user to the first tab with a validation error. */
 const FIELD_TAB: Partial<Record<keyof ProductFormState | 'form', EditorTab>> = {
   variants: 'variants',
@@ -692,23 +698,30 @@ export function VendorProductEditPage() {
       <div
         role="tablist"
         aria-label={t('vendorProducts.tabs.label')}
-        className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-ink-200 bg-white p-2"
+        className="mb-5 flex gap-1 overflow-x-auto rounded-2xl bg-ink-100 p-1"
       >
-        {TABS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => setTab(value)}
-            className={cn(
-              'min-w-[7.5rem] flex-1 whitespace-nowrap rounded-[9px] px-4 py-2.5 text-left text-[13px] font-semibold transition-colors',
-              tab === value ? 'bg-emerald-100 text-emerald-600' : 'bg-white text-ink-700 hover:bg-ink-100',
-            )}
-          >
-            {t(`vendorProducts.tabs.${value}`)}
-          </button>
-        ))}
+        {TABS.map((value) => {
+          const Icon = TAB_ICONS[value];
+          const active = tab === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(value)}
+              className={cn(
+                'flex min-h-11 min-w-[8rem] flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40',
+                active
+                  ? 'bg-white text-ink-950 shadow-sm ring-1 ring-ink-200'
+                  : 'text-ink-600 hover:bg-white/60 hover:text-ink-900',
+              )}
+            >
+              <Icon className={cn('size-4 shrink-0', active ? 'text-emerald-600' : 'text-ink-500')} aria-hidden />
+              {t(`vendorProducts.tabs.${value}`)}
+            </button>
+          );
+        })}
       </div>
       <p className="mb-3 min-h-5 text-sm text-ink-500" role="status">
         {saveStatus}
