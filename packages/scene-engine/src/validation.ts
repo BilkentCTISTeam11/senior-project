@@ -15,7 +15,7 @@ import {
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
 import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProducts';
-import { POCKET_MIN_WALL_DEPTH, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
+import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
@@ -1447,7 +1447,7 @@ function openingHostOf(
  *   ignored for render and cost as before.
  * - `OPENING_PRODUCT_MISFIT` (WARNING): the opening no longer matches the product (`effectiveFit` says RESIZE); it still renders at scale 1.
  * - `DOOR_SLIDE_CLEARANCE`: a wall item or tall floor item inside a sliding door's track volume (outer walls and, from CV2-16g1b-1a-ii,
- *   interior walls, on face 0). BLOCK when the sliding product is new or changed on its opening (`previousOpeningProducts`), WARNING
+ *   interior walls, on face 0; CV2-16g1b-1c: face 1 for a SURFACE door with an OUTWARD swing). BLOCK when the sliding product is new or changed on its opening (`previousOpeningProducts`), WARNING
  *   when the stored design already had it (or there is no baseline).
  * - CV2-16g1b-1a-ii, same BLOCK/WARNING rule: `OPENING_SLIDE_NO_SPACE` (a barn or pocket leaf has no free wall beside the hole: a sibling
  *   opening or the wall end), `OPENING_POCKET_WALL_THIN` (a pocket door in a wall thinner than `POCKET_MIN_WALL_DEPTH`; carries it). Always
@@ -1518,7 +1518,10 @@ function openingProductIssues(
         message: 'This wall is too thin for a pocket door.',
         details: { openingId: opening.id, depth: host.depth, minDepth: POCKET_MIN_WALL_DEPTH },
       });
-    const zones = effectiveDoorClearanceOnWall(host.faces[0]!, opening, spec);
+    // CV2-16g1b-1c: a SURFACE door on an interior wall hangs on face 1 for OUTWARD_*; its strip stands on that face (along-wall numbers are
+    // the same on both faces: LEFT/RIGHT stays "seen from face 0").
+    const face = slideFaceOf(opening.swing, mode, host.faces.length > 1);
+    const zones = effectiveDoorClearanceOnWall(host.faces[face]!, opening, spec);
     const wallItemClearAbove =
       opening.sillHeight + (mode === 'SURFACE' ? Math.max(opening.height, spec.height + SURFACE_RAIL_TOP) : opening.height);
     const runs = host.faces.flatMap((face) => pocketRunZones(face, opening, spec));

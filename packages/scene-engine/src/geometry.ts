@@ -248,7 +248,8 @@ function stripOnWall(wall: ClearanceWall, from: number, length: number, depth: n
  *   from `(W - C) / 2` beyond the non-stack hole edge to W beyond the stack edge.
  * - POCKET: nothing in the room (the leaf runs inside the wall; see `pocketRunZones`).
  * - IN_FRAME or no mode: a rectangle `slideDepth` deep over the half of the opening the panel stacks to.
- * INWARD_LEFT/RIGHT stand for "stacks left/right", inward/outward ignored (an interior wall's face 1 comes with G1b-1c); with no side set,
+ * INWARD/OUTWARD_LEFT/RIGHT stand for "stacks left/right" (seen from face 0, whichever face the leaf hangs on; the caller picks the face: a SURFACE door on an
+ * interior wall hangs on face 1 for OUTWARD, `slideFaceOf`, CV2-16g1b-1c); with no side set,
  * the product's `stackHint` (a barn or pocket: else LEFT, as every g1b model is authored; in-frame: else the whole width). Outward and unset
  * hinged swings sweep nothing inside the room, as before.
  */
