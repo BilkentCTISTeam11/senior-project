@@ -311,6 +311,14 @@ What G1b-0 removes is the quarter arc of an **outer-wall** door whose fitted pro
 - **Rail overshoot 0.02** (end stop inside the bar's end), equal to `SLIDE_RUN_MARGIN`: a barn at the minimum run (`W + 0.02` beside the hole) in a corner keeps its rail inside the wall. The stack-space rule (`W + 0.02`) is unchanged.
 - **A slide door is open only with a side set** (`swing != NONE`) in the pose, the sun caster and the window fill; a stale `openDoors` flag changes none of them.
 
+### 9.14 G1b-2 generator as built (notes)
+- `gen_sliding.py` behind `gen_opening.py` (`"set": "cv216-16g-g1b"`, `params-16g-g1b.json`, 21 assets). The GLB has one node and one mesh per group, identity transforms (vertices authored in place): `Body` (static) and `Slide_Leaf` (barn, pocket) or `Slide_Panel` (sürme). A material used by two groups (the sürme's `Sash`, `Glass`) is one glTF material, baked once.
+- Barn (SURFACE): leaf 2.10 m (y 0.02..2.12) at z [0.08, 0.12], strap and wheel hangers whose tops are `outer.height` = 2.20 (the engine bar's underside), flat pull and floor-guide pin at z 0.145 (= bar front = face + `slide_depth` 0.095); `Body` holds only the guide. Hole 2.10 high, leaf 0.10 wider and 0.10 taller than the hole.
+- Pocket: leaf z [-0.021, 0.021] (flush pulls 1 mm proud), 8 mm floor strip in `Body`, `slide_depth` floored at 0.01.
+- Sürme: PVC frame z [-0.06, 0.06], threshold 2 cm, two tracks; fixed rear panel (`Body`) `W/2 + 0.03` wide, moving front panel `W/2 - 2 * (frame face + gap)` wide so its measured travel is exactly `W/2` (the engine's rule); the panels meet with a 3 cm overlap. Lift handle to z 0.075, `slide_depth` 0.025. Foil bakes and glazing are the g2a materials (copied into the params).
+- Receipts: `measured.slide` = per-node bounds, `travel` measured from those bounds by mode (SURFACE: the open leaf's far edge stands at the hole edge; POCKET: pull edge 4 cm inside; IN_FRAME: panel stops at the frame's inner edge), the formula, the open bounds; the generator refuses a travel more than 5 mm off the formula.
+- Renders (1024 px): `studio.webp`, `studio-3q.webp`, `studio-open.webp`, `room.webp`, `room-open.webp`; the barn's engine rail is drawn as a non-product object from the params constants.
+
 ## 10. Out of scope
 - Double barn (bypass), folding (katlanır), accordion, shutters, sliding windows, roof windows.
 - Hinged-swing animation; sound/physics; door collision with the room mesh beyond the clearance zone.
