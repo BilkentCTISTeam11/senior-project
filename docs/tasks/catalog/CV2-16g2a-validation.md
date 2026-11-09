@@ -24,8 +24,8 @@ This is the **import, editor and engine side only**. The Blender generator (`gen
    `OPENING_DELTA_PINS` are untouched; a test asserts the literal g1a and g3a pins, files and sources.
 3. **Fixture expectation types** widen to every `OpeningOperation` valid for the kind (`DoorFixtureOperation`, `WindowFixtureOperation`, a discriminated union in `fixture-policy.ts`). The gate is unchanged
    (a test still sees `opening_operation_invalid` for TILT_TURN or FIXED on a door).
-4. **Picker note** (`OpeningProductPicker.tsx`): the sill-change note shows for windows too, "Denizlik yüksekliği 90 cm olacak" (`editor.openingProducts.sillSetWindow`, tr and en), only when the pick
-   changes the sill (an unchanged sill says nothing, as for doors).
+4. **Picker note (superseded by section 9):** the sill-change note was door-only. A window note ("Denizlik yüksekliği N cm olacak") was added under §8.4 and then **removed** by the owner decision of
+   2026-11-09 (spec §9): a picked window keeps the opening's sill, so a window pick never changes it. The door note is unchanged; the `sillSetWindow` i18n keys are gone.
 5. **Mobile glass merge** (section 8.6): a per-set mode `mobileGlass` (`identical` for g1a and g3a, `merged` for g2a). `apps/worker/src/catalog/opening-mobile.ts` merges the `Glass` primitives of a mesh into one
    primitive (`joinPrimitives`) and drops `Spacer` before the generic derivation; `openingMobileGlassMismatch` (pure, in `opening-sets.ts`, used by the loader and by `verifyOpeningDelta`) accepts the merged
    mobile GLB (glass names equal, one glass primitive per glass material, no new material) and keeps the strict rule for g1a and g3a. A frozen mobile derivative supplied with `--mobile-dir` is checked, not rebuilt.
@@ -40,8 +40,13 @@ This is the **import, editor and engine side only**. The Blender generator (`gen
    - **Receipt reader:** a missing or malformed `measured` is `opening_receipt_mismatch`; `outer` must equal `max - min` per axis (+-0.003), which also ties `outer.depth` to z.
    - **`mergeGlassPanes`:** `Spacer` matched as `/^Spacer(\.\d+)?$/`; two distinct `Glass` material objects that differ in any parameter (base colour, transmission, ior, volume, attenuation ...) throw
      `opening_mobile_glass_merge_failed` (equal ones are unified and keep their extensions); panes of one glass material in different meshes throw `opening_mobile_glass_split`.
-   - **Picker:** the sill note follows the rounded centimetres the user reads (`cm(patch) !== cm(opening)`), with a RESIZE-pick test. The door note keeps its existing wording ("olur"): changing it would change
-     an existing door test's expectation, so the doors were left alone.
+   - **Picker:** the door sill note follows the rounded centimetres the user reads (`cm(patch) !== cm(opening)`); the window note this round added is gone again (section 9 below).
+   - **Owner decision 2026-11-09, spec §9 (a picked window keeps the opening's sill):** `effectiveFit` (`packages/scene-engine/src/openingProducts.ts`) uses the opening's current `sillHeight` for a
+     WINDOW and ignores `spec.sillHeight`; doors keep the spec rule (balcony door 0). A kept sill that leaves no room under the ceiling is `blocked: TOO_TALL` (the sill is never lowered). The product's
+     `sill_height` 0.90 stays in `product_opening_specs` (the gate requires it) as the recommended sill. Tests: `openingProducts.test.ts` (sill 1.5 kept; default 1.2 x 1.2 at 0.9 picking a 1.5 x 1.42 window
+     keeps 0.9; TOO_TALL with the kept sill; door rule unchanged), `windowG2a.test.ts` (the opening sill is set explicitly for the collision test; a window at 0.6 or 1.1 keeps it), web picker (no window note, the
+     patch carries the opening sill). Callers checked: `newRoomDefaults.ts` and `useOpeningsPersist.ts` (web), `validation.ts` (`OPENING_PRODUCT_MISFIT`, size only), the API DTO comment; no worker, API or other
+     test assumed a window takes the spec sill.
    - **Cleanup:** the dead `openingNameTr` export is removed; the prettier reflow hunks in `generate-seed-data.mjs` are reverted, keeping only the g2a overlay lines.
 
 ## Known gaps (accepted, recorded)
@@ -64,8 +69,8 @@ Run in `/Users/ulasctmac/projects/wt-16g2a-imp` after `pnpm install --frozen-loc
 | catalog-manifest | `pnpm exec vitest run`, `tsc --noEmit`, `pnpm seed-data:check` | 30 files, 893 passed / 4 skipped (new `opening-g2a.test.ts` 30: tables, 12 families, prices and mutations per code, defaults file and shas, sources drift, receipts, registry, mobile glass modes, gate cases incl. section 8.9); `tsc` clean; `seed-data:check` clean; `dist/index.cjs` size cap still passes |
 | worker | `pnpm exec vitest run` (whole package), `tsc --noEmit` | 69 files passed, 1004 tests passed / 18 skipped; only `pipeline.test.ts` and `usdz.integration.test.ts` fail (worker environment variables, identical without this change). New: `opening-g2a-delta.test.ts` 13, `opening-mobile.test.ts` 12, descriptors +2, importer CLI +9, wrapper +1, convert CLI x3 sets; `tsc` clean |
 | worker scratch DB | `CV216_SCRATCH_DB=1 CV216_SCRATCH_ENV=/private/tmp/claude-501/ci.env pnpm exec vitest run src/catalog-import/opening-g2a-db.test.ts` (creates `keyif_cv216_scratch_<hex>`, applies all migrations, drops it; none left) | 2 passed: canary 1 hidden WINDOW/TILT_TURN row (sill 0.9, clear 0.9 x 1.2, stored height 1.22), rest 32 hidden, 33 spec rows (6 DOOR/SINGLE_LEAF sill 0, 9 each FIXED/TILT_TURN/DOUBLE_LEAF sill 0.9), 66 images, 33 assets, 12 families (3 of 2 members, 9 of 3, ordered by area, one default = anchor), 33 NOOP re-apply, reactivate, rest-first rollback; side by side with g1a: 48 spec rows, 17 families, rolling g2a back leaves g1a whole |
-| web | `vitest run src/editor` and `src/i18n`, `tsc --noEmit` | 145 files, 1788 passed / 1 skipped (`OpeningProductPicker.test.tsx` 13, 5 new: sill note for a window, RESIZE pick, no note when unchanged or under a centimetre, English); typecheck clean |
-| scene-engine | `vitest run`, `tsc --noEmit` | 95 files, 1727 passed (new `windowG2a.test.ts` 7, including a negative control: an opening 0.9 m wide for a 1.5 m window is an `OPENING_PRODUCT_MISFIT`; the default 1.2 x 1.2 opening is inside the 5 cm fit tolerance of a 1.2 x 1.22 window, so it is no misfit); typecheck clean. One earlier full run had a single failing test that did not reproduce in reruns; not related to this change |
+| web | `vitest run src/editor` and `src/i18n`, `tsc --noEmit` | 145 files, 1786 passed / 1 skipped (whole web package: 207 files, 2418 passed / 1 skipped) (`OpeningProductPicker.test.tsx` 11: window pick keeps the sill, RESIZE pick, no note when unchanged); typecheck clean |
+| scene-engine | `vitest run`, `tsc --noEmit` | 95 files, 1728 passed (new `windowG2a.test.ts` 7 and a §9 test in `openingProducts.test.ts`, including a negative control: an opening 0.9 m wide for a 1.5 m window is an `OPENING_PRODUCT_MISFIT`; the default 1.2 x 1.2 opening is inside the 5 cm fit tolerance of a 1.2 x 1.22 window, so it is no misfit); typecheck clean. One earlier full run had a single failing test that did not reproduce in reruns; not related to this change |
 | worker timeouts | the heavy loader tests (33 synthetic GLBs each) timed out at the 5 s default when the whole package ran in parallel; `opening-g2a-delta.test.ts` and `opening-descriptors.test.ts` now set a 60 s test timeout |
 | lint | `eslint --max-warnings 0` over every changed `.ts`, `.tsx`, `.mjs` file; `prettier --check` over the changed non-web files | clean |
 
