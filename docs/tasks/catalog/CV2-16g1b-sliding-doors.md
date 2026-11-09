@@ -204,7 +204,7 @@ The part list and order of §5 are **replaced by the table in §9.10** (G1b-0 fi
 - **R1** The hole ≠ outer rule for SURFACE touches six call sites (§2.6). One helper plus a grep-based test that no `product.width` is compared to an opening outside it.
 - **R2** `swing` reinterpretation: an opening that carries a hinged swing and gets a sliding product keeps its side (fine), but `OUTWARD_*` left over from a hinged door is silently the same side. Normalised on the next pick, not retroactively.
 - **R3** Flipping the stack side bypasses the atomic server check (§2.7): web pre-check plus a server WARNING only.
-- **R4** `openingHeadUnder` counting DOOR heads rewrites `rail.height` of an existing window rail that spans a door head (normalisation writes back, `curtainRails.ts` `normaliseCurtainRails`). Rare (door within 0.15 m of a window); covered by a test; the rod only goes up.
+- **R4 (revised in the G1b-3 review)** `openingHeadUnder` counts a DOOR head only for the rail over that door (the door owns the rail, or the rail's centre lies within its span). A window rail beside a door is never changed: live scenes stay identical (owner rule), pinned by a golden from `5e2ec158`. A rail belongs to the window it overlaps, or to a door whose centre lies within it (`openingOfRail`); a window wins when both qualify.
 - **R5** g2a conflicts: both change `effectiveFit` (g2a §9) and the registry; sequence the merges.
 - **R6** Mobile WebView: `Slide_*` node moves after meshopt (§4.4 test); one extra `useFrame` consumer per open sliding door.
 - **R7** Pocket leaf is visible through a faded wall; the barn's engine rail is not part of the downloaded/product-page GLB (viewer draws it, §2.4).
