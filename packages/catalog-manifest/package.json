@@ -91,6 +91,12 @@
       "require": "./dist/opening-sets.cjs",
       "default": "./dist/opening-sets.js"
     },
+    "./opening-g2a": {
+      "types": "./dist/opening-g2a.d.ts",
+      "import": "./dist/opening-g2a.js",
+      "require": "./dist/opening-g2a.cjs",
+      "default": "./dist/opening-g2a.js"
+    },
     "./opening-g3a": {
       "types": "./dist/opening-g3a.d.ts",
       "import": "./dist/opening-g3a.js",

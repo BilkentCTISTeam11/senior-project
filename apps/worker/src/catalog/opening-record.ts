@@ -18,7 +18,6 @@ import {
   type OpeningFixtureExpectation,
   type TextileFixtureExpectation,
 } from '@keyif/catalog-manifest';
-import { g1aNameTr } from '@keyif/catalog-manifest/opening-g1a';
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const sortedUnique = (values: readonly string[]) => [...new Set(values)].sort(byName);
@@ -70,15 +69,6 @@ export function measuredOpeningFacts(modelId: string, bounds: AssetFacts['bounds
     xCentre: (bounds.min[0] + bounds.max[0]) / 2,
     yMin: bounds.min[1],
   };
-}
-
-/**
- * Turkish public name of a G1a door from its reviewed `params` (look + leaf), "Amerikan Panel Kapı 6 Panel, Beyaz Saten — 86 cm"; no
- * hand (chosen in the editor) and no brand token. An unknown look or leaf fails closed (`opening_name_unmapped`), so a new look is a
- * reviewed table change in `opening-g1a.ts`.
- */
-export function openingNameTr(params: Record<string, unknown>): string {
-  return g1aNameTr(String(params.look), Number(params.leaf));
 }
 
 export interface OpeningRecordInput {

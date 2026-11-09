@@ -138,6 +138,8 @@ const openingDeltaSource = `/**
  * CV2-16d1 opening delta price overlay; exported only through the @keyif/catalog-manifest/opening-delta subpath.
  */
 export const OPENING_DEFAULTS_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-openings.json'), 'utf8'))};
+/** CV2-16g2a: the PVC window and balcony door (g2a) price overlay; the g1a bytes above are unchanged. */
+export const OPENING_DEFAULTS_G2A_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-openings-g2a.json'), 'utf8'))};
 /** CV2-16g3a: the curtain (textile set) price overlay; the g1a bytes above are unchanged. */
 export const OPENING_DEFAULTS_G3A_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-curtains-g3a.json'), 'utf8'))};
 `;

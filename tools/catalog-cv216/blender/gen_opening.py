@@ -23,6 +23,10 @@ Model (hinged single leaf, interior): leaf 40 mm in a kasa (frame) of the wall's
 mitred pervaz (architrave) on both faces, three butt hinges, lever on rozet + key rosette on both faces. Handing: the hinge is on the
 LEFT (x < 0) seen from the room (+Z) for hand `L`, mirrored for `R` (RoomShell rotates a GLB about the hinge jamb and never mirrors).
 `nominal` = the clear opening between the stops (derived from the leaf width, stated in the receipt); the outer size is MEASURED.
+
+CV2-16g2a: a params file with `"set": "cv216-16g-g2a"` (`params-16g-g2a.json`: kind `window` / `balcony`, PVC windows and balcony doors) is validated and
+built by `gen_window.py` through the same CLI, receipts and guards (`python3 gen_opening.py --check-params --params params-16g-g2a.json`); its receipts also
+carry `studio-3q.webp`, and `scriptSha256` then covers `gen_window.py` too. The door path above is unchanged.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ sys.path.insert(0, HERE)
 import gen_common as C  # noqa: E402  (pure part works without bpy)
 
 SET_ID = "cv216-16g-g1a"
+WINDOW_SET_ID = "cv216-16g-g2a"  # kind window / balcony, built by gen_window.py
 BLENDER_VERSION = "4.2.3"
 IMAGE_DIGEST_PREFIX = "sha256:"
 GENERATOR_TAG = "Renoda gen_opening.py (CV2-16g)"
@@ -86,6 +91,10 @@ def _rgb(v, where):
 
 
 def validate_params(p):
+    if isinstance(p, dict) and p.get("set") == WINDOW_SET_ID:  # CV2-16g2a windows and balcony doors: gen_window.py owns that params shape
+        import gen_window as W  # noqa: PLC0415
+
+        return W.validate_params(p)
     _keys(p, ["blender", "set", "licence", "render", "bake", "glassVolume", "geometry", "hardware", "finishes", "looks", "assets"], "params")
     if p["blender"] != BLENDER_VERSION:
         raise ParamsError(f"blender must be {BLENDER_VERSION}")
@@ -689,9 +698,9 @@ def write_exclusive(path, data):
         fh.write(data)
 
 
-def script_sha():
+def script_sha(extra=()):
     blob = b""
-    for name in (SCRIPT_NAME, "gen_common.py"):
+    for name in (SCRIPT_NAME, "gen_common.py", *extra):
         with open(os.path.join(HERE, name), "rb") as fh:
             blob += fh.read()
     return C.sha256_bytes(blob)
@@ -708,7 +717,8 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
     if os.environ.get("PYTHONHASHSEED") != "0" and not allow_other_blender:
         raise SystemExit("gen_opening: PYTHONHASHSEED=0 is required")
     params_sha = C.sha256_bytes(raw)
-    sha = script_sha()
+    is_window = params["set"] == WINDOW_SET_ID
+    sha = script_sha(("gen_window.py",) if is_window else ())
     assets = [a for a in params["assets"] if not only or a["assetId"] in only]
     if only and len(assets) != len(only):
         raise SystemExit("gen_opening: --only names an unknown assetId")
@@ -724,7 +734,12 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
         if os.path.isdir(directory):  # left behind by a crashed run: it was never renamed, so it is incomplete
             shutil.rmtree(directory)
         os.makedirs(directory)
-        receipt, tris = generate_asset(params, asset, directory, image_digest, params_sha, sha, version, samples, do_render, allow_other_blender)
+        make = generate_asset
+        if is_window:
+            import gen_window as W  # noqa: PLC0415
+
+            make = W.generate_asset
+        receipt, tris = make(params, asset, directory, image_digest, params_sha, sha, version, samples, do_render, allow_other_blender)
         os.rename(directory, final)
         print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],
                           "outputs": receipt["outputs"]}, sort_keys=True))

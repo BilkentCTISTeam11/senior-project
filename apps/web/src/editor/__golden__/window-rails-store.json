@@ -1,0 +1,488 @@
+{
+ "1.2/WALL/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ]
+ },
+ "1.2/WALL/curtain-1.4": {
+  "position": {
+   "x": 2.05,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/WALL/curtain-2": {
+  "position": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/WALL/curtain-2.8": {
+  "position": {
+   "x": 2,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/WALL/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.2/WALL/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.2/CEILING/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ]
+ },
+ "1.2/CEILING/curtain-1.4": {
+  "position": {
+   "x": 2.05,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/CEILING/curtain-2": {
+  "position": {
+   "x": 2,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/CEILING/curtain-2.8": {
+  "position": {
+   "x": 2,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.2/CEILING/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "items": [
+   {
+    "x": 2,
+    "y": 0.16,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.2/CEILING/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.5/WALL/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ]
+ },
+ "1.5/WALL/curtain-1.4": {
+  "position": {
+   "x": 2.35,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/WALL/curtain-2": {
+  "position": {
+   "x": 2.15,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/WALL/curtain-2.8": {
+  "position": {
+   "x": 2.15,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/WALL/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.3,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.15,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.5/WALL/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.5/CEILING/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ]
+ },
+ "1.5/CEILING/curtain-1.4": {
+  "position": {
+   "x": 2.35,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/CEILING/curtain-2": {
+  "position": {
+   "x": 2.15,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/CEILING/curtain-2.8": {
+  "position": {
+   "x": 2.15,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.5/CEILING/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.3,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.15,
+    "y": 0.16,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.5/CEILING/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.8/WALL/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ]
+ },
+ "1.8/WALL/curtain-1.4": {
+  "position": {
+   "x": 2.65,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/WALL/curtain-2": {
+  "position": {
+   "x": 2.35,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/WALL/curtain-2.8": {
+  "position": {
+   "x": 2.3,
+   "y": 0,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/WALL/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.6,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.3,
+    "y": 0,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.8/WALL/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.25,
+    "mount": "WALL"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.8/CEILING/add": {
+  "first": true,
+  "again": false,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ]
+ },
+ "1.8/CEILING/curtain-1.4": {
+  "position": {
+   "x": 2.65,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/CEILING/curtain-2": {
+  "position": {
+   "x": 2.35,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/CEILING/curtain-2.8": {
+  "position": {
+   "x": 2.3,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "wallIndex": 0,
+  "issues": []
+ },
+ "1.8/CEILING/resize": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.6,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "items": [
+   {
+    "x": 2.3,
+    "y": 0.16,
+    "z": 0.22
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ },
+ "1.8/CEILING/refit": {
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.25,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "finish": [
+   {
+    "openingId": "w",
+    "productId": "p"
+   }
+  ]
+ }
+}

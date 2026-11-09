@@ -263,7 +263,7 @@ export const KIND_INSERT_COLUMNS = {
   // CV2-04g S3: a recessed ceiling downlight (object wave `rec`) writes its recess metadata with the row: the base columns plus the two
   // recess columns (`recess_depth` in metres, `recess_shape` CIRCLE). Every other `assets_3d` write keeps the global contract.
   'assets_3d:object-recess': [...INSERT_COLUMNS.assets_3d, 'recess_depth', 'recess_shape'],
-  // CV2-16d1: the opening spec of a door/window written by the seed path, with the 16d0a columns (clear size = nominal, sill, slide depth, stack hint).
+  // CV2-16d1: the opening spec of a door/window written by the seed path, with the 16d0a columns (clear size = nominal, sill, slide depth, stack hint) and, since CV2-16g1b-1a-i, `slide_mode`.
   'product_opening_specs:seed': [
     'product_id',
     'opening_type',
@@ -273,6 +273,7 @@ export const KIND_INSERT_COLUMNS = {
     'sill_height',
     'slide_depth',
     'stack_hint',
+    'slide_mode',
   ],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
@@ -708,6 +709,8 @@ export async function insertRecord(
         sill_height: spec.sillHeight,
         slide_depth: spec.slideDepth,
         stack_hint: spec.stackHint,
+        // CV2-16g1b-1a-i: NULL for every hinged door (the 15 g1a rows); SLIDING rows of the g1b set carry their mode.
+        slide_mode: spec.slideMode,
       },
       'product_opening_specs:seed',
     );

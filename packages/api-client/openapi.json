@@ -6600,17 +6600,26 @@
         ],
         "type": "object"
       },
+      "OpeningSlideMode": {
+        "description": "SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.",
+        "enum": [
+          "SURFACE",
+          "POCKET",
+          "IN_FRAME"
+        ],
+        "type": "string"
+      },
       "OpeningSpecDto": {
         "properties": {
           "clearHeight": {
-            "description": "Nominal clear passage height, m",
+            "description": "Nominal clear passage height, m (see clearWidth)",
             "type": [
               "number",
               "null"
             ]
           },
           "clearWidth": {
-            "description": "Nominal clear passage width (display and sort only), m",
+            "description": "Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs",
             "type": [
               "number",
               "null"
@@ -6669,14 +6678,14 @@
       "OpeningSpecResponse": {
         "properties": {
           "clearHeight": {
-            "description": "Nominal clear passage height, m",
+            "description": "Nominal clear passage height, m (see clearWidth)",
             "type": [
               "number",
               "null"
             ]
           },
           "clearWidth": {
-            "description": "Nominal clear passage width (display and sort only), m",
+            "description": "Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs",
             "type": [
               "number",
               "null"
@@ -6715,6 +6724,17 @@
               "number",
               "null"
             ]
+          },
+          "slideMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSlideMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only."
           },
           "stackHint": {
             "description": "SLIDING only: the side the panel stacks to as drawn",

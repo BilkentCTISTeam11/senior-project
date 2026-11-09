@@ -986,6 +986,8 @@ export class DesignsService {
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
           : null,
+        // CV2-16g1b-1a-i: the web's `available`; a delisted sliding product keeps its arc in validation as in the editor.
+        available: visible,
       });
       dims.set(p.id, entry);
       recess.set(p.id, recessFieldsOf(entry));
