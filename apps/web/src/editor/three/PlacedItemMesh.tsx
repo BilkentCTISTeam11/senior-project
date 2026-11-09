@@ -4,7 +4,7 @@ import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -58,6 +58,9 @@ import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
 import { ToolbarButton } from './ToolbarButton';
+import { createSlideRig, type SlideRig } from './slidingProduct';
+import { useOpenProgress } from './useOpenProgress';
+import { type SlideMode } from '@keyif/scene-engine';
 export { ToolbarButton };
 import { DropInput } from './DropInput';
 import { trackPointer } from './handleDrag';
@@ -776,6 +779,11 @@ function variantColour(p: Props): string | null {
 export interface ModelGlass {
   /** Union bounds (x, y) of the glass meshes in the model's parent frame, or null without glass. */
   bounds: { minX: number; maxX: number; minY: number; maxY: number } | null;
+  /**
+   * CV2-16g1b-1b-render: how far (m) a sliding IN_FRAME model's `Slide_*` parts move when open, only for such a model that has glass (a sürme: its
+   * fixed pane stays glazed and the strip the moving pane leaves is clear). The daylight scale reads it (`openGlazedShare`).
+   */
+  slideTravel?: number;
 }
 
 function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlass {
@@ -814,6 +822,7 @@ export function Model({
   onUnsupported,
   castShadows = true,
   onGlass,
+  slide,
 }: {
   url: string;
   variantValue: string | null;
@@ -836,8 +845,16 @@ export function Model({
    * placed in (null bounds without glass), and null again once it unloads.
    */
   onGlass?: (glass: ModelGlass | null) => void;
+  /**
+   * CV2-16g1b-1b-render: a sliding door product's moving parts. The `Slide_*` nodes of the model move `travel` along -x when `open` (a 300 ms
+   * `useOpenProgress` animation); without such nodes SURFACE and POCKET move the whole model and IN_FRAME stays closed. Absent for every other model,
+   * which then renders exactly as before.
+   */
+  slide?: { mode: SlideMode; travel: number; open: boolean };
 }) {
   const gltf = useGLTF(url);
+  const slideMode = slide?.mode;
+  const slideTravel = slide?.travel;
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
@@ -898,8 +915,12 @@ export function Model({
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass: modelGlass(cloned, glassMeshes) };
-  }, [gltf.scene, fixture, touch, castShadows]);
+    const rig = slideMode && slideTravel !== undefined ? createSlideRig(cloned, slideMode, slideTravel) : null;
+    const glass = modelGlass(cloned, glassMeshes);
+    // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
+    if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig };
+  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -962,7 +983,20 @@ export function Model({
     syncEmissiveTint(model.parts, emissionRef.current);
     if (progress === 1) transition.current = null;
   });
+  if (slide && model.rig) return (
+    <>
+      <primitive object={model.scene} />
+      <SlideMover rig={model.rig} open={slide.open} />
+    </>
+  );
   return <primitive object={model.scene} />;
+}
+
+/** CV2-16g1b-1b-render: animates a slide product's moving parts; mounted only for a sliding model, so every other `Model` adds no frame work. */
+function SlideMover({ rig, open }: { rig: SlideRig; open: boolean }) {
+  const apply = useCallback((progress: number) => rig.set(progress), [rig]);
+  useOpenProgress(open, apply);
+  return null;
 }
 
 /**

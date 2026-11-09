@@ -3834,6 +3834,30 @@
       "outer": "Outer size {{width}}×{{height}} cm",
       "swingSet": "Swing: {{swing}}",
       "stackSet": "Sliding panel stacks {{side}}",
+      "slideModes": {
+        "SURFACE": "Rail (barn)",
+        "POCKET": "In-wall (pocket)",
+        "IN_FRAME": "In-frame (sliding)"
+      },
+      "facets": {
+        "title": "Opening type",
+        "ALL": "All",
+        "HINGED": "Hinged",
+        "SLIDING": "Sliding",
+        "none": "No loaded product of this type. Try showing more."
+      },
+      "freeWall": "Needs {{cm}} cm of free wall beside it",
+      "thicken": "Make the wall {{cm}} cm",
+      "thickened": "Wall made {{cm}} cm (was {{before}} cm).",
+      "restoreWall": "Back to the old thickness ({{cm}} cm)",
+      "thickenFailed": "The wall's thickness could not be changed; the wall and the door were left as they were.",
+      "thickenBlocked": "This wall cannot be made that thick (it would run into a column, another wall or a door). Try the thickness in the \"Columns & walls\" panel.",
+      "thickenItems_one": "An item beside the wall would collide: {{count}} item would end up inside the thicker wall. Move it away from the wall first.",
+      "thickenItems_other": "Items beside the wall would collide: {{count}} items would end up inside the thicker wall. Move them away from the wall first.",
+      "thickenIssues": "Thickening the wall would create a new placement problem. Check the items in the room first.",
+      "thickenSharedWall": "This wall is shared by {{count}} designs; change its thickness in the Columns & walls panel.",
+      "thickenStuck": "The door could not be applied and the wall could not be put back: it stays {{cm}} cm (was {{before}} cm). Use the button below to restore the old thickness.",
+      "restoreNeededByPocket": "The pocket door needs this thickness; remove the door first (undo) to make the wall thinner.",
       "left": "left",
       "right": "right",
       "sillSet": "Sill height becomes {{cm}} cm",
@@ -3865,6 +3889,12 @@
       "has": "This window has a korniş or a rail.",
       "needRail": "A curtain can only hang from a korniş or a rail. Add a ceiling korniş or a wall rail from the window's card first.",
       "only": "A curtain can only hang from a korniş or a rail, never on the floor, the ceiling or anywhere else."
+    },
+    "slideSide": {
+      "title": "Stack side",
+      "blocked": "The leaf cannot stack {{side}}: not enough free wall.",
+      "left": "Stack left",
+      "right": "Stack right"
     },
     "doorSwing": {
       "title": "Opens",

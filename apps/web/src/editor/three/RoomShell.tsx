@@ -34,6 +34,8 @@ import {
   surfaceVisible,
   WALL_THICKNESS,
   wallsOf,
+  barnRailBoxes,
+  SLIDING_TRACK,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
@@ -60,6 +62,7 @@ import { useEditorStore } from '../editor.store';
 import { selectCeilingHoles } from '../ceilingHoleSelectors';
 import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
+import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
 import { requestLampShadowRefresh } from './lampShadows';
@@ -193,8 +196,25 @@ export function openingProductPose(
   swingIn: string | undefined,
   open: boolean | undefined,
   width: number,
+  type?: string,
+  slide?: null,
+): { hingeX: number; angle: number; mirror: boolean };
+/** CV2-16g1b-1b-render: a slide product (a SLIDING product with a `slideMode`) never pivots: it slides (`slidePose`). */
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
+  type: string | undefined,
+  slide: SlideProductSpec,
+): SlidePose;
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
   type: string = 'DOOR',
-): { hingeX: number; angle: number; mirror: boolean } {
+  slide?: SlideProductSpec | null,
+): { hingeX: number; angle: number; mirror: boolean } | SlidePose {
+  if (slide) return slidePose(swingIn, open, slide);
   const swing = swingIn ?? 'NONE';
   const rightHinged = swing.endsWith('RIGHT');
   // Only door models are modelled hinge-left and mirrored for a right swing; a window product is never mirrored.
@@ -223,10 +243,13 @@ export function OpeningProduct({
   url,
   wallThickness = WALL_THICKNESS,
   leaf = {},
+  slide = null,
 }: {
   opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
+  /** CV2-16g1b-1b-render: set for a SLIDING product with a `slideMode` (`slideSpecOf`): it slides instead of pivoting. */
+  slide?: SlideProductSpec | null;
   /** The product's outer depth; kept for callers, no longer used for placement (the model is z-centred). */
   depth?: number;
   wallThickness?: number;
@@ -237,7 +260,9 @@ export function OpeningProduct({
   // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
-  const { hingeX, angle, mirror } = openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
+  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide) : null;
+  const swingPosed = slidePosed ? null : openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
+  const mirror = (slidePosed ?? swingPosed!).mirror;
   const designId = useEditorStore((s) => s.designId);
   const unregisterGlass = useRef<(() => void) | null>(null);
   const onGlass = useCallback(
@@ -252,13 +277,42 @@ export function OpeningProduct({
       const maxX = b && (mirror ? -b.minX : b.maxX);
       unregisterGlass.current = registerOpeningGlass(
         openingId,
-        { bounds: b && { minX: minX!, maxX: maxX!, minY: b.minY - height / 2, maxY: b.maxY - height / 2 } },
+        {
+          bounds: b && { minX: minX!, maxX: maxX!, minY: b.minY - height / 2, maxY: b.maxY - height / 2 },
+          ...(glass.slideTravel !== undefined ? { slideTravel: glass.slideTravel } : {}),
+        },
         designId,
       );
     },
     [openingId, height, designId, mirror],
   );
-  const centreZ = openingProductWallCentreZ(wallThickness);
+  const centreZ = slidePosed?.anchorZ ?? openingProductWallCentreZ(wallThickness);
+  if (slide && slidePosed)
+    return (
+      <ModelErrorBoundary fallback={fallback}>
+        <Suspense fallback={fallback}>
+          {/* A slide product has no pivot and no rotation. The mirror group flips the authored stack-left model (and its rail) for a
+              RIGHT stack, so a leaf moving along -x slides toward the right. A SURFACE model stands at z = -0.05 from the wall face. */}
+          <group position={[0, -opening.height / 2, centreZ]}>
+            <group scale={[slidePosed.mirror ? -1 : 1, 1, 1]}>
+              <Model
+                url={url}
+                variantValue={null}
+                fixture={false}
+                emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
+                touch={false}
+                cutouts={[]}
+                castShadows={false}
+                onGlass={onGlass}
+                slide={{ mode: slide.mode, travel: slidePosed.travel, open: slidePosed.open }}
+              />
+              {slide.mode === 'SURFACE' && <SlideRail slide={slide} />}
+            </group>
+          </group>
+        </Suspense>
+      </ModelErrorBoundary>
+    );
+  const { hingeX, angle } = swingPosed!;
   // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
   return (
     <ModelErrorBoundary fallback={fallback}>
@@ -285,6 +339,30 @@ export function OpeningProduct({
         </group>
       </Suspense>
     </ModelErrorBoundary>
+  );
+}
+
+/**
+ * CV2-16g1b-1b-render (spec section 2.5): the barn rail, drawn by the engine because it cannot be in the GLB (x-centring, outer - nominal and the hole
+ * rule). Model space, stack-left (the caller's mirror group flips it with the model); numbers from `barnRailBoxes`. Black steel, transparent with
+ * `userData.base` like every opening part, so it fades with its wall.
+ */
+export function SlideRail({ slide }: { slide: SlideProductSpec }) {
+  const boxes = barnRailBoxes({
+    holeWidth: slide.holeWidth,
+    outerWidth: slide.outerWidth,
+    outerHeight: slide.outerHeight,
+    slideDepth: slide.slideDepth,
+  });
+  return (
+    <group name="slide-rail">
+      {boxes.map((box, index) => (
+        <mesh key={`${box.name}-${index}`} name={box.name} position={box.center}>
+          <boxGeometry args={box.size} />
+          <meshStandardMaterial color={SLIDING_TRACK.color} roughness={SLIDING_TRACK.roughness} metalness={0.6} transparent userData={{ base: 1 }} />
+        </mesh>
+      ))}
+    </group>
   );
 }
 
@@ -394,9 +472,11 @@ interface FittedCasterInput {
   wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>;
   fullLeaf: boolean;
   glassHole: OpeningRect | null;
+  /** An open SURFACE/POCKET sliding door: the frame-less hole casts nothing (the leaf stands aside). */
+  bare?: boolean;
 }
 
-function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole }: FittedCasterInput) {
+function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole, bare = false }: FittedCasterInput) {
   // Rebuilt only when what the caster is made of changes (not on every new room/scene object).
   const signature = JSON.stringify([
     opening.type,
@@ -409,9 +489,10 @@ function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole }: FittedCaste
     wall.inwardNormal,
     fullLeaf,
     glassHole,
+    bare,
   ]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the signature of its inputs
-  const geometry = useMemo(() => toGeometry(openingFrameCaster(opening, wall, { fullLeaf, glassHole })), [signature]);
+  const geometry = useMemo(() => toGeometry(openingFrameCaster(opening, wall, { fullLeaf, glassHole, bare })), [signature]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const userData = useMemo(() => ({ fittedOpening: opening.id, leaf: fullLeaf }), [opening.id, fullLeaf]);
   return <ShadowCaster geometry={geometry} userData={userData} />;
@@ -783,8 +864,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     const casterOf = (o: RoomOpening | StructureOpening, wall: FittedCasterInput['wall'] | undefined) => {
       const glass = openingGlass.get(o.id);
       if (!wall || !glass || !fittedIds.has(o.id)) return [];
-      const fullLeaf = o.type === 'DOOR' && !openDoors[o.id];
-      return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null }];
+      const slide = slideSpecOf(resolveOpeningProduct({ openings: sceneOpenings }, o, products)?.product);
+      // A slide door is open only with a side set (swing != NONE), like its pose: a stale `openDoors` flag changes nothing.
+      const fullLeaf = o.type === 'DOOR' && !doorIsOpen(o, slide, openDoors);
+      // An open barn or pocket leaf stands aside from a frame-less hole: no jamb ring (spec section 2.4).
+      const bare = !fullLeaf && (slide?.mode === 'SURFACE' || slide?.mode === 'POCKET');
+      return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null, bare }];
     };
     const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
     const inner = (room.structureOpenings ?? []).flatMap((o) => {
@@ -792,7 +877,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       return casterOf(o, host ? interiorWallFaces(host)[0] : undefined);
     });
     return [...outer, ...inner];
-  }, [room, walls, fittedIds, openingGlass, openDoors]);
+  }, [room, walls, fittedIds, openingGlass, openDoors, sceneOpenings, products]);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
@@ -1434,6 +1519,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                             url={fittedOf(o)!.glbUrl!}
                             depth={fittedOf(o)!.product.depth}
                             leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
+                            slide={slideSpecOf(fittedOf(o)!.product)}
                           />
                         ) : (
                           <OpeningTransition
@@ -1544,7 +1630,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           if (fitted?.glbUrl && o.id !== draftOpeningId)
             return side === 0 ? (
               <group key={`${o.id}-product`} position={position} rotation={rotation}>
-                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} />
+                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slideSpecOf(fitted.product)} />
                 {outline}
               </group>
             ) : null;

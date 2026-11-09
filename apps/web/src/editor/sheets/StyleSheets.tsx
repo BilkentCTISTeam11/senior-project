@@ -17,6 +17,7 @@ import {
   railMount,
   openingTakesCurtainRail,
   railOverOpening,
+  type SlideSide,
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -33,6 +34,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
 import { type EditorProduct } from '../editor.api';
+import { type SlideProductSpec } from '../three/slidingProduct';
+import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -522,31 +525,63 @@ function DoorSwingControls({
   isDraft,
   busy,
   onSave,
+  slide,
+  sideBlocks,
 }: {
   door: AnyOpening;
   isDraft: boolean;
   busy: boolean;
   onSave: (swing: AnyOpening['swing']) => void;
+  /** CV2-16g1b-1b-UI: the fitted product slides (has a slide mode): two stack-side chips replace the hinge ones. */
+  slide?: SlideProductSpec | null;
+  sideBlocks?: Record<SlideSide, 'NO_STACK_SPACE' | null>;
 }) {
   const { t } = useTranslation();
   const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
   const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
   const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
+  const stackSide = slide ? effectiveStackSide(door.swing, slide) : null;
   return (
     <>
-      <p className="mt-2 text-xs text-ink-500">{t('editor.doorSwing.title')}</p>
+      <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
       <ChipRow className="mt-1">
-        {SWINGS.map((swing) => (
-          <Chip
-            key={swing}
-            active={door.swing === swing}
-            disabled={busy}
-            onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
-          >
-            {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
-          </Chip>
-        ))}
+        {slide
+          ? (['LEFT', 'RIGHT'] as const).map((side) => (
+              <Chip
+                key={side}
+                active={stackSide === side}
+                disabled={busy || sideBlocks?.[side] != null}
+                title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
+                onClick={() => {
+                  const swing = stackSideAction(door.swing, side);
+                  if (!swing) return;
+                  if (isDraft) setOpeningDraftSwing(swing);
+                  else onSave(swing);
+                }}
+              >
+                {t(side === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
+              </Chip>
+            ))
+          : SWINGS.map((swing) => (
+              <Chip
+                key={swing}
+                active={door.swing === swing}
+                disabled={busy}
+                onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
+              >
+                {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
+              </Chip>
+            ))}
       </ChipRow>
+      {slide &&
+        (['LEFT', 'RIGHT'] as const)
+          .filter((side) => sideBlocks?.[side])
+          .map((side) => (
+            // Visible text, so a touch user (no hover title) learns which side is blocked and why.
+            <p key={side} role="status" className="mt-1 text-xs text-ink-500">
+              {t('editor.slideSide.blocked', { side: t(side === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
+            </p>
+          ))}
       {door.swing !== 'NONE' && (
         <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
           {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
@@ -925,6 +960,8 @@ function OpeningsTab() {
             const fittedProduct = fitted ? resolveOpeningProduct(scene, o, products)!.product : null;
             // CV2-16g1b-1a-ii: the hole the product wants (a barn leaf overhangs a smaller hole), not its outer size.
             const fittedHole = fittedProduct ? openingHoleOf(fittedProduct.opening, fittedProduct) : null;
+            // CV2-16g1b-1b-UI: a door whose product slides (has a slide mode) shows stack-side chips instead of the hinge ones.
+            const slideSpec = o.type === 'DOOR' ? slideProductSpec(fittedProduct) : null;
             return (
               <section
                 key={o.id}
@@ -1036,6 +1073,8 @@ function OpeningsTab() {
                     isDraft={isDraft}
                     busy={update.isPending}
                     onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
+                    slide={slideSpec}
+                    sideBlocks={slideSpec ? slideSideBlocks(slideSpec, o, { wallLength: hostLength(o), siblings: siblingsOf(o) }) : undefined}
                   />
                 )}
                 <OpeningLook
@@ -1092,6 +1131,7 @@ function OpeningsTab() {
                     opening={{ ...o, type: o.type }}
                     context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o), wallDepth: wallDepthOf(o) }}
                     apply={(product, patch) => pickProduct(o, product, patch)}
+                    interiorWallId={inInteriorWall(o) ? o.structureId : undefined}
                     otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}
                   />
                 )}

@@ -12,7 +12,8 @@ import {
   effectiveProduct,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
-import { isSlidingDoor } from './openings';
+import { isSlidingDoor, resolveOpeningProduct } from './openings';
+import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
 
 /**
@@ -183,6 +184,21 @@ export function FloorPlanView() {
           const bx = ax + w.dir[0] * o.width,
             bz = az + w.dir[1] * o.width;
           const arc = o.type === 'DOOR' && !isSlidingDoor(scene, o, products) ? doorSwingPolygon(poly, o) : null;
+          // CV2-16g1b-1b-UI: a sliding door shows which way its leaf stacks (a short arrow just inside the wall, from the hole's edge).
+          const stack = o.type === 'DOOR' ? slideStackArrow(resolveOpeningProduct(scene, o, products)?.product, o) : null;
+          const stackPoints = stack
+            ? (() => {
+                const sign = stack.side === 'LEFT' ? -1 : 1;
+                const edge = stack.side === 'LEFT' ? o.offset : o.offset + o.width;
+                const at = (along: number, inward: number): [number, number] => [
+                  w.start[0] + w.dir[0] * along + w.inwardNormal[0] * inward,
+                  w.start[1] + w.dir[1] * along + w.inwardNormal[1] * inward,
+                ];
+                const tip = edge + sign * stack.length;
+                const barb = tip - sign * 0.1;
+                return { from: at(edge, 0.14), tip: at(tip, 0.14), barbs: [at(barb, 0.14 + 0.07), at(barb, 0.14 - 0.07)] };
+              })()
+            : null;
           return (
             <g key={o.id} data-testid="opening-plan" data-selected={activeOpeningId === o.id}>
               {activeOpeningId === o.id && <line x1={ax} y1={az} x2={bx} y2={bz} stroke="#059669" strokeWidth={0.2} strokeDasharray="0.08 0.04" />}
@@ -200,6 +216,18 @@ export function FloorPlanView() {
                   fill="rgba(201,100,58,0.15)"
                   stroke="#c9643a"
                   strokeWidth={0.02}
+                />
+              )}
+              {stack && stackPoints && (
+                <polyline
+                  data-testid="slide-stack"
+                  data-side={stack.side}
+                  points={[stackPoints.from, stackPoints.tip, stackPoints.barbs[0]!, stackPoints.tip, stackPoints.barbs[1]!].map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  stroke="#c9643a"
+                  strokeWidth={0.03}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               )}
             </g>
