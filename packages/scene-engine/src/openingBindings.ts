@@ -9,8 +9,8 @@
  *
  * Pure. The editor (`relevelForRoom`) and the server's fan-out to the room's other designs run this same function.
  */
-import { type CurtainRail, type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
-import { curtainOnRail, openingTakesCurtainRail, railAt, railHeight, railsOverlap } from './curtainRails';
+import { type CurtainRail, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { curtainOnRail, openingOfRail, railAt, railHeight, railsOverlap } from './curtainRails';
 import { itemDims } from './itemDims';
 import { isCurtain } from './mountRules';
 import { roomOpenings } from './openingProducts';
@@ -29,27 +29,6 @@ export type OpeningBindingNote =
 /** The least a rail is long, as `railForWindow` makes it. */
 const MIN_RAIL_LENGTH = 0.3;
 const EPS = 1e-9;
-
-const overlapOf = (a: { offset: number; width: number }, b: { offset: number; length: number }): number =>
-  Math.min(a.offset + a.width, b.offset + b.length) - Math.max(a.offset, b.offset);
-
-/**
- * The opening (window or outer-wall door) of `rooms.openings` a rail belongs to: the one on its wall with the largest span overlap,
- * or null with none (a rail over a deleted opening, or a free-standing one). Ties go to the earlier opening.
- */
-function openingOfRail(rail: CurtainRail, openings: readonly RoomOpening[]): RoomOpening | null {
-  let best: RoomOpening | null = null;
-  let most = 1e-6;
-  for (const w of openings) {
-    if (w.wallIndex !== rail.wallIndex) continue;
-    const o = overlapOf(w, rail);
-    if (o > most) {
-      most = o;
-      best = w;
-    }
-  }
-  return best;
-}
 
 export function reconcileOpeningBindings(
   oldRoom: BindingRoom | null,
@@ -74,7 +53,6 @@ export function reconcileOpeningBindings(
   // 2. Rails and curtains follow their window. Without the pre-edit room there is nothing to compare: never move a rail.
   const rails = scene.curtainRails ?? [];
   if (!oldRoom || rails.length === 0) return { scene: next, notes };
-  const oldRailOpenings = oldRoom.openings.filter((o) => openingTakesCurtainRail(o));
   const newById = new Map(newRoom.openings.map((o) => [o.id, o]));
   const walls = wallsOf(newRoom.floorPolygon);
 
@@ -95,7 +73,7 @@ export function reconcileOpeningBindings(
 
   const moved = new Map<string, { rail: CurtainRail; delta: number }>();
   rails.forEach((rail, index) => {
-    const before = openingOfRail(rail, oldRailOpenings);
+    const before = openingOfRail(rail, oldRoom.openings);
     const after = before ? newById.get(before.id) : undefined;
     // Same id, same wall, same type; a changed wall or type is a delete plus a new one: the rail stays.
     if (!before || !after || after.type !== before.type || after.wallIndex !== before.wallIndex) return;

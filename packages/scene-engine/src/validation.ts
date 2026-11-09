@@ -51,7 +51,7 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CURTAIN_RAIL_STANDOFF, openingTakesCurtainRail, railAt } from './curtainRails';
+import { CURTAIN_RAIL_STANDOFF, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
@@ -685,12 +685,15 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
       if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
         const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
         const half = p.dims.width / 2;
+        const curtainRail = railAt(scene.curtainRails, p.item.wallIndex, along);
         const onAWindow = room.openings.some(
           (o) =>
             openingTakesCurtainRail(o) &&
             o.wallIndex === p.item.wallIndex &&
             along + half > o.offset &&
-            o.offset + o.width > along - half,
+            o.offset + o.width > along - half &&
+            // A door counts only for a curtain on a rail over that door (a window's rail beside it keeps the window rule).
+            (o.type === 'WINDOW' || (curtainRail !== null && openingOfRail(curtainRail, room.openings)?.id === o.id)),
         );
         if (!onAWindow) {
           issues.push({

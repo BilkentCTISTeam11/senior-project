@@ -4,7 +4,7 @@
  *
  * Owner decisions (2026-10-28): a wall item keeps its RELATIVE position along its wall
  * (`f = along_old / L_old` from the wall's start, in the wall's own frame); a curtain follows the
- * window it hung in front of; a wall too short for an item keeps it centred (never deleted, the
+ * window (or, CV2-16g1b-3, the outer-wall door) it hung in front of; a wall too short for an item keeps it centred (never deleted, the
  * validator warns); a floor item standing against a wall (Q8) moves with that wall and slides
  * proportionally along it, every other floor item keeps its world position.
  */
@@ -16,6 +16,7 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { openingTakesCurtainRail } from './curtainRails';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
@@ -66,17 +67,26 @@ const ceilingKey = (room: RoomDocument) =>
 
 const normalizeAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** The window of `openings` on `wallIndex` that overlaps the span `[from, to]` most, or null. */
-function bestWindow(
+/**
+ * The opening a curtain hung over: the outer-wall DOOR (CV2-16g1b-3) whose span holds the curtain's centre, else the window of `openings`
+ * on `wallIndex` that overlaps the span `[from, to]` most, or null. A curtain over a door follows the door when the room is resized
+ * (the room form keeps opening offsets), as one over a window follows its window, so it stays on its rail.
+ */
+function bestRailOpening(
   openings: readonly RoomOpening[],
   wallIndex: number,
   from: number,
   to: number,
 ): RoomOpening | null {
+  const centre = (from + to) / 2;
   let best: RoomOpening | null = null;
   let bestOverlap = 0;
   for (const o of openings) {
-    if (o.type !== 'WINDOW' || o.wallIndex !== wallIndex) continue;
+    if (o.wallIndex !== wallIndex || !openingTakesCurtainRail(o)) continue;
+    if (o.type === 'DOOR') {
+      if (centre >= o.offset && centre <= o.offset + o.width) return o;
+      continue;
+    }
     const overlap = Math.min(to, o.offset + o.width) - Math.max(from, o.offset);
     if (overlap > bestOverlap) {
       best = o;
@@ -207,7 +217,7 @@ export function reprojectWallItems(
       wall = newWalls[item.wallIndex!]!;
       const oldAlong = alongWall(oldWall!, item.position.x, item.position.z);
       const link = CURTAIN_CATEGORIES.has(dims.categorySlug ?? '')
-        ? bestWindow(
+        ? bestRailOpening(
             oldRoom.openings,
             item.wallIndex!,
             oldAlong - dims.width / 2,

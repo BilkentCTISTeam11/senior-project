@@ -10,6 +10,7 @@ import {
   curtainOnRail,
   normaliseCurtainRails,
   openingHeadUnder,
+  openingOfRail,
   openingTakesCurtainRail,
   RAIL_CEILING_CLEARANCE,
   railAt,
@@ -18,6 +19,7 @@ import {
   railHeight,
   railOverOpening,
   railOverWindow,
+  railsOverlap,
   ROD_DROP,
 } from './curtainRails';
 import { resolveExterior, WINDOW_FILL_CURTAIN_FACTOR, windowFillLights } from './lighting';
@@ -28,11 +30,11 @@ import { type ProductDims, validateScene } from './validation';
 type Opening = RoomDocument['openings'][number];
 const door = (extra: Partial<Opening> = {}): Opening => ({ id: 'd', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'INWARD_LEFT', ...extra });
 const win = (extra: Partial<Opening> = {}): Opening => ({ id: 'w', wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE', ...extra });
-const roomOf = (openings: Opening[], ceilingHeight = 2.7): RoomDocument => ({
+const roomOf = (openings: Opening[], ceilingHeight = 2.7, length = 4): RoomDocument => ({
   schemaVersion: 1,
   source: 'CONFIGURATOR_RECT',
   originClass: 'C',
-  floorPolygon: rectangularRoomPolygon(4, 3),
+  floorPolygon: rectangularRoomPolygon(length, 3),
   ceilingHeight,
   openings,
   capturedObjects: [],
@@ -107,24 +109,85 @@ describe('rail over a door (railForOpening)', () => {
   });
 });
 
-describe('openingHeadUnder counts door heads', () => {
-  it('a rod over a door is never lower than the door head; a window rail spanning a door head is raised once', () => {
+describe('openingHeadUnder counts the head of the door a rail is over, nobody else\'s', () => {
+  it('a rod over a door is never lower than the door head', () => {
     const room = roomOf([door()]);
     const low: CurtainRail = { id: 'r', wallIndex: 0, offset: 1.35, length: 1.2, height: 1.0, mount: 'WALL' };
     expect(openingHeadUnder(low, room)).toBeCloseTo(2.1);
     expect(railHeight(low, room)).toBeCloseTo(2.1);
-    // A window at 0.9..2.1 beside a door: its rail (offset reaches 0.15 into the door span) must clear the door head.
+  });
+
+  it('a window rail beside a door is left alone: window head 1.9 m, door 0.1 m from the overhang, rail stays at 2.05 m', () => {
+    const w = win({ offset: 2.0, width: 1.2, sillHeight: 0.7 });
+    const beside = roomOf([w, door({ offset: 3.2 + 0.15 + 0.1 })], 2.7);
+    const rail = railForWindow(w, wallOf(beside), beside, 'rw');
+    expect(rail.height).toBeCloseTo(2.05);
+    expect(openingHeadUnder(rail, beside)).toBeCloseTo(1.9);
+    const normalised = normaliseCurtainRails(beside, { curtainRails: [rail] });
+    expect(normalised.curtainRails![0]).toEqual(rail);
+    // The door overlapping the overhang by 0.1 m does not raise it either (centre of the rail is not over the door).
+    const overlapping = roomOf([w, door({ offset: 3.2 + 0.05 })], 2.7);
+    expect(normaliseCurtainRails(overlapping, { curtainRails: [rail] }).curtainRails![0]!.height).toBeCloseTo(2.05);
+  });
+
+  it('a door rail lengthened to a neighbouring window still clears the door head under its centre', () => {
     const both = roomOf([win({ offset: 0.2, width: 1.2 }), door({ offset: 1.45 })]);
-    const winRail: CurtainRail = { id: 'rw', wallIndex: 0, offset: 0.05, length: 1.5, height: 1.5, mount: 'WALL' };
-    const first = normaliseCurtainRails(both, { curtainRails: [winRail] });
-    expect(first.curtainRails![0]!.height).toBeCloseTo(2.1);
-    // once: normalising again changes nothing
-    expect(normaliseCurtainRails(both, first)).toBe(first);
+    const rail: CurtainRail = { id: 'r', wallIndex: 0, offset: 1.3, length: 1.2, height: 1.0, mount: 'WALL' };
+    expect(openingHeadUnder(rail, both)).toBeCloseTo(2.1);
   });
 
   it('a plain OPENING head is not counted', () => {
     const room = roomOf([{ ...door(), type: 'OPENING' as const }]);
     expect(openingHeadUnder({ wallIndex: 0, offset: 1.35, length: 1.2 }, room)).toBeNull();
+  });
+});
+
+describe('who owns a rail (openingOfRail, railOverOpening)', () => {
+  const w = win({ offset: 2.0, width: 1.2 }); // 2.0 .. 3.2, rail 1.85 .. 3.35
+  const d = door({ offset: 3.45, width: 0.9 }); // 0.1 m past the rail's overhang
+  const near = door({ offset: 3.3, width: 0.9 }); // reaches 0.05 into the overhang, centre 3.75 outside
+  const room = roomOf([w, d], 2.7, 6);
+  const rail = railForOpening(w, wallOf(room), room, 'rw');
+
+  it('a door beside the window does not take the window rail; the window keeps it', () => {
+    expect(openingOfRail(rail, room.openings)).toBe(w);
+    expect(railOverOpening([rail], d, room.openings)).toBeNull();
+    expect(railOverOpening([rail], w, room.openings)).toBe(rail);
+    const overlapping = roomOf([w, near], 2.7, 6);
+    expect(openingOfRail(rail, overlapping.openings)).toBe(w);
+    expect(railOverOpening([rail], near, overlapping.openings)).toBeNull();
+    expect(railOverOpening([rail], near)).toBeNull();
+  });
+
+  it('a window next to a door rail does not take the door rail', () => {
+    const doorRail = railForOpening(d, wallOf(room), room, 'rd'); // 3.3 .. 4.5
+    expect(openingOfRail(doorRail, room.openings)).toBe(d);
+    expect(railOverOpening([doorRail], w, room.openings)).toBeNull();
+    expect(railOverOpening([doorRail], d, room.openings)).toBe(doorRail);
+    // without siblings a window still has the rail it overlaps, as always
+    expect(railOverOpening([doorRail], win({ offset: 2.2, width: 1.2 }))).toBe(doorRail);
+  });
+
+  it('the window wins when both centres lie on a long rail, and an orphan window rail stays the window\'s', () => {
+    const long: CurtainRail = { id: 'l', wallIndex: 0, offset: 1.0, length: 4.0, height: 2.4, mount: 'WALL' };
+    expect(openingOfRail(long, room.openings)).toBe(w);
+    expect(openingOfRail(rail, [d])).toBeNull();
+    expect(openingOfRail(rail, [w, door({ id: 'd2', offset: 2.6, width: 0.4, wallIndex: 1 })])).toBe(w);
+  });
+
+  it('two windows on one rail: both still find it (their old rule)', () => {
+    const w2 = win({ id: 'w2', offset: 3.0, width: 0.8 });
+    const two = roomOf([w, w2], 2.7, 6);
+    expect(railOverOpening([rail], w2, two.openings)).toBe(rail);
+  });
+
+  it('a new door rail beside a window rail is trimmed short of it', () => {
+    const doorRail = railForOpening(d, wallOf(room), room, 'rd', 'WALL', [rail]); // wants 3.3 .. 4.5, window rail ends at 3.35
+    expect(doorRail.offset).toBeCloseTo(3.35);
+    expect(doorRail.offset + doorRail.length).toBeCloseTo(4.5);
+    expect(railsOverlap(rail, doorRail)).toBe(false);
+    const left = railForOpening(w, wallOf(room), room, 'rw2', 'WALL', [doorRail]);
+    expect(left.offset + left.length).toBeCloseTo(3.35); // window path untouched
   });
 });
 
@@ -222,5 +285,51 @@ describe('daylight: a curtain over a door', () => {
     const bare = windowFillLights(hole, { ...base, curtainRails: [], items: [] }, sun, { max: 6 })[0]!;
     const curtained = windowFillLights(hole, base, sun, { max: 6, curtains })[0]!;
     expect(curtained.intensity).toBeCloseTo(bare.intensity);
+  });
+});
+
+describe('a door beside a window on the same wall', () => {
+  const w = win({ offset: 2.0, width: 1.2 }); // rail 1.85 .. 3.35
+  const d = door({ offset: 3.45, width: 0.9 });
+  const room = roomOf([w, d], 2.7, 6);
+  const wallRail = railForOpening(w, wallOf(room), room, 'rw');
+  const products = new Map([['curtain', curtainDims(2.0)]]);
+  const hung = (): SceneDocument => ({ ...emptyScene('room'), curtainRails: [wallRail], items: [curtainItem('c', 2.6, wallRail.height - 2.5)] });
+
+  it('bindings: the window moves its own rail; door edits move no rail and leave the scene as it was', () => {
+    const s = hung();
+    const movedWindow = reconcileOpeningBindings(room, { ...room, openings: [{ ...w, offset: 2.4 }, d] }, s, products);
+    expect(movedWindow.scene.curtainRails![0]!.offset).toBeCloseTo(wallRail.offset + 0.4);
+    for (const patch of [{ offset: 3.7 }, { width: 1.3 }, { sillHeight: 0.2 }]) {
+      expect(reconcileOpeningBindings(room, { ...room, openings: [w, { ...d, ...patch }] }, s, products).scene).toBe(s);
+    }
+    expect(reconcileOpeningBindings(room, { ...room, openings: [w] }, s, products).scene).toBe(s);
+  });
+
+  it('the rail of the window removed with the door beside it still orphans, never follows the door', () => {
+    const s = hung();
+    expect(reconcileOpeningBindings(room, { ...room, openings: [d] }, s, products).scene).toBe(s);
+  });
+
+  it('daylight: a curtain on the window rail dims the window fill, not an open or glazed door beside it', () => {
+    const sun = resolveExterior({ preset: 'DAYLIGHT', fixtureItemId: null, exterior: { azimuth: 0, elevation: 45, intensity: 1, colorTemp: 3000 } });
+    const big = { ...room, floorPolygon: rectangularRoomPolygon(8, 6) };
+    const s = hung();
+    const curtains = new Map([['c', 2.0]]);
+    const bare = (o: Parameters<typeof windowFillLights>[3]) => windowFillLights(big, { ...s, curtainRails: [], items: [] }, sun, o);
+    const open = { max: 6, openDoors: { d: true } };
+    const withCurtain = windowFillLights(big, s, sun, { ...open, curtains });
+    const without = bare(open);
+    expect(withCurtain.find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(without.find((f) => f.openingId === 'd')!.intensity);
+    expect(withCurtain.find((f) => f.openingId === 'w')!.intensity).toBeCloseTo(without.find((f) => f.openingId === 'w')!.intensity * WINDOW_FILL_CURTAIN_FACTOR);
+  });
+
+  it('validation: a curtain that touches only the door still warns when it hangs on the window rail', () => {
+    const narrow = new Map([['curtain', curtainDims(0.2)]]);
+    const s: SceneDocument = { ...emptyScene('room'), curtainRails: [wallRail], items: [curtainItem('c', 3.35, 0.15)] };
+    const touching = { ...room, openings: [w, { ...d, offset: 3.4 }] };
+    const codes = validateScene(touching, s, narrow, { skipWalkway: true }).issues.map((i) => i.code);
+    expect(codes).toContain('CURTAIN_NOT_ON_WINDOW');
+    expect(codes).not.toContain('CURTAIN_NOT_ON_RAIL');
   });
 });
