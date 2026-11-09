@@ -777,3 +777,28 @@ On "Evim":
 2. Change the winder count and the railing type, and watch 3B follow.
 3. Undo the preset.
 4. Every card is understandable without the terms.
+
+## g4. Rev 2 (architect review, Sonnet) — overrides g1–g3
+- **R1 Re-render.** `HomeDollhouse` memo keys on `home.updatedAt` and ignores a draft home that keeps the same updatedAt.
+  Fix: an optional `draft?: { rev }` prop included in the memo key; the editor and the embed bump `rev` on each change.
+  Acceptance test: changing a stair parameter changes the rendered stair mesh.
+- **R2 Camera.** Framing comes from stable inputs (the stair's lower/upper spaces and floor heights), recomputed only
+  when the space pair changes or on Sıfırla. Test: parameter edits leave the frame unchanged.
+- **R3 Cost.** scene-engine splits into `homeDollhouseRooms(input)` (memoised on updatedAt) and
+  `homeDollhouseStairs(input, roomsCtx)`; `homeDollhouse` stays their composition. The component rebuilds only the stair
+  geometries on a draft and disposes the stale ones. 150 ms debounce with a trailing send; only the latest draft is
+  posted.
+- **R4 Protocol.** Host → web `homeStair/draft { rev, connectionId: string | null, params, spaceAId, spaceBId }` and web →
+  host `homeStair/draftApplied { rev }` in both protocol copies, with tests. 32 KB limit before parsing. Params are
+  validated with `StairParamsSchema` in the embed; spaces must exist in the fetched home; a connectionId must be a STAIR
+  of that home. `usePanelBridge` handles `draftApplied`.
+- **R5 Embed.** Draft state is merged into the fetched home in a memo (a refetch keeps the draft). `?editor=1`: no level
+  tabs, the lower level forced plus the upper level shown, no `homeRoom/selected`. The host sends the latest draft once
+  after `ready`. The draft is reset on host/back and unmount. The embed never writes.
+- **R6 Undo.** The reducer gains a 10-deep history: `applyPreset` pushes, `undo` pops; both pure. Preset 5 waits for
+  P3-6f.
+- **R7 Phone.** The 3B WebView lives in the pinned portrait area only (landscape keeps Plan); it is mounted lazily on the
+  first 3B tap and kept mounted; dpr capped at 2; memory and heat are checked in E25.
+- **R8 Security.** The draft carries no URL or path; nothing in it is trusted beyond the schema and the home check.
+- **Parts (rev 2):** g1 engine (rooms/stairs split, presets, undo, stable focus) · g2 web (draft rev prop, 3B in the
+  editor, cards, help, presets) · g3 embed + protocol both sides · g4 phone.
