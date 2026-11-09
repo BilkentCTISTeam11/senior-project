@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const migration = readFileSync(resolve(__dirname, '../../prisma/migrations/20261109120000_ai_chat_core/migration.sql'), 'utf8');
+const migration = readFileSync(resolve(__dirname, '../../prisma/migrations/20261110090000_ai_chat_core/migration.sql'), 'utf8');
 const schema = readFileSync(resolve(__dirname, '../../prisma/schema.prisma'), 'utf8');
 
 describe('AI-25 chat data contract', () => {
