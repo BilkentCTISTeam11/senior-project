@@ -271,3 +271,41 @@ Voids (P3-6d), handrails, winders, outdoor stairs (P3-9), scan seeding (LV).
 ## c4. Phone test (E21)
 On "Evim": open the stair from the card, switch U → L → U, change the riser count, nudge and rotate, save; the plan
 and the dollhouse follow. Add a second stair between two other rooms, then delete it.
+
+## c5. Rev 2 (architect review, Sonnet) — overrides c1–c4
+- **R1/R2/R3 Engine.** New `minAreaRect(polygon)` (rotating-edge method). The space polygon is its room polygon
+  through `spaceToHome`. Fitting works on the footprint, not the origin: lay out at origin [0,0] / direction 0, take
+  the footprint's oriented bounds, rotate to the rectangle's long axis, translate the footprint centre to the rectangle
+  centre (0.10 m inset from one short side), return `{ origin, direction, fits }`. Signature
+  `fitStair(params, polygon, lowerY, upperY)`. `fits`: every footprint vertex and edge midpoint inside (or within
+  0.02 m of) the polygon. `rotateStair` rotates about the footprint centre; `nudgeStair` moves `origin`; `flipTurn`
+  keeps the footprint centre. Quarter turns are π/2. Tests: U centred in the 3 × 1.64 m hall; a straight stair with
+  explicit numbers that does not fit; rotate/flip keep the centre; concave polygon.
+- **R4 Defaults.** `riserCount` clamped 2–40; L/U `flightSplit` within 1…n−1; STRAIGHT defaults carry no L/U fields;
+  switching to L/U drops `steps`.
+- **Shared editor state.** `scene-engine/src/stairEditor.ts`: a pure reducer (draft params, spaces, dirty check vs the
+  stored row, set type, steppers with schema clamps, steps rows add/remove/edit, fit/nudge/rotate/flip, validation via
+  `StairParamsSchema`, warnings via `stairWarnings`, upper-space check: warn when the top edge is outside the upper
+  space polygon). Mobile and web both use it.
+- **R5 API.** Client wrappers `addStair`, `updateStair`, `deleteStair` in mobile `homeCapture.api.ts` (generated client)
+  and web `homes.api.ts`. Error mapping: 422 `STAIR_PARAMS` (field path), 422 `STAIR_FLOOR_HEIGHT`, 400
+  `CONNECTION_INVALID`, 404 (deleted elsewhere → close the editor and reload), 409 HOME_CHANGED (reload, keep the
+  draft). DELETE takes the home lock but no `baseUpdatedAt`; last write wins. A second stair between the same pair is
+  allowed with a warning. The home detail is refetched after every write.
+- **R6 Mobile.** `HomeFloorPlan` gains a controlled `levelId?`, `onPlanPress?(point)` and draws a draft by receiving a
+  memoised `home` copy whose STAIR connection is replaced. The editor shows the lower level with an "Üst kat" toggle
+  that shows the upper level with the opening. Steppers only (no keyboard), so the pinned plan stays visible.
+  `onMultiTouch` scroll lock and 44 pt targets kept.
+- **R7 Web.** `HomePlanSvg` gains `onPlanPoint` (inverse SVG transform) and the same draft override. The editor panel
+  reuses the page's dialog pattern with its own focus trap and Escape (confirm when dirty).
+- **R8 Cases.** "Merdiven ekle" disabled with a reason when fewer than two levels have placed rooms. Pickers exclude
+  unplaced and invalid spaces (with a note). Non-adjacent levels are allowed (comfort warnings apply). At 40 risers
+  with a riser above 0.25 m: error "Bu yükseklik için basamak sayısı yetmiyor". Steps mode: collapsed list, max 40 rows,
+  per-row schema limits, last row's going optional, sum vs level difference shown. A STAIR without params: "Ölçüleri
+  gir" opens with defaults + auto fit. The card order is stable after a PATCH reorders A/B.
+- **R9 i18n/a11y.** Keys under `homes.stairs.*` in TR and EN, warning texts per `StairWarningCode`. Type control is a
+  radio group; steppers expose increment/decrement actions; the warning list is a polite live region; arrow buttons
+  give the keyboard/screen-reader path for placement.
+- **Parts (rev 2).** c1 engine (minAreaRect, defaults, fit, nudge/rotate/flip, stairEditor reducer); c2a mobile
+  (API wrappers, card, editor without plan: spaces, type, steppers, warnings, save/delete); c2b mobile (plan preview,
+  tap, fit/nudge/rotate/flip, upper toggle, steps mode); c3 web (all of it).
