@@ -1,6 +1,7 @@
 import { rotateY, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { ensureCounterClockwise } from './polygon';
+import { buildWinders, winderPlan, type StairWinder } from './stairWinders';
 
 /**
  * P3-6 a2: parametric stair geometry in the home frame (x, z in metres; y up).
@@ -49,6 +50,8 @@ export interface StairFlight {
   /** Treads and flats in order along the flight (no nosing) with their top height; used for the stringers. */
   profile: { u0: number; u1: number; y: number }[];
 }
+/** P3-6e: winders replace the quarter-turn landings (see `stairWinders.ts`). */
+export type { StairWinder };
 export type StairLandingKind = 'BOTTOM' | 'MID' | 'FLAT' | 'TOP';
 export interface StairLanding {
   polygon: Vec2[];
@@ -64,8 +67,10 @@ export interface StairLayout {
   arrow: Vec2[];
   /** The edge where the stair meets the upper floor (last riser face across the width). */
   topEdge: [Vec2, Vec2] | null;
-  /** Every riser's rise, flight by flight. */
+  /** Every riser's rise, flight by flight (winder risers in between). */
   rises: number[];
+  /** P3-6e: pie-shaped winder treads in walking order; empty without winders (then L/U have a MID landing). */
+  winders: StairWinder[];
 }
 
 export type StairWarningCode =
@@ -77,6 +82,10 @@ export type StairWarningCode =
   | 'RISER_UNEVEN'
   | 'RISER_COUNT'
   | 'RISE_INVALID'
+  /** P3-6e: a winder's narrow end (chord at the core) is under 0.10 m (value = m). */
+  | 'WINDER_NARROW'
+  /** P3-6e: a winder's going on the walking line is under 0.27 m (value = m). */
+  | 'WINDER_GOING'
   /** P3-6d: the derived stairwell opening overlaps a wall body or structure of an upper room (value = m²); a structural engineer must check. */
   | 'STAIRWELL_UNDER_WALL';
 export interface StairWarning {
@@ -111,12 +120,15 @@ function resolveFlights(p: StairInput, lowerY: number, upperY: number): FlightSp
   }
   const n = Math.max(1, Math.round(p.riserCount));
   const rise = (upperY - lowerY) / n;
+  const wp = winderPlan(p);
   const flight = (count: number): FlightSpec => ({
     rises: Array<number>(count).fill(rise),
     goings: Array<number>(Math.max(0, count - 1)).fill(p.treadDepth),
     flats: Array<number>(Math.max(0, count - 1)).fill(0),
   });
   if (p.type === 'STRAIGHT' || n < 2) return [flight(n)];
+  // Winders: flight 1 has one riser more than its n1 (the shared first-winder riser); see stairWinders.ts.
+  if (wp) return [flight(wp.n1 + 1), flight(wp.n2)];
   const split = clamp(Math.round(p.flightSplit ?? n / 2), 1, n - 1);
   return [flight(split), flight(n - split)];
 }
@@ -207,7 +219,7 @@ const validRise = (lowerY: number, upperY: number): boolean => Number.isFinite(l
 
 /** An invalid level difference (below 0.10 m or not finite) gives an empty layout; `stairWarnings` reports RISE_INVALID. */
 export function stairLayout(params: StairInput, lowerY: number, upperY: number): StairLayout {
-  if (!validRise(lowerY, upperY)) return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [] };
+  if (!validRise(lowerY, upperY)) return { flights: [], landings: [], footprint: [], arrow: [], topEdge: null, rises: [], winders: [] };
   const specs = resolveFlights(params, lowerY, upperY);
   const w = params.width;
   const hw = w / 2;
@@ -221,6 +233,9 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
   const pt1 = frame(origin, d, turnSide); // positive lat = the turn side
   const landings: StairLanding[] = [];
   const flights: StairFlight[] = [];
+  const wp = winderPlan(params);
+  const riseEach = (upperY - lowerY) / Math.max(1, Math.round(params.riserCount));
+  let winders: StairWinder[] = [];
 
   const b1 = buildFlight(origin, d, turnSide, lowerY, specs[0]!, w, nosing);
   flights.push(b1.flight);
@@ -240,12 +255,23 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
     topEdgeAt = pt1;
     topEdgeU = b1.endU;
   } else {
-    const depth = Math.max(params.landingDepth ?? w, w); // never narrower than the flights
+    const wGap = Math.max(params.flightGap ?? 0.2, 0.2); // U winders need a well of at least 0.20
+    const depth = wp ? (params.type === 'L' ? w : w + wGap / 2) : Math.max(params.landingDepth ?? w, w); // never narrower than the flights
     const uL = b1.endU;
     const uM = uL + depth / 2;
-    const midY = b1.endY;
+    let midY = b1.endY;
+    let arc: Vec2[] = [];
+    if (wp && params.type === 'L') {
+      const r = buildWinders({
+        pivot: pt1(uL, hw), eIn: [-turnSide[0], -turnSide[1]], eOut: d, sMin: 0, sMax: w, tMax: w,
+        perQuarter: wp.perQuarter, quarters: 1, rho: params.landing?.innerRadius ?? 0.15, walkRadius: w / 2, y0: b1.endY, rise: riseEach,
+      });
+      winders = r.winders;
+      arc = r.arc;
+      midY = winders[winders.length - 1]!.y;
+    }
     if (params.type === 'L') {
-      landings.push({ polygon: rectPoly(pt1, uL, uL + depth, -hw, hw), y: midY, kind: 'MID' });
+      if (!wp) landings.push({ polygon: rectPoly(pt1, uL, uL + depth, -hw, hw), y: midY, kind: 'MID' });
       const start2 = pt1(uM, hw);
       const b2 = buildFlight(start2, turnSide, d, midY, specs[1]!, w, nosing);
       b2.flight.baseY = lowerY;
@@ -265,13 +291,22 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
           pt1(a1, -hw), pt1(b1u, -hw), pt1(b1u, hw), pt1(b2u, hw), pt1(b2u, hw + len2), pt1(a2, hw + len2), pt1(a2, hw), pt1(a1, hw),
         ]),
       );
-      arrow = [pt1(-bl, 0), pt1(uM, 0), pt1(uM, hw + b2.endU)];
+      arrow = wp ? [pt1(-bl, 0), ...arc, pt1(uM, hw + b2.endU)] : [pt1(-bl, 0), pt1(uM, 0), pt1(uM, hw + b2.endU)];
       topEdgeAt = frame(start2, turnSide, d);
       topEdgeU = b2.endU;
     } else {
-      const gap = params.flightGap ?? 0.1;
+      const gap = wp ? wGap : params.flightGap ?? 0.1;
       const latFar = hw + gap + w; // = 3w/2 + gap
-      landings.push({ polygon: rectPoly(pt1, uL, uL + depth, -hw, latFar), y: midY, kind: 'MID' });
+      if (wp) {
+        const S = w + gap / 2;
+        const r = buildWinders({
+          pivot: pt1(uL, hw + gap / 2), eIn: [-turnSide[0], -turnSide[1]], eOut: d, sMin: -S, sMax: S, tMax: S,
+          perQuarter: wp.perQuarter, quarters: 2, rho: gap / 2, walkRadius: gap / 2 + w / 2, y0: b1.endY, rise: riseEach,
+        });
+        winders = r.winders;
+        arc = r.arc;
+        midY = winders[winders.length - 1]!.y;
+      } else landings.push({ polygon: rectPoly(pt1, uL, uL + depth, -hw, latFar), y: midY, kind: 'MID' });
       const lat2 = w + gap;
       const start2 = pt1(uL, lat2);
       const dir2: Vec2 = [-d[0], -d[1]];
@@ -289,14 +324,16 @@ export function stairLayout(params: StairInput, lowerY: number, upperY: number):
           pt1(a1, -hw), pt1(uL + depth, -hw), pt1(uL + depth, latFar), pt1(a2, latFar), pt1(a2, hw + gap), pt1(uL, hw + gap), pt1(uL, hw), pt1(a1, hw),
         ]),
       );
-      arrow = [pt1(-bl, 0), pt1(uL + depth / 2, 0), pt1(uL + depth / 2, lat2), pt1(uL - b2.endU, lat2)];
+      arrow = wp
+        ? [pt1(-bl, 0), ...arc, pt1(uL - b2.endU, lat2)]
+        : [pt1(-bl, 0), pt1(uL + depth / 2, 0), pt1(uL + depth / 2, lat2), pt1(uL - b2.endU, lat2)];
       topEdgeAt = frame(start2, dir2, turnSide);
       topEdgeU = b2.endU;
     }
   }
   const topEdge: [Vec2, Vec2] | null = [topEdgeAt(topEdgeU, -hw), topEdgeAt(topEdgeU, hw)];
-  const rises = specs.flatMap((s) => s.rises);
-  return { flights, landings, footprint, arrow, topEdge, rises };
+  const rises = wp ? [...specs[0]!.rises, ...Array<number>(wp.count - 1).fill(riseEach), ...specs[1]!.rises] : specs.flatMap((s) => s.rises);
+  return { flights, landings, footprint, arrow, topEdge, rises, winders };
 }
 
 /**
@@ -309,7 +346,10 @@ export function stairWarnings(params: StairInput, lowerY: number, upperY: number
   if (!validRise(lowerY, upperY)) return [{ code: 'RISE_INVALID', value: upperY - lowerY }];
   const specs = resolveFlights(params, lowerY, upperY);
   const out: StairWarning[] = [];
+  const wp = winderPlan(params);
   const rises = specs.flatMap((s) => s.rises);
+  // The risers between the winders (the first winder's riser is flight 1's last one).
+  if (wp) rises.push(...Array<number>(wp.count - 1).fill((upperY - lowerY) / Math.max(1, Math.round(params.riserCount))));
   const goings = specs.flatMap((s) => s.goings);
   const maxRise = Math.max(...rises);
   const minRise = Math.min(...rises);
@@ -355,6 +395,15 @@ export function stairWarnings(params: StairInput, lowerY: number, upperY: number
   if (spread > 0.01 + EPS) out.push({ code: 'RISER_UNEVEN', value: spread });
   const sum = rises.reduce((a, b) => a + b, 0);
   if (Math.abs(sum - (upperY - lowerY)) > 0.05 + EPS) out.push({ code: 'RISER_COUNT', value: sum });
+  if (wp) {
+    const ws = stairLayout(params, lowerY, upperY).winders;
+    if (ws.length > 0) {
+      const narrow = Math.min(...ws.map((x) => x.narrowEnd));
+      if (narrow < 0.1 - EPS) out.push({ code: 'WINDER_NARROW', value: narrow });
+      const going = Math.min(...ws.map((x) => x.walkingGoing));
+      if (going < 0.27 - EPS) out.push({ code: 'WINDER_GOING', value: going });
+    }
+  }
   return out;
 }
 
@@ -395,6 +444,7 @@ class MeshBuilder {
   /** Rectangle polygon (4 plan points) as a slab: top at y, bottom at y - thickness (0 = top face only). */
   slab(poly: readonly Vec2[], y: number, thickness: number): void {
     const top = poly.map((p): V3 => [p[0], y, p[1]]);
+    if (poly.length !== 4) return this.convexSlab(poly, y, thickness);
     this.quad(top[0]!, top[1]!, top[2]!, top[3]!, [0, 1, 0]);
     if (thickness <= 0) return;
     const yb = y - thickness;
@@ -407,6 +457,32 @@ class MeshBuilder {
       const mx = (poly[i]![0] + poly[j]![0]) / 2 - cx;
       const mz = (poly[i]![1] + poly[j]![1]) / 2 - cz;
       this.quad(top[i]!, top[j]!, bot[j]!, bot[i]!, [mx, 0, mz]);
+    }
+  }
+
+  /** A convex polygon (any vertex count) as a slab, fan-triangulated; top at y, bottom at y - thickness (0 = top only). */
+  convexSlab(poly: readonly Vec2[], y: number, thickness: number): void {
+    const fan = (yy: number, up: boolean) => {
+      const base = this.positions.length / 3;
+      for (const p of poly) {
+        this.positions.push(p[0], yy, p[1]);
+        this.normals.push(0, up ? 1 : -1, 0);
+        this.uvs.push(p[0], p[1]);
+      }
+      for (let i = 1; i < poly.length - 1; i++) {
+        // The polygon is counter-clockwise in (x, z); that faces down in y-up, so the top face reverses the fan.
+        if (up) this.indices.push(base, base + i + 1, base + i);
+        else this.indices.push(base, base + i, base + i + 1);
+      }
+    };
+    fan(y, true);
+    if (thickness <= 0) return;
+    fan(y - thickness, false);
+    const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+    const cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+    for (let i = 0; i < poly.length; i++) {
+      const j = (i + 1) % poly.length;
+      this.quad([poly[i]![0], y, poly[i]![1]], [poly[j]![0], y, poly[j]![1]], [poly[j]![0], y - thickness, poly[j]![1]], [poly[i]![0], y - thickness, poly[i]![1]], [(poly[i]![0] + poly[j]![0]) / 2 - cx, 0, (poly[i]![1] + poly[j]![1]) / 2 - cz]);
     }
   }
 
@@ -456,6 +532,30 @@ export function stairMesh(layout: StairLayout, params: Pick<StairInput, 'width' 
       }
     }
   }
+  // Winders: tread (a slab when open), the riser in front (the first one is flight 1's last riser), outer side faces down to
+  // the lower floor and the inner (core) face.
+  const base0 = layout.flights[0]?.baseY ?? 0;
+  layout.winders.forEach((wd, j) => {
+    m.slab(wd.polygon, wd.y, open ? TREAD_THICKNESS : 0);
+    const cx = wd.polygon.reduce((s, p) => s + p[0], 0) / wd.polygon.length;
+    const cz = wd.polygon.reduce((s, p) => s + p[1], 0) / wd.polygon.length;
+    const v = (p: Vec2, y: number): V3 => [p[0], y, p[1]];
+    if (!open && j > 0) {
+      const [a, b] = wd.riser;
+      const rise = wd.y - layout.winders[j - 1]!.y;
+      const pc = layout.winders[j - 1]!.polygon;
+      const px = pc.reduce((s, p) => s + p[0], 0) / pc.length;
+      const pz = pc.reduce((s, p) => s + p[1], 0) / pc.length;
+      m.quad(v(a, wd.y - rise), v(b, wd.y - rise), v(b, wd.y), v(a, wd.y), [px - cx, 0, pz - cz]);
+    }
+    for (let i = 0; i + 1 < wd.outer.length; i++) {
+      const a = wd.outer[i]!;
+      const b = wd.outer[i + 1]!;
+      m.quad(v(a, base0), v(b, base0), v(b, wd.y), v(a, wd.y), [(a[0] + b[0]) / 2 - cx, 0, (a[1] + b[1]) / 2 - cz]);
+    }
+    const [ia, ib] = wd.inner;
+    m.quad(v(ia, base0), v(ib, base0), v(ib, wd.y), v(ia, wd.y), [wd.pivot[0] - cx, 0, wd.pivot[1] - cz]);
+  });
   for (const l of layout.landings) m.slab(l.polygon, l.y, l.kind === 'MID' ? LANDING_THICKNESS : 0);
   return m.build();
 }

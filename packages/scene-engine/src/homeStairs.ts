@@ -162,7 +162,16 @@ function lowerPlanStair(s: HomeStair): PlanStair | null {
   let breakLine: [Vec2, Vec2] | null = null;
   layout.flights.forEach((f, fi) => {
     // Between two flights sits the mid landing, at the height flight 1 ends on.
-    if (fi > 0 && breakLine === null) {
+    if (fi > 0 && layout.winders.length > 0) {
+      // P3-6e: the winders sit between the flights; each one's front riser is a tread line (the first is flight 1's last riser, full width).
+      const prev = layout.flights[fi - 1]!;
+      layout.winders.forEach((wd, j) => {
+        const dashed = breakLine !== null;
+        const [a, b] = j === 0 ? edge(prev, prev.risers[prev.risers.length - 1]!.u) : wd.riser;
+        if (breakLine === null && wd.y >= limit) breakLine = [a, b];
+        treadLines.push({ a, b, dashed });
+      });
+    } else if (fi > 0 && breakLine === null) {
       const prev = layout.flights[fi - 1]!;
       const last = prev.risers[prev.risers.length - 1]!;
       if (last.y1 >= limit) breakLine = edge(prev, last.u);

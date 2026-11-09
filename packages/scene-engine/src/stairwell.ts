@@ -131,6 +131,12 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   for (const l of layout.landings) {
     if ((l.kind === 'MID' || l.kind === 'FLAT') && under(l.y)) pieces.push([toRing(l.polygon)]);
   }
+  // P3-6e: winders join the union under the same headroom rule, with their core (pivot + chord) so no hole stays inside.
+  for (const wd of layout.winders) {
+    if (!under(wd.y)) continue;
+    pieces.push([toRing(wd.polygon)]);
+    pieces.push([toRing(ensureCounterClockwise([wd.pivot, wd.inner[0], wd.inner[1]]))]);
+  }
   if (pieces.length === 0) return [];
   // U stair: fill the flight gap over the span where both flights are cut, so no floor sliver stays between them.
   if (layout.flights.length === 2) {
