@@ -9,7 +9,7 @@ import {
 import { railForWindow, railHeight } from './curtainRails';
 import {
   openingCollisionVolumes,
-  openingFrameFootprint,
+  OPENING_FRAME_DEPTH,
   windowHasSillLedge,
   WINDOW_SILL_HEIGHT,
   WINDOW_SILL_INWARD_REACH,
@@ -23,6 +23,9 @@ import { openingProductRuleIssues, type ProductDims } from './validation';
  * size, width = nominal (no sideways denizlik overhang) and height = nominal + 0.02, with the spec sill 0.90. A curtain rail over a fitted
  * 1.2 / 1.5 / 1.8 m window is therefore exactly 1.50 / 1.80 / 2.10 m, and the engine's own collision ledge (`openingCollisionVolumes`) is the only ledge
  * (the GLB is not a collision source), so nothing is counted twice.
+ *
+ * The outer sizes below (width = nominal, height = nominal + 0.02) are `g2aOuterSize` of the catalogue tables; this package does not depend on
+ * `@keyif/catalog-manifest`, so the same sizes are pinned in `opening-g2a.test.ts` ("pins the outer sizes the engine tests rely on").
  */
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -106,24 +109,26 @@ describe('PVC windows fitted into an opening (CV2-16g2a)', () => {
     const rails = [1.2, 1.5, 1.8].map((width) => {
       const w = WINDOWS.find((x) => x.width === width)!;
       const o = fitted(w);
-      return railForWindow(o, wall, room, 'r');
+      // the opening is part of the room, so the rail height goes through `windowHeadUnder` (the head of the window under it)
+      return { w, o, rail: railForWindow(o, wall, { ...room, openings: [o] }, 'r') };
     });
-    expect(rails.map((r) => r.length)).toEqual([
+    expect(rails.map(({ rail }) => rail.length)).toEqual([
       expect.closeTo(1.5, 9),
       expect.closeTo(1.8, 9),
       expect.closeTo(2.1, 9),
     ]);
-    // the rail starts 0.15 m before the window and is raised to the head of the fitted window (sill + outer height + overhang)
-    for (const [i, width] of [1.2, 1.5, 1.8].entries()) {
-      const w = WINDOWS.find((x) => x.width === width)!;
-      const o = fitted(w);
-      expect(rails[i]!.offset).toBeCloseTo(o.offset - 0.15, 9);
-      expect(railHeight(rails[i]!, room)).toBeCloseTo(0.9 + w.nominalHeight + 0.02 + 0.15, 9);
+    // the rail starts 0.15 m before the window and sits 0.15 m above the head of the fitted window (sill + outer height)
+    for (const { w, o, rail } of rails) {
+      expect(rail.offset).toBeCloseTo(o.offset - 0.15, 9);
+      const head = 0.9 + w.nominalHeight + 0.02;
+      expect(rail.height).toBeCloseTo(head + 0.15, 9);
+      expect(railHeight(rail, { ...room, openings: [o] })).toBeCloseTo(head + 0.15, 9);
     }
   });
 
   it('the narrow 0.9 m vasistas gets a 1.20 m rail (window width + 0.30)', () => {
-    const rail = railForWindow(fitted(WINDOWS[1]), wall, room, 'r');
+    const o = fitted(WINDOWS[1]);
+    const rail = railForWindow(o, wall, { ...room, openings: [o] }, 'r');
     expect(rail.length).toBeCloseTo(1.2, 9);
   });
 
@@ -135,7 +140,12 @@ describe('PVC windows fitted into an opening (CV2-16g2a)', () => {
       expect(volumes).toHaveLength(2);
       const [frame, sill] = volumes;
       // volume 1: the frame, the opening's own footprint over its whole height band
-      expect(frame).toEqual(openingFrameFootprint(wall, o));
+      const frameAlong = frame!.corners.map((p) => p[0]);
+      expect(Math.max(...frameAlong) - Math.min(...frameAlong)).toBeCloseTo(o.width, 9);
+      expect(Math.max(...frame!.corners.map((p) => p[1] - wall.start[1]))).toBeCloseTo(
+        OPENING_FRAME_DEPTH,
+        9,
+      );
       expect(frame!.vMin).toBeCloseTo(0.9, 9);
       expect(frame!.vMax).toBeCloseTo(0.9 + o.height, 9);
       // volume 2: the 3 cm ledge directly under the sill, 4 cm wider on each side, reaching WINDOW_SILL_INWARD_REACH into the room
@@ -160,31 +170,50 @@ describe('PVC windows fitted into an opening (CV2-16g2a)', () => {
       swing: 'INWARD_LEFT',
     };
     expect(windowHasSillLedge(door)).toBe(false);
-    expect(openingCollisionVolumes(wall, door)).toEqual([openingFrameFootprint(wall, door)]);
+    const volumes = openingCollisionVolumes(wall, door);
+    expect(volumes).toHaveLength(1);
+    expect(volumes[0]!.vMin).toBe(0);
+    expect(volumes[0]!.vMax).toBeCloseTo(2.22, 9);
+    expect(Math.max(...volumes[0]!.corners.map((p) => p[1] - wall.start[1]))).toBeCloseTo(
+      OPENING_FRAME_DEPTH,
+      9,
+    );
   });
 
-  it('a fitted PVC window raises no OPENING_PRODUCT_* warning (the GLB denizlik and the engine ledge are not counted twice)', () => {
-    for (const w of WINDOWS) {
-      const o = fitted(w);
-      const dims: ProductDims = {
-        productId: 'pvc',
-        width: w.width,
-        height: w.nominalHeight + 0.02,
-        depth: 0.16,
-        anchorType: 'WALL',
-        categorySlug: 'pencere',
-        openingSpec: { ...spec(w.operation), width: w.width, height: w.nominalHeight + 0.02 },
-      };
-      const scene: SceneDocument = {
-        ...emptyScene('room'),
-        openings: [{ openingId: o.id, productId: 'pvc' }],
-      };
-      const issues = openingProductRuleIssues(
-        { ...room, openings: [o] },
-        scene,
-        new Map([['pvc', dims]]),
-      );
-      expect(issues.map((i) => i.code)).toEqual([]);
-    }
+  const productDims = (w: (typeof WINDOWS)[number]): ProductDims => ({
+    productId: 'pvc',
+    width: w.width,
+    height: w.nominalHeight + 0.02,
+    depth: 0.16,
+    anchorType: 'WALL',
+    categorySlug: 'pencere',
+    openingSpec: { ...spec(w.operation), width: w.width, height: w.nominalHeight + 0.02 },
+  });
+  const productIssues = (w: (typeof WINDOWS)[number], o: RoomOpening) =>
+    openingProductRuleIssues(
+      { ...room, openings: [o] },
+      { ...emptyScene('room'), openings: [{ openingId: o.id, productId: 'pvc' }] } as SceneDocument,
+      new Map([['pvc', productDims(w)]]),
+    ).map((i) => i.code);
+
+  it('a fitted PVC window raises no OPENING_PRODUCT_* rule issue (neither misfit nor type mismatch)', () => {
+    for (const w of WINDOWS) expect(productIssues(w, fitted(w))).toEqual([]);
+  });
+
+  it('negative control: the same product in an opening that is not fitted to it (0.9 m wide for a 1.5 m window) is an OPENING_PRODUCT_MISFIT', () => {
+    const w = WINDOWS[2];
+    const unfitted: RoomOpening = {
+      id: 'w',
+      wallIndex: 0,
+      type: 'WINDOW',
+      width: 0.9,
+      height: 1.2,
+      sillHeight: 0.6,
+      offset: 2.4,
+      swing: 'NONE',
+    };
+    expect(productIssues(w, unfitted)).toEqual(['OPENING_PRODUCT_MISFIT']);
+    // the picker's default opening (1.2 x 1.2, sill 0.6) is within the 5 cm fit tolerance of a 1.2 x 1.22 window: the pick resizes and sets the sill, no misfit
+    expect(productIssues(WINDOWS[0], { ...unfitted, width: 1.2, height: 1.2 })).toEqual([]);
   });
 });
