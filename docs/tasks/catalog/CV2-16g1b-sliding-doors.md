@@ -300,6 +300,12 @@ What G1b-0 removes is the quarter arc of an **outer-wall** door whose fitted pro
 - **The AI pipeline's `validateScene`** has no opening products, so it keeps the arc. Conservative and accepted.
 - **Duplicate finishes:** the schema allows two finishes with one `openingId`; `slidingDoorIds` uses the first, like the web `find` (`openingProductIssues` still judges every finish).
 
+### 9.12 G1b-1a-ii as built (notes)
+- Pocket run length: `outer.w + 0.02` beside the hole on the stack side (a 2 cm strip on each face of the interior wall); **pending interior-architect confirmation** (with `POCKET_MIN_WALL_DEPTH`, §8 Q6).
+- On interior walls only a sliding product WITH a `slide_mode` drops the swing arc and gets the face-0 clearance; a NULL-mode sliding door there keeps the legacy arc.
+- `validateStructures(room, { slidingDoors })` exists in the engine but is **not wired** (editor or server) until the server room PATCH can pass the design's products; both keep the quarter arc.
+- A SURFACE door's wall-item clearance reaches up to the rail top (`outer.height + 0.008`), not the hole head.
+
 ## 10. Out of scope
 - Double barn (bypass), folding (katlanır), accordion, shutters, sliding windows, roof windows.
 - Hinged-swing animation; sound/physics; door collision with the room mesh beyond the clearance zone.

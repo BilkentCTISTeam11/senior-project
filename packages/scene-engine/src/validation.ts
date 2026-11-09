@@ -15,6 +15,8 @@ import {
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
 import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProducts';
+import { POCKET_MIN_WALL_DEPTH, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
+import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
@@ -38,7 +40,8 @@ import {
   openingCollisionVolumes,
   openingFrameFootprint,
   swingArc,
-  effectiveDoorClearance,
+  effectiveDoorClearanceOnWall,
+  pocketRunZones,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -238,6 +241,10 @@ export type IssueCode =
   | 'OPENING_PRODUCT_TYPE_MISMATCH'
   | 'OPENING_PRODUCT_AS_ITEM'
   | 'DOOR_SLIDE_CLEARANCE'
+  // CV2-16g1b-1a-ii sliding door rules (openingProductIssues)
+  | 'OPENING_SLIDE_NO_SPACE'
+  | 'OPENING_POCKET_WALL_THIN'
+  | 'DOOR_POCKET_RUN_ITEM'
   | 'TOO_TALL_FOR_ROOM'
   | 'CEILING_ITEM_LOW'
   | 'CEILING_ITEM_CLASH'
@@ -458,23 +465,23 @@ export interface ItemCheckContext {
 }
 
 /**
- * CV2-16g1b-0: the ids of the outer-wall door openings whose fitted product slides. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT
- * on a SLIDING pick as "stacks left/right", so the quarter arc of `doorSwingPolygon` would block floor items for nothing; its own area is the
- * sliding clearance (`effectiveDoorClearance`), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
- * - an interior-wall door (`openingProductIssues` builds the zone for outer-wall openings only, until G1b-1) and
+ * CV2-16g1b-0, CV2-16g1b-1a-ii: the door openings (outer wall and interior wall) whose fitted product slides, with that product's opening
+ * spec. Such a door has no swing: `effectiveFit` reads INWARD_LEFT/RIGHT on a SLIDING pick as "stacks left/right", so the quarter arc of
+ * `doorSwingPolygon` would block floor items for nothing; its own area is the sliding clearance (`effectiveDoorClearanceOnWall`, on the
+ * opening's face; an interior wall's face 0), judged by `DOOR_SLIDE_CLEARANCE`. That clearance exists only where it is built, so the arc stays for
  * - a sliding product with no `slideDepth` (the zone is empty) and
  * - a delisted product (`openingSpec.available === false`): the editor draws the procedural swinging leaf for it (`resolveOpeningProduct`),
  *   so the arc stays in validation too (CV2-16g1b-1a-i; absent `available` = available).
  * A product of the wrong opening type is ignored, as `openingProductIssues` ignores it. Like the editor's `find`, the first finish of an opening wins
  * (the schema does not forbid two).
  */
-export function slidingDoorIds(
+export function slidingDoorSpecs(
   room: RoomDocument,
   scene: Pick<SceneDocument, 'openings'>,
   products: ReadonlyMap<string, ProductDims>,
-): Set<string> {
-  const ids = new Set<string>();
-  if (!scene.openings?.length) return ids;
+): Map<string, NonNullable<ProductDims['openingSpec']>> {
+  const out = new Map<string, NonNullable<ProductDims['openingSpec']>>();
+  if (!scene.openings?.length) return out;
   const byId = new Map(roomOpenings(room).map((o) => [o.id, o]));
   const seen = new Set<string>();
   for (const finish of scene.openings) {
@@ -489,11 +496,22 @@ export function slidingDoorIds(
       spec.openingType === 'DOOR' &&
       (spec.slideDepth ?? 0) > 0 &&
       opening?.type === 'DOOR' &&
-      'wallIndex' in opening
+      // CV2-16g1b-1a-ii review A: on an interior wall only a product WITH a slide mode has the new clearance (face 0); a NULL-mode sliding door
+      // there keeps its legacy quarter arc (face 0 for INWARD, face 1 for OUTWARD), as before.
+      ('wallIndex' in opening || slideModeOfSpec(spec) !== null)
     )
-      ids.add(finish.openingId);
+      out.set(finish.openingId, spec);
   }
-  return ids;
+  return out;
+}
+
+/** The ids of `slidingDoorSpecs`. */
+export function slidingDoorIds(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: ReadonlyMap<string, ProductDims>,
+): Set<string> {
+  return new Set(slidingDoorSpecs(room, scene, products).keys());
 }
 
 function itemCheckContext(
@@ -546,7 +564,8 @@ function itemCheckContext(
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
     }
     // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
-    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+    // CV2-16g1b-1a-ii: a sliding product has no arc; `openingProductIssues` judges its clearance on face 0.
+    if (o.type === 'DOOR' && o.swing !== 'NONE' && !sliding.has(o.id)) {
       const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
       doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
     }
@@ -1394,12 +1413,45 @@ export function previousOpeningProductsOf(scene: Pick<SceneDocument, 'openings'>
 const SLIDE_CLEARANCE_MIN_HEIGHT = 0.3;
 
 /**
+ * CV2-16g1b-1a-ii: the wall an opening is cut in, for the sliding rules: its face(s) (an outer wall; an interior wall's two faces, face 0
+ * first), the wall's length and depth (m: an outer wall `WALL_THICKNESS`, an interior wall its `depth`), and the other openings on that wall.
+ */
+function openingHostOf(
+  room: RoomDocument,
+  polygon: readonly Vec2[],
+  opening: RoomDocument['openings'][number] | NonNullable<RoomDocument['structureOpenings']>[number],
+): { faces: WallSegment[]; length: number; depth: number; siblings: { offset: number; width: number }[] } | null {
+  if ('wallIndex' in opening) {
+    const wall = wallsOf(polygon)[opening.wallIndex];
+    if (!wall) return null;
+    return {
+      faces: [wall],
+      length: wall.length,
+      depth: WALL_THICKNESS,
+      siblings: room.openings.filter((o) => o.id !== opening.id && o.wallIndex === opening.wallIndex),
+    };
+  }
+  const host = (room.structures ?? []).find((s) => s.kind === 'WALL' && s.id === opening.structureId);
+  if (!host) return null;
+  return {
+    faces: interiorWallFaces(host),
+    length: host.width,
+    depth: host.depth,
+    siblings: (room.structureOpenings ?? []).filter((o) => o.id !== opening.id && o.structureId === opening.structureId),
+  };
+}
+
+/**
  * CV2-16d0c (spec §2.4): what the door/window products fitted into this scene's openings say about the scene.
  * - `OPENING_PRODUCT_TYPE_MISMATCH` (WARNING): the product's type is not the opening's (the type was edited, or stale data); the product is
  *   ignored for render and cost as before.
  * - `OPENING_PRODUCT_MISFIT` (WARNING): the opening no longer matches the product (`effectiveFit` says RESIZE); it still renders at scale 1.
- * - `DOOR_SLIDE_CLEARANCE`: a wall item or tall floor item inside a sliding door's track volume. BLOCK when the sliding product is new or
- *   changed on its opening (`previousOpeningProducts`), WARNING when the stored design already had it (or there is no baseline).
+ * - `DOOR_SLIDE_CLEARANCE`: a wall item or tall floor item inside a sliding door's track volume (outer walls and, from CV2-16g1b-1a-ii,
+ *   interior walls, on face 0). BLOCK when the sliding product is new or changed on its opening (`previousOpeningProducts`), WARNING
+ *   when the stored design already had it (or there is no baseline).
+ * - CV2-16g1b-1a-ii, same BLOCK/WARNING rule: `OPENING_SLIDE_NO_SPACE` (a barn or pocket leaf has no free wall beside the hole: a sibling
+ *   opening or the wall end), `OPENING_POCKET_WALL_THIN` (a pocket door in a wall thinner than `POCKET_MIN_WALL_DEPTH`; carries it). Always
+ *   a WARNING: `DOOR_POCKET_RUN_ITEM` (a wall item over the wall a pocket leaf slides into).
  * A finish whose opening or product is unknown is left to the cost sheet ("unpriced").
  */
 function openingProductIssues(
@@ -1435,24 +1487,65 @@ function openingProductIssues(
         message: 'This door or window no longer matches the size of the product fitted into it.',
         details: { openingId: opening.id },
       });
-    if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR' || !('wallIndex' in opening)) continue;
+    if (spec.operation !== 'SLIDING' || opening.type !== 'DOOR') continue;
+    // A NULL-mode sliding door on an interior wall has no sliding rules (as before; its legacy arc stays).
+    if (!('wallIndex' in opening) && slideModeOfSpec(spec) === null) continue;
     // CV2-16g1b-1a-i: a delisted product is drawn as the procedural swinging leaf (and `slidingDoorIds` keeps its arc), so it has no slide zone.
     if (spec.available === false) continue;
-    const zones = effectiveDoorClearance(polygon, opening, spec);
+    const host = openingHostOf(room, polygon, opening);
+    if (!host) continue;
     const changed = previous === undefined ? false : previous.get(opening.id) !== finish.productId;
+    const severity = changed ? 'BLOCK' : 'WARNING';
+    const mode = slideModeOfSpec(spec);
+    // CV2-16g1b-1a-ii: a barn or pocket leaf stacks into the wall beside the hole; a sibling opening or the wall end may leave no room.
+    if (
+      slideNeedsRun(mode) &&
+      !slideStackSpace(slideSideOf(opening.swing, spec.stackHint), opening, spec.width, host.length, host.siblings)
+    )
+      issues.push({
+        code: 'OPENING_SLIDE_NO_SPACE',
+        severity,
+        itemIds: [],
+        message: 'There is not enough free wall beside this sliding door for its leaf to slide into.',
+        details: { openingId: opening.id },
+      });
+    // A pocket leaf runs inside the wall: it needs the cassette's depth (the editor offers to thicken an interior wall).
+    if (mode === 'POCKET' && host.depth < POCKET_MIN_WALL_DEPTH - 1e-9)
+      issues.push({
+        code: 'OPENING_POCKET_WALL_THIN',
+        severity,
+        itemIds: [],
+        message: 'This wall is too thin for a pocket door.',
+        details: { openingId: opening.id, depth: host.depth, minDepth: POCKET_MIN_WALL_DEPTH },
+      });
+    const zones = effectiveDoorClearanceOnWall(host.faces[0]!, opening, spec);
+    const wallItemClearAbove =
+      opening.sillHeight + (mode === 'SURFACE' ? Math.max(opening.height, spec.height + SURFACE_RAIL_TOP) : opening.height);
+    const runs = host.faces.flatMap((face) => pocketRunZones(face, opening, spec));
     for (const p of placed) {
       const wallItem = p.anchor === 'WALL';
       const floorItem = p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug' && p.dims.height > SLIDE_CLEARANCE_MIN_HEIGHT;
       if (!wallItem && !floorItem) continue;
-      if (wallItem && p.item.position.y >= opening.sillHeight + opening.height) continue;
-      if (!zones.some((zone) => convexPolygonsOverlap(p.corners, zone))) continue;
-      issues.push({
-        code: 'DOOR_SLIDE_CLEARANCE',
-        severity: changed ? 'BLOCK' : 'WARNING',
-        itemIds: [p.id],
-        message: 'This item is in the way of a sliding door.',
-        details: { openingId: opening.id },
-      });
+      // A wall item's `position.y` is its base: it is clear when that base is at or above the top of what moves. A SURFACE leaf and its rail
+      // stand above the hole head, up to the rail top (CV2-16g1b-1a-ii review B).
+      if (wallItem && p.item.position.y >= wallItemClearAbove) continue;
+      if (zones.some((zone) => convexPolygonsOverlap(p.corners, zone)))
+        issues.push({
+          code: 'DOOR_SLIDE_CLEARANCE',
+          severity,
+          itemIds: [p.id],
+          message: 'This item is in the way of a sliding door.',
+          details: { openingId: opening.id },
+        });
+      // The pocket's cassette wall cannot take fixings: a wall item over its run only warns, new or not (spec section 9.8).
+      if (wallItem && runs.some((zone) => convexPolygonsOverlap(p.corners, zone)))
+        issues.push({
+          code: 'DOOR_POCKET_RUN_ITEM',
+          severity: 'WARNING',
+          itemIds: [p.id],
+          message: 'This item hangs on the wall a pocket door slides into; the wall cannot take fixings there.',
+          details: { openingId: opening.id },
+        });
     }
   }
   return issues;

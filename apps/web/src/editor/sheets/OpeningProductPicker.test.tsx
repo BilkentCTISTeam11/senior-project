@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import i18n from '../../i18n';
+import { type OpeningFitContext } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { oak, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
@@ -28,7 +29,7 @@ const door: EditorProduct = {
   opening: { productId: '00000000-0000-4000-8000-0000000000d1', openingType: 'DOOR', operation: 'SINGLE_LEAF' },
 };
 const opening = { id: 'o1', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' as const };
-const context = { wallLength: 4, ceilingHeight: 2.6, siblings: [] };
+const context: OpeningFitContext = { wallLength: 4, ceilingHeight: 2.6, siblings: [] };
 
 let root: Root;
 let container: HTMLDivElement;
@@ -242,4 +243,58 @@ it('a window product on an opening that already has its sill says nothing about 
   expect(texts()).toContain('Tam uyar');
   expect(texts()).not.toContain('Denizlik yüksekliği');
   expect(texts()).not.toContain('Yerden yükseklik');
+});
+
+// CV2-16g1b-1a-ii: a barn is fitted by its HOLE (the clear size), a pocket door needs wall depth, both need free wall beside the hole.
+const slider = (name: string, slideMode: 'SURFACE' | 'POCKET', extra: Partial<EditorProduct> = {}): EditorProduct => ({
+  ...door,
+  id: `00000000-0000-4000-8000-00000000${slideMode === 'SURFACE' ? 'b1' : 'c1'}00`,
+  slug: slideMode,
+  name,
+  width: slideMode === 'SURFACE' ? 1.0 : 0.9,
+  height: slideMode === 'SURFACE' ? 2.2 : 2.1,
+  opening: { ...door.opening!, operation: 'SLIDING', slideMode, clearWidth: 0.9, clearHeight: 2.1, slideDepth: slideMode === 'SURFACE' ? 0.1 : 0.01, stackHint: 'LEFT' },
+  ...extra,
+});
+
+it('a barn fits the 90 x 210 hole exactly (not the 100 x 220 leaf) and picks with the stack side', async () => {
+  const barn = slider('Barn kapı', 'SURFACE');
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [barn] : { items: [barn], page: 1, pageSize: 40, total: 1 },
+  );
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...opening, offset: 1.5 }, { ...context, wallDepth: 0.1 }, 'Barn kapı');
+  expect(texts()).toContain('Tam uyar');
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: barn.id }), expect.objectContaining({ swing: 'INWARD_LEFT', width: 0.9, height: 2.1 }));
+});
+
+it('a barn with no free wall beside the hole is disabled with the reason', async () => {
+  const barn = slider('Barn kapı', 'SURFACE');
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [barn] : { items: [barn], page: 1, pageSize: 40, total: 1 },
+  );
+  await renderPicker(async () => true, opening, { ...context, wallLength: 2.2, wallDepth: 0.1 }, 'Barn kapı');
+  expect(texts()).toContain('yeterli boş duvar yok');
+  expect((cardOf('Barn kapı') as HTMLButtonElement).disabled).toBe(true);
+});
+
+const pocketPicker = async (wallDepth: number) => {
+  const pocket = slider('Cep kapı', 'POCKET');
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [pocket] : { items: [pocket], page: 1, pageSize: 40, total: 1 },
+  );
+  await renderPicker(async () => true, { ...opening, swing: 'INWARD_LEFT' as never }, { ...context, wallDepth }, 'Cep kapı');
+};
+
+it('a pocket door is disabled in a wall thinner than 12.5 cm', async () => {
+  await pocketPicker(0.1);
+  expect(texts()).toContain('en az 12,5 cm kalınlık gerekir');
+  expect((cardOf('Cep kapı') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('a pocket door is offered in a 12.5 cm wall', async () => {
+  await pocketPicker(0.125);
+  expect(texts()).not.toContain('en az 12,5 cm kalınlık gerekir');
+  expect((cardOf('Cep kapı') as HTMLButtonElement).disabled).toBe(false);
 });

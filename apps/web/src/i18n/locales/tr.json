@@ -3415,6 +3415,8 @@
     "openingSizeTooWide": "Bu genişlik duvara sığmıyor.",
     "openingSizeTooTall": "Bu yükseklik ve yerden yükseklik toplamı tavana sığmıyor.",
     "openingSizeOverlap": "Bu ölçü aynı duvardaki başka bir açıklıkla çakışıyor.",
+    "openingNoStackSpace": "Bu kapının kanadı yan tarafa toplanacak yeterli boş duvar yok.",
+    "openingWallTooThin": "Bu duvar cep kapı için çok ince; en az 12,5 cm kalınlık gerekir.",
     "shape": "Şekil",
     "color": "Renk",
     "openingTypes": {
@@ -3732,7 +3734,10 @@
       "OPENING_PRODUCT_MISFIT": "Bu kapı/pencere açıklığı, içine takılan ürünün ölçüsüne uymuyor. Ürünü yeniden seçin ya da ürünü kaldırıp ölçüyü değiştirin.",
       "OPENING_PRODUCT_TYPE_MISMATCH": "Bu açıklığa takılan ürün başka türde (kapı/pencere) bir ürün; çizimde ve fiyatta sayılmaz. Ürünü yeniden seçin.",
       "OPENING_PRODUCT_AS_ITEM": "Kapı ve pencere ürünleri odaya eşya olarak değil, bir açıklığa takılır. Açıklığın kartından “Ürünle değiştir”i kullanın.",
-      "DOOR_SLIDE_CLEARANCE": "Bu eşya sürgülü kapının açılma alanında; kapı tam açılamaz. Eşyayı kapının dışına alın."
+      "DOOR_SLIDE_CLEARANCE": "Bu eşya sürgülü kapının açılma alanında; kapı tam açılamaz. Eşyayı kapının dışına alın.",
+      "OPENING_SLIDE_NO_SPACE": "Sürgülü kapının kanadının toplanacağı yanında yeterli boş duvar yok (kapı genişliği kadar). Kapıyı kaydırın ya da yandaki açıklığı uzaklaştırın.",
+      "OPENING_POCKET_WALL_THIN": "Bu duvar cep kapı için çok ince; en az 12,5 cm kalınlık gerekir.",
+      "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
