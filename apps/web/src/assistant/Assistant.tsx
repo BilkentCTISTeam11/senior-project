@@ -71,6 +71,7 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
   const [tier, setTier] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const list = async (signal: AbortSignal, next = 1, append = false) => {
     const data = await chatJson<ConversationPage>(`/conversations?page=${next}`, signal);
@@ -111,8 +112,11 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
       active.current?.abort();
     };
   }, [authenticated]);
+  // Scroll only the message log: scrollIntoView would also scroll the page (and every scrolling ancestor), which pushed
+  // the full-page assistant up and out of view while an answer streamed.
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'nearest' });
+    const box = log.current;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [messages, tools]);
 
   function start() {
@@ -404,7 +408,8 @@ function AssistantSession({ authenticated }: { authenticated: boolean }) {
         </div>
       </div>
       <div
-        className="flex-1 overflow-y-auto"
+        ref={log}
+        className="flex-1 overflow-y-auto overscroll-contain"
         role="log"
         aria-live="polite"
         aria-label={t('assistant.messages')}
