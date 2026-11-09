@@ -1,0 +1,9578 @@
+{
+ "1.2/0.1/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.1/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.65,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.65,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.2/0.4/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.5,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.6,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.6,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.9,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.8,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.1/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.85,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.5/0.4/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 1.8,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.75,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 1.8,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.75,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.2,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.1/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/left/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/WALL/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/WALL/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/WALL/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.05,
+    "mount": "WALL"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.05,
+      "mount": "WALL"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/CEILING/curtain-1.4": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 3.25,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.55,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.4,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/CEILING/curtain-2": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.95,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.25,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.95,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ },
+ "1.8/0.4/right/CEILING/curtain-2.8": {
+  "added": true,
+  "rails": [
+   {
+    "wallIndex": 0,
+    "offset": 1.85,
+    "length": 2.1,
+    "height": 2.66,
+    "mount": "CEILING"
+   }
+  ],
+  "item": {
+   "x": 2.9,
+   "y": 0.16,
+   "z": 0.22
+  },
+  "issues": [],
+  "after": {
+   "window-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 2.15,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.2,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.4,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.05,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-move": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "door-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "room-grow": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.1,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 2.9,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ],
+    "blocks": []
+   },
+   "window-fit": {
+    "rails": [
+     {
+      "wallIndex": 0,
+      "offset": 1.85,
+      "length": 2.5,
+      "height": 2.66,
+      "mount": "CEILING"
+     }
+    ],
+    "items": [
+     {
+      "x": 3.1,
+      "y": 0.16,
+      "z": 0.22
+     }
+    ]
+   }
+  }
+ }
+}

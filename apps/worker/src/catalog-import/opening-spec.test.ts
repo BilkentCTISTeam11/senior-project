@@ -34,6 +34,7 @@ describe('CV2-16d1 opening spec writer (seed path)', () => {
     'sill_height',
     'slide_depth',
     'stack_hint',
+    'slide_mode',
   ];
   const row = {
     product_id: 'p',
@@ -44,15 +45,47 @@ describe('CV2-16d1 opening spec writer (seed path)', () => {
     sill_height: 0,
     slide_depth: null,
     stack_hint: null,
+    slide_mode: null,
   };
-  it('writes the type, operation and the five 16d0a columns through its own contract', async () => {
+  it('writes the type, operation, the five 16d0a columns and slide_mode through its own contract', async () => {
     expect(KIND_INSERT_COLUMNS['product_opening_specs:seed']).toEqual(COLUMNS);
     const { client, calls } = fakeClient();
     await insert(client, 'product_opening_specs', row, 'product_opening_specs:seed');
     expect(calls[0]!.sql).toBe(
-      'INSERT INTO "product_opening_specs" ("product_id","opening_type","operation","clear_width","clear_height","sill_height","slide_depth","stack_hint") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      'INSERT INTO "product_opening_specs" ("product_id","opening_type","operation","clear_width","clear_height","sill_height","slide_depth","stack_hint","slide_mode") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
     );
-    expect(calls[0]!.values).toEqual(['p', 'DOOR', 'SINGLE_LEAF', 0.9, 2.1, 0, null, null]);
+    expect(calls[0]!.values).toEqual(['p', 'DOOR', 'SINGLE_LEAF', 0.9, 2.1, 0, null, null, null]);
+  });
+
+  it('carries slide_mode of a SLIDING row from openingSpecOf into the insert (CV2-16g1b-1a-i), NULL for a hinged door', async () => {
+    const nominal = { width: 0.9, height: 2.1 };
+    const spec = (opening: Parameters<typeof openingSpecOf>[0]['opening']) =>
+      openingSpecOf({ categorySlug: 'kapi', mount: 'wall', anchorType: 'WALL', opening })!;
+    const barn = spec({
+      type: 'DOOR',
+      operation: 'SLIDING',
+      nominal,
+      slideDepth: 0.1,
+      stackHint: 'LEFT',
+      slideMode: 'SURFACE',
+    });
+    const hinged = spec({ type: 'DOOR', operation: 'SINGLE_LEAF', nominal });
+    expect(barn.slideMode).toBe('SURFACE');
+    expect(hinged.slideMode).toBeNull();
+    const { client, calls } = fakeClient();
+    await insert(
+      client,
+      'product_opening_specs',
+      {
+        ...row,
+        operation: barn.operation,
+        slide_depth: barn.slideDepth,
+        stack_hint: barn.stackHint,
+        slide_mode: barn.slideMode,
+      },
+      'product_opening_specs:seed',
+    );
+    expect(calls[0]!.values).toEqual(['p', 'DOOR', 'SLIDING', 0.9, 2.1, 0, 0.1, 'LEFT', 'SURFACE']);
   });
 
   it('refuses any column drift (a missing or an extra column)', async () => {

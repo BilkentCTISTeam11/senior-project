@@ -1,9 +1,10 @@
 /**
  * CV2-16d1-lite / CV2-16d1: pure rules of the door/window (`opening` role) records. The gate (`gate.ts`) applies
  * `openingBlockViolations`; the importer derives the `product_opening_specs` row with `openingSpecOf`, which since 16d1 also
- * carries the 16d0a columns (`clear_width/height` = nominal, `sill_height`, `slide_depth`, `stack_hint`). `cam-bolme` never gets a row.
+ * carries the 16d0a columns (`clear_width/height` = nominal, `sill_height`, `slide_depth`, `stack_hint`) and, since CV2-16g1b-1a-i,
+ * `slide_mode`. `cam-bolme` never gets a row.
  */
-import type { CatalogRecord, OpeningBlock } from './schema';
+import { OPENING_SLIDE_MODES, type CatalogRecord, type OpeningBlock } from './schema';
 
 /** The leaves that carry an opening spec and the type each one maps to (`category-roles.json`: role `opening`, mount `wall`). */
 export const OPENING_CATEGORY_TYPE: Readonly<Record<string, OpeningBlock['type']>> = Object.freeze({
@@ -40,6 +41,16 @@ export const OPENING_MAX_FRAME_M = 0.2;
 export const OPENING_ORIGIN_RULE = 'opening-bottom-centre';
 /** DB CHECK `opening_spec_ranges`: `slide_depth` is in (0, 0.30]. */
 export const OPENING_MAX_SLIDE_DEPTH_M = 0.3;
+/**
+ * CV2-16g1b (spec section 4.3): the sliding rules. A SURFACE (barn) leaf overhangs its hole (`nominal`) by two overlaps in width and
+ * by the rail side in height; `slide_depth` is how far the model stands in front of the wall plane (max z minus half the reference
+ * wall, floored at 0.01 because the database needs it > 0, so a model inside the wall reads 0.01); a POCKET leaf stays inside the wall.
+ */
+export const OPENING_SURFACE_OVERHANG_WIDTH_M = Object.freeze({ min: 0.08, max: 0.14 });
+export const OPENING_SURFACE_OVERHANG_HEIGHT_M = Object.freeze({ min: 0.05, max: 0.2 });
+export const OPENING_SLIDE_DEPTH_FLOOR_M = 0.01;
+export const OPENING_SLIDE_DEPTH_TOLERANCE_M = 0.005;
+export const OPENING_POCKET_MAX_Z_M = 0.04;
 
 /**
  * CV2-16d1 glass contract: a glass primitive is one whose MATERIAL name starts with `Glass`, case-sensitive. Mirrors the web
@@ -129,11 +140,16 @@ export function openingBlockViolations(
   if (originRule !== OPENING_ORIGIN_RULE || record.originPolicy) fail('opening_origin_rule');
   const outer = record.dimensions;
   if (outer) {
-    for (const [nominal, size] of [
-      [block.nominal.width, outer.width],
-      [block.nominal.height, outer.height],
+    // SURFACE: the leaf overhangs the hole on purpose (barn), so it has its own window instead of "at most one frame".
+    const surface = block.slideMode === 'SURFACE';
+    for (const [nominal, size, range] of [
+      [block.nominal.width, outer.width, surface ? OPENING_SURFACE_OVERHANG_WIDTH_M : undefined],
+      [block.nominal.height, outer.height, surface ? OPENING_SURFACE_OVERHANG_HEIGHT_M : undefined],
     ] as const)
-      if (nominal > size + OPENING_EPSILON_M || size - nominal > OPENING_MAX_FRAME_M + 1e-9)
+      if (range) {
+        if (size - nominal < range.min - 1e-9 || size - nominal > range.max + 1e-9)
+          fail('opening_nominal_invalid');
+      } else if (nominal > size + OPENING_EPSILON_M || size - nominal > OPENING_MAX_FRAME_M + 1e-9)
         fail('opening_nominal_invalid');
   }
   const bounds = record.primary?.bounds;
@@ -184,6 +200,33 @@ export function openingBlockViolations(
     fail('opening_sliding_incomplete');
   if (block.slideDepth !== undefined && block.slideDepth > OPENING_MAX_SLIDE_DEPTH_M)
     fail('opening_slide_depth_invalid');
+  // CV2-16g1b-1a-i: `slide_mode` mirrors the DB CHECK opening_spec_slide_mode_sliding_only; every SLIDING record names its mode.
+  if (block.slideMode !== undefined && block.operation !== 'SLIDING')
+    fail('opening_slide_mode_only');
+  if (block.operation === 'SLIDING' && block.slideMode === undefined)
+    fail('opening_slide_mode_missing');
+  // Only a door slides on a rail or into the wall (a sliding window is out of scope), and the mode must be a known one.
+  if (
+    block.slideMode !== undefined &&
+    (!OPENING_SLIDE_MODES.includes(block.slideMode) ||
+      (block.slideMode !== 'IN_FRAME' && block.type !== 'DOOR'))
+  )
+    fail('opening_slide_mode_invalid');
+  if (block.operation === 'SLIDING' && block.slideDepth !== undefined && bounds) {
+    const expected = Math.max(
+      OPENING_SLIDE_DEPTH_FLOOR_M,
+      bounds.max[2] - OPENING_WALL_THICKNESS / 2,
+    );
+    if (Math.abs(block.slideDepth - expected) > OPENING_SLIDE_DEPTH_TOLERANCE_M + 1e-9)
+      fail('opening_slide_depth_mismatch');
+  }
+  if (
+    block.slideMode === 'POCKET' &&
+    bounds &&
+    (Math.abs(bounds.min[2]) > OPENING_POCKET_MAX_Z_M + 1e-9 ||
+      Math.abs(bounds.max[2]) > OPENING_POCKET_MAX_Z_M + 1e-9)
+  )
+    fail('opening_pocket_z_extent');
   return codes;
 }
 
@@ -195,7 +238,7 @@ export interface OpeningSpecInput {
   opening?:
     | Pick<
         OpeningBlock,
-        'type' | 'operation' | 'nominal' | 'sillHeight' | 'slideDepth' | 'stackHint'
+        'type' | 'operation' | 'nominal' | 'sillHeight' | 'slideDepth' | 'stackHint' | 'slideMode'
       >
     | undefined;
 }
@@ -208,6 +251,8 @@ export interface OpeningSpecRow {
   sillHeight: number | null;
   slideDepth: number | null;
   stackHint: 'LEFT' | 'RIGHT' | null;
+  /** CV2-16g1b-1a-i: SLIDING only. For SURFACE `clearWidth/clearHeight` are the hole the leaf overhangs. */
+  slideMode: NonNullable<OpeningBlock['slideMode']> | null;
 }
 export function openingSpecOf(input: OpeningSpecInput): OpeningSpecRow | null {
   const expected = Object.hasOwn(OPENING_CATEGORY_TYPE, input.categorySlug)
@@ -223,6 +268,9 @@ export function openingSpecOf(input: OpeningSpecInput): OpeningSpecRow | null {
   if (input.anchorType !== 'WALL' || input.mount !== 'wall')
     throw new Error('opening_spec_anchor_not_wall');
   const o = input.opening;
+  // The same two rules as the database CHECKs, so a bad row is refused at plan time (SURFACE always has its hole: `nominal`).
+  if (o.slideMode !== undefined && o.operation !== 'SLIDING')
+    throw new Error('opening_slide_mode_only');
   // A window never falls back to the engine's default sill by a NULL (16d1 spec section 3).
   if (o.type === 'WINDOW' && o.sillHeight === undefined) throw new Error('opening_sill_missing');
   return {
@@ -233,5 +281,6 @@ export function openingSpecOf(input: OpeningSpecInput): OpeningSpecRow | null {
     sillHeight: o.sillHeight ?? (o.type === 'DOOR' ? 0 : null),
     slideDepth: o.slideDepth ?? null,
     stackHint: o.stackHint ?? null,
+    slideMode: o.slideMode ?? null,
   };
 }

@@ -110,7 +110,7 @@ describe.skipIf(!enabled)('CV2-16g1a opening delta on a scratch database', () =>
     expect(
       (
         await q(
-          `SELECT s.opening_type::text t, s.operation::text o, s.clear_width, s.clear_height, s.sill_height, s.slide_depth, s.stack_hint
+          `SELECT s.opening_type::text t, s.operation::text o, s.clear_width, s.clear_height, s.sill_height, s.slide_depth, s.stack_hint, s.slide_mode::text sm
              FROM product_opening_specs s`,
         )
       ).rows,
@@ -123,6 +123,7 @@ describe.skipIf(!enabled)('CV2-16g1a opening delta on a scratch database', () =>
         sill_height: 0,
         slide_depth: null,
         stack_hint: null,
+        sm: null,
       },
     ]);
     // the DB CHECKs are the second line of defence

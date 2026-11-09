@@ -305,6 +305,26 @@ async function s3(name) {
     await accepted('SLIDING with depth and stack hint', [OSET("operation = 'SLIDING', slide_depth = 0.12, stack_hint = 'RIGHT'")]);
     await refused('back to SINGLE_LEAF keeping the slide columns', [OSET("operation = 'SINGLE_LEAF'")], 'opening_spec_sliding_only');
     await accepted('back to SINGLE_LEAF clearing them', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL")]);
+    // CV2-16g1b-1a-i: slide_mode (nullable enum, SLIDING only, SURFACE needs the hole size); the content-touch trigger watches it.
+    await refused('slide mode on SINGLE_LEAF', [OSET("slide_mode = 'POCKET'")], 'opening_spec_slide_mode_sliding_only');
+    await refused('slide mode outside the enum', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'BARN'")], 'invalid input value for enum');
+    await refused('SURFACE without a clear width', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_width = NULL")], 'opening_spec_surface_hole');
+    await refused('SURFACE without a clear height', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_height = NULL")], 'opening_spec_surface_hole');
+    await refused('clearing the hole of a SURFACE row', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE'"), OSET('clear_width = NULL')], 'opening_spec_surface_hole');
+    await accepted('SURFACE with a hole', [OSET("operation = 'SLIDING', slide_depth = 0.1, stack_hint = 'LEFT', slide_mode = 'SURFACE', clear_width = 0.9, clear_height = 2.1")]);
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const m0 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m1 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m2 = await dv();
+      if (m1 !== m0 + 1) throw new Error(`a slide_mode change bumped the content version by ${m1 - m0}, expected 1`);
+      if (m2 !== m1) throw new Error('a no-op slide_mode update bumped the content version');
+      count += 2;
+    }
+    await accepted('POCKET and IN_FRAME need no hole', [OSET("slide_mode = 'POCKET', clear_width = NULL, clear_height = NULL")]);
+    await accepted('back to SINGLE_LEAF clearing the slide columns and the mode', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL, slide_mode = NULL, clear_width = 0.9, clear_height = 2.1")]);
     await accepted('WINDOW row with a sill (no door rule)', ["UPDATE product_opening_specs SET opening_type = 'WINDOW', sill_height = 0.9 WHERE product_id = 'chain-door'", OSET("opening_type = 'DOOR', sill_height = 0")]);
     // commercial shape and dimensions
     for (const [label, set] of [['stock', 'stock = 3'], ['min stock', 'min_stock = 1'], ['lead time', 'lead_time_days = 5'], ['currency', "currency = 'EUR'"], ['negative price', 'price = -1']])
