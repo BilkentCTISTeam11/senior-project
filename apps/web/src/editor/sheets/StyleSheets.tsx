@@ -13,7 +13,8 @@ import {
   type OpeningFitContext,
   resolveExterior,
   railMount,
-  railOverWindow,
+  openingTakesCurtainRail,
+  railOverOpening,
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -554,12 +555,12 @@ function DoorSwingControls({
 }
 
 /**
- * 54-C / 57-D: a window's curtain rail. Curtains hang only from one, so the window card offers a
+ * 54-C / 57-D: a window's (CV2-16g1b-3: or an outer-wall door's) curtain rail. Curtains hang only from one, so the window card offers a
  * ceiling korniş (fixed under the ceiling) or a wall rail (its height set here); once there is
  * one, a toggle switches it in place. Removing one that carries curtains asks first, because the
  * curtains go with it.
  */
-function CurtainRailControls({ window: o }: { window: RoomOpening }) {
+function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const { t } = useTranslation();
   const rails = useEditorStore((s) => s.scene?.curtainRails);
   const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
@@ -567,7 +568,7 @@ function CurtainRailControls({ window: o }: { window: RoomOpening }) {
   const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
-  const rail = railOverWindow(rails, o);
+  const rail = railOverOpening(rails, o);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
   );
@@ -1073,8 +1074,8 @@ function OpeningsTab() {
                 </div>
                 </>
                 </OpeningLook>
-                {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
-                  <CurtainRailControls window={o} />
+                {!isDraft && openingTakesCurtainRail(o) && !inInteriorWall(o) && (
+                  <CurtainRailControls opening={o} />
                 )}
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker

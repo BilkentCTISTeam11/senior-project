@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
+import { api } from '../../api/client';
+import i18n from '../../i18n';
+import { useEditorStore } from '../editor.store';
+import { RoomSheet } from './StyleSheets';
+
+/** CV2-16g1b-3: the curtain-rail buttons of an opening card: windows and outer-wall doors, not interior-wall doors or plain openings. */
+vi.mock('../../api/client', () => ({ api: vi.fn() }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const base = {
+  schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]],
+};
+const door = { id: 'o1', wallIndex: 0, type: 'DOOR', offset: 1, width: 0.9, height: 2.1 };
+const win = { id: 'o1', wallIndex: 0, type: 'WINDOW', offset: 1, width: 1.2, height: 1.2, sillHeight: 0.9 };
+const outer = (o: object) => RoomDocumentSchema.parse({ ...base, openings: [o] });
+const interior = RoomDocumentSchema.parse({
+  ...base,
+  openings: [],
+  structures: [{ id: 's1', kind: 'WALL', shape: 'RECT', x: 2, z: 2, width: 3, depth: 0.1, rotationY: 0 }],
+  structureOpenings: [{ id: 'so1', structureId: 's1', type: 'DOOR', width: 0.8, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' }],
+});
+
+let root: Root;
+let container: HTMLDivElement;
+async function mount(room: ReturnType<typeof outer>, rails = false) {
+  const scene = emptyScene('r');
+  if (rails) scene.curtainRails = [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.2, height: 2.55, mount: 'WALL' }];
+  useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'd', version: 1, room, scene, products: [] });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RoomSheet tab="openings" onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+  });
+  for (let i = 0; i < 4; i++) await act(async () => { await new Promise((done) => setTimeout(done, 25)); });
+}
+beforeEach(async () => {
+  await i18n.changeLanguage('tr');
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.mocked(api).mockReset().mockImplementation(async (path: string) =>
+    path.startsWith('/products/batch') ? [] : { items: [], page: 1, pageSize: 40, total: 0 },
+  );
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+const card = () => container.querySelector('[data-testid="opening-card"]')!.textContent ?? '';
+
+it('offers a curtain rail on a window', async () => {
+  await mount(outer(win));
+  expect(card()).toContain('Korniş ekle (tavan)');
+  expect(card()).toContain('Rail ekle (duvar)');
+});
+
+it('offers a curtain rail on an outer-wall door, and its controls once it has one', async () => {
+  await mount(outer(door));
+  expect(card()).toContain('Korniş ekle (tavan)');
+  expect(card()).toContain('Rail ekle (duvar)');
+  act(() => root.unmount());
+  container.remove();
+  await mount(outer(door), true);
+  expect(container.querySelector('[data-testid="curtain-rail-controls"]')).not.toBeNull();
+});
+
+it('offers no curtain rail on an interior-wall door', async () => {
+  await mount(interior);
+  expect(card()).not.toContain('Korniş ekle');
+  expect(card()).not.toContain('Rail ekle');
+});
+
+it('offers no curtain rail on a plain opening', async () => {
+  await mount(outer({ id: 'o1', wallIndex: 0, type: 'OPENING', offset: 1, width: 1.2, height: 2.1 }));
+  expect(card()).not.toContain('Korniş ekle');
+});
