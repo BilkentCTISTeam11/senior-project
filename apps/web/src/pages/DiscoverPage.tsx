@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
-import { useInfiniteProducts } from '../catalog/catalog.api';
+import { useAllMapLocations, useInfiniteProducts } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { useHome } from '../catalog/home.api';
 import { HomeModules } from '../components/catalog/HomeModules';
@@ -29,12 +29,29 @@ export function DiscoverPage() {
   // LOC-05: filter only by a city that has a store. A detected city without one (or a failed cities request) shows
   // the whole catalogue with a note, never an empty Discover. While the city list loads, the chosen city is used.
   const citiesWithStores = useAvailableCities();
+  const allMapLocations = useAllMapLocations();
   const filterCity = citiesWithStores.data
     ? cityWithStores(city, citiesWithStores.data)
     : citiesWithStores.isError
       ? undefined
       : (city ?? undefined);
   const cityHasNoStores = Boolean(city) && Boolean(citiesWithStores.data) && !filterCity;
+  const mapCity = cityWithStores(
+    city,
+    Array.from(new Set((allMapLocations.data ?? []).map((location) => location.city))),
+  );
+  const mapLocationsInCity = mapCity
+    ? (allMapLocations.data ?? []).filter(
+        (location) =>
+          location.city.trim().localeCompare(mapCity.trim(), 'tr', { sensitivity: 'base' }) === 0,
+      )
+    : [];
+  const mapCityCount = new Set(
+    (allMapLocations.data ?? []).map((location) =>
+      location.city.trim().toLocaleLowerCase('tr'),
+    ),
+  ).size;
+  const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
   const [category, setCategory] = useState<string | undefined>();
   const section = useRef<HTMLElement>(null);
   // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
@@ -122,13 +139,29 @@ export function DiscoverPage() {
               {c.name}
             </Chip>
           ))}
-        <Link
-          to="/map"
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-medium text-ink-700 hover:bg-ink-100"
-        >
-          <MapPin className="size-3.5" aria-hidden /> {t('map.title')}
-        </Link>
       </ChipRow>
+
+      <Link
+        to={mapHref}
+        className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-ink-950 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+          <MapPin className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0">
+          <span className="block font-semibold">{t('map.viewStores')}</span>
+          <span className="block text-sm text-ink-600">
+            {allMapLocations.isPending
+              ? t('common.loading')
+              : mapCity
+                ? t('map.cityStoreSummary', { city: mapCity, count: mapLocationsInCity.length })
+                : t('map.allStoreSummary', {
+                    count: allMapLocations.data?.length ?? 0,
+                    cityCount: mapCityCount,
+                  })}
+          </span>
+        </span>
+      </Link>
 
       {cityHasNoStores && (
         <p className="text-sm text-ink-500">

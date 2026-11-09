@@ -15,7 +15,7 @@ import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { familyIsEffective, familyPickerHidden } from '../catalog/family';
-import { locationForCity } from '../geo/locationForCity';
+import { cityWithStores, locationForCity } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
 import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
@@ -61,7 +61,18 @@ export function ProductPage() {
   const price = p.price + (variant?.priceDelta ?? 0);
   const image = p.images[imageIndex] ?? p.images[0];
   // The store in the user's chosen city when the vendor has one there (LOC-03), else its first store.
-  const primaryLocation = locationForCity(p.vendor.locations, chosenCity);
+  const mappableLocations = p.vendor.locations.filter(
+    (location) => location.latitude !== null && location.longitude !== null,
+  );
+  const primaryLocation = locationForCity(mappableLocations, chosenCity);
+  const matchedMapCity = cityWithStores(
+    chosenCity,
+    mappableLocations.map((location) => location.city),
+  );
+  const matchedMapLocation = matchedMapCity
+    ? locationForCity(mappableLocations, matchedMapCity)
+    : undefined;
+  const mapHref = `/map?vendor=${encodeURIComponent(p.vendor.slug)}${matchedMapLocation ? `&location=${encodeURIComponent(matchedMapLocation.id)}` : ''}`;
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
@@ -220,12 +231,11 @@ export function ProductPage() {
               </p>
             </div>
             <Link
-              to={`/map?vendor=${p.vendor.slug}`}
-              aria-label={t('map.title')}
-              title={t('map.title')}
-              className="flex size-9 items-center justify-center rounded-lg border border-ink-200 text-ink-700 hover:bg-ink-100"
+              to={mapHref}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-semibold text-ink-950 hover:bg-ink-100"
             >
-              <MapPin className="size-4" />
+              <MapPin className="size-4" aria-hidden />
+              {t('map.viewStores')}
             </Link>
           </div>
 
