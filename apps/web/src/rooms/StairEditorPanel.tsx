@@ -1,10 +1,11 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FlipHorizontal2, Plus, RotateCw, X } from 'lucide-react';
-import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createStairEditorState,
   defaultPlanLevel,
+  stairEditorCanUndo,
   stairEditorCompliance,
   stairEditorDirty,
   stairEditorDuplicatePair,
@@ -17,6 +18,7 @@ import {
   stairEditorV2View,
   stairEditorValidation,
   stairEditorWarnings,
+  stairFocus,
   stairSpaceFloorY,
   type StairEditorAction,
   type StairEditorState,
@@ -25,14 +27,19 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { TabPanel, Tabs } from '../components/ui/Tabs';
 import { cn } from '../lib/cn';
+import { DollhouseBoundary } from './DollhouseBoundary';
 import { HomePlanSvg } from './HomePlanSvg';
-import { adj, cm, Stepper } from './stairEditor/controls';
+import { adj, cardOf, cm, Radios, Stepper } from './stairEditor/controls';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
+import { PresetsRow } from './stairEditor/PresetsRow';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 import { addStair, deleteStair, mapStairError, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
+
+const HomeDollhouse = lazy(() => import('./HomeDollhouse'));
 
 /**
  * P3-6c c3: the web stair editor — a modal panel over the home page. All state and rules live in the shared
@@ -43,6 +50,9 @@ export type StairEditorCloseReason = 'saved' | 'deleted' | 'gone' | 'homeGone' |
 const STEP = { width: 0.05, riser: 1, tread: 0.01, split: 1, landing: 0.05 };
 const NUDGE = 0.1;
 const COLLAPSED_ROWS = 6;
+const DRAFT_DEBOUNCE_MS = 150;
+const noop = () => {};
+const VIEWS = 'stair-view';
 
 const usable = (s: HomeSpaceView) => s.placed && !s.room.invalid && s.room.floorPolygon.length >= 3;
 
@@ -107,6 +117,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [initial] = useState(() => JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]));
   const touched = JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]) !== initial;
   const [showUpper, setShowUpper] = useState(false);
+  const [view, setView] = useState<'plan' | '3d'>('plan');
+  const [rev, setRev] = useState(0);
+  const [announce, setAnnounce] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [error, setError] = useState<StairErrorKind | null>(null);
@@ -155,10 +168,21 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     return { ...home, connections };
   }, [home, d, state.lowerSpaceId, state.upperSpaceId, connectionId, connection]);
 
+  // P3-6g G1: the 3B preview follows the draft; the revision bumps 150 ms after the last change (trailing), only while 3B is open.
+  const seenDraft = useRef(draftHome);
+  useEffect(() => {
+    if (view !== '3d' || seenDraft.current === draftHome) { if (view !== '3d') seenDraft.current = draftHome; return; }
+    const timer = setTimeout(() => { seenDraft.current = draftHome; setRev((r) => r + 1); }, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [draftHome, view]);
+  // The camera frame comes from the two spaces only, so editing the stair never moves it (R2).
+  const focus = useMemo(() => stairFocus(home, { spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }), [home, state.lowerSpaceId, state.upperSpaceId]);
+
   const spaceById = (id: string | null) => home.spaces.find((s) => s.id === id);
   const lowerLevel = spaceById(state.lowerSpaceId)?.levelId;
   const upperLevel = spaceById(state.upperSpaceId)?.levelId;
   const fallbackLevel = defaultPlanLevel(home);
+  const dollLevel = upperLevel ?? lowerLevel ?? fallbackLevel;
   const planLevel = (showUpper ? upperLevel : lowerLevel) ?? lowerLevel ?? upperLevel ?? fallbackLevel;
 
   const levels = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -327,31 +351,32 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
           {!readOnly && (
           <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
             <fieldset disabled={!!readOnly} className="min-w-0 space-y-4 border-0 p-0">
+              <PresetsRow canUndo={stairEditorCanUndo(state)} disabled={!!readOnly}
+                onApply={(id) => { request({ type: 'applyPreset', id }); setAnnounce(t('homes.stairs.editor.presetApplied', { name: t(`homes.stairs.editor.preset.${id}.name`) })); }}
+                onUndo={() => { request({ type: 'undo' }); setAnnounce(t('homes.stairs.editor.undone')); }} />
+              <p role="status" aria-live="polite" data-testid="stair-announce" className="sr-only">{announce}</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {picker('lower')}
                 {picker('upper')}
               </div>
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.unplacedNote')}{' '}{state.lowerSpaceId && state.upperSpaceId && lowerY !== null && upperY !== null && Math.abs(lowerY - upperY) < 0.1 ? t('homes.stairs.editor.sameHeight') : ''}</p>
 
-              <fieldset>
-                <legend className="text-sm font-medium text-ink-700">{t('homes.stairs.editor.typeLabel')}</legend>
-                <div role="radiogroup" className="mt-1 flex gap-2">
-                  {(['STRAIGHT', 'L', 'U'] as const).map((type) => (
-                    <label key={type} className={cn('flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-xl border px-3 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600', d.type === type ? 'border-emerald-600 bg-emerald-50' : 'border-ink-200 bg-white')}>
-                      <input type="radio" name="stair-type" value={type} checked={d.type === type} className="sr-only" onChange={() => request({ type: 'setType', value: type })} />
-                      {t(`homes.stairs.type.${type}`)}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <Radios name="type" label={t('homes.stairs.editor.typeLabel')} value={d.type as 'STRAIGHT' | 'L' | 'U' | 'SPIRAL'}
+                options={[
+                  { value: 'STRAIGHT', ...cardOf(t, 'STRAIGHT') },
+                  { value: 'L', ...cardOf(t, 'L') },
+                  { value: 'U', ...cardOf(t, 'U') },
+                  { value: 'SPIRAL', ...cardOf(t, 'SPIRAL'), hint: t('homes.stairs.editor.soon'), disabled: true },
+                ]}
+                onChange={(type) => { if (type !== 'SPIRAL') request({ type: 'setType', value: type }); }} />
 
               <div className="space-y-2" aria-label={t('homes.stairs.editor.measurements')} role="group">
-                <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')}
+                <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')} help="width"
                   onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })} />
-                <Stepper id="riserCount" label={t('homes.stairs.editor.riserCount')} value={showSteps ? rows.length : d.riserCount} display={String(showSteps ? rows.length : d.riserCount)} disabled={showSteps} invalid={invalidField('riserCount')}
+                <Stepper id="riserCount" label={t('homes.stairs.editor.riserCount')} value={showSteps ? rows.length : d.riserCount} display={String(showSteps ? rows.length : d.riserCount)} disabled={showSteps} invalid={invalidField('riserCount')} help="riserCount"
                   onDec={() => request({ type: 'setRiserCount', value: d.riserCount - STEP.riser })} onInc={() => request({ type: 'setRiserCount', value: d.riserCount + STEP.riser })} />
                 {!showSteps && (
-                  <Stepper id="treadDepth" label={t('homes.stairs.editor.treadDepth')} value={d.treadDepth} display={t('homes.stairs.editor.cm', { value: cm(d.treadDepth) })} invalid={invalidField('treadDepth')}
+                  <Stepper id="treadDepth" label={t('homes.stairs.editor.treadDepth')} value={d.treadDepth} display={t('homes.stairs.editor.cm', { value: cm(d.treadDepth) })} invalid={invalidField('treadDepth')} help="treadDepth"
                     onDec={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, -1) })} onInc={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, 1) })} />
                 )}
                 {d.type !== 'STRAIGHT' && (
@@ -424,11 +449,27 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.placement')}</h3>
-                <button type="button" aria-pressed={showUpper} disabled={!upperLevel} data-testid="stair-view-upper" className={cn(tool, showUpper && 'border-emerald-600 bg-emerald-50')} onClick={() => setShowUpper((v) => !v)}>
-                  {t(showUpper ? 'homes.stairs.editor.viewLower' : 'homes.stairs.editor.viewUpper')}
-                </button>
+                {view === 'plan' && (
+                  <button type="button" aria-pressed={showUpper} disabled={!upperLevel} data-testid="stair-view-upper" className={cn(tool, showUpper && 'border-emerald-600 bg-emerald-50')} onClick={() => setShowUpper((v) => !v)}>
+                    {t(showUpper ? 'homes.stairs.editor.viewLower' : 'homes.stairs.editor.viewUpper')}
+                  </button>
+                )}
               </div>
-              {planLevel && <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })} />}
+              <Tabs idPrefix={VIEWS} label={t('homes.stairs.editor.previewLabel')} value={view} onChange={(id) => setView(id as 'plan' | '3d')}
+                tabs={[{ id: 'plan', label: t('homes.stairs.editor.viewPlan') }, { id: '3d', label: t('homes.stairs.editor.view3d') }]} />
+              <TabPanel idPrefix={VIEWS} id={view}>
+                {view === 'plan' ? (
+                  planLevel && <HomePlanSvg key={planLevel} home={draftHome} levelId={planLevel} onPlanPoint={(point: Vec2) => request({ type: 'moveCentreTo', point })} />
+                ) : (
+                  <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-96">
+                    <DollhouseBoundary>
+                      <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
+                        {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} />}
+                      </Suspense>
+                    </DollhouseBoundary>
+                  </div>
+                )}
+              </TabPanel>
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.planHint')}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>

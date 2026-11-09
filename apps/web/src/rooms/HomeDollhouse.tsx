@@ -4,7 +4,7 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, type BufferGeometry, type Object3D } from 'three';
-import { homeDollhouse, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
+import { homeDollhouseRooms, homeDollhouseStairs, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -254,23 +254,49 @@ export interface HomeDollhouseProps {
   onSelect: (spaceId: string) => void;
   /** Fill the parent's height (embed view) instead of the fixed page height. */
   fill?: boolean;
+  /**
+   * P3-6g R1: a draft home (same `updatedAt` as the saved one) is re-read only when `rev` changes: the stair meshes and the
+   * floor cuts are rebuilt, the rooms are not. Bump `rev` on each (debounced) draft change.
+   */
+  draft?: { rev: number };
+  /** P3-6g R2: the camera frame from stable inputs (home frame, metres); re-framed only when its values change or on reset. */
+  focus?: { target: { x: number; y: number; z: number }; radius: number };
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
   const api = useRef<ZoomApi | null>(null);
-  // Extruded once per saved version of the home; the level choice below is a cheap filter.
+  // Rooms are extruded once per saved version of the home; stairs (and the floor cuts) again on each draft revision.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const dollhouse = useMemo(() => homeDollhouse(home), [home.updatedAt]);
-  const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse]);
-  useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
+  const roomsCtx = useMemo(() => homeDollhouseRooms(home), [home.updatedAt]);
+  const baseGeos = useMemo(() => new Map(roomsCtx.rooms.map((r) => [r.spaceId, buildGeos(r)])), [roomsCtx]);
+  useEffect(() => () => { for (const g of baseGeos.values()) for (const geo of g.all) geo.dispose(); }, [baseGeos]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx), [roomsCtx, draft?.rev]);
+  // An uncut room keeps its base geometries; only a room whose floor the stair cuts gets (and later disposes) its own.
+  const { geos, owned } = useMemo(() => {
+    const base = new Map(roomsCtx.rooms.map((r) => [r, baseGeos.get(r.spaceId)!]));
+    const own: RoomGeos[] = [];
+    const map = new Map<string, RoomGeos>();
+    for (const r of dollhouse.rooms) {
+      let g = base.get(r);
+      if (!g) { g = buildGeos(r); own.push(g); }
+      map.set(r.spaceId, g);
+    }
+    return { geos: map, owned: own };
+  }, [dollhouse, roomsCtx, baseGeos]);
+  useEffect(() => () => { for (const g of owned) for (const geo of g.all) geo.dispose(); }, [owned]);
   const stairGeos = useMemo(() => new Map(dollhouse.stairs.filter((s) => filled(s.mesh)).map((s) => [s.connectionId, toGeometry(s.mesh)])), [dollhouse]);
   useEffect(() => () => { for (const g of stairGeos.values()) g.dispose(); }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId), [dollhouse, home.levels, levelId]);
   const shownStairs = useMemo(() => visibleRooms(dollhouse.stairs.map((s) => ({ ...s, levelId: s.lowerLevelId })), home.levels, levelId), [dollhouse, home.levels, levelId]);
-  const frame = useMemo(() => frameOf(dollhouse.bounds, shown, shownStairs), [dollhouse, shown, shownStairs]);
+  const fx = focus?.target.x, fy = focus?.target.y, fz = focus?.target.z, fr = focus?.radius;
+  const frame = useMemo<DollhouseFrame>(
+    () => (fx !== undefined && fy !== undefined && fz !== undefined && fr !== undefined ? { target: [fx, fy, fz], radius: fr } : frameOf(dollhouse.bounds, shown, shownStairs)),
+    [dollhouse, shown, shownStairs, fx, fy, fz, fr],
+  );
   const onError = useCallback(() => setFailed(true), []);
   // The initial camera only: a later frame change is applied imperatively by the scene, and selection never moves it.
   const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: isometricPosition(frame) }));

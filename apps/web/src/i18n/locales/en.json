@@ -4931,7 +4931,129 @@
         "BALL": "Ball",
         "stairwellGuard": "Guard rail around the upper stairwell",
         "columnNeedsGap": "Increase the gap between flights to add a column (at least 11 cm).",
-        "noGap": "No gap between flights"
+        "noGap": "No gap between flights",
+        "soon": "soon",
+        "presets": "Ready examples",
+        "undo": "Undo",
+        "presetApplied": "Example applied: {{name}}",
+        "undone": "Undone",
+        "previewLabel": "Preview",
+        "viewPlan": "Plan",
+        "view3d": "3D",
+        "helpLabel": "{{label}}: what does it mean?",
+        "preset": {
+          "straight-simple": {
+            "name": "Straight, simple",
+            "hint": "one flight, no railing"
+          },
+          "l-landing-glass": {
+            "name": "L, landing, glass railing",
+            "hint": "turns 90° once, glass panel"
+          },
+          "u-landing-balusters": {
+            "name": "U, landing, balusters",
+            "hint": "turns back, individual bars"
+          },
+          "u-winders-lowwall": {
+            "name": "U, winders, low wall in the middle",
+            "hint": "ball newel posts"
+          },
+          "spiral-pole": {
+            "name": "Spiral, single pole",
+            "hint": "winds around a central pole"
+          }
+        },
+        "help": {
+          "riserCount": "The riser is the height of one step; the more steps, the lower each riser.",
+          "treadDepth": "Tread depth is the front-to-back size of the surface you step on.",
+          "width": "Width is the side-to-side size of a flight.",
+          "innerRadius": "Core radius is the radius of the central post the winders turn around.",
+          "flightGap": "The gap is the opening between the two flights.",
+          "edgeHeight": "Edge height is the height of the railing on the landing and at the upper floor edge.",
+          "railSpacing": "Spacing is the gap between the railing bars."
+        },
+        "card": {
+          "STRAIGHT": {
+            "name": "Straight",
+            "hint": "one flight, straight up"
+          },
+          "L": {
+            "name": "L",
+            "hint": "turns 90° once"
+          },
+          "U": {
+            "name": "U",
+            "hint": "turns back, two flights side by side"
+          },
+          "SPIRAL": {
+            "name": "Spiral",
+            "hint": "winds around a central pole"
+          },
+          "LANDING": {
+            "name": "Landing",
+            "hint": "a flat resting place at the turn"
+          },
+          "WINDERS": {
+            "name": "Winders",
+            "hint": "steps that narrow like a fan at the turn"
+          },
+          "OPEN": {
+            "name": "Open",
+            "hint": "empty between the flights"
+          },
+          "COLUMN": {
+            "name": "Column",
+            "hint": "a post in the middle"
+          },
+          "LOW_WALL": {
+            "name": "Low wall",
+            "hint": "a low wall that rises with the steps"
+          },
+          "FULL": {
+            "name": "Fully filled",
+            "hint": "closed completely between the flights"
+          },
+          "RAIL_NONE": {
+            "name": "None",
+            "hint": "no railing"
+          },
+          "BALUSTER": {
+            "name": "Balusters",
+            "hint": "individual bars"
+          },
+          "GLASS": {
+            "name": "Glass",
+            "hint": "a glass panel"
+          },
+          "BAR": {
+            "name": "Bars",
+            "hint": "horizontal rails"
+          },
+          "NEWEL_NONE": {
+            "name": "None",
+            "hint": "no thick post"
+          },
+          "NEWEL_START": {
+            "name": "At the start",
+            "hint": "a thick post at the start of the railing"
+          },
+          "NEWEL_TURNS": {
+            "name": "At turns",
+            "hint": "a thick post at the turns"
+          },
+          "NEWEL_START_TURNS": {
+            "name": "Start and turns",
+            "hint": "a thick post at the start and at the turns"
+          },
+          "FINIAL_BALL": {
+            "name": "Ball",
+            "hint": "a round cap on the post"
+          },
+          "FINIAL_FLAT": {
+            "name": "Flat",
+            "hint": "a flat-cut post top"
+          }
+        }
       },
       "notFit": "The stair does not fit in this space.",
       "topEdgeOutside": "The stair's top edge falls outside the upper-level space.",

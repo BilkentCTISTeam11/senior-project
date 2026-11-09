@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { adj, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
+import { adj, cardOf, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
 
 const SIDES = ['inner', 'outer'] as const;
 const KINDS = ['NONE', 'BALUSTER', 'GLASS', 'BAR'] as const;
@@ -20,30 +20,30 @@ export function KorkulukSection({ v, request, disabled }: SectionProps) {
           <fieldset key={side} data-testid={`stair-rail-${side}`} className="min-w-0 space-y-2 rounded-lg border border-ink-100 p-2">
             <legend className="px-1 text-sm font-medium">{e(side)}</legend>
             <Radios name={`rail-${side}`} label={e('railKind')} value={s.kind} disabled={disabled}
-              options={KINDS.map((k) => ({ value: k, label: e(k === 'NONE' ? 'railNONE' : k) }))}
+              options={KINDS.map((k) => ({ value: k, ...cardOf(t, k === 'NONE' ? 'RAIL_NONE' : k) }))}
               onChange={(kind) => request({ type: 'setRailingSide', side, kind })} />
             {s.kind !== 'NONE' && (
               <>
                 <Stepper id={`rail-${side}-height`} label={e('railHeight')} value={s.height} display={cmv(s.height)} disabled={disabled} min={0.9} max={1.3}
                   onDec={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, -1) })} onInc={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, 1) })} />
-                <Stepper id={`rail-${side}-spacing`} label={e('railSpacing')} value={s.spacing} display={cmv(s.spacing)} disabled={disabled} min={0.08} max={0.15}
+                <Stepper id={`rail-${side}-spacing`} label={e('railSpacing')} value={s.spacing} display={cmv(s.spacing)} disabled={disabled} min={0.08} max={0.15} help="railSpacing"
                   onDec={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, -1) })} onInc={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, 1) })} />
               </>
             )}
           </fieldset>
         );
       })}
-      <Stepper id="edgeHeight" label={e('edgeHeight')} value={r.edgeHeight} display={cmv(r.edgeHeight)} disabled={disabled} min={1.1} max={1.3}
+      <Stepper id="edgeHeight" label={e('edgeHeight')} value={r.edgeHeight} display={cmv(r.edgeHeight)} disabled={disabled} min={1.1} max={1.3} help="edgeHeight"
         onDec={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, -1) })} onInc={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, 1) })} />
       <Radios name="wall-handrail" label={e('wallHandrail')} value={r.wallHandrail} disabled={disabled}
         options={WALL.map((k) => ({ value: k, label: e(`wall${k}`) }))}
         onChange={(value) => request({ type: 'setWallHandrail', value })} />
       <Radios name="newel-at" label={e('newelAt')} value={r.newel.at} disabled={disabled}
-        options={NEWEL.map((k) => ({ value: k, label: e(`newel${k}`) }))}
+        options={NEWEL.map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
         onChange={(at) => request({ type: 'setNewel', at })} />
       {r.newel.at !== 'NONE' && (
         <Radios name="newel-finial" label={e('finial')} value={r.newel.finial} disabled={disabled}
-          options={[{ value: 'FLAT', label: e('FLAT') }, { value: 'BALL', label: e('BALL') }]}
+          options={[{ value: 'FLAT', ...cardOf(t, 'FINIAL_FLAT') }, { value: 'BALL', ...cardOf(t, 'FINIAL_BALL') }]}
           onChange={(finial) => request({ type: 'setNewel', finial })} />
       )}
       <Check id="stairwell-guard" label={e('stairwellGuard')} checked={r.stairwellGuard} disabled={disabled}

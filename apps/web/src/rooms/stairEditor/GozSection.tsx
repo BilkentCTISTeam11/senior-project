@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { adj, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
+import { adj, cardOf, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
 
 /** U with a gap only: the well is open, holds a column, or is filled (low wall with an optional handrail, or full). */
 export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) {
@@ -13,13 +13,24 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
   const col = well.column;
   const columnFits = (d.flightGap ?? 0) - 0.001 >= 0.1 - 1e-9; // the thinnest column is 10 cm and must stay smaller than the gap
   const inf = well.infill;
+  /** One card choice: the well mode, with the infill kind folded in (low wall / full). */
+  const wellChoice: 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL' = well.mode === 'INFILL' ? (inf?.kind ?? 'LOW_WALL') : well.mode;
   return (
     <Section id="goz" legend={e('goz')}>
-      <Radios name="well" label={e('wellMode')} value={well.mode} disabled={disabled}
-        options={[{ value: 'OPEN', label: e('OPEN') }, { value: 'COLUMN', label: e('COLUMN'), disabled: !columnFits && well.mode !== 'COLUMN', describedBy: !columnFits && well.mode !== 'COLUMN' && !noGap ? 'stair-column-hint' : undefined }, { value: 'INFILL', label: e('INFILL') }]}
-        onChange={(mode) => request({ type: 'setWellMode', mode })} />
+      <Radios name="well" label={e('wellMode')} value={wellChoice} disabled={disabled}
+        options={[
+          { value: 'OPEN', ...cardOf(t, 'OPEN') },
+          { value: 'COLUMN', ...cardOf(t, 'COLUMN'), disabled: !columnFits && wellChoice !== 'COLUMN', describedBy: !columnFits && wellChoice !== 'COLUMN' && !noGap ? 'stair-column-hint' : undefined },
+          { value: 'LOW_WALL', ...cardOf(t, 'LOW_WALL') },
+          { value: 'FULL', ...cardOf(t, 'FULL') },
+        ]}
+        onChange={(choice) => {
+          if (choice === 'OPEN' || choice === 'COLUMN') { request({ type: 'setWellMode', mode: choice }); return; }
+          if (well.mode !== 'INFILL') request({ type: 'setWellMode', mode: 'INFILL' });
+          request({ type: 'setInfill', kind: choice });
+        }} />
       {noGap && <p data-testid="stair-no-gap" className="text-xs text-ink-500">{e('noGap')}</p>}
-      {!noGap && !columnFits && well.mode !== 'COLUMN' && <p id="stair-column-hint" data-testid="stair-column-hint" className="text-xs text-ink-500">{e('columnNeedsGap')}</p>}
+      {!noGap && !columnFits && wellChoice !== 'COLUMN' && <p id="stair-column-hint" data-testid="stair-column-hint" className="text-xs text-ink-500">{e('columnNeedsGap')}</p>}
       {well.mode === 'COLUMN' && col && (
         <>
           <Radios name="column-shape" label={e('columnShape')} value={col.shape} disabled={disabled}
@@ -31,9 +42,6 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
       )}
       {well.mode === 'INFILL' && inf && (
         <>
-          <Radios name="infill-kind" label={e('infillKind')} value={inf.kind} disabled={disabled}
-            options={[{ value: 'LOW_WALL', label: e('LOW_WALL') }, { value: 'FULL', label: e('FULL') }]}
-            onChange={(kind) => request({ type: 'setInfill', kind })} />
           {inf.kind === 'LOW_WALL' && (
             <>
               <Stepper id="infillHeight" label={e('infillHeight')} value={inf.height ?? 0.9} display={cmv(inf.height ?? 0.9)} disabled={disabled} min={0.3} max={1.2}

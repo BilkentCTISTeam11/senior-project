@@ -3,7 +3,9 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PerspectiveCamera, BufferGeometry } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import HomeDollhouse from './HomeDollhouse';
+import * as engine from '@keyif/scene-engine';
+import HomeDollhouse, { type HomeDollhouseProps } from './HomeDollhouse';
+import { isometricPosition } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,6 +23,10 @@ vi.mock('@react-three/fiber', () => ({
   },
   useThree: (select: (s: unknown) => unknown) => select({ camera: gl.camera, invalidate: gl.invalidate }),
 }));
+vi.mock('@keyif/scene-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof engine>();
+  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs) };
+});
 vi.mock('@react-three/drei', () => ({ OrbitControls: () => null }));
 
 const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
@@ -170,4 +176,59 @@ it('leaves the stair out when its lower level is above the shown one', async () 
   element.remove();
   await render(h, 'l2');
   expect(stairs()).toHaveLength(1);
+});
+
+// P3-6g R1 / R2 / R3: a draft home keeps its updatedAt; `draft.rev` is what makes the stair (and only the stair) rebuild.
+const FOCUS = { target: { x: 2, y: 1.5, z: 1.5 }, radius: 4 };
+const draftOf = (width: number) => {
+  const h = withStair();
+  return { ...h, connections: [{ ...h.connections[0]!, params: { ...params, width } }] } as unknown as HomeDetail;
+};
+const draftRender = async (h: HomeDetail, extra: Partial<HomeDollhouseProps>) => {
+  await act(async () => { root!.render(<HomeDollhouse home={h} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} {...extra} />); });
+};
+const stairMeshes = () => vi.mocked(engine.homeDollhouseStairs).mock.results.map((r) => (r.value as ReturnType<typeof engine.homeDollhouse>).stairs[0]!.mesh);
+const span = (m: { positions: ArrayLike<number> }, axis: number) => {
+  const v = Array.from({ length: m.positions.length / 3 }, (_, i) => m.positions[i * 3 + axis]!);
+  return Math.max(...v) - Math.min(...v);
+};
+
+it('R1: a stair parameter change re-renders the stair only when draft.rev changes; rooms are not extruded again', async () => {
+  vi.mocked(engine.homeDollhouseRooms).mockClear();
+  vi.mocked(engine.homeDollhouseStairs).mockClear();
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await draftRender(draftOf(1), { draft: { rev: 0 }, focus: FOCUS });
+  expect(stairs()).toHaveLength(1);
+  expect(stairMeshes()).toHaveLength(1);
+  // The same saved version with a wider draft stair and the same rev: nothing is recomputed.
+  await draftRender(draftOf(1.5), { draft: { rev: 0 }, focus: FOCUS });
+  expect(stairMeshes()).toHaveLength(1);
+  const dispose = vi.spyOn(BufferGeometry.prototype, 'dispose');
+  await draftRender(draftOf(1.5), { draft: { rev: 1 }, focus: FOCUS });
+  const meshes = stairMeshes();
+  expect(meshes).toHaveLength(2);
+  expect([0, 1, 2].map((a) => span(meshes[1]!, a))).not.toEqual([0, 1, 2].map((a) => span(meshes[0]!, a)));
+  expect(Math.min(span(meshes[1]!, 0), span(meshes[1]!, 2))).toBeCloseTo(Math.min(span(meshes[0]!, 0), span(meshes[0]!, 2)) + 0.5, 1); // 1 m -> 1.5 m wide
+  expect(stairs()).toHaveLength(1);
+  expect(dispose).toHaveBeenCalled(); // the stale stair geometry
+  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1); // R3: the rooms stay memoised on updatedAt
+});
+
+it('R2: parameter edits (rev bumps) leave the camera alone; a different focus or a level change re-frames', async () => {
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await draftRender(draftOf(1), { draft: { rev: 0 }, focus: FOCUS });
+  // The initial camera is framed on the focus, not on the stair.
+  expect(gl.cameraProp).toMatchObject({ position: isometricPosition({ target: [2, 1.5, 1.5], radius: 4 }) });
+  const position = gl.camera.position.clone();
+  const set = vi.spyOn(gl.camera.position, 'set');
+  await draftRender(draftOf(1.4), { draft: { rev: 1 }, focus: { target: { ...FOCUS.target }, radius: FOCUS.radius } });
+  await draftRender(draftOf(0.9), { draft: { rev: 2 }, focus: { target: { ...FOCUS.target }, radius: FOCUS.radius } });
+  expect(set).not.toHaveBeenCalled();
+  expect(gl.camera.position.equals(position)).toBe(true);
+  await draftRender(draftOf(0.9), { draft: { rev: 2 }, focus: { target: { x: 5, y: 1.5, z: 1.5 }, radius: 4 } });
+  expect(set).toHaveBeenCalled();
 });

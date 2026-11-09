@@ -4929,7 +4929,129 @@
         "BALL": "Top",
         "stairwellGuard": "Üst kat boşluğunda korkuluk",
         "columnNeedsGap": "Kolon için kollar arası boşluğu artırın (en az 11 cm).",
-        "noGap": "Kollar arasında boşluk yok"
+        "noGap": "Kollar arasında boşluk yok",
+        "soon": "yakında",
+        "presets": "Hazır örnekler",
+        "undo": "Geri al",
+        "presetApplied": "Örnek uygulandı: {{name}}",
+        "undone": "Geri alındı",
+        "previewLabel": "Önizleme",
+        "viewPlan": "Plan",
+        "view3d": "3B",
+        "helpLabel": "{{label}}: ne demek?",
+        "preset": {
+          "straight-simple": {
+            "name": "Düz, basit",
+            "hint": "tek kol, korkuluksuz"
+          },
+          "l-landing-glass": {
+            "name": "L, sahanlıklı, cam korkuluk",
+            "hint": "bir kez 90° döner, cam panel"
+          },
+          "u-landing-balusters": {
+            "name": "U, sahanlıklı, dikmeli",
+            "hint": "geri döner, tek tek çubuklar"
+          },
+          "u-winders-lowwall": {
+            "name": "U, balansmanlı, ortası alçak duvar",
+            "hint": "topuzlu babalar"
+          },
+          "spiral-pole": {
+            "name": "Spiral, tek direkli",
+            "hint": "merkez direk etrafında döner"
+          }
+        },
+        "help": {
+          "riserCount": "Rıht, bir basamağın yüksekliğidir; basamak sayısı arttıkça her rıht alçalır.",
+          "treadDepth": "Basamak derinliği, ayağınızı koyduğunuz yüzeyin ön-arka ölçüsüdür.",
+          "width": "Genişlik, merdivenin kolunun yan yana ölçüsüdür.",
+          "innerRadius": "İç yarıçap, balansman basamaklarının döndüğü ortadaki göbeğin yarıçapıdır.",
+          "flightGap": "Boşluk, iki merdiven kolu arasındaki açıklıktır.",
+          "edgeHeight": "Kenar yüksekliği, sahanlıkta ve üst kat kenarındaki korkuluğun yüksekliğidir.",
+          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur."
+        },
+        "card": {
+          "STRAIGHT": {
+            "name": "Düz",
+            "hint": "tek kol, düz çıkar"
+          },
+          "L": {
+            "name": "L",
+            "hint": "bir kez 90° döner"
+          },
+          "U": {
+            "name": "U",
+            "hint": "geri döner, iki kol yan yana"
+          },
+          "SPIRAL": {
+            "name": "Helezon",
+            "hint": "merkez direk etrafında döner"
+          },
+          "LANDING": {
+            "name": "Sahanlık",
+            "hint": "dönüşte düz bir bekleme yeri"
+          },
+          "WINDERS": {
+            "name": "Balansman",
+            "hint": "dönüşte yelpaze gibi daralan basamaklar"
+          },
+          "OPEN": {
+            "name": "Açık",
+            "hint": "arası boş"
+          },
+          "COLUMN": {
+            "name": "Kolon",
+            "hint": "ortada bir direk"
+          },
+          "LOW_WALL": {
+            "name": "Alçak duvar",
+            "hint": "arada basamaklarla yükselen alçak duvar"
+          },
+          "FULL": {
+            "name": "Tam dolu",
+            "hint": "arası tamamen kapalı"
+          },
+          "RAIL_NONE": {
+            "name": "Yok",
+            "hint": "korkuluk yok"
+          },
+          "BALUSTER": {
+            "name": "Dikme",
+            "hint": "tek tek çubuklar"
+          },
+          "GLASS": {
+            "name": "Cam",
+            "hint": "cam panel"
+          },
+          "BAR": {
+            "name": "Çubuk",
+            "hint": "yatay borular"
+          },
+          "NEWEL_NONE": {
+            "name": "Yok",
+            "hint": "kalın direk yok"
+          },
+          "NEWEL_START": {
+            "name": "Başta",
+            "hint": "korkuluğun başındaki kalın direk"
+          },
+          "NEWEL_TURNS": {
+            "name": "Dönüşlerde",
+            "hint": "dönüş noktalarında kalın direk"
+          },
+          "NEWEL_START_TURNS": {
+            "name": "Başta ve dönüşlerde",
+            "hint": "hem başta hem dönüşlerde kalın direk"
+          },
+          "FINIAL_BALL": {
+            "name": "Top",
+            "hint": "direğin üstünde yuvarlak başlık"
+          },
+          "FINIAL_FLAT": {
+            "name": "Düz",
+            "hint": "düz kesilmiş direk başı"
+          }
+        }
       },
       "notFit": "Merdiven bu alana sığmıyor.",
       "topEdgeOutside": "Merdivenin üst kenarı üst kat alanının dışında kalıyor.",

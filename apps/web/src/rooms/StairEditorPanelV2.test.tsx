@@ -63,7 +63,7 @@ beforeEach(() => {
 
 const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = async (target: Element | null | undefined) => { await act(async () => { target!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
-const stepper = (id: string, which: 0 | 1) => q(`stair-stepper-${id}`)!.querySelectorAll('button')[which];
+const stepper = (id: string, which: 0 | 1) => q(`stair-stepper-${id}`)!.querySelectorAll('button')[which]!;
 const value = (id: string) => q(`stair-stepper-${id}`)!.querySelector('output')!.textContent;
 const radio = (id: string) => q(`stair-${id}`) as HTMLInputElement;
 const toU = async () => { await click(el.querySelector('input[name="stair-type"][value="U"]')); };
@@ -109,15 +109,15 @@ it('Göz: U with a gap only; open / column / infill controls dispatch', async ()
   await click(stepper('columnSize', 0));
   expect(Number(q('stair-stepper-columnSize')!.dataset.value)).toBeLessThan(s0);
   await click(radio('column-shape-ROUND'));
-  await click(radio('well-INFILL'));
-  expect(radio('infill-kind-LOW_WALL').checked).toBe(true);
+  await click(radio('well-LOW_WALL'));
+  expect(radio('well-LOW_WALL').checked).toBe(true);
   const h0 = Number(q('stair-stepper-infillHeight')!.dataset.value);
   await click(stepper('infillHeight', 1));
   expect(Number(q('stair-stepper-infillHeight')!.dataset.value)).toBeCloseTo(h0 + 0.05, 5);
   await click(q('stair-infill-handrail'));
   await click(q('stair-save'));
   expect(saved().well).toMatchObject({ mode: 'INFILL', infill: { kind: 'LOW_WALL', handrailOnTop: false } });
-  await click(radio('infill-kind-FULL'));
+  await click(radio('well-FULL'));
   expect(q('stair-stepper-infillHeight')).toBeNull();
   await click(radio('well-OPEN'));
   expect(q('stair-stepper-infillHeight')).toBeNull();
@@ -128,7 +128,7 @@ it('Göz: the Kolon radio is disabled with a reason while the gap is 10 cm or le
   await toU(); // default U gap is 0.10 m
   expect(radio('well-COLUMN').disabled).toBe(true);
   expect(q('stair-column-hint')!.textContent).toBe('homes.stairs.editor.columnNeedsGap');
-  expect(radio('well-INFILL').disabled).toBe(false);
+  expect(radio('well-LOW_WALL').disabled).toBe(false);
   await click(stepper('flightGap', 1));
   expect(radio('well-COLUMN').disabled).toBe(false);
   expect(q('stair-column-hint')).toBeNull();
