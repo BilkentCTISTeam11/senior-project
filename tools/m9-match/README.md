@@ -89,3 +89,25 @@ gen report --room R                           # table + totals; comparison page:
 gen purge  --room R --yes                     # DELETE payloads/outputs on fal where the API allows
 ```
 Extra deps (requirements.txt, offline tool only): trimesh (MIT), scipy (BSD), fast-simplification (MIT).
+
+## Objaverse 1.0 trial (licensed open library, tier after the catalogue)
+
+Owner-approved trial 2026-11-09. Offline; data under `~/m9-match-data/objaverse/` (hard cap 20 GB, the tool stops at 18 GB). Everything downloaded is
+untrusted data: GLBs are parsed (never executed) by `glbinfo.py` in a separate `python -I` process, thumbnails are verified with Pillow.
+
+```
+objaverse meta                  # LVIS list, object paths, metadata shards of the kept categories (HF dataset allenai/objaverse, ~0.6 GB)
+objaverse select                # category map (LVIS -> capture keys) + licence CC0/CC-BY + metadata prefilter -> candidates.jsonl, selection-report.json
+objaverse thumbs [--limit N]    # 720 px Sketchfab thumbnails (polite: 3 workers, 0.25 s each, resumable)
+objaverse embed                 # SigLIP 2 / DINOv2 vectors, same pinned revisions as ~/m9-match-data/embeddings/*/meta.json
+objaverse score --room <id>     # keep-box and B groups of trial/<id>/plan.json: rank, fetch GLBs of the best, quality filters, final score -> scores-<id>.json
+objaverse report --room <id>    # compare.html (crop, best catalogue candidate, top-3 Objaverse candidates)
+```
+
+Source and licences. Data: Hugging Face `allenai/objaverse` (card licence ODC-By 4.0; every object keeps its own Sketchfab licence, only `cc0` and `by`
+pass, so NC/SA/ND/standard/editorial/unknown are dropped). Each kept object records uid, name, licence (slug + SPDX), author, author URL and the Sketchfab
+source URL. The PyPI package `objaverse` 0.1.7 (Apache-2.0) is NOT installed: the dataset files are plain HTTPS downloads, which avoids its pandas/pyarrow/gputil/s3fs
+dependencies. `trimesh` 5.2.0 (MIT) reads GLBs. Attribution for CC-BY models must be shown wherever a model is used.
+
+Scoring is `trial/score.py` (category + appearance + colour + size; material not scored). Objaverse models have arbitrary units, so size is the box shape after the best
+uniform rescale; the rescale factor needed is reported. Thumbnails are tight-cropped to the object (when the backdrop separates) and letterboxed before embedding.
