@@ -1,6 +1,7 @@
 # LV-00 — Architectural level capture during RoomPlan scans (plan)
 
 Status: approved by the owner 2026-10-30. Next: LV-0a (owner run) and LV-0b (spec `LV-0b-feasibility-probe.md`).
+2026-11-10: owner clarified the home case is a sloped ceiling transition → LV-5e (chamfer + fully sloped); LV-5c manual check (Bölüm 2) passed per owner.
 2026-11-02: added LV-5c (diagonal ceiling step, owner request) and LV-FP (wall floor profile for Katalog v2 skirting);
 both manual/geometry parts are independent of LV-0 and may proceed before the LV-0a results.
 
@@ -252,6 +253,7 @@ user to correct (P3-6 presets). Never fabricate per-tread geometry.
 | LV-6 stairs evidence | `StairEvidence` in ROI of RoomPlan stairs box; hand-off to P3-6 params | extractor, `types.ts`; P3-6 owns schema | Tread-count/rise metrics |
 | LV-5c-m diagonal ceiling step (manual) | `CeilingArea.polygon?` + `split?` (two room-space points on the step line + low side; server re-derives the region), outline helper, validation, extrude, server recompute, web "Çapraz basamak" tool, mobile plan render. Spec `LV-5c-diagonal-ceiling-step.md`. Owner request 2026-11-01. | `scene-schema`, `scene-engine` ceilingAreas/extrude/mountRules, API rooms, web DimensionsTab/FloorPlanView, mobile FloorPlanCanvas | **No LV-0 dependency**; editor + M9 window coordination (shared schema); owner's home as acceptance case |
 | LV-5c-d diagonal step detection | Non-axis ceiling region boundary → `split` candidate in review | extractor, normalizer, review | After LV-0a/0b, LV-1, LV-2 (ceiling) |
+| LV-5e sloped ceiling transition (manual) | Owner clarification 2026-11-10: the home's ceiling step meets the main ceiling along an **inclined face**, not a vertical riser (LV-5c draws a vertical riser, read as a box). Both shapes are needed: (1) **chamfered transition** — flat lowered band, then an inclined face up to the main ceiling; (2) **fully sloped ceiling** — no flat band, a plane rising from the wall top to a line (attic-like). Applies to rectangle and diagonal (`split`) areas. Spec to write: `LV-5e-sloped-ceiling-transition.md` (ceiling elevation becomes piecewise-linear across the transition; `ceilingElevationAt`, mountRules, headroom, extrude inclined face, editor input, schema additive). The owner's home tape case moves here from LV-5c. | `scene-schema`, `scene-engine`, API rooms, web DimensionsTab/FloorPlanView, mobile plan | **No LV-0 dependency** (manual); detection later via LV-1/LV-2 down-facing slope evidence |
 | LV-FP wall floor profile | Derived `floorProfileAlong` (+ wall and structure-face wrappers) and `stepEdges` in scene-engine: floor height along walls/structure faces (FLAT/STEP now from raised areas; SLOPE/STAIR/UNKNOWN spans for ramps and P3-6 stairs). Spec `LV-FP-wall-floor-profile.md`. | `scene-engine` (pure + tests) | **No LV-0 dependency.** Consumed by Katalog v2 skirting presets (ClickUp z8tj1hpght) |
 | LV-7 multi-room levels | Feed P3-2 home-level clustering and `HomeSpace.elevation` suggestions from shared session | P3-2 code | P3-1 results |
 
