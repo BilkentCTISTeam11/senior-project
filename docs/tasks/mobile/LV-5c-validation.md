@@ -76,5 +76,10 @@ lowered part, not a difference between the two sides; where it runs is not recor
 from the wall with the mirror to the wall with the air conditioner. It starts in line with the wall of the upward
 staircase on the sofa side.
 
-Still open: the two ends of the floor step in cm from a named corner (for the acceptance case), and where the ceiling
-step runs.
+**Owner, 2026-11-10, ceiling step:** it runs along the walls and wraps the corners and edges of the room. That is
+a tray ceiling: the existing whole-room ceiling frame (`ceilingFrame`, "Tavan çerçevesi"), 10–12 cm drop, with the
+sloped transition of LV-5e (the owner said on 2026-11-10 that the lowered part meets the ceiling at an incline). It
+is not a diagonal step line. The LV-5e acceptance case is therefore **frame + "Eğimli" (or "Tamamen eğimli")**.
+
+Still open: the two ends of the floor step in cm from a named corner; the frame's border width and the horizontal
+run of its incline.
