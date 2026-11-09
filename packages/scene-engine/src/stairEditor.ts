@@ -1,4 +1,14 @@
-import { spaceToHome, StairParamsSchema, type StairParams, type StairStep, type Vec2 } from '@keyif/scene-schema';
+import {
+  normalizeStairParams,
+  spaceToHome,
+  StairParamsSchema,
+  type NormalizedStairParams,
+  type StairParams,
+  type StairRailing,
+  type StairStep,
+  type StairWell,
+  type Vec2,
+} from '@keyif/scene-schema';
 import type { HomePlanInput, HomePlanSpace } from './homePlan';
 import {
   STAIR_MAX_RISERS,
@@ -13,6 +23,7 @@ import {
   stairWithCentre,
   type StairType,
 } from './stairDefaults';
+import { stairCompliance, type StairComplianceContext, type StairComplianceItem } from './stairCompliance';
 import { stairLayout, stairWarnings, type StairWarning } from './stairs';
 
 /**
@@ -57,6 +68,18 @@ export type StairEditorAction =
   | { type: 'addStep' }
   | { type: 'removeStep'; index: number }
   | { type: 'editStep'; index: number; patch: StairStepPatch }
+  | { type: 'setLanding'; kind: 'LANDING' | 'WINDERS' }
+  | { type: 'setWinderCount'; value: number }
+  | { type: 'setInnerRadius'; value: number }
+  | { type: 'setFlightGap'; value: number }
+  | { type: 'setWellMode'; mode: 'OPEN' | 'COLUMN' | 'INFILL' }
+  | { type: 'setColumn'; shape?: 'SQUARE' | 'ROUND'; size?: number }
+  | { type: 'setInfill'; kind?: 'LOW_WALL' | 'FULL'; height?: number; handrailOnTop?: boolean }
+  | { type: 'setRailingSide'; side: 'inner' | 'outer'; kind?: StairRailing['kind']; height?: number; spacing?: number }
+  | { type: 'setEdgeHeight'; value: number }
+  | { type: 'setWallHandrail'; value: 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH' }
+  | { type: 'setNewel'; at?: 'NONE' | 'START' | 'TURNS' | 'START_TURNS'; finial?: 'FLAT' | 'BALL' }
+  | { type: 'setStairwellGuard'; value: boolean }
   | { type: 'setSpaces'; lowerSpaceId: string | null; upperSpaceId: string | null }
   | { type: 'fit' }
   | { type: 'nudge'; dx: number; dz: number }
@@ -85,6 +108,31 @@ function carryV2(from: StairParams, to: StairParams): StairParams {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const num = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
+const mm = (v: number) => Math.round(v * 1000) / 1000;
+/** Rounds to mm, then clamps (the schema ranges are mm values). */
+const clampMm = (v: number, lo: number, hi: number) => clamp(mm(v), lo, hi);
+
+/** Winder defaults (committed engine values): U winders need a well of at least 0.20 m; 0.30 is the default. */
+const U_WINDER_MIN_GAP = 0.2;
+const U_WINDER_DEFAULT_GAP = 0.3;
+const COLUMN_MIN = 0.1;
+const COLUMN_DEFAULT = 0.2;
+
+/** Draft with the well repaired after a gap change: no well without a gap, a column always smaller than the gap. */
+function repairWell(p: StairParams): StairParams {
+  const w = p.well;
+  if (!w) return p;
+  const gap = p.flightGap ?? 0;
+  if (p.type !== 'U' || gap <= 0) {
+    const { well: _w, ...rest } = p;
+    return rest;
+  }
+  if (w.mode === 'COLUMN' && w.column && w.column.size >= gap - 1e-9) {
+    if (gap - 0.001 < COLUMN_MIN - 1e-9) return { ...p, well: { mode: 'OPEN' } };
+    return { ...p, well: { ...w, column: { ...w.column, size: mm(gap - 0.001) } } };
+  }
+  return p;
+}
 
 // ---- context lookups -----------------------------------------------------------------------------------------------
 
@@ -287,6 +335,82 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       const steps = d.steps.map((s, i) => (i === action.index ? clampStep(next) : s));
       return withDraft({ ...d, steps });
     }
+    case 'setLanding': {
+      if (d.type === 'STRAIGHT') return state;
+      const next: StairParams = { ...d, landing: { ...d.landing, kind: action.kind } };
+      if (action.kind === 'WINDERS' && d.type === 'U' && (d.flightGap ?? 0) < U_WINDER_MIN_GAP - 1e-9) next.flightGap = U_WINDER_DEFAULT_GAP;
+      return withDraft(next);
+    }
+    case 'setWinderCount': {
+      if (d.type === 'STRAIGHT') return state;
+      const n = clamp(Math.round(num(action.value, normalizeStairParams(d).landing.winderCount)), 2, 4);
+      return withDraft({ ...d, landing: { kind: 'LANDING', ...d.landing, winderCount: n } });
+    }
+    case 'setInnerRadius': {
+      if (d.type === 'STRAIGHT') return state;
+      const r = clampMm(num(action.value, normalizeStairParams(d).landing.innerRadius), 0.1, 0.4);
+      return withDraft({ ...d, landing: { kind: 'LANDING', ...d.landing, innerRadius: r } });
+    }
+    case 'setFlightGap': {
+      if (d.type === 'STRAIGHT') return state;
+      let gap = clampMm(num(action.value, d.flightGap ?? 0), 0, 0.5);
+      if (d.type === 'U' && d.landing?.kind === 'WINDERS') gap = Math.max(gap, U_WINDER_MIN_GAP);
+      return withDraft(repairWell({ ...d, flightGap: gap }));
+    }
+    case 'setWellMode': {
+      if (d.type !== 'U' || (d.flightGap ?? 0) <= 0) return state;
+      const { well: _old, ...rest } = d;
+      if (action.mode === 'OPEN') return withDraft(rest);
+      let well: StairWell;
+      if (action.mode === 'COLUMN') {
+        const size = mm(Math.min(COLUMN_DEFAULT, (d.flightGap ?? 0) - 0.001));
+        if (size < COLUMN_MIN - 1e-9) return state; // gap too small for the thinnest column
+        well = { mode: 'COLUMN', column: { shape: d.well?.column?.shape ?? 'SQUARE', size: d.well?.column ? Math.min(d.well.column.size, size) : size } };
+      } else {
+        well = { mode: 'INFILL', infill: d.well?.infill ?? { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } };
+      }
+      return withDraft({ ...rest, well });
+    }
+    case 'setColumn': {
+      const w = d.well;
+      if (d.type !== 'U' || w?.mode !== 'COLUMN' || !w.column) return state;
+      const gap = d.flightGap ?? 0;
+      const hi = Math.min(0.4, mm(gap - 0.001));
+      if (hi < COLUMN_MIN - 1e-9) return state;
+      const size = action.size === undefined ? w.column.size : clampMm(num(action.size, w.column.size), COLUMN_MIN, hi);
+      return withDraft({ ...d, well: { mode: 'COLUMN', column: { shape: action.shape ?? w.column.shape, size } } });
+    }
+    case 'setInfill': {
+      const w = d.well;
+      if (d.type !== 'U' || w?.mode !== 'INFILL' || !w.infill) return state;
+      const kind = action.kind ?? w.infill.kind;
+      const infill: NonNullable<StairWell['infill']> = { kind };
+      if (kind === 'LOW_WALL') infill.height = clampMm(num(action.height ?? w.infill.height ?? 0.9, 0.9), 0.3, 1.2);
+      const hr = action.handrailOnTop ?? w.infill.handrailOnTop;
+      if (hr !== undefined) infill.handrailOnTop = hr;
+      return withDraft({ ...d, well: { mode: 'INFILL', infill } });
+    }
+    case 'setRailingSide': {
+      const n = normalizeStairParams(d).railings[action.side];
+      const side: StairRailing = {
+        kind: action.kind ?? n.kind,
+        height: action.height === undefined ? n.height : clampMm(num(action.height, n.height), 0.9, 1.3),
+        spacing: action.spacing === undefined ? n.spacing : clampMm(num(action.spacing, n.spacing), 0.08, 0.15),
+      };
+      return withDraft({ ...d, railings: { ...d.railings, [action.side]: side } });
+    }
+    case 'setEdgeHeight': {
+      const h = clampMm(num(action.value, normalizeStairParams(d).railings.edgeHeight), 1.1, 1.3);
+      return withDraft({ ...d, railings: { ...d.railings, edgeHeight: h } });
+    }
+    case 'setWallHandrail':
+      return withDraft({ ...d, railings: { ...d.railings, wallHandrail: action.value } });
+    case 'setNewel': {
+      const n = normalizeStairParams(d).railings.newel;
+      return withDraft({ ...d, railings: { ...d.railings, newel: { at: action.at ?? n.at, finial: action.finial ?? n.finial } } });
+    }
+    case 'setStairwellGuard':
+      return withDraft({ ...d, railings: { ...d.railings, stairwellGuard: action.value } });
     case 'setSpaces': {
       const next: StairEditorState = { ...state, lowerSpaceId: action.lowerSpaceId, upperSpaceId: action.upperSpaceId };
       // A new stair (or a row without params) follows the new level difference: defaults for it, kept type/width/tread/turn, refitted.
@@ -428,4 +552,23 @@ export function stairEditorStepsSum(state: StairEditorState, ctx: StairEditorCon
 export function stairEditorSavePayload(state: StairEditorState, ctx: StairEditorContext): { params: StairParams; spaceAId: string; spaceBId: string } | null {
   if (!stairEditorDirty(state) || !stairEditorValidation(state, ctx).ok) return null;
   return { params: state.draft, spaceAId: state.lowerSpaceId!, spaceBId: state.upperSpaceId! };
+}
+
+// ---- P3-6e selectors -----------------------------------------------------------------------------------------------
+
+/** The draft with every v2 field present (defaults filled in), for the UI to read current values. */
+export function stairEditorV2View(state: StairEditorState): NormalizedStairParams {
+  return normalizeStairParams(state.draft);
+}
+
+/** The regulation items for the draft (empty while the spaces or the rise are unusable or the draft is read-only/invalid). */
+export function stairEditorCompliance(
+  state: StairEditorState,
+  ctx: StairEditorContext,
+  opts: StairComplianceContext = {},
+): StairComplianceItem[] {
+  const r = stairEditorRise(state, ctx);
+  if (state.readOnly || !r || !validRise(r)) return [];
+  if (!StairParamsSchema.safeParse(state.draft).success) return [];
+  return stairCompliance(state.draft, r.lowerY, r.upperY, { hasLift: opts.hasLift, dwelling: opts.dwelling });
 }

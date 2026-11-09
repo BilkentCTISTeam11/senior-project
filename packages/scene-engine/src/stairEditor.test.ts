@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { HomePlanInput } from './homePlan';
 import {
   createStairEditorState, stairEditorDirty, stairEditorReadOnly, stairEditorDuplicatePair, stairEditorPlacement, stairEditorReducer,
-  stairEditorRise, stairEditorSavePayload, stairEditorStepsSum, stairEditorValidation, stairEditorWarnings,
+  stairEditorRise, stairEditorSavePayload, stairEditorStepsSum, stairEditorValidation, stairEditorWarnings, stairEditorCompliance, stairEditorV2View,
   type StairEditorAction, type StairEditorContext, type StairEditorState,
 } from './stairEditor';
 import { stairFits } from './stairDefaults';
+import { StairParamsSchema } from '@keyif/scene-schema';
 
 const room = (w: number, d: number) => ({
   id: 'r', name: 'r', floorPolygon: [[0, 0], [w, 0], [w, d], [0, d]] as [number, number][], openings: [], structureOpenings: [],
@@ -440,5 +441,153 @@ describe('review follow-ups', () => {
   it('flatAfter is rejected on the last step', () => {
     const s = run(fresh(c), c, { type: 'setRiserCount', value: 3 }, { type: 'toggleSteps', value: true }, { type: 'editStep', index: 2, patch: { flatAfter: 1 } });
     expect(s.draft.steps![2]!.flatAfter).toBeUndefined();
+  });
+});
+
+describe('P3-6e v2 actions', () => {
+  const c = ctx();
+  const valid = (s: StairEditorState) => expect(StairParamsSchema.safeParse(s.draft).success).toBe(true);
+  const stepAll = (s: StairEditorState, ...a: StairEditorAction[]) => a.reduce((st, x) => { const n = stairEditorReducer(st, x, c); valid(n); return n; }, s);
+  const u = () => stepAll(fresh(c), { type: 'setType', value: 'U' });
+  const uGap = (g: number) => stepAll(u(), { type: 'setFlightGap', value: g });
+
+  it('setLanding: winders on L/U bump to v2; STRAIGHT ignored', () => {
+    const st = fresh(c);
+    expect(run(st, c, { type: 'setLanding', kind: 'WINDERS' })).toBe(st);
+    const l = stepAll(st, { type: 'setType', value: 'L' }, { type: 'setLanding', kind: 'WINDERS' });
+    expect(l.draft.version).toBe(2);
+    expect(l.draft.landing?.kind).toBe('WINDERS');
+    expect(stairEditorV2View(l).landing.kind).toBe('WINDERS');
+  });
+  it('winders on U with a small gap raise flightGap to 0.30; a larger gap is kept', () => {
+    expect(u().draft.flightGap).toBe(0.1);
+    expect(stepAll(u(), { type: 'setLanding', kind: 'WINDERS' }).draft.flightGap).toBe(0.3);
+    expect(stepAll(uGap(0.25), { type: 'setLanding', kind: 'WINDERS' }).draft.flightGap).toBe(0.25);
+    // the gap cannot drop below 0.20 while winders are on
+    expect(stepAll(uGap(0.25), { type: 'setLanding', kind: 'WINDERS' }, { type: 'setFlightGap', value: 0 }).draft.flightGap).toBe(0.2);
+  });
+  it('winder count and inner radius clamp, round and ignore STRAIGHT', () => {
+    const st = fresh(c);
+    expect(run(st, c, { type: 'setWinderCount', value: 3 })).toBe(st);
+    expect(run(st, c, { type: 'setInnerRadius', value: 0.2 })).toBe(st);
+    const l = stepAll(st, { type: 'setType', value: 'L' }, { type: 'setWinderCount', value: 9.4 }, { type: 'setInnerRadius', value: 0.12345 });
+    expect(l.draft.landing).toMatchObject({ winderCount: 4, innerRadius: 0.123 });
+    const l2 = stepAll(l, { type: 'setWinderCount', value: 0 }, { type: 'setInnerRadius', value: 5 });
+    expect(l2.draft.landing).toMatchObject({ winderCount: 2, innerRadius: 0.4 });
+    expect(stepAll(l2, { type: 'setInnerRadius', value: NaN }).draft.landing!.innerRadius).toBe(0.4);
+  });
+  it('setFlightGap clamps and rounds; ignored on STRAIGHT', () => {
+    const st = fresh(c);
+    expect(run(st, c, { type: 'setFlightGap', value: 0.3 })).toBe(st);
+    expect(uGap(0.1234).draft.flightGap).toBe(0.123);
+    expect(uGap(9).draft.flightGap).toBe(0.5);
+    expect(uGap(-1).draft.flightGap).toBe(0);
+  });
+  it('well mode transitions on U: defaults, replace, OPEN removes', () => {
+    const col = stepAll(uGap(0.3), { type: 'setWellMode', mode: 'COLUMN' });
+    expect(col.draft.well).toEqual({ mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.2 } });
+    expect(col.draft.version).toBe(2);
+    const inf = stepAll(col, { type: 'setWellMode', mode: 'INFILL' });
+    expect(inf.draft.well).toEqual({ mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } });
+    const open = stepAll(inf, { type: 'setWellMode', mode: 'OPEN' });
+    expect(open.draft.well).toBeUndefined();
+    expect(stairEditorV2View(open).well).toEqual({ mode: 'OPEN' });
+  });
+  it('column default is clamped below the gap; too small a gap refuses a column', () => {
+    expect(stepAll(uGap(0.15), { type: 'setWellMode', mode: 'COLUMN' }).draft.well!.column!.size).toBe(0.149);
+    const tiny = uGap(0.1);
+    expect(run(tiny, c, { type: 'setWellMode', mode: 'COLUMN' })).toBe(tiny);
+    expect(stepAll(tiny, { type: 'setWellMode', mode: 'INFILL' }).draft.well!.mode).toBe('INFILL');
+  });
+  it('well needs a U with a gap; ignored otherwise', () => {
+    const st = fresh(c);
+    expect(run(st, c, { type: 'setWellMode', mode: 'INFILL' })).toBe(st);
+    const l = stepAll(st, { type: 'setType', value: 'L' });
+    expect(run(l, c, { type: 'setWellMode', mode: 'INFILL' })).toBe(l);
+    const nogap = uGap(0);
+    expect(run(nogap, c, { type: 'setWellMode', mode: 'INFILL' })).toBe(nogap);
+  });
+  it('setColumn clamps the size below the flight gap and only works in COLUMN mode', () => {
+    const col = stepAll(uGap(0.3), { type: 'setWellMode', mode: 'COLUMN' });
+    expect(stepAll(col, { type: 'setColumn', size: 0.9 }).draft.well!.column!.size).toBe(0.299);
+    expect(stepAll(col, { type: 'setColumn', size: 0.01 }).draft.well!.column!.size).toBe(0.1);
+    expect(stepAll(col, { type: 'setColumn', shape: 'ROUND' }).draft.well!.column).toEqual({ shape: 'ROUND', size: 0.2 });
+    const open = stepAll(col, { type: 'setWellMode', mode: 'OPEN' });
+    expect(run(open, c, { type: 'setColumn', size: 0.2 })).toBe(open);
+  });
+  it('shrinking the gap shrinks the column; a gap of 0 or <= 0.10 drops the well', () => {
+    const col = stepAll(uGap(0.4), { type: 'setWellMode', mode: 'COLUMN' }, { type: 'setColumn', size: 0.35 });
+    expect(stepAll(col, { type: 'setFlightGap', value: 0.2 }).draft.well!.column!.size).toBe(0.199);
+    expect(stepAll(col, { type: 'setFlightGap', value: 0.1 }).draft.well).toEqual({ mode: 'OPEN' });
+    expect(stepAll(col, { type: 'setFlightGap', value: 0 }).draft.well).toBeUndefined();
+  });
+  it('setInfill: kind, height clamp, handrail; FULL drops the height', () => {
+    const inf = stepAll(uGap(0.3), { type: 'setWellMode', mode: 'INFILL' });
+    expect(stepAll(inf, { type: 'setInfill', height: 5 }).draft.well!.infill).toMatchObject({ kind: 'LOW_WALL', height: 1.2 });
+    expect(stepAll(inf, { type: 'setInfill', height: 0.1 }).draft.well!.infill!.height).toBe(0.3);
+    expect(stepAll(inf, { type: 'setInfill', handrailOnTop: false }).draft.well!.infill!.handrailOnTop).toBe(false);
+    const full = stepAll(inf, { type: 'setInfill', kind: 'FULL' });
+    expect(full.draft.well!.infill).toEqual({ kind: 'FULL', handrailOnTop: true });
+    expect(stepAll(full, { type: 'setInfill', kind: 'LOW_WALL' }).draft.well!.infill!.height).toBe(0.9);
+    const open = stepAll(inf, { type: 'setWellMode', mode: 'OPEN' });
+    expect(run(open, c, { type: 'setInfill', kind: 'FULL' })).toBe(open);
+  });
+  it('railing sides, edge height, wall handrail, newel and guard clamp and stay valid', () => {
+    const s = stepAll(
+      fresh(c),
+      { type: 'setRailingSide', side: 'inner', kind: 'BALUSTER' },
+      { type: 'setRailingSide', side: 'outer', kind: 'GLASS', height: 2, spacing: 0.01 },
+      { type: 'setEdgeHeight', value: 0.5 },
+      { type: 'setWallHandrail', value: 'BOTH' },
+      { type: 'setNewel', at: 'START_TURNS' },
+      { type: 'setNewel', finial: 'BALL' },
+      { type: 'setStairwellGuard', value: false },
+    );
+    expect(s.draft.version).toBe(2);
+    expect(s.draft.railings).toEqual({
+      inner: { kind: 'BALUSTER', height: 0.9, spacing: 0.12 },
+      outer: { kind: 'GLASS', height: 1.3, spacing: 0.08 },
+      edgeHeight: 1.1, wallHandrail: 'BOTH', newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: false,
+    });
+    expect(stepAll(s, { type: 'setRailingSide', side: 'inner', height: 1.0004 }).draft.railings!.inner!.height).toBe(1);
+    expect(stepAll(s, { type: 'setEdgeHeight', value: 9 }).draft.railings!.edgeHeight).toBe(1.3);
+    const v = stairEditorV2View(s);
+    expect(v.railings.newel).toEqual({ at: 'START_TURNS', finial: 'BALL' });
+  });
+  it('type change keeps railings and well rules (STRAIGHT drops winders)', () => {
+    const w = stepAll(uGap(0.3), { type: 'setLanding', kind: 'WINDERS' }, { type: 'setWellMode', mode: 'COLUMN' }, { type: 'setRailingSide', side: 'inner', kind: 'BAR' });
+    const st = stepAll(w, { type: 'setType', value: 'STRAIGHT' });
+    expect(st.draft.landing).toBeUndefined();
+    expect(st.draft.well).toBeUndefined();
+    expect(st.draft.railings!.inner!.kind).toBe('BAR');
+  });
+  it('v2 actions are no-ops (same state) when read-only', () => {
+    const newer = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params: { version: 3, type: 'U' } } });
+    const acts: StairEditorAction[] = [
+      { type: 'setLanding', kind: 'WINDERS' }, { type: 'setWinderCount', value: 3 }, { type: 'setInnerRadius', value: 0.2 }, { type: 'setFlightGap', value: 0.3 },
+      { type: 'setWellMode', mode: 'COLUMN' }, { type: 'setColumn', size: 0.2 }, { type: 'setInfill', kind: 'FULL' },
+      { type: 'setRailingSide', side: 'inner', kind: 'BAR' }, { type: 'setEdgeHeight', value: 1.2 }, { type: 'setWallHandrail', value: 'LEFT' },
+      { type: 'setNewel', at: 'START' }, { type: 'setStairwellGuard', value: false },
+    ];
+    for (const a of acts) expect(stairEditorReducer(newer, a, c)).toBe(newer);
+    expect(stairEditorCompliance(newer, c)).toEqual([]);
+  });
+  it('stairEditorCompliance returns the 11 items and honours hasLift', () => {
+    const s = fresh(c);
+    const items = stairEditorCompliance(s, c);
+    expect(items).toHaveLength(11);
+    const noRise = createStairEditorState(c, {});
+    expect(stairEditorCompliance(noRise, c)).toEqual([]);
+    const lift = stairEditorCompliance(s, c, { hasLift: true, dwelling: false });
+    expect(lift).toHaveLength(11);
+    expect(lift.find((i) => i.code === 'RISER_MAX')!.limit).toBe(0.18);
+  });
+  it('stairEditorV2View of a v1 draft fills defaults without changing the draft', () => {
+    const s = fresh(c);
+    const v = stairEditorV2View(s);
+    expect(v.landing).toMatchObject({ kind: 'LANDING', innerRadius: 0.15 });
+    expect(v.landing.winderCount).toBeGreaterThanOrEqual(2);
+    expect(v.railings.edgeHeight).toBe(1.1);
+    expect(s.draft.version).toBe(1);
   });
 });
