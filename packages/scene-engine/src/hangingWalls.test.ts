@@ -157,6 +157,69 @@ describe('validateStructures for a hanging wall', () => {
   });
 });
 
+describe('validateStructures for a minimal room (no heights or areas)', () => {
+  const minimal = (structures: RoomStructure[], openings = room.openings) => ({
+    floorPolygon: room.floorPolygon,
+    openings,
+    structures,
+  });
+  const fullRoom = (structures: RoomStructure[]) => ({ ...room, structures });
+
+  it('does not throw and matches the full room for every non-height check', () => {
+    const cases: RoomStructure[][] = [
+      [full()],
+      [full({ x: 3.2, z: 2.9, width: 1, depth: 0.2 })], // blocks the window
+      [full({ x: 0.95, z: 0.6, width: 0.8, depth: 0.1 })], // in the door swing
+      [full({ x: 10, z: 10 })], // outside the room
+      [full({ width: 40 })], // size range
+      [full({ kind: 'COLUMN', width: 0.4, depth: 0.4, shape: 'ROUND' })],
+      [full(), full({ id: 'full2', x: 1, z: 1 })],
+    ];
+    for (const structures of cases) {
+      expect(() => validateStructures(minimal(structures))).not.toThrow();
+      expect(validateStructures(minimal(structures))).toEqual(validateStructures(fullRoom(structures)));
+    }
+    expect(validateStructures(minimal([full({ x: 3.2, z: 2.9, width: 1, depth: 0.2 })])).map((i) => i.code)).toContain(
+      'STRUCTURE_BLOCKS_OPENING',
+    );
+  });
+  it('still reports the height-free rules of a hanging wall (kind, range) without a ceiling height', () => {
+    expect(validateStructures(minimal([beam({ drop: 0.05 })])).map((i) => i.code)).toEqual(['STRUCTURE_DROP_RANGE']);
+    expect(
+      validateStructures(minimal([beam({ kind: 'COLUMN', width: 0.4, depth: 0.4 })])).map((i) => i.code),
+    ).toEqual(['STRUCTURE_DROP_KIND']);
+  });
+  it('skips headroom, opening and door-swing checks of a hanging wall when the ceiling height is unknown', () => {
+    // With a height these three are all reported (headroom 2.6 - 0.9 = 1.7 < 1.8; underside 1.7 below the window top 2.1 and the door 2.1).
+    const lowRoom = (structures: RoomStructure[]) => ({ ...room, ceilingHeight: 2.6, structures });
+    expect(validateStructures(lowRoom([beam({ drop: 0.9 })])).map((i) => i.code)).toEqual(['STRUCTURE_DROP_HEADROOM']);
+    expect(() => validateStructures(minimal([beam({ drop: 0.9 })]))).not.toThrow();
+    expect(validateStructures(minimal([beam({ drop: 0.9 })]))).toEqual([]);
+    const atWindow = beam({ x: 3.2, z: 2.9, width: 1, depth: 0.2, drop: 0.9 });
+    const inArc = beam({ id: 'arc', x: 0.95, z: 0.6, width: 0.8, depth: 0.1, drop: 0.9 });
+    expect(validateStructures(lowRoom([atWindow, inArc])).map((i) => i.code)).toEqual([
+      'STRUCTURE_DROP_HEADROOM',
+      'STRUCTURE_BLOCKS_OPENING',
+      'STRUCTURE_DROP_HEADROOM',
+      'STRUCTURE_DOOR_SWING',
+    ]);
+    expect(validateStructures(minimal([atWindow, inArc]))).toEqual([]);
+    // A full-height wall in the same spots is still reported without a height.
+    expect(validateStructures(minimal([full({ x: 3.2, z: 2.9, width: 1, depth: 0.2 })])).map((i) => i.code)).toEqual([
+      'STRUCTURE_BLOCKS_OPENING',
+    ]);
+  });
+  it('a full room with every field gives the same issues as before', () => {
+    const withAll = {
+      ...room,
+      raisedAreas: [{ id: 'r', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.2 }],
+      ceilingAreas: [],
+      structures: [beam({ drop: 0.9 })],
+    };
+    expect(validateStructures(withAll).map((i) => i.code)).toEqual(['STRUCTURE_DROP_HEADROOM']);
+  });
+});
+
 describe('structureWarnings', () => {
   const area = (patch: Record<string, unknown> = {}) => ({ id: 'c', x: 1, z: 1, width: 3, depth: 1, elevation: 0.5, ...patch });
   const warn = (structures: RoomStructure[], ceilingAreas: RoomDocument['ceilingAreas']) =>

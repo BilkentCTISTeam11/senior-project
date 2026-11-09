@@ -1,5 +1,5 @@
 import { ApiError } from '@keyif/api-client';
-import { MAX_STRUCTURES, structureWarnings } from '@keyif/scene-engine';
+import { MAX_STRUCTURES, ceilingAreaOutline, structureWarnings } from '@keyif/scene-engine';
 import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, toCaptureKey, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
@@ -81,16 +81,38 @@ const interiorOf = (loaded: Loaded): InteriorDraft => ({ structures: loaded.stru
 /** P3-2g-h R5: within 3 cm. */
 const LINK_TOLERANCE = 0.03 + 1e-9;
 /**
+ * LV-5c: the corner box of a ceiling area's true outline, only when that outline is an axis-aligned rectangle
+ * (4 corners, every edge parallel to an axis). A diagonal `polygon` or a `split` region (whose `x/z/width/depth` is
+ * just its bounding box) gives null: its box is not where the ceiling steps.
+ */
+function rectangleOutlineBox(area: RoomDocument['ceilingAreas'][number]) {
+  if (area.split && !area.polygon) return null; // a split region without its derived polygon is only a box
+  const outline = ceilingAreaOutline(area);
+  if (outline.length !== 4) return null;
+  const xs = outline.map((p) => p[0]);
+  const zs = outline.map((p) => p[1]);
+  const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const onBox = outline.every(([x, z]) => (Math.abs(x - minX) <= 1e-6 || Math.abs(x - maxX) <= 1e-6) && (Math.abs(z - minZ) <= 1e-6 || Math.abs(z - maxZ) <= 1e-6));
+  // All four box corners, each once (a bow-tie or a repeated corner is no rectangle).
+  const corners = new Set(outline.map(([x, z]) => `${Math.abs(x - minX) <= 1e-6 ? 0 : 1}${Math.abs(z - minZ) <= 1e-6 ? 0 : 1}`));
+  return onBox && corners.size === 4 ? { minX, minZ, maxX, maxZ } : null;
+}
+
+/**
  * P3-2g-h R5: the hidden bulkhead object a ceiling area was made from (A3): its axis-aligned footprint and its drop
  * below the ceiling match the area within 3 cm. Rooms saved before A3 removed that object, so there is none.
+ * LV-5c: compared with the area's true outline, so only a rectangular area links; a diagonal or split region never
+ * links through its bounding box.
  */
 export function linkedBulkheadObject(objects: RoomDocument['capturedObjects'], area: RoomDocument['ceilingAreas'][number], ceilingHeight: number) {
+  const box = rectangleOutlineBox(area);
+  if (!box) return undefined;
   return objects.find((object) => {
     if (object.visible || toCaptureKey(object.category, undefined, object.rawCategory) !== 'structure.bulkhead') return false;
     const footprint = axisAlignedFootprint(object);
     return !!footprint && [
-      [footprint.x, area.x], [footprint.z, area.z], [footprint.x + footprint.width, area.x + area.width],
-      [footprint.z + footprint.depth, area.z + area.depth], [ceilingHeight - object.position.y, area.elevation],
+      [footprint.x, box.minX], [footprint.z, box.minZ], [footprint.x + footprint.width, box.maxX],
+      [footprint.z + footprint.depth, box.maxZ], [ceilingHeight - object.position.y, area.elevation],
     ].every(([a, b]) => Math.abs(a! - b!) <= LINK_TOLERANCE);
   });
 }

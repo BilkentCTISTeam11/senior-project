@@ -159,6 +159,20 @@ describe('P3-2g-h A4: "Bu bir dolap" in the openings sheet', () => {
     // A quarter turn swaps width and depth.
     expect(linkedBulkheadObject([{ ...hidden, width: 0.4, depth: 1, rotationY: Math.PI / 2 }], area, fixture.ceilingHeight)?.id).toBe('bh');
   });
+  it('links by the true outline: a rectangular polygon links, a diagonal or split area with the same bounding box does not', () => {
+    const box: Vec2[] = [[6.5, 0.8], [7.5, 0.8], [7.5, 1.2], [6.5, 1.2]];
+    const link = (a: Record<string, unknown>) => linkedBulkheadObject([hidden], { ...area, ...a } as never, fixture.ceilingHeight)?.id;
+    expect(link({})).toBe('bh');
+    expect(link({ polygon: box })).toBe('bh');
+    // A triangle and a trapezoid share the box 6.5..7.5 x 0.8..1.2 but are not the object's footprint.
+    expect(link({ polygon: [[6.5, 0.8], [7.5, 0.8], [6.5, 1.2]] })).toBeUndefined();
+    expect(link({ polygon: [[6.5, 0.8], [7.5, 0.8], [7.5, 1.2], [6.8, 1.2]] })).toBeUndefined();
+    expect(link({ polygon: [[6.5, 0.8], [7.5, 0.8], [7.5, 1.2], [6.5, 1.2], [7, 1]] })).toBeUndefined();
+    // A split region: the box is only its bounding box, with or without the derived polygon.
+    const split = { a: [6.5, 1.2] as Vec2, b: [7.5, 0.8] as Vec2, side: 1 as const };
+    expect(link({ split })).toBeUndefined();
+    expect(link({ split, polygon: [[6.5, 0.8], [7.5, 0.8], [6.5, 1.2]] })).toBeUndefined();
+  });
   it('shows the row, outlines the area when selected, and Save removes it and shows the object in one PATCH', async () => {
     const screen = await open();
     expect(screen.getByTestId('home-openings-ceiling-area-text').props.children).toBe('Tavan basamağı · 1,00 × 0,40 m · 30 cm');

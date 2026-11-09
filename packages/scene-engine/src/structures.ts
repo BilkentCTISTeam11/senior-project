@@ -129,12 +129,15 @@ export interface StructureWarning {
   structureId: string;
 }
 
-/** The room fields `validateStructures` reads (P3-2g-i R8: the heights and the floor/ceiling areas). */
-export type StructureValidationRoom = Pick<
-  RoomDocument,
-  'floorPolygon' | 'openings' | 'ceilingHeight' | 'raisedAreas' | 'ceilingAreas'
-> &
-  Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame'>>;
+/**
+ * The room fields `validateStructures` reads (P3-2g-i R8: the heights and the floor/ceiling areas). Only the
+ * footprint and openings are required: a caller that has no heights (an AI draft, a configurator preview)
+ * passes `{ floorPolygon, openings, structures }`. Absent `raisedAreas` means none; absent `ceilingHeight`
+ * skips the checks that compare against the ceiling (a hanging wall's headroom, and where its underside
+ * meets an opening or a door swing) instead of assuming a height.
+ */
+export type StructureValidationRoom = Pick<RoomDocument, 'floorPolygon' | 'openings'> &
+  Partial<Pick<RoomDocument, 'structures' | 'ceilingFrame' | 'ceilingHeight' | 'raisedAreas' | 'ceilingAreas'>>;
 
 /** The highest raised floor under the structure's footprint (0 when none): areas overlapping it, not a sampled point. */
 function maxFloorElevationUnder(
@@ -229,8 +232,8 @@ export function validateStructures(room: StructureValidationRoom): StructureIssu
             structureId: s.id,
           });
         }
-        const floor = maxFloorElevationUnder(corners, room.raisedAreas);
-        if (h - s.drop - floor < MIN_HEADROOM - HEADROOM_EPSILON) {
+        const floor = maxFloorElevationUnder(corners, room.raisedAreas ?? []);
+        if (h !== undefined && h - s.drop - floor < MIN_HEADROOM - HEADROOM_EPSILON) {
           issues.push({
             code: 'STRUCTURE_DROP_HEADROOM',
             message: 'At least 1.80 m of headroom is required under a wall hanging from the ceiling.',
@@ -240,8 +243,11 @@ export function validateStructures(room: StructureValidationRoom): StructureIssu
       }
     }
     // A hanging wall's underside is `h − drop`: it only meets an opening reaching above that.
-    const bottom = structureBottom(s, h);
+    // Without a ceiling height a hanging wall's underside is unknown, so its opening and door-swing checks are skipped.
+    const underside = hanging ? (h === undefined ? undefined : structureBottom(s, h)) : 0;
+    const bottom = underside ?? 0;
     if (
+      underside !== undefined &&
       openingVolumes.some(
         (volume) => (!hanging || volume.top > bottom + 1e-6) && convexPolygonsOverlap(corners, volume.corners),
       )
@@ -253,6 +259,7 @@ export function validateStructures(room: StructureValidationRoom): StructureIssu
       });
     }
     if (
+      underside !== undefined &&
       doorArcs.some(
         (arc) => (!hanging || bottom < arc.top - 1e-6) && convexPolygonsOverlap(corners, arc.corners),
       )
