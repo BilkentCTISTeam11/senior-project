@@ -692,3 +692,88 @@ On "Evim":
   - f2: radial layout, guards, mesh, stairwell, plan, warnings, compliance.
   - f3: railings.
   - f4: editors.
+
+---
+
+# P3-6g — Edit by seeing: live 3D preview, picture choices, ready examples (spec rev 1, 2026-11-09)
+
+**Origin.** The owner tested E21–E23 on 2026-11-09:
+- "Butonlar çalışıyor, yalnız ben bir şey değiştirdiğimde bunu makette görmem gerekiyor."
+- "Maket görünümünde soldan sağa döndürmeye çalıştığımda … bir önceki sayfaya geri dönüyor." This was fixed at once in
+  d04b98c3: the 3D screen no longer has the iOS back-swipe, like the editor screen.
+- "Bu terimleri pek anlamıyorum, deneyerek yapmak ve görmek çok daha iyi olur."
+
+## g1. Design
+### G1 Live 3D preview in the stair editor
+- The editor's preview area gets a "Plan / 3B" switch. 3B shows the dollhouse of the **draft** home: the same memoised
+  home copy with the draft stair that the plan preview already uses. It shows the lower and upper levels, with the
+  camera framed on the stair. It updates on every change, debounced to 150 ms.
+- **Web:** `StairEditorPanel` renders the lazy `HomeDollhouse` with that draft home and `fill`. Camera framing is
+  passed as a new optional prop: a focus point plus radius from the stair footprint. Orbit, zoom and reset work as
+  today.
+- **Phone:** `StairEditor` shows a WebView of `/embed/home/:id?editor=1` in the preview area (portrait pinned, like the
+  plan).
+  - The host sends a new protocol message, `homeStair/draft { connectionId | 'new', params, spaceAId, spaceBId }`, with
+    the same validation as other host messages and a size limit. It is sent on every change, debounced.
+  - `EmbedHomeView` applies it to its home copy and frames the stair. It sends `homeStair/draftApplied` back so the
+    host can show a "güncellendi" tick.
+  - The draft is never saved by the embed. Save stays native.
+  - The 3D WebView screen keeps the scroll lock and has no back-swipe.
+- **Accessibility:** the 3D view is decorative for screen readers. The plan and the controls stay the accessible path.
+  The live region already announces the warnings.
+
+### G2 Picture choices instead of terms
+- Every choice with a technical term becomes a card. Each card has a small drawing (inline SVG, drawn in-house, no
+  external assets), a plain Turkish name and one short line under it:
+  - **Tür:**
+    - Düz "tek kol, düz çıkar";
+    - L "bir kez 90° döner";
+    - U "geri döner, iki kol yan yana";
+    - Spiral and Helezon after P3-6f.
+  - **Dönüş:**
+    - Sahanlık "dönüşte düz bir bekleme yeri";
+    - Balansman "dönüşte yelpaze gibi daralan basamaklar".
+  - **Göz (kollar arası):**
+    - Açık "arası boş";
+    - Kolon "ortada bir direk";
+    - Alçak duvar "arada basamaklarla yükselen alçak duvar";
+    - Tam dolu "arası tamamen kapalı".
+  - **Korkuluk:**
+    - Yok;
+    - Dikme "tek tek çubuklar";
+    - Cam "cam panel";
+    - Çubuk "yatay borular".
+    - **Babalar:** "korkuluğun başındaki kalın direk".
+    - **Topuz:** Top / Düz.
+    - **Duvar küpeştesi:** "duvara takılan tutamak".
+- Every stepper gets a "?" with one sentence of explanation, plus a tiny drawing where it helps: rıht, basamak derinliği,
+  genişlik.
+- Same cards on web and phone. They are 44 pt targets and radio semantics stay.
+
+### G3 Ready examples ("Hazır örnekler")
+- A row of example cards at the top of the editor. Each one applies a full preset in one tap and shows it in 3B; Undo
+  goes back to the draft from before. The presets:
+  1. **Düz, basit.** STRAIGHT, no railing.
+  2. **L, sahanlıklı, cam korkuluk.**
+  3. **U, sahanlıklı, dikmeli.**
+  4. **U, balansmanlı, ortası alçak duvar, topuzlu babalar.** This is the owner's stair from the video (M9 note).
+  5. **Spiral, tek direkli.** After P3-6f.
+- A preset keeps the spaces, rise, width and placement, and fits the stair into the lower space.
+- It is a pure engine function, `applyStairPreset(state, presetId, ctx)` in `stairEditor`, with tests.
+
+### G4 Out of scope
+- Dragging the stair in 3D. Placement stays on the plan and the buttons.
+
+## g2. Parts
+| Part | Content |
+|---|---|
+| g1 | engine: presets + reducer action + dollhouse focus helper |
+| g2 | web: 3B preview in the editor + cards + help + presets row |
+| g3 | embed: `homeStair/draft` message, applied draft, framing (web side) + protocol on both |
+| g4 | phone: 3B preview WebView in the editor + cards + help + presets row |
+
+## g3. Phone test (E25)
+1. Open the stair. Tap "U, balansmanlı, ortası alçak duvar" and see it in 3B at once.
+2. Change the winder count and the railing type, and watch 3B follow.
+3. Undo the preset.
+4. Every card is understandable without the terms.
