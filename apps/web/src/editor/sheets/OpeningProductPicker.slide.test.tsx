@@ -473,12 +473,47 @@ it('an item the wall already collides with does not block the action (only NEW b
   expect(patches).toHaveLength(1);
 });
 
-it('says how many other designs share the room (the depth is room-level): under the button and in the status', async () => {
-  await mount([pocket], wallRoom(0.1), 'inner', async () => true, pocket.name, { otherDesigns: 2 });
-  expect(texts()).toContain('2 diğer tasarım bu odayı kullanıyor; duvar onlarda da kalınlaşır.');
+it('with other designs on the room the one-tap action is not offered (the depth is room-level and only this design can be checked): the card stays blocked and says where to change it', async () => {
+  const apply = vi.fn<Apply>(async () => true);
+  await mount([pocket], wallRoom(0.1), 'inner', apply, pocket.name, { otherDesigns: 2 });
+  expect(thickenButton()).toBeUndefined();
+  expect(texts()).toContain('Bu duvar 3 tasarımda ortak; kalınlığı Kolon & duvar panelinden değiştirin.');
+  expect(texts()).toContain('en az 12,5 cm kalınlık gerekir'); // the blocked card as before
+  expect((cardButton('Cep kapı') as HTMLButtonElement).disabled).toBe(true);
+  expect(patches).toHaveLength(0);
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('the same text in English, counting this design too', async () => {
+  await i18n.changeLanguage('en');
+  try {
+    await mount([pocket], wallRoom(0.1), 'inner', async () => true, pocket.name, { otherDesigns: 1 });
+    expect(texts()).toContain('This wall is shared by 2 designs; change its thickness in the Columns & walls panel.');
+    expect(byText('Make the wall')).toBeUndefined();
+  } finally {
+    await i18n.changeLanguage('tr');
+  }
+});
+
+it('with no other design (otherDesigns 0) the action is offered, with the pre-check, and no shared-wall text', async () => {
+  await mount([pocket], wallRoom(0.1), 'inner', async () => true, pocket.name, { otherDesigns: 0 });
+  expect(thickenButton()).toBeDefined();
+  expect(texts()).not.toContain('tasarımda ortak');
   await click(thickenButton());
   await flush();
-  expect(container.querySelector('[role="status"]')!.textContent).toContain('2 diğer tasarım bu odayı kullanıyor');
+  expect(patches).toHaveLength(1);
+});
+
+it('the shared-wall text shows only for a WALL_TOO_THIN interior wall card, not for an outer-wall opening or a card that fits', async () => {
+  await mount([pocket], wallRoom(0.125), 'inner', async () => true, pocket.name, { otherDesigns: 2 });
+  expect(texts()).not.toContain('tasarımda ortak');
+  act(() => root.unmount());
+  container.remove();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await mount([pocket], wallRoom(0.1), 'outer', async () => true, pocket.name, { otherDesigns: 2 });
+  expect(texts()).not.toContain('tasarımda ortak');
 });
 
 it('a failed rollback is not silent: the wall stays 12.5 cm, the message says so and the restore button appears', async () => {

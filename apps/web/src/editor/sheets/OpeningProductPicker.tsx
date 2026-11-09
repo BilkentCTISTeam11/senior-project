@@ -206,7 +206,10 @@ export function OpeningProductPicker({
     const disabled = busy !== null || fit.blocked !== null;
     const sliding = product.opening?.operation === 'SLIDING';
     const freeWall = neededFreeWallCm(product);
-    const canThicken = fit.blocked === 'WALL_TOO_THIN' && fit.minWallDepth !== undefined && interiorWallId !== undefined;
+    const wallBlocked = fit.blocked === 'WALL_TOO_THIN' && fit.minWallDepth !== undefined && interiorWallId !== undefined;
+    // The depth is room-level: with other designs on this room the one-tap action could leave one of them unsaveable (items flush to the wall),
+    // and only the open design can be checked. So it is offered only when this is the room's only design; else the card stays blocked and says where to change it.
+    const canThicken = wallBlocked && otherDesigns === 0;
     return (
       <div key={product.id} className="flex min-w-0 flex-col">
       <button
@@ -276,8 +279,8 @@ export function OpeningProductPicker({
           {t('editor.openingProducts.thicken', { cm: formatCm(fit.minWallDepth! * 100, i18n.language) })}
         </Button>
       )}
-      {canThicken && otherDesigns > 0 && (
-        <p className="mt-1 text-xs text-ink-500">{t('editor.openingProducts.thickenShared', { count: otherDesigns })}</p>
+      {wallBlocked && otherDesigns > 0 && (
+        <p className="mt-1 text-xs text-ink-500">{t('editor.openingProducts.thickenSharedWall', { count: otherDesigns + 1 })}</p>
       )}
       </div>
     );
@@ -311,7 +314,6 @@ export function OpeningProductPicker({
           {!thickened.stuck && (
             <p role="status" className="min-w-0 text-xs text-ink-500">
               {t('editor.openingProducts.thickened', { cm: formatCm(thickened.depth * 100, i18n.language), before: formatCm(thickened.previous * 100, i18n.language) })}
-              {otherDesigns > 0 && <> {t('editor.openingProducts.thickenShared', { count: otherDesigns })}</>}
             </p>
           )}
           {scene && room && pocketDoorOnStructure(room, scene, products, interiorWallId) ? (
