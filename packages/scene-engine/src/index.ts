@@ -18,6 +18,7 @@ export * from './geometricSize';
 export * from './openings';
 export * from './openingProducts';
 export * from './slidingDoors';
+export * from './slidingTrack';
 export * from './openingBindings';
 export * from './structureOpenings';
 export * from './wallIds';

@@ -97,4 +97,13 @@ describe('openingFrameCaster (task 57-B)', () => {
     for (let i = 0; i < mesh.normals.length; i += 3)
       expect(Math.hypot(mesh.normals[i]!, mesh.normals[i + 1]!, mesh.normals[i + 2]!)).toBeCloseTo(1);
   });
+
+  it('casts nothing for a bare (open frame-less sliding) hole, and a full leaf wins over bare (CV2-16g1b-1b-render)', () => {
+    const door = { type: 'DOOR' as const, offset: 3, width: 1, height: 2.1, sillHeight: 0 };
+    expect(openingFrameCaster(door, walls[0]!, { bare: true }).indices.length).toBe(0);
+    expect(openingFrameCaster(door, walls[0]!, { bare: true }).positions.length).toBe(0);
+    // Not bare: the jamb ring as before; shut: the solid leaf as before.
+    expect(openingFrameCaster(door, walls[0]!, { bare: false }).indices.length).toBe(3 * 6 * 6);
+    expect(openingFrameCaster(door, walls[0]!, { bare: true, fullLeaf: true }).indices.length).toBe(6 * 6);
+  });
 });

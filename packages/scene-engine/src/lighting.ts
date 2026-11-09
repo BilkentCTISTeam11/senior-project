@@ -777,6 +777,12 @@ export interface WindowFillOptions {
    * floored at `GLAZED_DOOR_MIN_FILL`; an open one gets the full fill.
    */
   glazedOpenings?: ReadonlyMap<string, number>;
+  /**
+   * CV2-16g1b-1b-render: for a sliding door that keeps glass while open (a sürme's fixed pane), the share of the opening still glazed when it is
+   * open (0..1, from the loaded model). An open door listed here is scaled like a shut one, by that share (floored at `GLAZED_DOOR_MIN_FILL`);
+   * every other open door gets the full fill.
+   */
+  openGlazedOpenings?: ReadonlyMap<string, number>;
   /** Doors currently standing open (the editor's `openDoors`). */
   openDoors?: Readonly<Record<string, boolean | undefined>>;
   /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
@@ -815,9 +821,12 @@ export function windowFillLights(
     const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
     const sunny = sunXZ >= 1e-3 && outward > 0;
     const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains, room.openings);
-    const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
-      ? options.glazedOpenings?.get(opening.id)
-      : undefined;
+    // An open door admits full daylight, except a sliding one that keeps a fixed glazed part (`openGlazedOpenings`).
+    const glassShare = opening.type !== 'DOOR'
+      ? undefined
+      : options.openDoors?.[opening.id]
+        ? options.openGlazedOpenings?.get(opening.id)
+        : options.glazedOpenings?.get(opening.id);
     const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
     const along = opening.offset + opening.width / 2;
     const position: [number, number, number] = [

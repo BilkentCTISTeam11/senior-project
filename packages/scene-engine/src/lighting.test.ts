@@ -938,4 +938,24 @@ describe('windowFillLights (task 57-A)', () => {
     expect(fill(0.05).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full * GLAZED_DOOR_MIN_FILL);
     expect(fill(0.05, true).find((f) => f.openingId === 'd')!.intensity).toBeCloseTo(full);
   });
+
+  it("an open sliding door that keeps a fixed glazed pane is scaled by that share (CV2-16g1b-1b-render), every other open door stays full", () => {
+    const r = { ...box, openings: [opening('d', 'DOOR', 0, 1, 1, 2), opening('w', 'WINDOW', 0, 3, 1, 2)] };
+    const s = sc({ openings: [{ openingId: 'd', productId: '00000000-0000-4000-8000-000000000001' }] });
+    const fill = (open: boolean, openShare?: number) =>
+      windowFillLights(r, s, sun, {
+        max: 4,
+        glazedOpenings: new Map([['d', 0.8]]),
+        ...(openShare === undefined ? {} : { openGlazedOpenings: new Map([['d', openShare]]) }),
+        openDoors: { d: open },
+      });
+    const of = (fills: ReturnType<typeof fill>, id: string) => fills.find((f) => f.openingId === id)!.intensity;
+    const full = of(fill(false), 'w');
+    // Open and listed: the open (fixed pane) share, floored; shut keeps its own share.
+    expect(of(fill(true, 0.4), 'd')).toBeCloseTo(full * 0.4);
+    expect(of(fill(true, 0.01), 'd')).toBeCloseTo(full * GLAZED_DOOR_MIN_FILL);
+    expect(of(fill(false, 0.4), 'd')).toBeCloseTo(full * 0.8);
+    // Open and not listed (a hinged door, a barn, a pocket): the full fill, as before.
+    expect(of(fill(true), 'd')).toBeCloseTo(full);
+  });
 });
