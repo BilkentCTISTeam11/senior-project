@@ -382,6 +382,76 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
     return result
 
 
+def _store_arrays(coco, prepared):
+    """Store-val classes with GT as paired-comparison inputs, in the same shape as the shared bootstrap."""
+    gt = defaultdict(list)
+    for annotation in coco['annotations']:
+        gt[annotation['image_id'], annotation['category_id']].append(_xyxy(annotation['bbox']))
+    images = [im for im in coco['images'] if _domain(im, 'val') == 'store-val']
+    units = sorted({im.get('code') for im in images}, key=str)
+    unit_index = {unit: index for index, unit in enumerate(units)}
+    classes = {}
+    for category in coco['categories']:
+        eligible = [im for im in images if category['id'] in im.get('exhaustive_category_ids', [])]
+        outcomes = {im['id']: _match(im, category['id'], prepared.get(im['id'], []), gt) for im in eligible}
+        boxes = sum(v[1] for v in outcomes.values())
+        videos = {im.get('code') for im in eligible if outcomes[im['id']][1]}
+        if not boxes:
+            continue
+        video_boxes = np.zeros(len(units), dtype=int)
+        for im in eligible:
+            video_boxes[unit_index[im.get('code')]] += outcomes[im['id']][1]
+        classes[category['id']] = dict(
+            id=category['id'], ok=boxes >= 20 and None not in videos and len(videos) >= 3,
+            boxes=video_boxes, total=boxes, flags=_class_arrays(eligible, outcomes, unit_index))
+    return units, classes
+
+
+def paired_store_compare(coco, prepared_a, prepared_b, *, seed=0, draws=STORE_DRAWS, progress=None):
+    """Store-val ok-class mean AP50 of A minus B, with a paired video-cluster bootstrap.
+
+    Both runs share each draw's video resample (same generator seed as the single-run bootstrap),
+    so the delta interval removes the video-to-video variance common to both. Counts only.
+    """
+    units, a = _store_arrays(coco, prepared_a)
+    _, b = _store_arrays(coco, prepared_b)
+    if not units:
+        raise ValueError('NoStoreValidation')
+    ok = [cid for cid, c in a.items() if c['ok']]
+    if [cid for cid, c in b.items() if c['ok']] != ok:  # GT-only property: both must agree.
+        raise ValueError('PairedClassMismatch')
+    point = {name: _mean([_ap_sorted(side[cid]['flags'][0], side[cid]['total']) for cid in ok])
+             for name, side in (('a', a), ('b', b))}
+    result = dict(videos=len(units), ok_classes=len(ok), draws=0, undefined_draws=0, partial_draws=0,
+                  ap50_ok_run=point['a'], ap50_ok_baseline=point['b'],
+                  delta=None if point['a'] is None else point['a'] - point['b'], delta_ci95=None)
+    if not draws or not ok or None in units or len(units) < 3:
+        result['undefined_draws'] = draws
+        return result
+    rng = np.random.default_rng(seed)
+    deltas, undefined, partial = [], 0, 0
+    for draw in range(draws):
+        if progress is not None and draw % 10 == 0:
+            progress()
+        counts = np.bincount(rng.integers(0, len(units), size=len(units)), minlength=len(units))
+        diffs = []
+        for cid in ok:
+            boxes = int(counts @ a[cid]['boxes'])
+            if not boxes:
+                continue
+            values = [_ap_sorted(np.repeat(side[cid]['flags'][0], counts[side[cid]['flags'][1]]), boxes)
+                      for side in (a, b)]
+            diffs.append(values[0] - values[1])
+        partial += 0 < len(diffs) < len(ok)
+        if diffs:
+            deltas.append(float(np.mean(diffs)))
+        else:
+            undefined += 1
+    result.update(draws=draws, undefined_draws=undefined, partial_draws=partial,
+                  delta_ci95=np.percentile(deltas, [2.5, 97.5]).tolist() if deltas else None)
+    return result
+
+
 def _markdown(report):
     sweep = any('ap50_95' in row for scored in report['scores'].values()
                 for domain in scored['splits'].values() for row in domain['classes'])
@@ -467,28 +537,19 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
     return output, nonfinite_rows
 
 
-def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
-                     seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
-                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None,
-                     classes_subset=None):
-    """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
+def predict_dataset(private, model, annotation_path, *, device='cpu', input_size=(640, 640), seed=0,
+                    batch_size=8, subset_size=None, allow_eval=False, progress=None):
+    """Run the model over an annotation file; returns (coco, prepared, nonfinite_rows, indices, total).
+
+    `prepared` maps each score definition to {image id: decoded, class-aware-NMS detections}.
+    """
     from renoda_data.privacy import offline
 
-    private.startup()
     with offline():
         import torch
 
         from .data import ExportDataset, letterbox
 
-        annotation_path = private.path(annotation_path)
-        output = private.path(output_dir)
-        if not output.is_relative_to(private.path('runs')) or output == private.path('runs'):
-            raise ValueError('EvaluationOutputOutsideRuns')
-        if chosen_score is not None and chosen_score not in SCORE_DEFINITIONS:
-            raise ValueError('InvalidScoreDefinition')
-        if (type(batch_size) is not int or batch_size < 1
-                or (subset_size is not None and (type(subset_size) is not int or subset_size < 1))):
-            raise ValueError('InvalidEvaluationBatchOrSubset')
         dataset = ExportDataset(private, annotation_path, training=False, allow_eval=allow_eval)
         coco = private.read_json(annotation_path)
         total_images = len(dataset)
@@ -527,6 +588,30 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
                         prepared[score].update(decoded[score])
         finally:
             model.train(was_training)
+        return coco, prepared, nonfinite_rows, indices, total_images
+
+
+def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
+                     seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
+                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None,
+                     classes_subset=None):
+    """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
+    from renoda_data.privacy import offline
+
+    private.startup()
+    with offline():
+        annotation_path = private.path(annotation_path)
+        output = private.path(output_dir)
+        if not output.is_relative_to(private.path('runs')) or output == private.path('runs'):
+            raise ValueError('EvaluationOutputOutsideRuns')
+        if chosen_score is not None and chosen_score not in SCORE_DEFINITIONS:
+            raise ValueError('InvalidScoreDefinition')
+        if (type(batch_size) is not int or batch_size < 1
+                or (subset_size is not None and (type(subset_size) is not int or subset_size < 1))):
+            raise ValueError('InvalidEvaluationBatchOrSubset')
+        coco, prepared, nonfinite_rows, indices, total_images = predict_dataset(
+            private, model, annotation_path, device=device, input_size=input_size, seed=seed,
+            batch_size=batch_size, subset_size=subset_size, allow_eval=allow_eval, progress=progress)
         split = ('eval/' if annotation_path.relative_to(private.root).parts[0] == 'eval' else '')
         split += annotation_path.parent.name
         scores = {score: evaluate_predictions(coco, [], seed=seed, bootstrap=bootstrap, _prepared=prepared[score],

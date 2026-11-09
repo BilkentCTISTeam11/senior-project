@@ -1,4 +1,4 @@
-"""Pinned local YOLOX-S experiment; no downloader or pretrained-weight path."""
+"""Pinned local YOLOX-S experiment; no downloader; optional pinned pretrained init (sha256-verified local file)."""
 
 import importlib
 import os

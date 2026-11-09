@@ -6,6 +6,8 @@ import sys
 
 from renoda_data.privacy import PrivacyError, PrivateRoot, offline
 
+from .pretrained_registry import PRETRAINED
+
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -22,10 +24,16 @@ def parser():
     fit.add_argument('--resume', action='store_true')
     fit.add_argument('--allow-tainted-val', action='store_true')
     fit.add_argument('--run-suffix', help='new run id when settings change (letters, digits, -)')
+    fit.add_argument('--init', choices=sorted(PRETRAINED), help='pinned pretrained init (needs --run-suffix)')
     evaluate = commands.add_parser('evaluate', allow_abbrev=False)
     evaluate.add_argument('--run', required=True)
     evaluate.add_argument('--split', default='val', help='val, test (fold runs, once only) or eval/<name>')
     evaluate.add_argument('--classes-subset', type=int, help='also report public-val means over the first N classes')
+    compare = commands.add_parser('ab-compare', allow_abbrev=False)
+    compare.add_argument('--run', required=True)
+    compare.add_argument('--baseline', required=True)
+    compare.add_argument('--split', default='val', help='val only')
+    compare.add_argument('--classes-subset', type=int, default=61, help='shared classes for public-val (default 61)')
     report = commands.add_parser('folds-report', allow_abbrev=False)
     report.add_argument('--runs', required=True, help='comma-separated fold run ids')
     report.add_argument('--out', required=True)
@@ -49,10 +57,15 @@ def main(argv=None):
                 options = {'allow_tainted_val': True} if args.allow_tainted_val else {}
                 if args.run_suffix:
                     options['run_suffix'] = args.run_suffix
+                if args.init:
+                    options['init'] = args.init
                 result = train.fit(private, args.export, args.profile, args.resume, **options)
             elif args.command == 'evaluate':
                 options = {'classes_subset': args.classes_subset} if args.classes_subset is not None else {}
                 result = train.evaluate_run(private, args.run, args.split, **options)
+            elif args.command == 'ab-compare':
+                result = train.ab_compare(private, args.run, args.baseline, args.split,
+                                          classes_subset=args.classes_subset)
             elif args.command == 'folds-report':
                 from . import folds_report
                 result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial,

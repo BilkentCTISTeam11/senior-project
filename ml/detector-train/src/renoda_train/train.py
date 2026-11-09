@@ -19,8 +19,10 @@ from renoda_data.privacy import offline, pipeline_lock
 from torch.utils.data import DataLoader
 
 from .data import ExportDataset, RepeatFactorSampler, collate, dynamic_rescale_batch
-from .evaluate import evaluate_dataset
+from .evaluate import evaluate_dataset, evaluate_predictions, paired_store_compare, predict_dataset
 from .exp import PROFILES, build_experiment, model_ema
+from .pretrained import load_pretrained
+from .pretrained_registry import pinned_sha
 
 
 def seed_all(seed):
@@ -294,7 +296,7 @@ def _to_device(batch, device):
 
 
 def fit(private, export_name, profile='pilot', resume=False, *, allow_tainted_val=False,
-        run_suffix=None, settings=None, device=None,
+        run_suffix=None, settings=None, device=None, init=None, pretrained_loader=load_pretrained,
         experiment_factory=build_experiment, ema_factory=model_ema,
         evaluator=evaluate_dataset, temperature=None, clock=time.monotonic):
     """CLI uses fixed profiles/CUDA; settings/device injection is for synthetic smoke tests.
@@ -306,16 +308,23 @@ def fit(private, export_name, profile='pilot', resume=False, *, allow_tainted_va
         return _fit(private, export_name, profile, resume, settings=settings, device=device,
                     experiment_factory=experiment_factory, ema_factory=ema_factory,
                     evaluator=evaluator, temperature=temperature, clock=clock,
-                    allow_tainted_val=allow_tainted_val, run_suffix=run_suffix)
+                    allow_tainted_val=allow_tainted_val, run_suffix=run_suffix,
+                    init=init, pretrained_loader=pretrained_loader)
 
 
 def _fit(private, export_name, profile, resume, *, settings, device, experiment_factory,
-         ema_factory, evaluator, temperature, clock, allow_tainted_val, run_suffix=None):
+         ema_factory, evaluator, temperature, clock, allow_tainted_val, run_suffix=None,
+         init=None, pretrained_loader=load_pretrained):
     if profile not in PROFILES:
         raise ValueError('UnknownProfile')
+    if init is not None and not run_suffix:
+        raise ValueError('InitRequiresRunSuffix')
+    init_pin = dict(name=init, sha256=pinned_sha(init)) if init is not None else None  # Before any write.
     options = dict(PROFILES[profile], input_size=(640, 640), seed=20261017)
     options.update(settings or {})
     options['allow_tainted_val'] = bool(allow_tainted_val)
+    if init_pin:  # Scratch runs get no 'init' key, so their config digest is unchanged.
+        options['init'] = init_pin
     run_id = safe_name(f'yolox-{safe_name(export_name)}-{profile}' + (f'-{safe_name(run_suffix)}' if run_suffix else ''))
     root = private.path('runs', run_id)
     contract = None
@@ -353,6 +362,7 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
                     video_sha256=source_row['video_sha256'], config_sha256=config_sha,
                     classes_sha256=manifest['classes_sha256'], git_commit=revision,
                     seed=options['seed'], allow_tainted_val=bool(allow_tainted_val),
+                    **(dict(init=init_pin) if init_pin else {}),
                     **(dict(fold_id=manifest['fold']['fold_id'],
                             fold_manifest_sha256=manifest['fold']['manifest_sha256'])
                        if manifest.get('fold') else {}),
@@ -363,6 +373,7 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
     completed_epoch, global_step, reason = 0, 0, None
     model = ema = optimizer = scaler = monitor = None
     checkpoint_ready = False
+    init_report = None
     policy = StopPolicy(options['wall_clock_hours'] * 3600, clock=clock)
     status = dict(state='starting', epoch=0, step=0, wall_clock_seconds=0, resume=resume,
                   allow_tainted_val=bool(allow_tainted_val), evaluation_failures=0,
@@ -402,6 +413,9 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
             experiment.basic_lr_per_img = options['basic_lr_per_img']
             experiment.output_dir = str(root)
             model = experiment.get_model().to(device)
+            if init_pin and not resume:
+                # Fresh runs only: a resume restores everything from the private checkpoint below.
+                init_report = pretrained_loader(model, init)
             model.train()
             optimizer = experiment.get_optimizer(options['batch_size'])
             scheduler = experiment.get_lr_scheduler(options['basic_lr_per_img'] * options['batch_size'], len(loader))
@@ -440,6 +454,10 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
             num_classes=num_classes, outputs=num_classes,
             chosen_score=model_contract.get('chosen_score', 'obj_cls'),
             output_contract=f'decoded cx,cy,w,h,objectness,{num_classes} class probabilities')
+        if init_report is not None:
+            model_contract['init_report'] = init_report
+        if model_contract.get('init_report') is not None:
+            status['init_report'] = model_contract['init_report']
         private.write_json(model_path, model_contract)
         size = tuple(options['input_size'])
         total_val_images = len(private.read_json(source / 'val.json')['images'])
@@ -680,6 +698,77 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
                 allow_eval=allow_eval, chosen_score=contract['chosen_score'], **options)
         return dict(score_definitions=len(report['scores']), splits=sum(
             len(score['splits']) for score in report['scores'].values()))
+
+
+def _ab_side(private, run_id, experiment_factory, predictor, device):
+    """EMA predictions on the run's val split, after the same checks `evaluate_run` makes."""
+    root = private.path('runs', safe_name(run_id))
+    if pid_alive(private.path(root / '.active')):
+        raise ValueError('ActiveRun')
+    rows = [row for row in private.rows('runs.jsonl') if row['run_id'] == run_id]
+    if len(rows) != 1:
+        raise ValueError('RunLedgerRequired')
+    contract = private.read_json(root / 'model.json')
+    state = torch.load(private.path(root / 'checkpoint.pt'), map_location='cpu', weights_only=False)
+    categories = state['contract']['categories']
+    if (digest(state['contract']) != rows[0]['config_sha256']
+            or contract['classes'] != [c['name'] for c in categories]):
+        raise ValueError('CheckpointContractMismatch')
+    annotation = private.path('exports', safe_name(rows[0]['export']), 'val.json')
+    if private.read_json(annotation)['categories'] != categories:
+        raise ValueError('EvaluationClassContractMismatch')
+    with quiet_libraries():
+        model = experiment_factory(len(contract['classes']), input_size=contract['input_size']).get_model().to(device)
+        model.load_state_dict(state['ema'])
+        coco, prepared, _, _, _ = predictor(private, model, annotation, device=device,
+            input_size=tuple(contract['input_size']), seed=rows[0]['seed'])
+    return dict(row=rows[0], contract=contract, coco=coco, prepared=prepared[contract['chosen_score']],
+                export_sha=state['contract']['export_sha256'], categories=categories)
+
+
+def ab_compare(private, run_id, baseline_id, split='val', *, classes_subset=61, device=None,
+               experiment_factory=build_experiment, predictor=predict_dataset, draws=1000):
+    """Read-only paired A/B on val: run vs baseline, same images, same video resamples. Counts only."""
+    private.startup()
+    if split != 'val':
+        raise ValueError('InvalidEvaluationSplit')  # Never test: test is not used to choose.
+    with offline():
+        device = device or 'cuda'
+        if device == 'cuda' and not torch.cuda.is_available():
+            raise RuntimeError('CUDARequired')
+        sides = [_ab_side(private, name, experiment_factory, predictor, device)
+                 for name in (run_id, baseline_id)]
+        run, base = sides
+        if (run['export_sha'] != base['export_sha'] or run['categories'] != base['categories']
+                or run['row']['export'] != base['row']['export']):
+            raise ValueError('PairedExportMismatch')
+        store = paired_store_compare(run['coco'], run['prepared'], base['prepared'],
+                                     seed=run['row']['seed'], draws=draws)
+        shared = min(classes_subset, len(run['categories']))
+        public = {}
+        for label, side in (('run', run), ('baseline', base)):
+            value = evaluate_predictions(side['coco'], [], bootstrap=0, split='val', classes_subset=shared,
+                _prepared=side['prepared'], score_definition=side['contract']['chosen_score']
+                )['splits'].get('public-val')
+            public[label] = None if value is None else dict(
+                classes=len(value['classes']), mean_ap50=value['mean_ap50'],
+                shared_classes=shared, shared_mean_ap50=value['subset']['mean_ap50'])
+        result = dict(split=split, run_init=run['row'].get('init', {}).get('name'),
+                      baseline_init=base['row'].get('init', {}).get('name'), store_val=store, public_val=public)
+        drop = None
+        if public['run'] and public['baseline'] and None not in (
+                public['run']['shared_mean_ap50'], public['baseline']['shared_mean_ap50']):
+            drop = public['baseline']['shared_mean_ap50'] - public['run']['shared_mean_ap50']
+        result['public_shared_drop'] = drop
+        interval = store['delta_ci95']
+        if interval is None or drop is None:
+            verdict = 'inconclusive'
+        elif store['delta'] >= .05 and interval[0] > 0 and drop <= .02:
+            verdict = 'adopt'
+        else:
+            verdict = 'keep-scratch'
+        result['verdict'] = verdict  # Advisory (spec 9.8); the owner decides.
+        return result
 
 
 def status(private):
