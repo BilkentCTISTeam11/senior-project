@@ -399,7 +399,6 @@ def assert_group_contract(test, doc, order, label):
         test.assertIsNone(re.search(r"\.\d+$", n), f"{label}: Blender suffix in {n!r}")
 
 
-@unittest.skipUnless(BLENDER, "no local Blender")
 def node_prim_bounds(doc, binary, node_name, material):
     """(min, max) of the vertices of the primitive(s) of `material` in the mesh of the node `node_name` (raw generator output: nothing is quantised)."""
     lo, hi = [1e9] * 3, [-1e9] * 3
@@ -415,6 +414,7 @@ def node_prim_bounds(doc, binary, node_name, material):
     return lo, hi
 
 
+@unittest.skipUnless(BLENDER, "no local Blender")
 class GenerationTest(unittest.TestCase):
     """All 21 assets generated once (no renders) and a textured pair a second time: structure, bounds, nodes, glass, budgets, gate, travel, determinism."""
 
@@ -729,6 +729,7 @@ class GenerationTest(unittest.TestCase):
             self.assertGreaterEqual(fixed_glass_lo[0], fixed_lo[0], aid)
 
 
+@unittest.skipUnless(BLENDER, "no local Blender")
 class GuardAndRenderTest(unittest.TestCase):
     ID = "kapi-cep-lake-90"
 
