@@ -77,9 +77,10 @@ import {
   CURTAIN_CATEGORIES,
   normaliseCurtainRails,
   railAt,
-  railForWindow,
+  openingTakesCurtainRail,
+  railForOpening,
   railHeight,
-  railOverWindow,
+  railOverOpening,
   railsOverlap,
   recessOf,
   effectiveCeilingRecess,
@@ -167,7 +168,7 @@ import { type EditorProduct } from './editor.api';
 import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
 import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
-import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
+import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE, resolveOpeningProduct } from './openings';
 import {
   type MeasurementKind,
   type MeasurementPrefs,
@@ -903,8 +904,9 @@ export interface OpeningRailPatch {
 
 /**
  * AI-07 E6f: the scene after an approved opening resize: the product fitted, and every rail on the opening's wall whose span
- * covered the old opening (any rail, also one the user made; review M5e) widened to at least `railForWindow` of the resized
- * opening, never shrunk. Curtains on a widened rail re-hang (`hangCurtains`). `room` is the resized room.
+ * covered the old opening (any rail, also one the user made; review M5e) widened to at least `railForOpening` of the resized
+ * opening, never shrunk (a window rail's height never goes down; a door rail's height stays, as its default is the ceiling cap).
+ * CV2-16g1b-3: the opening is a window or an outer-wall door. Curtains on a widened rail re-hang (`hangCurtains`). `room` is the resized room.
  */
 export function fitOpeningScene(
   scene: SceneDocument,
@@ -915,7 +917,10 @@ export function fitOpeningScene(
   railPatch?: OpeningRailPatch,
 ): SceneDocument {
   const fitted = withOpeningProduct(scene, openingId, product);
-  const opening = room.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+  // CV2-16g1b-1a-i: a SURFACE barn takes no rail; the fitted scene already names the product just picked.
+  const opening = room.openings.find(
+    (o) => o.id === openingId && openingTakesCurtainRail(o, resolveOpeningProduct(fitted, o, products)?.product.opening),
+  );
   const wall = opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
   if (!railPatch || !opening || !wall || !fitted.curtainRails?.length) return fitted;
   const { offset, width } = railPatch.oldSpan;
@@ -923,10 +928,10 @@ export function fitOpeningScene(
   const curtainRails = fitted.curtainRails.map((rail) => {
     const covers = rail.wallIndex === opening.wallIndex && rail.offset <= offset + 1e-6 && rail.offset + rail.length >= offset + width - 1e-6;
     if (!covers) return rail;
-    const fresh = railForWindow(opening, wall, room, rail.id);
+    const fresh = railForOpening(opening, wall, room, rail.id);
     const start = Math.min(rail.offset, fresh.offset);
     const end = Math.max(rail.offset + rail.length, fresh.offset + fresh.length);
-    const height = Math.max(rail.height, fresh.height);
+    const height = opening.type === 'DOOR' ? rail.height : Math.max(rail.height, fresh.height);
     if (Math.abs(start - rail.offset) < 1e-6 && Math.abs(end - start - rail.length) < 1e-6 && Math.abs(height - rail.height) < 1e-6) return rail;
     widened = true;
     return { ...rail, offset: start, length: end - start, height };
@@ -4476,15 +4481,21 @@ const state: EditorState = {
     }),
   addCurtainRail: (openingId, mount = 'WALL') => {
     const { room, scene, products } = get();
-    const opening = room?.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+    // CV2-16g1b-3: a window or an outer-wall door (interior-wall openings are not in `room.openings`).
+    // CV2-16g1b-1a-i: and not one whose fitted product is a SURFACE barn.
+    const opening = room?.openings.find(
+      (o) => o.id === openingId && openingTakesCurtainRail(o, scene ? resolveOpeningProduct(scene, o, products)?.product.opening : null),
+    );
     const wall = room && opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
     if (!room || !scene || !opening || !wall) return false;
-    // 57-D: one rail per window.
-    if (railOverWindow(scene.curtainRails, opening)) return false;
+    // 57-D: one rail per opening.
+    if (railOverOpening(scene.curtainRails, opening, room.openings)) return false;
     // 57-D review: its overhang is trimmed short of a neighbouring window's rail; refused if it
     // would still overlap one.
-    const rail = railForWindow(opening, wall, room, newId(), mount, scene.curtainRails ?? []);
+    const rail = railForOpening(opening, wall, room, newId(), mount, scene.curtainRails ?? []);
     if ((scene.curtainRails ?? []).some((r) => railsOverlap(r, rail))) return false;
+    // CV2-16g1b-3: a door's rail, trimmed short of a neighbouring window's, must still be over the door (its centre on it).
+    if (opening.type === 'DOOR' && !railOverOpening([rail], opening, room.openings)) return false;
     get().commit((s) => hangCurtains({ ...s, curtainRails: [...(s.curtainRails ?? []), rail] }, room, products));
     return true;
   },

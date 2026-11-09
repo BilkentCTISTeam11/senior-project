@@ -26,7 +26,7 @@ const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; a configured item takes its size from its config (CV3-01b §7)", 2],
   ["packages/scene-engine/src/cost.ts", "const template = templates?.get(item.productId);", "template line and module type (CV3-01b §7)"],
-  ["packages/scene-engine/src/validation.ts", "const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;", "a door/window product's opening spec and outer size, by the opening's finish (CV2-16d0c); never an item's size"],
+  ["packages/scene-engine/src/validation.ts", "const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;", "a door/window product's opening spec and outer size, by the opening's finish (CV2-16d0c, again in slidingDoorIds CV2-16g1b-0); never an item's size", 2],
   ["packages/scene-engine/src/runs/layout.ts", "const entry = templates?.get(item.productId);", "run member module type and line (CV3-03 §5.2); its size comes from its config"],
   ["packages/scene-engine/src/runs/layout.ts", "const known = members.filter((m) => m.moduleType !== null && templates?.get(m.item.productId)?.lineCarcassKnown === true);", "line carcass known (CV3-03 m6)"],
   ["packages/scene-engine/src/runs/layout.ts", "const bottom = templates!.get(known[0]!.item.productId)!.lineCarcass.wallUnitBottom;", "line wall-unit bottom (CV3-03 I5)"],

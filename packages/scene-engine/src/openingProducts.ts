@@ -64,6 +64,14 @@ export interface OpeningFitSpec {
   operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
   sillHeight?: number | null;
   stackHint?: 'LEFT' | 'RIGHT' | null;
+  /**
+   * CV2-16g1b-1a-i (carried, not read yet): the nominal clear passage, which is the HOLE for `slideMode` SURFACE only (otherwise
+   * display and sort), and how a SLIDING product moves. null/absent = as before (IN_FRAME clearance). G1b-1a-ii reads them
+   * through `openingHoleOf`.
+   */
+  clearWidth?: number | null;
+  clearHeight?: number | null;
+  slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
 
 export type OpeningFitState = 'EXACT' | 'FIT' | 'RESIZE' | 'TYPE_MISMATCH';

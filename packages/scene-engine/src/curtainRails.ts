@@ -88,12 +88,74 @@ export function railLocalCeiling(rail: Pick<CurtainRail, 'wallIndex' | 'offset' 
   return lowest;
 }
 
-/** 57-D: the top of the highest window under a rail's span on its wall, or null with none. */
-function windowHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number | null {
+/**
+ * CV2-16g1b-3: whether an outer-wall opening can carry a curtain rail: a window always, and a door (a glazed balcony door or any
+ * other outer-wall door; interior-wall openings are not in `room.openings` and are never offered one). A plain OPENING never.
+ * One place for the rule, so a new exclusion follows every caller. A door whose fitted product is a SURFACE barn (`slideMode`, CV2-16g1b-1a-i:
+ * its leaf slides in front of the wall where the rail would hang) takes none. `product` is the fitted product's opening spec; a caller that does
+ * not pass it (engine ownership paths over rails that already exist) keeps the old answer, so a SURFACE exclusion applies where a rail is OFFERED
+ * or CREATED (`addCurtainRail`, `fitOpeningScene`, the sheet) and an existing rail keeps its owner.
+ */
+export function openingTakesCurtainRail(
+  opening: Pick<RoomOpening, 'type'>,
+  product?: { slideMode?: string | null } | null,
+): boolean {
+  if (opening.type === 'DOOR') return product?.slideMode !== 'SURFACE';
+  return opening.type === 'WINDOW';
+}
+
+type SpanOpening = Pick<RoomOpening, 'wallIndex' | 'offset' | 'width'>;
+type RailSpan = Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>;
+
+const overlapOf = (o: Pick<RoomOpening, 'offset' | 'width'>, r: Pick<CurtainRail, 'offset' | 'length'>): number =>
+  Math.min(o.offset + o.width, r.offset + r.length) - Math.max(o.offset, r.offset);
+/** Whether the opening's centre lies within the rail: the test for a DOOR to own (or be under) a rail. */
+const centreInRail = (o: Pick<RoomOpening, 'offset' | 'width'>, r: Pick<CurtainRail, 'offset' | 'length'>): boolean => {
+  const c = o.offset + o.width / 2;
+  return c >= r.offset - 1e-6 && c <= r.offset + r.length + 1e-6;
+};
+
+/**
+ * CV2-16g1b-3: the window or outer-wall door a rail belongs to, or null with none (an orphan, or a free-standing rail).
+ * A WINDOW owns a rail it overlaps (the longest overlap, ties to the earlier: the rule rails always had); a DOOR owns one only when its
+ * centre lies within the rail, so a door standing near a window's overhang never takes the window's rail. With both, the window wins
+ * when its own centre is on the rail, else the door.
+ */
+export function openingOfRail(rail: RailSpan, openings: readonly RoomOpening[]): RoomOpening | null {
+  let window: RoomOpening | null = null;
+  let windowOverlap = 1e-6;
+  let door: RoomOpening | null = null;
+  let doorOverlap = 1e-6;
+  for (const o of openings) {
+    if (o.wallIndex !== rail.wallIndex) continue;
+    const overlap = overlapOf(o, rail);
+    if (o.type === 'WINDOW' && overlap > windowOverlap) {
+      windowOverlap = overlap;
+      window = o;
+    } else if (o.type === 'DOOR' && openingTakesCurtainRail(o) && overlap > doorOverlap && centreInRail(o, rail)) {
+      doorOverlap = overlap;
+      door = o;
+    }
+  }
+  return window && door ? (centreInRail(window, rail) ? window : door) : (window ?? door);
+}
+
+/**
+ * 57-D: the top of the highest window under a rail's span on its wall, or null with none. CV2-16g1b-3: the head of a DOOR counts only
+ * when that door owns the rail (`openingOfRail`), so a rod never runs through the head
+ * of the door it hangs over while a window rail beside a door stays exactly as it always was.
+ */
+export function openingHeadUnder(rail: RailSpan, room: RailRoom): number | null {
   let head: number | null = null;
+  let owner: RoomOpening | null | undefined;
   for (const o of room.openings) {
-    if (o.type !== 'WINDOW' || o.wallIndex !== rail.wallIndex) continue;
-    if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
+    if (o.wallIndex !== rail.wallIndex) continue;
+    if (o.type === 'WINDOW') {
+      if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
+    } else if (o.type === 'DOOR' && openingTakesCurtainRail(o)) {
+      if (owner === undefined) owner = openingOfRail(rail, room.openings);
+      if (owner?.id !== o.id) continue;
+    } else continue;
     head = Math.max(head ?? 0, o.sillHeight + o.height);
   }
   return head;
@@ -108,13 +170,18 @@ function windowHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'lengt
 export function railHeight(rail: CurtainRail, room: RailRoom): number {
   const ceiling = railLocalCeiling(rail, room);
   if (railMount(rail) === 'CEILING') return Math.max(0.01, ceiling - ROD_DROP);
-  const floor = windowHeadUnder(rail, room) ?? RAIL_MIN_HEIGHT;
+  const floor = openingHeadUnder(rail, room) ?? RAIL_MIN_HEIGHT;
   return Math.max(0.01, Math.min(ceiling - RAIL_CEILING_CLEARANCE, Math.max(floor, rail.height)));
 }
 
-/** A rail for a window: a bit wider than it and, on a wall, a bit above its head, kept on its wall. */
-export function railForWindow(
-  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'>,
+/**
+ * A rail for a window or an outer-wall door: a bit wider than it (opening plus `CURTAIN_RAIL_OVERHANG` each side) and, for a window on a
+ * wall, a bit above its head, kept on its wall. A DOOR's wall rail starts at the room's ceiling height, which `railHeight` clamps to
+ * the local ceiling minus `RAIL_CEILING_CLEARANCE`, so a 250 cm curtain hangs with its top at the rod (head + 0.15 would leave it 15 cm
+ * above the rod). `type` is optional: a caller that passes none (the AI code) gets the window rule.
+ */
+export function railForOpening(
+  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'> & { type?: RoomOpening['type'] },
   wall: Pick<WallSegment, 'length'>,
   room: RailRoom,
   id: string,
@@ -130,31 +197,52 @@ export function railForWindow(
     if (r.offset + r.length <= opening.offset + 1e-6) start = Math.max(start, r.offset + r.length);
     else if (r.offset >= opening.offset + opening.width - 1e-6) end = Math.min(end, r.offset);
   }
+  if (opening.type === 'DOOR') {
+    // A neighbouring rail that reaches into the door's own span (a window less than 0.15 m away) is not run into either: the door's
+    // rail starts at its end (or stops at its start). The caller checks the door's centre is still on the rail.
+    for (const r of others) {
+      if (r.wallIndex !== opening.wallIndex || r.offset + r.length <= start + 1e-6 || r.offset >= end - 1e-6) continue;
+      if (r.offset + r.length / 2 < opening.offset + opening.width / 2) start = Math.max(start, r.offset + r.length);
+      else end = Math.min(end, r.offset);
+    }
+  }
   const rail: CurtainRail = {
     id,
     wallIndex: opening.wallIndex,
     offset: start,
     length: Math.max(0.3, end - start),
-    height: opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG,
+    height: opening.type === 'DOOR' ? room.ceilingHeight : opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG,
     mount,
   };
   return { ...rail, height: railHeight(rail, room) };
 }
 
-/** 57-D: the rail over a window (a window has at most one), if any. */
-export function railOverWindow(
+/** The window alias of `railForOpening`, kept so the AI code (window-only) is untouched. */
+export const railForWindow = railForOpening;
+
+/**
+ * 57-D: the rail over a window or door (an opening has at most one), if any. A window has the rail it overlaps; CV2-16g1b-3: a DOOR
+ * has one only when its centre lies within it. With `siblings` (the room's openings) a rail that belongs to a neighbour of the other
+ * type is not this opening's, so a door beside a window never shows, removes or blocks the window's rail, nor the other way round.
+ */
+export function railOverOpening(
   rails: readonly CurtainRail[] | undefined,
-  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width'>,
+  opening: SpanOpening & { id?: string; type?: RoomOpening['type'] },
+  siblings?: readonly RoomOpening[],
 ): CurtainRail | null {
   return (
-    (rails ?? []).find(
-      (r) =>
-        r.wallIndex === opening.wallIndex &&
-        r.offset < opening.offset + opening.width - 1e-6 &&
-        r.offset + r.length > opening.offset + 1e-6,
-    ) ?? null
+    (rails ?? []).find((r) => {
+      if (r.wallIndex !== opening.wallIndex) return false;
+      if (opening.type === 'DOOR' ? !centreInRail(opening, r) : !(r.offset < opening.offset + opening.width - 1e-6 && r.offset + r.length > opening.offset + 1e-6)) return false;
+      if (!siblings) return true;
+      const owner = openingOfRail(r, siblings);
+      return !owner || owner.id === opening.id || owner.type === (opening.type ?? 'WINDOW');
+    }) ?? null
   );
 }
+
+/** The window-named alias of `railOverOpening` (a window keeps its overlap rule). */
+export const railOverWindow = railOverOpening;
 
 /**
  * 57-D: writes every rail's effective height (`railHeight`) back to `height`, so the stored
