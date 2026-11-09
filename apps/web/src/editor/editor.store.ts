@@ -4483,11 +4483,13 @@ const state: EditorState = {
     const wall = room && opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
     if (!room || !scene || !opening || !wall) return false;
     // 57-D: one rail per opening.
-    if (railOverOpening(scene.curtainRails, opening)) return false;
+    if (railOverOpening(scene.curtainRails, opening, room.openings)) return false;
     // 57-D review: its overhang is trimmed short of a neighbouring window's rail; refused if it
     // would still overlap one.
     const rail = railForOpening(opening, wall, room, newId(), mount, scene.curtainRails ?? []);
     if ((scene.curtainRails ?? []).some((r) => railsOverlap(r, rail))) return false;
+    // CV2-16g1b-3: a door's rail, trimmed short of a neighbouring window's, must still be over the door (its centre on it).
+    if (opening.type === 'DOOR' && !railOverOpening([rail], opening, room.openings)) return false;
     get().commit((s) => hangCurtains({ ...s, curtainRails: [...(s.curtainRails ?? []), rail] }, room, products));
     return true;
   },

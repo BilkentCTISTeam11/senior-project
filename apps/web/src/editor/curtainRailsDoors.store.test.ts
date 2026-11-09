@@ -79,3 +79,35 @@ describe('fitOpeningScene over a door', () => {
     expect(out.curtainRails).toBe(scene.curtainRails);
   });
 });
+
+describe('a door beside a window on the same wall', () => {
+  const window = { id: 'w', wallIndex: 0 as const, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.7, offset: 2.0, swing: 'NONE' as const };
+  const near = { ...door, id: 'n', offset: 3.3 }; // window rail 1.85 .. 3.35 reaches into the door
+  const far = { ...door, id: 'f', offset: 3.45 };
+  const wide = (openings: RoomDocument['openings']) => ({ ...roomWith(openings), floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] as RoomDocument['floorPolygon'] });
+
+  it('the window rail is not the door\'s: the door can have its own, trimmed short of it; the window rail is untouched', () => {
+    reset(wide([window, near]));
+    expect(store().addCurtainRail('w')).toBe(true);
+    const windowRail = store().scene!.curtainRails![0]!;
+    expect(store().addCurtainRail('n')).toBe(true);
+    const [first, second] = store().scene!.curtainRails!;
+    expect(first).toEqual(windowRail);
+    expect(second!.offset).toBeCloseTo(windowRail.offset + windowRail.length);
+    expect(second!.offset + second!.length).toBeCloseTo(4.35);
+    // and the other order
+    reset(wide([window, far]));
+    expect(store().addCurtainRail('f')).toBe(true);
+    expect(store().addCurtainRail('w')).toBe(true);
+    expect(store().scene!.curtainRails).toHaveLength(2);
+  });
+
+  it('a door whose centre the window rail already covers cannot get a rail (refused, nothing changes)', () => {
+    reset(wide([window, { ...door, id: 'c', offset: 2.9, width: 0.8 }]));
+    expect(store().addCurtainRail('w')).toBe(true);
+    const before = store().scene;
+    // the door at 2.9 .. 3.7 overlaps the window (invalid in practice) - its centre 3.3 lies on the window's rail
+    expect(store().addCurtainRail('c')).toBe(false);
+    expect(store().scene).toBe(before);
+  });
+});

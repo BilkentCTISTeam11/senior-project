@@ -85,3 +85,59 @@ export function windowRailStoreSnapshot(): unknown {
   }
   return round(out);
 }
+
+/**
+ * Review: window rails beside a DOOR on the same wall, through the store (add rail, curtains, resize fit, `setRoom` edits of the window, the
+ * door and the room length with offsets kept). Windows 1.2 / 1.5 / 1.8 m, a 0.9 m door 0.1 / 0.4 m to the left or right.
+ * `__golden__/window-door-rails-store.json` was generated on base commit 5e2ec158 (web and scene-engine sources both at the base).
+ */
+export function windowDoorStoreSnapshot(): unknown {
+  const out: Record<string, unknown> = {};
+  const store = () => useEditorStore.getState();
+  for (const w of WINDOW_WIDTHS) {
+    for (const gap of [0.1, 0.4]) {
+      for (const side of ['left', 'right'] as const) {
+        for (const mount of ['WALL', 'CEILING'] as const) {
+          const window = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: w, height: 1.2, sillHeight: 0.7, offset: 2.0, swing: 'NONE' as const };
+          const door = { id: 'd', wallIndex: 0, type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: side === 'right' ? 2.0 + w + gap : 2.0 - gap - 0.9, swing: 'INWARD_LEFT' as const };
+          const room = { ...roomWith([window, door]), floorPolygon: rectangularRoomPolygon(6, 3) };
+          const reset = () => useEditorStore.setState({ scene: emptySceneOf(), room, products: curtainProducts(), past: [], future: [], dirty: false });
+          const key = `${w}/${gap}/${side}/${mount}`;
+          for (const cw of CURTAIN_WIDTHS) {
+            reset();
+            const added = store().addCurtainRail('w', mount);
+            const r = store().addItem(curtainOf(cw));
+            if (!r.ok) throw new Error(r.reason);
+            store().moveItem(r.value, { x: 3.9, y: 1, z: 0.05 }, 0);
+            const base = { added, rails: store().scene!.curtainRails, item: store().scene!.items[0]!.position, issues: (store().validation?.issues ?? []).map((i) => [i.code, i.severity]) };
+            const edits: [string, RoomDocument][] = [
+              ['window-move', { ...room, openings: [{ ...window, offset: 2.3 }, door] }],
+              ['window-grow', { ...room, openings: [{ ...window, width: w + 0.3 }, door] }],
+              ['door-move', { ...room, openings: [window, { ...door, offset: door.offset + (side === 'right' ? 0.2 : -0.2) }] }],
+              ['door-grow', { ...room, openings: [window, { ...door, width: 1.2 }] }],
+              ['room-grow', { ...room, floorPolygon: rectangularRoomPolygon(7.5, 3) }],
+              ['window-fit', room],
+            ];
+            const after: Record<string, unknown> = {};
+            for (const [name, next] of edits) {
+              reset();
+              store().addCurtainRail('w', mount);
+              const c = store().addItem(curtainOf(cw));
+              if (!c.ok) throw new Error(c.reason);
+              store().moveItem(c.value, { x: 3.9, y: 1, z: 0.05 }, 0);
+              if (name === 'window-fit') {
+                const fitted = fitOpeningScene(store().scene!, { ...room, openings: [{ ...window, width: w + 0.4 }, door] }, 'w', { productId: 'p' }, store().products, { oldSpan: { offset: 2.0, width: w } });
+                after[name] = { rails: fitted.curtainRails, items: fitted.items.map((i) => i.position) };
+              } else {
+                store().setRoom(next);
+                after[name] = { rails: store().scene!.curtainRails, items: store().scene!.items.map((i) => i.position), blocks: (store().validation?.issues ?? []).filter((i) => i.severity === 'BLOCK').map((i) => i.code) };
+              }
+            }
+            out[`${key}/curtain-${cw}`] = { ...base, after };
+          }
+        }
+      }
+    }
+  }
+  return round(out);
+}

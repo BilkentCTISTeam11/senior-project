@@ -568,7 +568,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const setCurtainRailMount = useEditorStore((s) => s.setCurtainRailMount);
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
-  const rail = railOverOpening(rails, o);
+  const siblings = useEditorStore((s) => s.room?.openings);
+  const rail = railOverOpening(rails, o, siblings);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
   );

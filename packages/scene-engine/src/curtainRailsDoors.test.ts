@@ -186,6 +186,13 @@ describe('who owns a rail (openingOfRail, railOverOpening)', () => {
     expect(doorRail.offset).toBeCloseTo(3.35);
     expect(doorRail.offset + doorRail.length).toBeCloseTo(4.5);
     expect(railsOverlap(rail, doorRail)).toBe(false);
+    // A door only 0.1 m from the window (its span starts inside the window rail's overhang): the rail starts where the window rail ends.
+    const closeDoor = door({ offset: 3.3, width: 0.9 });
+    const closeRail = railForOpening(closeDoor, wallOf(room), room, 'rc', 'WALL', [rail]);
+    expect(closeRail.offset).toBeCloseTo(3.35);
+    expect(closeRail.offset + closeRail.length).toBeCloseTo(4.35);
+    expect(railsOverlap(rail, closeRail)).toBe(false);
+    expect(railOverOpening([closeRail], closeDoor, [w, closeDoor])).toBe(closeRail);
     const left = railForOpening(w, wallOf(room), room, 'rw2', 'WALL', [doorRail]);
     expect(left.offset + left.length).toBeCloseTo(3.35); // window path untouched
   });

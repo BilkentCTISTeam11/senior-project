@@ -199,12 +199,12 @@ export function railForOpening(
     else if (r.offset >= opening.offset + opening.width - 1e-6) end = Math.min(end, r.offset);
   }
   if (opening.type === 'DOOR') {
-    // A neighbouring rail that reaches into the door's overhang (a window less than 0.15 m away) is not run into either; the rail
-    // keeps at least the door's own span.
+    // A neighbouring rail that reaches into the door's own span (a window less than 0.15 m away) is not run into either: the door's
+    // rail starts at its end (or stops at its start). The caller checks the door's centre is still on the rail.
     for (const r of others) {
       if (r.wallIndex !== opening.wallIndex || r.offset + r.length <= start + 1e-6 || r.offset >= end - 1e-6) continue;
-      if (r.offset + r.length / 2 < opening.offset + opening.width / 2) start = Math.max(start, Math.min(r.offset + r.length, opening.offset));
-      else end = Math.min(end, Math.max(r.offset, opening.offset + opening.width));
+      if (r.offset + r.length / 2 < opening.offset + opening.width / 2) start = Math.max(start, r.offset + r.length);
+      else end = Math.min(end, r.offset);
     }
   }
   const rail: CurtainRail = {

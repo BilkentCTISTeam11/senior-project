@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
+import { type CurtainRail, RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import { api } from '../../api/client';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
@@ -29,9 +29,10 @@ const interior = RoomDocumentSchema.parse({
 
 let root: Root;
 let container: HTMLDivElement;
-async function mount(room: ReturnType<typeof outer>, rails = false) {
+async function mount(room: ReturnType<typeof outer>, rails: boolean | CurtainRail[] = false) {
   const scene = emptyScene('r');
-  if (rails) scene.curtainRails = [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.2, height: 2.55, mount: 'WALL' }];
+  if (rails === true) scene.curtainRails = [{ id: 'r1', wallIndex: 0, offset: 0.85, length: 1.2, height: 2.55, mount: 'WALL' }];
+  else if (rails) scene.curtainRails = rails;
   useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'd', version: 1, room, scene, products: [] });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -86,4 +87,30 @@ it('offers no curtain rail on an interior-wall door', async () => {
 it('offers no curtain rail on a plain opening', async () => {
   await mount(outer({ id: 'o1', wallIndex: 0, type: 'OPENING', offset: 1, width: 1.2, height: 2.1 }));
   expect(card()).not.toContain('Korniş ekle');
+});
+
+it('a door beside a window: the window rail is shown on the window card only; the door card offers its own', async () => {
+  const w = { id: 'w1', wallIndex: 0, type: 'WINDOW', offset: 1, width: 1.2, height: 1.2, sillHeight: 0.9 };
+  const d = { id: 'd1', wallIndex: 0, type: 'DOOR', offset: 2.3, width: 0.9, height: 2.1 }; // 0.1 m past the window, inside its rail overhang
+  const room = RoomDocumentSchema.parse({ ...base, openings: [w, d] });
+  await mount(room, [{ id: 'rw', wallIndex: 0, offset: 0.85, length: 1.5, height: 2.05, mount: 'WALL' }]);
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"]')];
+  const windowCard = cards.find((c) => c.textContent?.includes('Pencere')) ?? cards[0]!;
+  const doorCard = cards.find((c) => c !== windowCard)!;
+  expect(windowCard.querySelector('[data-testid="curtain-rail-controls"]')).not.toBeNull();
+  expect(doorCard.querySelector('[data-testid="curtain-rail-controls"]')).toBeNull();
+  expect(doorCard.textContent).toContain('Korniş ekle (tavan)');
+});
+
+it('a window beside a door rail does not show the door rail, and the door shows it', async () => {
+  const w = { id: 'w1', wallIndex: 0, type: 'WINDOW', offset: 1, width: 1.2, height: 1.2, sillHeight: 0.9 }; // 1.0 .. 2.2
+  const d = { id: 'd1', wallIndex: 0, type: 'DOOR', offset: 2.3, width: 0.9, height: 2.1 }; // rail 2.15 .. 3.35 reaches 0.05 into the window
+  const room = RoomDocumentSchema.parse({ ...base, openings: [w, d] });
+  await mount(room, [{ id: 'rd', wallIndex: 0, offset: 2.15, length: 1.2, height: 2.55, mount: 'WALL' }]);
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"]')];
+  const windowCard = cards.find((c) => c.textContent?.includes('Pencere')) ?? cards[0]!;
+  const doorCard = cards.find((c) => c !== windowCard)!;
+  expect(windowCard.querySelector('[data-testid="curtain-rail-controls"]')).toBeNull();
+  expect(windowCard.textContent).toContain('Rail ekle (duvar)');
+  expect(doorCard.querySelector('[data-testid="curtain-rail-controls"]')).not.toBeNull();
 });
