@@ -250,6 +250,33 @@ it('grow the width: a door on the top wall keeps its room position after the PAT
   expect(container.textContent).not.toContain('editor.resizeOpenings.moved');
 });
 
+it('adopts the open design version the server returned for a resize that sent openings (no VERSION_CONFLICT on the next autosave)', async () => {
+  mountRoom(rectangle, [door({ id: 'top', wallIndex: 2, offset: 1 })]);
+  act(() => useEditorStore.setState({ designId: 'd1', version: 4 }));
+  const answer = vi.mocked(api).getMockImplementation()! as (path: string, options?: unknown) => Promise<object>;
+  vi.mocked(api).mockImplementation(async (path, options) => ({
+    ...(await answer(path, options)),
+    designVersions: [{ id: 'other', version: 99 }, { id: 'd1', version: 5 }],
+  }));
+  setInput(numberInputs()[0]!, '500');
+  await save();
+  expect(sentBody()).toHaveProperty('openings');
+  expect(useEditorStore.getState().version).toBe(5);
+});
+
+it('keeps its version when the answer holds no entry for the open design', async () => {
+  mountRoom(rectangle, [door({ id: 'top', wallIndex: 2, offset: 1 })]);
+  act(() => useEditorStore.setState({ designId: 'd1', version: 4 }));
+  const answer = vi.mocked(api).getMockImplementation()! as (path: string, options?: unknown) => Promise<object>;
+  vi.mocked(api).mockImplementation(async (path, options) => ({
+    ...(await answer(path, options)),
+    designVersions: [{ id: 'other', version: 99 }],
+  }));
+  setInput(numberInputs()[0]!, '500');
+  await save();
+  expect(useEditorStore.getState().version).toBe(4);
+});
+
 it('sends no openings when no opening offset changes', async () => {
   // Only wall 0 (fixed start) and wall 1 (its length stays) hold openings; the width grows.
   mountRoom(rectangle, [door({ wallIndex: 0, offset: 1 }), win({ wallIndex: 1, offset: 1 })]);

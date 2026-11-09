@@ -323,7 +323,11 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // "İn" numbers: fixed at load; an added wall keeps the number it got when added (removed walls keep theirs while open).
   const numbers = new Map([...loaded.wallNumbers, ...addedNumbers]);
   const wallNumber = (id: string) => numbers.get(id) ?? 0;
-  /** P3-2g-f f3/f4: a new wall joins the draft (Save sends it with a client id, stored verbatim) with its "İn". */
+  /**
+ * P3-2g-f f3/f4: a new wall joins the draft with its "İn". Save sends it with a client id, but since the 2026-11-10 merge of main
+ * the server keeps an id only when it names a structure the room already holds and mints one for a new structure; the sheet
+ * therefore replaces its whole state from the Save response (`applyRoom`) and never relies on the client id surviving.
+ */
   const appendWall = (structure: RoomStructure, statusOf: (n: number) => string) => {
     if (locked || interior.structures.length >= MAX_STRUCTURES) return false;
     const n = loaded.wallNumbers.size + addedNumbers.size + 1;

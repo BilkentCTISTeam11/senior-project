@@ -84,7 +84,8 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, raisedArea
   const hangs = hangsOn && dropSupported;
   const planScroll = usePlanScrollLock();
   const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
-  // A fresh id per sheet (stored verbatim by the API, §12 A1).
+  // A fresh id per sheet. Only a draft key: the server mints the stored id of a new structure (since the 2026-11-10 merge of main),
+  // and the sheet replaces its state from the Save response.
   const [id] = useState(() => newSessionId());
   const onFreePoint = (raw: Vec2, metresPerPoint: number) => {
     if (disabled) return;

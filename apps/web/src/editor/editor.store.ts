@@ -1212,10 +1212,12 @@ export function relevelForRoom(
   // CV2-16d0b: rails and curtains follow their window, finishes of removed openings go; before the rods are re-hung below.
   const bound = reconcileOpeningBindings(oldRoom, newRoom, reprojected, dimsOf(products)).scene;
   // A rail over a window already followed it above (that rule also resizes it); moving it by the wall-span rule as well would
-  // shift it twice, so only the rails that follow no window are remapped here.
-  const attached = wallSpanRemap
-    ? remapCurtainRails(bound, newRoom, wallSpanRemap, products, (rail) => !!oldRoom && !!openingOfRail(rail, oldRoom.openings))
-    : bound;
+  // shift it twice, so only the rails that follow no window are remapped here. Which rails follow a window is decided on the
+  // rails as they were BEFORE the reconcile (after it they sit over the moved window, not the old one), and skipped by id.
+  const followsWindow = new Set(
+    oldRoom ? (reprojected.curtainRails ?? []).filter((rail) => openingOfRail(rail, oldRoom.openings)).map((rail) => rail.id) : [],
+  );
+  const attached = wallSpanRemap ? remapCurtainRails(bound, newRoom, wallSpanRemap, products, (rail) => followsWindow.has(rail.id)) : bound;
   const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
   const pinned = hangCurtains(pinFixedItems(newRoom, kept, products, dimsOf(products)), newRoom, products);
   // The floor relevel is the shared engine step (61-H review 3), also used by `load` and the server's room-save check.

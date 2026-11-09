@@ -775,7 +775,7 @@ export class RoomsService {
     for (let attempt = 0; attempt < 2; attempt++) {
       const existing = await this.prisma.room.findFirst({
         where: { id, userId, deletedAt: null },
-        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        include: ROOM_INCLUDE,
       });
       if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       const current = RoomDocumentSchema.parse(existing.document);
@@ -789,7 +789,7 @@ export class RoomsService {
         if (result.count === 0) return null;
         return tx.room.findUniqueOrThrow({
           where: { id },
-          include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+          include: ROOM_INCLUDE,
         });
       });
       // A lost race is retried once: the other write has usually minted the ids already.

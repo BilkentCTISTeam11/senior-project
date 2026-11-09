@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type CurtainRail, type RoomDocument, type RoomOpening, emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { remapWallSpans, resizeRectangleKeepingVertices, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { useEditorStore, validateEditorScene } from './editor.store';
+import { roomChangeImpact } from './roomChangeImpact';
 
 // P3-2f5 §5.5 point 4: a rectangle resize carries the open design's curtain rails with their windows.
 // x: 0..4, z: 0..3, CCW. Wall 0 along z = 0 (start (0, 0) fixed); wall 2 along z = 3, from (4, 3) to (0, 3), so its
@@ -117,6 +118,48 @@ describe('setRoom with a wall span remap (P3-2f5)', () => {
     const rails = useEditorStore.getState().scene!.curtainRails!;
     expect(rails.find((r) => r.id === 'free')!.offset).toBeCloseTo(3.6, 9);
     expect(railOn(2, { ...useEditorStore.getState().scene!, curtainRails: rails.filter((r) => r.id !== 'free') }).offset).toBeCloseTo(1.85, 9);
+  });
+
+  // Review fix: whether a rail follows a window is decided on the rails as they were before the reconcile. After it the rail
+  // already sits over the MOVED window, so a test against the old openings missed it and moved it a second time.
+  it('a large growth (more than the window width + 0.15) still moves a rail over a window once, and a free rail once', () => {
+    const free: CurtainRail = { id: 'free', wallIndex: 2, offset: 0, length: 0.8, height: 2.25, mount: 'WALL' };
+    useEditorStore.setState((s) => ({ scene: { ...s.scene!, curtainRails: [...(s.scene!.curtainRails ?? []), free] } }));
+    const floorPolygon = resizeRectangleKeepingVertices(room.floorPolygon, 6, 3);
+    const grown = { ...room, floorPolygon, openings: remapWallSpans(room.floorPolygon, floorPolygon, room.openings) };
+    const topWindow = grown.openings.find((o) => o.id === 'top')!;
+    expect(topWindow.offset).toBeCloseTo(3, 9);
+    useEditorStore.getState().setRoom(grown, { wallSpanRemap: { from: room.floorPolygon, to: floorPolygon } });
+    const rails = useEditorStore.getState().scene!.curtainRails!;
+    const over = rails.find((r) => r.id !== 'free' && r.wallIndex === 2)!;
+    // Window 3..4.2 and the rail's 0.15 margin on each side: 2.85..4.35, exactly on the moved window.
+    expect(over.offset).toBeCloseTo(2.85, 9);
+    expect(covers(over, topWindow)).toBe(true);
+    // The free rail (0..0.8, over no window) follows the wall spans once: the start corner moves 2 m, so 2..2.8.
+    expect(rails.find((r) => r.id === 'free')!.offset).toBeCloseTo(2, 9);
+  });
+
+  // Review fix: the impact preview passes the same wall-span remap as the save, so a curtain on a rail over no window does not
+  // get a false CURTAIN_NOT_ON_RAIL block (the rail did not move in the preview, only the curtain did).
+  it('the impact preview agrees with the save for a curtain on a rail over no window of a resized wall', () => {
+    const free: CurtainRail = { id: 'free', wallIndex: 2, offset: 2.6, length: 1, height: 2.25, mount: 'WALL' };
+    useEditorStore.setState((s) => ({ scene: { ...s.scene!, curtainRails: [...(s.scene!.curtainRails ?? []), free] } }));
+    const id = curtainItem().id;
+    // World x 0.9 is along 3.1 of wall 2: centred on the free rail (2.6..3.6), far from the top window (1..2.2).
+    useEditorStore.getState().moveItem(id, { x: 0.9, y: 1, z: 2.9 }, 2);
+    const state = useEditorStore.getState();
+    const products = { curtain };
+    const blocked = (impact: ReturnType<typeof roomChangeImpact>) => impact.blocked.filter((b) => b.code === 'CURTAIN_NOT_ON_RAIL').length;
+    const withRemap = roomChangeImpact(room, wider(), state.scene!, products, { wallSpanRemap: remap.wallSpanRemap });
+    const withoutRemap = roomChangeImpact(room, wider(), state.scene!, products);
+    expect(blocked(withRemap)).toBe(0);
+    // What the preview lacked before the fix: the rail stayed while the curtain moved with its wall.
+    expect(blocked(withoutRemap)).toBe(1);
+    // After the save (setRoom with the remap) the validator agrees with the preview.
+    state.setRoom(wider(), remap);
+    const after = useEditorStore.getState();
+    const issues = validateEditorScene(wider(), after.scene!, products, new Map(), new Map(), after.customFurnitureBaseline).issues;
+    expect(issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toHaveLength(blocked(withRemap));
   });
 
   it('keeps the rail over its window through undo and redo, because past and future were remapped too', () => {

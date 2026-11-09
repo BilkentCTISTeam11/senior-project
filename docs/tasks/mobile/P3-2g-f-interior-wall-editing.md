@@ -210,6 +210,10 @@ coexist until then, and the editor shows both.
 ## 12. Rev 2 (architect review of rev 1)
 **§11 answers.**
 - **A1.** Client structure ids are stored verbatim on update (`rooms.service.ts:284-289,705`). No reload is needed.
+  - **Update 2026-11-10 (merge of main).** This no longer holds: the server keeps a sent structure id only when it names an
+    existing structure of the room (and is not repeated); for a new structure it mints an id. The client therefore replaces
+    its state from the response (`applyRoom` in `HomeRoomOpenings`) and must not rely on its own id surviving a Save.
+    Interior-wall openings sent in the same PATCH are re-pointed to the minted id by the server.
   The client generates fresh UUIDs. The API gains a 400 `STRUCTURE_ID_DUPLICATE` for duplicate ids (cheap, and it
   protects `structureFinishes` keys).
   - Note (part C): the check runs on an update only when it sends `structures` (a stored room with legacy duplicates

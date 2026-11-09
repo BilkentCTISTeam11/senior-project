@@ -29,7 +29,9 @@ describe('hanging walls', () => {
 
   it('keeps drop through a save and a PATCH round trip', async () => {
     const saved = await patch({ structures: [{ ...wall, drop: 0.4 }] }).expect(200);
-    expect(saved.body.document.structures[0]).toMatchObject({ id: 'iw', drop: 0.4 });
+    // The server mints the id of a structure the room does not hold yet; the client reads it from the response.
+    expect(saved.body.document.structures[0]).toMatchObject({ id: expect.any(String), drop: 0.4 });
+    expect(saved.body.document.structures[0].id).not.toBe('iw');
     expect((await read()).document.structures[0].drop).toBe(0.4);
     // A PATCH that does not send structures keeps it, and so does a polygon-only resize.
     await patch({ name: 'Renamed' }).expect(200);

@@ -229,9 +229,11 @@ describe('homes', () => {
     const a = await rect(u, 'A', { width: 5, depth: 3, openings: [door()] });
     const b = await rect(u, 'B', { openings: [door()] });
     const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.5, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
-    await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).send({ structures: [wall] }).expect(200);
+    // The server mints the id of a new structure; the door below names the id from the response.
+    const withWall = (await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).send({ structures: [wall] }).expect(200)).body;
+    const wallId = withWall.document.structures[0].id as string;
     const withInner = (await t.http().patch(`${api}/rooms/${a.id}`).set(bearer(u.accessToken))
-      .send({ structureOpenings: [{ structureId: 'iw', type: 'DOOR', width: 0.8, height: 2, offset: 0.5 }] }).expect(200)).body;
+      .send({ structureOpenings: [{ structureId: wallId, type: 'DOOR', width: 0.8, height: 2, offset: 0.5 }] }).expect(200)).body;
     const inner = withInner.document.structureOpenings[0].id as string;
     const outerA = a.document.openings[0]!.id;
     const outerB = b.document.openings[0]!.id;

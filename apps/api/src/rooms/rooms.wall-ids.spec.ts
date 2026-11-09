@@ -332,6 +332,20 @@ describe('POST /rooms/:id/wall-ids (ensure)', () => {
     expect(result.document.walls).toHaveLength(4);
   });
 
+  it('answers homeId and spaceId for a room in a home, on both the unchanged and the minted path', async () => {
+    const space = { id: 'space-1', homeId: 'home-1' };
+    tx.room.findFirst.mockResolvedValue(record(room(), { space }));
+    const unchanged = await service.ensureWallIds('owner', 'room');
+    expect(tx.room.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ include: expect.objectContaining({ space: expect.anything() }) }));
+    expect(unchanged).toMatchObject({ homeId: 'home-1', spaceId: 'space-1' });
+
+    tx.room.findFirst.mockResolvedValue(record(room({ walls: undefined }), { space }));
+    tx.room.findUniqueOrThrow.mockResolvedValue(record(room(), { space }));
+    const minted = await service.ensureWallIds('owner', 'room');
+    expect(tx.room.findUniqueOrThrow).toHaveBeenLastCalledWith(expect.objectContaining({ include: expect.objectContaining({ space: expect.anything() }) }));
+    expect(minted).toMatchObject({ homeId: 'home-1', spaceId: 'space-1' });
+  });
+
   it('a lost race re-reads once and returns the ids the other call minted', async () => {
     tx.room.findFirst
       .mockResolvedValueOnce(record(room({ walls: undefined })))

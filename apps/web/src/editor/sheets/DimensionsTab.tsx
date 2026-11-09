@@ -366,6 +366,16 @@ function draftRoomOf(
   return shape(next) === shape(room) ? null : next;
 }
 
+/**
+ * The wall-span remap the save applies to the open design's rails (a rectangle resize only, §5.5 point 4), for the preview and
+ * `fitsUnder`, so both see the same rails as the save: a rail over no window follows the wall spans there too.
+ */
+function previewRemap(room: RoomDocument, draft: RoomDocument): { wallSpanRemap: { from: Vec2[]; to: Vec2[] } } | undefined {
+  return isAxisAlignedRect(room.floorPolygon) && JSON.stringify(room.floorPolygon) !== JSON.stringify(draft.floorPolygon)
+    ? { wallSpanRemap: { from: room.floorPolygon, to: draft.floorPolygon } }
+    : undefined;
+}
+
 /** Task 61-C: `roomChangeImpact` for the store's current room/design and a draft room (null without a design). */
 function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
   const s = useEditorStore.getState();
@@ -375,6 +385,7 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
     previousSurfaceBindings: s.surfaceValidationBaseline,
     customFurnitureBaseline: s.customFurnitureBaseline,
     templates: s.templates,
+    ...previewRemap(s.room, draft),
   });
 }
 
@@ -382,7 +393,15 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
 function fitsUnder(draft: RoomDocument | null): boolean {
   const s = useEditorStore.getState();
   if (!draft || !s.room || !s.scene) return false;
-  const next = relevelForRoom(s.room, draft, s.scene, s.products, { templates: s.templates, runPoses: s.customFurnitureBaseline.runPoses });
+  const next = relevelForRoom(
+    s.room,
+    draft,
+    s.scene,
+    s.products,
+    { templates: s.templates, runPoses: s.customFurnitureBaseline.runPoses },
+    undefined,
+    previewRemap(s.room, draft)?.wallSpanRemap,
+  );
   return validateEditorScene(draft, next, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline, { skipWalkway: true }).ok;
 }
 
@@ -646,6 +665,10 @@ export function DimensionsTab() {
           },
         });
         qc.setQueryData(['room', roomId], result);
+        // Review fix: a resize that sends `openings` can rewrite the room's designs on the server. When the open design is one of
+        // them its version moved; the editor takes it (as `useOpeningsPersist` does), so the next autosave is not a VERSION_CONFLICT.
+        const returned = result.designVersions?.find((d) => d.id === useEditorStore.getState().designId);
+        if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
         // Only the rectangle resize moves the open design's curtain rails with their windows (§5.5 point 4).
         const remap = rect ? { wallSpanRemap: { from: fromPolygon, to: result.document.floorPolygon } } : undefined;
         const kept = draft ? withDraft(result.document, draft, rect ? fromPolygon : null) : null;
