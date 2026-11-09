@@ -1,4 +1,4 @@
-import { productDimsOf, roomOpenings } from '@keyif/scene-engine';
+import { openingHoleOf, productDimsOf, roomOpenings } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -306,8 +306,10 @@ export class CandidateQueryService {
     if (opening && p.opening) {
       if (p.opening.openingType !== opening.kind) return { reject: 'fit' };
       // AI-07 E6f: `ANY_SIZE` skips only the size tolerance (the nearest-size suggestion); type, room fit, asset and price stay.
-      if (!anySize && !openingFits({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
-      if (anySize && !withinResizeCaps({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
+      // CV2-16g1b-1a-ii: the product's HOLE (`openingHoleOf`: the clear size of a barn leaf, the outer size of everything else) is what an opening is fitted to.
+      const hole = openingHoleOf(p.opening, p);
+      if (!anySize && !openingFits(hole, opening)) return { reject: 'fit' };
+      if (anySize && !withinResizeCaps(hole, opening)) return { reject: 'fit' };
     }
     return {
       candidate: {
@@ -317,7 +319,7 @@ export class CandidateQueryService {
         anchorType: dims.anchorType,
         allowedAnchors: dims.allowedAnchors ?? [dims.anchorType],
         assetVersion: current.version,
-        ...(opening && p.opening ? { opening: { type: opening.kind, frameSizeM: [mm(p.width), mm(p.height)] as [number, number] } } : {}),
+        ...(opening && p.opening ? { opening: { type: opening.kind, frameSizeM: [mm(openingHoleOf(p.opening, p).width), mm(openingHoleOf(p.opening, p).height)] as [number, number] } } : {}),
       },
     };
   }
