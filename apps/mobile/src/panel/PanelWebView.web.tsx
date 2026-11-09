@@ -1,5 +1,5 @@
 /** Expo web QA host. The iframe uses the same bridge, with token delivery on every ready. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { View } from 'react-native';
 import { WEB_URL } from '../config';
 import { originOf } from '../embed/bridge';
@@ -10,18 +10,25 @@ import i18next from '../i18n';
 import { panelUrl, type PanelPrefix } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
-export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPrefix; path: string; title: string; close: () => void }) {
+export function PanelWebView({ prefix, path, title, close, onDraftApplied, onReady, handleRef, bare }: {
+  prefix: PanelPrefix; path: string; title: string; close: () => void; onDraftApplied?: (rev: number) => void; onReady?: () => void; handleRef?: Ref<PanelHandle>; bare?: boolean;
+}) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [mount, setMount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const send = useCallback((message: HostToWeb) => frame.current?.contentWindow?.postMessage(message, origin), []);
+  useImperativeHandle(handleRef, () => ({ sendToPage: send }), [send]);
   const leave = useCallback(() => { send({ type: 'auth/token', accessToken: null }); close(); }, [send, close]);
   const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
   const reload = useCallback(() => setMount((value) => value + 1), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, onDraftApplied });
   const { onMessage, ready, resetReady } = bridge;
+  const readyCallback = useRef(onReady);
+  useEffect(() => { readyCallback.current = onReady; }, [onReady]);
+  useEffect(() => { if (ready) readyCallback.current?.(); }, [ready]);
   const retry = useCallback(() => { setError(null); resetReady(); reload(); }, [resetReady, reload]);
   useEffect(() => {
     const listener = (event: MessageEvent) => {
@@ -40,7 +47,7 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
     frame.current = element;
   }, []);
   return <View style={{ flex: 1, backgroundColor: colors.ink[50] }}>
-    <AppBar title={title} back onBack={() => { if (!ready || error) leave(); else bridge.back(); }} />
+    {!bare && <AppBar title={title} back onBack={() => { if (!ready || error) leave(); else bridge.back(); }} />}
     <View style={{ flex: 1 }}>
       <iframe key={mount} ref={attach} title={title} data-testid="panel-frame"
         src={panelUrl(WEB_URL, path, true)} style={{ width: '100%', height: '100%', border: 0 }}

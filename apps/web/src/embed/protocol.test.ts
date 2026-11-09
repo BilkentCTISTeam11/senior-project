@@ -71,3 +71,26 @@ it('accepts a PNG bridge payload without a data prefix and rejects malformed ima
   expect(parseWebToHost(JSON.stringify(message))).toEqual(message);
   for (const patch of [{ filename: '' }, { mimeType: 'image/jpeg' }, { dataBase64: 'data:image/png;base64,iVBORw==' }, { dataBase64: '' }, { dataBase64: '!invalid!' }]) expect(parseWebToHost({ ...message, ...patch })).toBeNull();
 });
+
+describe('homeStair draft messages (P3-6g)', () => {
+  const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { version: 2, type: 'L' }, spaceAId: 'a', spaceBId: 'b' };
+  it('accepts a draft as object or string, with a connection id or null', () => {
+    expect(parseHostToWeb(draft)).toEqual(draft);
+    expect(parseHostToWeb(JSON.stringify({ ...draft, connectionId: 'c1' }))).toEqual({ ...draft, connectionId: 'c1' });
+  });
+  it('rejects bad rev, ids and over-long ids', () => {
+    for (const patch of [{ rev: -1 }, { rev: 1.5 }, { connectionId: '' }, { connectionId: 'x'.repeat(65) }, { spaceAId: '' }, { spaceBId: 'x'.repeat(65) }, { spaceAId: undefined }])
+      expect(parseHostToWeb({ ...draft, ...patch })).toBeNull();
+  });
+  it('ignores a host message over 32 KB before parsing (string and object)', () => {
+    const big = { ...draft, params: { pad: 'x'.repeat(33 * 1024) } };
+    expect(parseHostToWeb(JSON.stringify(big))).toBeNull();
+    expect(parseHostToWeb(big)).toBeNull();
+    expect(parseHostToWeb({ ...draft, params: { pad: 'x'.repeat(20 * 1024) } })).not.toBeNull();
+  });
+  it('web → host draftApplied', () => {
+    expect(parseWebToHost('{"type":"homeStair/draftApplied","rev":2}')).toEqual({ type: 'homeStair/draftApplied', rev: 2 });
+    expect(parseWebToHost({ type: 'homeStair/draftApplied', rev: -1 })).toBeNull();
+    expect(parseWebToHost({ type: 'homeStair/draftApplied' })).toBeNull();
+  });
+});

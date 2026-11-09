@@ -10,7 +10,7 @@ import { EmbedHomeView } from './EmbedHomeView';
 import { resetEmbedForTests } from './host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false }));
+const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>> }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
@@ -19,9 +19,10 @@ vi.mock('../rooms/homes.api', () => ({
   useHome: () => ({ data: state.home, error: state.error, isPending: state.pending, refetch: vi.fn() }),
 }));
 vi.mock('../rooms/HomeDollhouse', () => ({
-  default: (p: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => {
+  default: (p: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void; home: unknown }) => {
     if (state.reject) throw new Error('chunk failed');
     state.levelIds.push(p.levelId);
+    state.props.push(p as unknown as Record<string, unknown>);
     return <button data-testid="dollhouse" data-level={p.levelId} data-selected={p.selectedSpaceId ?? ''} onClick={() => p.onSelect('s1')}>room</button>;
   },
 }));
@@ -46,7 +47,7 @@ async function render(entry = '/embed/home/h1?v=2') {
 }
 
 const token = () => `h.${btoa(JSON.stringify({ sub: 'u1', email: 'u@test.local', role: 'USER', exp: Date.now() / 1000 + 600 }))}.s`;
-beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; });
+beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; });
 afterEach(() => { act(() => root?.unmount()); delete window.ReactNativeWebView; resetEmbedForTests(); document.body.innerHTML = ''; });
 
 it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap, keeping it selected', async () => {
@@ -133,4 +134,79 @@ it('a home without levels shows the empty note, no retry', async () => {
   const { container } = await render();
   expect(container.textContent).toContain('homes.dollhouse.empty');
   expect(container.textContent).not.toContain('common.retry');
+});
+
+
+// ---- P3-6g editor mode ----
+const poly = [[0, 0], [6, 0], [6, 4], [0, 4]];
+const sp = (id: string, levelId: string) => ({
+  id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
+  room: { id: `room-${id}`, name: id, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [] },
+});
+const stairHome = {
+  id: 'h1', name: 'Home', customName: null, createdAt: '', updatedAt: 't',
+  levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'Up', elevation: 2.8, sortOrder: 1 }, { id: 'l3', name: 'Top', elevation: 5.6, sortOrder: 2 }],
+  spaces: [sp('sa', 'l1'), sp('sb', 'l2'), sp('sc', 'l3')],
+  connections: [
+    { id: 'st1', kind: 'STAIR', openingAId: null, openingBId: null, params: {}, source: 'USER', spaceAId: 'sa', spaceBId: 'sb', stale: false },
+    { id: 'door1', kind: 'DOOR', openingAId: null, openingBId: null, params: {}, source: 'USER', spaceAId: 'sa', spaceBId: 'sb', stale: false },
+  ],
+};
+const params = { version: 2, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.28 };
+const draftMsg = (over: Record<string, unknown> = {}) => ({ type: 'homeStair/draft', rev: 1, connectionId: null, params, spaceAId: 'sa', spaceBId: 'sb', ...over });
+const last = () => state.props[state.props.length - 1]!;
+const lastHome = () => last().home as { connections: Array<{ id: string; params: unknown }> };
+
+it('editor mode: no level tabs, no homeRoom/selected, draft appended, rev and focus passed, draftApplied posted', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render('/embed/home/h1?v=2&editor=1');
+  expect(container.querySelector('[role="tab"]')).toBeNull();
+  expect(last().draft).toEqual({ rev: 0 });
+  act(() => { window.__keyifHostReceive?.(draftMsg()); });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1', 'stair-draft']);
+  expect(last().draft).toEqual({ rev: 1 });
+  expect(last().focus).toMatchObject({ radius: expect.any(Number), target: expect.any(Object) });
+  expect(last().levelId).toBe('l2');
+  expect(messages(postMessage)).toContainEqual({ type: 'homeStair/draftApplied', rev: 1 });
+  await act(async () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!.click());
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/selected')).toBe(false);
+  // a newer rev replaces; an older one is ignored
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 3, params: { ...params, riserCount: 16 } })); });
+  expect((lastHome().connections[2]!.params as { riserCount: number }).riserCount).toBe(16);
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 2 })); });
+  expect(last().draft).toEqual({ rev: 3 });
+});
+
+it('editor mode: an existing STAIR connection is replaced; a non-stair id, unknown space or bad params are ignored', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  await render('/embed/home/h1?editor=1');
+  act(() => { window.__keyifHostReceive?.(draftMsg({ connectionId: 'st1' })); });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1']);
+  expect((lastHome().connections[0]!.params as { riserCount: number }).riserCount).toBe(14);
+  const before = messages(postMessage).filter((m) => m.type === 'homeStair/draftApplied').length;
+  for (const bad of [{ connectionId: 'door1' }, { connectionId: 'nope' }, { spaceAId: 'ghost' }, { spaceBId: 'ghost' }, { params: { ...params, extra: 1 } }, { params: { version: 2 } }, { params: 'x' }])
+    act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 9, ...bad })); });
+  expect(messages(postMessage).filter((m) => m.type === 'homeStair/draftApplied')).toHaveLength(before);
+  // an invalid newer draft keeps the last valid one on screen and is never acknowledged
+  expect(last().draft).toEqual({ rev: 1 });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1']);
+  expect((lastHome().connections[0]!.params as { riserCount?: number }).riserCount).toBe(14);
+});
+
+it('editor mode: host/back resets the draft; outside editor mode a draft is ignored', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  act(() => { window.__keyifHostReceive?.(draftMsg()); });
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1']);
+  expect(last().draft).toEqual({ rev: 0 });
+  act(() => root.unmount());
+  state.props = [];
+  const { container } = await render('/embed/home/h1');
+  act(() => { window.__keyifHostReceive?.(draftMsg()); });
+  expect(last().draft).toBeUndefined();
+  expect(lastHome().connections).toHaveLength(2);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
 });

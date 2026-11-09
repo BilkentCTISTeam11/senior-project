@@ -1,13 +1,15 @@
 import {
   createStairEditorState, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
-  stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
-  type StairEditorAction, type StairEditorState, type StairType, type StairWarning,
+  stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
+  type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { lazy, Suspense, type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
+import type { PanelHandle } from '../panel/handle';
+import type { PanelWebViewProps } from '../panel/PanelWebView';
 import { HomeFloorPlan } from '../rooms/HomeFloorPlan';
 import { usePinnedPlan } from '../rooms/pinnedPlan';
 import { usePlanScrollLock } from '../rooms/planScrollLock';
@@ -20,13 +22,20 @@ import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
 import { defaultStairSpaces, stairContext, stairEligible } from './homeStairList';
-import { EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
+import { cardOf, Choice, EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
+import { PresetsRow } from './stairEditor/PresetsRow';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 
-const TYPES: StairType[] = ['STRAIGHT', 'L', 'U'];
+const TYPES = ['STRAIGHT', 'L', 'U'] as const;
+/** P3-6g: the live 3B preview is the web embed in a WebView; loaded only when first asked for. */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const PanelWebView = lazy(async () => ({ default: (require('../panel/PanelWebView') as { PanelWebView: ComponentType<PanelWebViewProps> }).PanelWebView }));
+const DRAFT_DEBOUNCE_MS = 150;
+const EMBED_HOME_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const noop = () => {};
 const COLLAPSED_ROWS = 4;
 const cmText = (m: number) => String(Math.round(m * 1000) / 10);
 const fieldOf = (path: string | number | undefined) => (['width', 'riserCount', 'treadDepth', 'flightSplit', 'landingDepth', 'turn', 'steps', 'origin', 'direction'].includes(String(path)) ? String(path) : 'other');
@@ -92,15 +101,27 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [view, setView] = useState<'lower' | 'upper'>('lower');
+  // P3-6g: Plan / 3B preview. The WebView mounts on the first 3B tap and stays mounted (R7).
+  const [preview, setPreview] = useState<'plan' | '3d'>('plan');
+  const [opened3d, setOpened3d] = useState(false);
+  const [sentRev, setSentRev] = useState(0);
+  const [appliedRev, setAppliedRev] = useState(0);
+  const [announceText, setAnnounceText] = useState({ n: 0, text: '' });
+  const webRef = useRef<PanelHandle | null>(null);
+  const revRef = useRef(0);
   const [allSteps, setAllSteps] = useState(false);
   const [hasLift, setHasLift] = useState(false);
   const [initial] = useState(() => JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]));
   const planScroll = usePlanScrollLock();
   const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
+  const can3d = EMBED_HOME_ID.test(home.id);
+  const show3d = pinned && preview === '3d' && can3d;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const removing = useRef(false);
+
   const dispatch = (action: StairEditorAction) => { if (busy) return; setState((s) => stairEditorReducer(s, action, ctx)); };
+  const say = (text: string) => { announce(text); setAnnounceText((a) => ({ n: a.n + 1, text })); };
 
   const d = state.draft;
   // The plan preview: the home with this stair's STAIR row replaced by the draft (or the draft appended for a new stair).
@@ -110,6 +131,25 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       source: 'USER' as const, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, stale: false };
     return { ...home, connections: state.connectionId ? home.connections.map((c) => (c.id === state.connectionId ? row : c)) : [...home.connections, row] } as HomeDetail;
   }, [home, state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId]);
+  const draftMessage = useMemo(() => (state.lowerSpaceId && state.upperSpaceId
+    ? { connectionId: state.connectionId, params: state.draft as unknown, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId } : null),
+  [state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId]);
+  const latestDraft = useRef(draftMessage);
+  useEffect(() => { latestDraft.current = draftMessage; }, [draftMessage]);
+  const sendDraft = useCallback(() => {
+    const m = latestDraft.current;
+    if (!m) return;
+    revRef.current += 1;
+    setSentRev(revRef.current);
+    webRef.current?.sendToPage({ type: 'homeStair/draft', rev: revRef.current, ...m });
+  }, []);
+  // Trailing 150 ms debounce: only the latest draft is posted (the page ignores it before it is ready; onReady resends).
+  useEffect(() => {
+    if (!opened3d) return;
+    const timer = setTimeout(sendDraft, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [draftMessage, opened3d, sendDraft]);
+  const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') setOpened3d(true); };
   const levelOf = (id: string | null) => home.spaces.find((x) => x.id === id)?.levelId;
   const planLevelId = (view === 'lower' ? levelOf(state.lowerSpaceId) : levelOf(state.upperSpaceId)) ?? undefined;
   const placement = stairEditorPlacement(state, ctx);
@@ -176,20 +216,35 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   }
 
   const widthM = d.width;
-  const stepper = (id: string, name: string, valueText: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, disabled = false) =>
-    <Stepper key={id} id={id} name={name} valueText={valueText} canDec={!disabled && value > min + EPS} canInc={!disabled && value < max - EPS}
+  const stepper = (id: string, name: string, valueText: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, disabled = false, help?: string) =>
+    <Stepper key={id} id={id} name={name} help={help} valueText={valueText} canDec={!disabled && value > min + EPS} canInc={!disabled && value < max - EPS}
       onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} />;
   const cm = (m: number) => L('cm', { value: Math.round(m * 100) });
   const riserCm = rise && rise.rise >= 0.1 && !hasSteps ? Math.round((rise.rise / d.riserCount) * 1000) / 10 : null;
 
+  const tickVisible = show3d && sentRev > 0 && appliedRev >= sentRev;
   const planView = <View testID="stair-plan" style={{ gap: spacing[2] }}>
-    <View testID="stair-plan-view" accessibilityRole="radiogroup" accessibilityLabel={L('placement.view')} style={{ flexDirection: 'row', gap: spacing[2] }}>
-      {(['lower', 'upper'] as const).map((v) => <View key={v} style={{ flex: 1 }}>
-        <Radio testID={`stair-plan-view-${v}`} label={L(v === 'lower' ? 'placement.viewLower' : 'placement.viewUpper')} checked={view === v} onPress={() => setView(v)} />
-      </View>)}
-    </View>
-    <HomeFloorPlan home={draftHome} levelId={planLevelId} onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
-      onPlanPress={view === 'lower' ? (point) => dispatch({ type: 'moveCentreTo', point }) : undefined} />
+    {pinned && can3d && <View testID="stair-preview-switch" accessibilityRole="radiogroup" accessibilityLabel={L('previewLabel')} style={{ flexDirection: 'row', gap: spacing[2], alignItems: 'center' }}>
+      <View style={{ flex: 1 }}><Radio testID="stair-preview-plan" label={L('viewPlan')} checked={preview === 'plan'} onPress={() => choosePreview('plan')} /></View>
+      <View style={{ flex: 1 }}><Radio testID="stair-preview-3d" label={L('view3d')} checked={preview === '3d'} onPress={() => choosePreview('3d')} /></View>
+      {tickVisible && <Text testID="stair-draft-tick" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{'\u2713 '}{L('draftUpdated')}</Text>}
+    </View>}
+    {!show3d && <>
+      <View testID="stair-plan-view" accessibilityRole="radiogroup" accessibilityLabel={L('placement.view')} style={{ flexDirection: 'row', gap: spacing[2] }}>
+        {(['lower', 'upper'] as const).map((v) => <View key={v} style={{ flex: 1 }}>
+          <Radio testID={`stair-plan-view-${v}`} label={L(v === 'lower' ? 'placement.viewLower' : 'placement.viewUpper')} checked={view === v} onPress={() => setView(v)} />
+        </View>)}
+      </View>
+      <HomeFloorPlan home={draftHome} levelId={planLevelId} onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
+        onPlanPress={view === 'lower' ? (point) => dispatch({ type: 'moveCentreTo', point }) : undefined} />
+    </>}
+    {pinned && opened3d && can3d && <View testID="stair-3d" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={show3d ? { width: '100%', aspectRatio: 1.25, borderRadius: radii.md, overflow: 'hidden' } : { display: 'none' }}>
+      <Suspense fallback={null}>
+        <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
+          handleRef={webRef} onReady={sendDraft} onDraftApplied={setAppliedRev} />
+      </Suspense>
+    </View>}
   </View>;
   const move = (id: string, glyph: string, label: string, action: StairEditorAction) =>
     <Button key={id} testID={`stair-${id}`} size="sm" variant="secondary" accessibilityLabel={label} onPress={() => dispatch(action)}>{glyph}</Button>;
@@ -208,26 +263,25 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           {readOnly.reason === 'INVALID' && <Button testID="stair-replace-defaults" variant="secondary" onPress={() => dispatch({ type: 'replaceWithDefaults' })}>{L('v2.readOnly.replace')}</Button>}
         </View>}
         <StairDisabledContext.Provider value={!!readOnly}>
+        <PresetsRow canUndo={stairEditorCanUndo(state)} disabled={!!readOnly || busy}
+          onApply={(id: StairPresetId) => { dispatch({ type: 'applyPreset', id }); say(L('presetApplied', { name: L(`preset.${id}.name`) })); }}
+          onUndo={() => { dispatch({ type: 'undo' }); say(L('undone')); }} />
+        <Text testID="stair-announce" accessibilityLiveRegion="polite" key={announceText.n} style={{ height: 1, opacity: 0 }}>{announceText.text}</Text>
         <SpacePicker id="lower" title={L('lowerSpace')} home={home} selectedId={state.lowerSpaceId} otherId={state.upperSpaceId}
           onPick={(id) => dispatch({ type: 'setSpaces', lowerSpaceId: id, upperSpaceId: state.upperSpaceId })} />
         <SpacePicker id="upper" title={L('upperSpace')} home={home} selectedId={state.upperSpaceId} otherId={state.lowerSpaceId}
           onPick={(id) => dispatch({ type: 'setSpaces', lowerSpaceId: state.lowerSpaceId, upperSpaceId: id })} />
         {excluded > 0 && <Text testID="stair-excluded-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('excluded', { count: excluded })}</Text>}
 
-        <View testID="stair-type" accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
-          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('type')}</Text>
-          <View style={{ flexDirection: 'row', gap: spacing[2] }}>
-            {TYPES.map((type) => <View key={type} style={{ flex: 1 }}>
-              <Radio testID={`stair-type-${type}`} label={t(`homes.stairs.types.${type}`)} checked={d.type === type} onPress={() => dispatch({ type: 'setType', value: type })} />
-            </View>)}
-          </View>
-        </View>
+        <Choice id="type" label={L('type')} value={d.type}
+          options={TYPES.map((type) => ({ value: type, ...cardOf(t, type) }))}
+          onPick={(type) => dispatch({ type: 'setType', value: type })} />
 
         <View testID="stair-measurements" style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('measurements')}</Text>
-          {stepper('width', L('width'), cm(widthM), 0.5, 3, widthM, 0.05, (v) => ({ type: 'setWidth', value: v }))}
-          {!hasSteps && stepper('riserCount', L('riserCount'), L('count', { count: d.riserCount }), 2, 40, d.riserCount, 1, (v) => ({ type: 'setRiserCount', value: v }))}
-          {!hasSteps && stepper('treadDepth', L('treadDepth'), cm(d.treadDepth), 0.15, 0.5, d.treadDepth, 0.01, (v) => ({ type: 'setTreadDepth', value: v }))}
+          {stepper('width', L('width'), cm(widthM), 0.5, 3, widthM, 0.05, (v) => ({ type: 'setWidth', value: v }), false, 'width')}
+          {!hasSteps && stepper('riserCount', L('riserCount'), L('count', { count: d.riserCount }), 2, 40, d.riserCount, 1, (v) => ({ type: 'setRiserCount', value: v }), false, 'riserCount')}
+          {!hasSteps && stepper('treadDepth', L('treadDepth'), cm(d.treadDepth), 0.15, 0.5, d.treadDepth, 0.01, (v) => ({ type: 'setTreadDepth', value: v }), false, 'treadDepth')}
           {hasSteps && <Text testID="stair-steps-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('stepsMode', { count: d.steps!.length })}</Text>}
           {d.type !== 'STRAIGHT' && <>
             {stepper('flightSplit', L('flightSplit'), L('count', { count: d.flightSplit ?? 1 }), 1, d.riserCount - 1, d.flightSplit ?? 1, 1, (v) => ({ type: 'setFlightSplit', value: v }))}

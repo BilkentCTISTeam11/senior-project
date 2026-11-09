@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from '../i18n';
 import { BackHandler, Linking, Platform, View } from 'react-native';
@@ -15,10 +15,23 @@ import { colors } from '../theme';
 import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected }: { prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string) => void }) {
+export interface PanelWebViewProps {
+  prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string) => void;
+  /** P3-6g: the page confirmed it shows a draft revision. */
+  onDraftApplied?: (rev: number) => void;
+  /** The page is ready (again after each reload): resend the latest draft. */
+  onReady?: () => void;
+  /** `sendToPage(message)` posts a host message to the page, only while its main document is trusted. */
+  handleRef?: Ref<PanelHandle>;
+  /** Embedded preview (P3-6g): no app bar, no hardware-back capture, no bottom inset; the host screen owns navigation. */
+  bare?: boolean;
+}
+
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onReady, handleRef, bare }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -32,6 +45,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected }:
   const send = useCallback((message: HostToWeb) => {
     if (trust.current.canSend()) webRef.current?.injectJavaScript(hostMessageScript(message, origin));
   }, []);
+  useImperativeHandle(handleRef, () => ({ sendToPage: send }), [send]);
   const clear = useCallback(() => {
     // Best effort: a crashed/detaching content process must never prevent closing.
     try {
@@ -46,8 +60,11 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected }:
   const leave = useCallback(() => { clear(); close(); }, [clear, close]);
   const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied });
   const { ready, resetReady, onMessage, back } = bridge;
+  const readyCallback = useRef(onReady);
+  useEffect(() => { readyCallback.current = onReady; }, [onReady]);
+  useEffect(() => { if (ready) readyCallback.current?.(); }, [ready]);
   const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
     if (!fresh) { fail(); return; }
     setToken(fresh);
@@ -70,13 +87,14 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected }:
   }, [ready, loadedAt, error, fail]);
   const headerBack = useCallback(() => { if (!ready || error) leave(); else back(); }, [ready, error, leave, back]);
   useFocusEffect(useCallback(() => {
+    if (bare) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { headerBack(); return true; });
     return () => subscription.remove();
-  }, [headerBack]));
+  }, [headerBack, bare]));
 
-  return <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: colors.ink[50] }}>
+  return <View style={{ flex: 1, paddingBottom: bare ? 0 : insets.bottom, backgroundColor: colors.ink[50] }}>
     {/* Back walks the web history; Close leaves the panel in one tap from any depth. */}
-    <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />
+    {!bare && <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />}
     <View style={{ flex: 1 }}>
       {token && <WebView
         key={mount}

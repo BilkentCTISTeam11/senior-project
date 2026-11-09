@@ -576,7 +576,12 @@
           "WINDER_GOING": "Balansman basamağı yürüme hattında {{cm}} cm; 27 cm altı dar.",
           "WINDERS_UNFIT": "Balansman için {{count}} basamak gerekir; sığmadığı için düz sahanlık çizildi.",
           "WELL_COLUMN_CLAMPED": "Kolon, balansman basamaklarına değmemesi için {{cm}} cm'ye küçültüldü.",
-          "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir."
+          "STRUCTURAL_NOTE": "Kolon ya da tam dolgu üst kat döşemesine dayanıyor; statik mühendis görüşü gerekir.",
+          "SPIRAL_WIDTH": "Spiral merdivende yürüme yolu dar ({{cm}} cm)",
+          "SPIRAL_GOING": "Yürüme çizgisinde basamak kısa ({{cm}} cm)",
+          "SPIRAL_NARROW": "Basamağın iç ucu çok dar ({{cm}} cm)",
+          "SPIRAL_DIAMETER": "Spiral merdiven çapı küçük ({{cm}} cm); rahat kullanım için 140 cm önerilir",
+          "SPIRAL_HEADROOM": "Bir tur yukarıdaki basamağa baş yüksekliği az ({{cm}} cm)"
         },
         "issues": {
           "SPACES_MISSING": "İki alanı da seç.",
@@ -736,10 +741,134 @@
               "EDGE_RAILING": "Sahanlık ve boşluk korkuluğu",
               "FLIGHT_RAILING": "Kol korkuluğu",
               "BALUSTER_GAP": "Korkuluk boşluğu",
-              "WALL_HANDRAIL": "Duvar küpeşte"
+              "WALL_HANDRAIL": "Duvar küpeşte",
+              "ESCAPE_HEADROOM": "Kaçış merdiveni baş yüksekliği (BYKHY 43/5, metinden doğrula)"
             }
           }
-        }
+        },
+        "card": {
+          "STRAIGHT": {
+            "name": "Düz",
+            "hint": "tek kol, düz çıkar"
+          },
+          "L": {
+            "name": "L",
+            "hint": "bir kez 90° döner"
+          },
+          "U": {
+            "name": "U",
+            "hint": "geri döner, iki kol yan yana"
+          },
+          "SPIRAL": {
+            "name": "Helezon",
+            "hint": "merkez direk etrafında döner"
+          },
+          "LANDING": {
+            "name": "Sahanlık",
+            "hint": "dönüşte düz bir bekleme yeri"
+          },
+          "WINDERS": {
+            "name": "Balansman",
+            "hint": "dönüşte yelpaze gibi daralan basamaklar"
+          },
+          "OPEN": {
+            "name": "Açık",
+            "hint": "arası boş"
+          },
+          "COLUMN": {
+            "name": "Kolon",
+            "hint": "ortada bir direk"
+          },
+          "LOW_WALL": {
+            "name": "Alçak duvar",
+            "hint": "arada basamaklarla yükselen alçak duvar"
+          },
+          "FULL": {
+            "name": "Tam dolu",
+            "hint": "arası tamamen kapalı"
+          },
+          "RAIL_NONE": {
+            "name": "Yok",
+            "hint": "korkuluk yok"
+          },
+          "BALUSTER": {
+            "name": "Dikme",
+            "hint": "tek tek çubuklar"
+          },
+          "GLASS": {
+            "name": "Cam",
+            "hint": "cam panel"
+          },
+          "BAR": {
+            "name": "Çubuk",
+            "hint": "yatay borular"
+          },
+          "NEWEL_NONE": {
+            "name": "Yok",
+            "hint": "kalın direk yok"
+          },
+          "NEWEL_START": {
+            "name": "Başta",
+            "hint": "korkuluğun başındaki kalın direk"
+          },
+          "NEWEL_TURNS": {
+            "name": "Dönüşlerde",
+            "hint": "dönüş noktalarında kalın direk"
+          },
+          "NEWEL_START_TURNS": {
+            "name": "Başta ve dönüşlerde",
+            "hint": "hem başta hem dönüşlerde kalın direk"
+          },
+          "FINIAL_BALL": {
+            "name": "Top",
+            "hint": "direğin üstünde yuvarlak başlık"
+          },
+          "FINIAL_FLAT": {
+            "name": "Düz",
+            "hint": "düz kesilmiş direk başı"
+          }
+        },
+        "help": {
+          "riserCount": "Rıht, bir basamağın yüksekliğidir; basamak sayısı arttıkça her rıht alçalır.",
+          "treadDepth": "Basamak derinliği, ayağınızı koyduğunuz yüzeyin ön-arka ölçüsüdür.",
+          "width": "Genişlik, merdivenin kolunun yan yana ölçüsüdür.",
+          "innerRadius": "İç yarıçap, balansman basamaklarının döndüğü ortadaki göbeğin yarıçapıdır.",
+          "flightGap": "Boşluk, iki merdiven kolu arasındaki açıklıktır.",
+          "edgeHeight": "Kenar yüksekliği, sahanlıkta ve üst kat kenarındaki korkuluğun yüksekliğidir.",
+          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur."
+        },
+        "presets": "Hazır örnekler",
+        "undo": "Geri al",
+        "soon": "yakında",
+        "preset": {
+          "straight-simple": {
+            "name": "Düz, basit",
+            "hint": "tek kol, korkuluksuz"
+          },
+          "l-landing-glass": {
+            "name": "L, sahanlıklı, cam korkuluk",
+            "hint": "bir kez 90° döner, cam panel"
+          },
+          "u-landing-balusters": {
+            "name": "U, sahanlıklı, dikmeli",
+            "hint": "geri döner, tek tek çubuklar"
+          },
+          "u-winders-lowwall": {
+            "name": "U, balansmanlı, ortası alçak duvar",
+            "hint": "topuzlu babalar"
+          },
+          "spiral-pole": {
+            "name": "Spiral, tek direkli",
+            "hint": "merkez direk etrafında döner"
+          }
+        },
+        "presetApplied": "Örnek uygulandı: {{name}}",
+        "undone": "Geri alındı",
+        "previewLabel": "Önizleme",
+        "viewPlan": "Plan",
+        "view3d": "3B",
+        "helpLabel": "{{label}}: ne demek?",
+        "draftUpdated": "Güncellendi"
       }
     }
   },

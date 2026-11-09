@@ -9,6 +9,8 @@ import { createPanelActions, type PanelScope } from './model';
 
 export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
   reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string) => void;
+  /** P3-6g: the 3D embed showed draft revision `rev`. */
+  onDraftApplied?: (rev: number) => void;
 }) {
   const callbacks = useRef({ send, options });
   useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
@@ -41,6 +43,7 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   const onPageMessage = useCallback((message: WebToHost) => {
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
     else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId);
+    else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
     else if (message.type === 'error') callbacks.current.options.fail();
   }, [cancelBack]);
   const onAuthError = useCallback(() => callbacks.current.options.fail(), []);

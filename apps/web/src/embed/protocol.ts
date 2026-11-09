@@ -11,6 +11,15 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('host/back') }),
   z.object({ type: z.literal('locale'), lng: z.enum(['tr', 'en']) }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  // P3-6g: the stair editor's live draft for the 3D preview. `params` is validated by the receiver (StairParamsSchema).
+  z.object({
+    type: z.literal('homeStair/draft'),
+    rev: z.number().int().nonnegative(),
+    connectionId: z.string().min(1).max(64).nullable(),
+    params: z.unknown(),
+    spaceAId: z.string().min(1).max(64),
+    spaceBId: z.string().min(1).max(64),
+  }),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -43,6 +52,7 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
     sample: z.number().int().nonnegative(),
   }),
   z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64) }),
+  z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
@@ -57,7 +67,20 @@ function decode(raw: unknown): unknown {
   }
 }
 
+/** Host messages larger than this (raw, before any JSON parse) are ignored. */
+export const MAX_HOST_MESSAGE_CHARS = 32 * 1024;
+
+function tooLarge(raw: unknown): boolean {
+  if (typeof raw === 'string') return raw.length > MAX_HOST_MESSAGE_CHARS;
+  try {
+    return (JSON.stringify(raw) ?? '').length > MAX_HOST_MESSAGE_CHARS;
+  } catch {
+    return true;
+  }
+}
+
 export function parseHostToWeb(raw: unknown): HostToWeb | null {
+  if (tooLarge(raw)) return null;
   const result = HostToWebSchema.safeParse(decode(raw));
   return result.success ? result.data : null;
 }

@@ -84,12 +84,12 @@ describe('stair editor v2 sections', () => {
     await press(screen, 'stair-column-size-dec');
     expect(screen.getByTestId('stair-column-size-value').props.accessibilityValue.text).toBe('19 cm');
     expect(screen.queryByTestId('stair-infill-height-value')).toBeNull();
-    await press(screen, 'stair-well-mode-INFILL');
+    await press(screen, 'stair-well-mode-LOW_WALL');
     expect(screen.queryByTestId('stair-column-size-value')).toBeNull();
     expect(screen.getByTestId('stair-infill-height-value').props.accessibilityValue.text).toBe('90 cm');
-    await press(screen, 'stair-infill-kind-FULL');
+    await press(screen, 'stair-well-mode-FULL');
     expect(screen.queryByTestId('stair-infill-height-value')).toBeNull();
-    await press(screen, 'stair-infill-kind-LOW_WALL');
+    await press(screen, 'stair-well-mode-LOW_WALL');
     await flip(screen.getByTestId('stair-infill-handrail'), false);
     await press(screen, 'stair-save');
     await waitFor(() => expect(client.PATCH).toHaveBeenCalled());
@@ -111,9 +111,9 @@ describe('stair editor v2 sections', () => {
   });
   it('the handrail-on-top switch shows only for LOW_WALL', async () => {
     const screen = await open(uParams);
-    await press(screen, 'stair-well-mode-INFILL');
+    await press(screen, 'stair-well-mode-LOW_WALL');
     expect(screen.getByTestId('stair-infill-handrail')).toBeTruthy();
-    await press(screen, 'stair-infill-kind-FULL');
+    await press(screen, 'stair-well-mode-FULL');
     expect(screen.queryByTestId('stair-infill-handrail')).toBeNull();
   });
   it('Korkuluk: per-side type, height/spacing only when not NONE, edge height, wall handrail, newels, guard', async () => {
@@ -186,6 +186,7 @@ describe('texts and errors', () => {
   const codes: Record<StairWarningCode, true> = {
     RISER_HIGH: true, RISER_LOW: true, TREAD_SHORT: true, BLONDEL: true, WIDTH_NARROW: true, RISER_UNEVEN: true, RISER_COUNT: true, RISE_INVALID: true,
     WINDER_NARROW: true, WINDER_GOING: true, WINDERS_UNFIT: true, WELL_COLUMN_CLAMPED: true, STRUCTURAL_NOTE: true, STAIRWELL_UNDER_WALL: true,
+    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true,
   };
   it.each(Object.keys(codes))('has en and tr warning text for %s', (code) => {
     expect((en.homes.stairs.editor.warn as Record<string, string>)[code]).toBeTruthy();
@@ -196,7 +197,7 @@ describe('texts and errors', () => {
     expect(tr.homes.stairs.editor.warn.WELL_COLUMN_CLAMPED).toBe("Kolon, balansman basamaklarına değmemesi için {{cm}} cm'ye küçültüldü.");
   });
   it('has a compliance label for every code in en and tr', () => {
-    for (const c of ['RISER_MAX', 'GOING_MIN', 'BLONDEL', 'WIDTH_MIN', 'NOSING', 'WINDER_NARROW', 'WINDER_WALKLINE', 'EDGE_RAILING', 'FLIGHT_RAILING', 'BALUSTER_GAP', 'WALL_HANDRAIL']) {
+    for (const c of ['RISER_MAX', 'GOING_MIN', 'BLONDEL', 'WIDTH_MIN', 'NOSING', 'WINDER_NARROW', 'WINDER_WALKLINE', 'EDGE_RAILING', 'FLIGHT_RAILING', 'BALUSTER_GAP', 'WALL_HANDRAIL', 'ESCAPE_HEADROOM']) {
       expect((en.homes.stairs.editor.v2.yonetmelik.items as Record<string, string>)[c]).toBeTruthy();
       expect((tr.homes.stairs.editor.v2.yonetmelik.items as Record<string, string>)[c]).toBeTruthy();
     }

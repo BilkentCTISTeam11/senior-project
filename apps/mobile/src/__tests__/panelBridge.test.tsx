@@ -97,3 +97,16 @@ it('locale changes preserve an in-flight refresh and deliver the new locale sepa
   expect(send).toHaveBeenCalledWith({ type: 'auth/token', accessToken: 'after-language-change' });
   await hook.unmount();
 });
+
+it('reports homeStair/draftApplied to onDraftApplied and ignores it when unset', async () => {
+  const send = jest.fn();
+  const onDraftApplied = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/vendor', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), onDraftApplied }));
+  await act(async () => { hook.result.current.onMessage({ type: 'homeStair/draftApplied', rev: 4 }); });
+  expect(onDraftApplied).toHaveBeenCalledWith(4);
+  await hook.unmount();
+  const plain = await setup();
+  await act(async () => { plain.hook.result.current.onMessage({ type: 'homeStair/draftApplied', rev: 5 }); });
+  expect(plain.options.fail).not.toHaveBeenCalled();
+  await plain.hook.unmount();
+});
