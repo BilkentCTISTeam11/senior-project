@@ -3894,6 +3894,12 @@
       "left": "Sola topla",
       "right": "Sağa topla"
     },
+    "slideFace": {
+      "title": "Hangi yüzde",
+      "near": "Bu yüz",
+      "far": "Diğer yüz",
+      "hint": "Diğer yüz: duvarın öbür tarafı; sol/sağ o taraftan bakınca."
+    },
     "doorSwing": {
       "title": "Açılış yönü",
       "none": "Yok",

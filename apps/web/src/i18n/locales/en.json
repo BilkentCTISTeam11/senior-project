@@ -3896,6 +3896,12 @@
       "left": "Stack left",
       "right": "Stack right"
     },
+    "slideFace": {
+      "title": "Hung on",
+      "near": "This face",
+      "far": "Other face",
+      "hint": "Other face: the far side of the wall; left and right as seen from that side."
+    },
     "doorSwing": {
       "title": "Opens",
       "none": "None",

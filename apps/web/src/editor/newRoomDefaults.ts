@@ -92,7 +92,14 @@ export function openingFitContext(room: NonNullable<EditorState['room']>, openin
       (interior ? inInteriorWall(x) && x.structureId === opening.structureId : !inInteriorWall(x) && x.wallIndex === opening.wallIndex),
   );
   // CV2-16g1b-1a-ii: a pocket door needs the wall's depth (an outer wall is `WALL_THICKNESS`, an interior wall its own `depth`).
-  return { wallLength, ceilingHeight: room.ceilingHeight, siblings, wallDepth: interior ? (host?.depth ?? WALL_THICKNESS) : WALL_THICKNESS };
+  // CV2-16g1b-1c: an interior wall has two faces; a SURFACE door there keeps OUTWARD (face 1) in `effectiveFit`.
+  return {
+    wallLength,
+    ceilingHeight: room.ceilingHeight,
+    siblings,
+    wallDepth: interior ? (host?.depth ?? WALL_THICKNESS) : WALL_THICKNESS,
+    ...(interior ? { interiorWall: true } : {}),
+  };
 }
 
 /** An `ApiError` 409 (duck-typed: this module stays free of the API client's imports). */
