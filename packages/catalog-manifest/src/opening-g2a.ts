@@ -397,31 +397,75 @@ export const G2A_RECEIPT_LIMITS = Object.freeze({
   maxTrianglesWindow: 15_000,
   maxTrianglesDoor: 20_000,
 });
-function receiptPlausible(r: G2aGeneratorReceipt, id: string): boolean {
-  const { measured: m } = r;
+/**
+ * Spec rev 2 section 8.1 on the model, whichever way the numbers arrive: `size` and `bounds` are the outer size and the bounds, `triangles` the
+ * triangle count. Outer width = nominal and outer height = nominal + 0.02 (`outerTolM`), min y 0, x centred, z inside the denizlik reach (+-0.10), depth
+ * within the cap, the triangle budget of the kind, and the outer size equal to the bounds (`outerTolM`).
+ */
+function outerPlausible(
+  id: string,
+  outer: { width: number; height: number; depth: number },
+  min: readonly number[],
+  max: readonly number[],
+  triangles: number,
+): boolean {
   const { type, size } = parts(id);
   const L = G2A_RECEIPT_LIMITS;
   const expected = g2aOuterSize(size);
-  const outer = m.outer;
-  const finite = outer
-    ? [outer.width, outer.height, outer.depth, ...(m.min ?? []), ...(m.max ?? [])]
-    : [Number.NaN];
-  if (!finite.every((n) => Number.isFinite(n)) || m.min?.length !== 3 || m.max?.length !== 3)
+  const all = [outer.width, outer.height, outer.depth, ...min, ...max, triangles];
+  if (
+    !all.every((n) => typeof n === 'number' && Number.isFinite(n)) ||
+    min.length !== 3 ||
+    max.length !== 3
+  )
     return false;
   const cap = G2A_TYPE_FACTS[type].kind === 'door' ? L.maxTrianglesDoor : L.maxTrianglesWindow;
   return (
     Math.abs(outer.width - expected.width) <= L.outerTolM &&
     Math.abs(outer.height - expected.height) <= L.outerTolM &&
+    Math.abs(outer.width - (max[0]! - min[0]!)) <= L.outerTolM &&
+    Math.abs(outer.height - (max[1]! - min[1]!)) <= L.outerTolM &&
+    Math.abs(outer.depth - (max[2]! - min[2]!)) <= L.outerTolM &&
     outer.depth > 0 &&
     outer.depth <= L.depthMaxM &&
-    Math.abs(m.min[1]) <= L.yMinTolM &&
-    Math.abs((m.min[0] + m.max[0]) / 2) <= L.xCentreTolM &&
-    m.min[2] >= -L.zAbsMaxM &&
-    m.max[2] <= L.zAbsMaxM &&
-    Number.isInteger(m.triangles) &&
-    m.triangles > 0 &&
-    m.triangles <= cap
+    Math.abs(min[1]!) <= L.yMinTolM &&
+    Math.abs((min[0]! + max[0]!) / 2) <= L.xCentreTolM &&
+    min[2]! >= -L.zAbsMaxM &&
+    max[2]! <= L.zAbsMaxM &&
+    Number.isInteger(triangles) &&
+    triangles > 0 &&
+    triangles <= cap
   );
+}
+function receiptPlausible(r: G2aGeneratorReceipt, id: string): boolean {
+  const m = r.measured as G2aGeneratorReceipt['measured'] | undefined;
+  if (!m || !m.outer || !Array.isArray(m.min) || !Array.isArray(m.max)) return false;
+  return outerPlausible(id, m.outer, m.min, m.max, m.triangles);
+}
+/**
+ * Section 8.1 enforced on the MEASURED record (the importer's record check, next to `assertOpeningRecordMatchesSet`), not only on the generator's
+ * receipt: a GLB whose measured outer size is off the reviewed table (a 6 cm denizlik overhang, a missing 2 cm slab), off the wall-centre z layout or
+ * over its triangle budget is refused with `opening_dimensions_mismatch`. `null` when the record is fine.
+ */
+export function g2aRecordViolation(
+  modelId: string,
+  record: {
+    dimensions?: { width: number; height: number; depth: number };
+    primary?: { bounds: { min: readonly number[]; max: readonly number[] }; triangles?: number };
+  },
+): string | null {
+  if (!g2aAssetParts(modelId)) return 'opening_dimensions_mismatch';
+  const { dimensions, primary } = record;
+  if (!dimensions || !primary?.bounds) return 'opening_dimensions_mismatch';
+  return outerPlausible(
+    modelId,
+    dimensions,
+    primary.bounds.min,
+    primary.bounds.max,
+    primary.triangles ?? Number.NaN,
+  )
+    ? null
+    : 'opening_dimensions_mismatch';
 }
 /** The rows from generator receipts: exactly the 33 ids, each receipt plausible against the reviewed table (`opening_receipt_mismatch`). */
 export function g2aSourceRowsFromReceipts(

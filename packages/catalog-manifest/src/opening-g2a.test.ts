@@ -32,6 +32,7 @@ import {
   g2aOpeningReceipts,
   g2aOuterSize,
   g2aPriceViolations,
+  g2aRecordViolation,
   g2aReviewedPrices,
   g2aSourceRow,
   g2aSourceRowsFromReceipts,
@@ -44,6 +45,7 @@ import { openingBlockViolations } from './opening';
 import {
   OPENING_SETS,
   OPENING_SET_NAMES,
+  isMobileDroppedMaterial,
   openingMobileGlassMismatch,
   openingSetOf,
   openingSetOfModel,
@@ -230,6 +232,17 @@ describe('CV2-16g2a tables', () => {
       expect(o.width).toBe(e.nominal.width);
       expect(o.height - e.nominal.height).toBeCloseTo(0.02, 9);
     }
+  });
+
+  it('pins the outer sizes the scene-engine window tests rely on (windowG2a.test.ts)', () => {
+    expect(g2aOuterSize([120, 120])).toEqual({ width: 1.2, height: 1.22 });
+    expect(g2aOuterSize([90, 140])).toEqual({ width: 0.9, height: 1.42 });
+    expect(g2aOuterSize([150, 140])).toEqual({ width: 1.5, height: 1.42 });
+    expect(g2aOuterSize([180, 140])).toEqual({ width: 1.8, height: 1.42 });
+    expect(G2A_FIXTURE_SET['pencere-sabit-beyaz-120x120']!.operation).toBe('FIXED');
+    expect(G2A_FIXTURE_SET['pencere-vasistas-beyaz-90x140']!.operation).toBe('TILT_TURN');
+    expect(G2A_FIXTURE_SET['pencere-cift-kanat-beyaz-150x140']!.operation).toBe('DOUBLE_LEAF');
+    expect(G2A_FIXTURE_SET['pencere-cift-kanat-beyaz-180x140']!.sillHeight).toBe(0.9);
   });
 
   it('builds 12 SIZE families (type x colour) with the shared key sha256("g2a:type:colour")[:32], ordered by area', () => {
@@ -537,6 +550,46 @@ describe('CV2-16g2a sources and receipts', () => {
     expect(G2A_RECEIPT_LIMITS.maxTrianglesWindow).toBe(15_000);
   });
 
+  it('guards a missing or malformed measured block with opening_receipt_mismatch and ties outer to the bounds', () => {
+    const broken = (fn: (r: G2aGeneratorReceipt) => unknown) => {
+      const list = receipts();
+      list[2] = fn(list[2]!) as G2aGeneratorReceipt;
+      return () => g2aSourceRowsFromReceipts(list);
+    };
+    expect(broken((r) => ({ ...r, measured: undefined }))).toThrow('opening_receipt_mismatch');
+    expect(broken((r) => ({ ...r, measured: { ...r.measured, outer: undefined } }))).toThrow(
+      'opening_receipt_mismatch',
+    );
+    expect(broken((r) => ({ ...r, measured: { ...r.measured, min: undefined } }))).toThrow(
+      'opening_receipt_mismatch',
+    );
+    // outer says nominal but the bounds say 6 cm wider (and the other axes, and the depth against z)
+    const wide = (r: G2aGeneratorReceipt) => ({
+      ...r,
+      measured: {
+        ...r.measured,
+        min: [r.measured.min[0] - 0.03, r.measured.min[1], r.measured.min[2]] as Tuple,
+        max: [r.measured.max[0] + 0.03, r.measured.max[1], r.measured.max[2]] as Tuple,
+      },
+    });
+    expect(broken(wide)).toThrow('opening_receipt_mismatch');
+    expect(
+      broken((r) => ({
+        ...r,
+        measured: {
+          ...r.measured,
+          max: [r.measured.max[0], r.measured.max[1] + 0.02, r.measured.max[2]],
+        },
+      })),
+    ).toThrow('opening_receipt_mismatch');
+    expect(
+      broken((r) => ({
+        ...r,
+        measured: { ...r.measured, outer: { ...r.measured.outer, depth: 0.12 } },
+      })),
+    ).toThrow('opening_receipt_mismatch');
+  });
+
   it('refuses a dry-run receipt when building the rows and the aggregated receipts', () => {
     const dry = receipts();
     dry[3] = { ...dry[3]!, dryRun: true };
@@ -611,10 +664,13 @@ describe('CV2-16g2a registry', () => {
 
   it('the g1a and g3a mobile glass stays identical; g2a merges the panes of a glass material and drops Spacer', () => {
     const primary = {
-      primitiveMaterialNames: ['Frame', 'Glass', 'Sash', 'Spacer'],
+      primitiveMaterialNames: ['Frame', 'Glass', 'Handle', 'Sash', 'Spacer'],
       glassPrimitiveCount: 2,
     };
-    const merged = { primitiveMaterialNames: ['Frame', 'Glass', 'Sash'], glassPrimitiveCount: 1 };
+    const merged = {
+      primitiveMaterialNames: ['Frame', 'Glass', 'Handle', 'Sash'],
+      glassPrimitiveCount: 1,
+    };
     expect(openingMobileGlassMismatch('merged', primary, merged)).toBe(false);
     // identical mode refuses the same pair, so g1a and g3a keep their strict rule
     expect(openingMobileGlassMismatch('identical', primary, merged)).toBe(true);
@@ -622,7 +678,7 @@ describe('CV2-16g2a registry', () => {
     // merged mode still refuses: glass lost, panes not merged, a new material, a missing fact
     expect(
       openingMobileGlassMismatch('merged', primary, {
-        primitiveMaterialNames: ['Frame', 'Sash'],
+        primitiveMaterialNames: ['Frame', 'Handle', 'Sash'],
         glassPrimitiveCount: 0,
       }),
     ).toBe(true);
@@ -631,10 +687,38 @@ describe('CV2-16g2a registry', () => {
     ).toBe(true);
     expect(
       openingMobileGlassMismatch('merged', primary, {
-        primitiveMaterialNames: ['Frame', 'Glass', 'Sash', 'Extra'],
+        primitiveMaterialNames: ['Frame', 'Glass', 'Handle', 'Sash', 'Extra'],
         glassPrimitiveCount: 1,
       }),
     ).toBe(true);
+    // a mobile that dropped a real material (not the spacer) is refused: the hardware and the frame must survive
+    expect(
+      openingMobileGlassMismatch('merged', primary, {
+        primitiveMaterialNames: ['Frame', 'Glass', 'Sash'],
+        glassPrimitiveCount: 1,
+      }),
+    ).toBe(true); // Handle dropped
+    expect(
+      openingMobileGlassMismatch('merged', primary, {
+        primitiveMaterialNames: ['Glass', 'Handle', 'Sash'],
+        glassPrimitiveCount: 1,
+      }),
+    ).toBe(true); // Frame dropped
+    // a Spacer left in the mobile is refused too, and a Blender duplicate of the spacer is dropped like the spacer
+    expect(
+      openingMobileGlassMismatch('merged', primary, { ...primary, glassPrimitiveCount: 1 }),
+    ).toBe(true);
+    expect(
+      openingMobileGlassMismatch(
+        'merged',
+        { ...primary, primitiveMaterialNames: ['Frame', 'Glass', 'Handle', 'Sash', 'Spacer.001'] },
+        merged,
+      ),
+    ).toBe(false);
+    expect(['Spacer', 'Spacer.001', 'Spacer.12'].every(isMobileDroppedMaterial)).toBe(true);
+    expect(['Spacers', 'Spacer.', 'MySpacer', 'Spacer.a'].some(isMobileDroppedMaterial)).toBe(
+      false,
+    );
     expect(
       openingMobileGlassMismatch('merged', primary, {
         primitiveMaterialNames: ['Frame', 'GlassFrosted', 'Sash'],
@@ -644,6 +728,65 @@ describe('CV2-16g2a registry', () => {
     expect(
       openingMobileGlassMismatch('merged', primary, { primitiveMaterialNames: ['Frame'] }),
     ).toBe(true);
+  });
+});
+
+describe('CV2-16g2a record check (section 8.1 on the measured record)', () => {
+  const facts = (
+    id: string,
+    over: {
+      w?: number;
+      h?: number;
+      zMin?: number;
+      zMax?: number;
+      dx?: number;
+      y?: number;
+      triangles?: number;
+    } = {},
+  ) => {
+    const o = g2aOuterSize(sizeOf(id));
+    const w = over.w ?? o.width;
+    const h = over.h ?? o.height;
+    const zMin = over.zMin ?? -0.08;
+    const zMax = over.zMax ?? 0.08;
+    const dx = over.dx ?? 0;
+    const y = over.y ?? 0;
+    return {
+      dimensions: { width: w, height: h, depth: zMax - zMin },
+      primary: {
+        bounds: { min: [-w / 2 + dx, y, zMin], max: [w / 2 + dx, y + h, zMax] },
+        triangles: over.triangles ?? 9000,
+      },
+    };
+  };
+  it('passes the reviewed layout and is a hook of g2a only', () => {
+    for (const id of G2A_ASSET_IDS) expect(g2aRecordViolation(id, facts(id))).toBeNull();
+    expect(OPENING_SETS.g2a.recordCheck).toBe(g2aRecordViolation);
+    expect(OPENING_SETS.g1a.recordCheck).toBeUndefined();
+    expect('recordCheck' in OPENING_SETS.g3a).toBe(false);
+  });
+  it('refuses a width off the nominal (the 6 cm denizlik overhang), a missing 2 cm slab, an off-centre x, a lifted model, a z reach and the triangle caps', () => {
+    const bad = 'opening_dimensions_mismatch';
+    const o = g2aOuterSize(sizeOf(CANARY));
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { w: o.width + 0.06 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { w: o.width + 0.004 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { h: 1.2 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { dx: 0.003 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { y: 0.002 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { zMax: 0.12 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { zMin: -0.12 }))).toBe(bad);
+    expect(g2aRecordViolation(CANARY, facts(CANARY, { triangles: 15001 }))).toBe(bad);
+    expect(g2aRecordViolation(BALCONY, facts(BALCONY, { triangles: 19999 }))).toBeNull();
+    expect(g2aRecordViolation(BALCONY, facts(BALCONY, { triangles: 20001 }))).toBe(bad);
+    // dimensions that disagree with the bounds, a missing fact and an id outside the set
+    const f = facts(CANARY);
+    expect(
+      g2aRecordViolation(CANARY, { ...f, dimensions: { ...f.dimensions, width: o.width + 0.06 } }),
+    ).toBe(bad);
+    expect(g2aRecordViolation(CANARY, { dimensions: f.dimensions })).toBe(bad);
+    expect(g2aRecordViolation(CANARY, { primary: f.primary })).toBe(bad);
+    expect(g2aRecordViolation(CANARY, { ...f, primary: { bounds: f.primary.bounds } })).toBe(bad);
+    expect(g2aRecordViolation('pencere-x-beyaz-90x120', f)).toBe(bad);
   });
 });
 

@@ -39,6 +39,7 @@ import {
   g2aFamilies,
   g2aNameTr,
   g2aPriceViolations,
+  g2aRecordViolation,
   g2aSourcesDrift,
   validateG2aFixtureRows,
 } from './opening-g2a';
@@ -97,8 +98,18 @@ interface OpeningSetBase {
   families: () => OpeningSetFamily[];
   priceViolations: (prices: Readonly<Record<string, number>>) => string[];
 }
+/** The measured facts a set's record check reads (a `CatalogRecord` satisfies it). */
+export interface OpeningRecordFacts {
+  dimensions?: { width: number; height: number; depth: number };
+  primary?: { bounds: { min: readonly number[]; max: readonly number[] }; triangles?: number };
+}
 export interface OpeningKindSet extends OpeningSetBase {
   kind: 'opening';
+  /**
+   * CV2-16g2a: a set-specific check of the measured record (its outer size, bounds and triangles against the reviewed table), run by
+   * `verifyOpeningDelta` and by the loader; returns a stable error code or `null`. g1a has none (its dimensions are the pinned leaf table).
+   */
+  recordCheck?: (modelId: string, record: OpeningRecordFacts) => string | null;
   fixtureSet: Readonly<Record<string, OpeningFixtureExpectation>>;
 }
 export interface TextileKindSet extends OpeningSetBase {
@@ -159,6 +170,7 @@ export const OPENING_SETS: Readonly<{
     priceBand: G2A_PRICE_BAND,
     fixtureSet: G2A_FIXTURE_SET,
     validateRows: validateG2aFixtureRows,
+    recordCheck: g2aRecordViolation,
     sourcesDrift: g2aSourcesDrift,
     nameTr: g2aNameTr,
     descriptionTr: g2aDescriptionTr,
@@ -204,13 +216,16 @@ export function openingSetOfModel(modelId: string): OpeningSet | null {
   );
 }
 
+/** The material the `merged` mobile derivative drops: `Spacer` and its Blender duplicates (`Spacer.001`). */
+export const isMobileDroppedMaterial = (name: string): boolean => /^Spacer(\.\d+)?$/.test(name);
+
 /**
  * CV2-16g2a (spec rev 2 section 8.6): the glass contract between the primary GLB and its mobile derivative, over the measured facts of both.
  *
  *  - `identical` (g1a, g3a): every primitive material name and the glass primitive count are equal (a derivative that lost its pane would render opaque).
  *  - `merged` (g2a): the mobile GLB merges the panes of each glass material into ONE primitive and drops `Spacer`, so one transmissive material draws
  *    one primitive per window. The glass NAMES stay: the mobile glass names equal the primary's, the mobile glass primitive count equals the number
- *    of glass names, and the mobile carries no non-glass material the primary does not.
+ *    of glass names, and the non-glass names are exactly the primary's without `Spacer` (a dropped `Handle` or `Frame` is refused).
  *
  * Returns whether the pair is a mismatch (`opening_mobile_glass_mismatch`).
  */
@@ -240,6 +255,8 @@ export function openingMobileGlassMismatch(
     JSON.stringify([...pGlass].sort()) !== JSON.stringify([...mGlass].sort()) ||
     mobile.glassPrimitiveCount !== mGlass.length ||
     mobile.glassPrimitiveCount > primary.glassPrimitiveCount ||
-    m.some((n) => !n.startsWith('Glass') && !p.includes(n))
+    // the other materials are the primary's without the dropped spacer: nothing else is lost (Frame, Handle) and nothing is added
+    JSON.stringify(m.filter((n) => !n.startsWith('Glass')).sort()) !==
+      JSON.stringify(p.filter((n) => !n.startsWith('Glass') && !isMobileDroppedMaterial(n)).sort())
   );
 }

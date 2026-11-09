@@ -85,10 +85,7 @@ const cv216Source = `/**
  * CV2-16a overlays and the base tables they merge onto; exported only through the \`@keyif/catalog-manifest/cv216-overlays\` subpath.
  */
 ${Object.entries(CV216_FILES)
-  .map(
-    ([name, path]) =>
-      `export const ${name}: string = ${literal(readFileSync(resolve(root, path), 'utf8'))};`,
-  )
+  .map(([name, path]) => `export const ${name}: string = ${literal(readFileSync(resolve(root, path), 'utf8'))};`)
   .join('\n')}
 `;
 /**
@@ -111,9 +108,7 @@ const surfaceSource = `/**
  */
 export const PAINT_PALETTE_BYTES: string = ${literal(readFileSync(resolve(root, 'data/paint-palette-cv216.json'), 'utf8'))};
 export const SURFACE_SET_W1A_BYTES: string | null = ${
-  existsSync(resolve(root, SURFACE_SET))
-    ? literal(readFileSync(resolve(root, SURFACE_SET), 'utf8'))
-    : 'null'
+  existsSync(resolve(root, SURFACE_SET)) ? literal(readFileSync(resolve(root, SURFACE_SET), 'utf8')) : 'null'
 };
 export const SURFACE_PRICE_TIERS_BYTES: string = ${literal(readFileSync(resolve(root, SURFACE_TIERS), 'utf8'))};
 export const SURFACE_SET_W1B_BYTES: string | null = ${optionalLiteral(SURFACE_SET_W1B)};
@@ -130,9 +125,7 @@ const objectSource = `/**
  * CV2-16c1 frozen object set (+ CV2-04g recessed set); exported only through the \`@keyif/catalog-manifest/object-import\` subpath.
  */
 export const OBJECT_SET_C1_BYTES: string | null = ${
-  existsSync(resolve(root, OBJECT_SET))
-    ? literal(readFileSync(resolve(root, OBJECT_SET), 'utf8'))
-    : 'null'
+  existsSync(resolve(root, OBJECT_SET)) ? literal(readFileSync(resolve(root, OBJECT_SET), 'utf8')) : 'null'
 };
 export const OBJECT_SET_REC_BYTES: string | null = ${optionalLiteral(OBJECT_SET_REC)};
 `;

@@ -432,7 +432,12 @@ export function verifyOpeningDelta(
     need(!!expected && !!row, 'opening_selection_mismatch');
     if (set.kind === 'textile')
       assertTextileRecordMatchesSet(record, expected as TextileKindSet['fixtureSet'][string]);
-    else assertOpeningRecordMatchesSet(record, expected as OpeningKindSet['fixtureSet'][string]);
+    else {
+      assertOpeningRecordMatchesSet(record, expected as OpeningKindSet['fixtureSet'][string]);
+      // CV2-16g2a: a set may pin the measured outer size and z layout of its own models (g2a: section 8.1); g1a and g3a have no such check.
+      const violation = (set as OpeningKindSet).recordCheck?.(record.modelId, record);
+      if (violation) throw new Error(violation);
+    }
     const identity = planIdentity(record);
     // `familyKey` is the PRODUCT identity key (one per asset: it is the `catalog_source_products` key); the size family that groups
     // the three leaf widths is `g1aFamilyKey(look, finish)` and is written by `apply` from `families` below.
