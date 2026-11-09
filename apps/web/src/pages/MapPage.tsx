@@ -486,7 +486,11 @@ export function MapPage() {
   );
 }
 
-/** One field of the store filter bar: icon, small caption and the value, as a single hoverable segment. */
+/**
+ * One field of the store filter bar: icon, small caption and the value, as a single hoverable segment. The native select
+ * fills the whole segment (icon, caption and chevron sit on top of it without catching the pointer), so a click anywhere
+ * in the box, the chevron included, opens the options.
+ */
 const FilterSelect = forwardRef<
   HTMLSelectElement,
   {
@@ -499,31 +503,38 @@ const FilterSelect = forwardRef<
 >(function FilterSelect({ icon: Icon, label, hint, active, children, ...rest }, ref) {
   const id = useId();
   return (
-    <div className="relative flex items-center gap-3 rounded-xl px-4 py-2.5 transition-colors focus-within:bg-ink-50 hover:bg-ink-50">
+    <div className="relative h-16 rounded-xl transition-colors focus-within:bg-ink-50 hover:bg-ink-50">
+      <select
+        ref={ref}
+        id={id}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="absolute inset-0 size-full cursor-pointer appearance-none truncate rounded-xl bg-transparent pt-6 pb-2 pl-12 pr-10 text-[15px] font-medium text-ink-950 focus:outline-none"
+        {...rest}
+      >
+        {children}
+      </select>
       <Icon
-        className={cn('size-5 shrink-0', active ? 'text-emerald-600' : 'text-ink-400')}
+        className={cn(
+          'pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2',
+          active ? 'text-emerald-600' : 'text-ink-400',
+        )}
         aria-hidden
       />
-      <div className="min-w-0 flex-1">
-        <label htmlFor={id} className="block text-xs font-semibold text-ink-500">
-          {label}
-        </label>
-        <select
-          ref={ref}
-          id={id}
-          aria-describedby={hint ? `${id}-hint` : undefined}
-          className="w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-[15px] font-medium text-ink-950 focus:outline-none"
-          {...rest}
-        >
-          {children}
-        </select>
-        {hint && (
-          <p id={`${id}-hint`} className="sr-only">
-            {hint}
-          </p>
-        )}
-      </div>
-      <ChevronDown className="pointer-events-none size-4 shrink-0 text-ink-400" aria-hidden />
+      <label
+        htmlFor={id}
+        className="pointer-events-none absolute left-12 top-2.5 text-xs font-semibold text-ink-500"
+      >
+        {label}
+      </label>
+      <ChevronDown
+        className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-ink-400"
+        aria-hidden
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="sr-only">
+          {hint}
+        </p>
+      )}
     </div>
   );
 });
