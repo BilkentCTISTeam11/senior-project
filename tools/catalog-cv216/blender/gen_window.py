@@ -11,8 +11,8 @@ Per asset, in `<out>/<assetId>/`:
 
 Model (PVC, 70 mm 5-chamber look, double glazing 4+16+4), rev 2 of the spec (section 8 overrides 2-5):
 
-* NO sideways denizlik overhang: outer width = frame width = nominal. The inner denizlik (`Sill`, marble look, 2 cm) and the outer drip (`Hinge`,
-  aluminium look) project only in z (inner to +0.08, outer to -0.08). Outer height = frame height + 0.02 (the sill slab, so min y = 0).
+* NO sideways denizlik overhang: outer width = frame width = nominal. The inner denizlik (`Sill`, marble look, 2 cm) and the outer drip (the `Hinge`
+  hardware material, coloured per frame colour, which also covers the hinges and the balcony threshold) project only in z (inner to +0.08, outer to -0.08). Outer height = frame height + 0.02 (the sill slab, so min y = 0).
 * Frame 70 mm deep centred on the wall centre, visible face 6 cm (incl. a 4 mm grey gasket line), sash face 7.5 cm sitting 1 cm proud of the frame,
   glazing beads, 2 mm rounded edges, grey gasket lines, drainage caps, hinge covers on the left, handle on the right (seen from the room).
 * Glazing: two 4 mm clear panes that share ONE `Glass` material (one primitive, two slabs 16 mm apart) and a 16 mm grey `Spacer` frame between them.
@@ -110,6 +110,16 @@ GEOMETRY_RANGES = (
 
 
 def validate_params(p):
+    """Validate a g2a params object; every failure, including a wrongly typed value, is a ParamsError (params_invalid)."""
+    try:
+        return _validate(p)
+    except ParamsError:
+        raise
+    except (TypeError, AttributeError, KeyError, IndexError, ValueError, OverflowError) as error:
+        raise ParamsError(f"params: malformed value ({type(error).__name__}: {error})") from error
+
+
+def _validate(p):
     _keys(p, ["blender", "set", "licence", "render", "bake", "glassVolume", "geometry", "materials", "colours", "types", "assets"], "params")
     if p["blender"] != BLENDER_VERSION:
         raise ParamsError(f"blender must be {BLENDER_VERSION}")
@@ -509,7 +519,7 @@ def generate_asset(params, asset, directory, image_digest, params_sha, script_sh
     tdef = params["types"][asset["type"]]
     colour = params["colours"][asset["colour"]]
     aid = asset["assetId"]
-    seed = C.seed_of(aid)
+    seed = C.seed_of(aid[: -len("-r")] if asset["hand"] == "R" else aid)  # the -r variant reuses its L twin's seed (same foil grain parameters)
     C.reset()
     C.configure_cycles(params["render"], seed, 1)
     anchor = bpy.data.objects.new("window_anchor", None)

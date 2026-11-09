@@ -57,6 +57,41 @@ def prim_bounds(doc, binary, material):
     return lo, hi
 
 
+def signed_volume(doc, binary, prim):
+    """Signed volume of a primitive's triangles (sum of a . (b x c) / 6): positive when the closed shells wind outward."""
+    pos = T16.read_accessor(doc, binary, prim["attributes"]["POSITION"])
+    idx = [i[0] for i in T16.read_accessor(doc, binary, prim["indices"])]
+    vol = 0.0
+    for k in range(0, len(idx), 3):
+        a, b, c = pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]
+        vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+    return vol
+
+
+def assert_outward_winding(test, doc, binary, label):
+    for prim in doc["meshes"][0]["primitives"]:
+        name = doc["materials"][prim["material"]]["name"]
+        test.assertGreater(signed_volume(doc, binary, prim), 0.0, f"{label}: primitive {name} winds inward")
+
+
+def assert_one_mesh_one_glass_no_suffix(test, doc, label):
+    """The import contract: one node / one mesh, one primitive per material, both panes in the ONE shared Glass material, no Blender `.001` names."""
+    import re  # noqa: PLC0415
+
+    names = [m["name"] for m in doc["materials"]]
+    test.assertEqual(len(names), len(set(names)), label)  # no duplicate material objects
+    test.assertEqual(names.count("Glass"), 1, label)
+    glass_index = names.index("Glass")
+    test.assertEqual(len(doc["nodes"]), 1, label)
+    test.assertEqual(len(doc["meshes"]), 1, label)
+    prims = doc["meshes"][0]["primitives"]
+    test.assertEqual(len(prims), len(names), label)  # one primitive per material, none unused
+    test.assertEqual(sum(p["material"] == glass_index for p in prims), 1, label)
+    test.assertEqual({p["material"] for p in prims}, set(range(len(names))), label)
+    for n in names + [m["name"] for m in doc["meshes"]] + [n["name"] for n in doc["nodes"]]:
+        test.assertIsNone(re.search(r"\.\d+$", n), f"{label}: Blender suffix in {n!r}")
+
+
 class ParamsTest(unittest.TestCase):
     def test_module_does_not_import_bpy(self):
         self.assertNotIn("bpy", sys.modules)
@@ -133,10 +168,78 @@ class ParamsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gen.validate_params(p)  # routed to the window validator, which refuses the door shape
 
-    def test_script_sha_of_a_door_run_ignores_gen_window(self):
-        a = gen.script_sha()
-        b = gen.script_sha(("gen_window.py",))
-        self.assertNotEqual(a, b)
+    def test_script_sha_covers_gen_window_only_for_the_g2a_set(self):
+        door = C.sha256_bytes((HERE / "gen_opening.py").read_bytes() + (HERE / "gen_common.py").read_bytes())
+        window = C.sha256_bytes((HERE / "gen_opening.py").read_bytes() + (HERE / "gen_common.py").read_bytes() + (HERE / "gen_window.py").read_bytes())
+        self.assertEqual(gen.script_sha(), door)  # a door (g1a) run hashes exactly gen_opening.py + gen_common.py
+        self.assertEqual(gen.script_sha(("gen_window.py",)), window)  # a g2a run also hashes gen_window.py
+        self.assertNotEqual(door, window)
+
+    def test_wrongly_typed_values_raise_params_error(self):
+        def bad(mutate):
+            p = params()
+            mutate(p)
+            with self.assertRaises(W.ParamsError):
+                W.validate_params(p)
+            with self.assertRaises(ValueError):  # through gen_opening's dispatch too (a non-g2a `set` is the door validator's ParamsError)
+                gen.validate_params(p)
+
+        a0 = lambda p: p["assets"][0]  # noqa: E731
+        bad(lambda p: a0(p).update(width="0.9"))
+        bad(lambda p: a0(p).update(height=None))
+        bad(lambda p: a0(p).update(assetId=5))
+        bad(lambda p: a0(p).update(type=["sabit"]))  # unhashable
+        bad(lambda p: a0(p).update(colour={}))  # unhashable
+        bad(lambda p: a0(p).update(kind=[]))
+        bad(lambda p: a0(p).update(priceTry="3000"))
+        bad(lambda p: a0(p).update(priceTry=3000.5))
+        bad(lambda p: a0(p).update(sillHeight="0.9"))
+        bad(lambda p: a0(p).update(hand=[]))
+        bad(lambda p: p.update(assets="x"))
+        bad(lambda p: p.update(assets=[5]))
+        bad(lambda p: p.update(assets=[None]))
+        bad(lambda p: p.update(set=["cv216-16g-g2a"]))
+        bad(lambda p: p.update(blender=4.2))
+        bad(lambda p: p.update(licence=[]))
+        bad(lambda p: p.update(render=5))
+        bad(lambda p: p["render"].update(px="1024"))
+        bad(lambda p: p["render"].update(seed=True))
+        bad(lambda p: p["bake"].update(jpegQuality=None))
+        bad(lambda p: p.update(geometry=[]))
+        bad(lambda p: p["geometry"].update(frameDepth="0.07"))
+        bad(lambda p: p["glassVolume"].update(attenuationColor=[0.9, "a", 1]))
+        bad(lambda p: p["glassVolume"].update(attenuationColor="red"))
+        bad(lambda p: p["materials"].update(gasket=None))
+        bad(lambda p: p["materials"]["sill"].update(color="white"))
+        bad(lambda p: p.update(colours=[]))
+        bad(lambda p: p["colours"].update(beyaz=5))
+        bad(lambda p: p["colours"]["beyaz"].update(color="red"))
+        bad(lambda p: p["colours"]["antrasit"].update(arches="x"))
+        bad(lambda p: p["colours"]["antrasit"].update(arches=[5]))
+        bad(lambda p: p["colours"]["antrasit"].update(roughness=0.5))
+        bad(lambda p: p["colours"]["beyaz"].update(kind=[]))
+        bad(lambda p: p["colours"]["beyaz"]["hinge"].update(metallic="1"))
+        bad(lambda p: p.update(types=[]))
+        bad(lambda p: p["types"].update(sabit=5))
+        bad(lambda p: p["types"]["sabit"].update(sizesCm=5))
+        bad(lambda p: p["types"]["sabit"].update(sizesCm=[[60], [90, 120], [120, 120]]))
+        bad(lambda p: p["types"]["sabit"].update(sizesCm=[5, 6, 7]))
+        bad(lambda p: p["types"]["sabit"].update(kind=[]))
+        bad(lambda p: p["types"]["sabit"].update(operation={}))
+        bad(lambda p: p["types"]["sabit"].update(sashes="0"))
+        bad(lambda p: p["types"]["sabit"].update(category=None))
+        bad(lambda p: p.clear())
+
+    def test_check_params_cli_reports_params_invalid_for_a_wrong_type(self):
+        p = params()
+        p["assets"][0]["width"] = "0.9"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "p.json")
+            Path(path).write_text(json.dumps(p), "utf-8")
+            out = subprocess.run([sys.executable, str(HERE / "gen_opening.py"), "--check-params", "--params", path], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("params_invalid", out.stderr)
+        self.assertNotIn("Traceback", out.stderr)
 
 
 class NameAgreementTest(unittest.TestCase):
@@ -287,22 +390,8 @@ class GenerationTest(unittest.TestCase):
             self.assertGreater(mat["extensions"]["KHR_materials_volume"]["thicknessFactor"], 0)
 
     def test_one_shared_glass_material_one_mesh_and_no_blender_suffixes(self):
-        import re  # noqa: PLC0415
-
         for aid in self.IDS:
-            doc, _ = C.parse_glb(self.glb(aid))
-            names = [m["name"] for m in doc["materials"]]
-            self.assertEqual(len(names), len(set(names)), aid)  # no duplicate material objects
-            self.assertEqual(names.count("Glass"), 1, aid)  # both panes use the one shared Glass material
-            glass_index = names.index("Glass")
-            self.assertEqual(len(doc["nodes"]), 1, aid)  # every part lives in the same mesh
-            self.assertEqual(len(doc["meshes"]), 1, aid)
-            prims = doc["meshes"][0]["primitives"]
-            self.assertEqual(len(prims), len(names), aid)  # one primitive per material, none unused
-            self.assertEqual(sum(p["material"] == glass_index for p in prims), 1, aid)  # both panes in ONE Glass primitive
-            self.assertEqual({p["material"] for p in prims}, set(range(len(names))), aid)
-            for n in names + [m["name"] for m in doc["meshes"]] + [n["name"] for n in doc["nodes"]]:
-                self.assertIsNone(re.search(r"\.\d{3}$|\.\d+$", n), f"{aid}: Blender suffix in {n!r}")
+            assert_one_mesh_one_glass_no_suffix(self, C.parse_glb(self.glb(aid))[0], aid)
 
     def test_materials_per_type_and_name_agreement(self):
         is_glass, _ = TT.web_is_glass_name()
@@ -346,14 +435,21 @@ class GenerationTest(unittest.TestCase):
         self.assertEqual(C.glb_stats(self.glb(self.BALCONY))["images"], 15)  # Frame, FrameH, Sash, SashH, Panel x three maps
 
     def test_balcony_panel_zone_and_threshold(self):
+        g = params()["geometry"]
+        st, reb = g["sillThickness"], g["glassRebate"]
+        mid_top = st + g["balconyPanelTop"]  # top of the mid rail
+        mid_bottom = mid_top - 0.075
+        sash_bottom = st + g["balconyFrameBottom"] + g["gasketGap"] + g["balconyBottomRail"]  # inner edge of the sash bottom rail
         doc, binary = C.parse_glb(self.glb(self.BALCONY))
         plo, phi = prim_bounds(doc, binary, "Panel")
-        self.assertAlmostEqual(phi[1], 0.02 + 0.4 - 0.075, delta=0.02)  # opaque panel ends below the 42 cm mid rail
+        self.assertAlmostEqual(phi[1], mid_bottom + reb, delta=0.003)  # the panel reaches the 12 mm rebate into the mid rail
+        self.assertAlmostEqual(plo[1], sash_bottom - reb, delta=0.003)
         glo, ghi = prim_bounds(doc, binary, "Glass")
-        self.assertGreater(glo[1], 0.4)  # glass starts above the lower opaque zone
+        self.assertAlmostEqual(glo[1], mid_top - reb, delta=0.003)  # glass starts above the mid rail, also with the rebate
+        self.assertGreater(glo[1], phi[1] + 0.03)  # opaque zone and glass zone do not overlap
         self.assertNotIn("Sill", C.glb_stats(self.glb(self.BALCONY))["primitiveMaterials"])  # no inner denizlik on a door
         hlo, hhi = prim_bounds(doc, binary, "Hinge")
-        self.assertAlmostEqual(hlo[1], 0.0, places=5)  # the 2 cm aluminium threshold is the lowest thing
+        self.assertAlmostEqual(hlo[1], 0.0, places=5)  # the 2 cm threshold (Hinge material) is the lowest thing
 
     def test_handle_right_hinges_left_seen_from_the_room(self):
         doc, binary = C.parse_glb(self.glb(self.OAK))
@@ -368,11 +464,12 @@ class GenerationTest(unittest.TestCase):
         hlo2, hhi2 = prim_bounds(doc2, binary2, "Handle")
         self.assertTrue(0.0 < (hlo2[0] + hhi2[0]) / 2 < 0.12)
 
-    def test_winding_agrees_with_normals(self):
+    def test_winding_agrees_with_normals_and_every_primitive_has_positive_volume(self):
         import math  # noqa: PLC0415
 
-        for aid in (self.OAK, self.BALCONY):
+        for aid in self.IDS:
             doc, binary = C.parse_glb(self.glb(aid))
+            assert_outward_winding(self, doc, binary, aid)
             bad = total = 0
             for mesh in doc["meshes"]:
                 for prim in mesh["primitives"]:
@@ -396,27 +493,42 @@ class GenerationTest(unittest.TestCase):
 
 @unittest.skipUnless(BLENDER, "no local Blender")
 class BalconyHandTest(unittest.TestCase):
-    def test_r_hand_is_a_mirror_of_l(self):
+    def run_pair(self, base_id):
         p = params()
-        a = next(x for x in p["assets"] if x["assetId"] == "kapi-balkon-beyaz-90x220")
+        a = next(x for x in p["assets"] if x["assetId"] == base_id)
         r = dict(a, assetId=a["assetId"] + "-r", hand="R")
         p["assets"] = [a, r]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "p.json")
-            Path(path).write_text(json.dumps(p, indent=2), "utf-8")
-            out = os.path.join(tmp, "o")
-            res = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", path, "--out", out, "--allow-other-blender",
-                                  "--no-render"], capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
-            self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
-            docs = {}
-            for x in (a, r):
-                aid = x["assetId"]
-                docs[x["hand"]] = C.parse_glb((Path(out) / aid / f"{aid}.glb").read_bytes())
-            hl = prim_bounds(*docs["L"], "Handle")
-            hr = prim_bounds(*docs["R"], "Handle")
-            self.assertAlmostEqual(hl[0][0], -hr[1][0], places=4)
-            self.assertGreater(hl[0][0], 0)
-            self.assertLess(hr[1][0], 0)
+        tmp = tempfile.mkdtemp(prefix="gen16g2a-r-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = os.path.join(tmp, "p.json")
+        Path(path).write_text(json.dumps(p, indent=2), "utf-8")
+        out = os.path.join(tmp, "o")
+        res = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", path, "--out", out, "--allow-other-blender",
+                              "--no-render"], capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+        self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
+        docs, recs = {}, {}
+        for x in (a, r):
+            aid = x["assetId"]
+            docs[x["hand"]] = C.parse_glb((Path(out) / aid / f"{aid}.glb").read_bytes())
+            recs[x["hand"]] = json.loads((Path(out) / aid / "receipt.json").read_text("utf-8"))
+        return docs, recs
+
+    def test_r_hand_is_a_mirror_of_l(self):
+        docs, _ = self.run_pair("kapi-balkon-beyaz-90x220")
+        hl = prim_bounds(*docs["L"], "Handle")
+        hr = prim_bounds(*docs["R"], "Handle")
+        self.assertAlmostEqual(hl[0][0], -hr[1][0], places=4)
+        self.assertGreater(hl[0][0], 0)
+        self.assertLess(hr[1][0], 0)
+        for hand in ("L", "R"):  # the mirror flips the winding with the geometry: every primitive keeps a positive signed volume
+            assert_outward_winding(self, *docs[hand], f"balcony {hand}")
+            assert_one_mesh_one_glass_no_suffix(self, docs[hand][0], f"balcony {hand}")
+
+    def test_r_variant_reuses_the_l_twin_seed(self):
+        docs, recs = self.run_pair("kapi-balkon-altin-mese-90x220")
+        self.assertEqual(recs["R"]["seed"], recs["L"]["seed"])
+        self.assertEqual(recs["R"]["seed"], C.seed_of("kapi-balkon-altin-mese-90x220"))
+        assert_outward_winding(self, *docs["R"], "balcony meşe R")
 
 
 @unittest.skipUnless(BLENDER, "no local Blender")
@@ -459,8 +571,22 @@ class WholeSetTest(unittest.TestCase):
             self.assertEqual([m for m in st["materials"] if m.startswith("Glass")], ["Glass"], aid)
             self.assertIn("Spacer", st["materials"], aid)
             self.assertTrue(all(is_glass(n) == n.startswith("Glass") for n in st["materials"]), aid)
+            assert_one_mesh_one_glass_no_suffix(self, doc, aid)
             rec = json.loads((Path(self.tmp) / aid / "receipt.json").read_text("utf-8"))
             self.assertIs(rec["dryRun"], True)
+            # the import receipt contract, checked against the GLB the receipt describes
+            me = rec["measured"]
+            self.assertEqual(rec["assetId"], aid)
+            for i, key in enumerate(("width", "height", "depth")):
+                self.assertAlmostEqual(me["outer"][key], st["max"][i] - st["min"][i], delta=0.003, msg=f"{aid} outer.{key}")
+            self.assertEqual(me["triangles"], st["triangles"], aid)
+            self.assertEqual(me["min"], st["min"], aid)
+            self.assertEqual(me["max"], st["max"], aid)
+            self.assertAlmostEqual(me["outer"]["width"], me["nominal"]["width"], delta=0.003, msg=aid)
+            self.assertAlmostEqual(me["outer"]["height"], me["nominal"]["height"] + 0.02, delta=0.003, msg=aid)
+            self.assertAlmostEqual(me["min"][1], 0.0, delta=1e-5, msg=aid)
+            self.assertTrue(-0.10 <= me["min"][2] and me["max"][2] <= 0.10, aid)
+            assert_outward_winding(self, doc, binary, aid)
             rows.append((aid, st["triangles"], len(blob)))
         print("\n" + "\n".join(f"{aid:48s} {t:6d} tris {b / 1024:8.0f} KB" for aid, t, b in rows))
 
