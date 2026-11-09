@@ -4968,7 +4968,12 @@
           "innerRadius": "İç yarıçap, balansman basamaklarının döndüğü ortadaki göbeğin yarıçapıdır.",
           "flightGap": "Boşluk, iki merdiven kolu arasındaki açıklıktır.",
           "edgeHeight": "Kenar yüksekliği, sahanlıkta ve üst kat kenarındaki korkuluğun yüksekliğidir.",
-          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur."
+          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur.",
+          "outerDiameter": "Merdivenin kapladığı dairenin çapı.",
+          "poleDiameter": "Ortadaki taşıyıcı direğin kalınlığı.",
+          "wellDiameter": "Ortadaki boşluğun çapı.",
+          "totalAngle": "Merdivenin alttan üste kaç derece döndüğü; tam tur 360°.",
+          "startAngle": "İlk basamağın hangi yöne baktığı."
         },
         "card": {
           "STRAIGHT": {
@@ -4984,8 +4989,8 @@
             "hint": "geri döner, iki kol yan yana"
           },
           "SPIRAL": {
-            "name": "Helezon",
-            "hint": "merkez direk etrafında döner"
+            "name": "Spiral",
+            "hint": "ortada direk, etrafında döner"
           },
           "LANDING": {
             "name": "Sahanlık",
@@ -5050,8 +5055,32 @@
           "FINIAL_FLAT": {
             "name": "Düz",
             "hint": "düz kesilmiş direk başı"
+          },
+          "HELICAL": {
+            "name": "Helezon",
+            "hint": "ortası boş, kavisli çıkar"
+          },
+          "CW": {
+            "name": "Saat yönünde",
+            "hint": "yukarı çıkarken sağa döner"
+          },
+          "CCW": {
+            "name": "Saat yönünün tersi",
+            "hint": "yukarı çıkarken sola döner"
           }
-        }
+        },
+        "spiral": "Spiral",
+        "outerDiameter": "Dış çap",
+        "poleDiameter": "Direk çapı",
+        "wellDiameter": "İç boşluk çapı",
+        "totalAngle": "Toplam dönüş",
+        "totalAngleFine": "Toplam dönüş (ince ayar)",
+        "startAngle": "Başlangıç açısı",
+        "rotation": "Yön",
+        "derivedWidth": "Yürüme yolu genişliği",
+        "derivedGoing": "Yürüme çizgisinde basamak derinliği",
+        "degrees": "{{value}}°",
+        "rotate15": "15° döndür"
       },
       "notFit": "Merdiven bu alana sığmıyor.",
       "topEdgeOutside": "Merdivenin üst kenarı üst kat alanının dışında kalıyor.",

@@ -630,7 +630,8 @@
           "flip": "Flip turn",
           "help": "Tap the plan to move the staircase there.",
           "noFit": "The staircase does not fit in this space.",
-          "topOutside": "The top of the staircase ends outside the upper space."
+          "topOutside": "The top of the staircase ends outside the upper space.",
+          "rotate15": "Rotate 15°"
         },
         "steps": {
           "toggle": "Enter steps one by one",
@@ -829,6 +830,18 @@
           "FINIAL_FLAT": {
             "name": "Flat",
             "hint": "a flat-cut post top"
+          },
+          "HELICAL": {
+            "name": "Helical",
+            "hint": "open centre, curved climb"
+          },
+          "CW": {
+            "name": "Clockwise",
+            "hint": "turns right going up"
+          },
+          "CCW": {
+            "name": "Counter-clockwise",
+            "hint": "turns left going up"
           }
         },
         "help": {
@@ -838,7 +851,12 @@
           "innerRadius": "Core radius is the radius of the central post the winders turn around.",
           "flightGap": "The gap is the opening between the two flights.",
           "edgeHeight": "Edge height is the height of the railing on the landing and at the upper floor edge.",
-          "railSpacing": "Spacing is the gap between the railing bars."
+          "railSpacing": "Spacing is the gap between the railing bars.",
+          "outerDiameter": "The width of the circle the stair covers.",
+          "poleDiameter": "The thickness of the central support pole.",
+          "wellDiameter": "The width of the open space in the middle.",
+          "totalAngle": "How many degrees the stair turns from bottom to top; a full turn is 360°.",
+          "startAngle": "Which way the first step faces."
         },
         "presets": "Ready examples",
         "undo": "Undo",
@@ -871,7 +889,21 @@
         "viewPlan": "Plan",
         "view3d": "3D",
         "helpLabel": "{{label}}: what does it mean?",
-        "draftUpdated": "Updated"
+        "draftUpdated": "Updated",
+        "degrees": "{{value}}°",
+        "spiral": {
+          "title": "Spiral",
+          "outerDiameter": "Outer diameter",
+          "poleDiameter": "Pole diameter",
+          "wellDiameter": "Open centre diameter",
+          "totalAngle": "Total turn",
+          "totalAngleFine": "Total turn (fine)",
+          "startAngle": "Start angle",
+          "rotation": "Direction",
+          "derivedWidth": "Walkway width",
+          "derivedGoing": "Going on the walking line"
+        },
+        "previewFailed": "3D preview could not open"
       }
     }
   },

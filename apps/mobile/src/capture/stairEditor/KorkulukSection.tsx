@@ -31,7 +31,7 @@ export function KorkulukSection({ view, dispatch }: Props) {
     </View>;
   };
   return <SectionBox id="stair-section-korkuluk" title={L('korkuluk.title')}>
-    {side('inner')}
+    {view.type !== 'SPIRAL' && side('inner')}
     {side('outer')}
     {n('edge-height', L('korkuluk.edgeHeight'), cm(r.edgeHeight), 1.1, 1.3, r.edgeHeight, 0.05, (value) => ({ type: 'setEdgeHeight', value }), 'edgeHeight')}
     <Choice id="wall-handrail" label={L('korkuluk.wallHandrail')} value={r.wallHandrail}

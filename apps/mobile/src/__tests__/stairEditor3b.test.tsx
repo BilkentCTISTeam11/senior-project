@@ -18,13 +18,14 @@ jest.mock('../ui/Toast', () => ({ ...jest.requireActual('../ui/Toast'), toast: {
 const mockLayout = { pinned: true };
 jest.mock('../rooms/pinnedPlan', () => ({ usePinnedPlan: () => ({ pinned: mockLayout.pinned, showPanel: mockLayout.pinned, maxWidth: 400 }) }));
 const mockSend = jest.fn();
-const mockWeb: { props: Record<string, unknown> | null; mounts: number } = { props: null, mounts: 0 };
+const mockWeb: { props: Record<string, unknown> | null; mounts: number; throws?: boolean } = { props: null, mounts: 0 };
 jest.mock('../panel/PanelWebView', () => {
   const React = jest.requireActual('react');
   return {
     PanelWebView: (props: { handleRef?: Ref<PanelHandle> }) => {
       mockWeb.props = props as Record<string, unknown>;
       React.useEffect(() => { mockWeb.mounts += 1; }, []);
+      if (mockWeb.throws) throw new Error('webview boom');
       React.useImperativeHandle(props.handleRef, () => ({ sendToPage: mockSend }), []);
       return null;
     },
@@ -53,7 +54,7 @@ const tick = async (ms: number) => { await act(async () => { jest.advanceTimersB
 
 beforeEach(async () => {
   await AsyncStorage.clear(); queryClient.clear(); jest.clearAllMocks();
-  mockLayout.pinned = true; mockWeb.props = null; mockWeb.mounts = 0;
+  mockLayout.pinned = true; mockWeb.props = null; mockWeb.mounts = 0; mockWeb.throws = false;
   await i18n.changeLanguage('tr');
 });
 afterEach(async () => { await cleanup(); jest.useRealTimers(); queryClient.clear(); });
@@ -124,6 +125,72 @@ describe('P3-6g 3B preview', () => {
   });
 });
 
+describe('P3-6g review fixes: send gating, tick reset, error boundary', () => {
+  it('sends nothing while Plan is active and sends the latest draft once on switching to 3B', async () => {
+    jest.useFakeTimers();
+    const screen = await open();
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(mockWeb.mounts).toBe(1));
+    await tick(150);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    await press(screen, 'stair-preview-plan');
+    mockSend.mockClear();
+    await press(screen, 'stair-riserCount-inc');
+    await press(screen, 'stair-riserCount-inc');
+    await tick(1000);
+    expect(mockSend).not.toHaveBeenCalled();
+    await press(screen, 'stair-preview-3d');
+    await tick(150);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ type: 'homeStair/draft', params: { riserCount: 18 } });
+  });
+
+  it('the tick resets when the page is not ready (reload or remount)', async () => {
+    jest.useFakeTimers();
+    const screen = await open();
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(mockWeb.mounts).toBe(1));
+    await tick(150);
+    await act(async () => { (mockWeb.props!.onDraftApplied as (r: number) => void)(1); });
+    expect(screen.getByTestId('stair-draft-tick')).toBeTruthy();
+    await act(async () => { (mockWeb.props!.onNotReady as () => void)(); });
+    expect(screen.queryByTestId('stair-draft-tick')).toBeNull();
+  });
+
+  it('a failing WebView shows a quiet fallback instead of crashing the editor', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockWeb.throws = true;
+    const screen = await open();
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(screen.getByTestId('stair-3d-failed', { includeHiddenElements: true })).toBeTruthy());
+    expect(screen.getByText(i18n.t('homes.stairs.editor.previewFailed'), { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('stair-editor')).toBeTruthy();
+  });
+
+  it('the help text is a polite live region', async () => {
+    const screen = await open();
+    await press(screen, 'stair-help-riserCount');
+    expect(screen.getByTestId('stair-help-text-riserCount').props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  it('the 3B draft carries the radial params of a spiral stair', async () => {
+    jest.useFakeTimers();
+    const screen = await open();
+    await press(screen, 'stair-type-SPIRAL');
+    await press(screen, 'stair-preview-3d');
+    await waitFor(() => expect(mockWeb.mounts).toBe(1));
+    await tick(150);
+    expect(mockSend.mock.calls.at(-1)![0]).toMatchObject({
+      type: 'homeStair/draft', connectionId: 'cs1',
+      params: { version: 3, type: 'SPIRAL', radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' } },
+    });
+    mockSend.mockClear();
+    await press(screen, 'stair-outerDiameter-inc');
+    await tick(150);
+    expect(mockSend.mock.calls.at(-1)![0].params.radial.outerRadius).toBeCloseTo(0.825, 5);
+  });
+});
+
 describe('P3-6g cards, help and examples', () => {
   it('type cards are radios of at least 44 pt that dispatch', async () => {
     const screen = await open();
@@ -150,7 +217,7 @@ describe('P3-6g cards, help and examples', () => {
   it('a ready example applies in one tap, is announced, and Geri al restores the draft', async () => {
     const screen = await open();
     expect(screen.getByTestId('stair-undo').props.accessibilityState.disabled).toBe(true);
-    expect(screen.getByTestId('stair-preset-spiral-pole').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('stair-preset-spiral-pole').props.accessibilityState.disabled).toBe(false);
     await press(screen, 'stair-preset-l-landing-glass');
     expect(screen.getByTestId('stair-type-L').props.accessibilityState.checked).toBe(true);
     expect(screen.getByTestId('stair-announce').props.children).toBe(i18n.t('homes.stairs.editor.presetApplied', { name: i18n.t('homes.stairs.editor.preset.l-landing-glass.name') }));

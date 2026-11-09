@@ -25,13 +25,15 @@ export interface PanelWebViewProps {
   onDraftApplied?: (rev: number) => void;
   /** The page is ready (again after each reload): resend the latest draft. */
   onReady?: () => void;
+  /** The page is not ready (on mount and whenever a reload drops it): hosts reset state tied to the page. */
+  onNotReady?: () => void;
   /** `sendToPage(message)` posts a host message to the page, only while its main document is trusted. */
   handleRef?: Ref<PanelHandle>;
   /** Embedded preview (P3-6g): no app bar, no hardware-back capture, no bottom inset; the host screen owns navigation. */
   bare?: boolean;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onReady, handleRef, bare }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onReady, onNotReady, handleRef, bare }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -64,7 +66,9 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);
-  useEffect(() => { if (ready) readyCallback.current?.(); }, [ready]);
+  const notReadyCallback = useRef(onNotReady);
+  useEffect(() => { notReadyCallback.current = onNotReady; }, [onNotReady]);
+  useEffect(() => { if (ready) readyCallback.current?.(); else notReadyCallback.current?.(); }, [ready]);
   const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
     if (!fresh) { fail(); return; }
     setToken(fresh);

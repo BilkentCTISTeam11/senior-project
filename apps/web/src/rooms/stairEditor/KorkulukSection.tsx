@@ -7,14 +7,14 @@ const WALL = ['NONE', 'LEFT', 'RIGHT', 'BOTH'] as const;
 const NEWEL = ['NONE', 'START', 'TURNS', 'START_TURNS'] as const;
 
 /** Per side railing (type, height, spacing), the landing / edge height, wall handrail, newels with finials and the upper guard. */
-export function KorkulukSection({ v, request, disabled }: SectionProps) {
+export function KorkulukSection({ d, v, request, disabled }: SectionProps) {
   const { t } = useTranslation();
   const e = (k: string) => t(`homes.stairs.editor.${k}`);
   const cmv = (m: number) => t('homes.stairs.editor.cm', { value: cm(m) });
   const r = v.railings;
   return (
     <Section id="korkuluk" legend={e('korkuluk')}>
-      {SIDES.map((side) => {
+      {SIDES.filter((side) => !(d.type === 'SPIRAL' && side === 'inner')).map((side) => {
         const s = r[side];
         return (
           <fieldset key={side} data-testid={`stair-rail-${side}`} className="min-w-0 space-y-2 rounded-lg border border-ink-100 p-2">

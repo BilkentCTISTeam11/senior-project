@@ -1,9 +1,10 @@
-import type { StairParams, StairRailings, Vec2 } from '@keyif/scene-schema';
+import { isRadialStairType, type StairParams, type StairRailings, type Vec2 } from '@keyif/scene-schema';
 import {
   STAIR_MAX_RISERS,
   STAIR_MIN_RISERS,
   defaultStairParams,
   fitStair,
+  withRadialDerived,
   type StairType,
 } from './stairDefaults';
 
@@ -16,7 +17,7 @@ export type StairPresetId = 'straight-simple' | 'l-landing-glass' | 'u-landing-b
 export interface StairPresetInfo {
   id: StairPresetId;
   type: StairType | 'SPIRAL';
-  /** False while the preset cannot be applied yet (spiral waits for P3-6f). */
+  /** False while the preset cannot be applied yet . */
   enabled: boolean;
 }
 
@@ -25,7 +26,7 @@ export const STAIR_PRESETS: readonly StairPresetInfo[] = [
   { id: 'l-landing-glass', type: 'L', enabled: true },
   { id: 'u-landing-balusters', type: 'U', enabled: true },
   { id: 'u-winders-lowwall', type: 'U', enabled: true },
-  { id: 'spiral-pole', type: 'SPIRAL', enabled: false },
+  { id: 'spiral-pole', type: 'SPIRAL', enabled: true },
 ];
 
 export function stairPresetEnabled(id: string): id is StairPresetId {
@@ -91,9 +92,14 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
       };
       railings = { outer: side('BALUSTER'), wallHandrail: wall, newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true };
       break;
+    case 'spiral-pole':
+      p = { ...p, radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' } };
+      railings = { outer: side('BALUSTER'), wallHandrail: 'NONE', newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true };
+      break;
   }
   if (railings) p = { ...p, railings };
-  if (p.landing !== undefined || p.well !== undefined || p.railings !== undefined) p = { ...p, version: 2 };
+  if (isRadialStairType(p.type)) p = withRadialDerived({ ...p, version: 3 });
+  else if (p.landing !== undefined || p.well !== undefined || p.railings !== undefined) p = { ...p, version: 2 };
 
   if (rise !== null && geom.lowerPolygon && geom.lowerPolygon.length >= 3) {
     const f = fitStair(p, geom.lowerPolygon, geom.lowerY, geom.upperY);

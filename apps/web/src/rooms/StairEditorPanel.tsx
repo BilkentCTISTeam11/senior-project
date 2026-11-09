@@ -35,6 +35,7 @@ import { adj, cardOf, cm, Radios, Stepper } from './stairEditor/controls';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
+import { SpiralSection } from './stairEditor/SpiralSection';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 import { addStair, deleteStair, mapStairError, updateStair, type HomeDetail, type HomeSpaceView, type StairErrorKind } from './homes.api';
@@ -290,6 +291,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const issueCodes = [...new Set(validation.issues.map((i) => i.code))];
   const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
   const invalidField = (key: string) => paramsField === key;
+  const radial = d.type === 'SPIRAL' || d.type === 'HELICAL';
   const showSteps = d.steps !== undefined;
   const rows = d.steps ?? [];
   const visibleRows = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
@@ -362,25 +364,26 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               </div>
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.unplacedNote')}{' '}{state.lowerSpaceId && state.upperSpaceId && lowerY !== null && upperY !== null && Math.abs(lowerY - upperY) < 0.1 ? t('homes.stairs.editor.sameHeight') : ''}</p>
 
-              <Radios name="type" label={t('homes.stairs.editor.typeLabel')} value={d.type as 'STRAIGHT' | 'L' | 'U' | 'SPIRAL'}
+              <Radios name="type" label={t('homes.stairs.editor.typeLabel')} value={d.type}
                 options={[
                   { value: 'STRAIGHT', ...cardOf(t, 'STRAIGHT') },
                   { value: 'L', ...cardOf(t, 'L') },
                   { value: 'U', ...cardOf(t, 'U') },
-                  { value: 'SPIRAL', ...cardOf(t, 'SPIRAL'), hint: t('homes.stairs.editor.soon'), disabled: true },
+                  { value: 'SPIRAL', ...cardOf(t, 'SPIRAL') },
+                  { value: 'HELICAL', ...cardOf(t, 'HELICAL') },
                 ]}
-                onChange={(type) => { if (type !== 'SPIRAL') request({ type: 'setType', value: type }); }} />
+                onChange={(type) => request({ type: 'setType', value: type })} />
 
               <div className="space-y-2" aria-label={t('homes.stairs.editor.measurements')} role="group">
-                <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')} help="width"
-                  onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })} />
+                {!radial && <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')} help="width"
+                  onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })} />}
                 <Stepper id="riserCount" label={t('homes.stairs.editor.riserCount')} value={showSteps ? rows.length : d.riserCount} display={String(showSteps ? rows.length : d.riserCount)} disabled={showSteps} invalid={invalidField('riserCount')} help="riserCount"
                   onDec={() => request({ type: 'setRiserCount', value: d.riserCount - STEP.riser })} onInc={() => request({ type: 'setRiserCount', value: d.riserCount + STEP.riser })} />
-                {!showSteps && (
+                {!showSteps && !radial && (
                   <Stepper id="treadDepth" label={t('homes.stairs.editor.treadDepth')} value={d.treadDepth} display={t('homes.stairs.editor.cm', { value: cm(d.treadDepth) })} invalid={invalidField('treadDepth')} help="treadDepth"
                     onDec={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, -1) })} onInc={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, 1) })} />
                 )}
-                {d.type !== 'STRAIGHT' && (
+                {d.type !== 'STRAIGHT' && !radial && (
                   <>
                     <div role="group" aria-label={t('homes.stairs.editor.turn')} className="flex items-center justify-between gap-2">
                       <span className="text-sm text-ink-700">{t('homes.stairs.editor.turn')}</span>
@@ -441,6 +444,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   )}
                 </div>
               )}
+              <SpiralSection d={d} v={v2} request={request} disabled={!!readOnly} />
               <MerdivenSection d={d} v={v2} request={request} disabled={!!readOnly} />
               <GozSection d={d} v={v2} request={request} disabled={!!readOnly} />
               <KorkulukSection d={d} v={v2} request={request} disabled={!!readOnly} />
@@ -478,7 +482,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <button type="button" className={tool} data-testid="stair-right" aria-label={t('homes.stairs.editor.right')} onClick={() => request({ type: 'nudge', dx: NUDGE, dz: 0 })}><ArrowRight className={icon} aria-hidden /></button>
                 <button type="button" className={tool} data-testid="stair-up" aria-label={t('homes.stairs.editor.up')} onClick={() => request({ type: 'nudge', dx: 0, dz: -NUDGE })}><ArrowUp className={icon} aria-hidden /></button>
                 <button type="button" className={tool} data-testid="stair-down" aria-label={t('homes.stairs.editor.down')} onClick={() => request({ type: 'nudge', dx: 0, dz: NUDGE })}><ArrowDown className={icon} aria-hidden /></button>
-                <button type="button" className={tool} data-testid="stair-rotate" onClick={() => request({ type: 'rotate', quarterTurns: 1 })}><RotateCw className={icon} aria-hidden />{t('homes.stairs.editor.rotate')}</button>
+                <button type="button" className={tool} data-testid="stair-rotate" onClick={() => request({ type: 'rotate', quarterTurns: 1 })}><RotateCw className={icon} aria-hidden />{t(radial ? 'homes.stairs.editor.rotate15' : 'homes.stairs.editor.rotate')}</button>
                 {d.type !== 'STRAIGHT' && (
                   <button type="button" className={tool} data-testid="stair-flip" onClick={() => request({ type: 'flip' })}><FlipHorizontal2 className={icon} aria-hidden />{t('homes.stairs.editor.flip')}</button>
                 )}

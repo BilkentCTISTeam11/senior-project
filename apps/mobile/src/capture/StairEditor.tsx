@@ -3,7 +3,7 @@ import {
   stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings, stairSpaceFloorY,
   type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
-import { lazy, Suspense, type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
@@ -27,12 +27,20 @@ import { PresetsRow } from './stairEditor/PresetsRow';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
+import { SpiralSection } from './stairEditor/SpiralSection';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 
-const TYPES = ['STRAIGHT', 'L', 'U'] as const;
+const TYPES = ['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL'] as const;
 /** P3-6g: the live 3B preview is the web embed in a WebView; loaded only when first asked for. */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const PanelWebView = lazy(async () => ({ default: (require('../panel/PanelWebView') as { PanelWebView: ComponentType<PanelWebViewProps> }).PanelWebView }));
+/** Keeps a failing 3B WebView (lazy require, native crash on render) from taking the editor down: a quiet fallback line instead. */
+class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override componentDidCatch() {}
+  override render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
 const DRAFT_DEBOUNCE_MS = 150;
 const EMBED_HOME_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const noop = () => {};
@@ -116,6 +124,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
   const can3d = EMBED_HOME_ID.test(home.id);
   const show3d = pinned && preview === '3d' && can3d;
+  const radial = state.draft.type === 'SPIRAL' || state.draft.type === 'HELICAL';
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const removing = useRef(false);
@@ -144,11 +153,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     webRef.current?.sendToPage({ type: 'homeStair/draft', rev: revRef.current, ...m });
   }, []);
   // Trailing 150 ms debounce: only the latest draft is posted (the page ignores it before it is ready; onReady resends).
+  // Nothing is sent while the Plan tab is active; switching to 3B sends the latest draft once.
   useEffect(() => {
-    if (!opened3d) return;
+    if (!opened3d || !show3d) return;
     const timer = setTimeout(sendDraft, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [draftMessage, opened3d, sendDraft]);
+  }, [draftMessage, opened3d, show3d, sendDraft]);
+  // The tick belongs to one page instance: reset it whenever the page is not ready (first mount, reload, remount).
+  const resetApplied = useCallback(() => setAppliedRev(0), []);
   const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') setOpened3d(true); };
   const levelOf = (id: string | null) => home.spaces.find((x) => x.id === id)?.levelId;
   const planLevelId = (view === 'lower' ? levelOf(state.lowerSpaceId) : levelOf(state.upperSpaceId)) ?? undefined;
@@ -238,12 +250,15 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <HomeFloorPlan home={draftHome} levelId={planLevelId} onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
         onPlanPress={view === 'lower' ? (point) => dispatch({ type: 'moveCentreTo', point }) : undefined} />
     </>}
+    {/* Rotating to landscape and back unmounts this branch (landscape has no 3B), so the WebView may remount; accepted, the tick resets via onNotReady. */}
     {pinned && opened3d && can3d && <View testID="stair-3d" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={show3d ? { width: '100%', aspectRatio: 1.25, borderRadius: radii.md, overflow: 'hidden' } : { display: 'none' }}>
-      <Suspense fallback={null}>
-        <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
-          handleRef={webRef} onReady={sendDraft} onDraftApplied={setAppliedRev} />
-      </Suspense>
+      <PreviewBoundary fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
+        <Suspense fallback={null}>
+          <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
+            handleRef={webRef} onReady={sendDraft} onNotReady={resetApplied} onDraftApplied={setAppliedRev} />
+        </Suspense>
+      </PreviewBoundary>
     </View>}
   </View>;
   const move = (id: string, glyph: string, label: string, action: StairEditorAction) =>
@@ -279,11 +294,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
 
         <View testID="stair-measurements" style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('measurements')}</Text>
-          {stepper('width', L('width'), cm(widthM), 0.5, 3, widthM, 0.05, (v) => ({ type: 'setWidth', value: v }), false, 'width')}
+          {!radial && stepper('width', L('width'), cm(widthM), 0.5, 3, widthM, 0.05, (v) => ({ type: 'setWidth', value: v }), false, 'width')}
           {!hasSteps && stepper('riserCount', L('riserCount'), L('count', { count: d.riserCount }), 2, 40, d.riserCount, 1, (v) => ({ type: 'setRiserCount', value: v }), false, 'riserCount')}
-          {!hasSteps && stepper('treadDepth', L('treadDepth'), cm(d.treadDepth), 0.15, 0.5, d.treadDepth, 0.01, (v) => ({ type: 'setTreadDepth', value: v }), false, 'treadDepth')}
+          {!hasSteps && !radial && stepper('treadDepth', L('treadDepth'), cm(d.treadDepth), 0.15, 0.5, d.treadDepth, 0.01, (v) => ({ type: 'setTreadDepth', value: v }), false, 'treadDepth')}
           {hasSteps && <Text testID="stair-steps-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('stepsMode', { count: d.steps!.length })}</Text>}
-          {d.type !== 'STRAIGHT' && <>
+          {d.type !== 'STRAIGHT' && !radial && <>
             {stepper('flightSplit', L('flightSplit'), L('count', { count: d.flightSplit ?? 1 }), 1, d.riserCount - 1, d.flightSplit ?? 1, 1, (v) => ({ type: 'setFlightSplit', value: v }))}
             {stepper('landingDepth', L('landingDepth'), cm(d.landingDepth ?? d.width), 0.5, 3, d.landingDepth ?? d.width, 0.05, (v) => ({ type: 'setLandingDepth', value: v }))}
             <View testID="stair-turn" accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
@@ -309,7 +324,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             {move('nudge-down', '↓', L('placement.down'), { type: 'nudge', dx: 0, dz: 0.1 })}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-            <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L('placement.rotate')}</Button>
+            <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L(radial ? 'placement.rotate15' : 'placement.rotate')}</Button>
             {d.type !== 'STRAIGHT' && <Button testID="stair-flip" size="sm" variant="secondary" onPress={() => dispatch({ type: 'flip' })}>{L('placement.flip')}</Button>}
           </View>
         </View>
@@ -344,6 +359,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </View>}
 
         {!readOnly && <>
+          <SpiralSection d={d} dispatch={dispatch} />
           <MerdivenSection view={v2} dispatch={dispatch} />
           <GozSection view={v2} dispatch={dispatch} />
           <KorkulukSection view={v2} dispatch={dispatch} />

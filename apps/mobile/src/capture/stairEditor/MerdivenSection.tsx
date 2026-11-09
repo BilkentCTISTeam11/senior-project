@@ -9,7 +9,7 @@ type Props = { view: NormalizedStairParams; dispatch: (a: StairEditorAction) => 
 export function MerdivenSection({ view, dispatch }: Props) {
   const { t } = useTranslation();
   const L = (k: string) => t(`homes.stairs.editor.v2.${k}`);
-  if (view.type === 'STRAIGHT') return null;
+  if (view.type === 'STRAIGHT' || view.type === 'SPIRAL' || view.type === 'HELICAL') return null;
   const winders = view.landing.kind === 'WINDERS';
   const n = (id: string, name: string, text: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, help?: string) =>
     <Stepper id={id} name={name} help={help} valueText={text} canDec={value > min + EPS} canInc={value < max - EPS}

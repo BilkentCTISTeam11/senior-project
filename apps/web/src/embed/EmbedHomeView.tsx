@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useBlocker, useParams, useSearchParams } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
-import { defaultPlanLevel, stairFocus } from '@keyif/scene-engine';
+import { defaultPlanLevel, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
 import { StairParamsSchema } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
@@ -30,7 +30,19 @@ function applyStairDraft(home: HomeDetail, draft: StairDraft): HomeDetail | null
     id: draft.connectionId ?? 'stair-draft', kind: 'STAIR', openingAId: null, openingBId: null,
     params: params.data as unknown as Record<string, unknown>, source: 'USER', spaceAId: draft.spaceAId, spaceBId: draft.spaceBId, stale: false,
   };
-  if (draft.connectionId === null) return { ...home, connections: [...home.connections, row] };
+  // The lower space must sit below the upper one (the editor enforces it; a draft that breaks it is not drawn).
+  if (draft.spaceAId === draft.spaceBId) return null;
+  const lowerY = stairSpaceFloorY(home, draft.spaceAId);
+  const upperY = stairSpaceFloorY(home, draft.spaceBId);
+  if (lowerY === null || upperY === null || !(lowerY < upperY)) return null;
+  if (draft.connectionId === null) {
+    // A new stair over a pair that already has one replaces it (the preview must not show two stairs).
+    const same = (c: HomeDetail['connections'][number]) => c.kind === 'STAIR'
+      && ((c.spaceAId === draft.spaceAId && c.spaceBId === draft.spaceBId) || (c.spaceAId === draft.spaceBId && c.spaceBId === draft.spaceAId));
+    const at = home.connections.findIndex(same);
+    if (at < 0) return { ...home, connections: [...home.connections, row] };
+    return { ...home, connections: home.connections.map((c, i) => (i === at ? row : c)).filter((c, i) => i === at || !same(c)) };
+  }
   if (!home.connections.some((c) => c.id === draft.connectionId && c.kind === 'STAIR')) return null;
   return { ...home, connections: home.connections.map((c) => (c.id === draft.connectionId ? row : c)) };
 }

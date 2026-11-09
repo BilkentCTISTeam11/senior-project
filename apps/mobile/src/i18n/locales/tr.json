@@ -627,7 +627,8 @@
           "flip": "Yönü çevir",
           "help": "Merdiveni oraya taşımak için plana dokun.",
           "noFit": "Merdiven bu alana sığmıyor.",
-          "topOutside": "Merdivenin üst ucu üst kattaki alanın dışında kalıyor."
+          "topOutside": "Merdivenin üst ucu üst kattaki alanın dışında kalıyor.",
+          "rotate15": "15° döndür"
         },
         "steps": {
           "toggle": "Basamakları tek tek gir",
@@ -760,8 +761,8 @@
             "hint": "geri döner, iki kol yan yana"
           },
           "SPIRAL": {
-            "name": "Helezon",
-            "hint": "merkez direk etrafında döner"
+            "name": "Spiral",
+            "hint": "ortada direk, etrafında döner"
           },
           "LANDING": {
             "name": "Sahanlık",
@@ -826,6 +827,18 @@
           "FINIAL_FLAT": {
             "name": "Düz",
             "hint": "düz kesilmiş direk başı"
+          },
+          "HELICAL": {
+            "name": "Helezon",
+            "hint": "ortası boş, kavisli çıkar"
+          },
+          "CW": {
+            "name": "Saat yönünde",
+            "hint": "yukarı çıkarken sağa döner"
+          },
+          "CCW": {
+            "name": "Saat yönünün tersi",
+            "hint": "yukarı çıkarken sola döner"
           }
         },
         "help": {
@@ -835,7 +848,12 @@
           "innerRadius": "İç yarıçap, balansman basamaklarının döndüğü ortadaki göbeğin yarıçapıdır.",
           "flightGap": "Boşluk, iki merdiven kolu arasındaki açıklıktır.",
           "edgeHeight": "Kenar yüksekliği, sahanlıkta ve üst kat kenarındaki korkuluğun yüksekliğidir.",
-          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur."
+          "railSpacing": "Aralık, korkuluk çubukları arasındaki boşluktur.",
+          "outerDiameter": "Merdivenin kapladığı dairenin çapı.",
+          "poleDiameter": "Ortadaki taşıyıcı direğin kalınlığı.",
+          "wellDiameter": "Ortadaki boşluğun çapı.",
+          "totalAngle": "Merdivenin alttan üste kaç derece döndüğü; tam tur 360°.",
+          "startAngle": "İlk basamağın hangi yöne baktığı."
         },
         "presets": "Hazır örnekler",
         "undo": "Geri al",
@@ -868,7 +886,21 @@
         "viewPlan": "Plan",
         "view3d": "3B",
         "helpLabel": "{{label}}: ne demek?",
-        "draftUpdated": "Güncellendi"
+        "draftUpdated": "Güncellendi",
+        "degrees": "{{value}}°",
+        "spiral": {
+          "title": "Spiral",
+          "outerDiameter": "Dış çap",
+          "poleDiameter": "Direk çapı",
+          "wellDiameter": "İç boşluk çapı",
+          "totalAngle": "Toplam dönüş",
+          "totalAngleFine": "Toplam dönüş (ince ayar)",
+          "startAngle": "Başlangıç açısı",
+          "rotation": "Yön",
+          "derivedWidth": "Yürüme yolu genişliği",
+          "derivedGoing": "Yürüme çizgisinde basamak derinliği"
+        },
+        "previewFailed": "3B önizleme açılamadı"
       }
     }
   },

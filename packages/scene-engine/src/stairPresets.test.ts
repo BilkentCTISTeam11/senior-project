@@ -82,10 +82,16 @@ describe('stairFocus (P3-6g R2)', () => {
 const ENABLED = STAIR_PRESETS.filter((p) => p.enabled).map((p) => p.id);
 
 describe('stair presets (P3-6g G3 / R6)', () => {
-  it('spiral-pole is declared but disabled and a no-op', () => {
-    expect(STAIR_PRESETS.find((p) => p.id === 'spiral-pole')!.enabled).toBe(false);
-    const s = fresh();
-    expect(stairEditorReducer(s, { type: 'applyPreset', id: 'spiral-pole' }, base())).toBe(s);
+  it('spiral-pole is enabled and carries the spec params, then undo restores', () => {
+    const c = base();
+    const s0 = fresh(c);
+    const s = run(s0, c, { type: 'applyPreset', id: 'spiral-pole' });
+    expect(s.draft).toMatchObject({
+      version: 3, type: 'SPIRAL',
+      radial: { outerRadius: 0.8, innerRadius: 0.06, totalAngle: 360, rotation: 'CCW' },
+      railings: { outer: { kind: 'BALUSTER' }, newel: { at: 'START', finial: 'BALL' } },
+    });
+    expect(run(s, c, { type: 'undo' }).draft).toEqual(s0.draft);
   });
 
   for (const id of ENABLED) {
@@ -97,7 +103,7 @@ describe('stair presets (P3-6g G3 / R6)', () => {
       expect(stairEditorValidation(s, c).ok).toBe(true);
       expect(s.lowerSpaceId).toBe('a');
       expect(s.upperSpaceId).toBe('b');
-      expect(s.draft.width).toBe(1.1);
+      if (s.draft.type !== 'SPIRAL') expect(s.draft.width).toBe(1.1); // radial width is derived
       const rise = stairEditorRise(s, c)!;
       expect(rise.rise / s.draft.riserCount).toBeLessThanOrEqual(0.25 + 1e-9);
       expect(stairFits(s.draft, stairSpacePolygon(c, 'a')!, rise.lowerY, rise.upperY)).toBe(true);

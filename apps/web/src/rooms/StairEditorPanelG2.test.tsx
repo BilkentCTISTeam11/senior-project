@@ -79,14 +79,14 @@ it('Tür / Dönüş / Göz / Korkuluk / Babalar render as radio cards with drawi
   await mount(baseHome());
   const group = (label: string) => el.querySelector(`[role="radiogroup"][aria-label="${label}"]`)!;
   const type = group('homes.stairs.editor.typeLabel');
-  expect([...type.querySelectorAll('input')].map((i) => i.value)).toEqual(['STRAIGHT', 'L', 'U', 'SPIRAL']);
-  expect(type.querySelectorAll('svg[data-drawing]')).toHaveLength(4);
+  expect([...type.querySelectorAll('input')].map((i) => i.value)).toEqual(['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL']);
+  expect(type.querySelectorAll('svg[data-drawing]')).toHaveLength(5);
   expect(type.querySelector('svg')!.getAttribute('width')).toBe('64');
   expect(type.querySelector('svg')!.getAttribute('height')).toBe('48');
   expect(type.textContent).toContain('homes.stairs.editor.card.U.name');
   expect(type.textContent).toContain('homes.stairs.editor.card.U.hint');
-  expect(radio('type-SPIRAL').disabled).toBe(true);
-  expect(type.textContent).toContain('homes.stairs.editor.soon');
+  expect(radio('type-SPIRAL').disabled).toBe(false);
+  expect(radio('type-HELICAL').disabled).toBe(false);
   expect(radio('type-STRAIGHT').checked).toBe(true);
   expect(radio('type-STRAIGHT').closest('label')!.dataset.selected).toBe('true');
   expect(radio('type-STRAIGHT').closest('label')!.className).toContain('min-h-11');
@@ -156,8 +156,8 @@ it('help buttons: a one-sentence note opens, is linked, and Escape closes only i
 });
 
 it('every help and card text exists in en and tr', () => {
-  const ids = ['width', 'riserCount', 'treadDepth', 'innerRadius', 'flightGap', 'edgeHeight', 'railSpacing'];
-  const cards = ['STRAIGHT', 'L', 'U', 'SPIRAL', 'LANDING', 'WINDERS', 'OPEN', 'COLUMN', 'LOW_WALL', 'FULL', 'RAIL_NONE', 'BALUSTER', 'GLASS', 'BAR', 'NEWEL_NONE', 'NEWEL_START', 'NEWEL_TURNS', 'NEWEL_START_TURNS', 'FINIAL_BALL', 'FINIAL_FLAT'];
+  const ids = ['outerDiameter', 'poleDiameter', 'wellDiameter', 'totalAngle', 'startAngle', 'width', 'riserCount', 'treadDepth', 'innerRadius', 'flightGap', 'edgeHeight', 'railSpacing'];
+  const cards = ['STRAIGHT', 'L', 'U', 'SPIRAL', 'HELICAL', 'CW', 'CCW', 'LANDING', 'WINDERS', 'OPEN', 'COLUMN', 'LOW_WALL', 'FULL', 'RAIL_NONE', 'BALUSTER', 'GLASS', 'BAR', 'NEWEL_NONE', 'NEWEL_START', 'NEWEL_TURNS', 'NEWEL_START_TURNS', 'FINIAL_BALL', 'FINIAL_FLAT'];
   const presets = ['straight-simple', 'l-landing-glass', 'u-landing-balusters', 'u-winders-lowwall', 'spiral-pole'];
   for (const lang of [en, tr] as const) {
     const e = lang.homes.stairs.editor;
@@ -171,12 +171,12 @@ it('every help and card text exists in en and tr', () => {
   expect(tr.homes.stairs.editor.card.U.hint).toBe('geri döner, iki kol yan yana');
 });
 
-it('Hazır örnekler: a card per preset (spiral disabled), tap applies, Geri al undoes, both are announced', async () => {
+it('Hazır örnekler: a card per preset (spiral enabled), tap applies, Geri al undoes, both are announced', async () => {
   await mount(baseHome());
   const cardsEl = q('stair-presets')!;
   expect(cardsEl.querySelectorAll('button[data-testid^="stair-preset-"]')).toHaveLength(5);
   expect(cardsEl.querySelectorAll('svg[data-drawing]')).toHaveLength(5);
-  expect((q('stair-preset-spiral-pole') as HTMLButtonElement).disabled).toBe(true);
+  expect((q('stair-preset-spiral-pole') as HTMLButtonElement).disabled).toBe(false);
   expect((q('stair-undo') as HTMLButtonElement).disabled).toBe(true);
   expect(radio('type-STRAIGHT').checked).toBe(true);
   await click(q('stair-preset-u-winders-lowwall'));

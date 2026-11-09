@@ -8,7 +8,7 @@ import Svg, { Circle, G, Line, Path, Polyline, Rect } from 'react-native-svg';
  * Plan views for the stair type, turn and well; side views for the railing, newel posts and finials.
  */
 export type DrawingId =
-  | 'STRAIGHT' | 'L' | 'U' | 'SPIRAL'
+  | 'STRAIGHT' | 'L' | 'U' | 'SPIRAL' | 'HELICAL' | 'CW' | 'CCW'
   | 'LANDING' | 'WINDERS'
   | 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL'
   | 'RAIL_NONE' | 'BALUSTER' | 'GLASS' | 'BAR'
@@ -29,6 +29,9 @@ const SHAPES: Record<DrawingId, ReactNode> = {
   L: (<><Rect x="10" y="22" width="16" height="22" />{treadsV(10, 26, 22, 44, 5)}<Rect x="10" y="6" width="16" height="16" /><Rect x="26" y="6" width="28" height="16" />{treadsH(26, 54, 6, 22, 6)}<Path d="M18 40V28M50 14H34M38 10l-4 4 4 4" /></>),
   U: (<><Rect x="10" y="14" width="18" height="30" />{treadsV(10, 28, 14, 44, 6)}<Rect x="36" y="14" width="18" height="30" />{treadsV(36, 54, 14, 44, 6)}<Rect x="10" y="5" width="44" height="9" /><Path d="M19 38V22M45 22v16M41 34l4 4 4-4" /></>),
   SPIRAL: (<><Circle cx="32" cy="24" r="19" /><Circle cx="32" cy="24" r="3" />{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = (i * Math.PI) / 4; return <Line key={i} x1={32 + 3 * Math.cos(a)} y1={24 + 3 * Math.sin(a)} x2={32 + 19 * Math.cos(a)} y2={24 + 19 * Math.sin(a)} />; })}</>),
+  HELICAL: (<><Circle cx="32" cy="24" r="19" /><Circle cx="32" cy="24" r="9" />{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = (i * Math.PI) / 4; return <Line key={i} x1={32 + 9 * Math.cos(a)} y1={24 + 9 * Math.sin(a)} x2={32 + 19 * Math.cos(a)} y2={24 + 19 * Math.sin(a)} />; })}</>),
+  CW: (<><Circle cx="32" cy="24" r="16" strokeDasharray="3 4" /><Path d="M32 8a16 16 0 0 1 16 16M43 20l5 4 4-5" /></>),
+  CCW: (<><Circle cx="32" cy="24" r="16" strokeDasharray="3 4" /><Path d="M32 8a16 16 0 0 0-16 16M21 20l-5 4-4-5" /></>),
   LANDING: (<><Rect x="10" y="26" width="16" height="18" />{treadsV(10, 26, 26, 44, 4)}<Rect x="10" y="6" width="22" height="20" /><Rect x="32" y="6" width="22" height="20" />{treadsH(32, 54, 6, 26, 4)}<Path d="M18 38V30M24 16h24" /></>),
   WINDERS: (<><Rect x="10" y="26" width="16" height="18" />{treadsV(10, 26, 26, 44, 4)}<Path d="M10 6h44v20H10zM10 26L32 6M10 26L44 6M10 26L54 12M10 26l44 8" /></>),
   OPEN: (<><Rect x="8" y="6" width="18" height="36" />{treadsV(8, 26, 6, 42, 7)}<Rect x="38" y="6" width="18" height="36" />{treadsV(38, 56, 6, 42, 7)}</>),

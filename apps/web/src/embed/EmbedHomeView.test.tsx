@@ -164,7 +164,7 @@ it('editor mode: no level tabs, no homeRoom/selected, draft appended, rev and fo
   expect(container.querySelector('[role="tab"]')).toBeNull();
   expect(last().draft).toEqual({ rev: 0 });
   act(() => { window.__keyifHostReceive?.(draftMsg()); });
-  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1', 'stair-draft']);
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['stair-draft', 'door1']); // the same pair already has st1: replaced
   expect(last().draft).toEqual({ rev: 1 });
   expect(last().focus).toMatchObject({ radius: expect.any(Number), target: expect.any(Object) });
   expect(last().levelId).toBe('l2');
@@ -173,7 +173,7 @@ it('editor mode: no level tabs, no homeRoom/selected, draft appended, rev and fo
   expect(messages(postMessage).some((m) => m.type === 'homeRoom/selected')).toBe(false);
   // a newer rev replaces; an older one is ignored
   act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 3, params: { ...params, riserCount: 16 } })); });
-  expect((lastHome().connections[2]!.params as { riserCount: number }).riserCount).toBe(16);
+  expect((lastHome().connections[0]!.params as { riserCount: number }).riserCount).toBe(16);
   act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 2 })); });
   expect(last().draft).toEqual({ rev: 3 });
 });
@@ -209,4 +209,25 @@ it('editor mode: host/back resets the draft; outside editor mode a draft is igno
   expect(last().draft).toBeUndefined();
   expect(lastHome().connections).toHaveLength(2);
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
+});
+
+it('editor mode: a draft with equal spaces or a lower space that is not below the upper one is rejected', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  await render('/embed/home/h1?editor=1');
+  const before = messages(postMessage).filter((m) => m.type === 'homeStair/draftApplied').length;
+  for (const bad of [{ spaceAId: 'sa', spaceBId: 'sa' }, { spaceAId: 'sb', spaceBId: 'sa' }, { spaceAId: 'sc', spaceBId: 'sb' }])
+    act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 5, ...bad })); });
+  expect(messages(postMessage).filter((m) => m.type === 'homeStair/draftApplied')).toHaveLength(before);
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1']);
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 6, spaceAId: 'sb', spaceBId: 'sc' })); });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['st1', 'door1', 'stair-draft']);
+});
+
+it('editor mode: a new stair over a pair that already has a STAIR replaces it instead of appending', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  act(() => { window.__keyifHostReceive?.(draftMsg({ connectionId: null })); });
+  expect(lastHome().connections.map((c) => c.id)).toEqual(['stair-draft', 'door1']);
+  expect((lastHome().connections[0]!.params as { riserCount: number }).riserCount).toBe(14);
 });

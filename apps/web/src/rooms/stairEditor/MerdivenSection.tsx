@@ -4,7 +4,7 @@ import { adj, cardOf, cm, Radios, Section, Stepper, type SectionProps } from './
 /** L / U only: landing or winders at the turn, winder count, core radius (L), gap between flights (U). */
 export function MerdivenSection({ d, v, request, disabled }: SectionProps) {
   const { t } = useTranslation();
-  if (d.type === 'STRAIGHT') return null;
+  if (d.type === 'STRAIGHT' || d.type === 'SPIRAL' || d.type === 'HELICAL') return null;
   const e = (k: string) => t(`homes.stairs.editor.${k}`);
   const winders = v.landing.kind === 'WINDERS';
   const gap = d.flightGap ?? 0;

@@ -13,8 +13,8 @@ import { usePanelBridge } from './usePanelBridge';
 import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
-export function PanelWebView({ prefix, path, title, close, onDraftApplied, onReady, handleRef, bare }: {
-  prefix: PanelPrefix; path: string; title: string; close: () => void; onDraftApplied?: (rev: number) => void; onReady?: () => void; handleRef?: Ref<PanelHandle>; bare?: boolean;
+export function PanelWebView({ prefix, path, title, close, onDraftApplied, onReady, onNotReady, handleRef, bare }: {
+  prefix: PanelPrefix; path: string; title: string; close: () => void; onDraftApplied?: (rev: number) => void; onReady?: () => void; onNotReady?: () => void; handleRef?: Ref<PanelHandle>; bare?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [mount, setMount] = useState(0);
@@ -28,7 +28,9 @@ export function PanelWebView({ prefix, path, title, close, onDraftApplied, onRea
   const { onMessage, ready, resetReady } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);
-  useEffect(() => { if (ready) readyCallback.current?.(); }, [ready]);
+  const notReadyCallback = useRef(onNotReady);
+  useEffect(() => { notReadyCallback.current = onNotReady; }, [onNotReady]);
+  useEffect(() => { if (ready) readyCallback.current?.(); else notReadyCallback.current?.(); }, [ready]);
   const retry = useCallback(() => { setError(null); resetReady(); reload(); }, [resetReady, reload]);
   useEffect(() => {
     const listener = (event: MessageEvent) => {

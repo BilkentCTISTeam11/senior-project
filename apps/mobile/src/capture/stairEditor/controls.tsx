@@ -42,7 +42,7 @@ export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, hel
       <Text style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>?</Text>
     </Pressable>}
   </View>
-  {!!help && helpOpen && <Text testID={`stair-help-text-${id}`} accessibilityRole="text" maxFontSizeMultiplier={MAX_FONT_SCALE}
+  {!!help && helpOpen && <Text testID={`stair-help-text-${id}`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
     style={{ color: colors.ink[700], fontSize: typography.sizes[14], padding: spacing[2], borderRadius: radii.md, backgroundColor: colors.white }}>{t(`homes.stairs.editor.help.${help}`)}</Text>}
   </View>;
 }
