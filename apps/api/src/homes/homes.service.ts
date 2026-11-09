@@ -19,16 +19,19 @@ import {
 import { z } from 'zod';
 import {
   type ConnectionKind,
-  type ConnectionSource,
+  ConnectionSource,
   type HomeConnection,
   type HomeLevel,
-  type Prisma,
+  Prisma,
   type RoomType,
   type SpaceKind,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  CONNECTION_PARAMS_MAX_BYTES,
   connectionShapeError,
+  orderStairSpaces,
+  stairParamsIssue,
   DEFAULT_LEVEL_NAME,
   HOME_LIMITS,
   openingIdsOf,
@@ -599,11 +602,14 @@ export class HomesService {
       const ids = [input.spaceAId, ...(input.spaceBId ? [input.spaceBId] : [])];
       const spaces = await tx.homeSpace.findMany({
         where: { id: { in: ids }, homeId: id, ...LIVE_SPACE },
-        select: { id: true, roomId: true },
+        select: { id: true, roomId: true, elevation: true, level: { select: { elevation: true } } },
       });
       if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
-      const shape = connectionShapeError(input);
-      if (shape) throw new BadRequestException({ code: 'CONNECTION_INVALID', message: shape });
+      assertConnectionInput(input);
+      if (input.kind === 'STAIR') {
+        const [a, b] = ordered(spaces, input.spaceAId, input.spaceBId!);
+        input = { ...input, spaceAId: a, spaceBId: b, openingAId: input.openingAId, openingBId: input.openingBId };
+      }
       const count = await tx.homeConnection.count({ where: { homeId: id } });
       if (count >= HOME_LIMITS.connections) throw limit('connections', HOME_LIMITS.connections);
       const sides: [string, string][] = [];
@@ -635,6 +641,51 @@ export class HomesService {
     });
   }
 
+  /**
+   * P3-6 R8: edits a STAIR connection (params and/or its two spaces). The row becomes a USER row so a later capture
+   * layout never overwrites it. The spaces are re-ordered lower → A / upper → B.
+   */
+  async updateConnection(
+    userId: string,
+    id: string,
+    connectionId: string,
+    input: { params?: Record<string, unknown> | null; spaceAId?: string; spaceBId?: string; baseUpdatedAt?: string },
+  ): Promise<HomeDetailView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const row = await tx.homeConnection.findFirst({ where: { id: connectionId, homeId: id } });
+      if (!row) throw notFound('Connection');
+      if (row.kind !== 'STAIR')
+        throw new BadRequestException({ code: 'CONNECTION_INVALID', message: 'Only STAIR connections can be updated.' });
+      const next = {
+        kind: row.kind,
+        spaceAId: input.spaceAId ?? row.spaceAId,
+        spaceBId: input.spaceBId ?? row.spaceBId,
+        openingAId: row.openingAId,
+        openingBId: row.openingBId,
+        params: input.params === undefined ? (row.params as Record<string, unknown> | null) : input.params,
+      };
+      const ids = [next.spaceAId, ...(next.spaceBId ? [next.spaceBId] : [])];
+      const spaces = await tx.homeSpace.findMany({
+        where: { id: { in: ids }, homeId: id, ...LIVE_SPACE },
+        select: { id: true, roomId: true, elevation: true, level: { select: { elevation: true } } },
+      });
+      if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
+      assertConnectionInput(next);
+      const [a, b] = ordered(spaces, next.spaceAId, next.spaceBId!);
+      await tx.homeConnection.update({
+        where: { id: connectionId },
+        data: {
+          spaceAId: a,
+          spaceBId: b,
+          ...(input.params !== undefined ? { params: input.params === null ? Prisma.DbNull : (input.params as Prisma.InputJsonValue) } : {}),
+          source: ConnectionSource.USER,
+        },
+      });
+      return this.get(userId, id, tx);
+    });
+  }
+
   async removeConnection(userId: string, id: string, connectionId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId, id);
@@ -642,6 +693,41 @@ export class HomesService {
       if (result.count === 0) throw notFound('Connection');
     });
   }
+}
+
+/** Throws 422 STAIR_PARAMS (with the zod field path) or 400 CONNECTION_INVALID for a connection that breaks the rules. */
+function assertConnectionInput(input: Parameters<typeof connectionShapeError>[0]): void {
+  if (input.kind === 'STAIR' && input.params !== undefined && input.params !== null) {
+    const size = Buffer.byteLength(JSON.stringify(input.params), 'utf8');
+    const issue = size <= CONNECTION_PARAMS_MAX_BYTES ? stairParamsIssue(input.params) : null;
+    if (issue)
+      throw new UnprocessableEntityException({
+        code: 'STAIR_PARAMS',
+        message: `Invalid stair params at ${issue.path || '(root)'}: ${issue.message}`,
+        details: { path: issue.path },
+      });
+  }
+  const shape = connectionShapeError(input);
+  if (shape) throw new BadRequestException({ code: 'CONNECTION_INVALID', message: shape });
+}
+
+/** P3-6 R7: floor height = level.elevation + space.elevation. Returns [lowerId, upperId]; 422 when they are too close. */
+function ordered(
+  spaces: readonly { id: string; elevation: number; level: { elevation: number } }[],
+  aId: string,
+  bId: string,
+): [string, string] {
+  const height = (id: string) => {
+    const s = spaces.find((x) => x.id === id)!;
+    return { id, floorHeight: s.level.elevation + s.elevation };
+  };
+  const pair = orderStairSpaces(height(aId), height(bId));
+  if (!pair)
+    throw new UnprocessableEntityException({
+      code: 'STAIR_FLOOR_HEIGHT',
+      message: 'The two spaces of a stair need floor heights at least 0.10 m apart.',
+    });
+  return [pair.lower.id, pair.upper.id];
 }
 
 function levelView(l: HomeLevel): HomeLevelView {

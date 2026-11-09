@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionShapeError, openingIdsOf, prunedOpenings, reorderLevels } from './homes.rules';
+import { connectionShapeError, openingIdsOf, orderStairSpaces, prunedOpenings, reorderLevels, stairParamsIssue } from './homes.rules';
 
 describe('connectionShapeError (P3-0 §5.5)', () => {
   it('accepts a door between two spaces with both openings, and an entrance with one', () => {
@@ -21,10 +21,33 @@ describe('connectionShapeError (P3-0 §5.5)', () => {
     expect(connectionShapeError({ kind: 'RAMP', spaceAId: 'a', openingBId: 'o2' })).toMatch(/spaceBId/);
   });
 
-  it('STAIR needs both spaces and rejects params until P3-6', () => {
+  it('STAIR needs both spaces and validates params with StairParams', () => {
+    const params = { version: 1, type: 'STRAIGHT', origin: [0, 0], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
     expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a' })).toMatch(/both spaces/);
     expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b' })).toBeNull();
-    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', params: {} })).toMatch(/not supported/);
+    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', params })).toBeNull();
+    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', params: {} })).toMatch(/invalid/);
+    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', openingAId: 'o1' })).toMatch(/no openings/);
+    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', openingBId: 'o1' })).toMatch(/no openings/);
+    expect(connectionShapeError({ kind: 'STAIR', spaceAId: 'a', spaceBId: 'b', params: { ...params, steps: Array(900).fill({ rise: 0.2, going: 0.25 }) } })).toMatch(/too large/);
+  });
+
+  it('stairParamsIssue reports the first zod field path', () => {
+    const params = { version: 1, type: 'STRAIGHT', origin: [0, 0], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    expect(stairParamsIssue(params)).toBeNull();
+    expect(stairParamsIssue({ ...params, width: 9 })?.path).toBe('width');
+    expect(stairParamsIssue({ ...params, steps: [{ rise: 0.2, going: 0.25 }, { rise: 1, going: 0.25 }] })?.path).toBe('steps.1.rise');
+    expect(stairParamsIssue({ ...params, type: 'U', turn: 'LEFT' })?.path).toBe('flightSplit');
+  });
+
+  it('orderStairSpaces puts the lower floor first and refuses a difference under 0.10 m', () => {
+    const low = { id: 'low', floorHeight: 0 };
+    const high = { id: 'high', floorHeight: 2.8 };
+    expect(orderStairSpaces(low, high)).toEqual({ lower: low, upper: high });
+    expect(orderStairSpaces(high, low)).toEqual({ lower: low, upper: high });
+    expect(orderStairSpaces(low, { id: 'x', floorHeight: 0.09 })).toBeNull();
+    expect(orderStairSpaces(low, { id: 'x', floorHeight: 0.1 })).not.toBeNull();
+    expect(orderStairSpaces(low, { id: 'x', floorHeight: 0 })).toBeNull();
   });
 
   it('accepts only empty params for the other kinds and caps their size', () => {

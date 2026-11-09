@@ -350,6 +350,8 @@ describe('homes capture', () => {
     const first = (await layout(u, homeId, desired).expect(200)).body;
     expect(first.skipped).toEqual([]);
     expect(first.connections).toHaveLength(2);
+    // The capture stair is stored lower → A (the ground-floor room) / upper → B (the stair hall).
+    expect(first.connections.find((x: { kind: string }) => x.kind === 'STAIR')).toMatchObject({ spaceAId: a.spaceId, spaceBId: c.spaceId });
     expect(first.connections.every((x: { source: string }) => x.source === 'CAPTURE')).toBe(true);
     expect(first.connections.find((x: { kind: string }) => x.kind === 'DOOR')).toMatchObject({ spaceAId: a.spaceId, openingAId: oa.opening, spaceBId: b.spaceId, openingBId: ob.opening });
     expect(first.spaces.find((s: { id: string }) => s.id === c.spaceId)).toMatchObject({ x: 2, z: 4, elevation: -0.1, levelId: c.levelId });
@@ -367,6 +369,48 @@ describe('homes capture', () => {
     const stairId = first.connections.find((x: { kind: string }) => x.kind === 'STAIR').id;
     const next = (await layout(u, homeId, { ...desired, connections: [desired.connections[1]] }).expect(200)).body;
     expect(next.connections.map((x: { id: string }) => x.id)).toEqual([stairId]);
+  });
+
+  it('P3-6 R5: a CAPTURE stair edited by PATCH becomes USER and survives the same layout again', async () => {
+    const u = await user();
+    const { homeId, ka, a } = await twoRooms(u);
+    const k3 = randomUUID();
+    await save(u, body({ captureKey: k3, homeId, levelElevation: 2.8, levelName: '1. kat', kind: 'STAIR_HALL', roomType: null, name: 'Merdiven' }));
+    const desired = {
+      levels: [{ elevation: 0, name: 'Zemin kat' }, { elevation: 2.8, name: '1. kat' }],
+      spaces: [place(ka), place(k3, { levelElevation: 2.8, x: 2, z: 4 })],
+      connections: [{ kind: 'STAIR', a: { captureKey: k3 }, b: { captureKey: ka } }],
+    };
+    const first = (await layout(u, homeId, desired).expect(200)).body;
+    const stair = first.connections.find((x: { kind: string }) => x.kind === 'STAIR');
+    expect(stair).toMatchObject({ source: 'CAPTURE', params: null });
+    const params = { version: 1, type: 'STRAIGHT', origin: [2, 4], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    const patched = (await t.http().patch(`${api}/homes/${homeId}/connections/${stair.id}`).set(bearer(u.accessToken)).send({ params }).expect(200)).body;
+    expect(patched.connections.find((x: { id: string }) => x.id === stair.id)).toMatchObject({ source: 'USER', params });
+    // The lower space (ka's) is now A.
+    expect(patched.connections.find((x: { id: string }) => x.id === stair.id).spaceAId).toBe(a.spaceId);
+    const again = (await layout(u, homeId, desired).expect(200)).body;
+    expect(again.skipped).toEqual([{ kind: 'connection', ref: 'connections[0]', code: 'USER_EDITED' }]);
+    const stairs = again.connections.filter((x: { kind: string }) => x.kind === 'STAIR');
+    expect(stairs).toHaveLength(1);
+    expect(stairs[0]).toMatchObject({ id: stair.id, source: 'USER', params });
+    // A layout without the stair does not remove the USER stair either.
+    const without = (await layout(u, homeId, { ...desired, connections: [] }).expect(200)).body;
+    expect(without.connections.filter((x: { kind: string }) => x.kind === 'STAIR')).toHaveLength(1);
+  });
+
+  it('P3-6 R7: a layout stair between spaces at the same floor height is skipped with STAIR_FLOOR_HEIGHT', async () => {
+    const u = await user();
+    const { homeId, ka } = await twoRooms(u);
+    const k3 = randomUUID();
+    await save(u, body({ captureKey: k3, homeId, levelElevation: 0, kind: 'STAIR_HALL', roomType: null, name: 'Merdiven' }));
+    const res = (await layout(u, homeId, {
+      levels: [{ elevation: 0, name: 'Zemin kat' }],
+      spaces: [place(ka), place(k3, { x: 2, z: 4 })],
+      connections: [{ kind: 'STAIR', a: { captureKey: k3 }, b: { captureKey: ka } }],
+    }).expect(200)).body;
+    expect(res.skipped).toEqual([{ kind: 'connection', ref: 'connections[0]', code: 'STAIR_FLOOR_HEIGHT' }]);
+    expect(res.connections.filter((x: { kind: string }) => x.kind === 'STAIR')).toHaveLength(0);
   });
 
   it('one invalid connection rolls back the placements', async () => {

@@ -244,7 +244,8 @@ describe('homes', () => {
     expect((await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner }).expect(400)).body.code).toBe('CONNECTION_INVALID');
     expect((await post({ kind: 'OPENING', spaceAId: a.spaceId, spaceBId: a.spaceId, openingAId: inner, openingBId: outerA }).expect(400)).body.code).toBe('CONNECTION_INVALID');
     expect((await post({ kind: 'STAIR', spaceAId: a.spaceId }).expect(400)).body.code).toBe('CONNECTION_INVALID');
-    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { rise: 0.18 } }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { rise: 0.18 } }).expect(422)).body.code).toBe('STAIR_PARAMS');
+    expect((await post({ kind: 'LIFT', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { rise: 0.18 } }).expect(400)).body.code).toBe('CONNECTION_INVALID');
 
     const ok = (await post({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: inner, openingBId: outerB }).expect(201)).body;
     expect(ok.connections).toEqual([
@@ -255,7 +256,7 @@ describe('homes', () => {
     expect((await post({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: outerB }).expect(409)).body.code).toBe('OPENING_IN_USE');
     const entrance = (await post({ kind: 'DOOR', spaceAId: a.spaceId, openingAId: outerA }).expect(201)).body;
     expect(entrance.connections).toHaveLength(2);
-    await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
+    await post({ kind: 'RAMP', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
     // The backstop index refuses a duplicate written around the service.
     await expect(t.prisma.homeConnection.create({ data: { homeId: a.homeId, kind: 'DOOR', spaceAId: a.spaceId, openingAId: outerA } })).rejects.toThrow();
 
@@ -273,6 +274,69 @@ describe('homes', () => {
     await t.http().delete(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).expect(404);
   });
 
+  it('P3-6 stairs: params, floor-height rules and ordering, PATCH', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, {}, 200);
+    const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
+      .find((l: { elevation: number }) => l.elevation === 2.8);
+    const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    const post = (body: Record<string, unknown>) => t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send(body);
+    const patch = (id: string, body: Record<string, unknown>, home = a.homeId, token = u.accessToken) =>
+      t.http().patch(`${api}/homes/${home}/connections/${id}`).set(bearer(token)).send(body);
+
+    // Same floor height: rejected before any row is written.
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params }).expect(422)).body.code).toBe('STAIR_FLOOR_HEIGHT');
+    // Move B one level up.
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
+
+    // Invalid params: 422 STAIR_PARAMS with the zod field path.
+    const bad = (await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, steps: [{ rise: 0.2, going: 0.25 }, { rise: 0.9, going: 0.25 }] } }).expect(422)).body;
+    expect(bad).toMatchObject({ code: 'STAIR_PARAMS', details: { path: 'steps.1.rise' } });
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, type: 'L', turn: 'LEFT' } }).expect(422)).body.details.path).toBe('flightSplit');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, width: 5 } }).expect(422)).body.details.path).toBe('width');
+
+    // Openings are not allowed on a STAIR, so the re-order can never mis-bind them; oversize params are 400.
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: 'x', params }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingBId: 'x' }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, pad: 'y'.repeat(5000) } }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    // 40 steps with full-precision floats fit in 4 kB.
+    const steps = Array.from({ length: 40 }, () => ({ rise: 0.1234567890123, going: 0.2345678901234, flatAfter: 1.2345678901234 }));
+    const full = (await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, riserCount: 40, bottomLanding: 2.1234567890123, topLanding: 1.1234567890123, nosing: 0.0123456789, steps } }).expect(201)).body;
+    await t.http().delete(`${api}/homes/${a.homeId}/connections/${full.connections[0].id}`).set(bearer(u.accessToken)).expect(204);
+
+    // Ordering: the upper space was passed first; the API stores lower → A, upper → B.
+    const created = (await post({ kind: 'STAIR', spaceAId: b.spaceId, spaceBId: a.spaceId, params }).expect(201)).body;
+    expect(created.connections).toEqual([
+      expect.objectContaining({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params, source: 'USER' }),
+    ]);
+    const stairId = created.connections[0].id;
+
+    // PATCH params; swapping the spaces re-orders again.
+    const patched = (await patch(stairId, { params: { ...params, width: 1.2 }, baseUpdatedAt: created.updatedAt }).expect(200)).body;
+    expect(patched.connections[0]).toMatchObject({ id: stairId, spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, width: 1.2 } });
+    const swapped = (await patch(stairId, { spaceAId: b.spaceId, spaceBId: a.spaceId }).expect(200)).body;
+    expect(swapped.connections[0]).toMatchObject({ spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, width: 1.2 } });
+    expect((await patch(stairId, { params: { ...params, riserCount: 1 } }).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path: 'riserCount' } });
+    // A stale baseUpdatedAt conflicts; the failed PATCH wrote nothing.
+    expect((await patch(stairId, { params, baseUpdatedAt: created.updatedAt }).expect(409)).body.code).toBe('HOME_CHANGED');
+    expect((await home(u, a.homeId)).connections[0].params.width).toBe(1.2);
+    // Same floor height on PATCH is refused too.
+    const c = await rect(u, 'C');
+    await move(u, a.homeId, c.id, {}, 200);
+    expect((await patch(stairId, { spaceAId: c.spaceId, spaceBId: a.spaceId }).expect(422)).body.code).toBe('STAIR_FLOOR_HEIGHT');
+
+    // PATCH is for STAIR only.
+    const ramp = (await post({ kind: 'RAMP', spaceAId: a.spaceId, spaceBId: c.spaceId }).expect(201)).body.connections.find((x: { kind: string }) => x.kind === 'RAMP');
+    expect((await patch(ramp.id, { params: {} }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+    // Foreign user: 404 for the home and for the connection id in a home of their own.
+    const other = await premium();
+    await patch(stairId, { params }, a.homeId, other.accessToken).expect(404);
+    const mine = await rect(other, 'Mine');
+    await patch(stairId, { params }, mine.homeId, other.accessToken).expect(404);
+  });
+
   it('enforces the per-home limits with 422 HOME_LIMIT', async () => {
     const u = await premium();
     const a = await rect(u, 'A');
@@ -287,7 +351,7 @@ describe('homes', () => {
     await t.prisma.homeConnection.createMany({
       data: Array.from({ length: 600 }, () => ({ homeId: a.homeId, kind: 'LIFT' as const, spaceAId: a.spaceId, spaceBId: b.spaceId })),
     });
-    const cn = (await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(422)).body;
+    const cn = (await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'LIFT', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(422)).body;
     expect(cn).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 600 } });
     await t.prisma.homeConnection.deleteMany({ where: { homeId: a.homeId } });
     // Spaces: 200 live spaces (fixture rooms written around the API); a deleted room's space does not count.
@@ -394,7 +458,7 @@ describe('homes', () => {
     await move(u, a.homeId, b.id, {}, 200);
     await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken))
       .send({ kind: 'DOOR', spaceAId: a.spaceId, spaceBId: b.spaceId, openingAId: a.document.openings[0]!.id, openingBId: b.document.openings[0]!.id }).expect(201);
-    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: b.spaceId, spaceBId: a.spaceId }).expect(201);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'RAMP', spaceAId: b.spaceId, spaceBId: a.spaceId }).expect(201);
     await t.http().delete(`${api}/rooms/${b.id}`).set(bearer(u.accessToken)).expect(204);
     const h = await home(u, a.homeId);
     expect(h.spaces.map((s: { id: string }) => s.id)).toEqual([a.spaceId]);
@@ -413,7 +477,7 @@ describe('homes', () => {
     const b = await rect(u, 'B');
     await move(u, a.homeId, b.id, {}, 200);
     await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 3 }).expect(201);
-    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
+    await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'RAMP', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(201);
     const homeIds = [a.homeId, b.homeId];
     expect(await t.prisma.homeLevel.count({ where: { homeId: { in: homeIds } } })).toBe(2);
     await t.prisma.user.delete({ where: { id: u.id } });

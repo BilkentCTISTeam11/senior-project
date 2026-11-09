@@ -1,9 +1,10 @@
-import { ConnectionParamsSchema, type RoomDocument } from '@keyif/scene-schema';
+import { CONNECTION_PARAMS_MAX_BYTES, connectionParamsSchemaFor, StairParamsSchema, type RoomDocument } from '@keyif/scene-schema';
 
 /** P3-0 §5.5 limits per home, counting live rows. */
 export const HOME_LIMITS = { levels: 20, spaces: 200, connections: 600 } as const;
-/** Largest serialised `params` of a connection, bytes. */
-export const CONNECTION_PARAMS_MAX_BYTES = 4096;
+export { CONNECTION_PARAMS_MAX_BYTES };
+/** Smallest floor-height difference of a STAIR's two spaces, metres (P3-6 §5 R7). */
+export const STAIR_MIN_RISE = 0.1;
 export const DEFAULT_LEVEL_NAME = 'Zemin kat';
 
 export type ConnectionKindValue = 'DOOR' | 'OPENING' | 'STAIR' | 'RAMP' | 'LIFT';
@@ -29,13 +30,28 @@ export function connectionShapeError(input: ConnectionInput): string | null {
   }
   if (input.kind === 'STAIR') {
     if (b === null) return 'STAIR needs both spaces.';
-    if (input.params !== undefined && input.params !== null) return 'STAIR parameters are not supported yet.';
+    if (input.openingAId || input.openingBId) return 'STAIR takes no openings.';
   }
   if (input.params !== undefined && input.params !== null) {
     if (Buffer.byteLength(JSON.stringify(input.params), 'utf8') > CONNECTION_PARAMS_MAX_BYTES) return 'params is too large.';
-    if (!ConnectionParamsSchema.safeParse(input.params).success) return `params are not supported for ${input.kind}.`;
+    if (!connectionParamsSchemaFor(input.kind).safeParse(input.params).success)
+      return input.kind === 'STAIR' ? 'STAIR params are invalid.' : `params are not supported for ${input.kind}.`;
   }
   return null;
+}
+
+/** First problem of STAIR params with its zod field path (`steps.3.rise`), or null when valid (P3-6 §5 R6). */
+export function stairParamsIssue(params: unknown): { path: string; message: string } | null {
+  const result = StairParamsSchema.safeParse(params);
+  if (result.success) return null;
+  const issue = result.error.issues[0]!;
+  return { path: issue.path.join('.'), message: issue.message };
+}
+
+/** Orders a STAIR's two spaces by floor height: lower → A, upper → B. Returns null when the difference is too small. */
+export function orderStairSpaces<T extends { floorHeight: number }>(a: T, b: T): { lower: T; upper: T } | null {
+  if (Math.abs(a.floorHeight - b.floorHeight) < STAIR_MIN_RISE - 1e-9) return null;
+  return a.floorHeight < b.floorHeight ? { lower: a, upper: b } : { lower: b, upper: a };
 }
 
 /** Every opening id of a room document: wall openings and interior-wall (structure) openings. */

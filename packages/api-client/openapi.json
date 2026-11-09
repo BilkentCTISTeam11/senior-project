@@ -1479,7 +1479,8 @@
         "enum": [
           "OPENING_IN_USE",
           "OPENING_UNKNOWN",
-          "USER_EDITED"
+          "USER_EDITED",
+          "STAIR_FLOOR_HEIGHT"
         ],
         "type": "string"
       },
@@ -1968,7 +1969,7 @@
           },
           "params": {
             "additionalProperties": true,
-            "description": "Kind-specific; none accepted in P3-0",
+            "description": "Kind-specific: STAIR takes StairParams (scene-schema, P3-6; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (40 steps with full-precision floats fit). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height",
             "type": [
               "object",
               "null"
@@ -8409,6 +8410,32 @@
               "ACTIVE",
               "HIDDEN"
             ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateConnectionDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID. Omit to keep.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "spaceAId": {
+            "description": "Space A; the API re-orders the pair lower → A / upper → B by floor height",
+            "type": "string"
+          },
+          "spaceBId": {
+            "description": "Space B",
             "type": "string"
           }
         },
@@ -16449,6 +16476,58 @@
           }
         ],
         "summary": "Delete a connection",
+        "tags": [
+          "homes"
+        ]
+      },
+      "patch": {
+        "operationId": "HomesController_updateConnection_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED",
         "tags": [
           "homes"
         ]

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   compensateOriginShift,
-  ConnectionParamsSchema,
+  connectionParamsSchemaFor,
+  StairParamsSchema,
+  CONNECTION_PARAMS_MAX_BYTES,
   HomeSpaceTransformSchema,
   homeToSpace,
   rotateY,
@@ -99,8 +101,84 @@ describe('schemas', () => {
     expect(HomeSpaceTransformSchema.safeParse({ x: 0, z: 0, rotationY: 0, elevation: 501 }).success).toBe(false);
   });
 
-  it('accepts only empty connection params in P3-0', () => {
-    expect(ConnectionParamsSchema.safeParse({}).success).toBe(true);
-    expect(ConnectionParamsSchema.safeParse({ rise: 0.18 }).success).toBe(false);
+  it('keeps empty params for non-STAIR kinds', () => {
+    for (const kind of ['DOOR', 'OPENING', 'RAMP', 'LIFT'] as const) {
+      expect(connectionParamsSchemaFor(kind).safeParse({}).success).toBe(true);
+      expect(connectionParamsSchemaFor(kind).safeParse({ rise: 0.18 }).success).toBe(false);
+    }
+    expect(connectionParamsSchemaFor('STAIR')).toBe(StairParamsSchema);
+    expect(StairParamsSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('StairParamsSchema (P3-6 rev 2)', () => {
+  const straight = { version: 1, type: 'STRAIGHT', origin: [1, 2], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+  const ok = (v: unknown) => StairParamsSchema.safeParse(v).success;
+  const pathOf = (v: unknown) => {
+    const r = StairParamsSchema.safeParse(v);
+    return r.success ? null : r.error.issues[0]!.path.join('.');
+  };
+
+  it('accepts a straight stair and the full optional set', () => {
+    expect(ok(straight)).toBe(true);
+    expect(ok({ ...straight, bottomLanding: 2.65, topLanding: 1, nosing: 0.03, openRisers: false, wallSide: 'BOTH' })).toBe(true);
+  });
+
+  it('rejects unknown keys, a wrong version and totalRise', () => {
+    expect(ok({ ...straight, totalRise: 2.8 })).toBe(false);
+    expect(ok({ ...straight, version: 2 })).toBe(false);
+    expect(ok({ ...straight, extra: 1 })).toBe(false);
+  });
+
+  it('enforces ranges with the field path', () => {
+    expect(pathOf({ ...straight, width: 0.4 })).toBe('width');
+    expect(pathOf({ ...straight, width: 3.1 })).toBe('width');
+    expect(pathOf({ ...straight, riserCount: 1 })).toBe('riserCount');
+    expect(pathOf({ ...straight, riserCount: 41 })).toBe('riserCount');
+    expect(pathOf({ ...straight, riserCount: 5.5 })).toBe('riserCount');
+    expect(pathOf({ ...straight, treadDepth: 0.14 })).toBe('treadDepth');
+    expect(pathOf({ ...straight, direction: Infinity })).toBe('direction');
+    expect(pathOf({ ...straight, origin: [20_000, 0] })).toBe('origin.0');
+    expect(pathOf({ ...straight, landingDepth: 0.4 })).toBe('landingDepth');
+    expect(pathOf({ ...straight, flightGap: 0.6 })).toBe('flightGap');
+    expect(pathOf({ ...straight, bottomLanding: 5.1 })).toBe('bottomLanding');
+    expect(pathOf({ ...straight, topLanding: -1 })).toBe('topLanding');
+    expect(pathOf({ ...straight, nosing: 0.06 })).toBe('nosing');
+    expect(pathOf({ ...straight, wallSide: 'UP' })).toBe('wallSide');
+  });
+
+  it('L and U need turn and a flightSplit of 1 … riserCount − 1', () => {
+    for (const type of ['L', 'U'] as const) {
+      const base = { ...straight, type, riserCount: 10 };
+      expect(ok({ ...base, turn: 'LEFT', flightSplit: 5 })).toBe(true);
+      expect(pathOf({ ...base, flightSplit: 5 })).toBe('turn');
+      expect(pathOf({ ...base, turn: 'RIGHT' })).toBe('flightSplit');
+      expect(pathOf({ ...base, turn: 'RIGHT', flightSplit: 0 })).toBe('flightSplit');
+      expect(pathOf({ ...base, turn: 'RIGHT', flightSplit: 10 })).toBe('flightSplit');
+      expect(ok({ ...base, turn: 'RIGHT', flightSplit: 9 })).toBe(true);
+    }
+  });
+
+  it('steps are STRAIGHT only and range-checked', () => {
+    const steps = [{ rise: 0.3, going: 0.25 }, { rise: 0.19, going: 0.3, flatAfter: 1.82 }];
+    expect(ok({ ...straight, steps })).toBe(true);
+    expect(pathOf({ ...straight, type: 'L', turn: 'LEFT', flightSplit: 3, steps })).toBe('steps');
+    expect(ok({ ...straight, steps: [] })).toBe(false);
+    // The last riser has no tread: going is optional there, required before it.
+    expect(ok({ ...straight, steps: [{ rise: 0.2, going: 0.25 }, { rise: 0.2 }] })).toBe(true);
+    expect(ok({ ...straight, steps: [{ rise: 0.2 }] })).toBe(true);
+    expect(pathOf({ ...straight, steps: [{ rise: 0.2 }, { rise: 0.2 }] })).toBe('steps.0.going');
+    expect(pathOf({ ...straight, steps: [{ rise: 0.2, going: 0.25 }, { rise: 0.2, going: 0.9 }] })).toBe('steps.1.going');
+    expect(pathOf({ ...straight, steps: [{ rise: 0.04, going: 0.25 }] })).toBe('steps.0.rise');
+    expect(pathOf({ ...straight, steps: [{ rise: 0.2, going: 0.7 }] })).toBe('steps.0.going');
+    expect(pathOf({ ...straight, steps: [{ rise: 0.2, going: 0.25, flatAfter: 11 }] })).toBe('steps.0.flatAfter');
+    expect(ok({ ...straight, steps: Array.from({ length: 41 }, () => ({ rise: 0.2, going: 0.25 })) })).toBe(false);
+  });
+
+  it('a maximal stair stays under the 4 kB params limit', () => {
+    const steps = Array.from({ length: 40 }, () => ({ rise: 0.123456789, going: 0.234567891, flatAfter: 1.234567891 }));
+    const full = { ...straight, riserCount: 40, bottomLanding: 2.123456789, topLanding: 1.123456789, nosing: 0.0123456, openRisers: true, wallSide: 'BOTH', steps };
+    expect(ok(full)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(full), 'utf8')).toBeLessThanOrEqual(CONNECTION_PARAMS_MAX_BYTES);
   });
 });

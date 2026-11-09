@@ -2540,7 +2540,8 @@ export interface paths {
         delete: operations["HomesController_removeConnection_v1"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_updateConnection_v1"];
         trace?: never;
     };
     "/api/v1/homes/{id}/levels": {
@@ -4835,7 +4836,7 @@ export interface components {
          * @description Clients must tolerate codes added later (log and ignore)
          * @enum {string}
          */
-        CaptureSkippedCode: "OPENING_IN_USE" | "OPENING_UNKNOWN" | "USER_EDITED";
+        CaptureSkippedCode: "OPENING_IN_USE" | "OPENING_UNKNOWN" | "USER_EDITED" | "STAIR_FLOOR_HEIGHT";
         /**
          * @description Clients must tolerate kinds added later
          * @enum {string}
@@ -4971,7 +4972,7 @@ export interface components {
             /** @description Opening id in room A: openings[] or structureOpenings[] */
             openingAId?: string | null;
             openingBId?: string | null;
-            /** @description Kind-specific; none accepted in P3-0 */
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (40 steps with full-precision floats fit). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
             params?: {
                 [key: string]: unknown;
             } | null;
@@ -6681,6 +6682,21 @@ export interface components {
             slug?: string;
             /** @enum {string} */
             status?: "ACTIVE" | "HIDDEN";
+        };
+        UpdateConnectionDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID. Omit to keep. */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Space A; the API re-orders the pair lower → A / upper → B by floor height */
+            spaceAId?: string;
+            /** @description Space B */
+            spaceBId?: string;
         };
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
@@ -11057,6 +11073,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    HomesController_updateConnection_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
             };
         };
     };

@@ -78,6 +78,11 @@ export function connectionKey(c: ConnectionShape): string {
   return `${c.kind}#${sides.join('#')}`;
 }
 
+/** Order-free identity of a space pair (P3-6 R5: a USER stair blocks the layout's stair between the same two spaces). */
+export function unorderedPair(a: string, b: string | null): string {
+  return [a, b ?? ''].sort().join('#');
+}
+
 /**
  * Declarative diff of CAPTURE connections (§5.3 step 3): existing rows whose key is desired are kept (one per key; a
  * duplicate row is removed), the others are removed, and desired keys without a row are inserted once, in body order.

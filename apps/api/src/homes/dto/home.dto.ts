@@ -119,8 +119,28 @@ export class CreateConnectionDto extends BaseUpdatedAtDto {
   @IsString()
   @Length(1, 64)
   openingBId?: string | null;
-  @ApiPropertyOptional({ type: 'object', additionalProperties: true, nullable: true, description: 'Kind-specific; none accepted in P3-0' })
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, nullable: true, description: 'Kind-specific: STAIR takes StairParams (scene-schema, P3-6; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (40 steps with full-precision floats fit). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height' })
   @IsOptional()
   @IsObject()
   params?: Record<string, unknown> | null;
+}
+
+export class UpdateConnectionDto extends BaseUpdatedAtDto {
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    description: 'STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID. Omit to keep.',
+  })
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, unknown> | null;
+  @ApiPropertyOptional({ description: 'Space A; the API re-orders the pair lower → A / upper → B by floor height' })
+  @IsOptional()
+  @IsUUID()
+  spaceAId?: string;
+  @ApiPropertyOptional({ description: 'Space B' })
+  @IsOptional()
+  @IsUUID()
+  spaceBId?: string;
 }

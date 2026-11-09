@@ -3,10 +3,10 @@ import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { ConnectionSource, Prisma, type HomeLevel } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService, type RoomView } from '../../rooms/rooms.service';
-import { connectionShapeError, HOME_LIMITS, openingIdsOf } from '../homes.rules';
+import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
 import { HomesService, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
 import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
-import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, type LevelLike } from './home-capture.rules';
+import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, unorderedPair, type LevelLike } from './home-capture.rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -21,7 +21,7 @@ export interface CaptureHomeRoomView {
 export interface CaptureSkippedView {
   kind: 'connection' | 'space';
   ref: string;
-  code: 'OPENING_IN_USE' | 'OPENING_UNKNOWN' | 'USER_EDITED';
+  code: 'OPENING_IN_USE' | 'OPENING_UNKNOWN' | 'USER_EDITED' | 'STAIR_FLOOR_HEIGHT';
 }
 
 export type CaptureLayoutView = HomeDetailView & { skipped: CaptureSkippedView[] };
@@ -188,7 +188,7 @@ export class HomeCaptureService {
       }
 
       // 3. Diff CAPTURE connections; USER rows are never touched and keep their openings in use.
-      const desired = dto.connections.map((c, index) => ({
+      const allDesired = dto.connections.map((c, index) => ({
         index,
         kind: c.kind,
         spaceAId: byKey.get(c.a.captureKey)!.id,
@@ -196,10 +196,23 @@ export class HomeCaptureService {
         spaceBId: byKey.get(c.b.captureKey)!.id as string | null,
         openingBId: c.b.openingId ?? null,
       }));
-      for (const d of desired) {
+      for (const d of allDesired) {
         const shape = connectionShapeError(d);
         if (shape) throw new BadRequestException({ code: 'CONNECTION_INVALID', message: shape, details: { ref: `connections[${d.index}]` } });
       }
+      // P3-6 R5: a stair the user edited (or added) between the same two spaces is never replaced; the layout's one is skipped.
+      const userStairs = allDesired.some((d) => d.kind === 'STAIR')
+        ? await tx.homeConnection.findMany({
+            where: { homeId, source: ConnectionSource.USER, kind: 'STAIR' },
+            select: { spaceAId: true, spaceBId: true },
+          })
+        : [];
+      const userPairs = new Set(userStairs.map((c) => unorderedPair(c.spaceAId, c.spaceBId)));
+      const desired = allDesired.filter((d) => {
+        if (d.kind !== 'STAIR' || !userPairs.has(unorderedPair(d.spaceAId, d.spaceBId))) return true;
+        skipped.push({ kind: 'connection', ref: `connections[${d.index}]`, code: 'USER_EDITED' });
+        return false;
+      });
       const existing = await tx.homeConnection.findMany({
         where: { homeId, source: ConnectionSource.CAPTURE },
         select: { id: true, kind: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
@@ -220,7 +233,24 @@ export class HomeCaptureService {
         const roomOf = new Map(rows.map((r) => [r.id, r.roomId]));
         const geometry = await roomGeometries(tx, [...new Set(diff.insert.flatMap((d) => [roomOf.get(d.spaceAId)!, roomOf.get(d.spaceBId!)!]))]);
         const create: Prisma.HomeConnectionCreateManyInput[] = [];
+        // P3-6 R7: floor heights after step 2 (the placements above may have moved a space to another level).
+        const floorHeight = new Map<string, number>();
+        const stairSpaces = [...new Set(diff.insert.filter((d) => d.kind === 'STAIR').flatMap((d) => [d.spaceAId, d.spaceBId!]))];
+        if (stairSpaces.length > 0)
+          for (const sp of await tx.homeSpace.findMany({ where: { id: { in: stairSpaces } }, select: { id: true, elevation: true, level: { select: { elevation: true } } } }))
+            floorHeight.set(sp.id, sp.level.elevation + sp.elevation);
         for (const d of diff.insert) {
+          let spaceAId = d.spaceAId;
+          let spaceBId = d.spaceBId;
+          if (d.kind === 'STAIR') {
+            const pair = orderStairSpaces({ id: d.spaceAId, floorHeight: floorHeight.get(d.spaceAId)! }, { id: d.spaceBId!, floorHeight: floorHeight.get(d.spaceBId!)! });
+            if (!pair) {
+              skipped.push({ kind: 'connection', ref: `connections[${d.index}]`, code: 'STAIR_FLOOR_HEIGHT' });
+              continue;
+            }
+            spaceAId = pair.lower.id;
+            spaceBId = pair.upper.id;
+          }
           const sides = ([[d.spaceAId, d.openingAId], [d.spaceBId!, d.openingBId]] as const)
             .filter((side): side is readonly [string, string] => side[1] !== null);
           let code: CaptureSkippedView['code'] | null = null;
@@ -241,8 +271,8 @@ export class HomeCaptureService {
           create.push({
             homeId,
             kind: d.kind,
-            spaceAId: d.spaceAId,
-            spaceBId: d.spaceBId,
+            spaceAId,
+            spaceBId,
             openingAId: d.openingAId,
             openingBId: d.openingBId,
             source: ConnectionSource.CAPTURE,

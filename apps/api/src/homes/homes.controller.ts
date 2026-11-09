@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse,
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateHomeDto, UpdateLevelDto, UpdateSpaceDto } from './dto/home.dto';
+import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdateSpaceDto } from './dto/home.dto';
 import { HomeDetailResponse, HomeSummaryResponse } from './dto/home.response';
 import { HomesService } from './homes.service';
 
@@ -92,6 +92,20 @@ export class HomesController {
   @ApiCreatedResponse({ type: HomeDetailResponse })
   addConnection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateConnectionDto) {
     return this.homes.addConnection(user.id, id, dto);
+  }
+
+  @Patch(':id/connections/:connectionId')
+  @ApiOperation({
+    summary: 'Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED',
+  })
+  @ApiOkResponse({ type: HomeDetailResponse })
+  updateConnection(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('connectionId', ParseUUIDPipe) connectionId: string,
+    @Body() dto: UpdateConnectionDto,
+  ) {
+    return this.homes.updateConnection(user.id, id, connectionId, dto);
   }
 
   @Delete(':id/connections/:connectionId')

@@ -1345,7 +1345,7 @@ model HomeConnection {
   openingBId String?        @map("opening_b_id")
   /// An opening it referenced was removed by a room edit.
   stale      Boolean        @default(false)
-  /// Kind-specific, zod-validated, <= 4 kB; STAIR params arrive in P3-6.
+  /// Kind-specific, zod-validated, <= 4 kB: STAIR takes StairParams (scene-schema, P3-6), every other kind none.
   params     Json?
   /// P3-2: CAPTURE rows are owned by the capture layout (diffed there); USER rows are never touched by it.
   source     ConnectionSource @default(USER)

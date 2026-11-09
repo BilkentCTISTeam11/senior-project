@@ -19,7 +19,7 @@ export class CaptureSkippedResponse implements CaptureSkippedView {
   @ApiProperty({ enum: ['connection', 'space'], enumName: 'CaptureSkippedKind', description: 'Clients must tolerate kinds added later' })
   kind!: CaptureSkippedView['kind'];
   @ApiProperty({ description: 'space: its captureKey; connection: "connections[<index in the body>]"' }) ref!: string;
-  @ApiProperty({ enum: ['OPENING_IN_USE', 'OPENING_UNKNOWN', 'USER_EDITED'], enumName: 'CaptureSkippedCode', description: 'Clients must tolerate codes added later (log and ignore)' })
+  @ApiProperty({ enum: ['OPENING_IN_USE', 'OPENING_UNKNOWN', 'USER_EDITED', 'STAIR_FLOOR_HEIGHT'], enumName: 'CaptureSkippedCode', description: 'Clients must tolerate codes added later (log and ignore)' })
   code!: CaptureSkippedView['code'];
 }
 
