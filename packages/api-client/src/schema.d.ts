@@ -4972,7 +4972,7 @@ export interface components {
             /** @description Opening id in room A: openings[] or structureOpenings[] */
             openingAId?: string | null;
             openingBId?: string | null;
-            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (40 steps with full-precision floats fit). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1 or 2, v2 adds landing/well/railings per P3-6e; invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (40 steps with full-precision floats and every v2 field fit; measured 3642 bytes). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
             params?: {
                 [key: string]: unknown;
             } | null;

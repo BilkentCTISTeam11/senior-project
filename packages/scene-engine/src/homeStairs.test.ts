@@ -111,7 +111,7 @@ describe('homePlan stairs: break line (R1)', () => {
 
 describe('homeStairs validity and links', () => {
   it('invalid or malformed params are omitted without throwing', () => {
-    const bad: unknown[] = [null, undefined, {}, 'x', 7, { ...params, version: 2 }, { ...params, width: -1 }, { ...params, extra: 1 }, { ...params, type: 'L' }];
+    const bad: unknown[] = [null, undefined, {}, 'x', 7, { ...params, version: 3 }, { ...params, width: -1 }, { ...params, extra: 1 }, { ...params, type: 'L' }];
     for (const p of bad) {
       const inp = input([stairConn(p)]);
       expect(() => homePlan(inp, 'L0')).not.toThrow();

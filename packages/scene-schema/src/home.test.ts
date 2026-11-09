@@ -4,6 +4,7 @@ import {
   connectionParamsSchemaFor,
   StairParamsSchema,
   CONNECTION_PARAMS_MAX_BYTES,
+  normalizeStairParams,
   HomeSpaceTransformSchema,
   homeToSpace,
   rotateY,
@@ -126,7 +127,8 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
 
   it('rejects unknown keys, a wrong version and totalRise', () => {
     expect(ok({ ...straight, totalRise: 2.8 })).toBe(false);
-    expect(ok({ ...straight, version: 2 })).toBe(false);
+    expect(ok({ ...straight, version: 3 })).toBe(false);
+    expect(ok({ ...straight, version: 2 })).toBe(true);
     expect(ok({ ...straight, extra: 1 })).toBe(false);
   });
 
@@ -180,5 +182,126 @@ describe('StairParamsSchema (P3-6 rev 2)', () => {
     const full = { ...straight, riserCount: 40, bottomLanding: 2.123456789, topLanding: 1.123456789, nosing: 0.0123456, openRisers: true, wallSide: 'BOTH', steps };
     expect(ok(full)).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(full), 'utf8')).toBeLessThanOrEqual(CONNECTION_PARAMS_MAX_BYTES);
+  });
+
+  describe('P3-6e v2 fields', () => {
+    const U = { ...straight, version: 2, type: 'U', riserCount: 16, turn: 'LEFT', flightSplit: 8, flightGap: 0.3 };
+    const L = { ...straight, version: 2, type: 'L', riserCount: 12, turn: 'RIGHT', flightSplit: 6 };
+    const rail = { kind: 'BALUSTER', height: 0.95, spacing: 0.1 };
+    const railings = { inner: rail, outer: { kind: 'GLASS', height: 1.2 }, edgeHeight: 1.15, wallHandrail: 'BOTH', newel: { at: 'START_TURNS', finial: 'BALL' }, stairwellGuard: true };
+
+    it('accepts every new field on its stair type', () => {
+      expect(ok({ ...L, landing: { kind: 'WINDERS', winderCount: 3, innerRadius: 0.2 }, railings })).toBe(true);
+      expect(ok({ ...U, landing: { kind: 'WINDERS', winderCount: 4 }, well: { mode: 'COLUMN', column: { shape: 'ROUND', size: 0.2 } }, railings })).toBe(true);
+      expect(ok({ ...U, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } } })).toBe(true);
+      expect(ok({ ...U, well: { mode: 'INFILL', infill: { kind: 'FULL' } } })).toBe(true);
+      expect(ok({ ...U, well: { mode: 'OPEN' } })).toBe(true);
+      expect(ok({ ...straight, version: 2, railings })).toBe(true);
+    });
+
+    it('v1 params stay valid but may not carry v2 fields', () => {
+      expect(ok(straight)).toBe(true);
+      expect(pathOf({ ...straight, railings })).toBe('railings');
+      expect(pathOf({ ...L, version: 1, landing: { kind: 'WINDERS' } })).toBe('landing');
+    });
+
+    it('winders only on L/U, U winders need flightGap >= 0.20', () => {
+      expect(pathOf({ ...straight, version: 2, landing: { kind: 'WINDERS' } })).toBe('landing.kind');
+      expect(pathOf({ ...U, flightGap: 0.1, landing: { kind: 'WINDERS' } })).toBe('flightGap');
+      expect(pathOf({ ...U, flightGap: undefined, landing: { kind: 'WINDERS' } })).toBe('flightGap');
+      expect(ok({ ...U, flightGap: 0.2, landing: { kind: 'WINDERS' } })).toBe(true);
+      expect(ok({ ...L, landing: { kind: 'LANDING' } })).toBe(true);
+      expect(pathOf({ ...L, landing: { kind: 'WINDERS', winderCount: 5 } })).toBe('landing.winderCount');
+      expect(pathOf({ ...L, landing: { kind: 'WINDERS', winderCount: 1 } })).toBe('landing.winderCount');
+      expect(pathOf({ ...L, landing: { kind: 'WINDERS', innerRadius: 0.05 } })).toBe('landing.innerRadius');
+      expect(pathOf({ ...L, landing: { kind: 'WINDERS', innerRadius: 0.5 } })).toBe('landing.innerRadius');
+    });
+
+    it('a well needs a U stair with a gap; column < gap; infill height by kind', () => {
+      expect(pathOf({ ...L, well: { mode: 'OPEN' } })).toBe('well.mode');
+      expect(pathOf({ ...straight, version: 2, well: { mode: 'OPEN' } })).toBe('well.mode');
+      expect(pathOf({ ...U, flightGap: 0, well: { mode: 'OPEN' } })).toBe('well.mode');
+      expect(pathOf({ ...U, flightGap: undefined, well: { mode: 'OPEN' } })).toBe('well.mode');
+      expect(pathOf({ ...U, flightGap: 0.2, well: { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.2 } } })).toBe('well.column.size');
+      expect(pathOf({ ...U, well: { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.05 } } })).toBe('well.column.size');
+      expect(pathOf({ ...U, well: { mode: 'COLUMN' } })).toBe('well.column');
+      expect(pathOf({ ...U, well: { mode: 'OPEN', column: { shape: 'SQUARE', size: 0.2 } } })).toBe('well.column');
+      expect(pathOf({ ...U, well: { mode: 'INFILL' } })).toBe('well.infill');
+      expect(pathOf({ ...U, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL' } } })).toBe('well.infill.height');
+      expect(pathOf({ ...U, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 1.3 } } })).toBe('well.infill.height');
+      expect(pathOf({ ...U, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.2 } } })).toBe('well.infill.height');
+    });
+
+    it('railing ranges by role', () => {
+      const r = (x: object) => pathOf({ ...straight, version: 2, railings: x });
+      expect(r({ inner: { kind: 'BAR', height: 0.89 } })).toBe('railings.inner.height');
+      expect(r({ outer: { kind: 'BAR', height: 1.31 } })).toBe('railings.outer.height');
+      expect(r({ outer: { kind: 'BAR', spacing: 0.07 } })).toBe('railings.outer.spacing');
+      expect(r({ outer: { kind: 'BAR', spacing: 0.16 } })).toBe('railings.outer.spacing');
+      expect(r({ edgeHeight: 1.05 })).toBe('railings.edgeHeight');
+      expect(r({ edgeHeight: 1.35 })).toBe('railings.edgeHeight');
+      expect(r({ wallHandrail: 'UP' })).toBe('railings.wallHandrail');
+      expect(r({ newel: { at: 'MID' } })).toBe('railings.newel.at');
+      expect(r({ hasLift: true })).toBe('railings');
+    });
+
+    it('normalizeStairParams reads v1 as v2 with defaults and is pure', () => {
+      const parsed = StairParamsSchema.parse(straight);
+      const n = normalizeStairParams(parsed);
+      expect(parsed.version).toBe(1);
+      expect(n.version).toBe(2);
+      expect(n.landing).toEqual({ kind: 'LANDING', winderCount: 3, innerRadius: 0.15 });
+      expect(n.well).toEqual({ mode: 'OPEN' });
+      expect(n.railings).toEqual({
+        inner: { kind: 'NONE', height: 0.9, spacing: 0.12 },
+        outer: { kind: 'NONE', height: 0.9, spacing: 0.12 },
+        edgeHeight: 1.1,
+        wallHandrail: 'NONE',
+        newel: { at: 'NONE', finial: 'FLAT' },
+        stairwellGuard: true,
+      });
+      expect(n.width).toBe(straight.width);
+      const set = normalizeStairParams(StairParamsSchema.parse({ ...L, landing: { kind: 'WINDERS' }, railings: { outer: { kind: 'GLASS' }, newel: { at: 'START' } } }));
+      expect(set.landing).toEqual({ kind: 'WINDERS', winderCount: 3, innerRadius: 0.15 });
+      expect(set.railings.outer).toEqual({ kind: 'GLASS', height: 0.9, spacing: 0.12 });
+      expect(set.railings.newel).toEqual({ at: 'START', finial: 'FLAT' });
+      expect(normalizeStairParams(n)).toEqual(n);
+    });
+
+    it('worst-case size: 40 steps with every field that can coexist stays under the limit (mm-rounded and full precision)', () => {
+      const fullRailings = {
+        inner: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123 },
+        outer: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123 },
+        edgeHeight: 1.2345678901234,
+        wallHandrail: 'BOTH',
+        newel: { at: 'START_TURNS', finial: 'BALL' },
+        stairwellGuard: true,
+      };
+      const make = (round: (n: number) => number) => ({
+        ...straight,
+        version: 2,
+        riserCount: 40,
+        origin: [round(123.4567890123), round(-123.4567890123)],
+        direction: round(3.1234567890123),
+        bottomLanding: round(2.1234567890123),
+        topLanding: round(1.1234567890123),
+        nosing: round(0.0123456789),
+        openRisers: true,
+        wallSide: 'BOTH',
+        steps: Array.from({ length: 40 }, () => ({ rise: round(0.1234567890123), going: round(0.2345678901234), flatAfter: round(1.2345678901234) })),
+        railings: fullRailings,
+      });
+      const mm = (n: number) => Math.round(n * 1000) / 1000;
+      const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');
+      for (const p of [make(mm), make((n) => n)]) {
+        expect(ok(p)).toBe(true);
+        expect(bytes(p)).toBeLessThanOrEqual(CONNECTION_PARAMS_MAX_BYTES);
+      }
+      // Winders / well cannot coexist with steps (L/U have none); the biggest L/U stair is far smaller.
+      const bigU = { ...U, landing: { kind: 'WINDERS', winderCount: 4 }, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 1.1234567890123, handrailOnTop: true } }, railings: fullRailings };
+      expect(ok(bigU)).toBe(true);
+      expect(bytes(bigU)).toBeLessThan(1500);
+      // Measured 2026-11-09: mm-rounded 2391 B, full precision 3642 B, biggest L/U 576 B: the 4096 limit stays.
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HomePlanInput } from './homePlan';
 import {
-  createStairEditorState, stairEditorDirty, stairEditorDuplicatePair, stairEditorPlacement, stairEditorReducer,
+  createStairEditorState, stairEditorDirty, stairEditorReadOnly, stairEditorDuplicatePair, stairEditorPlacement, stairEditorReducer,
   stairEditorRise, stairEditorSavePayload, stairEditorStepsSum, stairEditorValidation, stairEditorWarnings,
   type StairEditorAction, type StairEditorContext, type StairEditorState,
 } from './stairEditor';
@@ -47,6 +47,46 @@ describe('createStairEditorState', () => {
     const s = createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
     expect(s.draft.origin).toEqual([0.4, 0.5]);
     expect(stairEditorDirty(s)).toBe(false);
+  });
+});
+
+describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
+  const c = ctx();
+  const open = (params: unknown) => createStairEditorState(c, { connection: { id: 'c1', spaceAId: 'a', spaceBId: 'b', params } });
+  const v1 = { version: 1, type: 'STRAIGHT', origin: [0.4, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
+  it('a newer version opens read-only with NEWER_VERSION; the stored row is kept untouched', () => {
+    const params = { ...v1, version: 3, futureField: { a: 1 } };
+    const s = open(params);
+    expect(s.readOnly).toBe(true);
+    expect(stairEditorReadOnly(s)).toEqual({ reason: 'NEWER_VERSION' });
+    expect(s.stored!.params).toBe(params);
+    expect(stairEditorDirty(s)).toBe(false);
+    expect(stairEditorSavePayload(s, c)).toBeNull();
+  });
+  it('invalid params open read-only with INVALID, not on defaults', () => {
+    for (const params of [{ ...v1, width: 9 }, { foo: 1 }, 'x', 5, []]) {
+      const s = open(params);
+      expect(stairEditorReadOnly(s)).toEqual({ reason: 'INVALID' });
+      expect(s.stored!.params).toEqual(params);
+    }
+  });
+  it('the reducer ignores every edit, including reset and setSpaces', () => {
+    const s = open({ ...v1, version: 3 });
+    const actions: StairEditorAction[] = [
+      { type: 'setWidth', value: 1.2 }, { type: 'setType', value: 'U' }, { type: 'nudge', dx: 1, dz: 0 }, { type: 'reset' },
+      { type: 'setSpaces', lowerSpaceId: null, upperSpaceId: null }, { type: 'fit' }, { type: 'flip' },
+    ];
+    for (const a of actions) expect(stairEditorReducer(s, a, c)).toBe(s);
+  });
+  it('null / missing params still get defaults and are editable; valid v1 and v2 params are editable', () => {
+    expect(stairEditorReadOnly(open(null))).toBeNull();
+    expect(stairEditorReadOnly(open(undefined))).toBeNull();
+    expect(stairEditorReadOnly(open(v1))).toBeNull();
+    const v2 = open({ ...v1, version: 2, railings: { edgeHeight: 1.2 } });
+    expect(stairEditorReadOnly(v2)).toBeNull();
+    expect(v2.draft.railings).toEqual({ edgeHeight: 1.2 });
+    expect(run(v2, c, { type: 'setWidth', value: 1 }).draft.width).toBe(1);
+    expect(stairEditorReadOnly(fresh(c))).toBeNull();
   });
 });
 

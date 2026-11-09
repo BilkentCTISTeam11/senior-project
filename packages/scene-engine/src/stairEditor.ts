@@ -33,7 +33,15 @@ export interface StairEditorState {
   /** The connection being edited; null for a new stair. */
   connectionId: string | null;
   stored: StairEditorStored | null;
+  /**
+   * Set when the stored params exist but this reader cannot parse them (P3-6e R4): the draft is then only a
+   * placeholder, every edit is ignored and nothing can be saved, so the stored row is never overwritten.
+   */
+  readOnly?: true;
+  /** Why `readOnly`: params of a newer schema version, or params that are invalid. */
+  readOnlyReason?: StairEditorReadOnlyReason;
 }
+export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
 export type StairEditorContext = HomePlanInput;
 
 export type StairStepPatch = { rise?: number; going?: number | null; flatAfter?: number | null };
@@ -137,7 +145,17 @@ export function createStairEditorState(ctx: StairEditorContext, init: StairEdito
   if (parsed?.success) return { ...base, draft: parsed.data, stored };
   const rise = stairEditorRise({ ...base, draft: defaultStairParams('STRAIGHT', 0), stored }, ctx);
   const draft = defaultStairParams('STRAIGHT', rise ? rise.rise : 2.8);
-  return placeDefault({ ...base, draft, stored }, ctx);
+  const placed = placeDefault({ ...base, draft, stored }, ctx);
+  // Stored params that do not parse are kept as they are: read-only, never replaced by defaults (null params still get defaults).
+  if (c && c.params !== null && c.params !== undefined) return { ...placed, readOnly: true, readOnlyReason: newerVersion(c.params) ? 'NEWER_VERSION' : 'INVALID' };
+  return placed;
+}
+
+/** The highest StairParams `version` this reader understands. */
+const STAIR_PARAMS_VERSION = 2;
+function newerVersion(params: unknown): boolean {
+  const v = typeof params === 'object' && params !== null ? (params as { version?: unknown }).version : undefined;
+  return typeof v === 'number' && v > STAIR_PARAMS_VERSION;
 }
 
 // ---- reducer -------------------------------------------------------------------------------------------------------
@@ -150,6 +168,7 @@ const clampStep = (s: StairStep): StairStep => {
 };
 
 export function stairEditorReducer(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
+  if (state.readOnly) return state; // params this reader cannot parse: no edit (not even reset) may replace them
   const d = state.draft;
   const { lowerY, upperY } = heights(state, ctx);
   const withDraft = (draft: StairParams): StairEditorState => ({ ...state, draft });
@@ -291,11 +310,17 @@ function stable(v: unknown): string {
  * the spaces differ from the stored row (changing a value and changing it back is not dirty).
  */
 export function stairEditorDirty(state: StairEditorState): boolean {
+  if (state.readOnly) return false;
   const s = state.stored;
   if (s === null || s.params === null) return true;
   if (s.lowerSpaceId !== state.lowerSpaceId || s.upperSpaceId !== state.upperSpaceId) return true;
   const parsed = StairParamsSchema.safeParse(s.params);
   return !parsed.success || stable(parsed.data) !== stable(state.draft);
+}
+
+/** Null when editable; otherwise why the stored params are shown read-only (P3-6e R4). */
+export function stairEditorReadOnly(state: StairEditorState): { reason: StairEditorReadOnlyReason } | null {
+  return state.readOnly ? { reason: state.readOnlyReason ?? 'INVALID' } : null;
 }
 
 export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT';

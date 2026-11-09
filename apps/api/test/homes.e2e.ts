@@ -337,6 +337,93 @@ describe('homes', () => {
     await patch(stairId, { params }, mine.homeId, other.accessToken).expect(404);
   });
 
+
+  it('P3-6e stairs v2: landing, well and railings fields, v1 still accepted, invalid combinations, size', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    await move(u, a.homeId, b.id, {}, 200);
+    const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
+      .find((l: { elevation: number }) => l.elevation === 2.8);
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
+    const base = { origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 };
+    const v1 = { ...base, version: 1, type: 'STRAIGHT' };
+    const railings = {
+      inner: { kind: 'BALUSTER', height: 0.95, spacing: 0.1 },
+      outer: { kind: 'GLASS', height: 1.2 },
+      edgeHeight: 1.15,
+      wallHandrail: 'BOTH',
+      newel: { at: 'START_TURNS', finial: 'BALL' },
+      stairwellGuard: true,
+    };
+    const uStair = { ...base, version: 2, type: 'U', turn: 'LEFT', flightSplit: 8, flightGap: 0.3 };
+    const lStair = { ...base, version: 2, type: 'L', turn: 'RIGHT', flightSplit: 8 };
+    const post = (params: unknown) => t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params });
+    const patch = (id: string, params: unknown) => t.http().patch(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).send({ params });
+    const del = (id: string) => t.http().delete(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).expect(204);
+    const invalid = async (params: unknown, path: string) => expect((await post(params).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path } });
+
+    // v1 is still accepted and stored as sent (no silent upgrade); each new field is accepted on create.
+    const created = (await post(v1).expect(201)).body;
+    const id = created.connections[0].id;
+    expect(created.connections[0].params).toEqual(v1);
+    // PATCH to every v2 shape in turn, reading the stored params back unchanged.
+    const accepted = [
+      { ...lStair, landing: { kind: 'WINDERS', winderCount: 3, innerRadius: 0.2 }, railings },
+      { ...uStair, landing: { kind: 'WINDERS', winderCount: 4 }, well: { mode: 'COLUMN', column: { shape: 'ROUND', size: 0.2 } }, railings },
+      { ...uStair, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL', height: 0.9, handrailOnTop: true } } },
+      { ...uStair, well: { mode: 'INFILL', infill: { kind: 'FULL' } } },
+      { ...uStair, well: { mode: 'OPEN' }, landing: { kind: 'LANDING' } },
+      { ...base, version: 2, type: 'STRAIGHT', railings },
+    ];
+    for (const params of accepted) {
+      const res = (await patch(id, params).expect(200)).body;
+      expect(res.connections[0].params).toEqual(params);
+    }
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(accepted[accepted.length - 1]);
+    // Going back to v1 params is accepted too.
+    await patch(id, v1).expect(200);
+    await del(id);
+
+    // Invalid combinations: 422 STAIR_PARAMS with the field path (create and PATCH).
+    await invalid({ ...base, version: 2, type: 'STRAIGHT', landing: { kind: 'WINDERS' } }, 'landing.kind');
+    await invalid({ ...uStair, flightGap: 0.1, landing: { kind: 'WINDERS' } }, 'flightGap');
+    await invalid({ ...lStair, well: { mode: 'OPEN' } }, 'well.mode');
+    await invalid({ ...uStair, well: { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.3 } } }, 'well.column.size');
+    await invalid({ ...uStair, flightGap: 0.2, well: { mode: 'COLUMN', column: { shape: 'SQUARE', size: 0.35 } } }, 'well.column.size');
+    await invalid({ ...uStair, well: { mode: 'INFILL', infill: { kind: 'LOW_WALL' } } }, 'well.infill.height');
+    await invalid({ ...uStair, railings: { edgeHeight: 1.0 } }, 'railings.edgeHeight');
+    await invalid({ ...uStair, railings: { outer: { kind: 'BAR', height: 1.4 } } }, 'railings.outer.height');
+    await invalid({ ...uStair, railings: { hasLift: true } }, 'railings');
+    await invalid({ ...v1, railings }, 'railings');
+    await invalid({ ...v1, version: 3 }, 'version');
+    const ok = (await post(v1).expect(201)).body.connections[0].id;
+    expect((await patch(ok, { ...uStair, landing: { kind: 'WINDERS' }, flightGap: 0.05 }).expect(422)).body).toMatchObject({ code: 'STAIR_PARAMS', details: { path: 'flightGap' } });
+    expect((await home(u, a.homeId)).connections[0].params).toEqual(v1); // the failed PATCH wrote nothing
+    await del(ok);
+
+    // Size: a 40-step stair with full-precision floats and the full railings fits; padding past 4096 bytes is 400.
+    const f = (n: number) => n;
+    const steps = Array.from({ length: 40 }, () => ({ rise: f(0.1234567890123), going: f(0.2345678901234), flatAfter: f(1.2345678901234) }));
+    const big = {
+      ...v1,
+      version: 2,
+      riserCount: 40,
+      origin: [123.4567890123, -123.4567890123],
+      direction: 3.1234567890123,
+      bottomLanding: 2.1234567890123,
+      topLanding: 1.1234567890123,
+      nosing: 0.0123456789,
+      wallSide: 'BOTH',
+      openRisers: true,
+      steps,
+      railings: { ...railings, inner: { kind: 'BALUSTER', height: 1.2345678901234, spacing: 0.1234567890123 }, outer: { kind: 'GLASS', height: 1.2345678901234, spacing: 0.1234567890123 }, edgeHeight: 1.2345678901234 },
+    };
+    expect(Buffer.byteLength(JSON.stringify(big), 'utf8')).toBeLessThanOrEqual(4096);
+    const bigId = (await post(big).expect(201)).body.connections[0].id;
+    await del(bigId);
+    expect((await post({ ...big, pad: 'y'.repeat(600) }).expect(400)).body.code).toBe('CONNECTION_INVALID');
+  });
   it('enforces the per-home limits with 422 HOME_LIMIT', async () => {
     const u = await premium();
     const a = await rect(u, 'A');
