@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
 import type * as CatalogApi from '../catalog/catalog.api';
 import type * as CreditsApi from '../catalog/credits.api';
+import { useLocationStore } from '../geo/location.store';
 import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,6 +20,15 @@ const scene = vi.hoisted(() => ({
   textures: [] as CreditsApi.TextureCredit[],
   placeholder: false,
   modular: null as { systemId: string; slug: string; name: string } | null,
+  locations: [] as {
+    id: string;
+    name: string;
+    address: string;
+    city: string;
+    district: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  }[],
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
@@ -99,7 +109,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
         companyName: 'Renoda Açık Katalog',
         averageRating: 0,
         ratingCount: 0,
-        locations: [],
+        locations: scene.locations,
         contactPrefs: scene.noPrefs
           ? undefined
           : { inquiry: scene.inquiry, directions: true, website: true },
@@ -134,6 +144,77 @@ afterEach(async () => {
     container.remove();
   }
   scene.placeholder = false;
+  scene.locations = [];
+  useLocationStore.setState({ city: null, district: null, source: null, autoAttempted: false });
+});
+
+it('shows a labelled map button and deep-links to the coordinate store in the chosen city', async () => {
+  scene.locations = [
+    {
+      id: 'ankara-store',
+      name: 'Ankara',
+      address: 'A',
+      city: 'Ankara',
+      district: null,
+      latitude: 39.9,
+      longitude: 32.8,
+    },
+    {
+      id: 'izmir-no-coordinates',
+      name: 'İzmir',
+      address: 'B',
+      city: 'İzmir',
+      district: null,
+      latitude: null,
+      longitude: null,
+    },
+  ];
+  useLocationStore.setState({
+    city: 'Ankara',
+    district: null,
+    source: 'manual',
+    autoAttempted: true,
+  });
+  const el = await mount();
+  const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find((entry) =>
+    entry.textContent?.includes('map.viewStores'),
+  )!;
+  expect(link).toBeDefined();
+  expect(link.getAttribute('href')).toBe('/map?vendor=renoda-acik-katalog&location=ankara-store');
+});
+
+it('does not deep-link to a coordinate-less or wrong-city store', async () => {
+  scene.locations = [
+    {
+      id: 'ankara-store',
+      name: 'Ankara',
+      address: 'A',
+      city: 'Ankara',
+      district: null,
+      latitude: 39.9,
+      longitude: 32.8,
+    },
+    {
+      id: 'izmir-no-coordinates',
+      name: 'İzmir',
+      address: 'B',
+      city: 'İzmir',
+      district: null,
+      latitude: null,
+      longitude: null,
+    },
+  ];
+  useLocationStore.setState({
+    city: 'İzmir',
+    district: null,
+    source: 'manual',
+    autoAttempted: true,
+  });
+  const el = await mount();
+  const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find((entry) =>
+    entry.textContent?.includes('map.viewStores'),
+  )!;
+  expect(link.getAttribute('href')).toBe('/map?vendor=renoda-acik-katalog');
 });
 
 it('CV2-17: a former slug is replaced by the canonical slug the API answers with (history replaced, not pushed)', async () => {

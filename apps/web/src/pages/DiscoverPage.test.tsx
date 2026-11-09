@@ -17,8 +17,13 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   /** Cities that have a store (useAvailableCities); undefined = still loading. */
   cities: ['Ankara'] as string[] | undefined,
+  mapLocations: [
+    { id: 'a1', city: 'Ankara' },
+    { id: 'i1', city: 'İstanbul' },
+  ] as { id: string; city: string }[],
 }));
 vi.mock('../catalog/catalog.api', () => ({
+  useAllMapLocations: () => ({ data: mocks.mapLocations, isPending: false }),
   useInfiniteProducts: (query: ProductQuery) => {
     mocks.query(query);
     return {
@@ -80,6 +85,10 @@ beforeEach(() => {
   mocks.fetchNextPage.mockClear();
   mocks.isPlaceholderData = false;
   mocks.cities = ['Ankara'];
+  mocks.mapLocations = [
+    { id: 'a1', city: 'Ankara' },
+    { id: 'i1', city: 'İstanbul' },
+  ];
   useLocationStore.setState({
     city: null,
     district: null,
@@ -138,6 +147,25 @@ it('the Montelenebilir chip filters the catalogue together with the category', (
 it('puts the chip right after Tümü, ahead of the category chips', () => {
   const labels = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
   expect(labels.slice(0, 3)).toEqual(['catalog.all', 'catalog.mountable', 'Oturma']);
+});
+
+it('replaces the map chip with a visible store banner and summary', () => {
+  const banner = host.querySelector<HTMLAnchorElement>('a[href="/map"]')!;
+  expect(banner).not.toBeNull();
+  expect(banner.textContent).toContain('map.viewStores');
+  expect(banner.textContent).toContain('map.allStoreSummary');
+  expect(host.querySelector('.overflow-x-auto')?.querySelector('a[href^="/map"]')).toBeNull();
+});
+
+it('links the store banner to a selected city only when that city has stores', () => {
+  mocks.mapLocations = [
+    { id: 'a1', city: 'Ankara' },
+    { id: 'a2', city: 'ankara' },
+  ];
+  act(() => useLocationStore.getState().setLocation('ANKARA', null, 'manual'));
+  const banner = host.querySelector<HTMLAnchorElement>('a[href="/map?city=Ankara"]')!;
+  expect(banner).not.toBeNull();
+  expect(banner.textContent).toContain('map.cityStoreSummary:Ankara');
 });
 
 it('filters the product grid by the selected city and clears it from the city chip', () => {

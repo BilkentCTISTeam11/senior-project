@@ -2,6 +2,7 @@ import {
   Compass,
   Heart,
   Mail,
+  MapPin,
   MessageSquare,
   Sofa,
   User,
@@ -39,23 +40,38 @@ export function AppLayout() {
   return (
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-20 hidden border-b border-ink-200 bg-ink-50/95 backdrop-blur md:block">
-        <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-8 px-8">
+        <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-3 px-4 lg:gap-5 lg:px-6 xl:gap-8 xl:px-8">
           <div className="flex flex-1 items-center gap-3">
             <NavLink to="/" aria-label={t('app.name')} className="shrink-0 text-emerald-600">
               <RenodaLogo size="lg" />
             </NavLink>
-            <LocationPicker />
+            <LocationPicker className="[&_button>span]:max-w-16 lg:[&_button>span]:max-w-28 xl:[&_button>span]:max-w-[160px]" />
           </div>
           <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
-          <div className="flex flex-1 shrink-0 items-center justify-end gap-4">
+          <div className="flex flex-1 shrink-0 items-center justify-end gap-2 xl:gap-4">
             {!isAuthenticated && (
               <NavLink
                 to="/login"
-                className="flex h-10 items-center rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-600"
+                className="flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-600"
               >
                 {t('auth.signIn')}
               </NavLink>
             )}
+            <NavLink
+              to="/map"
+              aria-label={t('nav.stores')}
+              title={t('nav.stores')}
+              className={({ isActive }) =>
+                cn(
+                  pill,
+                  'w-10 justify-center px-0 xl:w-auto xl:gap-2 xl:px-3.5',
+                  isActive && 'bg-ink-100',
+                )
+              }
+            >
+              <MapPin className="size-[18px]" aria-hidden />
+              <span className="hidden xl:inline">{t('nav.stores')}</span>
+            </NavLink>
             <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
               {t('nav.rooms')}
             </NavLink>
@@ -101,6 +117,14 @@ export function AppLayout() {
             <RenodaLogo size="md" />
           </NavLink>
           <div className="ml-auto flex items-center gap-2">
+            <NavLink
+              to="/map"
+              aria-label={t('nav.stores')}
+              title={t('nav.stores')}
+              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+            >
+              <MapPin className="size-[18px]" aria-hidden />
+            </NavLink>
             <NavLink
               to="/favorites"
               aria-label={t('nav.favorites')}
