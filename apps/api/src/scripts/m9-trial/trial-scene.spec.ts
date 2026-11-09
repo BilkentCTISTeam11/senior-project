@@ -580,7 +580,7 @@ describe('hangTrialCurtain', () => {
     expect(out.item.position.y + 2.5).toBeLessThanOrEqual(2.7);
   });
 
-  it('puts the rail over a window of the same wall and centres the curtain on it', () => {
+  it('puts the rail over a window of the same wall and keeps the curtain on it (editor clamp, not re-centred)', () => {
     const withWindow = RoomDocumentSchema.parse({
       ...room,
       openings: [{ id: 'w1', type: 'WINDOW', wallIndex: 0, offset: 3.2, width: 1.2, height: 1.4, sillHeight: 0.9 }],
@@ -589,9 +589,25 @@ describe('hangTrialCurtain', () => {
     const out = hangTrialCurtain(withWindow, baseScene(), item(), CURTAIN, () => `r${++n}`);
     expect(out.rail).toBe('window');
     expect(out.scene.curtainRails![0]).toMatchObject({ wallIndex: 0, mount: 'WALL' });
-    expect(out.item.position.x).toBeCloseTo(3.8, 6);
+    // rail 3.05..4.55; a 1.4 m curtain asked at 3.0 is clamped to 3.05 + 0.7
+    expect(out.item.position.x).toBeCloseTo(3.75, 6);
     const again = hangTrialCurtain(withWindow, out.scene, item(), CURTAIN, () => 'unused');
     expect(again.rail).toBe('existing');
     expect(again.scene.curtainRails).toHaveLength(1);
+  });
+});
+
+describe('hangTrialCurtain rails never overlap', () => {
+  it('trims a new ceiling korniş at an existing rail of the same wall', () => {
+    const CURTAIN = product('55555555-5555-4555-8555-555555555555', {
+      anchorType: 'WALL', categorySlug: 'perde', width: 1.4, depth: 0.12, height: 2.5,
+      asset: { version: 1, glbUrl: 'https://assets.example/c.glb', boundsWidth: 1.4, boundsDepth: 0.12, boundsHeight: 2.5 },
+    });
+    const scene = baseScene({ curtainRails: [{ id: 'old', wallIndex: 0, offset: 1.0, length: 1.5, height: 2.4, mount: 'WALL' }] });
+    const item = { id: 'c2', ...buildPlacedItem(room, scene, CURTAIN, { position: { x: 3.2, z: 0.1 }, rotationY: 0 }) };
+    const out = hangTrialCurtain(room, scene, item, CURTAIN, () => 'new');
+    expect(out.rail).toBe('ceiling');
+    const added = out.scene.curtainRails!.find((r) => r.id === 'new')!;
+    expect(added.offset).toBeGreaterThanOrEqual(2.5 - 1e-9);
   });
 });

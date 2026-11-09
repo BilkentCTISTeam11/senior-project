@@ -40,12 +40,17 @@ class Product:
         return (self.w, self.h, self.d)
 
 
-FAMILY_SQL = "SELECT product_id, family_id FROM product_family_members"
+# Catalogue size families, curtains only (the trial's width-only rule needs them); other categories keep the derived families.
+FAMILY_SQL = ("SELECT fm.product_id, fm.family_id FROM product_family_members fm JOIN products p ON p.id = fm.product_id "
+              "JOIN categories c ON c.id = p.category_id WHERE c.slug = 'perde' ORDER BY fm.product_id, fm.family_id")
 
 
 def fetch_products(conn, fam_map: dict | None = None) -> list[Product]:
-    # derived image families first; catalogue families (product_family_members, e.g. curtain sizes) fill the rest
-    fam_map = {**{str(r[0]): str(r[1]) for r in conn.run(FAMILY_SQL)}, **(fam_map or {})}
+    # derived image families win; catalogue curtain size families fill the rest (one family per product: the first by id)
+    db_fams: dict[str, str] = {}
+    for r in conn.run(FAMILY_SQL):
+        db_fams.setdefault(str(r[0]), str(r[1]))
+    fam_map = {**db_fams, **(fam_map or {})}
     out = []
     for r in conn.run(PRODUCTS_SQL):
         dims = (float(r[2] or 0), float(r[3] or 0), float(r[4] or 0))

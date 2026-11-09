@@ -305,7 +305,7 @@ const CURTAIN_WINDOW_REACH = 0.5;
 
 /**
  * Hangs a wall-snapped curtain item the way the editor does (`hangCurtains`): on the rail at its spot, else on a new rail over
- * the nearest window of its wall (`railForWindow`, centred on that window), else on a new ceiling korniş over the curtain
+ * the nearest window of its wall (`railForWindow`; the curtain keeps its spot, clamped onto the rail), else on a new ceiling korniş over the curtain
  * itself (the scan saw a curtain where RoomPlan saw no window). Returns the scene with any new rail and the hung item.
  */
 export function hangTrialCurtain(
@@ -336,11 +336,18 @@ export function hangTrialCurtain(
     if (window) {
       const over = railOverWindow(rails, window);
       rail = over ?? railForWindow(window, wall, room, newId(), 'WALL', rails);
-      along = window.offset + window.width / 2;
+      // like the editor: the curtain keeps its own spot and is only kept on the rail (curtainOnRail clamps it), so two
+      // unmerged panels of one wide window stay apart instead of both centring on the window
       kind = over ? 'existing' : 'window';
     } else {
-      const start = Math.max(0, along - size.width / 2 - CURTAIN_RAIL_OVERHANG);
-      const end = Math.min(wall.length, along + size.width / 2 + CURTAIN_RAIL_OVERHANG);
+      let start = Math.max(0, along - size.width / 2 - CURTAIN_RAIL_OVERHANG);
+      let end = Math.min(wall.length, along + size.width / 2 + CURTAIN_RAIL_OVERHANG);
+      // trimmed against the wall's other rails, as railForWindow does: rails never overlap
+      for (const r of rails) {
+        if (r.wallIndex !== item.wallIndex) continue;
+        if (r.offset + r.length <= along + 1e-6) start = Math.max(start, r.offset + r.length);
+        else if (r.offset >= along - 1e-6) end = Math.min(end, r.offset);
+      }
       const draft: CurtainRail = {
         id: newId(),
         wallIndex: item.wallIndex!,

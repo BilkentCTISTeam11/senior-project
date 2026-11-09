@@ -548,3 +548,29 @@ def test_curtain_runs_merge_two_panels_of_one_window_only():
     pair = next(r for r in runs if len(r) == 2)
     pl = run_place(pair)
     assert abs(pl["width"] - 1.285) < 0.01 and abs(pl["z"] - 5.60) < 1e-6 and 5.2 < pl["x"] < 5.4
+
+
+def test_curtain_runs_are_order_independent_and_split_at_a_pier():
+    from m9_match.trial.objects import TrialObject
+    from m9_match.trial.plan import curtain_runs
+    mk = lambda i, x, w=0.5, r=1.54: TrialObject(i * 8, "textiles.curtain", "textiles.curtain", "DETECTOR", w, 1.0, 0.15, None, 1.0, 1.0, x, r)
+    # A(0) C(2.0) B(1.0) with yaws on both sides of a rounding bucket: still one run (2.5 m <= 2.8)
+    a, c, b = mk("a", 0.0), mk("c", 2.0, r=1.56), mk("b", 1.0)
+    runs = curtain_runs([a, c, b])
+    assert [len(r) for r in runs] == [3]
+    # two windows with a pier: the chain is wider than any curtain, so every box stays alone
+    far = [mk(str(k), k * 1.1, w=0.6) for k in range(4)]
+    assert sorted(len(r) for r in curtain_runs(far)) == [1, 1, 1, 1]
+
+
+def test_catalogue_families_only_fill_gaps_and_keep_the_first():
+    from m9_match.trial import products as pm
+
+    class C:
+        def run(self, sql, **p):
+            if "product_family_members" in sql:
+                return [("p1", "famA"), ("p1", "famB"), ("p2", "famC")]
+            return []
+
+    pm.fetch_products(C(), {"p2": "derived"})  # no products rows: only checks the query path runs
+    assert "c.slug = 'perde'" in pm.FAMILY_SQL

@@ -67,26 +67,54 @@ RUN_MAX_OFFSET = 0.25  # m off the same wall line
 RUN_MAX_YAW = 0.2  # rad
 
 
+RUN_MAX_WIDTH = 2.8  # m: the widest curtain sold; a longer chain is more than one window (a pier between two), so it stays apart
+
+
+def _yaw_diff(a: float, b: float) -> float:
+    return abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+
+
+def _panels(a, b) -> bool:
+    """Two boxes are panels of one window: same facing, same wall line, edges within RUN_MAX_GAP along the wall."""
+    if _yaw_diff(a.rotation_y, b.rotation_y) > RUN_MAX_YAW:
+        return False
+    t = (math.cos(a.rotation_y), -math.sin(a.rotation_y))
+    n = (math.sin(a.rotation_y), math.cos(a.rotation_y))
+    if abs((b.x - a.x) * n[0] + (b.z - a.z) * n[1]) > RUN_MAX_OFFSET:
+        return False
+    along = (b.x - a.x) * t[0] + (b.z - a.z) * t[1]
+    return abs(along) - (a.w + b.w) / 2 <= RUN_MAX_GAP
+
+
 def curtain_runs(members: list) -> list[list]:
     """Curtain boxes on the same wall line whose edges are close are the panels of one window: merge them into runs
-    (greedy along the wall). Width axis of a box = (cos r, -sin r) in x/z, as in the room document."""
+    (pairwise, order-independent clusters). A cluster wider than RUN_MAX_WIDTH is split back into single boxes. A box whose
+    yaw is off by pi (RoomPlan's facing ambiguity) does not merge: a safe miss. Width axis = (cos r, -sin r) in x/z."""
+    parent = list(range(len(members)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(members)):
+        for j in range(i + 1, len(members)):
+            if _panels(members[i], members[j]):
+                parent[root(j)] = root(i)
+    clusters: dict[int, list] = {}
+    for i, m in enumerate(members):
+        clusters.setdefault(root(i), []).append(m)
     runs: list[list] = []
-    for m in sorted(members, key=lambda o: (round(o.rotation_y, 1), o.x * math.cos(o.rotation_y) - o.z * math.sin(o.rotation_y))):
-        for run in runs:
-            ref = run[0]
-            if abs(math.atan2(math.sin(m.rotation_y - ref.rotation_y), math.cos(m.rotation_y - ref.rotation_y))) > RUN_MAX_YAW:
-                continue
-            t = (math.cos(ref.rotation_y), -math.sin(ref.rotation_y))
-            n = (math.sin(ref.rotation_y), math.cos(ref.rotation_y))
-            if abs((m.x - ref.x) * n[0] + (m.z - ref.z) * n[1]) > RUN_MAX_OFFSET:
-                continue
-            lo, hi = run_span(run, t, ref)
-            a = (m.x - ref.x) * t[0] + (m.z - ref.z) * t[1]
-            if a - m.w / 2 - hi <= RUN_MAX_GAP and lo - (a + m.w / 2) <= RUN_MAX_GAP:
-                run.append(m)
-                break
+    for cl in clusters.values():
+        ref = cl[0]
+        t = (math.cos(ref.rotation_y), -math.sin(ref.rotation_y))
+        cl.sort(key=lambda o: (o.x - ref.x) * t[0] + (o.z - ref.z) * t[1])
+        lo, hi = run_span(cl, t, ref)
+        if len(cl) > 1 and hi - lo > RUN_MAX_WIDTH:
+            runs.extend([o] for o in cl)
         else:
-            runs.append([m])
+            runs.append(cl)
     return runs
 
 
@@ -159,6 +187,8 @@ def build_plan(room_id: str, objs: list, *, crops: dict, obj_vecs: dict, obj_mat
             inherited_from = src["group"]
         if inherited_from and best is not None:
             decision, reason = "benzer", f"curtain family taken from photographed group {inherited_from}"
+        elif inherited_from:
+            decision, reason = "keep-box", f"curtain family of {inherited_from} has no usable product"
         elif cat in flex and not has_photo:
             decision, reason = "keep-box", "no photo and no photographed curtain in this room to copy"
         elif best is None:
