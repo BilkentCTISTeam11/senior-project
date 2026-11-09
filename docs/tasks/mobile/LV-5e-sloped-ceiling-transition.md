@@ -1,6 +1,6 @@
 # LV-5e — Sloped ceiling transition (spec)
 
-Status: rev 2, 2026-11-10 (architect review applied: per-edge exact offset, partly-free edges rejected, FULL sign
+Status: rev 3, 2026-11-10 (audit: stale-client guards match by id, errors visible in frame mode; rev 2 architect review applied: per-edge exact offset, partly-free edges rejected, FULL sign
 check, separate stale guard, `.optional()` + server null-strip, per-face footprint minimum, one footprint rule for
 ceiling items, split milestones).
 
@@ -188,12 +188,20 @@ export function ceilingFaces(room: CeilingRoomLike): CeilingFace[];
 - **Stale-client guard:** a **separate pass** after `keepStoredCeilingSteps` (`rooms.service.ts:963-977`). That
   function returns early for split/polygon payloads (l.967) and matches only split areas (l.970), so it cannot carry
   this rule.
-  - **Areas:** an incoming area **without a `transition` key** keeps the stored `transition` when it matches a stored
-    area by `id` with the bounding box within ±1 mm, whatever the stored shape.
-    - `elevation` may differ. The old tab's new elevation wins, as in LV-5c, and the result is validated. If the angle
-      check then fails, the save returns 400 `CEILING_TRANSITION_INVALID` rather than silently dropping the slope.
-  - **Frame:** a frame object without a `transition` key keeps the stored one when `width` and `elevation` match within
-    1 mm.
+  - **Areas (rev 3):** an incoming area **without a `transition` key** keeps the stored `transition` when a stored
+    area has the same `id`. Nothing else is compared.
+    - A missing key means the client does not know about slopes, so it cannot have meant to remove one.
+    - Rev 2 also required the bounding box to match within 1 mm. The 2026-11-10 audit showed that this loses the slope:
+      the web editor rounds rectangle fields to whole centimetres on every save, so a millimetre-precise area never
+      matched.
+    - Shape and `elevation` may differ. The incoming values win and the result is validated. If the slope no longer
+      fits, the save returns 400 `CEILING_TRANSITION_INVALID` rather than silently dropping the slope.
+  - **Frame (rev 3):** a frame object without a `transition` key keeps the stored frame's transition. `width` and
+    `elevation` are not compared, for the same reason.
+  - **LV-5c step guard, same audit:** `keepStoredCeilingSteps` compares the bounding rectangle within 1 mm, so a stale
+    tab that sends the rectangle rounded to centimetres loses the step. Each rectangle field now also matches when the
+    incoming value equals the stored value rounded to the centimetre. The stored area is tried in both frames (as
+    stored, and shifted by the incoming polygon's minimum corner), and the matching one supplies `polygon`/`split`.
     - `ceilingFrame: null` still means "remove the frame" (l.718).
     - `transition: null` inside the frame means "vertical riser".
   - **`null` handling:** `transition: null` is removed before the zod parse, next to the
@@ -224,6 +232,13 @@ export function ceilingFaces(room: CeilingRoomLike): CeilingFace[];
 - **Errors (`CEILING_TRANSITION_INVALID`):**
   - "Eğim genişliği bu alana sığmıyor";
   - "Eğim açısı çok dik ya da çok yatık: dik geçiş seç ya da ölçüleri kontrol et".
+- **Server errors must be visible in every mode (audit 2026-11-10):**
+  - A frame's `CEILING_TRANSITION_INVALID` has no `areaId`. Today `DimensionsTab` sorts server issues by the
+    `CEILING_FRAME` code prefix, so this one lands with the area issues, which frame mode does not render: the save
+    fails with no message. Route an issue without `areaId` to the frame, and show it in frame mode.
+  - Add Turkish and English texts for `CEILING_TRANSITION_INVALID`; today the raw English server message shows.
+  - The client-side precheck (`validateCeilingAreas`) runs on the draft **with** its transition, so most errors appear
+    before the save.
 - **Draft round-trip:**
   - `parseStep`, `parseAreaDraft`, `draftFromCeilingArea` and the frame draft (`toFrameDraft`) carry `transition`.
     Today they rebuild areas from scratch (`DimensionsTab.tsx:138-159`) and would drop it.
@@ -283,7 +298,7 @@ Results go in `LV-5c-validation.md` (§LV-5e). Acceptance:
 | **LV-5e-m1b** | `ceilingSurface.ts` (faces, `ceilingElevationAt` as the minimum over faces, `minCeilingOverFootprint` per-face clip); switch the engine readers listed in §3. |
 | **LV-5e-m1c** | Frame CHAMFER and FULL (exact inset), FULL on split (sign check). |
 | **LV-5e-m1d** | API: the null-strip, the separate stale-guard pass for areas and the frame, DTO/OpenAPI, `api-client` regen, e2e. |
-| **LV-5e-m2** | Web: the "Geçiş" control, copy and errors; the draft round-trip; `FloorPlanView` kink line and hatch from `ceilingFaces`; ceiling-item readers use the footprint minimum. |
+| **LV-5e-m2** | Web: the "Geçiş" control, copy and errors (visible in frame mode too); the draft round-trip; `FloorPlanView` kink line and hatch from `ceilingFaces`; ceiling-item readers use the footprint minimum, including `editor.store.ts` `lowestCeilingOver` and its centre-only reads, so placement and validation agree. |
 
 ## 9. Tests
 

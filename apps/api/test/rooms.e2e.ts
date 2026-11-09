@@ -350,6 +350,20 @@ describe('rooms and designs', () => {
     expect(stale.body.document.ceilingAreas[0].polygon).toEqual(resized.polygon);
     expect(stale.body.document.ceilingAreas[0].elevation).toBe(0.25);
 
+    // A room with millimetre sides: the stale client re-sends the bounding rectangle rounded to centimetres.
+    await patch({ floorPolygon: rect(4.237, 3.512), raisedAreas: [], ceilingAreas: [] }).expect(200);
+    const mmStep = await patch({
+      ceilingAreas: [{ id: 'mm', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3, split: { a: [0, 0], b: [4.237, 3.512], side: 1 } }],
+    }).expect(200);
+    const mmSaved = mmStep.body.document.ceilingAreas[0];
+    const mmStale = await patch({ ceilingAreas: [{ id: 'mm', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] }).expect(200);
+    expect(mmStale.body.document.ceilingAreas[0].split).toEqual(mmSaved.split);
+    expect(mmStale.body.document.ceilingAreas[0].polygon).toEqual(mmSaved.polygon);
+    // A whole-centimetre change from the rounded value is a user edit.
+    const mmEdited = await patch({ ceilingAreas: [{ id: 'mm', x: 0, z: 0, width: 3.24, depth: 3.51, elevation: 0.3 }] }).expect(200);
+    expect(mmEdited.body.document.ceilingAreas[0].split).toBeUndefined();
+    await patch({ floorPolygon: rect(3, 3), ceilingAreas: [{ ...resized, x: 0, z: 0 }] }).expect(200);
+
     // Any other rectangle is a user edit and wins.
     const edited = await patch({
       ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 2, depth: 3, elevation: 0.25 }],
@@ -434,13 +448,32 @@ describe('rooms and designs', () => {
     const rectArea = { id: 'drop', x: 1, z: 0.5, width: 2, depth: 2, elevation: 0.3 };
     await patch({ raisedAreas: [], ceilingFrame: null, ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
 
-    // An id mismatch and a box moved by more than 1 mm both drop the transition.
+    // An id mismatch drops the transition; the same id keeps it whatever the rectangle (validation decides).
     const otherId = await patch({ ceilingAreas: [{ ...rectArea, id: 'other' }] }).expect(200);
     expect(otherId.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
     await patch({ ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
     const moved = await patch({ ceilingAreas: [{ ...rectArea, x: 1.01 }] }).expect(200);
-    expect(moved.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
+    expect(moved.body.document.ceilingAreas[0].transition).toEqual(chamfer);
     await patch({ ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+
+    // Millimetre-precise rectangle re-sent rounded to centimetres (what the web draft does) keeps the transition.
+    const mmArea = { id: 'drop', x: 0.237, z: 0.512, width: 1.003, depth: 0.998, elevation: 0.3 };
+    await patch({ ceilingAreas: [{ ...mmArea, transition: { kind: 'CHAMFER', run: 0.2 } }] }).expect(200);
+    const roundedArea = await patch({ ceilingAreas: [{ id: 'drop', x: 0.24, z: 0.51, width: 1, depth: 1, elevation: 0.3 }] }).expect(200);
+    expect(roundedArea.body.document.ceilingAreas[0].transition).toEqual({ kind: 'CHAMFER', run: 0.2 });
+    await patch({ ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+
+    // Frame stored in millimetres, re-sent in centimetres without the key keeps the transition; a different width keeps it
+    // too; a kept CHAMFER that no longer fits the narrower frame is a 400.
+    await patch({ ceilingAreas: [], ceilingFrame: { width: 0.304, elevation: 0.151, transition: { kind: 'FULL' } } }).expect(200);
+    const keptMmFrame = await patch({ ceilingFrame: { width: 0.3, elevation: 0.15 } }).expect(200);
+    expect(keptMmFrame.body.document.ceilingFrame).toEqual({ width: 0.3, elevation: 0.15, transition: { kind: 'FULL' } });
+    const widerFrame = await patch({ ceilingFrame: { width: 0.5, elevation: 0.15 } }).expect(200);
+    expect(widerFrame.body.document.ceilingFrame.transition).toEqual({ kind: 'FULL' });
+    await patch({ ceilingFrame: { width: 0.6, elevation: 0.2, transition: { kind: 'CHAMFER', run: 0.5 } } }).expect(200);
+    const narrowFrame = await patch({ ceilingFrame: { width: 0.4, elevation: 0.2 } }).expect(400);
+    expect(narrowFrame.body.details).toContainEqual(expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' }));
+    await patch({ ceilingFrame: null, ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
 
     // A floorPolygon change in the same PATCH: the stale area (sent in the new frame) keeps its transition, stored shifted.
     const reanchored = await patch({

@@ -614,6 +614,46 @@ describe('LV-5c: ceiling step in the room document', () => {
     expect(writtenDocument().ceilingAreas[0].split).toBeUndefined();
   });
 
+  it('keeps the step of a room with millimetre sides when a stale client re-sends the rectangle rounded to centimetres', async () => {
+    const mmStep = {
+      id: 'step', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3,
+      polygon: [[0, 0], [4.237, 3.512], [0, 3.512]], split: { a: [0, 0], b: [4.237, 3.512], side: 1 },
+    };
+    const withMmStep = () =>
+      tx.room.findFirst.mockResolvedValue({
+        ...record,
+        document: RoomDocumentSchema.parse({ ...document, floorPolygon: [[0, 0], [4.237, 0], [4.237, 3.512], [0, 3.512]], ceilingAreas: [mmStep] }),
+      });
+    withMmStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toEqual(mmStep.split);
+    expect(writtenDocument().ceilingAreas[0].polygon).toBeDefined();
+    // A real edit of a whole centimetre from the rounded value does not keep the split.
+    withMmStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 3.24, depth: 3.51, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toBeUndefined();
+  });
+
+  it('keeps the step in both frames when the incoming polygon has a minimum corner other than (0, 0)', async () => {
+    // (a) the client translated everything: polygon and stale rectangle both moved by (10, 20).
+    withStep();
+    await service.update('owner', 'room', {
+      floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]],
+      ceilingAreas: [{ id: 'step', x: 10, z: 20, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    let area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual({ a: [0, 0], b: [4, 4], side: 1 });
+    expect([area.x, area.z]).toEqual([0, 0]);
+    // (b) the polygon was edited in place so its minimum corner is (-0.5, 0); the stale rectangle is unchanged.
+    withStep();
+    await service.update('owner', 'room', {
+      floorPolygon: [[-0.5, 0], [4.5, 0], [4.5, 4], [-0.5, 4]],
+      ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual({ a: [0.5, 0], b: [4.5, 4], side: 1 });
+  });
+
   it('rejects a step line that no longer crosses the room with CEILING_SPLIT_INVALID', async () => {
     withStep();
     await expect(service.update('owner', 'room', { floorPolygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]] })).rejects.toMatchObject({
@@ -655,13 +695,30 @@ describe('LV-5e: ceiling transition in the room document', () => {
     expect(written().ceilingAreas[0].transition).toEqual(chamfer);
   });
 
-  it('does not keep it when the box moved by more than 1 mm or the id differs', async () => {
+  it('keeps the transition for the same id whatever the rectangle, but not for another id', async () => {
     stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
     await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, x: 1.01 }] });
-    expect(written().ceilingAreas[0]).not.toHaveProperty('transition');
+    expect(written().ceilingAreas[0].transition).toEqual(chamfer);
+    // A clearly different rectangle: the transition is kept and validation then decides.
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, x: 0.2, z: 0.3, width: 3, depth: 2.5 }] });
+    expect(written().ceilingAreas[0]).toMatchObject({ x: 0.2, width: 3, transition: chamfer });
+    stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, width: 0.8, depth: 0.8 }] }),
+    ).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
     stored({ ceilingAreas: [{ ...rectArea, transition: chamfer }] });
     await service.update('owner', 'room', { ceilingAreas: [{ ...rectArea, id: 'other' }] });
     expect(written().ceilingAreas[0]).not.toHaveProperty('transition');
+  });
+
+  it('keeps the transition of a millimetre-precise rectangle re-sent rounded to centimetres', async () => {
+    const mm = { id: 'drop', x: 0.237, z: 0.512, width: 1.003, depth: 0.998, elevation: 0.3 };
+    stored({ ceilingAreas: [{ ...mm, transition: { kind: 'CHAMFER', run: 0.2 } }] });
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'drop', x: 0.24, z: 0.51, width: 1, depth: 1, elevation: 0.3 }] });
+    expect(written().ceilingAreas[0]).toMatchObject({ x: 0.24, width: 1, transition: { kind: 'CHAMFER', run: 0.2 } });
   });
 
   it('keeps the transition of a split area for an LV-5c payload (split + polygon) without the key', async () => {
@@ -690,14 +747,26 @@ describe('LV-5e: ceiling transition in the room document', () => {
     ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID' } });
   });
 
-  it('frame: keeps the stored transition when width and elevation match, drops it otherwise', async () => {
+  it('frame: keeps the stored transition whatever the width and elevation, and rejects a kept one that no longer fits', async () => {
     const frame = { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } };
     stored({ ceilingFrame: frame });
     await service.update('owner', 'room', { ceilingFrame: { width: 0.5, elevation: 0.2 } });
     expect(written().ceilingFrame.transition).toEqual({ kind: 'FULL' });
     stored({ ceilingFrame: frame });
     await service.update('owner', 'room', { ceilingFrame: { width: 0.6, elevation: 0.2 } });
-    expect(written().ceilingFrame).not.toHaveProperty('transition');
+    expect(written().ceilingFrame).toEqual({ width: 0.6, elevation: 0.2, transition: { kind: 'FULL' } });
+    // A CHAMFER run that no longer fits the new (narrower) width is a 400, not a silent drop.
+    const chamferFrame = { width: 0.6, elevation: 0.2, transition: { kind: 'CHAMFER', run: 0.5 } };
+    stored({ ceilingFrame: chamferFrame });
+    await expect(service.update('owner', 'room', { ceilingFrame: { width: 0.4, elevation: 0.2 } })).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' })]) },
+    });
+  });
+
+  it('frame: a millimetre-precise frame re-sent rounded to centimetres keeps its transition', async () => {
+    stored({ ceilingFrame: { width: 0.304, elevation: 0.151, transition: { kind: 'FULL' } } });
+    await service.update('owner', 'room', { ceilingFrame: { width: 0.3, elevation: 0.15 } });
+    expect(written().ceilingFrame).toEqual({ width: 0.3, elevation: 0.15, transition: { kind: 'FULL' } });
   });
 
   it('frame: transition: null keeps the frame without a transition, ceilingFrame: null removes the frame', async () => {
@@ -731,7 +800,7 @@ describe('LV-5e: ceiling transition in the room document', () => {
     });
   });
 
-  it('frame: transition: null wins even when the stale-guard width differs', async () => {
+  it('frame: transition: null wins even when the width differs', async () => {
     stored({ ceilingFrame: { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } } });
     await service.update('owner', 'room', { ceilingFrame: { width: 0.7, elevation: 0.2, transition: null } });
     expect(written().ceilingFrame).toEqual({ width: 0.7, elevation: 0.2 });

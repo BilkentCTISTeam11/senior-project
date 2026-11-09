@@ -274,17 +274,19 @@ export class RoomsService {
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
-    // LV-5c stale-client guard: stored areas, expressed in the frame the incoming areas are sent in.
-    const storedCeilingAreas = dto.floorPolygon ? shiftIntoNewFrame(current.ceilingAreas) : current.ceilingAreas;
+    // LV-5c stale-client guard: stored areas in both frames a client may use (as stored, and shifted into the new polygon's frame).
+    const storedCeilingFrames = dto.floorPolygon
+      ? [current.ceilingAreas, shiftIntoNewFrame(current.ceilingAreas)]
+      : [current.ceilingAreas];
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingTransitions(keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingAreas), storedCeilingAreas)
+        ? keepStoredCeilingTransitions(keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingFrames), current.ceilingAreas)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
-    // LV-5e: a frame object sent without `transition` (old client) keeps the stored one when width/elevation match.
+    // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
     const ceilingFrameInput =
       dto.ceilingFrame !== undefined
         ? keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame)
@@ -958,33 +960,48 @@ function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rou
 }
 
 /**
- * LV-5c stale-client guard. An old web tab or draft re-sends a step area as its bounding rectangle,
- * without `split`/`polygon`. When an incoming area has the same id and the same rectangle (within
- * 1 mm) as a stored step area, the stored `split`/`polygon` is kept (the incoming elevation wins).
- * Any other difference is a user edit. Only matched ids are touched: an explicit empty list still
- * removes every area.
+ * LV-5c stale-client guard. An old web tab or draft re-sends a step area as its bounding rectangle, without
+ * `split`/`polygon`. When an incoming area has the same id as a stored step area and the same rectangle, the stored
+ * `split`/`polygon` is kept (the incoming elevation wins). Any other difference is a user edit. Only matched ids are
+ * touched: an explicit empty list still removes every area.
+ *
+ * The web draft works in whole centimetres, so it sends `Math.round(stored * 100) / 100` for x, z, width and depth.
+ * A rectangle field therefore matches when it is within 1 mm of the stored value OR equals the stored value rounded
+ * to the centimetre.
+ *
+ * `frames` holds the stored areas in each coordinate frame the client may have used, in priority order: as stored
+ * (the client edited the polygon in place) and shifted by the incoming polygon's minimum corner (the client translated
+ * everything). The first frame with a match supplies `polygon`/`split` in that same frame, so buildDocument's shift
+ * lands it correctly. Without an incoming polygon both frames are the same.
  */
-function keepStoredCeilingSteps(incoming: unknown, stored: readonly CeilingArea[]): unknown {
+function keepStoredCeilingSteps(incoming: unknown, frames: readonly (readonly CeilingArea[])[]): unknown {
   if (!Array.isArray(incoming)) return incoming;
   return incoming.map((item: unknown) => {
     if (typeof item !== 'object' || item === null) return item;
     const area = item as Record<string, unknown>;
     if (area.split !== undefined || area.polygon !== undefined) return item;
-    const match = stored.find(
-      (s) =>
-        s.split !== undefined &&
-        s.id === area.id &&
-        nearMm(area.x, s.x) &&
-        nearMm(area.z, s.z) &&
-        nearMm(area.width, s.width) &&
-        nearMm(area.depth, s.depth),
-    );
-    return match ? { ...area, polygon: match.polygon, split: match.split } : item;
+    for (const stored of frames) {
+      const match = stored.find(
+        (s) =>
+          s.split !== undefined &&
+          s.id === area.id &&
+          nearStored(area.x, s.x) &&
+          nearStored(area.z, s.z) &&
+          nearStored(area.width, s.width) &&
+          nearStored(area.depth, s.depth),
+      );
+      if (match) return { ...area, polygon: match.polygon, split: match.split };
+    }
+    return item;
   });
 }
 
 /** True when `a` is a number within 1 mm of `b`. */
 const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
+
+/** True when `a` is within 1 mm of the stored `b`, or equals `b` rounded to the centimetre (the web draft's precision). */
+const nearStored = (a: unknown, b: number) =>
+  nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
 
 /** LV-5e: drops a `transition: null` key from one ceiling area / frame object, or from every item of an array. */
 function stripNullTransition(input: unknown): unknown {
@@ -998,41 +1015,33 @@ function stripNullTransition(input: unknown): unknown {
 
 /**
  * LV-5e stale-client guard for areas (separate from keepStoredCeilingSteps, which only matches split areas and returns
- * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when the id and
- * the bounding box (x, z, width, depth) match within 1 mm, whatever the stored shape. `elevation` may differ: the
- * incoming one wins and validation decides. A sent `transition: null` clears it (stripped later).
+ * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when a stored
+ * area has the same id. Nothing else is compared: a missing key means the client does not know about slopes, and the
+ * web editor rounds the rectangle to whole centimetres, so a geometry match would lose the slope on millimetre-precise
+ * areas. Shape and `elevation` may differ: the incoming values win and validation decides (400
+ * CEILING_TRANSITION_INVALID when the slope no longer fits). A sent `transition: null` clears it (stripped later).
  * A stale rectangle payload for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour:
- * keepStoredCeilingSteps only restores split areas), so validation then runs on the rectangle.
+ * keepStoredCeilingSteps only restores split areas).
  */
 function keepStoredCeilingTransitions(incoming: unknown, stored: readonly CeilingArea[]): unknown {
   if (!Array.isArray(incoming)) return incoming;
   return incoming.map((item: unknown) => {
     if (typeof item !== 'object' || item === null || 'transition' in item) return item;
     const area = item as Record<string, unknown>;
-    const match = stored.find(
-      (s) =>
-        s.transition !== undefined &&
-        s.id === area.id &&
-        nearMm(area.x, s.x) &&
-        nearMm(area.z, s.z) &&
-        nearMm(area.width, s.width) &&
-        nearMm(area.depth, s.depth),
-    );
+    const match = stored.find((s) => s.transition !== undefined && s.id === area.id);
     return match ? { ...area, transition: match.transition } : item;
   });
 }
 
 /**
- * LV-5e: a frame object without a `transition` key keeps the stored one when width and elevation match within 1 mm.
- * A stale client that changes the frame elevation drops the transition, unlike areas; intentional per spec.
+ * LV-5e: a frame object without a `transition` key keeps the stored frame's transition whenever the stored frame has
+ * one. Width and elevation are not compared (the web draft rounds them to whole centimetres); the incoming values win
+ * and validation decides. `ceilingFrame: null` still removes the frame and `transition: null` clears the slope.
  */
 function keepStoredFrameTransition(incoming: unknown, stored: CeilingFrame | undefined): unknown {
   if (typeof incoming !== 'object' || incoming === null || Array.isArray(incoming) || 'transition' in incoming) return incoming;
-  const frame = incoming as Record<string, unknown>;
-  if (stored?.transition === undefined || !nearMm(frame.width, stored.width) || !nearMm(frame.elevation, stored.elevation)) {
-    return incoming;
-  }
-  return { ...frame, transition: stored.transition };
+  if (stored?.transition === undefined) return incoming;
+  return { ...(incoming as Record<string, unknown>), transition: stored.transition };
 }
 
 /**
