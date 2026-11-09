@@ -4,6 +4,7 @@
  */
 import {
   slideNeedsRun,
+  slideSideOf,
   slideStackSpace,
   validateStructures,
   type OpeningFitContext,
@@ -11,7 +12,8 @@ import {
   type SlideSide,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomStructure, type SceneDocument } from '@keyif/scene-schema';
+import { resolveOpeningProduct } from './openings';
 import { type EditorProduct } from './editor.api';
 import { slideSpecOf, type SlideProductSpec } from './three/slidingProduct';
 
@@ -37,6 +39,19 @@ export function slideSideBlocks(
 
 /** The side a swing value stands for (as the toolbar's `sideOf`), null for `NONE`. */
 export const stackSideOfSwing = (swing: string): SlideSide | null => (swing === 'NONE' ? null : swing.endsWith('RIGHT') ? 'RIGHT' : 'LEFT');
+
+/**
+ * The side a sliding leaf stacks to as the render reads it (`slideSideOf`): the swing's side, and with `NONE` the product's `stackHint`, else
+ * LEFT. The stack-side buttons show this one as pressed, and the plan arrow points to it.
+ */
+export const effectiveStackSide = (swing: string, spec: Pick<SlideProductSpec, 'stackHint'>): SlideSide => slideSideOf(swing, spec.stackHint);
+
+/**
+ * What pressing a stack-side button does: `null` when the door already stacks that way with a real side (`INWARD_*`, or an `OUTWARD_*` that
+ * the engine reads as the same side: saving would be a no-op), else the swing to save (`INWARD_<side>`; from `NONE` too, which sets the side).
+ */
+export const stackSideAction = (swing: string, side: SlideSide): `INWARD_${SlideSide}` | null =>
+  swing !== 'NONE' && stackSideOfSwing(swing) === side ? null : `INWARD_${side}`;
 
 export type OperationFacet = 'ALL' | 'HINGED' | 'SLIDING';
 export type SlideFacet = 'ALL' | SlideMode;
@@ -85,15 +100,34 @@ export function thickenInteriorWall(
 
 /**
  * The plan's stack arrow of a sliding door (spec 9.10 optional): the side its leaf stacks to (seen from inside the room, the swing's side) and
- * how far the arrow runs along the wall (the leaf's width, at most 0.6 m so it stays a hint). Null for a hinged door, no product, a NULL-mode
- * SLIDING product (it still swings, with its arc) and a door with no side set.
+ * how far the arrow runs along the wall (the leaf's width, at most 0.6 m so it stays a hint). With no side set it is the effective side (`stackHint`,
+ * else LEFT). Null for a hinged door, no product, a NULL-mode SLIDING product (it still swings, with its arc) and an IN_FRAME door.
  */
 export function slideStackArrow(
   product: EditorProduct | null | undefined,
   opening: { swing: string; width: number },
 ): { side: SlideSide; length: number } | null {
   const spec = slideProductSpec(product);
-  const side = stackSideOfSwing(opening.swing);
-  if (!spec || !side) return null;
-  return { side, length: Math.min(0.6, Math.max(0.2, spec.outerWidth)) };
+  // Only a leaf that stacks beside the hole (SURFACE, POCKET) has a direction worth drawing; a sürme (IN_FRAME) slides within its own frame.
+  if (!spec || !slideNeedsRun(spec.mode)) return null;
+  return { side: effectiveStackSide(opening.swing, spec), length: Math.min(0.6, Math.max(0.2, spec.outerWidth)) };
+}
+
+/** True when an interior wall (`structureId`) holds a door whose fitted product is a POCKET door: that wall must stay at least as thick as it is. */
+export function pocketDoorOnStructure(
+  room: Pick<RoomDocument, 'structureOpenings'>,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: Record<string, EditorProduct>,
+  structureId: string,
+): boolean {
+  return (room.structureOpenings ?? []).some(
+    (o) => o.structureId === structureId && o.type === 'DOOR' && slideSpecOf(resolveOpeningProduct(scene, o, products)?.product)?.mode === 'POCKET',
+  );
+}
+
+/** The BLOCK issues of `after` that `before` did not have (by code and item ids): what a room change newly breaks. */
+export function newBlockIssues<I extends { code: string; severity: string; itemIds?: readonly string[] }>(before: { issues: readonly I[] }, after: { issues: readonly I[] }): I[] {
+  const key = (i: I) => `${i.code}:${[...(i.itemIds ?? [])].sort().join(',')}`;
+  const had = new Set(before.issues.filter((i) => i.severity === 'BLOCK').map(key));
+  return after.issues.filter((i) => i.severity === 'BLOCK' && !had.has(key(i)));
 }

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
+import { emptyScene, rectangularRoomPolygon, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { api } from '../../api/client';
 import i18n from '../../i18n';
 import { type EditorProduct } from '../editor.api';
@@ -73,6 +73,8 @@ let container: HTMLDivElement;
 let catalogue: EditorProduct[] = [];
 let patches: Array<{ structures?: Array<{ id: string; depth: number }>; openings?: unknown }> = [];
 let patchFails: { statusCode: number; code: string } | null = null;
+/** Fails every wall PATCH after this many have succeeded (null = never). */
+let failAfter: number | null = null;
 const texts = () => container.textContent ?? '';
 const buttons = () => [...container.querySelectorAll('button')];
 const byText = (text: string) => buttons().find((b) => b.textContent?.includes(text));
@@ -89,13 +91,14 @@ beforeEach(async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   patches = [];
   patchFails = null;
+  failAfter = null;
   vi.mocked(api)
     .mockReset()
     .mockImplementation(async (path: string, options?: { method?: string; body?: unknown }) => {
       if (path.startsWith('/rooms/') && options?.method === 'PATCH') {
         const body = options.body as { structures?: Array<{ id: string; depth: number }>; openings?: unknown };
         patches.push(body);
-        if (patchFails) throw patchFails;
+        if (patchFails || (failAfter !== null && patches.length > failAfter)) throw patchFails ?? { statusCode: 500, code: 'X' };
         const room = useEditorStore.getState().room!;
         return { document: { ...room, structures: body.structures ?? room.structures }, updatedAt: `t${patches.length}` };
       }
@@ -114,7 +117,7 @@ afterEach(() => {
 type Apply = (product: EditorProduct | null, patch: unknown) => Promise<boolean>;
 
 /** Mounts the picker for one opening of the store's room, with the context and interior wall as the sheet builds them. */
-function Harness({ openingId, apply }: { openingId: string; apply: Apply }) {
+function Harness({ openingId, apply, otherDesigns }: { openingId: string; apply: Apply; otherDesigns?: number }) {
   const room = useEditorStore((s) => s.room)!;
   const o = allOpeningsOf(room).find((x) => x.id === openingId)!;
   return (
@@ -123,18 +126,26 @@ function Harness({ openingId, apply }: { openingId: string; apply: Apply }) {
       context={openingFitContext(room, o)}
       apply={apply}
       interiorWallId={'structureId' in o ? o.structureId : undefined}
+      otherDesigns={otherDesigns}
     />
   );
 }
 
-async function mount(products: EditorProduct[], room: RoomDocument, openingId: string, apply: Apply = async () => true, name = products[0]!.name) {
+async function mount(
+  products: EditorProduct[],
+  room: RoomDocument,
+  openingId: string,
+  apply: Apply = async () => true,
+  name = products[0]!.name,
+  extra: { scene?: SceneDocument; storeProducts?: EditorProduct[]; otherDesigns?: number } = {},
+) {
   catalogue = products;
-  useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 'd', version: 1, room, scene: emptyScene('room'), products: [] });
+  useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 'd', version: 1, room, scene: extra.scene ?? emptyScene('room'), products: extra.storeProducts ?? [] });
   useEditorStore.setState({ openingPickerFor: openingId });
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Harness openingId={openingId} apply={apply} />
+        <Harness openingId={openingId} apply={apply} otherDesigns={extra.otherDesigns} />
       </QueryClientProvider>,
     );
   });
@@ -351,30 +362,61 @@ it('the thickening is never applied to an outer wall: the room PATCH carries no 
   }
 });
 
+const storePick: Apply = async (product) => {
+  useEditorStore.getState().setOpeningProduct('inner', product ? { productId: product.id } : null);
+  return true;
+};
+
 it('undo: one Ctrl+Z takes the pick back (the editor history is the scene; the room is not in it), the wall stays 12.5 cm until "Eski kalınlığa dön" restores it', async () => {
-  const pick: Apply = async (product) => {
-    useEditorStore.getState().setOpeningProduct('inner', product ? { productId: product.id } : null);
-    return true;
-  };
-  await mount([pocket], wallRoom(0.1), 'inner', pick);
+  await mount([pocket], wallRoom(0.1), 'inner', storePick, pocket.name, { storeProducts: [pocket] });
   const before = useEditorStore.getState().scene;
   await click(thickenButton());
   await flush();
   expect(useEditorStore.getState().scene!.openings!.find((o) => o.openingId === 'inner')?.productId).toBe(pocket.id);
   expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.125);
 
+  // While the pocket door is fitted the wall must stay thick: no restore button, a note says why.
+  expect(byText('Eski kalınlığa dön')).toBeUndefined();
+  expect(texts()).toContain('Cep kapı bu kalınlığı gerektirir');
+
   // Step 1: the editor's undo restores the scene exactly (the pick is one history entry).
   act(() => useEditorStore.getState().undo());
   expect(useEditorStore.getState().scene).toEqual(before);
   expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.125);
 
-  // Step 2: the wall's own undo, shown beside the picker.
+  // Step 2: the door is gone, so the wall's own undo is offered beside the picker.
+  expect(texts()).not.toContain('Cep kapı bu kalınlığı gerektirir');
   await click(byText('Eski kalınlığa dön (10 cm)'));
   await flush();
   expect(patches.map((p) => p.structures![0]!.depth)).toEqual([0.125, 0.1]);
   expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.1);
   expect(byText('Eski kalınlığa dön')).toBeUndefined();
   expect(texts()).not.toContain('Duvar 12,5 cm yapıldı');
+});
+
+it('restore without undo is refused even if called: the hook never thins a wall that holds a pocket door', async () => {
+  const { useSetInteriorWallDepth } = await import('../useThickenInteriorWall');
+  const probe: { current: ReturnType<typeof useSetInteriorWallDepth> | null } = { current: null };
+  function Probe() {
+    const hook = useSetInteriorWallDepth();
+    useEffect(() => {
+      probe.current = hook;
+    });
+    return null;
+  }
+  await mount([pocket], wallRoom(0.125), 'inner', storePick, pocket.name, { storeProducts: [pocket] });
+  useEditorStore.getState().setOpeningProduct('inner', { productId: pocket.id });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+  });
+  const result = await probe.current!.restore('w1', 0.1);
+  expect(result.ok).toBe(false);
+  expect(patches).toHaveLength(0);
+  expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.125);
 });
 
 it('the restore button disappears when the wall is no longer the depth the action set', async () => {
@@ -387,4 +429,144 @@ it('the restore button disappears when the wall is no longer the depth the actio
     useEditorStore.getState().setRoom({ ...room, structures: room.structures!.map((s) => ({ ...s, depth: 0.2 })) });
   });
   expect(byText('Eski kalınlığa dön')).toBeUndefined();
+});
+
+// ---------- review round ----------
+
+const flushItem = (): SceneDocument => ({
+  ...emptyScene('room'),
+  // A 0.5 x 0.5 cabinet whose back edge is 5 mm off the 10 cm wall (z 2.45..2.55): it clears it now, but not a 12.5 cm wall (to 2.5625).
+  items: [{ id: 'cab', productId: id('e1'), variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 2.805 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }] as SceneDocument['items'],
+});
+const cabinet = { ...doorProduct('e1', 'Dolap', { width: 0.5, depth: 0.5, height: 1, anchorType: 'FLOOR' }), opening: null } as unknown as EditorProduct;
+
+it('an item flush to the wall refuses the thickening (STRUCTURE_COLLISION would block every later save): no PATCH, no pick, the cause is named', async () => {
+  const apply = vi.fn<Apply>(async () => true);
+  await mount([pocket], wallRoom(0.1), 'inner', apply, pocket.name, { scene: flushItem(), storeProducts: [cabinet] });
+  expect(useEditorStore.getState().validation!.issues.some((i) => i.code === 'STRUCTURE_COLLISION')).toBe(false);
+  await click(thickenButton());
+  await flush();
+  expect(patches).toHaveLength(0);
+  expect(apply).not.toHaveBeenCalled();
+  expect(texts()).toContain('Duvarın yanındaki eşya çakışır');
+  expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.1);
+});
+
+it('the same room with the item clear of the wall (or no items) thickens as usual', async () => {
+  const far = flushItem();
+  far.items[0]!.position.z = 3.5;
+  const apply = vi.fn<Apply>(async () => true);
+  await mount([pocket], wallRoom(0.1), 'inner', apply, pocket.name, { scene: far, storeProducts: [cabinet] });
+  await click(thickenButton());
+  await flush();
+  expect(patches).toHaveLength(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+});
+
+it('an item the wall already collides with does not block the action (only NEW blocking issues do)', async () => {
+  const inside = flushItem();
+  inside.items[0]!.position.z = 2.5; // already inside the wall before the change
+  const apply = vi.fn<Apply>(async () => true);
+  await mount([pocket], wallRoom(0.1), 'inner', apply, pocket.name, { scene: inside, storeProducts: [cabinet] });
+  await click(thickenButton());
+  await flush();
+  expect(patches).toHaveLength(1);
+});
+
+it('says how many other designs share the room (the depth is room-level): under the button and in the status', async () => {
+  await mount([pocket], wallRoom(0.1), 'inner', async () => true, pocket.name, { otherDesigns: 2 });
+  expect(texts()).toContain('2 diğer tasarım bu odayı kullanıyor; duvar onlarda da kalınlaşır.');
+  await click(thickenButton());
+  await flush();
+  expect(container.querySelector('[role="status"]')!.textContent).toContain('2 diğer tasarım bu odayı kullanıyor');
+});
+
+it('a failed rollback is not silent: the wall stays 12.5 cm, the message says so and the restore button appears', async () => {
+  failAfter = 1; // the thickening succeeds, the rollback PATCH fails
+  const apply = vi.fn<Apply>(async () => false);
+  await mount([pocket], wallRoom(0.1), 'inner', apply);
+  await click(thickenButton());
+  await flush();
+  expect(patches.map((p) => p.structures![0]!.depth)).toEqual([0.125, 0.1]);
+  expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.125);
+  expect(texts()).toContain('duvar 12,5 cm kaldı (önceden 10 cm)');
+  expect(texts()).not.toContain('Duvar 12,5 cm yapıldı');
+  failAfter = null;
+  await click(byText('Eski kalınlığa dön (10 cm)'));
+  await flush();
+  expect(useEditorStore.getState().room!.structures![0]!.depth).toBe(0.1);
+  expect(byText('Eski kalınlığa dön')).toBeUndefined();
+});
+
+it('autosave is held across the wall PATCH and the pick, and released after success, refusal and a refused wall', async () => {
+  const holds: number[] = [];
+  let finish: (ok: boolean) => void = () => {};
+  const apply: Apply = () => {
+    holds.push(useEditorStore.getState().autosaveHold);
+    return new Promise<boolean>((done) => (finish = done));
+  };
+  await mount([pocket], wallRoom(0.1), 'inner', apply);
+  expect(useEditorStore.getState().autosaveHold).toBe(0);
+  await click(thickenButton());
+  await flush();
+  expect(holds).toEqual([1]); // held while the pick runs
+  await act(async () => finish(true));
+  await flush();
+  expect(useEditorStore.getState().autosaveHold).toBe(0);
+
+  // refused pick
+  act(() => root.unmount());
+  container.remove();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  patches = [];
+  await mount([pocket], wallRoom(0.1), 'inner', async () => false);
+  await click(thickenButton());
+  await flush();
+  expect(useEditorStore.getState().autosaveHold).toBe(0);
+
+  // refused wall PATCH
+  act(() => root.unmount());
+  container.remove();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  patchFails = { statusCode: 422, code: 'STRUCTURE_INVALID' };
+  await mount([pocket], wallRoom(0.1), 'inner');
+  await click(thickenButton());
+  await flush();
+  expect(useEditorStore.getState().autosaveHold).toBe(0);
+});
+
+it('the card keeps its layout: the wrapper is a flex column and the button grows, so hinged and window cards are as tall as before', async () => {
+  await mount([hinged, barn], wallRoom(), 'outer');
+  const wrapper = container.querySelector('.grid > div')!;
+  expect(wrapper.className).toContain('flex');
+  expect(wrapper.className).toContain('flex-col');
+  const button = wrapper.querySelector('button')!;
+  expect(button.className).toContain('flex-1');
+  expect(button.className).toContain('w-full');
+  // The card button is the wrapper's only button when no wall action applies.
+  expect(wrapper.querySelectorAll('button')).toHaveLength(1);
+});
+
+it('numbers follow the locale: "12,5" in tr, "12.5" in en', async () => {
+  await mount([pocket], wallRoom(0.1), 'inner');
+  expect(thickenButton()).toBeDefined();
+  act(() => root.unmount());
+  container.remove();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await i18n.changeLanguage('en');
+  try {
+    await mount([pocket], wallRoom(0.1), 'inner');
+    expect(byText('Make the wall 12.5 cm')).toBeDefined();
+    await click(byText('Make the wall 12.5 cm'));
+    await flush();
+    expect(texts()).toContain('Wall made 12.5 cm (was 10 cm).');
+  } finally {
+    await i18n.changeLanguage('tr');
+  }
 });

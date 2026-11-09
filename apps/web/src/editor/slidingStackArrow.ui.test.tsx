@@ -29,6 +29,9 @@ const product = (id: string, operation: 'SINGLE_LEAF' | 'SLIDING', slideMode: 'S
 const barn = product('barn', 'SLIDING', 'SURFACE');
 const hinged = product('hinged', 'SINGLE_LEAF', null);
 const nullMode = product('nullMode', 'SLIDING', null);
+const frame = product('frame', 'SLIDING', 'IN_FRAME');
+const pocket = product('pocket', 'SLIDING', 'POCKET', 0.9);
+const barnRight = { ...product('barnRight', 'SLIDING', 'SURFACE'), opening: { ...product('x', 'SLIDING', 'SURFACE').opening!, productId: 'barnRight', stackHint: 'RIGHT' } } as EditorProduct;
 
 let root: Root;
 let container: HTMLDivElement;
@@ -48,7 +51,7 @@ const render = (swing: string, productId: string | null) => {
   useEditorStore.getState().load({
     designId: 'd', roomId: 'room', name: 'D', version: 1, room: room(swing),
     scene: { ...emptyScene('room'), openings: productId ? [{ openingId: 'door', productId }] : [] },
-    products: [barn, hinged, nullMode],
+    products: [barn, hinged, nullMode, frame, pocket, barnRight],
   });
   act(() => root.render(<FloorPlanView />));
   return container.querySelector<SVGPolylineElement>('[data-testid="slide-stack"]');
@@ -86,11 +89,18 @@ it('sits just inside the room, off the wall line', () => {
   expect(inward).toBeLessThan(0.3);
 });
 
-it('draws nothing for a hinged door, no product, a NULL-mode SLIDING product (it still swings) or a door with no side', () => {
+it('draws nothing for a hinged door, no product, a NULL-mode SLIDING product (it still swings) or an in-frame (sürme) door', () => {
   expect(render('INWARD_LEFT', 'hinged')).toBeNull();
   expect(render('INWARD_LEFT', null)).toBeNull();
   expect(render('INWARD_LEFT', 'nullMode')).toBeNull();
-  expect(render('NONE', 'barn')).toBeNull();
+  expect(render('INWARD_LEFT', 'frame')).toBeNull();
+  expect(render('NONE', 'frame')).toBeNull();
+});
+
+it('draws a pocket door too, and with swing NONE points to the effective side (stackHint, else LEFT)', () => {
+  expect(render('INWARD_RIGHT', 'pocket')!.getAttribute('data-side')).toBe('RIGHT');
+  expect(render('NONE', 'barn')!.getAttribute('data-side')).toBe('LEFT');
+  expect(render('NONE', 'barnRight')!.getAttribute('data-side')).toBe('RIGHT');
 });
 
 it('slideStackArrow: the arrow is at least 0.2 and at most 0.6 m long', () => {

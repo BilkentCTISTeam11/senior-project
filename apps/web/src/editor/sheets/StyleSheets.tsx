@@ -34,7 +34,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { type RoomView } from '../../rooms/rooms.api';
 import { type EditorProduct } from '../editor.api';
-import { slideProductSpec, slideSideBlocks, stackSideOfSwing } from '../slidingDoorUi';
+import { type SlideProductSpec } from '../three/slidingProduct';
+import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from '../slidingDoorUi';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -532,14 +533,14 @@ function DoorSwingControls({
   busy: boolean;
   onSave: (swing: AnyOpening['swing']) => void;
   /** CV2-16g1b-1b-UI: the fitted product slides (has a slide mode): two stack-side chips replace the hinge ones. */
-  slide?: boolean;
+  slide?: SlideProductSpec | null;
   sideBlocks?: Record<SlideSide, 'NO_STACK_SPACE' | null>;
 }) {
   const { t } = useTranslation();
   const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
   const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
   const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
-  const stackSide = stackSideOfSwing(door.swing);
+  const stackSide = slide ? effectiveStackSide(door.swing, slide) : null;
   return (
     <>
       <p className="mt-2 text-xs text-ink-500">{t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')}</p>
@@ -552,9 +553,10 @@ function DoorSwingControls({
                 disabled={busy || sideBlocks?.[side] != null}
                 title={sideBlocks?.[side] ? t('editor.openingNoStackSpace') : undefined}
                 onClick={() => {
-                  const swing = `INWARD_${side}` as const;
+                  const swing = stackSideAction(door.swing, side);
+                  if (!swing) return;
                   if (isDraft) setOpeningDraftSwing(swing);
-                  else if (door.swing !== swing) onSave(swing);
+                  else onSave(swing);
                 }}
               >
                 {t(side === 'LEFT' ? 'editor.slideSide.left' : 'editor.slideSide.right')}
@@ -571,11 +573,15 @@ function DoorSwingControls({
               </Chip>
             ))}
       </ChipRow>
-      {slide && (sideBlocks?.LEFT || sideBlocks?.RIGHT) && (
-        <p role="status" className="mt-1 text-xs text-ink-500">
-          {t('editor.openingNoStackSpace')}
-        </p>
-      )}
+      {slide &&
+        (['LEFT', 'RIGHT'] as const)
+          .filter((side) => sideBlocks?.[side])
+          .map((side) => (
+            // Visible text, so a touch user (no hover title) learns which side is blocked and why.
+            <p key={side} role="status" className="mt-1 text-xs text-ink-500">
+              {t('editor.slideSide.blocked', { side: t(side === 'LEFT' ? 'editor.openingProducts.left' : 'editor.openingProducts.right') })}
+            </p>
+          ))}
       {door.swing !== 'NONE' && (
         <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
           {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
@@ -1067,7 +1073,7 @@ function OpeningsTab() {
                     isDraft={isDraft}
                     busy={update.isPending}
                     onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
-                    slide={slideSpec !== null}
+                    slide={slideSpec}
                     sideBlocks={slideSpec ? slideSideBlocks(slideSpec, o, { wallLength: hostLength(o), siblings: siblingsOf(o) }) : undefined}
                   />
                 )}

@@ -11,7 +11,7 @@ import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { resolveOpeningProduct } from '../openings';
-import { isSlidingProduct, neededFreeWallCm, passesFacet, type OperationFacet, type SlideFacet } from '../slidingDoorUi';
+import { isSlidingProduct, neededFreeWallCm, passesFacet, pocketDoorOnStructure, type OperationFacet, type SlideFacet } from '../slidingDoorUi';
 import { useSetInteriorWallDepth } from '../useThickenInteriorWall';
 import { type OpeningProductPatch } from '../useOpeningsPersist';
 
@@ -31,8 +31,8 @@ const BLOCK_KEY = {
 } as const;
 
 const cm = (metres: number) => Math.round(metres * 100);
-/** Centimetres with a decimal comma only when needed ("12,5", "10"), as the wall's new thickness reads. */
-const formatCm = (value: number) => String(Math.round(value * 10) / 10).replace('.', ',');
+/** Centimetres in the locale's own number format, a decimal only when needed ("12,5" in tr, "12.5" in en; "10"). */
+const formatCm = (value: number, language: string) => new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(Math.round(value * 10) / 10);
 
 /** The size a card shows: the nominal clear size of the spec ("90×210") when it has one, else the outer size. */
 export function nominalSize(product: Pick<EditorProduct, 'width' | 'height' | 'opening'>): { width: number; height: number; nominal: boolean } {
@@ -105,9 +105,10 @@ export function OpeningProductPicker({
   /** The interior wall (structure id) the opening stands in; only then a pocket door blocked by `WALL_TOO_THIN` offers "Duvarı 12,5 cm yap". Never an outer wall. */
   interiorWallId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const room = useEditorStore((s) => s.room);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   // 58-C: "Ürünle değiştir" on the shell toolbar opens the sheet with this picker already expanded.
   const [open, setOpen] = useState(() => useEditorStore.getState().openingPickerFor === opening.id);
@@ -118,7 +119,7 @@ export function OpeningProductPicker({
   // CV2-16g1b-1b-UI: client-side operation facets over the loaded pages (spec 8 answer 8), and the last "Duvarı 12,5 cm yap".
   const [facet, setFacet] = useState<OperationFacet>('ALL');
   const [subFacet, setSubFacet] = useState<SlideFacet>('ALL');
-  const [thickened, setThickened] = useState<{ depth: number; previous: number } | null>(null);
+  const [thickened, setThickened] = useState<{ depth: number; previous: number; stuck?: boolean } | null>(null);
   const [wallError, setWallError] = useState('');
   const wallDepth = useSetInteriorWallDepth();
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
@@ -150,11 +151,14 @@ export function OpeningProductPicker({
    * then the pick judged again on the new depth. A failed pick puts the depth back. The room is not in the editor's undo history, so Ctrl+Z
    * takes back the pick only; the wall's thickness has its own "Eski kalınlığa dön" button (below) and the "Kolon & duvar" panel.
    */
+  const holdAutosave = (by: 1 | -1) => useEditorStore.setState((st) => ({ autosaveHold: Math.max(0, st.autosaveHold + by) }));
   const thicken = async ({ product, fit }: Classified, pointer: boolean) => {
     if (!interiorWallId || fit.minWallDepth === undefined) return;
     const sheet = useEditorStore.getState().sheet;
     setBusy(product.id);
     setWallError('');
+    // Autosave waits while the wall PATCH and the pick run (a design save would race the pick's `baseVersion`); released in finally.
+    holdAutosave(1);
     try {
       const done = await wallDepth.thicken(interiorWallId, fit.minWallDepth);
       if (!done.ok) {
@@ -164,13 +168,19 @@ export function OpeningProductPicker({
       const refit = product.opening ? effectiveFit(product.opening, product, opening, { ...context, wallDepth: fit.minWallDepth }) : null;
       if (!refit || refit.blocked || !(await apply(product, refit.patch))) {
         if (refit?.blocked) setWallError(t(BLOCK_KEY[refit.blocked]));
-        await wallDepth.restore(interiorWallId, done.previous);
+        // The pick failed: the wall goes back. If that fails too, the wall stays thick: say so and offer the restore button again.
+        const back = await wallDepth.restore(interiorWallId, done.previous);
+        if (!back.ok) {
+          setWallError(t('editor.openingProducts.thickenStuck', { cm: formatCm(fit.minWallDepth * 100, i18n.language), before: formatCm(done.previous * 100, i18n.language) }));
+          setThickened({ depth: fit.minWallDepth, previous: done.previous, stuck: true });
+        }
         return;
       }
       setThickened({ depth: fit.minWallDepth, previous: done.previous });
       setOpen(false);
       if (pointer) collapseSheetAfterPick(sheet);
     } finally {
+      holdAutosave(-1);
       setBusy(null);
     }
   };
@@ -179,11 +189,13 @@ export function OpeningProductPicker({
     if (!interiorWallId || !thickened) return;
     setBusy('restore-wall');
     setWallError('');
+    holdAutosave(1);
     try {
       const done = await wallDepth.restore(interiorWallId, thickened.previous);
       if (done.ok) setThickened(null);
       else setWallError(done.message);
     } finally {
+      holdAutosave(-1);
       setBusy(null);
     }
   };
@@ -196,14 +208,14 @@ export function OpeningProductPicker({
     const freeWall = neededFreeWallCm(product);
     const canThicken = fit.blocked === 'WALL_TOO_THIN' && fit.minWallDepth !== undefined && interiorWallId !== undefined;
     return (
-      <div key={product.id} className="min-w-0">
+      <div key={product.id} className="flex min-w-0 flex-col">
       <button
         type="button"
         aria-pressed={current?.product.id === product.id}
         disabled={disabled}
         onClick={(event) => void pick(row, event.detail > 0)}
         className={cn(
-          'block w-full min-w-0 overflow-hidden rounded-xl bg-white text-left ring-2 disabled:opacity-60',
+          'block w-full min-w-0 flex-1 overflow-hidden rounded-xl bg-white text-left ring-2 disabled:opacity-60',
           current?.product.id === product.id ? 'ring-emerald-500' : 'ring-ink-200',
         )}
       >
@@ -261,8 +273,11 @@ export function OpeningProductPicker({
           disabled={busy !== null}
           onClick={(event) => void thicken(row, event.detail > 0)}
         >
-          {t('editor.openingProducts.thicken', { cm: formatCm(fit.minWallDepth! * 100) })}
+          {t('editor.openingProducts.thicken', { cm: formatCm(fit.minWallDepth! * 100, i18n.language) })}
         </Button>
+      )}
+      {canThicken && otherDesigns > 0 && (
+        <p className="mt-1 text-xs text-ink-500">{t('editor.openingProducts.thickenShared', { count: otherDesigns })}</p>
       )}
       </div>
     );
@@ -293,12 +308,20 @@ export function OpeningProductPicker({
       )}
       {thickened && interiorWallId && Math.abs((context.wallDepth ?? 0) - thickened.depth) < 1e-6 && (
         <div className="mb-2 flex items-center justify-between gap-2">
-          <p role="status" className="min-w-0 text-xs text-ink-500">
-            {t('editor.openingProducts.thickened', { cm: formatCm(thickened.depth * 100), before: formatCm(thickened.previous * 100) })}
-          </p>
-          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void restoreWall()}>
-            {t('editor.openingProducts.restoreWall', { cm: formatCm(thickened.previous * 100) })}
-          </Button>
+          {!thickened.stuck && (
+            <p role="status" className="min-w-0 text-xs text-ink-500">
+              {t('editor.openingProducts.thickened', { cm: formatCm(thickened.depth * 100, i18n.language), before: formatCm(thickened.previous * 100, i18n.language) })}
+              {otherDesigns > 0 && <> {t('editor.openingProducts.thickenShared', { count: otherDesigns })}</>}
+            </p>
+          )}
+          {scene && room && pocketDoorOnStructure(room, scene, products, interiorWallId) ? (
+            // A pocket door in this wall needs the thicker wall: no restore until the door is gone (undo takes the pick back).
+            <p className="min-w-0 text-xs text-ink-500">{t('editor.openingProducts.restoreNeededByPocket')}</p>
+          ) : (
+            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void restoreWall()}>
+              {t('editor.openingProducts.restoreWall', { cm: formatCm(thickened.previous * 100, i18n.language) })}
+            </Button>
+          )}
         </div>
       )}
       {wallError && <Alert tone="danger" className="mb-2">{wallError}</Alert>}

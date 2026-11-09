@@ -85,15 +85,38 @@ it.each(['SURFACE', 'POCKET', 'IN_FRAME'] as const)('a %s sliding door: stack-si
   for (const label of HINGE) expect(button(label)).toBeNull();
 });
 
-it('the pressed side follows the swing; NONE presses neither', async () => {
+it('the pressed side follows the swing; with NONE the effective side (stackHint, else LEFT) is pressed', async () => {
   await mount(slider('POCKET'), roomOf(2, 'INWARD_RIGHT'));
   expect(button('editor.slideSide.right')!.getAttribute('aria-pressed')).toBe('true');
   expect(button('editor.slideSide.left')!.getAttribute('aria-pressed')).toBe('false');
   document.body.innerHTML = '';
-  await mount(slider('POCKET'), roomOf(2, 'NONE'));
-  expect(button('editor.slideSide.left')!.getAttribute('aria-pressed')).toBe('false');
+  await mount(slider('POCKET'), roomOf(2, 'NONE')); // stackHint LEFT
+  expect(button('editor.slideSide.left')!.getAttribute('aria-pressed')).toBe('true');
   expect(button('editor.slideSide.right')!.getAttribute('aria-pressed')).toBe('false');
   expect(button('editor.doorSwing.open')).toBeNull(); // no side, nothing to open (as for a hinged door)
+  document.body.innerHTML = '';
+  const right = slider('POCKET');
+  await mount({ ...right, opening: { ...right.opening!, stackHint: 'RIGHT' } }, roomOf(2, 'NONE'));
+  expect(button('editor.slideSide.right')!.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('with NONE, pressing the (effective, pressed) side sets it: INWARD_<side> is saved', async () => {
+  const room = roomOf(2, 'NONE');
+  mutateAsync.mockResolvedValue({ document: { ...room, openings: [{ ...room.openings[0]!, swing: 'INWARD_LEFT' }] }, updatedAt: 'x' });
+  await mount(slider('POCKET'), room);
+  await act(async () => button('editor.slideSide.left')!.click());
+  expect(mutateAsync.mock.calls[0]![0].input.openings).toEqual([expect.objectContaining({ swing: 'INWARD_LEFT' })]);
+});
+
+it('an OUTWARD door counts as stacking that side: it shows pressed, and pressing it saves no no-op; the other side saves INWARD', async () => {
+  const room = { ...roomOf(2), openings: [{ ...roomOf(2).openings[0]!, swing: 'OUTWARD_LEFT' as const }] };
+  mutateAsync.mockResolvedValue({ document: room, updatedAt: 'x' });
+  await mount(slider('SURFACE'), room);
+  expect(button('editor.slideSide.left')!.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => button('editor.slideSide.left')!.click());
+  expect(mutateAsync).not.toHaveBeenCalled();
+  await act(async () => button('editor.slideSide.right')!.click());
+  expect(mutateAsync.mock.calls[0]![0].input.openings).toEqual([expect.objectContaining({ swing: 'INWARD_RIGHT' })]);
 });
 
 it('pressing the other side saves INWARD_<side> through the room PATCH, as the hinge buttons do', async () => {

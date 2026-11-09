@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { slideSpecOf } from './three/slidingProduct';
-import { neededFreeWallCm, passesFacet, slideSideBlocks, stackSideOfSwing, thickenInteriorWall } from './slidingDoorUi';
+import { effectiveStackSide, neededFreeWallCm, newBlockIssues, passesFacet, pocketDoorOnStructure, slideSideBlocks, slideStackArrow, stackSideAction, stackSideOfSwing, thickenInteriorWall } from './slidingDoorUi';
 import { type EditorProduct } from './editor.api';
 
 const product = (operation: string, slideMode: string | null, width = 1, extra: object = {}) =>
@@ -110,5 +110,48 @@ describe('thickenInteriorWall (spec 11.3)', () => {
     const outside = wall({ z: -1 });
     const result = thickenInteriorWall(room([outside]), 'w1', 0.125);
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('stack side reading (review round)', () => {
+  const spec = (hint: 'LEFT' | 'RIGHT' | null) => ({ stackHint: hint });
+  it('effectiveStackSide: the swing side, with NONE the stackHint, else LEFT', () => {
+    expect(effectiveStackSide('INWARD_RIGHT', spec('LEFT'))).toBe('RIGHT');
+    expect(effectiveStackSide('OUTWARD_LEFT', spec('RIGHT'))).toBe('LEFT');
+    expect(effectiveStackSide('NONE', spec('RIGHT'))).toBe('RIGHT');
+    expect(effectiveStackSide('NONE', spec(null))).toBe('LEFT');
+  });
+  it('stackSideAction: no-op for the side already stacked (INWARD or OUTWARD), a save otherwise and from NONE', () => {
+    expect(stackSideAction('INWARD_LEFT', 'LEFT')).toBeNull();
+    expect(stackSideAction('OUTWARD_LEFT', 'LEFT')).toBeNull();
+    expect(stackSideAction('OUTWARD_LEFT', 'RIGHT')).toBe('INWARD_RIGHT');
+    expect(stackSideAction('NONE', 'LEFT')).toBe('INWARD_LEFT');
+  });
+  it('slideStackArrow: SURFACE and POCKET only, the effective side', () => {
+    expect(slideStackArrow(product('SLIDING', 'SURFACE'), { swing: 'NONE', width: 0.9 })).toEqual({ side: 'LEFT', length: 0.6 });
+    expect(slideStackArrow(product('SLIDING', 'POCKET', 0.9), { swing: 'INWARD_RIGHT', width: 0.9 })!.side).toBe('RIGHT');
+    expect(slideStackArrow(product('SLIDING', 'IN_FRAME', 1.5), { swing: 'INWARD_LEFT', width: 1.5 })).toBeNull();
+  });
+});
+
+describe('pocketDoorOnStructure and newBlockIssues', () => {
+  const pocket = { ...product('SLIDING', 'POCKET', 0.9), id: 'p1', available: true } as unknown as EditorProduct;
+  (pocket.opening as { openingType: string }).openingType = 'DOOR';
+  const hinged = { ...product('SINGLE_LEAF', null, 0.9), id: 'h1', available: true } as unknown as EditorProduct;
+  const room = { structureOpenings: [{ id: 'so', structureId: 'w1', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' as const }] };
+  const sceneOf = (productId: string) => ({ openings: [{ openingId: 'so', productId }] });
+  it('true only for a POCKET product fitted to a door of that structure', () => {
+    const products = { p1: pocket, h1: hinged };
+    expect(pocketDoorOnStructure(room, sceneOf('p1'), products, 'w1')).toBe(true);
+    expect(pocketDoorOnStructure(room, sceneOf('p1'), products, 'w2')).toBe(false);
+    expect(pocketDoorOnStructure(room, sceneOf('h1'), products, 'w1')).toBe(false);
+    expect(pocketDoorOnStructure(room, { openings: [] }, products, 'w1')).toBe(false);
+  });
+  it('newBlockIssues keeps only blocking issues the room did not have', () => {
+    const a = { code: 'STRUCTURE_COLLISION', severity: 'BLOCK', itemIds: ['x'] };
+    const b = { code: 'STRUCTURE_COLLISION', severity: 'BLOCK', itemIds: ['y'] };
+    const w = { code: 'SOMETHING', severity: 'WARNING', itemIds: ['z'] };
+    expect(newBlockIssues({ issues: [a] }, { issues: [a, b, w] })).toEqual([b]);
+    expect(newBlockIssues({ issues: [] }, { issues: [w] })).toEqual([]);
   });
 });

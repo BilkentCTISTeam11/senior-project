@@ -3850,6 +3850,13 @@
       "restoreWall": "Eski kalınlığa dön ({{cm}} cm)",
       "thickenFailed": "Duvarın kalınlığı değiştirilemedi; duvar ve kapı olduğu gibi kaldı.",
       "thickenBlocked": "Bu duvar bu kalınlığa getirilemez (kolona, başka duvara ya da kapıya çarpıyor). Kalınlığı \"Kolon & duvar\" panelinden deneyin.",
+      "thickenItems_one": "Duvarın yanındaki eşya çakışır: duvar kalınlaşınca {{count}} eşya duvarın içine girer. Önce eşyayı duvardan uzaklaştırın.",
+      "thickenItems_other": "Duvarın yanındaki eşyalar çakışır: duvar kalınlaşınca {{count}} eşya duvarın içine girer. Önce eşyaları duvardan uzaklaştırın.",
+      "thickenIssues": "Duvar kalınlaşınca yerleşimde yeni bir engel çıkıyor. Önce odadaki eşyaları kontrol edin.",
+      "thickenShared_one": "{{count}} diğer tasarım bu odayı kullanıyor; duvar onda da kalınlaşır.",
+      "thickenShared_other": "{{count}} diğer tasarım bu odayı kullanıyor; duvar onlarda da kalınlaşır.",
+      "thickenStuck": "Kapı uygulanamadı ve duvar eski haline getirilemedi: duvar {{cm}} cm kaldı (önceden {{before}} cm). Aşağıdaki düğmeyle eski kalınlığa dönebilirsiniz.",
+      "restoreNeededByPocket": "Cep kapı bu kalınlığı gerektirir; duvarı inceltmek için önce kapıyı kaldırın (geri al).",
       "left": "sola",
       "right": "sağa",
       "sillSet": "Yerden yükseklik {{cm}} cm olur",
@@ -3884,6 +3891,7 @@
     },
     "slideSide": {
       "title": "Toplanma yönü",
+      "blocked": "Kanat {{side}} toplanamaz: yeterli boş duvar yok.",
       "left": "Sola topla",
       "right": "Sağa topla"
     },

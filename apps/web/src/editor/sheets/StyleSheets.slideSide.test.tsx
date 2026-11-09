@@ -132,7 +132,21 @@ it('a side with no free wall is disabled with the reason', async () => {
   expect(chip('Sola topla').disabled).toBe(true);
   expect(chip('Sola topla').title).toContain('yeterli boş duvar yok');
   expect(chip('Sağa topla').disabled).toBe(false);
-  expect(card().textContent).toContain('yeterli boş duvar yok');
+  // Visible text (not only the hover title): it names the blocked side and why, so a touch user learns it.
+  expect(card().textContent).toContain('Kanat sola toplanamaz: yeterli boş duvar yok.');
+  expect(card().textContent).not.toContain('Kanat sağa toplanamaz');
+});
+
+it('with swing NONE the effective side (stackHint LEFT) shows pressed; an OUTWARD door is pressed on its side and pressing it saves nothing', async () => {
+  await mount(outerRoom(2, 'NONE'), product('POCKET'));
+  expect(chip('Sola topla').getAttribute('aria-pressed')).toBe('true');
+  expect(chip('Sağa topla').getAttribute('aria-pressed')).toBe('false');
+  act(() => root.unmount());
+  container.remove();
+  await mount(outerRoom(2, 'OUTWARD_LEFT'), product('POCKET'));
+  expect(chip('Sola topla').getAttribute('aria-pressed')).toBe('true');
+  await click(chip('Sola topla'));
+  expect(patched).toHaveLength(0);
 });
 
 it('a hinged door keeps the five hinge chips exactly', async () => {

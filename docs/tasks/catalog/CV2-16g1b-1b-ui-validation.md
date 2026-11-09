@@ -38,9 +38,9 @@ Setup: `pnpm install --frozen-lockfile --offline --ignore-scripts` and `pnpm bui
 
 | Check | Result |
 |---|---|
-| web `vitest run` (all) | 225 files, 2604 passed, 1 skipped |
+| web `vitest run` (all) | 225 files, 2622 passed, 1 skipped (after the review round below) |
 | web `tsc --noEmit -p tsconfig.app.json` | clean |
-| eslint `--max-warnings 0` on every changed or new .ts/.tsx file (13) | clean |
+| eslint `--max-warnings 0` on every changed or new .ts/.tsx file | clean |
 | goldens (`hinged-doors`, `opening-product-pose`, `window-rails*`, `live-product-shapes`, ...) | unchanged and passing; the diff touches no `__golden__` file |
 
 Not run: Playwright (the spec's isolated 3101/5274 run needs servers; not started here), scene-engine / api / worker (untouched), catalog-manifest.
@@ -55,3 +55,16 @@ Not run: Playwright (the spec's isolated 3101/5274 run needs servers; not starte
 6. The picker card is now a wrapper `div` (button inside) so the wall action is a sibling, not a nested button; `block w-full` keeps the layout. Existing picker tests pass unchanged.
 7. `OUTWARD` stays disabled for interior SURFACE doors only through the fit (1a-ii); the toolbar and chips never offer outward for a slide product, so nothing extra was needed here. Face 1 is G1b-1c.
 8. Interior architect still to confirm `POCKET_MIN_WALL_DEPTH` 0.125 and the pocket run (1a-ii note); the button text takes its number from `minWallDepth`, so a changed constant changes the text and the patch together.
+
+## Review round (independent review; fixes in new commits)
+
+1. **Restore can no longer leave a pocket door in a thin wall.** The "Eski kalınlığa dön" button is replaced by a note ("Cep kapı bu kalınlığı gerektirir; ... önce kapıyı kaldırın (geri al)") while a POCKET product is fitted to a door of that wall (`pocketDoorOnStructure`, read from the live scene and room), and appears once the door is gone (after Ctrl+Z). The hook's `restore` refuses too (defence in depth, no PATCH). Tests: restore hidden without undo, allowed after undo, hook refusal.
+2. **Thickening that would add a BLOCK is refused before the PATCH.** `useSetInteriorWallDepth.thicken` runs `validateEditorScene` on the current room and on the thickened room against the current scene and refuses on any NEW BLOCK issue (`newBlockIssues`; ones the room already had are not blamed). `STRUCTURE_COLLISION` names the cause ("Duvarın yanındaki eşya çakışır: ... {{count}} eşya ..."), any other new BLOCK gets a generic text; tr/en. With `otherDesigns` > 0 the number of other designs that share the (room-level) wall is shown under the button and in the status ("N diğer tasarım bu odayı kullanıyor; duvar onlarda da kalınlaşır"). Limits: the check covers the open design only, not the other designs' items; it uses the current scene without the server's `relevelForRoom` (the wall change does not move items). Tests: an item 5 mm off the wall is refused (no PATCH, no pick); the same room with the item clear, with no items, and with an item the wall already collided with all thicken; the shared-designs text.
+3. **A failed rollback is not silent.** If the pick is refused and the rollback PATCH fails, the alert says "Kapı uygulanamadı ve duvar eski haline getirilemedi: duvar 12,5 cm kaldı (önceden 10 cm) ...", the thickened state is kept (without the misleading "yapıldı" line) and the restore button appears (subject to item 1). Test: rollback fails, wall stays 0.125, then the button restores it.
+4. **Autosave is held** (`autosaveHold`, as the default-door sequence does) across the wall PATCH and the pick, and across the restore PATCH; released in `finally`. Test: hold is 1 while the pick runs, 0 after success, a refused pick and a refused wall PATCH (mutation check: dropping the hold fails it).
+5. **Card layout.** The wrapper is `flex min-w-0 flex-col` and the card button `flex-1 w-full`, so a card is as tall as its grid row, as before. Test asserts the classes and that the wrapper holds one button when there is no wall action.
+6. **Plan arrow** only for SURFACE and POCKET (not IN_FRAME).
+7. **Stack side.** With `swing = NONE` the effective side (`stackHint`, else LEFT) is pressed on the toolbar and the sheet and the arrow points to it; pressing it from NONE saves `INWARD_<side>`. An OUTWARD door shows its side pressed and pressing it saves nothing (`stackSideAction`); the other side saves `INWARD_<side>`. The sheet's status lines name the blocked side and the reason ("Kanat sola toplanamaz: yeterli boş duvar yok."), visible without hover.
+8. **Locale numbers.** `formatCm` uses `Intl.NumberFormat(i18n.language)`: "12,5" in tr, "12.5" in en. Test renders the button and status in en.
+
+Re-run: web `vitest run` 225 files, 2622 passed, 1 skipped; `tsc --noEmit -p tsconfig.app.json` clean; eslint `--max-warnings 0` on the changed files clean; goldens unchanged.

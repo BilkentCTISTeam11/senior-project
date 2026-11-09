@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
 import { type RoomView, useUpdateRoom } from '../rooms/rooms.api';
-import { useEditorStore } from './editor.store';
+import { useEditorStore, validateEditorScene } from './editor.store';
 import { refreshRoom } from './refreshRoom';
-import { thickenInteriorWall } from './slidingDoorUi';
+import { newBlockIssues, pocketDoorOnStructure, thickenInteriorWall } from './slidingDoorUi';
 
 export type SetWallDepth = (structureId: string, depth: number) => Promise<{ ok: true; previous: number } | { ok: false; message: string }>;
 
@@ -21,7 +21,8 @@ export function useSetInteriorWallDepth(): { thicken: SetWallDepth; restore: Set
   const update = useUpdateRoom();
 
   const save = async (structureId: string, depth: number, mode: 'thicken' | 'restore') => {
-    const { room, roomId } = useEditorStore.getState();
+    const state = useEditorStore.getState();
+    const { room, roomId } = state;
     if (!room || !roomId) return { ok: false as const, message: t('common.error') };
     const current = room.structures?.find((s) => s.id === structureId && s.kind === 'WALL');
     if (!current) return { ok: false as const, message: t('editor.openingProducts.thickenFailed') };
@@ -30,7 +31,27 @@ export function useSetInteriorWallDepth(): { thicken: SetWallDepth; restore: Set
       const next = thickenInteriorWall(room, structureId, depth);
       if (!next.ok) return { ok: false as const, message: t(next.reason === 'INVALID' ? 'editor.openingProducts.thickenBlocked' : 'editor.openingProducts.thickenFailed') };
       structures = next.structures;
+      // The depth is room-level, so the scene is judged on the thickened room first: an item flush to the wall would newly collide with it
+      // (`STRUCTURE_COLLISION`, a BLOCK) and every later save would be refused. Nothing is sent then.
+      if (state.scene) {
+        const judge = (r: typeof room) =>
+          validateEditorScene(r, state.scene!, state.products, state.validationBaseline, state.surfaceValidationBaseline, state.customFurnitureBaseline);
+        const broken = newBlockIssues(judge(room), judge({ ...room, structures }));
+        if (broken.length > 0) {
+          const items = new Set(broken.flatMap((i) => i.itemIds ?? []));
+          const collision = broken.some((i) => i.code === 'STRUCTURE_COLLISION');
+          return {
+            ok: false as const,
+            message: collision
+              ? t('editor.openingProducts.thickenItems', { count: Math.max(1, items.size) })
+              : t('editor.openingProducts.thickenIssues'),
+          };
+        }
+      }
     } else {
+      // A pocket door in this wall needs the thicker wall: thinning it would leave the door in a wall that cannot take it.
+      if (state.scene && pocketDoorOnStructure(room, state.scene, state.products, structureId))
+        return { ok: false as const, message: t('editor.openingProducts.restoreNeededByPocket') };
       structures = structures.map((s) => (s.id === structureId ? { ...s, depth } : s));
     }
     try {

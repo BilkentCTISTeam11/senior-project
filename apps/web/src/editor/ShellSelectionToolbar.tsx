@@ -22,7 +22,7 @@ import { ToolbarButton } from './three/PlacedItemMesh';
 import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
 import { resolveOpeningProduct } from './openings';
 import { openingFitContext } from './newRoomDefaults';
-import { slideProductSpec, slideSideBlocks, stackSideOfSwing } from './slidingDoorUi';
+import { effectiveStackSide, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
 import { focusEditorMenu } from './capturedAccessibility';
 
 /**
@@ -194,10 +194,12 @@ function OpeningActions({ id }: { id: string }) {
                 <ToolbarButton
                   key={s.side}
                   label={s.label}
-                  pressed={stackSideOfSwing(opening.swing) === s.side}
+                  pressed={effectiveStackSide(opening.swing, slide) === s.side}
                   unavailable={busy ? t('common.loading') : sideBlocks?.[s.side] ? t('editor.openingNoStackSpace') : undefined}
                   onClick={() => {
-                    if (!sideBlocks?.[s.side]) setSwing(`INWARD_${s.side}`);
+                    // The side the door already stacks to (an OUTWARD one too: the engine reads it as the same side) is no action.
+                    const swing = stackSideAction(opening.swing, s.side);
+                    if (swing && !sideBlocks?.[s.side]) setSwing(swing);
                   }}
                 >
                   {s.icon}
