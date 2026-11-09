@@ -61,6 +61,16 @@ describe('openingTakesCurtainRail', () => {
     expect(openingTakesCurtainRail(door())).toBe(true);
     expect(openingTakesCurtainRail({ type: 'OPENING' })).toBe(false);
   });
+
+  it('a door fitted with a SURFACE barn takes none (CV2-16g1b-1a-i); every other mode, no mode and a window qualify', () => {
+    expect(openingTakesCurtainRail(door(), { slideMode: 'SURFACE' })).toBe(false);
+    for (const slideMode of ['POCKET', 'IN_FRAME', null, undefined])
+      expect(openingTakesCurtainRail(door(), { slideMode }), String(slideMode)).toBe(true);
+    expect(openingTakesCurtainRail(door(), null)).toBe(true);
+    // The product is only read for a door.
+    expect(openingTakesCurtainRail(win(), { slideMode: 'SURFACE' })).toBe(true);
+    expect(openingTakesCurtainRail({ type: 'OPENING' }, { slideMode: 'POCKET' })).toBe(false);
+  });
 });
 
 describe('rail over a door (railForOpening)', () => {

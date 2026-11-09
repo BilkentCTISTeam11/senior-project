@@ -1075,7 +1075,10 @@ function OpeningsTab() {
                 </div>
                 </>
                 </OpeningLook>
-                {!isDraft && openingTakesCurtainRail(o) && !inInteriorWall(o) && (
+                {/* A SURFACE barn is offered no new rail (CV2-16g1b-1a-i); one that already hangs there stays editable and removable. */}
+                {!isDraft &&
+                  (openingTakesCurtainRail(o, fittedProduct?.opening) || ('wallIndex' in o && railOverOpening(scene.curtainRails, o, room.openings) !== null)) &&
+                  !inInteriorWall(o) && (
                   <CurtainRailControls opening={o} />
                 )}
                 {!isDraft && o.type !== 'OPENING' && (

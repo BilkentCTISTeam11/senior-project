@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { curtainOf, curtainProducts, emptySceneOf, roomWith } from './windowRailStoreScenario';
+import { type EditorProduct } from './editor.api';
 import { fitOpeningScene, useEditorStore } from './editor.store';
 
 const door = { id: 'd', wallIndex: 0, type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'INWARD_LEFT' as const };
@@ -52,6 +53,42 @@ describe('addCurtainRail over an outer-wall door', () => {
     expect(store().addCurtainRail('sd')).toBe(false);
     expect(store().addCurtainRail('hole')).toBe(false);
     expect(store().scene!.curtainRails).toBeUndefined();
+  });
+});
+
+describe('a SURFACE barn takes no curtain rail (CV2-16g1b-1a-i)', () => {
+  const doorProductOf = (id: string, slideMode: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null): EditorProduct => ({
+    ...curtainOf(1),
+    id,
+    slug: id,
+    categorySlug: 'kapi',
+    width: 1,
+    height: 2.2,
+    opening: { productId: id, openingType: 'DOOR', operation: 'SLIDING', slideDepth: 0.1, stackHint: 'LEFT', clearWidth: 0.9, clearHeight: 2.1, slideMode },
+  });
+  const withProducts = (...ps: EditorProduct[]) => ({ ...curtainProducts(), ...Object.fromEntries(ps.map((p) => [p.id, p])) });
+  const fit = (productId: string) => ({ ...emptySceneOf(), openings: [{ openingId: 'd', productId }] });
+
+  it('refuses addCurtainRail over a door fitted with a SURFACE barn, and offers it for POCKET, IN_FRAME and an unmoded sliding door', () => {
+    for (const [mode, ok] of [['SURFACE', false], ['POCKET', true], ['IN_FRAME', true], [null, true]] as const) {
+      useEditorStore.setState({ scene: fit('slider'), room: roomWith([door]), products: withProducts(doorProductOf('slider', mode)), past: [], future: [], dirty: false });
+      expect(store().addCurtainRail('d'), String(mode)).toBe(ok);
+    }
+    // A delisted barn is not drawn (the procedural leaf is), so it does not exclude a rail.
+    useEditorStore.setState({ scene: fit('slider'), room: roomWith([door]), products: withProducts({ ...doorProductOf('slider', 'SURFACE'), available: false }), past: [], future: [], dirty: false });
+    expect(store().addCurtainRail('d')).toBe(true);
+  });
+
+  it('fitOpeningScene leaves a rail untouched when the picked product is a SURFACE barn', () => {
+    reset(roomWith([door]));
+    store().addCurtainRail('d');
+    const scene = store().scene!;
+    const grown = roomWith([{ ...door, width: 1.4 }]);
+    const products = withProducts(doorProductOf('barn', 'SURFACE'), doorProductOf('frame', 'IN_FRAME'));
+    const barn = fitOpeningScene(scene, grown, 'd', { productId: 'barn' }, products, { oldSpan: { offset: 1.5, width: 0.9 } });
+    expect(barn.curtainRails).toEqual(scene.curtainRails);
+    const frame = fitOpeningScene(scene, grown, 'd', { productId: 'frame' }, products, { oldSpan: { offset: 1.5, width: 0.9 } });
+    expect(frame.curtainRails![0]!.length).toBeCloseTo(1.7);
   });
 });
 

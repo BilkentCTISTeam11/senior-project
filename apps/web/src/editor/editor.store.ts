@@ -168,7 +168,7 @@ import { type EditorProduct } from './editor.api';
 import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
 import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
-import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
+import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE, resolveOpeningProduct } from './openings';
 import {
   type MeasurementKind,
   type MeasurementPrefs,
@@ -917,7 +917,10 @@ export function fitOpeningScene(
   railPatch?: OpeningRailPatch,
 ): SceneDocument {
   const fitted = withOpeningProduct(scene, openingId, product);
-  const opening = room.openings.find((o) => o.id === openingId && openingTakesCurtainRail(o));
+  // CV2-16g1b-1a-i: a SURFACE barn takes no rail; the fitted scene already names the product just picked.
+  const opening = room.openings.find(
+    (o) => o.id === openingId && openingTakesCurtainRail(o, resolveOpeningProduct(fitted, o, products)?.product.opening),
+  );
   const wall = opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
   if (!railPatch || !opening || !wall || !fitted.curtainRails?.length) return fitted;
   const { offset, width } = railPatch.oldSpan;
@@ -4479,7 +4482,10 @@ const state: EditorState = {
   addCurtainRail: (openingId, mount = 'WALL') => {
     const { room, scene, products } = get();
     // CV2-16g1b-3: a window or an outer-wall door (interior-wall openings are not in `room.openings`).
-    const opening = room?.openings.find((o) => o.id === openingId && openingTakesCurtainRail(o));
+    // CV2-16g1b-1a-i: and not one whose fitted product is a SURFACE barn.
+    const opening = room?.openings.find(
+      (o) => o.id === openingId && openingTakesCurtainRail(o, scene ? resolveOpeningProduct(scene, o, products)?.product.opening : null),
+    );
     const wall = room && opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
     if (!room || !scene || !opening || !wall) return false;
     // 57-D: one rail per opening.

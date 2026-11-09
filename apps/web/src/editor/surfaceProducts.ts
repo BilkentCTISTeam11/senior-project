@@ -31,6 +31,11 @@ export interface OpeningSpec {
   sillHeight?: number | null;
   slideDepth?: number | null;
   stackHint?: 'LEFT' | 'RIGHT' | null;
+  /**
+   * CV2-16g1b-1a-i: how a SLIDING product moves (importer-only; the vendor form never sends it and the API refuses it). Read-only here.
+   * For SURFACE `clearWidth/clearHeight` are the hole the leaf overhangs.
+   */
+  slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
 
 export function surfaceRef(

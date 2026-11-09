@@ -91,16 +91,17 @@ export function railLocalCeiling(rail: Pick<CurtainRail, 'wallIndex' | 'offset' 
 /**
  * CV2-16g1b-3: whether an outer-wall opening can carry a curtain rail: a window always, and a door (a glazed balcony door or any
  * other outer-wall door; interior-wall openings are not in `room.openings` and are never offered one). A plain OPENING never.
- * One place for the rule, so G1b-1 adds its SURFACE exclusion here and every caller follows.
- * TODO(CV2-16g1b G1b-1a-i): a door whose fitted product has `slideMode === 'SURFACE'` (a barn leaf slides in front of the wall where
- * the rail would hang) must return false; `product` is the hook for it. `slide_mode` does not exist yet, so every door qualifies.
+ * One place for the rule, so a new exclusion follows every caller. A door whose fitted product is a SURFACE barn (`slideMode`, CV2-16g1b-1a-i:
+ * its leaf slides in front of the wall where the rail would hang) takes none. `product` is the fitted product's opening spec; a caller that does
+ * not pass it (engine ownership paths over rails that already exist) keeps the old answer, so a SURFACE exclusion applies where a rail is OFFERED
+ * or CREATED (`addCurtainRail`, `fitOpeningScene`, the sheet) and an existing rail keeps its owner.
  */
 export function openingTakesCurtainRail(
   opening: Pick<RoomOpening, 'type'>,
   product?: { slideMode?: string | null } | null,
 ): boolean {
-  void product;
-  return opening.type === 'WINDOW' || opening.type === 'DOOR';
+  if (opening.type === 'DOOR') return product?.slideMode !== 'SURFACE';
+  return opening.type === 'WINDOW';
 }
 
 type SpanOpening = Pick<RoomOpening, 'wallIndex' | 'offset' | 'width'>;
