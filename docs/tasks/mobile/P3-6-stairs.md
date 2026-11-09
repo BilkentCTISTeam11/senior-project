@@ -182,3 +182,25 @@ Adding or editing stairs (P3-6c), voids (P3-6d), handrails.
 ## b4. Check
 Seed one STAIR with params on the owner's dev 2-level home (2026-10-31, `STAIR_HALL`) through the API (PATCH), then
 look at the plan (both levels) and the dollhouse on web and phone (E20).
+
+## b5. Rev 2 (building-architect review, Sonnet) — overrides b1–b4
+- **R1 Break line.** Per flight, the break sits at the front of the first tread with `y − lowerY ≥ 1.20`, across the
+  width. If 1.20 m falls on a landing or flat, the break is at that landing's front edge; a stair entirely below
+  1.20 m has no break. Treads after the break are dashed (so most of an L/U second flight is dashed). Tests: straight,
+  L, stair under 1.2 m.
+- **R2** `stairMesh(layout, params)` (width, openRisers).
+- **R3 Heights.** lowerY = level(A).elevation + A.elevation, upperY likewise for B. `layout: null` when a level or
+  space is missing, B is null, elevations are non-finite, the empty layout comes back (`flights.length === 0`), or the
+  two spaces are on the same level.
+- **R4 Drawable.** Plan: both spaces placed on known levels with finite elevations. Dollhouse: `isDollhouseDrawable`.
+- **R5 Links.** `HomePlanConnection` gains `kind` and `params`; the link loop skips `kind === 'STAIR'`. Params are
+  parsed inside the engine with `StairParamsSchema.safeParse`; invalid → `layout: null`, never throws. Tests for
+  malformed params.
+- **R6 Upper level.** Footprint outline dashed, `topEdge` solid, arrow reversed from the top edge down with the
+  "Aşağı" label at its tail. Levels strictly between lower and upper draw nothing. `bounds` / `extent` include stair
+  footprints on that level; strip merging still works (test).
+- **R7 Dollhouse.** Shown when its lower level is shown; `homeDollhouse.bounds` include stair meshes; geometry disposed
+  with the rooms.
+- **R8 Labels.** "Yukarı" / "Aşağı" (EN "Up" / "Down") from i18n, same size on web and mobile; the mobile plan label
+  counts stairs on that level; dashed strokes keep a minimum width at phone size. Stairs from params are a design
+  representation, not a survey, until the scan seeds them (a comment in `homeStairs`).
