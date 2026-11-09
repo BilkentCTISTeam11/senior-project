@@ -27,7 +27,7 @@ import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api
 import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelection';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Card, SectionLabel } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
@@ -1449,14 +1449,17 @@ function FormSection({
   if (active !== tab) return null;
   return (
     <section className="mb-6 break-inside-avoid">
-      <div className="mb-2 flex items-end justify-between gap-3">
-        <div>
-          <SectionLabel>{title}</SectionLabel>
-          {description && <p className="mt-1 px-1 text-sm text-ink-500">{description}</p>}
+      {/* The title sits in the card's own header so each section reads as one block, not a caption above a box. */}
+      <Card className="overflow-hidden p-0">
+        <div className="flex items-start justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-3">
+          <div>
+            <h2 className="text-base font-semibold text-ink-950">{title}</h2>
+            {description && <p className="mt-0.5 text-sm text-ink-500">{description}</p>}
+          </div>
+          {action}
         </div>
-        {action}
-      </div>
-      <Card className="p-4">{children}</Card>
+        <div className="p-4">{children}</div>
+      </Card>
     </section>
   );
 }
