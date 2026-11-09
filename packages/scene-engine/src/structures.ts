@@ -15,7 +15,7 @@ import {
 } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
-import { areaOutline } from './raisedAreas';
+import { overlapsRaisedArea } from './raisedAreas';
 import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
 import { ceilingFaces, clipFacesToFootprint } from './ceilingSurface';
 
@@ -146,7 +146,7 @@ function maxFloorElevationUnder(
 ): number {
   let max = 0;
   for (const area of raisedAreas)
-    if (area.elevation > max && convexPolygonsOverlap(corners, areaOutline(area))) max = area.elevation;
+    if (area.elevation > max && overlapsRaisedArea(corners, area)) max = area.elevation;
   return max;
 }
 

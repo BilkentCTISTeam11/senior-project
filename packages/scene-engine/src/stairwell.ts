@@ -5,7 +5,7 @@ import { riserMesh, WALL_THICKNESS, type MeshData } from './extrude';
 import { raisedRiserSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { raisedOutline } from './raisedAreas';
 import { isHangingWall, structureCorners } from './structures';
 import type { StairLayout } from './stairs';
 import type { HomePlanSpace } from './homePlan';
@@ -409,7 +409,17 @@ export interface CutFloorInput {
   floorPolygon: readonly Vec2[];
   /** Union of the stairwell openings in the room frame (rings, any winding). */
   opening: readonly (readonly Vec2[])[];
-  raisedAreas: readonly { id: string; x: number; z: number; width: number; depth: number; elevation: number }[];
+  raisedAreas: readonly {
+    id: string;
+    x: number;
+    z: number;
+    width: number;
+    depth: number;
+    elevation: number;
+    polygon?: readonly Vec2[];
+    /** The polygon counts only together with a split (LV-4m). */
+    split?: unknown;
+  }[];
   raisedTops: readonly MeshData[];
   raisedRisers: readonly MeshData[];
 }
@@ -438,7 +448,7 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
   const raisedTops = input.raisedTops.map((m, i) => {
     const area = input.raisedAreas[i];
     if (!area) return m;
-    const outline: Poly = [toRing(raisedAreaCorners(area as never))]; // the same corners extrudeRoom uses
+    const outline: Poly = [toRing(raisedOutline(area as never))]; // the same corners extrudeRoom uses
     if (mpArea(pc.intersection(outline, cut)) < 1e-9) return m;
     return planeFromMP(pc.difference(outline, cut), area.elevation, true);
   });
@@ -492,7 +502,7 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
     floorHoleSides: holeSides(
       remaining,
       poly,
-      input.raisedAreas.map((r) => ({ outline: raisedAreaCorners(r as never), elevation: r.elevation })),
+      input.raisedAreas.map((r) => ({ outline: raisedOutline(r as never), elevation: r.elevation })),
     ),
     raisedTops,
     raisedRisers,

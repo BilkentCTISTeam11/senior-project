@@ -1,7 +1,8 @@
 import { type RaisedArea, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { raisedOutline } from './raisedAreas';
 import { structureCorners } from './structures';
+import { ON_LINE_TOLERANCE, wallCoveredIntervals } from './wallCoincidence';
 
 export type FloorSpan =
   | { kind: 'FLAT'; s0: number; s1: number; y: number; sourceId?: string }
@@ -57,7 +58,7 @@ export function raisedRiserSegments(
   const segments: RaisedRiserSegment[] = [];
   const walls = wallsOf(poly);
   for (const raised of raisedAreas) {
-    const corners = raisedAreaCorners(raised);
+    const corners = raisedOutline(raised);
     for (let i = 0; i < corners.length; i++) {
       const start = corners[i]!;
       const end = corners[(i + 1) % corners.length]!;
@@ -68,18 +69,7 @@ export function raisedRiserSegments(
       const piece = (from: number, to: number) =>
         segments.push({ start, dir, from, to, elevation: raised.elevation, sourceId: raised.id });
       // Omit only the portions of this edge that coincide with a room wall.
-      const covered = walls
-        .flatMap((wall): { from: number; to: number }[] => {
-          const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
-          const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
-          if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
-          const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
-          const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
-          const from = Math.max(0, Math.min(t0, t1));
-          const to = Math.min(length, Math.max(t0, t1));
-          return to - from > 1e-6 ? [{ from, to }] : [];
-        })
-        .sort((a, b) => a.from - b.from);
+      const covered = wallCoveredIntervals(walls, start, end);
       let cursor = 0;
       for (const interval of covered) {
         if (interval.from > cursor + 1e-6) piece(cursor, interval.from);
@@ -104,9 +94,9 @@ export function stepEdges(
   }));
 }
 
-/** Floor-raising outlines. One helper so LV-4 polygon areas slot in here (today: axis rectangles). */
+/** Floor-raising outlines. One helper so LV-4 polygon areas slot in here (rectangles and LV-4m split regions). */
 function floorOutlines(room: FloorSourcesLike): Array<{ outline: Vec2[]; y: number; sourceId: string }> {
-  return (room.raisedAreas ?? []).map((a) => ({ outline: raisedAreaCorners(a), y: a.elevation, sourceId: a.id }));
+  return (room.raisedAreas ?? []).map((a) => ({ outline: raisedOutline(a), y: a.elevation, sourceId: a.id }));
 }
 
 /** Parameters t (metres along a→b) where the line a→b crosses an edge of `outline` (exact ends excluded). */
@@ -125,7 +115,9 @@ function crossings(a: Vec2, dir: Vec2, length: number, outline: readonly Vec2[])
     const wz = p[1] - a[1];
     const t = (wx * ez - wz * ex) / denom;
     const u = (wx * dir[1] - wz * dir[0]) / denom / edgeLength;
-    if (u >= -EPS && u <= 1 + EPS && t > EPS && t < length - EPS) ts.push(t);
+    // A region snapped to 1e-6 ends a hair short of or past the line: allow ON_LINE_TOLERANCE along the edge.
+    const slack = Math.max(EPS, ON_LINE_TOLERANCE / edgeLength);
+    if (u >= -slack && u <= 1 + slack && t > EPS && t < length - EPS) ts.push(t);
   }
   return ts;
 }
@@ -152,6 +144,10 @@ export function floorProfileAlong(room: FloorSourcesLike, a: Vec2, b: Vec2, inwa
     ts.push(...crossings(a, dir, length, outline));
   }
   ts.sort((x, y) => x - y);
+  // Crossings within ON_LINE_TOLERANCE of each other (one vertex hit by two snapped edges) are one breakpoint.
+  for (let i = ts.length - 2; i > 0; i--) {
+    if (ts[i]! - ts[i - 1]! < ON_LINE_TOLERANCE || ts[i + 1]! - ts[i]! < ON_LINE_TOLERANCE) ts.splice(i, 1);
+  }
 
   type Piece = { s0: number; s1: number; unknown: boolean; y: number; sourceId?: string };
   const pieces: Piece[] = [];
