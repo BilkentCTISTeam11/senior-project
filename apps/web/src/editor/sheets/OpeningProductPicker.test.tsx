@@ -213,6 +213,34 @@ it('a window product whose sill differs from the opening says "Denizlik yüksekl
   expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: pvcWindow.id }), expect.objectContaining({ sillHeight: 0.9 }));
 });
 
+it('a RESIZE pick of a window (a 1.5 m window into the default 1.2 x 1.2 opening at sill 0.6) names the denizlik and applies the whole patch', async () => {
+  const wide = {
+    ...pvcWindow,
+    name: 'PVC Pencere, Çift Kanat, Beyaz — 150 × 140 cm',
+    width: 1.5,
+    height: 1.42,
+    opening: { ...pvcWindow.opening!, operation: 'DOUBLE_LEAF' as const, clearWidth: 1.5, clearHeight: 1.4 },
+  };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [wide] : { items: [wide], page: 1, pageSize: 40, total: 1 },
+  );
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...windowOpening, width: 1.2, height: 1.2, sillHeight: 0.6 }, context, wide.name);
+  expect(texts()).toContain('Oda ölçüsü değişir');
+  expect(texts()).toContain('Denizlik yüksekliği 90 cm olacak');
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(
+    expect.objectContaining({ id: wide.id }),
+    expect.objectContaining({ width: 1.5, height: 1.42, sillHeight: 0.9 }),
+  );
+});
+
+it('a sill that differs by less than a centimetre says nothing (the note follows the rounded cm the user reads)', async () => {
+  withWindow();
+  await renderPicker(async () => true, { ...windowOpening, sillHeight: 0.9004 }, context, pvcWindow.name);
+  expect(texts()).not.toContain('Denizlik yüksekliği');
+});
+
 it('a window product on an opening that already has its sill says nothing about the sill', async () => {
   withWindow();
   await renderPicker(async () => true, windowOpening, context, pvcWindow.name);
