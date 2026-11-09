@@ -2,6 +2,17 @@ import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { ProductCard } from './chat.api';
 
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/** Ids are for the server's card matching only; a stray one ("UUID: …", "(id …)") never reaches the reader. */
+export function stripIds(text: string): string {
+  return text
+    .replace(new RegExp(`\\s*\\((?:UUID|ID)\\s*:?\\s*${UUID}\\)`, 'gi'), '')
+    .replace(new RegExp(`,\\s*(?:UUID|ID)\\s*:?\\s*${UUID}`, 'gi'), '')
+    .replace(new RegExp(`\\s*(?:UUID|ID)\\s*:?\\s*${UUID}`, 'gi'), '')
+    .replace(new RegExp(`\\s*\\(${UUID}\\)`, 'gi'), '')
+    .replace(new RegExp(`\\s*${UUID}`, 'gi'), '');
+}
+
 /** Markdown-lite without HTML: only links to products grounded in the response's cards are clickable. */
 export function ChatText({ text, products }: { text: string; products: ProductCard[] }) {
   function inline(value: string): ReactNode[] {
@@ -29,7 +40,9 @@ export function ChatText({ text, products }: { text: string; products: ProductCa
       return <Fragment key={index}>{part}</Fragment>;
     });
   }
-  const lines = text.split('\n');
+  // Ids are for the server's card matching only; a stray one ("UUID: …", "(id …)") never reaches the reader.
+  const clean = stripIds(text);
+  const lines = clean.split('\n');
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*(?:[-*]|\d+\.)\s/.test(lines[i]!)) {

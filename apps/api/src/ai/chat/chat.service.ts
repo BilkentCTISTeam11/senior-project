@@ -60,8 +60,11 @@ export function productsFromHistory(content: unknown): ProductCard[] {
   }
   return out.slice(0, 10);
 }
+/** Products the answer names, by product link (`/p/<slug>`, the prompt's form) or by id (older answers). */
 export function referencedProducts(text: string, products: Iterable<ProductCard>): ProductCard[] {
-  return [...products].filter((product) => text.includes(product.id)).slice(0, 10);
+  return [...products]
+    .filter((product) => text.includes(product.id) || text.includes(`/p/${product.slug}`) || text.includes(`/p/${encodeURIComponent(product.slug)}`))
+    .slice(0, 10);
 }
 
 /** A crash must never cause unmatched tool_use blocks to be replayed or silently discarded. */
