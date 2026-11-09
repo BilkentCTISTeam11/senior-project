@@ -446,6 +446,11 @@ shadow call behind the busy gate, snapshot), `ios/RoomDetectorMath.swift` / `ios
 `ios/RoomCaptureHost.swift` (turns `captureDepth` on with the detector; passes the frozen `PlacementRoom`), `tests/RoomDepthShadowTests.swift`,
 `tools/m9-replay/replay.py`. Nothing reads the shadow result: marks, mailbox and placement are unchanged.
 
+**Amendment (2026-11-09, M9-1d C4):** the sentence above holds for the B-shadow part only. C4 (`M9-1d-C4-false-marks-spec.md`) adds per-cluster
+depth counters (`DetectorCluster.c4`, written to `clusters[].c4`) that `detectorMarkPlan` reads to compute false-mark reasons. They are
+logged beside the old reasons and do not change `wouldMark`, the marks or placement while `settings.c4.enabled` is false (the default). Only
+C4's own acceptance (>= 2 more homes with owner truth) may switch it on; the shadow tracks and verdicts themselves stay unread.
+
 Raw-scan members: `observations[]` (<= 800 rows via `DetectorRowLog`, ~300 B each as Foundation prints doubles), `depthTracks[]` (<= 100 rows,
 ~600 B each, with the matched old cluster in `old`), `settings.depth`, `stats.depth` (+ `width/height`, `rawOk/smoothedOk`, `copyFailed`, `costMs`,
 `copyMs`, `rawVsSmoothedM`), `stats.tracks`.

@@ -12,6 +12,8 @@ import simd
 enum RoomDepth {
   /// Strided reads per detection and map: bounds the per-frame cost whatever the box size.
   static let maxSamples = 400
+  /// C4: at most this many of those reads feed the ROI counters of a mirror candidate.
+  static let roiSamples = 150
   static let centralShare: Float = 0.6
   static let minDepth: Float = 0.3, maxDepth: Float = 8
   static let minValidShare: Float = 0.30
@@ -93,6 +95,8 @@ struct RoomDepthStat {
   var valid = 0
   /// Sensor-normalised (x, y, planar depth) of the near cluster's samples; transient, never logged.
   var near: [SIMD3<Float>] = []
+  /// Every valid sample (same layout), only when asked for (M9-1d C4 ROI counters of a mirror candidate); transient, never logged.
+  var all: [SIMD3<Float>] = []
   var ok: Bool { reason == "ok" }
   /// `{d, q50, nearShare, validShare}` rounded where it is serialised; the reason only when the statistic is unusable.
   var json: [String: Any] {
@@ -111,7 +115,7 @@ func roomDepthPercentile(_ sorted: [Float], _ fraction: Float) -> Float {
 /// within [0.3, 8] m and confidence >= medium; needs >= 30 % valid. `d` is the 20th percentile of the valid depths (a median would
 /// measure the background behind a sparse chandelier or plant), the near cluster is every valid depth within +-0.25 m of `d` (one-sided it would always hold the 20 % nearer than `d` and `sparse` could never occur) and must
 /// hold >= 15 % of the valid pixels, otherwise `sparse`.
-func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true) -> RoomDepthStat {
+func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true, keepAll: Bool = false) -> RoomDepthStat {
   var stat = RoomDepthStat()
   guard box.width > 0, box.height > 0, box.minX.isFinite, box.minY.isFinite, box.width.isFinite, box.height.isFinite else { return stat }
   let w = Float(RoomDepth.centralShare)
@@ -138,6 +142,7 @@ func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true) -> R
     y += stride
   }
   stat.samples = count; stat.valid = samples.count
+  if keepAll { stat.all = samples }
   stat.validShare = count > 0 ? Float(samples.count) / Float(count) : 0
   guard stat.validShare >= RoomDepth.minValidShare, !samples.isEmpty else { return stat }
   let depths = samples.map(\.z).sorted()
@@ -155,6 +160,13 @@ func roomDepthStat(_ map: RoomDepthMap, box: CGRect, keepNear: Bool = true) -> R
 /// the central 60 % the statistic reads), strided to at most `maxSamples`, samples within +-0.3 m of `d`, 5th percentile of their world
 /// heights (orientation-agnostic: no sensor row is assumed to be "down"). nil with fewer than 5 such samples.
 func roomDepthBottomY(_ map: RoomDepthMap, box: CGRect, d: Float, camera: RoomCropCamera) -> Float? {
+  roomDepthExtremeY(map, box: box, d: d, camera: camera, fraction: 0.05)
+}
+/// M9-1d C4: the highest world height (95th percentile) of the same samples: the depth back-projection of the box top row, for the ceiling gap.
+func roomDepthTopY(_ map: RoomDepthMap, box: CGRect, d: Float, camera: RoomCropCamera) -> Float? {
+  roomDepthExtremeY(map, box: box, d: d, camera: camera, fraction: 0.95)
+}
+func roomDepthExtremeY(_ map: RoomDepthMap, box: CGRect, d: Float, camera: RoomCropCamera, fraction: Float) -> Float? {
   guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite, d.isFinite else { return nil }
   let x0 = max(0, Int((Float(box.minX) * Float(map.width)).rounded(.down))), x1 = min(map.width - 1, Int((Float(box.maxX) * Float(map.width)).rounded(.up)))
   let y0 = max(0, Int((Float(box.minY) * Float(map.height)).rounded(.down))), y1 = min(map.height - 1, Int((Float(box.maxY) * Float(map.height)).rounded(.up)))
@@ -175,7 +187,7 @@ func roomDepthBottomY(_ map: RoomDepthMap, box: CGRect, d: Float, camera: RoomCr
     y += stride
   }
   guard heights.count >= RoomDepth.floorMinSamples else { return nil }
-  return roomDepthPercentile(heights.sorted(), 0.05)
+  return roomDepthPercentile(heights.sorted(), fraction)
 }
 
 /// Planar depth of a world point (camera-space z along the viewing axis), the same quantity as the depth map: compare it with `d`, never
@@ -192,6 +204,55 @@ func roomDepthBackProject(u: Float, v: Float, depth: Float, intrinsics: simd_flo
   return SIMD3(world.x, world.y, world.z)
 }
 
+// MARK: - M9-1d C4 ROI counters
+
+/// Whether a (mirrored) point lies within 0.3 m of a room surface: a live wall, the floor, the ceiling or a RoomPlan box.
+func roomDepthC4OnSurface(_ p: SIMD3<Float>, ctx: DetectorC4Context) -> Bool {
+  if abs(p.y - ctx.floor) <= DetectorC4.screenPlaneM || abs(p.y - ctx.ceiling) <= DetectorC4.screenPlaneM { return true }
+  for w in ctx.walls where w.isFinite && w.width > 0 && w.height > 0 && simd_distance(p, placementWallPoint(p, wall: w)) <= DetectorC4.screenPlaneM { return true }
+  for o in ctx.objects where (0..<3).allSatisfy({ o.size[$0].isFinite && o.size[$0] > 0 }) {
+    let l = o.inverse * SIMD4(p, 1)
+    let out = SIMD3(max(0, abs(l.x) - o.size.x / 2), max(0, abs(l.y) - o.size.y / 2), max(0, abs(l.z) - o.size.z / 2))
+    if simd_length(out) <= DetectorC4.screenPlaneM { return true }
+  }
+  return false
+}
+
+/// C4 M1/M2 counters of one mirror candidate. The wall is the one the box-centre ray crosses first; every strided valid sample is compared with
+/// the plane of that wall along its own ray (one plane intersection per sample, at most `RoomDepth.maxSamples`). A sample is `behind` when its
+/// ray range exceeds the wall crossing by more than 0.3 m and the crossing lies inside no live opening; its mirror image across the wall plane is
+/// `image` when it lands within 0.3 m of a room surface. `front`: a near-mode point 0.2 m or more nearer than the wall.
+func roomDepthC4Roi(stat: RoomDepthStat, cam: SIMD3<Float>, centreRay: SIMD3<Float>, camera: RoomCropCamera, ctx: DetectorC4Context)
+  -> (samples: Int, behind: Int, image: Int, nearPts: Int, front: Int) {
+  var out = (samples: 0, behind: 0, image: 0, nearPts: 0, front: 0)
+  let centre = PlacementRay(origin: cam, direction: centreRay)
+  guard !stat.all.isEmpty, let first = ctx.walls.compactMap({ w in placementWallHit(centre, wall: w).map { (w, $0.distance) } }).min(by: { $0.1 < $1.1 }) else { return out }
+  let wall = first.0
+  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), origin = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
+  let forward = -SIMD3(camera.transform.columns.2.x, camera.transform.columns.2.y, camera.transform.columns.2.z)
+  // At most `roiSamples` of the strided reads (shares are unaffected): bounds the per-frame cost of a mirror candidate.
+  let step = max(1, stat.all.count / RoomDepth.roiSamples)
+  for sample in stride(from: 0, to: stat.all.count, by: step).map({ stat.all[$0] }) {
+    let dir = placementImageRay(u: sample.x * camera.resolution.x, v: sample.y * camera.resolution.y, intrinsics: camera.intrinsics, cameraTransform: camera.transform).direction
+    let cosine = simd_dot(dir, forward), denominator = simd_dot(dir, normal)
+    guard cosine > 0.2, abs(denominator) > 1e-3 else { continue }
+    let tWall = simd_dot(origin - cam, normal) / denominator, range = sample.z / cosine
+    guard tWall > 0.1, tWall <= 12 else { continue }
+    let crossing = cam + dir * tWall, local = detectorWallLocal(crossing, wall: wall)
+    guard abs(local.x) <= Float(wall.width) / 2 + 0.1, abs(local.y) <= Float(wall.height) / 2 + 0.1 else { continue }
+    out.samples += 1
+    if stat.ok, abs(sample.z - stat.d) <= RoomDepth.nearBand {
+      out.nearPts += 1
+      if tWall - range >= DetectorC4.frontM { out.front += 1 }
+    }
+    guard range - tWall > RoomDepth.reflectionBehindM, !detectorInOpening(local, wall: wall, openings: ctx.openings) else { continue }
+    out.behind += 1
+    let point = cam + dir * range, image = point - 2 * simd_dot(point - origin, normal) * normal
+    if roomDepthC4OnSurface(image, ctx: ctx) { out.image += 1 }
+  }
+  return out
+}
+
 // MARK: - B1/B4 one observation
 
 /// One non-RoomPlan detection of a frame. `rect` is normalised by the sensor size; `sizeAtUnit` is the upright box size in metres at 1 m
@@ -205,6 +266,8 @@ struct RoomDepthCandidate {
   let rect: CGRect
   let sizeAtUnit: SIMD2<Float>
   let planePoint: SIMD3<Float>?
+  /// M9-1d C4: the cluster the old path fused this detection into (`detectorFuse`'s result); nil when it was not fused.
+  var clusterIndex: Int? = nil
 }
 
 struct RoomDepthVetoRect { let id: Int; let cls: String; let rect: CGRect }
@@ -222,6 +285,8 @@ struct RoomDepthFrame {
   let openings: [(rect: CGRect, distance: Float)]
   /// Projected rects of live RoomPlan television boxes.
   let screens: [CGRect]
+  /// M9-1d C4: the frozen live room for the per-cluster evidence; nil switches the evidence off.
+  var c4: DetectorC4Context? = nil
 }
 
 struct RoomDepthObservation {
@@ -347,12 +412,16 @@ struct RoomDepthShadowStats {
 struct RoomDepthShadow {
   private(set) var tracks: [RoomDepthTrack] = []
   private(set) var stats = RoomDepthShadowStats()
+  /// M9-1d C4: evidence samples of the last `process` call (cluster index, counters); drained by the detector.
+  private(set) var evidence: [RoomDepthEvidenceSample] = []
+  mutating func takeEvidence() -> [RoomDepthEvidenceSample] { defer { evidence = [] }; return evidence }
 
   /// One tap frame: stats of both maps per candidate (best `maxObservationsPerFrame` by score), the veto, and the track update.
   /// Returns the observation rows for the raw-scan log. Vetoed observations are logged (with their depth, so a mirror's or window's
   /// LiDAR return is on record, O4) but never join a track.
   mutating func process(_ f: RoomDepthFrame) -> [[String: Any]] {
     stats.frames += 1
+    evidence = []
     if let raw = f.raw { stats.width = raw.width; stats.height = raw.height } else if let s = f.smoothed { stats.width = s.width; stats.height = s.height }
     if f.raw == nil { stats.rawMissing += 1 }
     if f.smoothed == nil { stats.smoothedMissing += 1 }
@@ -361,7 +430,8 @@ struct RoomDepthShadow {
     for c in f.candidates.sorted(by: { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }).prefix(RoomDepth.maxObservationsPerFrame) {
       stats.candidates += 1
       // The near samples (position, bottom) are only built for the map that becomes primary: raw when present.
-      let rawStat = f.raw.map { roomDepthStat($0, box: c.rect) }, smoothStat = f.smoothed.map { roomDepthStat($0, box: c.rect, keepNear: f.raw == nil) }
+      let wantRoi = f.c4 != nil && c.clusterIndex != nil && c.key == RoomDepth.mirrorKey
+      let rawStat = f.raw.map { roomDepthStat($0, box: c.rect, keepAll: wantRoi) }, smoothStat = f.smoothed.map { roomDepthStat($0, box: c.rect, keepNear: f.raw == nil, keepAll: wantRoi) }
       if rawStat?.ok == true { stats.rawOk += 1 }
       if smoothStat?.ok == true { stats.smoothedOk += 1 }
       if let a = rawStat, a.ok, let b = smoothStat, b.ok, stats.deltas.count < RoomDepth.maxDeltaSamples { stats.deltas.append(abs(a.d - b.d)) }
@@ -398,6 +468,24 @@ struct RoomDepthShadow {
       let o = RoomDepthObservation(t: f.t, cls: c.cls, key: c.key, entry: c.entry, score: c.score, cam: cam, centreRay: ray, src: src, stat: primary,
         alt: alt.map { ($0.0, $0.1) }, position: position, bottomY: bottomY, topY: nil, size: size, planePoint: c.planePoint, veto: veto)
       if let veto { stats.vetoed[veto, default: 0] += 1 } else { track(o) }
+      if let ctx = f.c4, let clusterIndex = c.clusterIndex, DetectorC4.keys.contains(c.key) {
+        var e = RoomDepthEvidenceSample(clusterIndex: clusterIndex)
+        e.vetoed = veto != nil
+        e.depthOk = primary?.ok == true
+        e.invalid = primary.map { !$0.ok && $0.reason == "invalid" } ?? true
+        e.view = DetectorC4View(cam: cam, ray: ray)
+        if let p = primary, !e.vetoed {
+          if wantRoi {
+            let roi = roomDepthC4Roi(stat: p, cam: cam, centreRay: ray, camera: camera, ctx: ctx)
+            e.roiSamples = roi.samples; e.roiBehind = roi.behind; e.roiImage = roi.image; e.nearPts = roi.nearPts; e.front = roi.front
+          }
+          if p.ok {
+            e.depthM = p.d; e.point = position; e.size = size.map { max($0.x, $0.y) }
+            if c.entry.anchors.first == "CEILING", let map = src == "smoothed" ? f.smoothed : f.raw { e.topY = roomDepthTopY(map, box: c.rect, d: p.d, camera: camera) }
+          }
+        }
+        evidence.append(e)
+      }
       rows.append(row(o))
     }
     return rows

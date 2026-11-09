@@ -58,6 +58,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private let classes: [String: RoomDetectorClass]
   private let classesValid: Bool
   private let keyLimits: [String: Int]
+  /// M9-1d C4: the false-mark rules are computed and logged always; they change marks only when this is true (default false until the
+  /// 2-home acceptance of `M9-1d-C4-false-marks-spec.md`). Not wired to JS: enabling needs a reviewed change.
+  private let c4Enabled: Bool
   private let room: LiveRoomMailbox
   private var model: MLModel?
   private var labels: [String] = []
@@ -96,8 +99,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
 
   private let modelVersion: String?
   /// `modelVersion` pins the downloaded model JS considers current; nil accepts the newest cached one.
-  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil, keyLimits: [String: Int] = [:]) {
-    self.mode = mode; self.room = room; self.modelVersion = modelVersion; self.keyLimits = keyLimits
+  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil, keyLimits: [String: Int] = [:], c4Enabled: Bool = false) {
+    self.mode = mode; self.room = room; self.modelVersion = modelVersion; self.keyLimits = keyLimits; self.c4Enabled = c4Enabled
     classesValid = classes != nil
     modelInfo = ["classCount": NSNull(), "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
     self.classes = Dictionary((classes ?? []).map { ($0.cls, $0) }, uniquingKeysWith: { first, _ in first })
@@ -246,6 +249,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           }
           if RoomVote.vetoClasses.contains(cls), detection.score >= RoomVote.vetoScore { vetoRects.append(normalised); depthVetoes.append(RoomDepthVetoRect(id: index, cls: cls, rect: normalised)) }
           var planePoint: SIMD3<Float>?
+          var fusedIndex: Int?
           if normal, detection.score >= 0.5, let entry, entry.key != nil,
             entry.anchors.first != "SURFACE", let snapshot {
             let point = geometry.sensorAnchor(detection.rect, key: entry.key, anchor: entry.anchors.first)
@@ -263,14 +267,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             if let hit = selected {
               let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
                 fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
-              detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString,
+              fusedIndex = detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString,
                 view: SIMD2(ray.direction.x, ray.direction.z))
               row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
             }
           }
           if normal, detection.score >= 0.5, let entry, let key = entry.key, entry.anchors.first != "SURFACE" {
             let unit = geometry.uprightSize(detection.rect, distance: 1, resolution: resolution, fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
-            depthCandidates.append(RoomDepthCandidate(id: index, cls: cls, entry: entry, key: key, score: detection.score, rect: normalised, sizeAtUnit: unit, planePoint: planePoint))
+            depthCandidates.append(RoomDepthCandidate(id: index, cls: cls, entry: entry, key: key, score: detection.score, rect: normalised, sizeAtUnit: unit, planePoint: planePoint, clusterIndex: fusedIndex))
           }
           frameDetections.append(row)
         }
@@ -299,8 +303,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
               roomVoteProjectedRect(o, camera: cropCamera).map { ($0, roomDepthPlanarDistance(o.centre, camera: cropCamera)) }
             }
             let screens = (liveScene?.objects ?? []).filter { $0.category == "television" }.compactMap { roomVoteProjectedRect($0, camera: cropCamera) }
+            // C4: the frozen live room for the per-cluster counters, only when a candidate has a C4 key.
+            var c4Frame: DetectorC4Context?
+            if let snapshot, let liveRoom, depthCandidates.contains(where: { $0.clusterIndex != nil && DetectorC4.keys.contains($0.key) }) {
+              c4Frame = DetectorC4Context(floor: snapshot.floor, ceiling: snapshot.ceiling, walls: snapshot.walls, openings: placementOpenings(liveRoom), objects: liveScene?.objects ?? [])
+            }
             let rows = depthShadow.process(RoomDepthFrame(t: t, camera: cropCamera, raw: depthRaw, smoothed: depthSmoothed, candidates: depthCandidates,
-              vetoes: depthVetoes, openings: openings, screens: screens))
+              vetoes: depthVetoes, openings: openings, screens: screens, c4: c4Frame))
+            for sample in depthShadow.takeEvidence() where sample.clusterIndex < clusters.count { clusters[sample.clusterIndex].c4.add(sample) }
             depthLog.append(frame: inferred, rows: rows)
             depthCost.append((CACurrentMediaTime() - depthStart) * 1000)
             if depthRaw != nil || depthSmoothed != nil { depthCopy.append(depthCopyMs) }
@@ -341,7 +351,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot] = [],
                 liveObjects: [RoomColorObject] = [], placementRoom: PlacementRoom? = nil, completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
     queue.async { [self] in
-      let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits)
+      // C4 rules against the frozen live room: logged beside the old reasons, acting only when `c4Enabled`.
+      let frozenRoom = placementRoom ?? (liveWalls.isEmpty ? nil : PlacementRoom(walls: liveWalls))
+      let c4Context = frozenRoom.map { DetectorC4Context(enabled: c4Enabled, floor: $0.floor, ceiling: $0.ceiling, walls: liveWalls, openings: liveOpenings, objects: liveObjects) }
+      let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, c4: c4Context)
       let reasons = plan.reasons
       var marked = plan.clusters
       // A1c: low tier for detector marks inside (or within 0.15 m of) a live RoomPlan box; never dropped.
@@ -356,6 +369,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         row["clusterId"] = c.clusterId
         if let overlap = c.overlap { row["overlap"] = overlap }
         if let tier = c.tier { row["tier"] = tier }
+        if let c4Row = detectorC4Row(c, verdict: index < plan.c4.count ? plan.c4[index] : nil) { row["c4"] = c4Row }
         if c.merged {
           row["mergedFrom"] = c.mergedFrom
           // The lead's own observation before the merge, so a replay can rebuild the merge (fixes C2).
@@ -377,6 +391,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       settings["markScore"] = detectorDefaultMarkScore; settings["markThresholds"] = thresholds; settings["keyLimits"] = keyLimits
       settings["keyLimitDefault"] = detectorDefaultKeyLimit; settings["glassProneClasses"] = glassProne; settings["manualProximity"] = 0.5
       settings["markLimit"] = detectorMarkLimit; settings["maxFrames"] = 1500; settings["maxDetectionRows"] = 3000
+      settings["c4"] = DetectorC4.settingsJSON(enabled: c4Enabled)
       settings["maxVoteRows"] = 2000; settings["maxPoseRows"] = 1500; settings["vote"] = RoomVote.settingsJSON
       settings["depth"] = RoomDepth.settingsJSON; settings["maxObservationRows"] = 800
       settings["groundMerge"] = ["gap": detectorGroundGap, "capDefault": detectorGroundCapDefault, "caps": detectorGroundCaps] as [String: Any]
@@ -399,6 +414,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       stats["observationRowsDropped"] = depthLog.rowsDropped
       stats["depth"] = depthStats
       stats["tracks"] = shadow.stats
+      // C4 (logged): clusters with evidence, and what the would-be reasons say, by reason.
+      let wouldReject = Dictionary(grouping: plan.c4.compactMap { $0?.reject }, by: { $0 }).mapValues(\.count)
+      stats["c4"] = ["clusters": marked.filter { $0.c4.summary.obs + $0.c4.summary.vetoed > 0 }.count, "wouldReject": wouldReject,
+        "wouldDemote": plan.c4.filter { $0?.tierLow == true }.count, "enabled": c4Enabled] as [String: Any]
       stats["votes"] = votes.statsJSON(rows: voteRows, suppressedRoomPlan: suppressedRoomPlan, costMs: latency(voteCost))
       var block: [String: Any] = ["model": modelInfo, "settings": settings, "stats": stats, "placementDebug": placementDebug.json]
       block["status"] = status as Any? ?? NSNull()

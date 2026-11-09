@@ -1,0 +1,7 @@
+{
+  "scan": "salon2-1794253674862",
+  "source": "owner answers 2026-11-09, docs/tasks/mobile/M9-1d-C4-false-marks-spec.md section 1 (cluster ids are prefixes of the clusterId in the raw scan)",
+  "counts": {"decor.mirror": 1, "climate.air_conditioner": 1, "lighting.chandelier": 2, "lighting.spotlight": 16, "decor.plant": 15},
+  "clusters": {"decor.mirror": ["bf51"], "climate.air_conditioner": ["06d9"], "lighting.chandelier": ["622c", "7c12"]},
+  "deferred": ["lighting.spotlight (not reachable from this scan)", "decor.plant (C5)"]
+}

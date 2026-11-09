@@ -1,0 +1,150 @@
+{
+ "name": "ac-a3-a4",
+ "note": "A3: a mirror cluster on the same wall within 0.5 m with at least as many observations -> glassConflict; A4: centre lower than 1.6 m above the floor -> tier low lowMount",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "AC",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    1.0,
+    2.3,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "M",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    1.0,
+    1.7,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.6
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "LOW",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    -2.0,
+    1.2,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  }
+ ],
+ "expect": {
+  "AC": {
+   "reject": "glassConflict",
+   "gates": {
+    "A3": "fail"
+   }
+  },
+  "LOW": {
+   "reject": null,
+   "tierReasons": [
+    "lowMount"
+   ],
+   "gates": {
+    "A4": "fail",
+    "A3": "pass"
+   }
+  }
+ }
+}

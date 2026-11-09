@@ -10,6 +10,9 @@ Reads a raw scan JSON (the phone's `RoomScanStore` file) and writes, next to eac
   * A2   label vote, APPROXIMATE ("cluster proximity"): an old scan has no camera poses, so the per-frame vote cannot run; this
          mode weights the saved RoomPlan-class clusters near each RoomPlan box. An indication only, never the A2 result.
 
+  * C4   (M9-1d C4, live frame) every false-mark rule of the spec (mirror M1-M6, ceiling lights L1-L4, air conditioner A1-A4) as pass / fail /
+         undecidable per cluster, with before / after counts per key and, with --truth, against the owner's ground truth (see `c4.py`).
+
   * B    (B-shadow scans only) the depth observations and shadow tracks the phone logged beside the old path: depth availability, the
          near-mode statistics, raw vs smoothed depth, vetoes, the shadow verdict next to the old cluster verdict, and an OFFLINE
          re-run of the tracks and the footprint verdict from the logged observations with other thresholds
@@ -31,6 +34,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 from xml.sax.saxutils import escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import c4  # noqa: E402  (the C4 rule port and the offline evaluation)
 
 # Mirrors apps/mobile/src/capture/detectorClasses.ts (ROOM_PLAN_CATEGORIES); test_replay.py checks the parity.
 ROOM_PLAN_CATEGORIES = {
@@ -570,7 +576,7 @@ def depth_shadow(scan: dict, radius=None, move_m=None, angle_deg=None) -> dict |
 
 # ---------------------------------------------------------------- the replay
 
-def replay(scan: dict, depth_options: dict | None = None) -> dict:
+def replay(scan: dict, depth_options: dict | None = None, truth: dict | None = None) -> dict:
     det = scan['detector']
     settings = det.get('settings', {})
     thresholds = {k: float(v) for k, v in settings.get('markThresholds', {}).items()}
@@ -648,6 +654,7 @@ def replay(scan: dict, depth_options: dict | None = None) -> dict:
                     'edge': sum(1 for f in flagged if f['overlap'] == 'edge'), 'marks': flagged},
         'votesApproximate': approximate_votes(clusters, boxes),
         'depthShadow': depth_shadow(scan, **(depth_options or {})),
+        'c4': c4.evaluate_scan(scan, truth),
         'cannotShow': ['exact A2 vote (no camera poses, intrinsics or live object list in the file)',
                        'any Part B depth result' if depth_shadow(scan, **(depth_options or {})) is None else 'a Part B result that acts on marks (B-live): the logged tracks are shadow only',
                        'the 4,508 detection rows dropped by the old row cap'],
@@ -725,6 +732,36 @@ def svg(scan: dict, result: dict) -> str:
             + legend + '</svg>')
 
 
+def c4_markdown(c: dict | None) -> list:
+    if not c:
+        return []
+    if not c.get('available'):
+        return ['', '## C4 false marks', '', f"- not available: {c.get('reason')}", '']
+    lines = ['', '## C4 false marks (M9-1d, would-mark, live frame; the scan\'s own marks are unchanged)', '',
+             f"- frame: {c['frame']}; ceiling {c['ceiling']} m, floor {c['floor']} m (from `liveWalls`); {c['liveObjects']} final live RoomPlan boxes; "
+             f"{c['openings']} parent-bound openings re-seated on live walls ({c['openingsUnparented']} without a parent skipped); "
+             f"device counters in the file: {'yes' if c['counters'] else 'no (a scan from before C4)'}", '']
+    lines += ['| key | before | after (C4 would-mark) | of which tier low | truth | kept real | kept false | real lost | rejected (old eligible) |', '|---|---|---|---|---|---|---|---|---|']
+    for key, e in c['byKey'].items():
+        rej = ', '.join(f"{k} {','.join(v)}" for k, v in e['rejected'].items()) or '-'
+        lines.append(f"| {key} | {e['before']} | {e['after']} | {e['afterTierLow']} | {e.get('truth', '-')} | {','.join(e.get('truePositive', [])) or '-'} | "
+                     f"{','.join(e.get('falsePositive', [])) or '-'} | {','.join(e.get('lostReal', [])) or '-'} | {rej} |")
+    lines += ['', '### Gates (pass / fail / undecidable over the clusters that reach the C4 rules)', '']
+    for gate, n in c['gates'].items():
+        lines.append(f"- {gate}: {n['pass']} / {n['fail']} / {n['undecidable']}")
+    lines += ['', '### Per cluster (old reason -> C4 would-reason)', '']
+    for row in c['rows']:
+        if row['old'] not in ('eligible', 'keyLimit', 'limit') and not row['truth']:
+            continue
+        w = row['would']
+        extra = f" tier low {w.get('tierReasons')}" if w.get('tier') else (f" ({','.join(w['tierReasons'])})" if w.get('tierReasons') else '')
+        est = f"; obs estimate {row['obsEstimate']}" if row.get('obsEstimate') else ''
+        lines.append(f"- `{row['id']}` {row['key']} n={row['n']} old `{row['old']}` -> `{w['reason']}`{extra}{' [owner: real]' if row['truth'] else ''}; "
+                     f"evidence {row['evidence']}; gates {w['gates']}{est}")
+    lines += [''] + [f'- {n}' for n in c['notes']] + ['']
+    return lines
+
+
 def markdown(result: dict) -> str:
     r = result
     lines = ['# M9-1d replay (Part A on an existing scan)', '',
@@ -747,6 +784,7 @@ def markdown(result: dict) -> str:
     for v in r['votesApproximate']:
         top = ', '.join(f"{c['cls']} {c['weight']}{'' if c['compatible'] else ' (incompatible)'}" for c in v['classes'][:3]) or 'no clusters'
         lines.append(f"- {v['category']} `{v['id'][:8]}`: winner {v['winner'] or '-'} (share {v['share']}); {top}")
+    lines += c4_markdown(r.get('c4'))
     d = r.get('depthShadow')
     if d:
         ds = d['depthStats'] or {}
@@ -773,13 +811,24 @@ def main(argv=None) -> int:
     parser.add_argument('--out', type=Path, default=Path('m9-replay-out'))
     parser.add_argument('--depth-radius', type=float, help='B2 track radius in metres for the offline re-run (default: per key, 0.3)')
     parser.add_argument('--depth-view-move', type=float, help='camera movement that makes a new view, metres (default 0.4)')
+    parser.add_argument('--truth', type=Path, help='owner ground truth JSON for C4 ({counts: {key: n}, clusters: {key: [cluster id prefixes]}}); '
+                        'default: truth/<scan name>.json next to this script when it exists')
+    parser.add_argument('--c4-set', action='append', default=[], metavar='NAME=VALUE',
+                        help='what-if: override a C4 threshold constant of c4.py (e.g. FIXTURE_REACH=0.6); the device thresholds are the Swift constants')
     parser.add_argument('--depth-view-angle', type=float, help='ray turn that makes a new view, degrees (default 12)')
     args = parser.parse_args(argv)
     scan = json.loads(args.scan.read_text(encoding='utf-8'))
     if 'detector' not in scan:
         print('scan has no detector block', file=sys.stderr)
         return 2
-    result = replay(scan, {'radius': args.depth_radius, 'move_m': args.depth_view_move, 'angle_deg': args.depth_view_angle})
+    truth_path = args.truth or Path(__file__).resolve().parent / 'truth' / f'{args.scan.stem}.json'
+    truth = json.loads(truth_path.read_text(encoding='utf-8')) if truth_path.exists() else None
+    for item in args.c4_set:
+        name, _, value = item.partition('=')
+        if not hasattr(c4, name):
+            parser.error(f'unknown C4 constant {name}')
+        setattr(c4, name, float(value))
+    result = replay(scan, {'radius': args.depth_radius, 'move_m': args.depth_view_move, 'angle_deg': args.depth_view_angle}, truth)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'plan.svg').write_text(svg(scan, result), encoding='utf-8')
     (args.out / 'report.md').write_text(markdown(result), encoding='utf-8')

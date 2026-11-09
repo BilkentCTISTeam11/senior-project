@@ -390,6 +390,56 @@ struct RoomDepthShadowTests {
     let observationText = String(decoding: try JSONSerialization.data(withJSONObject: bounded["observations"]!), as: UTF8.self)
     check(JSONSerialization.isValidJSONObject(block) && !observationText.contains("depthMap"), "rows are plain numbers")
 
+    // M9-1d C4 evidence: the ROI counters of a mirror candidate (behind the wall, mirror image on a surface, opening, front of the wall, veto) and
+    // the box-top height of a ceiling light. Camera at (0, 1.4, 1) looking down -z at wall W-N (z = -2, planar depth 3).
+    do {
+      let walls = room().walls
+      let camM = camera(SIMD3(0, 1.4, 1), SIMD3(0, 1.4, -2))
+      func ctx(objects: [RoomColorObject] = [], openings: [RoomOpeningSnapshot] = []) -> DetectorC4Context {
+        DetectorC4Context(floor: 0, ceiling: 2.5, walls: walls, openings: openings, objects: objects)
+      }
+      func evidence(_ e: RoomDetectorClass, depth: Float, rect: CGRect = boxRect, c4: DetectorC4Context?, index: Int? = 0, vetoes: [RoomDepthVetoRect] = []) -> [RoomDepthEvidenceSample] {
+        var shadow = RoomDepthShadow()
+        let c = RoomDepthCandidate(id: 1, cls: e.cls, entry: e, key: e.key ?? "", score: 0.9, rect: rect, sizeAtUnit: SIMD2(0.3, 0.4), planePoint: nil, clusterIndex: index)
+        _ = shadow.process(RoomDepthFrame(t: 1, camera: camM, raw: map(outside: depth, inside: depth, region: CGRect(x: 0, y: 0, width: 1, height: 1)), smoothed: nil,
+          candidates: [c], vetoes: vetoes, openings: [], screens: [], c4: c4))
+        return shadow.takeEvidence()
+      }
+      let behindBox = RoomColorObject(id: "box", category: "storage", transform: simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 1.4, -1, 1))), size: SIMD3(2, 2, 1))
+      let a = evidence(mirror, depth: 4, c4: ctx(objects: [behindBox]))
+      check(a.count == 1 && a[0].roiSamples > 20 && a[0].roiBehind == a[0].roiSamples && a[0].roiImage == a[0].roiBehind && a[0].front == 0,
+        "samples 1 m past the wall: all behind, images on the RoomPlan box: \(a.first.map { "\($0.roiSamples)/\($0.roiBehind)/\($0.roiImage)/\($0.front)" } ?? "none")")
+      let b = evidence(mirror, depth: 4, c4: ctx())
+      check(b[0].roiBehind == b[0].roiSamples && b[0].roiImage == 0, "the same samples without a surface at the image: images 0 (through-glass look): \(b[0].roiImage)")
+      let c = evidence(mirror, depth: 2.5, c4: ctx())
+      check(c[0].roiBehind == 0 && c[0].nearPts > 20 && c[0].front == c[0].nearPts, "depth 0.5 m in front of the wall (a glass-front cabinet): front \(c[0].front) of \(c[0].nearPts)")
+      let open = RoomOpeningSnapshot(identifier: "O", parent: "W-N", x: 0, y: 1.25, z: -2, yaw: 0, width: 3, height: 2.2)
+      let d = evidence(mirror, depth: 4, c4: ctx(openings: [open]))
+      check(d[0].roiSamples > 20 && d[0].roiBehind == 0, "a crossing inside a live opening is not a reflection: \(d[0].roiBehind)")
+      let glass = RoomDepthVetoRect(id: 7, cls: "glass_door", rect: CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4))
+      let e = evidence(mirror, depth: 4, c4: ctx(objects: [behindBox]), vetoes: [glass])
+      check(e[0].vetoed && e[0].roiSamples == 0, "a vetoed observation carries no ROI counters")
+      var cluster = DetectorC4Evidence(); for s in a + e { cluster.add(s) }
+      check(cluster.obs == 1 && cluster.vetoed == 1 && cluster.roiSamples == a[0].roiSamples, "unvetoed counters only")
+      check(evidence(mirror, depth: 4, c4: nil).isEmpty && evidence(mirror, depth: 4, c4: ctx(), index: nil).isEmpty && evidence(plant, depth: 4, c4: ctx()).isEmpty, "no context, no cluster or a non-C4 key: no evidence")
+      let f = evidence(chandelier, depth: 2, rect: CGRect(x: 0.4, y: 0.3, width: 0.2, height: 0.2), c4: ctx())
+      check(f.count == 1 && f[0].depthOk && (f[0].topY ?? 0) > 1.85 && (f[0].topY ?? 9) < 1.99 && f[0].roiSamples == 0, "box top back-projected (about 1.97 m): \(f.first?.topY ?? -1)")
+      check(near(f[0].depthM ?? 0, 2, 0.01) && near(f[0].size ?? 0, 0.8, 0.01) && f[0].point != nil && f[0].view != nil, "depth, size (0.4 m at 1 m x 2) and the view ray")
+      print("C4 ROI sample: \(a[0].roiSamples) samples, \(a[0].roiBehind) behind, \(a[0].roiImage) image; box top \(f[0].topY ?? -1)")
+      // Cost of the evidence: 8 mirror candidates per frame, raw + smoothed maps with all samples kept, against the same frame without C4.
+      let big = map(width: 256, height: 192, outside: 4, inside: 4, region: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let cands = (0..<8).map { k in RoomDepthCandidate(id: k, cls: "mirror", entry: mirror, key: "decor.mirror", score: 0.9, rect: CGRect(x: 0.1 + 0.1 * CGFloat(k), y: 0.3, width: 0.15, height: 0.35), sizeAtUnit: SIMD2(0.3, 0.4), planePoint: nil, clusterIndex: k) }
+      var withC4: [Double] = [], without: [Double] = []
+      for i in 0..<60 {
+        var s1 = RoomDepthShadow(), s2 = RoomDepthShadow()
+        let c4 = ctx(objects: [behindBox], openings: [])
+        let f1 = RoomDepthFrame(t: Double(i), camera: camM, raw: big, smoothed: big, candidates: cands, vetoes: [], openings: [], screens: [], c4: c4)
+        let f2 = RoomDepthFrame(t: Double(i), camera: camM, raw: big, smoothed: big, candidates: cands, vetoes: [], openings: [], screens: [])
+        var st = CACurrentMediaTime(); _ = s1.process(f1); withC4.append((CACurrentMediaTime() - st) * 1000)
+        st = CACurrentMediaTime(); _ = s2.process(f2); without.append((CACurrentMediaTime() - st) * 1000)
+      }
+      print("COST C4 evidence (8 mirror candidates, 256x192 raw+smoothed, host build as run): p50=\(String(format: "%.2f", detectorPercentile(withC4, 0.5) ?? -1)) ms with, \(String(format: "%.2f", detectorPercentile(without, 0.5) ?? -1)) ms without")
+    }
     // Cost: one tap frame of 8 candidates against 256 x 192 raw + smoothed maps with 400 live tracks (the cap), on this host.
     var busy = RoomDepthShadow()
     for i in 0..<420 { _ = busy.process(frame((0..<8).map { k in candidate(k, plant, CGRect(x: 0.1 + 0.1 * CGFloat(k), y: 0.3, width: 0.08, height: 0.3), plane: SIMD3(Float(i) * 0.3, 0, Float(k))) },

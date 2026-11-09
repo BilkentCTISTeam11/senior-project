@@ -282,6 +282,8 @@ struct DetectorCluster {
   /// A1c, set at snapshot only: `roomPlan` (point inside a live RoomPlan box) or `roomPlanEdge` (within 0.15 m of one), with tier `low`.
   var overlap: String?
   var tier: String?
+  /// M9-1d C4: depth counters of this cluster's observations (summed on every merge); read by `detectorC4Verdict`, logged beside the old reasons.
+  var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
   var clusterId = UUID().uuidString.lowercased()
   var position: SIMD3<Float> {
@@ -438,6 +440,7 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
       for item in ordered { if let v = clusters[item.index].view { viewSum += v * Float(clusters[item.index].n) } }
       var m = clusters[lead.index]
       m.n = n; m.maxScore = score; m.merged = true; m.mergedFrom = ordered.count
+      for item in ordered where item.index != lead.index { m.c4.merge(clusters[item.index].c4) }
       m.positionOverride = m.position + axis * (centre.x - lead.hit.local.x) + SIMD3(0, centre.y - lead.hit.local.y, 0)
       m.sizeOverride = SIMD2(Float(maxX - minX), Float(maxY - minY))
       m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
@@ -496,6 +499,12 @@ func detectorComponents(count: Int, related: (Int, Int) -> Bool) -> [[Int]] {
 /// and must stay within `detectorGroundCaps`, otherwise the component splits greedily around its best members. Absorbed
 /// members are `merged`. Never touches RoomPlan classes.
 func detectorMergeGroundClusters(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint]) {
+  var leadOf: [Int: Int] = [:]
+  detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual, gate: nil, leadOf: &leadOf)
+}
+/// `gate` (M9-1d C4 L2, only when C4 is enabled) can forbid relating two clusters; `leadOf` maps each absorbed index to its lead's.
+func detectorMergeGroundClusters(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
+                                 gate: ((DetectorCluster, DetectorCluster) -> Bool)?, leadOf: inout [Int: Int]) {
   struct Candidate { let index: Int; let whole: Bool }
   var groups: [String: [Candidate]] = [:], order: [String] = []
   for index in clusters.indices where !absorbed.contains(index) {
@@ -528,14 +537,17 @@ func detectorMergeGroundClusters(_ clusters: inout [DetectorCluster], absorbed: 
     let cap = items.first.flatMap { clusters[$0.index].entry.key.flatMap { detectorGroundCaps[$0] } } ?? detectorGroundCapDefault
     func fits(_ indices: [Int]) -> Bool { let e = extent(indices); let d = e.max - e.min; return max(d.x, d.y) <= cap + 1e-4 }
     var parts: [[Int]] = []
-    for component in detectorComponents(count: items.count, related: { detectorGroundRelated(clusters[items[$0].index], clusters[items[$1].index]) }) where component.count > 1 {
+    func related(_ a: Int, _ b: Int) -> Bool {
+      detectorGroundRelated(clusters[a], clusters[b]) && (gate.map { clusters[a].surface != "ceiling" || $0(clusters[a], clusters[b]) } ?? true)
+    }
+    for component in detectorComponents(count: items.count, related: { related(items[$0].index, items[$1].index) }) where component.count > 1 {
       let indices = component.map { items[$0].index }.sorted { position[$0]! < position[$1]! }
       if fits(indices) { parts.append(indices); continue }
       // Over the cap: best-ranked members each gather the unassigned ones directly related to them while the union fits.
       var taken = Set<Int>()
       for lead in indices where !taken.contains(lead) {
         var part = [lead]; taken.insert(lead)
-        for other in indices where !taken.contains(other) && detectorGroundRelated(clusters[lead], clusters[other]) && fits(part + [other]) {
+        for other in indices where !taken.contains(other) && related(lead, other) && fits(part + [other]) {
           part.append(other); taken.insert(other)
         }
         if part.count > 1 { parts.append(part) }
@@ -554,11 +566,12 @@ func detectorMergeGroundClusters(_ clusters: inout [DetectorCluster], absorbed: 
       let centre = (e.min + e.max) / 2
       m.positionOverride = SIMD3(centre.x, m.position.y, centre.y)
       m.n = n; m.maxScore = score; m.merged = true; m.mergedFrom = part.count
+      for i in part where i != lead { m.c4.merge(clusters[i].c4) }
       let flat = detectorFlatKeys.contains(m.entry.key ?? "")
       m.sizeOverride = flat ? SIMD2(d.x, d.y) : SIMD2(max(d.x, d.y), part.map { clusters[$0].size.y }.max() ?? m.size.y)
       m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
       clusters[lead] = m
-      for i in part where i != lead { absorbed.insert(i) }
+      for i in part where i != lead { absorbed.insert(i); leadOf[i] = lead }
     }
   }
 }
@@ -580,7 +593,8 @@ func detectorRoomPlanOverlap(_ point: SIMD3<Float>, objects: [RoomColorObject]) 
   return best.map { ($0.0, $0.1) }
 }
 /// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
-struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster] }
+/// `c4` (M9-1d C4): the verdict of every cluster that reached the C4 rules, by index; they only act when `DetectorC4Context.enabled`.
+struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]; var c4: [DetectorC4Verdict?] = [] }
 /// Reasons in input order. First the wall boxes of box-like keys merge (`merged` for the absorbed ones). Clusters are then
 /// visited by `detectorRank` (ties keep input order): the single-cluster rules; then the live surface (a wall cluster whose
 /// wall cannot be resolved is `unplaceable`); for glass-prone wall classes, a point inside a live door or window is an
@@ -592,11 +606,19 @@ struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]
 /// cluster whose wall-local centre lies inside the box of a mirror that took a slot, on the same live wall, is a
 /// `reflection`; it is checked after `opening` and before `duplicate`, and is never kept.
 /// None of `unplaceable`, `opening`, `duplicate`, `keyLimit`, `merged` or `reflection` takes a global slot.
+/// M9-1d C4: with a `c4` context the C4 rules run after `tiny` and before `duplicate` and are LOGGED in `DetectorMarkPlan.c4`; only when
+/// `c4.enabled` does a C4 reject become the reason (before it can take a slot or suppress another mark), a C4 tier reason set the
+/// cluster's tier to `low`, the C4 key limits apply and L2 gates the ceiling merge. Disabled (the default), reasons and clusters are
+/// exactly those of the old rules.
 func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
-                      liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit) -> DetectorMarkPlan {
+                      liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit,
+                      c4: DetectorC4Context? = nil) -> DetectorMarkPlan {
   var clusters = input, absorbed = Set<Int>()
+  let c4On = c4?.enabled == true
   detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
-  detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual)
+  var leadOf: [Int: Int] = [:]
+  detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual,
+    gate: c4On ? { a, b in detectorC4CeilingMerge(a, b, ctx: c4!).state == "allow" } : nil, leadOf: &leadOf)
   var reasons = Array(repeating: "", count: clusters.count)
   for index in absorbed { reasons[index] = "merged" }
   // Walls compare by the resolved live wall, not the id of the first observation (RoomPlan re-identifies walls).
@@ -605,6 +627,10 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
   var perKey: [String: Int] = [:]
   // Mirrors that took a slot; they are visited first so a reflection can never outrank its mirror (fixes C3).
   var mirrorBoxes: [(wall: UUID, box: CGRect)] = []
+  // C4: mirrors that survived M1-M3 and M5 (rev 2.1 M6): only these suppress reflections.
+  var c4Mirrors: [(wall: UUID, box: CGRect)] = []
+  var c4KeptMirrors = Set<Int>()
+  var verdicts = [DetectorC4Verdict?](repeating: nil, count: clusters.count)
   let ranked = detectorRankOrder(clusters)
   let order = ranked.filter { clusters[$0].entry.key == detectorMirrorKey } + ranked.filter { clusters[$0].entry.key != detectorMirrorKey }
   for index in order where !absorbed.contains(index) {
@@ -625,29 +651,65 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
           reason = "reflection"
         } else if detectorIsTiny(cluster) {
           reason = "tiny"
-        } else if kept.contains(where: { other in
-          other.kind == hit.kind && other.wall == hit.surfaceId && simd_distance(other.position, position) <= radius
-            && (other.family == family || ((other.box.flatMap { a in box.map { detectorIoU(a, $0) } } ?? 0) >= 0.5))
-        }) {
-          reason = "duplicate"
         } else {
-          kept.append((hit.kind, hit.surfaceId, position, family, box))
-          if slots <= 0 { reason = "limit" }
-          else if perKey[key, default: 0] >= (keyLimits[key] ?? detectorDefaultKeyLimit) { reason = "keyLimit" }
-          else {
-            slots -= 1; perKey[key, default: 0] += 1
-            if key == detectorMirrorKey, let wall = hit.surfaceId, let box { mirrorBoxes.append((wall, box)) }
+          var verdict: DetectorC4Verdict?
+          if let c4, DetectorC4.keys.contains(key) {
+            var v = detectorC4Verdict(index: index, clusters: clusters, excluded: absorbed, hit: hit, ctx: c4, keptMirrors: c4KeptMirrors)
+            detectorC4MirrorRules(&v, key: key, cluster: cluster, hit: hit, box: box, mirrors: &c4Mirrors)
+            if key == detectorMirrorKey, v.reject == nil, hit.kind == .wall, box != nil { c4KeptMirrors.insert(index) }
+            verdicts[index] = v; verdict = v
+          }
+          if c4On, let rejected = verdict?.reject {
+            reason = rejected
+          } else if kept.contains(where: { other in
+            other.kind == hit.kind && other.wall == hit.surfaceId && simd_distance(other.position, position) <= radius
+              && (other.family == family || ((other.box.flatMap { a in box.map { detectorIoU(a, $0) } } ?? 0) >= 0.5))
+          }) {
+            reason = "duplicate"
+          } else {
+            kept.append((hit.kind, hit.surfaceId, position, family, box))
+            // Rev 2.2: the C4 key limit counts the marks that stay visible; tier-low marks (hidden by default) keep the scan's own limit separately, so
+            // a demoted neighbour (a wall-top fixture, a few observations) can never push a real mark out of the capped slots.
+            let low = c4On && verdict?.tierLow == true
+            let jsCap = keyLimits[key] ?? detectorDefaultKeyLimit
+            let cap = c4On && !low ? min(jsCap, DetectorC4.keyLimits[key] ?? .max) : jsCap
+            let counter = low ? key + "#low" : key
+            if slots <= 0 { reason = "limit" }
+            else if perKey[counter, default: 0] >= cap { reason = "keyLimit" }
+            else {
+              slots -= 1; perKey[counter, default: 0] += 1
+              if key == detectorMirrorKey, let wall = hit.surfaceId, let box { mirrorBoxes.append((wall, box)) }
+            }
           }
         }
       } else { reason = "unplaceable" }
     }
     reasons[index] = reason
   }
-  return DetectorMarkPlan(reasons: reasons, clusters: clusters)
+  if let c4 {
+    // L2 (logged): would the old ceiling merge have passed the C4 gate? Then L4: spot repetition over the would-be relabels.
+    for (member, lead) in leadOf where clusters[lead].surface == "ceiling" {
+      let state = detectorC4CeilingMerge(input[member], input[lead], ctx: c4).state
+      guard let old = verdicts[lead] else { continue }
+      // The worst pair wins: deny, then undecidable, then allow.
+      let rank = ["allow": 0, "undecidable": 1, "deny": 2]
+      if old.l2 == nil || rank[state, default: 0] > rank[old.l2!, default: 0] { verdicts[lead]?.l2 = state }
+    }
+    let spots = verdicts.indices.filter { verdicts[$0]?.relabel == "lighting.spotlight" && reasons[$0] == "eligible" }
+    // L4: three or more relabelled spots in one room are a real grid (tier high); a lone one is tier low (`loneSpot`); two are left as they are.
+    for i in spots {
+      if spots.count >= 3 { verdicts[i]?.l4 = "high" } else if spots.count == 1 { verdicts[i]?.l4 = "low"; verdicts[i]?.tierReasons.append("loneSpot") }
+    }
+    if c4On {
+      for i in clusters.indices where reasons[i] == "eligible" && verdicts[i]?.tierLow == true { clusters[i].tier = "low" }
+    }
+  }
+  return DetectorMarkPlan(reasons: reasons, clusters: clusters, c4: c4 == nil ? [] : verdicts)
 }
 func detectorMarkReasons(_ clusters: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
-                         liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit) -> [String] {
-  detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, limit: limit).reasons
+                         liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit,
+                         c4: DetectorC4Context? = nil) -> [String] {
+  detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, limit: limit, c4: c4).reasons
 }
 /// The cluster's live surface as a hit for the shared mark reseat: floor +Y, ceiling -Y, a wall its own normal.
 /// A wall cluster needs its live wall (by id, else the nearest within 0.3 m); without one, or with any
@@ -678,19 +740,24 @@ func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot])
     tier: cluster.tier, overlap: cluster.overlap)
   return mark.isFinite ? mark : nil
 }
+/// Returns the index of the cluster the detection joined or started (M9-1d C4 links its depth evidence to it); nil when nothing was fused.
+@discardableResult
 func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomDetectorClass,
                   point: SIMD3<Float>, size: SIMD2<Float>, score: Float, surface: String, surfaceId: String?,
-                  view: SIMD2<Float>? = nil) {
-  guard (0..<3).allSatisfy({ point[$0].isFinite }), size.x.isFinite, size.y.isFinite, score.isFinite else { return }
+                  view: SIMD2<Float>? = nil) -> Int? {
+  guard (0..<3).allSatisfy({ point[$0].isFinite }), size.x.isFinite, size.y.isFinite, score.isFinite else { return nil }
   let radius = detectorClusterRadius(surface)
   let nearest = clusters.indices.filter { clusters[$0].cls == cls && clusters[$0].entry.key == entry.key && clusters[$0].surface == surface }
     .min { simd_distance(clusters[$0].position, point) < simd_distance(clusters[$1].position, point) }
   if let i = nearest, simd_distance(clusters[i].position, point) <= radius {
     clusters[i].add(point: point, size: size, score: score, view: view)
+    return i
   } else if clusters.count < 3000 {
     var c = DetectorCluster(cls: cls, entry: entry, surface: surface, surfaceId: surfaceId)
     c.add(point: point, size: size, score: score, view: view); clusters.append(c)
+    return clusters.count - 1
   }
+  return nil
 }
 /// Keep live coordinates for comparison; add processed coordinates using the marking fit.
 /// A missing fit is explicit null. Invalid input/output points are never serialized.
@@ -781,6 +848,14 @@ func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
   // (votes, walls, placement diagnostics) are dropped whole. Only when nothing is left to shrink is the block refused.
   let wholeOnly = detectorOptionalMembers.filter { name in !detectorThinnable.contains { $0.key == name } }
   while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= detectorByteCeiling {
+    // M9-1d C4 rows (about 100-200 B per C4 cluster) go first, before any row array or member loses data.
+    if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["c4"] != nil }) {
+      result["clusters"] = rows.map { var row = $0; row.removeValue(forKey: "c4"); return row }
+      var stats = result["stats"] as? [String: Any] ?? [:]
+      stats["c4Dropped"] = true
+      result["stats"] = stats
+      continue
+    }
     var candidates: [(key: String, thin: Bool, rows: Int, bytes: Int)] = []
     for item in detectorThinnable {
       if let rows = result[item.key] as? [Any], !rows.isEmpty, let bytes = try? JSONSerialization.data(withJSONObject: rows).count {
@@ -798,4 +873,375 @@ func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
     result["stats"] = stats
   }
   return JSONSerialization.isValidJSONObject(result) ? result : nil
+}
+
+// MARK: - M9-1d C4: false mirror / chandelier / air-conditioner marks
+// Evidence (per-cluster depth counters), the rules M1-M6, L1-L4, A1-A4 as pure functions, and the per-cluster verdict. LOGGED ONLY: nothing
+// here changes a mark unless `DetectorC4Context.enabled` (default false; spec `M9-1d-C4-false-marks-spec.md` rev 2.1, acceptance on >= 2 more homes).
+// The rules read the serialisable `DetectorC4Summary` only, so `tools/m9-replay/replay.py` can evaluate the same rules from a raw scan; the golden
+// fixtures in `tests/c4-fixtures/` are shared by `RoomDetectorTests.swift` and `test_replay.py`.
+
+enum DetectorC4 {
+  /// Keys whose clusters collect evidence and get a verdict.
+  static let keys: Set<String> = ["decor.mirror", "climate.air_conditioner", "lighting.chandelier", "lighting.spotlight", "lighting.ceiling", "lighting.track"]
+  static let lightKeys: Set<String> = ["lighting.chandelier", "lighting.spotlight", "lighting.ceiling"]
+  /// Tier reasons that are recorded only (they do not demote).
+  static let informational: Set<String> = ["flushReading"]
+  // Evidence caps. The view admission mirrors `RoomDepth` (0.4 m / 12 degrees); this file cannot see the depth module.
+  static let maxViews = 8, maxSamples = 16
+  static let viewMoveM: Float = 0.4, viewAngleDeg: Float = 12
+  // M1-M3 [phys] unless tagged; the 0.3 behind share is a [1-scan] placeholder until device counters exist.
+  static let minObs = 3, minViews = 2, minRoiSamples = 10
+  static let behindShare: Float = 0.3, imageShare: Float = 0.5
+  static let frontShare: Float = 0.5, frontM: Float = 0.2, minNearPoints = 10
+  static let storageGrowM: Float = 0.05, storageDepthM: Float = 0.15
+  static let storageCategories: Set<String> = ["storage", "refrigerator", "oven"]
+  static let screenIoU: Float = 0.3, screenPlaneM: Float = 0.3
+  static let mirrorGapM: Float = 0.5
+  // L1-L4
+  static let flushGapM: Float = 0.25, spotSizeM: Float = 0.35, gapMinObs = 3
+  static let nearWallM: Float = 0.5, fixtureReachM: Float = 1.2, fixtureTopM: Float = 0.35
+  static let chandelierMinN = 5, tooLowBelowCeilingM: Float = 1.6, plantReachM: Float = 0.6
+  static let mergeMeetM: Float = 0.35, mergeAngleDeg: Float = 15, mergeApartM: Float = 0.6, mergeAboveFloorM: Float = 1.2
+  // A1-A4
+  static let acMinN = 5, acMinViews = 3, acSpreadDeg: Float = 20, acMountM: Float = 1.6
+  static let acResidualBase: Float = 0.15, acResidualShare: Float = 0.05
+  /// Applied (as a cap beside the JS key limit) only when C4 is enabled.
+  static let keyLimits: [String: Int] = ["decor.mirror": 2, "lighting.chandelier": 3, "climate.air_conditioner": 2]
+  static func settingsJSON(enabled: Bool) -> [String: Any] {
+    ["enabled": enabled, "keys": keys.sorted(), "keyLimits": keyLimits,
+     "m1": ["minObs": minObs, "minViews": minViews, "minRoiSamples": minRoiSamples, "behindShare": behindShare, "imageShare": imageShare],
+     "m2": ["frontShare": frontShare, "frontM": frontM, "minNearPoints": minNearPoints, "growM": storageGrowM, "depthM": storageDepthM],
+     "m3": ["iou": screenIoU, "planeM": screenPlaneM], "m5GapM": mirrorGapM,
+     "light": ["flushGapM": flushGapM, "spotSizeM": spotSizeM, "nearWallM": nearWallM, "fixtureReachM": fixtureReachM, "fixtureTopM": fixtureTopM,
+       "chandelierMinN": chandelierMinN, "tooLowBelowCeilingM": tooLowBelowCeilingM, "plantReachM": plantReachM,
+       "merge": ["meetM": mergeMeetM, "angleDeg": mergeAngleDeg, "apartM": mergeApartM, "aboveFloorM": mergeAboveFloorM]],
+     "ac": ["minN": acMinN, "minViews": acMinViews, "spreadDeg": acSpreadDeg, "mountM": acMountM]]
+  }
+}
+
+struct DetectorC4View { let cam: SIMD3<Float>; let ray: SIMD3<Float> }
+func detectorC4AngleDeg(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+  acos(min(1, max(-1, simd_dot(a, b)))) * 180 / .pi
+}
+func detectorC4Median(_ values: [Float]) -> Float? {
+  guard !values.isEmpty else { return nil }
+  let s = values.sorted(); return (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
+}
+
+/// One depth observation of a cluster, built by `RoomDepthShadow.process` (B-shadow code path, no extra depth read for non-mirror keys).
+struct RoomDepthEvidenceSample {
+  let clusterIndex: Int
+  var vetoed = false, depthOk = false, invalid = false
+  /// ROI counters over the strided samples (mirror keys only): valid samples with a wall crossing, those more than 0.3 m past the wall and
+  /// outside any opening, those whose mirror image lands within 0.3 m of a room surface, the valid near-mode points and those 0.2 m or more in front of the wall.
+  var roiSamples = 0, roiBehind = 0, roiImage = 0, nearPts = 0, front = 0
+  var topY: Float?, size: Float?, point: SIMD3<Float>?, depthM: Float?
+  var view: DetectorC4View?
+}
+
+/// Raw accumulators of one cluster (about 100 B of counters plus bounded sample lists); summed when clusters merge.
+struct DetectorC4Evidence {
+  var obs = 0, depthOk = 0, invalid = 0, vetoed = 0
+  var roiSamples = 0, roiBehind = 0, roiImage = 0, nearPts = 0, front = 0
+  var tops: [Float] = [], sizes: [Float] = [], depths: [Float] = [], points: [SIMD3<Float>] = []
+  var views: [DetectorC4View] = []
+  private func admits(_ cam: SIMD3<Float>, _ ray: SIMD3<Float>) -> Bool {
+    views.allSatisfy { simd_distance($0.cam, cam) >= DetectorC4.viewMoveM || detectorC4AngleDeg($0.ray, ray) >= DetectorC4.viewAngleDeg }
+  }
+  private static func cap<T>(_ array: inout [T], _ value: T) {
+    array.append(value); if array.count > DetectorC4.maxSamples { array.removeFirst() }
+  }
+  /// Vetoed observations only count as `vetoed`: every other counter is unvetoed.
+  mutating func add(_ s: RoomDepthEvidenceSample) {
+    if s.vetoed { vetoed += 1; return }
+    obs += 1; if s.depthOk { depthOk += 1 }; if s.invalid { invalid += 1 }
+    roiSamples += s.roiSamples; roiBehind += s.roiBehind; roiImage += s.roiImage; nearPts += s.nearPts; front += s.front
+    if let v = s.topY, v.isFinite { Self.cap(&tops, v) }
+    if let v = s.size, v.isFinite { Self.cap(&sizes, v) }
+    if let v = s.depthM, v.isFinite { Self.cap(&depths, v) }
+    if let v = s.point, (0..<3).allSatisfy({ v[$0].isFinite }) { Self.cap(&points, v) }
+    if let v = s.view, views.count < DetectorC4.maxViews, admits(v.cam, v.ray) { views.append(v) }
+  }
+  mutating func merge(_ o: DetectorC4Evidence) {
+    obs += o.obs; depthOk += o.depthOk; invalid += o.invalid; vetoed += o.vetoed
+    roiSamples += o.roiSamples; roiBehind += o.roiBehind; roiImage += o.roiImage; nearPts += o.nearPts; front += o.front
+    for v in o.tops { Self.cap(&tops, v) }; for v in o.sizes { Self.cap(&sizes, v) }
+    for v in o.depths { Self.cap(&depths, v) }; for v in o.points { Self.cap(&points, v) }
+    for v in o.views where views.count < DetectorC4.maxViews && admits(v.cam, v.ray) { views.append(v) }
+  }
+  var summary: DetectorC4Summary {
+    var s = DetectorC4Summary()
+    s.obs = obs; s.depthOk = depthOk; s.invalid = invalid; s.vetoed = vetoed
+    s.roiSamples = roiSamples; s.roiBehind = roiBehind; s.roiImage = roiImage; s.nearPts = nearPts; s.front = front
+    s.views = views.count
+    for i in views.indices { for j in views.indices where j > i { s.spreadDeg = max(s.spreadDeg, detectorC4AngleDeg(views[i].ray, views[j].ray)) } }
+    s.topY = detectorC4Median(tops); s.size = detectorC4Median(sizes); s.depthM = detectorC4Median(depths)
+    if points.count >= 2 {
+      let m = SIMD3(detectorC4Median(points.map(\.x))!, detectorC4Median(points.map(\.y))!, detectorC4Median(points.map(\.z))!)
+      s.point = m
+      s.residual = (points.reduce(Float(0)) { $0 + simd_length_squared($1 - m) } / Float(points.count)).squareRoot()
+    } else if let p = points.first { s.point = p }
+    return s
+  }
+}
+
+/// The serialised form (`clusters[].c4.ev`): what the rules read, and what the replay reads from a raw scan.
+struct DetectorC4Summary {
+  var obs = 0, depthOk = 0, invalid = 0, vetoed = 0
+  var roiSamples = 0, roiBehind = 0, roiImage = 0, nearPts = 0, front = 0, views = 0
+  var spreadDeg: Float = 0
+  var topY: Float?, size: Float?, residual: Float?, depthM: Float?
+  var point: SIMD3<Float>?
+  init() {}
+  init(json: [String: Any]) {
+    func int(_ k: String) -> Int { (json[k] as? NSNumber)?.intValue ?? 0 }
+    func float(_ k: String) -> Float? { (json[k] as? NSNumber)?.floatValue }
+    obs = int("obs"); depthOk = int("depthOk"); invalid = int("invalid"); vetoed = int("vetoed")
+    roiSamples = int("roiSamples"); roiBehind = int("roiBehind"); roiImage = int("roiImage"); nearPts = int("nearPts"); front = int("front"); views = int("views")
+    spreadDeg = float("spreadDeg") ?? 0; topY = float("topY"); size = float("size"); residual = float("residual"); depthM = float("depthM")
+    if let p = json["point"] as? [NSNumber], p.count == 3 { point = SIMD3(p[0].floatValue, p[1].floatValue, p[2].floatValue) }
+  }
+  /// Zero and absent values are left out (about 100 B per cluster).
+  var json: [String: Any] {
+    var j: [String: Any] = [:]
+    for (k, v) in [("obs", obs), ("depthOk", depthOk), ("invalid", invalid), ("vetoed", vetoed), ("roiSamples", roiSamples), ("roiBehind", roiBehind),
+      ("roiImage", roiImage), ("nearPts", nearPts), ("front", front), ("views", views)] where v != 0 { j[k] = v }
+    if spreadDeg > 0 { j["spreadDeg"] = spreadDeg }
+    if let topY { j["topY"] = topY }; if let size { j["size"] = size }; if let residual { j["residual"] = residual }; if let depthM { j["depthM"] = depthM }
+    if let point { j["point"] = [point.x, point.y, point.z] }
+    return j
+  }
+}
+
+/// The frozen live room for the rules: per-point local ceiling comes from the nearest wall top (the ceiling drifts about 0.1 m during a scan).
+struct DetectorC4Context {
+  var enabled = false
+  var floor: Float
+  var ceiling: Float
+  var walls: [RoomWallSnapshot]
+  var openings: [RoomOpeningSnapshot] = []
+  var objects: [RoomColorObject] = []
+}
+
+struct DetectorC4Verdict {
+  /// The would-be reason (a reject); nil keeps the old reason.
+  var reject: String?
+  var tierReasons: [String] = []
+  /// Gate name -> `pass`, `fail` (the rule would reject or demote) or `undecidable` (not enough evidence).
+  var gates: [String: String] = [:]
+  /// The key the ceiling light would be relabelled to (logged only; never applied).
+  var relabel: String?
+  var l2: String?
+  var l4: String?
+  var tierLow: Bool { tierReasons.contains { !DetectorC4.informational.contains($0) } }
+  var json: [String: Any] {
+    var j: [String: Any] = ["reason": reject ?? "eligible", "gates": gates]
+    if tierLow { j["tier"] = "low" }
+    if !tierReasons.isEmpty { j["tierReasons"] = tierReasons }
+    if let relabel { j["relabel"] = relabel }
+    if let l2 { j["l2"] = l2 }
+    if let l4 { j["l4"] = l4 }
+    return j
+  }
+}
+
+func detectorC4WallDistanceXZ(_ p: SIMD3<Float>, wall: RoomWallSnapshot) -> Float {
+  let axis = SIMD2(Float(cos(wall.yaw)), -Float(sin(wall.yaw))), centre = SIMD2(Float(wall.x), Float(wall.z)), half = Float(wall.width / 2)
+  let xz = SIMD2(p.x, p.z), along = min(half, max(-half, simd_dot(xz - centre, axis)))
+  return simd_distance(xz, centre + axis * along)
+}
+/// Horizontal distance to the nearest live wall (centre line) and that wall's top; `ceiling` when there is no usable wall.
+func detectorC4NearestWall(_ p: SIMD3<Float>, ctx: DetectorC4Context) -> (distance: Float, top: Float) {
+  var best: (Float, Float)?
+  for w in ctx.walls where w.isFinite && w.width > 0 && w.height > 0 {
+    let d = detectorC4WallDistanceXZ(p, wall: w)
+    if best == nil || d < best!.0 { best = (d, Float(w.y + w.height / 2)) }
+  }
+  return best.map { (distance: $0.0, top: $0.1) } ?? (distance: .infinity, top: ctx.ceiling)
+}
+
+/// M2 geometry: the wall-local centre lies inside the face of a RoomPlan storage, refrigerator or oven box: within 0.05 m in the two face
+/// axes, 0.15 m along the box axis most aligned with the wall normal (RoomPlan walls and boxes rarely touch exactly).
+func detectorC4StorageOverlap(_ p: SIMD3<Float>, normal: SIMD3<Float>, objects: [RoomColorObject]) -> Bool {
+  for o in objects where DetectorC4.storageCategories.contains(o.category) && (0..<3).allSatisfy({ o.size[$0].isFinite && o.size[$0] > 0 }) {
+    let l = o.inverse * SIMD4(p, 1), n4 = o.inverse * SIMD4(normal, 0)
+    let nl = SIMD3(abs(n4.x), abs(n4.y), abs(n4.z))
+    let axis = nl.x >= nl.y && nl.x >= nl.z ? 0 : (nl.y >= nl.z ? 1 : 2)
+    var inside = true
+    for i in 0..<3 where max(0, abs(l[i]) - o.size[i] / 2) > (i == axis ? DetectorC4.storageDepthM : DetectorC4.storageGrowM) { inside = false }
+    if inside { return true }
+  }
+  return false
+}
+/// M3: a RoomPlan television on the same wall (a corner within 0.3 m of the plane) whose wall-local rectangle holds the cluster's centre or has IoU >= 0.3.
+func detectorC4ScreenOverlap(rect: CGRect, wall: RoomWallSnapshot, objects: [RoomColorObject]) -> Bool {
+  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), centre = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
+  for o in objects where o.category == "television" && (0..<3).allSatisfy({ o.size[$0].isFinite && o.size[$0] > 0 }) {
+    var lo = SIMD2<Float>(repeating: .infinity), hi = SIMD2<Float>(repeating: -.infinity), plane = Float.infinity
+    for sx in [Float(-1), 1] { for sy in [Float(-1), 1] { for sz in [Float(-1), 1] {
+      let w4 = o.transform * SIMD4(sx * o.size.x / 2, sy * o.size.y / 2, sz * o.size.z / 2, 1), w = SIMD3(w4.x, w4.y, w4.z)
+      let l = detectorWallLocal(w, wall: wall)
+      lo = simd_min(lo, l); hi = simd_max(hi, l); plane = min(plane, abs(simd_dot(w - centre, normal)))
+    } } }
+    guard plane <= DetectorC4.screenPlaneM else { continue }
+    let tv = CGRect(x: CGFloat(lo.x), y: CGFloat(lo.y), width: CGFloat(hi.x - lo.x), height: CGFloat(hi.y - lo.y))
+    if tv.contains(CGPoint(x: rect.midX, y: rect.midY)) || detectorIoU(rect, tv) >= CGFloat(DetectorC4.screenIoU) { return true }
+  }
+  return false
+}
+func detectorC4RectGap(_ a: CGRect, _ b: CGRect) -> Float {
+  let dx = max(0, abs(a.midX - b.midX) - (a.width + b.width) / 2), dy = max(0, abs(a.midY - b.midY) - (a.height + b.height) / 2)
+  return Float(hypot(dx, dy))
+}
+/// M5 and M6 (rev 2.1), after M1-M3: one kept mirror per location, and only kept mirrors (an M1 pass or tier low) suppress a reflection
+/// (`decor.wall_art` and wall-anchored air conditioners on the same wall; never chandeliers, which have no wall-local position).
+func detectorC4MirrorRules(_ v: inout DetectorC4Verdict, key: String, cluster: DetectorCluster, hit: SurfaceHit, box: CGRect?,
+                           mirrors: inout [(wall: UUID, box: CGRect)]) {
+  guard hit.kind == .wall, let wall = hit.surfaceId, let box else { return }
+  if key == detectorMirrorKey {
+    guard v.reject == nil else { return }
+    if mirrors.contains(where: { $0.wall == wall && detectorC4RectGap($0.box, box) <= DetectorC4.mirrorGapM }) { v.reject = "duplicate"; v.gates["M5"] = "fail" }
+    else { mirrors.append((wall, box)); v.gates["M5"] = "pass" }
+  } else if key == detectorReflectionKey || key == "climate.air_conditioner" {
+    guard v.reject == nil else { return }
+    if mirrors.contains(where: { $0.wall == wall && $0.box.contains(CGPoint(x: CGFloat(hit.local.x), y: CGFloat(hit.local.y))) }) { v.reject = "reflection"; v.gates["M6"] = "fail" }
+    else if !mirrors.isEmpty { v.gates["M6"] = "pass" }
+  }
+}
+
+/// Closest approach of two rays: the midpoint, the gap and the angle; nil when parallel or when the closest points lie behind an origin.
+func detectorC4RayMeet(_ a: DetectorC4View, _ b: DetectorC4View) -> (point: SIMD3<Float>, gap: Float, angleDeg: Float)? {
+  guard simd_length(a.ray) > 0, simd_length(b.ray) > 0 else { return nil }
+  let d1 = simd_normalize(a.ray), d2 = simd_normalize(b.ray), w = a.cam - b.cam
+  let bb = simd_dot(d1, d2), d = simd_dot(d1, w), e = simd_dot(d2, w), denom = 1 - bb * bb
+  guard abs(denom) > 1e-4 else { return nil }
+  let s = (bb * e - d) / denom, t = (e - bb * d) / denom
+  guard s > 0, t > 0, s.isFinite, t.isFinite else { return nil }
+  let p1 = a.cam + d1 * s, p2 = b.cam + d2 * t
+  return ((p1 + p2) / 2, simd_distance(p1, p2), detectorC4AngleDeg(d1, d2))
+}
+/// L2: whether two same-key ceiling clusters may merge: `allow` (each has >= 2 views, the best ray pair meets within 0.35 m at >= 15 degrees,
+/// between floor + 1.2 m and the local ceiling), `deny` (both located and > 0.6 m apart, or no pair qualifies) or `undecidable` (too few views).
+func detectorC4CeilingMerge(_ a: DetectorCluster, _ b: DetectorCluster, ctx: DetectorC4Context) -> (state: String, point: SIMD3<Float>?) {
+  let sa = a.c4.summary, sb = b.c4.summary
+  if let pa = sa.point, let pb = sb.point, simd_distance(pa, pb) > DetectorC4.mergeApartM { return ("deny", nil) }
+  guard a.c4.views.count >= 2, b.c4.views.count >= 2 else { return ("undecidable", nil) }
+  for va in a.c4.views { for vb in b.c4.views {
+    guard let m = detectorC4RayMeet(va, vb), m.gap <= DetectorC4.mergeMeetM, m.angleDeg >= DetectorC4.mergeAngleDeg else { continue }
+    if m.point.y >= ctx.floor + DetectorC4.mergeAboveFloorM, m.point.y <= detectorC4NearestWall(m.point, ctx: ctx).top { return ("allow", m.point) }
+  } }
+  return ("deny", nil)
+}
+
+/// The C4 verdict of one cluster against the frozen live room. `excluded` holds the absorbed indices (they are not neighbours).
+/// `hit` is the cluster's live surface hit (a wall hit for wall clusters).
+/// `keptMirrors` (rev 2.2): the indices of the mirror clusters that survived M1-M3 and M5, the same set M6 uses; only those can conflict an AC (A3).
+func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<Int>, hit: SurfaceHit, ctx: DetectorC4Context,
+                       keptMirrors: Set<Int> = []) -> DetectorC4Verdict {
+  let cluster = clusters[index]
+  var v = DetectorC4Verdict()
+  let key = cluster.entry.key ?? "", s = cluster.c4.summary, p = cluster.position, size = cluster.size
+  func reject(_ r: String) { if v.reject == nil { v.reject = r } }
+  func demote(_ r: String) { if !v.tierReasons.contains(r) { v.tierReasons.append(r) } }
+  if key == detectorMirrorKey, hit.kind == .wall, let wall = detectorLiveWall(hit, liveWalls: ctx.walls) {
+    // M1 reflection evidence.
+    let m1: String
+    if s.obs < DetectorC4.minObs || s.views < DetectorC4.minViews || s.roiSamples < DetectorC4.minRoiSamples { m1 = "undecidable" }
+    else {
+      let behind = Float(s.roiBehind) / Float(s.roiSamples), image = s.roiBehind > 0 ? Float(s.roiImage) / Float(s.roiBehind) : 0
+      m1 = behind >= DetectorC4.behindShare && image >= DetectorC4.imageShare ? "pass" : "fail"
+    }
+    v.gates["M1"] = m1
+    // M3 screen.
+    let rect = CGRect(x: CGFloat(hit.local.x - size.x / 2), y: CGFloat(hit.local.y - size.y / 2), width: CGFloat(size.x), height: CGFloat(size.y))
+    let screen = detectorC4ScreenOverlap(rect: rect, wall: wall, objects: ctx.objects)
+    v.gates["M3"] = screen ? "fail" : "pass"
+    if screen { reject("screen") }
+    // M2 storage overlap: only an M1 pass keeps a mirrored wardrobe.
+    let front = s.nearPts >= DetectorC4.minNearPoints && Float(s.front) / Float(s.nearPts) >= DetectorC4.frontShare
+    let overlap = detectorC4StorageOverlap(p, normal: hit.normal, objects: ctx.objects) || front
+    v.gates["M2"] = overlap ? "fail" : (s.nearPts >= DetectorC4.minNearPoints ? "pass" : "undecidable")
+    if overlap { if m1 == "pass" { demote("storageOverlap") } else { reject("glassFront") } }
+    if v.reject == nil, m1 == "fail" { demote("noReflection") }
+  } else if DetectorC4.lightKeys.contains(key), cluster.surface == "ceiling" {
+    let local = detectorC4NearestWall(p, ctx: ctx), ceilingLocal = local.top.isFinite ? local.top : ctx.ceiling
+    // L1 wall-top fixture: near a wall AND next to a wall-anchored AC or curtain whose top reaches the local ceiling.
+    if local.distance <= DetectorC4.nearWallM {
+      let neighbour = clusters.indices.contains { j in
+        let o = clusters[j]
+        guard j != index, !excluded.contains(j), o.surface == "wall", o.n >= 3, o.entry.key == "climate.air_conditioner" || o.entry.key == "textiles.curtain" else { return false }
+        let q = o.position
+        return q.y + o.size.y / 2 >= detectorC4NearestWall(q, ctx: ctx).top - DetectorC4.fixtureTopM && hypot(q.x - p.x, q.z - p.z) <= DetectorC4.fixtureReachM
+      }
+      v.gates["L1"] = "fail"
+      // Rev 2.2: a single-scan geometry threshold [1-scan] demotes (tier low), it never rejects.
+      demote(neighbour ? "wallFixture" : "nearWall")
+    } else { v.gates["L1"] = "pass" }
+    // L3 evidence. The depth point (not the plane hit) decides `tooLow` and `plantConflict`.
+    if key == "lighting.chandelier" {
+      v.gates["L3n"] = cluster.n >= DetectorC4.chandelierMinN ? "pass" : "fail"
+      if cluster.n < DetectorC4.chandelierMinN { demote("fewObservations") }
+    }
+    if let point = s.point, s.obs >= DetectorC4.minObs {
+      let low = point.y < detectorC4NearestWall(point, ctx: ctx).top - DetectorC4.tooLowBelowCeilingM
+      v.gates["L3tooLow"] = low ? "fail" : "pass"
+      if low { reject("tooLow") }
+      let plant = clusters.indices.contains { j in
+        let o = clusters[j]
+        guard !excluded.contains(j), o.entry.key == "decor.plant", o.surface == "floor", o.n >= 3 else { return false }
+        let q = o.position
+        return hypot(q.x - point.x, q.z - point.z) <= DetectorC4.plantReachM && q.y + o.size.y >= point.y - 0.1
+      }
+      v.gates["L3plant"] = plant ? "fail" : "pass"
+      if plant { demote("plantConflict") }
+    } else { v.gates["L3tooLow"] = "undecidable"; v.gates["L3plant"] = "undecidable" }
+    // Relabel by the ceiling gap (logged only).
+    if s.depthOk >= DetectorC4.gapMinObs, let top = s.topY {
+      let gap = ceilingLocal - top, extent = s.size ?? max(size.x, size.y)
+      v.gates["L4gap"] = "pass"
+      if gap < DetectorC4.flushGapM {
+        if extent <= DetectorC4.spotSizeM { v.relabel = "lighting.spotlight" }
+        else if (cluster.cls == "chandelier" || cluster.cls == "pendant_light") && cluster.n >= DetectorC4.chandelierMinN { demote("flushReading") }
+        else { v.relabel = "lighting.ceiling" }
+      } else { v.relabel = "lighting.chandelier" }
+      if v.relabel == key { v.relabel = nil }
+    } else { v.gates["L4gap"] = "undecidable"; demote("unlocated") }
+  } else if key == "climate.air_conditioner", cluster.surface == "wall", hit.kind == .wall {
+    v.gates["A1"] = cluster.n >= DetectorC4.acMinN ? "pass" : "fail"
+    if cluster.n < DetectorC4.acMinN { demote("fewObservations") }
+    // A2: depth evidence from >= 3 views, spread >= 20 degrees and residual within twice the limit.
+    if s.obs == 0 { v.gates["A2"] = "undecidable" }
+    else {
+      let limit = max(DetectorC4.acResidualBase, DetectorC4.acResidualShare * (s.depthM ?? 0))
+      let ok = s.views >= DetectorC4.acMinViews && s.spreadDeg >= DetectorC4.acSpreadDeg && (s.residual.map { $0 <= 2 * limit } ?? false)
+      v.gates["A2"] = ok ? "pass" : "fail"
+      if !ok { demote("unverified") }
+    }
+    // A3: a mirror or picture frame on the same wall within 0.5 m with at least as many observations.
+    let rect = CGRect(x: CGFloat(hit.local.x - size.x / 2), y: CGFloat(hit.local.y - size.y / 2), width: CGFloat(size.x), height: CGFloat(size.y))
+    let glass = clusters.indices.contains { j in
+      let o = clusters[j]
+      guard j != index, !excluded.contains(j), (o.cls == "mirror" && keptMirrors.contains(j)) || o.cls == "painting_frame", o.surface == "wall", o.n >= cluster.n,
+        let other = detectorSurfaceHit(surface: o.surface, surfaceId: o.surfaceId, position: o.position, liveWalls: ctx.walls), other.surfaceId == hit.surfaceId else { return false }
+      let r = CGRect(x: CGFloat(other.local.x - o.size.x / 2), y: CGFloat(other.local.y - o.size.y / 2), width: CGFloat(o.size.x), height: CGFloat(o.size.y))
+      return detectorC4RectGap(rect, r) <= DetectorC4.mirrorGapM
+    }
+    v.gates["A3"] = glass ? "fail" : "pass"
+    if glass { reject("glassConflict") }
+    // A4: mounted lower than 1.6 m above the floor.
+    v.gates["A4"] = p.y - ctx.floor < DetectorC4.acMountM ? "fail" : "pass"
+    if p.y - ctx.floor < DetectorC4.acMountM { demote("lowMount") }
+  }
+  return v
+}
+
+/// `clusters[].c4`: the evidence summary and the would-be verdict of a cluster with n >= 3 and a C4 key; nil otherwise.
+func detectorC4Row(_ cluster: DetectorCluster, verdict: DetectorC4Verdict?) -> [String: Any]? {
+  guard cluster.n >= 3, let key = cluster.entry.key, DetectorC4.keys.contains(key) else { return nil }
+  var row: [String: Any] = [:]
+  let ev = cluster.c4.summary
+  if ev.obs + ev.vetoed > 0 { row["ev"] = ev.json }
+  if let verdict { row["would"] = verdict.json }
+  return row.isEmpty ? nil : row
 }

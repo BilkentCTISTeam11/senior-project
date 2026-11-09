@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import c4  # noqa: E402
 import replay  # noqa: E402
 
 ROOT = HERE.parents[1]
@@ -256,6 +257,114 @@ class DepthShadow(unittest.TestCase):
             self.assertIn('## Depth shadow', text)
             self.assertIn('radius 0.5, view move 0.3 m', text)
             self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
+
+
+class C4Port(unittest.TestCase):
+    """M9-1d C4: the Python port of the false-mark rules. The golden fixtures are the same files RoomC4Tests.swift runs."""
+
+    def test_golden_fixtures_shared_with_swift(self):
+        fixtures = c4.load_fixtures()
+        self.assertGreaterEqual(len(fixtures), 15)
+        self.assertEqual([p for fx in fixtures for p in c4.check_fixture(fx)], [])
+        names = {fx['file'] for fx in fixtures}
+        for needed in ('m1-behind-image', 'm1-through-glass', 'm1-invalid-only', 'm2-cabinet', 'm2-mirrored-wardrobe', 'm3-tv', 'l1-ac-top', 'l1-curtain-top',
+                       'l2-two-chandeliers', 'flush-crystal-chandelier', 'spot-relabel', 'ac-a2', 'ac-a3-a4'):
+            self.assertIn(needed, names)
+
+    def test_summary_serialisation_matches_the_swift_keys(self):
+        raw = {'obs': 5, 'depthOk': 4, 'roiSamples': 100, 'roiBehind': 60, 'roiImage': 50, 'tops': [2.0, 2.2], 'sizes': [0.5], 'depths': [2.5],
+               'points': [[0, 1, 2], [0, 1, 2.2]], 'views': [{'cam': [0, 0, 0], 'ray': [0, 0, -1]}, {'cam': [1, 0, 0], 'ray': [0.5, 0, -0.8660254]}]}
+        s = c4.summarize(raw)
+        self.assertEqual((s['obs'], s['views'], s['topY'], s['size'], s['depthM']), (5, 2, 2.1, 0.5, 2.5))
+        self.assertAlmostEqual(s['spreadDeg'], 30, places=3)
+        self.assertAlmostEqual(s['residual'], 0.1, places=6)
+        self.assertEqual(s['point'], (0, 1, 2.1))
+        back = c4.summary_from_json({'obs': 5, 'roiBehind': 60, 'views': 2, 'spreadDeg': 30.0, 'topY': 2.1, 'point': [0, 1, 2.1]})
+        self.assertEqual((back['obs'], back['roiBehind'], back['views'], back['roiSamples'], back['topY'], back['point']), (5, 60, 2, 0, 2.1, (0, 1, 2.1)))
+
+    def test_rules_do_not_trust_missing_counters(self):
+        fx = {f['file']: f for f in c4.load_fixtures()}['m1-invalid-only']
+        v = c4.run_fixture(fx)['verdicts']['A']
+        self.assertEqual((v.gates['M1'], v.reject, v.tier_reasons), ('undecidable', None, []))
+
+    @staticmethod
+    def scan(with_counters=False):
+        wall = {'id': 'A', 'x': 0, 'y': 1.35, 'z': 0, 'yaw': 0, 'width': 6, 'height': 2.7}
+
+        def r(cls, key, surface, pos, size, n, reason='eligible', cid=None, **extra):
+            return dict(row(cls, key, surface, pos, size, n, 0.95, reason=reason, cid=cid), surfaceId='A' if surface == 'wall' else None, **extra)
+        mirror_ev = {'ev': {'obs': 5, 'depthOk': 5, 'roiSamples': 100, 'roiBehind': 60, 'roiImage': 50, 'views': 3, 'spreadDeg': 40}} if with_counters else {}
+        rows = [r('mirror', 'decor.mirror', 'wall', (-1.5, 1.4, 0), (1.0, 1.5), 91, cid='aaaa-real-mirror', **({'c4': mirror_ev} if with_counters else {})),
+                r('mirror', 'decor.mirror', 'wall', (1.0, 1.0, 0), (1.1, 1.8), 43, reason='keyLimit', cid='bbbb-tv'),
+                r('air_conditioner', 'climate.air_conditioner', 'wall', (1.0, 2.4, 0), (0.9, 0.3), 7, cid='cccc-ac'),
+                r('chandelier', 'lighting.chandelier', 'ceiling', (0.0, 2.7, 0.3), (0.5, 0.5), 9, cid='dddd-wall-fixture'),
+                r('chandelier', 'lighting.chandelier', 'ceiling', (-1.0, 2.7, 2.5), (0.5, 0.5), 9, cid='eeee-real-chandelier'),
+                r('curtain', 'textiles.curtain', 'wall', (0.4, 2.2, 0), (1.2, 1.0), 20, cid='ffff-curtain')]
+        tv = {'id': 'tv', 'category': 'television', 'dimensions': [1.2, 0.7, 0.08], 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1.0, 1.0, 0.05, 1]}
+        det = {'settings': {'markScore': 0.7, 'keyLimits': {}, 'keyLimitDefault': 6}, 'clusters': rows, 'liveWalls': [wall], 'stats': {},
+               'liveObjects': [{'t': 1, 'objects': []}, {'final': True, 'objects': [tv]}],
+               'observations': [{'t': 1, 'cls': 'mirror', 'cam': [-1.5, 1.5, 3.0], 'position': [-1.5, 1.4, -2.0], 'reason': 'ok', 'd': 5.0, 'q50': 5.0, 'nearShare': 1.0, 'validShare': 1.0}]}
+        return {'detector': det}
+
+    TRUTH = {'counts': {'decor.mirror': 1, 'climate.air_conditioner': 1, 'lighting.chandelier': 1},
+             'clusters': {'decor.mirror': ['aaaa'], 'climate.air_conditioner': ['cccc'], 'lighting.chandelier': ['eeee']}}
+
+    def test_scan_evaluation_in_the_live_frame(self):
+        out = c4.evaluate_scan(self.scan(), self.TRUTH)
+        self.assertTrue(out['available'] and not out['counters'])
+        rows = {r['id'][:4]: r for r in out['rows']}
+        self.assertEqual(rows['bbbb']['would']['reason'], 'screen')                         # the TV read as a mirror
+        self.assertEqual((rows['dddd']['would']['reason'], rows['dddd']['would']['tierReasons']), ('eligible', ['wallFixture']))  # 0.3 m from the wall, next to the AC: tier low only (rev 2.2)
+        self.assertEqual(rows['eeee']['would']['reason'], 'eligible')
+        self.assertEqual(rows['aaaa']['would']['gates']['M1'], 'undecidable')               # no device counters in this file
+        self.assertEqual(rows['cccc']['would']['reason'], 'eligible')                       # rev 2.2 A3: the TV-mirror (rejected `screen`, n=43) is no conflict
+        by_key = out['byKey']
+        self.assertEqual((by_key['decor.mirror']['before'], by_key['decor.mirror']['after'], by_key['decor.mirror']['lostReal']), (1, 1, []))
+        self.assertEqual((by_key['lighting.chandelier']['before'], by_key['lighting.chandelier']['after'], by_key['lighting.chandelier']['afterTierLow']), (2, 2, 1))
+        self.assertEqual((by_key['climate.air_conditioner']['after'], by_key['climate.air_conditioner']['lostReal']), (1, []))
+        # The observation row is a sample of the mirror cluster: it lies behind the wall (5 m range, wall at 3 m) -> informational estimate only.
+        self.assertEqual(rows['aaaa']['obsEstimate']['rows'], 1)
+        self.assertEqual(rows['aaaa']['obsEstimate']['behind'], 1)
+
+    def test_device_counters_decide_the_gates(self):
+        out = c4.evaluate_scan(self.scan(with_counters=True), self.TRUTH)
+        self.assertTrue(out['counters'])
+        rows = {r['id'][:4]: r for r in out['rows']}
+        self.assertEqual(rows['aaaa']['would']['gates']['M1'], 'pass')
+        self.assertEqual(rows['aaaa']['evidence'], 'c4')
+        # With counters in the file a ceiling light without a measured gap is `unlocated`.
+        self.assertIn('unlocated', rows['eeee']['would']['tierReasons'])
+
+    def test_openings_are_reseated_on_the_live_wall_by_parent(self):
+        scan = {'walls': [{'identifier': 'P', 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 1.35, 5, 1], 'dimensions': {'x': 6, 'y': 2.7, 'z': 0}}],
+                'doors': [{'identifier': 'D', 'parentIdentifier': 'P', 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 11, 1.05, 5, 1], 'dimensions': {'x': 1, 'y': 2.1, 'z': 0}},
+                          {'identifier': 'X', 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'dimensions': {'x': 1, 'y': 2, 'z': 0}}],
+                'windows': [], 'openings': []}
+        live = [c4.Wall('P', 0, 1.35, 0, 0, 6, 2.7)]
+        openings, unparented = c4.live_openings(scan, live)
+        self.assertEqual(unparented, 1)
+        self.assertAlmostEqual(openings[0].centre[0], 1.0, places=6)   # local x +1 on the processed wall is +1 on the live one
+        self.assertTrue(c4.in_opening(live[0].local((1.0, 1.0, 0)), live[0], openings))
+        self.assertFalse(c4.in_opening(live[0].local((2.5, 1.0, 0)), live[0], openings))
+
+    def test_cli_report_truth_and_whatif(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'room.json'
+            path.write_text(json.dumps(self.scan()))
+            truth = Path(tmp) / 'truth.json'
+            truth.write_text(json.dumps(self.TRUTH))
+            out = Path(tmp) / 'out'
+            done = subprocess.run([sys.executable, '-I', str(HERE / 'replay.py'), str(path), '--out', str(out), '--truth', str(truth)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            text = (out / 'report.md').read_text()
+            self.assertIn('## C4 false marks', text)
+            self.assertIn('| lighting.chandelier | 2 | 2 | 1 |', text)
+            # what-if: with a 0.1 m wall margin the fixture is no longer near the wall: no tier demotion at all.
+            again = subprocess.run([sys.executable, '-I', str(HERE / 'replay.py'), str(path), '--out', str(out), '--truth', str(truth), '--c4-set', 'NEAR_WALL=0.1'],
+                                   capture_output=True, text=True)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual(json.loads((out / 'report.json').read_text())['c4']['byKey']['lighting.chandelier']['afterTierLow'], 0)
+            c4.NEAR_WALL = 0.5   # the CLI ran in a subprocess; this guards against a leaked override in-process
 
 
 class ParityWithTypeScript(unittest.TestCase):
