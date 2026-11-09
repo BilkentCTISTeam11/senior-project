@@ -103,7 +103,15 @@ upgrade card, conversation list with delete, empty-state starter prompts.
   (caching hit rate, effort per tier), retention job verified.
 - **P6 Render**: design render via headless Blender after the owner's go.
 
-## Open questions for the owner
+## Owner decisions on the open questions (2026-11-09: "hepsine evet")
+1. Plan values as proposed; Opus (Güçlü) is premium-only.
+2. The KVKK/privacy text is drafted by the orchestrator from what the code actually stores, then reviewed and completed
+   by the team (data-controller identity, contact, legal review).
+3. An image-generation provider for inspiration images is wanted; which model and its cost need the owner's pick before
+   it is built (AGENTS: paid endpoints only when the owner names them).
+4. Logged-out visitors may use the assistant (search only, Hızlı tier, no stored history, IP rate limit), behind a flag.
+
+## Open questions for the owner (original)
 1. Plan values: proposal - free: Hızlı + Dengeli, 300 credits/month (~$0.30), 30 messages/day; premium: all tiers,
    3,000 credits/month (~$3), 200 messages/day. Is Opus premium-only?
 2. KVKK/privacy text for 30-day chat history (the `/privacy` page is still a placeholder).
