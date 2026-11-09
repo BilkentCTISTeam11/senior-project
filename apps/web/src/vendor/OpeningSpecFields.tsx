@@ -46,6 +46,24 @@ export function openingSpecProblems(
   return out;
 }
 
+/**
+ * CV2-16g1b-1a-i: the body a vendor may send for an opening spec. The form is hydrated from the API row, which also carries `productId`
+ * and the importer-only `slideMode`; the API refuses both from a vendor (forbidNonWhitelisted), so only the seven vendor fields go out.
+ * A null clears a column and is kept; the importer's `slideMode` is never sent back.
+ */
+export function openingSpecBody(spec: OpeningSpec): OpeningSpec {
+  const { openingType, operation, clearWidth, clearHeight, sillHeight, slideDepth, stackHint } = spec;
+  return {
+    openingType,
+    operation,
+    ...(clearWidth !== undefined ? { clearWidth } : {}),
+    ...(clearHeight !== undefined ? { clearHeight } : {}),
+    ...(sillHeight !== undefined ? { sillHeight } : {}),
+    ...(slideDepth !== undefined ? { slideDepth } : {}),
+    ...(stackHint !== undefined ? { stackHint } : {}),
+  };
+}
+
 export function OpeningSpecFields({
   value,
   onChange,
