@@ -8,7 +8,7 @@ import {
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import type { KitchenFromScanResult } from '@keyif/scene-engine';
+import { OPENING_PRODUCT_TOLERANCE, type KitchenFromScanResult } from '@keyif/scene-engine';
 import {
   DEFAULT_LINE_SLUG,
   annotateKitchen,
@@ -18,6 +18,19 @@ import {
   type ApiLike,
   type KitchenCatalog,
 } from './kitchen';
+import {
+  DEFAULT_DOOR_STYLE,
+  bindDoors,
+  floorChoice,
+  loadDoorProducts,
+  loadSurfaceBySlug,
+  suggestFloors,
+  withFloor,
+  type DoorProduct,
+  type DoorRow,
+  type FloorChoice,
+  type FloorSuggestion,
+} from './finishes';
 import {
   blockedObjects,
   buildTrialScene,
@@ -43,7 +56,10 @@ import {
  * Options: --api <base> (default http://127.0.0.1:3500/api/v1; a non-loopback host needs --allow-remote-api),
  * --web <editor base> (default http://ulass-macbook-pro.local:5573), --room <id>, --design <id>, --plan <plan.json>,
  * --out <dir>, --exclude <id8,id8,..>, --no-server-check, --kitchen (kitchenFromScan runs for the kitchen boxes),
- * --line <slug> (default renoda-standart).
+ * --line <slug> (default renoda-standart),
+ * --doors (a catalogue door product on every DOOR opening it fits within 5 cm; --door-style <slug substring, default
+ * amerikan-panel>, --door-tolerance <cm>), --floor <surface product slug> (+ --floor-variant <name substring>) sets the floor
+ * the way the editor's catalogue picker does; a list of the local parke products by lightness is printed with --floor-suggest.
  * Every copy this tool creates is recorded in ~/m9-match-data/trial/<room>/build/created.jsonl; `--undo` only deletes
  * designs listed there (and named "M9 deneme A-B-C ..."). The password and the tokens are never printed or written.
  */
@@ -75,6 +91,13 @@ export interface CliArgs {
   serverCheck: boolean;
   kitchen: boolean;
   line: string;
+  doors: boolean;
+  doorStyle: string;
+  /** Metres. */
+  doorTolerance: number;
+  floor: string | null;
+  floorVariant: string | null;
+  floorSuggest: boolean;
   undoId?: string;
 }
 
@@ -99,6 +122,12 @@ export function parseArgs(argv: readonly string[], home = homedir()): CliArgs {
     serverCheck: true,
     kitchen: false,
     line: DEFAULT_LINE_SLUG,
+    doors: false,
+    doorStyle: DEFAULT_DOOR_STYLE,
+    doorTolerance: OPENING_PRODUCT_TOLERANCE,
+    floor: null,
+    floorVariant: null,
+    floorSuggest: false,
   };
   let planGiven = false;
   let applyFlag = false;
@@ -158,11 +187,34 @@ export function parseArgs(argv: readonly string[], home = homedir()): CliArgs {
       case '--kitchen':
         out.kitchen = true;
         break;
+      case '--doors':
+        out.doors = true;
+        break;
+      case '--door-style':
+        out.doorStyle = value(a, ++i).toLowerCase();
+        break;
+      case '--door-tolerance': {
+        const cm = Number(value(a, ++i));
+        if (!Number.isFinite(cm) || cm < 0 || cm > 50)
+          throw new UsageError('--door-tolerance is a number of centimetres, 0 to 50');
+        out.doorTolerance = cm / 100;
+        break;
+      }
+      case '--floor':
+        out.floor = value(a, ++i);
+        break;
+      case '--floor-variant':
+        out.floorVariant = value(a, ++i);
+        break;
+      case '--floor-suggest':
+        out.floorSuggest = true;
+        break;
       default:
         throw new UsageError(`unknown argument ${a}`);
     }
   }
   if (!out.envFile) throw new UsageError('--env <file> is required');
+  if (out.floorVariant && !out.floor) throw new UsageError('--floor-variant needs --floor <slug>');
   if (applyFlag && out.undoId) throw new UsageError('--apply and --undo are exclusive');
   let host: string;
   try {
@@ -374,6 +426,14 @@ export interface BuildOutcome {
   /** object id -> reason, the replacements the validators refused. */
   dropped: Map<string, string>;
   kitchen: KitchenFromScanResult | null;
+  /** One row per DOOR opening when `--doors` ran. */
+  doors: DoorRow[] | null;
+}
+
+/** `--doors` / `--floor` inputs, loaded once (the round loop re-applies them to each rebuilt scene). */
+export interface FinishInputs {
+  doors?: { products: readonly DoorProduct[]; style: string; tolerance: number };
+  floor?: FloorChoice;
 }
 
 /**
@@ -392,6 +452,7 @@ export async function buildWithBlockLoop(
     exclude: ReadonlySet<string>;
     serverCheck: boolean;
     kitchen?: { catalog: KitchenCatalog; labels: ReadonlyMap<string, string> };
+    finishes?: FinishInputs;
     maxRounds?: number;
   },
 ): Promise<BuildOutcome> {
@@ -419,6 +480,16 @@ export async function buildWithBlockLoop(
       annotateKitchen(build.rows, applied.result);
       kitchen = applied.result;
     }
+    let doors: DoorRow[] | null = null;
+    if (input.finishes?.doors) {
+      const bound = bindDoors(room, build.scene, input.finishes.doors.products, {
+        style: input.finishes.doors.style,
+        tolerance: input.finishes.doors.tolerance,
+      });
+      build = { ...build, scene: bound.scene };
+      doors = bound.rows;
+    }
+    if (input.finishes?.floor) build = { ...build, scene: withFloor(build.scene, input.finishes.floor.ref) };
     const validation = validateTrialScene(
       room,
       build.scene,
@@ -451,7 +522,7 @@ export async function buildWithBlockLoop(
     if (!fresh.length || round >= maxRounds) {
       if (fresh.length)
         throw new Error('could not clear the BLOCK issues by dropping replacements');
-      return { build, validation, serverCheck, dropped, kitchen };
+      return { build, validation, serverCheck, dropped, kitchen, doors };
     }
     for (const [id, reason] of fresh) dropped.set(id, reason);
   }
@@ -588,6 +659,9 @@ export interface DryRunReport {
     otherBlocks: { code: string; itemIds: string[]; message: string }[];
     warnings: number;
   } | null;
+  doors: DoorRow[] | null;
+  floor: { slug: string; variant: string | null; from: string; ref: FloorChoice['ref'] } | null;
+  floorSuggestions: FloorSuggestion[] | null;
   rows: TrialRow[];
 }
 
@@ -669,6 +743,21 @@ async function main(args: CliArgs): Promise<void> {
   const kitchen = args.kitchen
     ? { catalog: await loadKitchenCatalog(api, args.line), labels: kitchenLabels(plan) }
     : undefined;
+  const finishes: FinishInputs = {};
+  if (args.doors)
+    finishes.doors = {
+      products: await loadDoorProducts(api),
+      style: args.doorStyle,
+      tolerance: args.doorTolerance,
+    };
+  if (args.floor)
+    finishes.floor = floorChoice(
+      scene.floor,
+      await loadSurfaceBySlug(api, args.floor),
+      args.floorVariant ?? undefined,
+    );
+  const floorSuggestions =
+    args.floorSuggest || args.floor ? await suggestFloors(api) : null;
   const out = await buildWithBlockLoop(api, {
     designId: design.id,
     room,
@@ -678,6 +767,7 @@ async function main(args: CliArgs): Promise<void> {
     exclude: args.exclude,
     serverCheck: args.serverCheck,
     ...(kitchen ? { kitchen } : {}),
+    ...(finishes.doors || finishes.floor ? { finishes } : {}),
   });
   const { build, validation, serverCheck } = out;
   const k = out.kitchen;
@@ -715,6 +805,16 @@ async function main(args: CliArgs): Promise<void> {
           warnings: k.validation.warnings.length,
         }
       : null,
+    doors: out.doors,
+    floor: finishes.floor
+      ? {
+          slug: finishes.floor.product.slug,
+          variant: finishes.floor.variant?.name ?? null,
+          from: scene.floor.productId ?? scene.floor.key,
+          ref: finishes.floor.ref,
+        }
+      : null,
+    floorSuggestions,
     rows: build.rows,
   };
   const outDir = resolve(
@@ -747,6 +847,24 @@ async function main(args: CliArgs): Promise<void> {
     for (const b of report.kitchen.otherBlocks)
       log(`  adapter otherBlock ${b.code} ${b.itemIds.join(',').slice(0, 40)} ${b.message}`);
   }
+  if (out.doors) {
+    log(`doors (--doors, style "${args.doorStyle}", tolerance ${Math.round(args.doorTolerance * 100)} cm):`);
+    for (const d of out.doors)
+      log(
+        `  door ${d.openingId.slice(0, 8)} wall${d.wallIndex ?? '?'} ${d.offset.toFixed(2)}/${d.width.toFixed(2)} x${d.height.toFixed(2)} ${d.status.padEnd(7)} ${d.slug ?? '-'} ${d.reason}`,
+      );
+  }
+  if (report.floor)
+    log(
+      `floor (--floor): ${report.floor.from} -> ${report.floor.slug}${report.floor.variant ? ` [${report.floor.variant}]` : ''} (productId ${report.floor.ref.productId?.slice(0, 8)}, fallback key ${report.floor.ref.key})`,
+    );
+  if (floorSuggestions) {
+    log('floor suggestions (local parke, lightest first; L = mean colour-map lightness 0-100):');
+    for (const f of floorSuggestions.slice(0, 12))
+      log(
+        `  L ${f.lightness ? String(f.lightness.l).padStart(5) : '    ?'} ${f.lightness?.hex ?? '       '} ${f.slug}${f.variant ? `  [variant: ${f.variant}]` : ''}  ${f.name}`,
+      );
+  }
   log(
     `local validateScene: schema ${validation.schemaOk ? 'ok' : `INVALID ${validation.schemaError}`}; BLOCK ${validation.blocks.length}; WARN ${validation.warnings.length}`,
   );
@@ -774,7 +892,7 @@ if (require.main === module) {
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     console.error(
-      'usage: tsx src/scripts/m9-trial/cli.ts --env <file> [--apply | --undo <designId>] [--kitchen] [--plan plan.json] [--exclude id8,id8] [--no-server-check] [--allow-remote-api]',
+      'usage: tsx src/scripts/m9-trial/cli.ts --env <file> [--apply | --undo <designId>] [--kitchen] [--doors [--door-style s] [--door-tolerance cm]] [--floor <slug> [--floor-variant v]] [--floor-suggest] [--plan plan.json] [--exclude id8,id8] [--no-server-check] [--allow-remote-api]',
     );
     process.exit(2);
   }

@@ -369,6 +369,40 @@ export function hangTrialCurtain(
   };
 }
 
+// ---------------------------------------------------------------- curtain boxes over doors
+
+/** A DOOR narrower than this is an interior door; a wider one (a balcony double door) keeps its curtain. */
+export const CURTAIN_DOOR_MAX_WIDTH = 1.2;
+/** A curtain box is dropped when at least this share of its width lies over such a door. */
+export const CURTAIN_DOOR_OVERLAP = 0.5;
+export const CURTAIN_OVER_DOOR_REASON = 'curtain box over a door (detector false positive)';
+
+/**
+ * The interior door (narrower than `CURTAIN_DOOR_MAX_WIDTH`) that at least half of a wall-snapped curtain box's width lies over,
+ * or null. `span` is the box's width along the wall (the plan run's width, else the box's longer horizontal side); the snapped
+ * item gives the centre along its wall. A curtain never hangs over a door, so such a box is a detector false positive.
+ */
+export function doorUnderCurtainBox(
+  room: RoomDocument,
+  item: Pick<PlacedItem, 'id' | 'position' | 'wallIndex' | 'runId'>,
+  span: number,
+): RoomDocument['openings'][number] | null {
+  if (item.wallIndex === undefined || !(span > 0)) return null;
+  // a trial curtain is a free WALL item (never a run member): the resolver gives its wallIndex segment
+  const wall = itemWallSegment(item, room, null, wallsOf(room.floorPolygon));
+  if (!wall) return null;
+  const along =
+    (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+  const from = along - span / 2;
+  const to = along + span / 2;
+  for (const o of room.openings) {
+    if (o.type !== 'DOOR' || o.wallIndex !== item.wallIndex || o.width >= CURTAIN_DOOR_MAX_WIDTH) continue;
+    const overlap = Math.min(to, o.offset + o.width) - Math.max(from, o.offset);
+    if (overlap >= CURTAIN_DOOR_OVERLAP * span - 1e-9) return o;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- the build
 
 const defaultNewId = (): string => globalThis.crypto.randomUUID();
@@ -500,6 +534,13 @@ export function buildTrialScene(input: {
         },
       ),
     };
+    if (obj.category === 'textiles.curtain' && item.anchor === 'WALL') {
+      const span = obj.place?.width ?? Math.max(object.width, object.depth);
+      if (doorUnderCurtainBox(room, item, span)) {
+        skip(CURTAIN_OVER_DOOR_REASON);
+        continue;
+      }
+    }
     if (
       CURTAIN_CATEGORIES.has(product.categorySlug ?? '') &&
       item.anchor === 'WALL' &&

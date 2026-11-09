@@ -611,3 +611,65 @@ describe('hangTrialCurtain rails never overlap', () => {
     expect(added.offset).toBeGreaterThanOrEqual(2.5 - 1e-9);
   });
 });
+
+describe('curtain box over a door (detector false positive)', () => {
+  const CURTAIN = product('66666666-6666-4666-8666-666666666666', {
+    anchorType: 'WALL', categorySlug: 'perde', width: 1.4, depth: 0.12, height: 2.5,
+    asset: { version: 1, glbUrl: 'https://assets.example/c.glb', boundsWidth: 1.4, boundsDepth: 0.12, boundsHeight: 2.5 },
+  });
+  const curtainBox = (n: number, x: number) =>
+    captured(n, {
+      category: 'textiles.curtain', anchor: 'WALL', width: 1.0, depth: 0.1, height: 2.4,
+      position: { x, y: 0, z: 0.05 },
+    });
+  const doorRoom = (xs: number[], doors: { offset: number; width: number }[]) =>
+    RoomDocumentSchema.parse({
+      ...room,
+      openings: doors.map((d, i) => ({
+        id: `d${i}`, type: 'DOOR', wallIndex: 0, offset: d.offset, width: d.width, height: 2.1, sillHeight: 0,
+      })),
+      capturedObjects: xs.map((x, i) => curtainBox(10 + i, x)),
+    });
+  const run = (r: RoomDocument, n: number) => {
+    const p = plan(
+      [obj(n, { category: 'textiles.curtain', group: 'GC' })],
+      [group('GC', [n], CURTAIN)],
+    );
+    return buildTrialScene({
+      room: r, scene: baseScene(), plan: p, products: new Map([[CURTAIN.id, CURTAIN]]), options: { newId: ids },
+    });
+  };
+
+  it('skips a curtain box that lies mostly over an interior door and keeps the box', () => {
+    const r = doorRoom([2.95], [{ offset: 2.5, width: 0.9 }]);
+    const out = run(r, 10);
+    expect(out.added).toBe(0);
+    expect(out.rows[0]).toMatchObject({
+      status: 'skipped',
+      reason: 'curtain box over a door (detector false positive)',
+    });
+    expect(out.scene.items).toHaveLength(0);
+    expect(out.scene.capturedEdits ?? []).toEqual([]);
+  });
+
+  it('hangs the curtain when less than half of the box lies over the door', () => {
+    // box 3.3..4.3 (clamped centre 3.8) against a door 2.5..3.4: 0.1 m of 1.0 m
+    const r = doorRoom([3.8], [{ offset: 2.5, width: 0.9 }]);
+    const out = run(r, 10);
+    expect(out.rows[0]).toMatchObject({ status: 'replaced' });
+    expect(out.scene.items).toHaveLength(1);
+  });
+
+  it('keeps the curtain on a wide (balcony) door of 1.2 m or more', () => {
+    const r = doorRoom([5.65], [{ offset: 5.0, width: 1.3 }]);
+    expect(run(r, 10).rows[0]).toMatchObject({ status: 'replaced' });
+  });
+
+  it('ignores a door on another wall', () => {
+    const r = RoomDocumentSchema.parse({
+      ...doorRoom([2.95], []),
+      openings: [{ id: 'd0', type: 'DOOR', wallIndex: 1, offset: 1, width: 0.9, height: 2.1, sillHeight: 0 }],
+    });
+    expect(run(r, 10).rows[0]).toMatchObject({ status: 'replaced' });
+  });
+});

@@ -430,3 +430,27 @@ describe('kitchen wiring', () => {
     expect(partial.calls[0]!.path).toBe('/config-lines/renoda-standart');
   });
 });
+
+describe('finish flags', () => {
+  const base = ['--env', '/tmp/e.env'];
+  it('are off by default, with the editor tolerance and the white panel style', () => {
+    const a = parseArgs(base);
+    expect(a).toMatchObject({
+      doors: false, doorStyle: 'amerikan-panel', doorTolerance: 0.05, floor: null, floorVariant: null, floorSuggest: false,
+    });
+  });
+  it('parse --doors, --door-style, --door-tolerance (cm), --floor, --floor-variant and --floor-suggest', () => {
+    const a = parseArgs([
+      ...base, '--doors', '--door-style', 'Camli', '--door-tolerance', '13', '--floor', 'parke-x', '--floor-variant', 'gri', '--floor-suggest',
+    ]);
+    expect(a).toMatchObject({
+      doors: true, doorStyle: 'camli', floor: 'parke-x', floorVariant: 'gri', floorSuggest: true,
+    });
+    expect(a.doorTolerance).toBeCloseTo(0.13, 9);
+  });
+  it('reject a bad tolerance and a variant without a floor', () => {
+    expect(() => parseArgs([...base, '--door-tolerance', 'x'])).toThrow(/centimetres/);
+    expect(() => parseArgs([...base, '--door-tolerance', '80'])).toThrow(/centimetres/);
+    expect(() => parseArgs([...base, '--floor-variant', 'gri'])).toThrow(/needs --floor/);
+  });
+});
