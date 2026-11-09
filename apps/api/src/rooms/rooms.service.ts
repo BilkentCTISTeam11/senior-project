@@ -10,6 +10,7 @@ import {
   RoomDocumentSchema,
   CeilingAreaSchema,
   type CeilingArea,
+  type CeilingFrame,
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
@@ -277,13 +278,17 @@ export class RoomsService {
     const storedCeilingAreas = dto.floorPolygon ? shiftIntoNewFrame(current.ceilingAreas) : current.ceilingAreas;
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingAreas)
+        ? keepStoredCeilingTransitions(keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingAreas), storedCeilingAreas)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
-    const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
+    // LV-5e: a frame object sent without `transition` (old client) keeps the stored one when width/elevation match.
+    const ceilingFrameInput =
+      dto.ceilingFrame !== undefined
+        ? keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame)
+        : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
     // P3-2g-f §12 A1: ids are stored verbatim on update, so two sent structures may not share one (finishes key by
@@ -663,7 +668,8 @@ export class RoomsService {
       x: round(area.x - minX),
       z: round(area.z - minZ),
     }));
-    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(ceilingAreasInput);
+    // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(stripNullTransition(ceilingAreasInput));
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
         code: 'CEILING_AREA_SCHEMA',
@@ -715,7 +721,7 @@ export class RoomsService {
     });
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
-      ceilingFrameInput === null ? undefined : ceilingFrameInput,
+      ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({
@@ -960,7 +966,6 @@ function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rou
  */
 function keepStoredCeilingSteps(incoming: unknown, stored: readonly CeilingArea[]): unknown {
   if (!Array.isArray(incoming)) return incoming;
-  const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
   return incoming.map((item: unknown) => {
     if (typeof item !== 'object' || item === null) return item;
     const area = item as Record<string, unknown>;
@@ -969,13 +974,65 @@ function keepStoredCeilingSteps(incoming: unknown, stored: readonly CeilingArea[
       (s) =>
         s.split !== undefined &&
         s.id === area.id &&
-        near(area.x, s.x) &&
-        near(area.z, s.z) &&
-        near(area.width, s.width) &&
-        near(area.depth, s.depth),
+        nearMm(area.x, s.x) &&
+        nearMm(area.z, s.z) &&
+        nearMm(area.width, s.width) &&
+        nearMm(area.depth, s.depth),
     );
     return match ? { ...area, polygon: match.polygon, split: match.split } : item;
   });
+}
+
+/** True when `a` is a number within 1 mm of `b`. */
+const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
+
+/** LV-5e: drops a `transition: null` key from one ceiling area / frame object, or from every item of an array. */
+function stripNullTransition(input: unknown): unknown {
+  if (Array.isArray(input)) return input.map(stripNullTransition);
+  if (typeof input !== 'object' || input === null) return input;
+  const obj = input as Record<string, unknown>;
+  if (obj.transition !== null) return input;
+  const { transition: _cleared, ...rest } = obj;
+  return rest;
+}
+
+/**
+ * LV-5e stale-client guard for areas (separate from keepStoredCeilingSteps, which only matches split areas and returns
+ * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when the id and
+ * the bounding box (x, z, width, depth) match within 1 mm, whatever the stored shape. `elevation` may differ: the
+ * incoming one wins and validation decides. A sent `transition: null` clears it (stripped later).
+ * A stale rectangle payload for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour:
+ * keepStoredCeilingSteps only restores split areas), so validation then runs on the rectangle.
+ */
+function keepStoredCeilingTransitions(incoming: unknown, stored: readonly CeilingArea[]): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  return incoming.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null || 'transition' in item) return item;
+    const area = item as Record<string, unknown>;
+    const match = stored.find(
+      (s) =>
+        s.transition !== undefined &&
+        s.id === area.id &&
+        nearMm(area.x, s.x) &&
+        nearMm(area.z, s.z) &&
+        nearMm(area.width, s.width) &&
+        nearMm(area.depth, s.depth),
+    );
+    return match ? { ...area, transition: match.transition } : item;
+  });
+}
+
+/**
+ * LV-5e: a frame object without a `transition` key keeps the stored one when width and elevation match within 1 mm.
+ * A stale client that changes the frame elevation drops the transition, unlike areas; intentional per spec.
+ */
+function keepStoredFrameTransition(incoming: unknown, stored: CeilingFrame | undefined): unknown {
+  if (typeof incoming !== 'object' || incoming === null || Array.isArray(incoming) || 'transition' in incoming) return incoming;
+  const frame = incoming as Record<string, unknown>;
+  if (stored?.transition === undefined || !nearMm(frame.width, stored.width) || !nearMm(frame.elevation, stored.elevation)) {
+    return incoming;
+  }
+  return { ...frame, transition: stored.transition };
 }
 
 /**

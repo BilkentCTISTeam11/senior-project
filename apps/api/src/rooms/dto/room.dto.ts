@@ -34,6 +34,22 @@ import {
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
 /**
+ * LV-5e: how the drop is made. Absent = a vertical riser. CHAMFER: inclined face of horizontal width `run` (m) along
+ * every free edge. FULL: one plane to the farthest point (split areas and the frame only). `null` on input clears it.
+ */
+const CEILING_TRANSITION_SCHEMA: SchemaObject = {
+  nullable: true,
+  oneOf: [
+    {
+      type: 'object',
+      required: ['kind', 'run'],
+      properties: { kind: { type: 'string', enum: ['CHAMFER'] }, run: { type: 'number', minimum: 0 } },
+    },
+    { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: ['FULL'] } } },
+  ],
+};
+
+/**
  * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
  * server re-derives `polygon` and the bounding x/z/width/depth from `split`; client values are not trusted.
@@ -63,6 +79,7 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
         side: { type: 'number', enum: [1, -1] },
       },
     },
+    transition: CEILING_TRANSITION_SCHEMA,
   },
 };
 
@@ -237,6 +254,7 @@ class RoomBaseDto {
     properties: {
       width: { type: 'number' },
       elevation: { type: 'number' },
+      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
     },
   })
   @Allow()
@@ -344,6 +362,7 @@ export class UpdateRoomDto {
     properties: {
       width: { type: 'number' },
       elevation: { type: 'number' },
+      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
     },
   })
   @Allow()

@@ -4628,6 +4628,14 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 };
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -4788,6 +4796,14 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 };
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5033,6 +5049,14 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 };
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5040,6 +5064,14 @@ export interface components {
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /**
@@ -5191,6 +5223,14 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 };
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5198,6 +5238,14 @@ export interface components {
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /**
@@ -6897,6 +6945,14 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 };
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width: number;
                 x: number;
                 z: number;
@@ -6904,6 +6960,14 @@ export interface components {
             /** @description Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it) */
             ceilingFrame?: {
                 elevation?: number;
+                transition?: ({
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                }) | null;
                 width?: number;
             };
             /** @description metres */

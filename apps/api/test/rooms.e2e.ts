@@ -366,6 +366,116 @@ describe('rooms and designs', () => {
     await patch({ floorPolygon: rect(4, 3), raisedAreas: [], ceilingAreas: [], ceilingFrame: null }).expect(200);
   });
 
+  it('LV-5e: stores a ceiling transition, keeps it for old-client payloads, clears it with null and rejects bad ones', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    const patch = (body: Record<string, unknown>) =>
+      t.http().patch(`/api/v1/rooms/${roomId}`).set(bearer(token)).send(body);
+    const doc = async () => (await t.http().get(`/api/v1/rooms/${roomId}`).set(bearer(token)).expect(200)).body.document;
+    const chamfer = { kind: 'CHAMFER', run: 0.5 };
+    const rectArea = { id: 'drop', x: 1, z: 0.5, width: 2, depth: 2, elevation: 0.3 };
+
+    // Saved and returned.
+    const saved = await patch({ raisedAreas: [], ceilingFrame: null, ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+    expect(saved.body.document.ceilingAreas[0].transition).toEqual(chamfer);
+    expect((await doc()).ceilingAreas[0].transition).toEqual(chamfer);
+
+    // Old client, rectangle payload without the key (box within 1 mm): kept, incoming elevation wins.
+    const keptRect = await patch({ ceilingAreas: [{ ...rectArea, x: 1.0004, elevation: 0.25 }] }).expect(200);
+    expect(keptRect.body.document.ceilingAreas[0].transition).toEqual(chamfer);
+    expect(keptRect.body.document.ceilingAreas[0].elevation).toBe(0.25);
+
+    // An old client that changes the elevation so the angle fails: 400, the stored slope is not silently dropped.
+    const broken = await patch({ ceilingAreas: [{ ...rectArea, elevation: 0.04 }] }).expect(400);
+    expect(broken.body.code).toBe('CEILING_AREA_INVALID');
+    expect(broken.body.details).toContainEqual(expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID', areaId: 'drop' }));
+    expect((await doc()).ceilingAreas[0].transition).toEqual(chamfer);
+
+    // An invalid run is a 400.
+    const badRun = await patch({ ceilingAreas: [{ ...rectArea, transition: { kind: 'CHAMFER', run: 0 } }] }).expect(400);
+    expect(badRun.body.code).toBe('CEILING_AREA_INVALID');
+
+    // null clears it and the stored document has no key.
+    const cleared = await patch({ ceilingAreas: [{ ...rectArea, transition: null }] }).expect(200);
+    expect(cleared.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
+    expect((await doc()).ceilingAreas[0]).not.toHaveProperty('transition');
+
+    // Old client, LV-5c payload (split + polygon) without the key keeps the transition of a split area.
+    const split = { id: 'step', x: 0, z: 0, width: 4, depth: 3, elevation: 0.3, split: { a: [0, 0], b: [4, 3], side: 1 } };
+    const savedSplit = await patch({ ceilingAreas: [{ ...split, transition: chamfer }] }).expect(200);
+    const stepArea = savedSplit.body.document.ceilingAreas[0];
+    expect(stepArea.transition).toEqual(chamfer);
+    const keptSplit = await patch({ ceilingAreas: [{ ...stepArea, transition: undefined }] }).expect(200);
+    expect(keptSplit.body.document.ceilingAreas[0].transition).toEqual(chamfer);
+    expect(keptSplit.body.document.ceilingAreas[0].split).toEqual(stepArea.split);
+
+    // Frame: a payload without the key keeps it; transition: null keeps the frame with a vertical riser; ceilingFrame: null removes it.
+    await patch({ ceilingAreas: [], ceilingFrame: { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } } }).expect(200);
+    const keptFrame = await patch({ ceilingFrame: { width: 0.5, elevation: 0.2 } }).expect(200);
+    expect(keptFrame.body.document.ceilingFrame.transition).toEqual({ kind: 'FULL' });
+    const riser = await patch({ ceilingFrame: { width: 0.5, elevation: 0.2, transition: null } }).expect(200);
+    expect(riser.body.document.ceilingFrame).toEqual({ width: 0.5, elevation: 0.2 });
+    expect((await doc()).ceilingFrame).not.toHaveProperty('transition');
+    await patch({ ceilingFrame: { width: 0.5, elevation: 0.2, transition: { kind: 'FULL' } } }).expect(200);
+    const removed = await patch({ ceilingFrame: null }).expect(200);
+    expect(removed.body.document.ceilingFrame ?? null).toBeNull();
+
+    // Restore the room for the tests below.
+    await patch({ ceilingAreas: [], ceilingFrame: null }).expect(200);
+  });
+
+  it('LV-5e: guard edge cases (re-anchor, mismatch, FULL on a rectangle) and create with a transition', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    const patch = (body: Record<string, unknown>) =>
+      t.http().patch(`/api/v1/rooms/${roomId}`).set(bearer(token)).send(body);
+    const rect = (w: number, d: number, ox = 0, oz = 0) => [[ox, oz], [ox + w, oz], [ox + w, oz + d], [ox, oz + d]];
+    const chamfer = { kind: 'CHAMFER', run: 0.5 };
+    const rectArea = { id: 'drop', x: 1, z: 0.5, width: 2, depth: 2, elevation: 0.3 };
+    await patch({ raisedAreas: [], ceilingFrame: null, ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+
+    // An id mismatch and a box moved by more than 1 mm both drop the transition.
+    const otherId = await patch({ ceilingAreas: [{ ...rectArea, id: 'other' }] }).expect(200);
+    expect(otherId.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
+    await patch({ ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+    const moved = await patch({ ceilingAreas: [{ ...rectArea, x: 1.01 }] }).expect(200);
+    expect(moved.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
+    await patch({ ceilingAreas: [{ ...rectArea, transition: chamfer }] }).expect(200);
+
+    // A floorPolygon change in the same PATCH: the stale area (sent in the new frame) keeps its transition, stored shifted.
+    const reanchored = await patch({
+      floorPolygon: rect(4, 3, 10, 20),
+      ceilingAreas: [{ ...rectArea, x: 11, z: 20.5 }],
+    }).expect(200);
+    expect(reanchored.body.document.ceilingAreas[0]).toMatchObject({ x: 1, z: 0.5, transition: chamfer });
+
+    // FULL on a rectangle area is rejected.
+    const full = await patch({ ceilingAreas: [{ ...rectArea, transition: { kind: 'FULL' } }] }).expect(400);
+    expect(full.body.details).toContainEqual(expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' }));
+    await patch({ ceilingAreas: [], floorPolygon: rect(4, 3) }).expect(200);
+
+    // Create with a transition saves it; with null stores no key.
+    // The free plan allows one room per user, so every create uses a fresh user.
+    const create = async (areaTransition: unknown) =>
+      t.http().post('/api/v1/rooms/rect').set(bearer((await registerUser(t)).accessToken)).send({
+        name: 'LV-5e', width: 4, depth: 3, ceilingHeight: 2.6,
+        ceilingAreas: [{ ...rectArea, transition: areaTransition }],
+      });
+    const created = await create(chamfer);
+    expect(created.status).toBe(201);
+    expect(created.body.document.ceilingAreas[0].transition).toEqual(chamfer);
+    const createdNull = await create(null);
+    expect(createdNull.status).toBe(201);
+    expect(createdNull.body.document.ceilingAreas[0]).not.toHaveProperty('transition');
+
+    // A frame transition in a room with a corner sharper than about 60 degrees fails (the exact inset is not valid).
+    const sharp = await t.http().post('/api/v1/rooms/polygon').set(bearer((await registerUser(t)).accessToken)).send({
+      name: 'sharp', ceilingHeight: 2.6, floorPolygon: [[0, 0], [6, 0], [6, 2.2], [5.5, 2.2]],
+      ceilingFrame: { width: 0.4, elevation: 0.2, transition: { kind: 'FULL' } },
+    }).expect(400);
+    expect(sharp.body.details).toContainEqual(expect.objectContaining({ code: 'CEILING_TRANSITION_INVALID' }));
+  });
+
   it('stores columns and interior walls, keeps them through a polygon re-anchor and rejects bad ones (task 40)', async () => {
     const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
     const roomId = rooms.body[0].id as string;

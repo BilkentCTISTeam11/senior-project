@@ -718,6 +718,50 @@
                   ],
                   "type": "object"
                 },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "width": {
                   "type": "number"
                 },
@@ -1301,6 +1345,50 @@
                     "side"
                   ],
                   "type": "object"
+                },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -2182,6 +2270,50 @@
                   ],
                   "type": "object"
                 },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "width": {
                   "type": "number"
                 },
@@ -2209,6 +2341,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
@@ -2579,6 +2755,50 @@
                   ],
                   "type": "object"
                 },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "width": {
                   "type": "number"
                 },
@@ -2606,6 +2826,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
@@ -9044,6 +9308,50 @@
                   ],
                   "type": "object"
                 },
+                "transition": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "CHAMFER"
+                              ],
+                              "type": "string"
+                            },
+                            "run": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "run"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "FULL"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "width": {
                   "type": "number"
                 },
@@ -9071,6 +9379,50 @@
             "properties": {
               "elevation": {
                 "type": "number"
+              },
+              "transition": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "CHAMFER"
+                            ],
+                            "type": "string"
+                          },
+                          "run": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "run"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "FULL"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "width": {
                 "type": "number"
