@@ -204,3 +204,70 @@ look at the plan (both levels) and the dollhouse on web and phone (E20).
 - **R8 Labels.** "Yukarı" / "Aşağı" (EN "Up" / "Down") from i18n, same size on web and mobile; the mobile plan label
   counts stairs on that level; dashed strokes keep a minimum width at phone size. Stairs from params are a design
   representation, not a survey, until the scan seeds them (a comment in `homeStairs`).
+
+---
+
+# P3-6c — Add and edit a stair (spec rev 1, 2026-11-09)
+
+## c1. Today (verified)
+- API: `POST /homes/:id/connections` (STAIR with params, lower/upper ordered, 422 `STAIR_PARAMS` with a path,
+  `STAIR_FLOOR_HEIGHT`), `PATCH /homes/:id/connections/:connectionId` (params / spaces, CAPTURE → USER, home lock 409),
+  `DELETE …/:connectionId` (P3-6a).
+- Engine: `stairLayout`, `stairWarnings`, `homeStairs`, plan `stairs[]` (P3-6a/b). No helper creates default params
+  or places a stair inside a space.
+- Clients draw stairs but cannot add or edit them. Capture STAIR rows (from `STAIR_HALL`) have no params, so they
+  are not drawn.
+- The owner's measured outdoor stair (14 uneven risers) needs per-step input; outdoor spaces arrive with P3-9, so
+  steps mode is exercised on indoor stairs until then.
+
+## c2. Design
+### C1 Engine helpers (`scene-engine/src/stairDefaults.ts`)
+- `defaultStairParams(type, rise)` → params with `riserCount = round(rise / 0.175)` (min 2), `treadDepth 0.27`,
+  `width 0.90`, L/U: `flightSplit = round(n/2)`, `landingDepth = width`, `turn 'LEFT'`, `flightGap 0.10`.
+- `fitStair(params, space, levelY)` → `{ origin, direction }` placing the stair inside the space's home-frame polygon:
+  along the longer axis of its minimum-area bounding rectangle, starting 0.10 m from one short side, centred
+  laterally (U: both flights centred). Returns `fits: boolean` (footprint inside the polygon with 0.02 m tolerance) so
+  the UI can warn "Merdiven bu alana sığmıyor".
+- `nudgeStair(params, dx, dz)`, `rotateStair(params, quarterTurns)` (about the footprint centre), `flipTurn(params)`.
+- Vitest: defaults for 2.8 m and 4.2 m rises; fit in a 3 × 1.64 m hall (U fits, straight does not); rotate keeps the
+  footprint centre; nudge; flip.
+
+### C2 Where it appears
+- **Home screen (mobile) / home page (web):** a "Merdivenler" card under the plan, shown when the home has two or more
+  levels or any STAIR connection. Rows: "{lower room} → {upper room}", type, "{n} basamak · {w} cm", warnings count;
+  a STAIR without params shows "Ölçüler girilmedi" with the action "Ölçüleri gir". A button "Merdiven ekle".
+- Tapping a stair on the plan is still not a target (the card is the entry point; plan selection is later).
+
+### C3 Stair editor (mobile sheet `StairEditor.tsx`; web side panel `StairEditorPanel.tsx`)
+- **Spaces:** "Alt kat alanı" and "Üst kat alanı" pickers (rooms grouped by level; defaults: the `STAIR_HALL` or the
+  space of the existing connection, and the room on the next level that the capture linked). Same-floor-height pairs
+  are disabled with the reason.
+- **Type:** Düz / L / U segmented. Changing the type re-runs `defaultStairParams` keeping width and riser count, then
+  `fitStair` in the lower space.
+- **Measurements:** steppers for width (5 cm), riser count (1), tread depth (1 cm), L/U turn (Sol/Sağ), flight split,
+  landing depth; read-only "Rıht yüksekliği: {r} cm" from the rise. **"Basamakları tek tek gir"** (STRAIGHT only):
+  a list of rows (rise cm, going cm, optional flat after) with add/remove, prefilled from the uniform values; the
+  sum of rises vs the level difference is shown.
+- **Placement:** the lower-level plan inside the sheet (pinned, as P3-2l) with the stair preview drawn by
+  `planStairsFor`; buttons "Alana sığdır", ← → ↑ ↓ (10 cm), "90° döndür", "Yönü çevir" (L/U turn); a tap on the plan
+  moves the stair's centre there. "Merdiven bu alana sığmıyor" when `fits` is false (warning, not blocking).
+- **Warnings:** live `stairWarnings` as a list with plain Turkish texts (comfort guides, not regulation).
+- **Save:** POST for a new stair, PATCH for an existing one (sends `baseUpdatedAt`; 409 reloads and keeps the draft;
+  422 shows the field). "Merdiveni sil" with a confirm (DELETE). Undo is the sheet's Cancel (nothing saved until
+  Save). Save is inactive until something changes.
+- **Accessibility:** steppers with labels and values, the warnings list announced on change, 44 pt targets; on web
+  the panel is keyboard reachable and Escape closes it (unsaved changes confirm).
+
+### C4 Out of scope
+Voids (P3-6d), handrails, winders, outdoor stairs (P3-9), scan seeding (LV).
+
+## c3. Parts
+| Part | Content |
+|---|---|
+| c1 | engine helpers + tests |
+| c2 | mobile card + StairEditor + Jest |
+| c3 | web card + StairEditorPanel + Vitest |
+
+## c4. Phone test (E21)
+On "Evim": open the stair from the card, switch U → L → U, change the riser count, nudge and rotate, save; the plan
+and the dollhouse follow. Add a second stair between two other rooms, then delete it.
