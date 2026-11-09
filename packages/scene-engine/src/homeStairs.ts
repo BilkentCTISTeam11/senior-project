@@ -1,5 +1,8 @@
 import { spaceToHome, StairParamsSchema, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { HomePlanConnection, HomePlanLevel, HomePlanSpace } from './homePlan';
+import { stairFloorMismatches } from './levelFloor';
+import { stairContactWalls, stairWallContact, type StairContactRoom } from './stairWalls';
+import { stairOverlaps, type StairOverlapEntry } from './stairOverlap';
 import { stairwellObstruction, stairwellOpening, stairwellWarn } from './stairwell';
 import { stairRailings, type StairRailingsGeometry } from './stairRailings';
 import { stairWellGeometry, type StairWellGeometry } from './stairWellGeometry';
@@ -45,6 +48,12 @@ const finite = (n: number) => Number.isFinite(n);
 /** Plan rule (P3-6 R4): placed, with a finite space elevation; its level must be known with a finite elevation. */
 export const planStairDrawable = (s: HomePlanSpace): boolean => s.placed && finite(s.elevation);
 
+/**
+ * A room opening that a wall handrail cannot pass (door, passage, floor-level window): its sill is below the handrail
+ * height. A window with a high sill leaves the wall face free. `wallIndex` / `offset` / `width` as stored.
+ */
+const CONTACT_OPENING_MAX_SILL = 0.9;
+
 const level = (levels: readonly HomePlanLevel[], id: string) => levels.find((l) => l.id === id);
 
 /**
@@ -56,6 +65,9 @@ export function homeStairs<S extends HomePlanSpace>(
   drawable: (space: S) => boolean = planStairDrawable,
 ): HomeStair[] {
   const out: HomeStair[] = [];
+  const overlapEntries: StairOverlapEntry[] = [];
+  const usable = (sp: S, levelId: string) =>
+    sp.levelId === levelId && sp.placed && !sp.room.invalid && finite(sp.elevation) && finite(sp.x) && finite(sp.z) && finite(sp.rotationY) && sp.room.floorPolygon.length >= 3 && drawable(sp);
   for (const c of input.connections) {
     // STAIR rows ignore `stale` on purpose: stale concerns openings, which a stair does not use.
     if (c.kind !== 'STAIR') continue;
@@ -89,6 +101,8 @@ export function homeStairs<S extends HomePlanSpace>(
       const layout = stairLayout(parsed.data, lowerY, upperY);
       stair.warnings = stairWarnings(parsed.data, lowerY, upperY);
       if (layout.flights.length === 0 && !layout.radial) continue; // P3-6f R7: radial layouts have no flights
+      // P3-6h h1.8: an end of the stair recorded off the floor of its level is reported, never moved.
+      stair.warnings.push(...stairFloorMismatches(input, a, b));
       const ok = [...layout.footprint, ...layout.arrow].every((p) => finite(p[0]) && finite(p[1]));
       if (!ok) continue;
       stair.params = parsed.data;
@@ -109,21 +123,37 @@ export function homeStairs<S extends HomePlanSpace>(
       }
       try {
         const upperWalls: [Vec2, Vec2][] = [];
+        const upperPolygons: Vec2[][] = [];
         for (const sp of input.spaces) {
-          if (sp.levelId !== lb.id || !sp.placed || sp.room.invalid || !finite(sp.elevation) || !finite(sp.x) || !finite(sp.z) || !finite(sp.rotationY)) continue;
-          if (sp.room.floorPolygon.length < 3 || !drawable(sp)) continue;
+          if (!usable(sp, lb.id)) continue;
           const poly = sp.room.floorPolygon.map((q): Vec2 => {
             const hp = spaceToHome(sp, lb.elevation, [q[0], q[1]]);
             return [hp.x, hp.z];
           });
+          upperPolygons.push(poly);
           poly.forEach((q, i) => upperWalls.push([q, poly[(i + 1) % poly.length]!]));
         }
-        stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well ?? null, stairwell: stair.stairwell, upperWalls });
+        // P3-6h h1.1: the walls the stair may stand against are those of the lower level and of every level strictly between.
+        const contactRooms: StairContactRoom[] = [];
+        for (const sp of input.spaces) {
+          const sl = level(input.levels, sp.levelId);
+          if (!sl || !(sl.sortOrder >= la.sortOrder && sl.sortOrder < lb.sortOrder) || !usable(sp, sp.levelId)) continue;
+          contactRooms.push({
+            polygon: sp.room.floorPolygon.map((q): Vec2 => {
+              const hp = spaceToHome(sp, sl.elevation, [q[0], q[1]]);
+              return [hp.x, hp.z];
+            }),
+            openings: sp.room.openings.filter((o) => (o.sillHeight ?? 0) < CONTACT_OPENING_MAX_SILL).map((o) => ({ wallIndex: o.wallIndex, offset: o.offset, width: o.width })),
+          });
+        }
+        const wallContact = stairWallContact(layout, parsed.data, stairContactWalls(contactRooms));
+        stair.railings = stairRailings({ layout, params: parsed.data, lowerY, upperY, well: stair.well ?? null, stairwell: stair.stairwell, upperWalls, upperPolygons, wallContact });
       } catch (e) {
         stairwellWarn('railings failed; the stair keeps none', e);
         stair.railings = null;
       }
       if (under > 0) stair.warnings.push({ code: 'STAIRWELL_UNDER_WALL', value: under });
+      overlapEntries.push({ id: c.id, lowerSpaceId: a.id, upperSpaceId: b.id, lowerLevelId: a.levelId, upperLevelId: b.levelId, lowerY, upperY, layout, stairwell: stair.stairwell });
     } catch {
       stair.layout = null;
       stair.params = null;
@@ -131,6 +161,18 @@ export function homeStairs<S extends HomePlanSpace>(
       delete stair.well;
       stair.railings = null;
     }
+  }
+  // P3-6h h1.7: stairs that hit each other (both get the warning).
+  try {
+    const hits = stairOverlaps(overlapEntries);
+    if (hits.size > 0) {
+      for (const st of out) {
+        const h = hits.get(st.connectionId);
+        if (h && st.layout) st.warnings.push({ code: 'STAIR_OVERLAP', value: h.area, otherConnectionId: h.otherId });
+      }
+    }
+  } catch (e) {
+    stairwellWarn('overlap check failed; no overlap warnings', e);
   }
   return out;
 }

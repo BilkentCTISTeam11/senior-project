@@ -35,3 +35,23 @@ export function stairFocus(
     radius: Math.max(MIN_RADIUS, Math.hypot(dx, dy, dz) / 2),
   };
 }
+
+/**
+ * P3-6h: the same frame for one room (the lower or the upper space of a stair): its polygon and floor height, a room
+ * height of 2.4 m. Null when the space is unknown, has no polygon or no finite floor height.
+ */
+export function spaceFocus(input: StairEditorContext, spaceId: string | null): StairFocus | null {
+  const poly = stairSpacePolygon(input, spaceId);
+  const floorY = stairSpaceFloorY(input, spaceId);
+  if (!poly || floorY === null) return null;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of poly) {
+    x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
+    z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]);
+  }
+  const dx = x1 - x0, dz = z1 - z0, dy = 2.4;
+  return {
+    target: { x: (x0 + x1) / 2, y: floorY + dy / 2, z: (z0 + z1) / 2 },
+    radius: Math.max(MIN_RADIUS, Math.hypot(dx, dy, dz) / 2),
+  };
+}

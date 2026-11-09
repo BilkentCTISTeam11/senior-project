@@ -31,6 +31,8 @@ import {
   type StairType,
 } from './stairDefaults';
 import { stairCompliance, type StairComplianceContext, type StairComplianceItem } from './stairCompliance';
+import { stairFloorMismatches } from './levelFloor';
+import { STAIR_OVERLAP_MIN_AREA, stairOverlapEntry, stairPairOverlapArea } from './stairOverlap';
 import { stairLayout, stairWarnings, type StairWarning } from './stairs';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
 
@@ -62,7 +64,7 @@ export interface StairEditorState {
   readOnly?: true;
   /** Why `readOnly`: params of a newer schema version, or params that are invalid. */
   readOnlyReason?: StairEditorReadOnlyReason;
-  /** P3-6g R6: drafts from before each applied preset, oldest first (max 10). Other edits are not recorded. */
+  /** P3-6g R6: drafts from before each applied preset and before each drag (P3-6h), oldest first (max 10). Other edits are not recorded. */
   history?: StairParams[];
 }
 export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
@@ -90,6 +92,10 @@ export type StairEditorAction =
   | { type: 'setColumn'; shape?: 'SQUARE' | 'ROUND'; size?: number }
   | { type: 'setInfill'; kind?: 'LOW_WALL' | 'FULL'; height?: number; handrailOnTop?: boolean }
   | { type: 'setRailingSide'; side: 'inner' | 'outer'; kind?: StairRailing['kind']; height?: number; spacing?: number }
+  /** P3-6h: baluster style of one side (SQUARE or TURNED); the side's other values are kept. */
+  | { type: 'setBalusterStyle'; side: 'inner' | 'outer'; style: 'SQUARE' | 'TURNED' }
+  /** P3-6h: baluster style of the stairwell guard. */
+  | { type: 'setGuardStyle'; style: 'SQUARE' | 'TURNED' }
   | { type: 'setEdgeHeight'; value: number }
   | { type: 'setWallHandrail'; value: 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH' }
   | { type: 'setNewel'; at?: 'NONE' | 'START' | 'TURNS' | 'START_TURNS'; finial?: 'FLAT' | 'BALL' }
@@ -100,6 +106,8 @@ export type StairEditorAction =
   | { type: 'rotate'; quarterTurns: number }
   | { type: 'flip' }
   | { type: 'moveCentreTo'; point: Vec2 }
+  /** P3-6h: a drag begins: pushes ONE undo entry (the draft as it is); the `moveCentreTo`s that follow push none. */
+  | { type: 'dragStart' }
   | { type: 'replaceWithDefaults' } // leaves read-only INVALID params for fresh defaults (never for NEWER_VERSION)
   | { type: 'applyPreset'; id: StairPresetId }
   | { type: 'undo' }
@@ -328,6 +336,8 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       if (next === state) return state;
       return { ...next, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
     }
+    case 'dragStart':
+      return { ...state, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
     case 'undo': {
       const h = state.history;
       if (!h || h.length === 0) return state;
@@ -480,13 +490,24 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
     }
     case 'setRailingSide': {
       const n = normalizeStairParams(d).railings[action.side];
+      const style = d.railings?.[action.side]?.style; // kept as stored (absent stays absent)
       const side: StairRailing = {
         kind: action.kind ?? n.kind,
         height: action.height === undefined ? n.height : clampMm(num(action.height, n.height), 0.9, 1.3),
         spacing: action.spacing === undefined ? n.spacing : clampMm(num(action.spacing, n.spacing), 0.08, 0.15),
+        ...(style !== undefined ? { style } : {}),
       };
       return withDraft({ ...d, railings: { ...d.railings, [action.side]: side } });
     }
+    case 'setBalusterStyle': {
+      if (action.style !== 'SQUARE' && action.style !== 'TURNED') return state;
+      const n = normalizeStairParams(d).railings[action.side];
+      const side: StairRailing = { kind: n.kind, height: n.height, spacing: n.spacing, style: action.style };
+      return withDraft({ ...d, railings: { ...d.railings, [action.side]: side } });
+    }
+    case 'setGuardStyle':
+      if (action.style !== 'SQUARE' && action.style !== 'TURNED') return state;
+      return withDraft({ ...d, railings: { ...d.railings, guard: { style: action.style } } });
     case 'setEdgeHeight': {
       const h = clampMm(num(action.value, normalizeStairParams(d).railings.edgeHeight), 1.1, 1.3);
       return withDraft({ ...d, railings: { ...d.railings, edgeHeight: h } });
@@ -612,7 +633,12 @@ export function stairEditorWarnings(state: StairEditorState, ctx: StairEditorCon
   const r = stairEditorRise(state, ctx);
   if (!r) return [];
   if (!StairParamsSchema.safeParse(state.draft).success) return [];
-  return stairWarnings(state.draft, r.lowerY, r.upperY);
+  const out = stairWarnings(state.draft, r.lowerY, r.upperY);
+  // P3-6h h1.8: info notes for a space recorded off the floor of its level (the payload names the space).
+  const lower = spaceById(ctx, state.lowerSpaceId);
+  const upper = spaceById(ctx, state.upperSpaceId);
+  if (lower && upper) out.push(...stairFloorMismatches(ctx, lower, upper));
+  return out;
 }
 
 export interface StairEditorPlacement {
@@ -620,6 +646,8 @@ export interface StairEditorPlacement {
   fitsLower: boolean | null;
   /** The top edge (vertices and midpoint) inside the upper space's polygon; null when unknown. */
   topEdgeInUpper: boolean | null;
+  /** P3-6h: the draft overlaps another STAIR connection (footprints, or its foot in the other's stairwell opening). False while unknown. */
+  overlapsOther: boolean;
 }
 export function stairEditorPlacement(state: StairEditorState, ctx: StairEditorContext): StairEditorPlacement {
   const r = stairEditorRise(state, ctx);
@@ -634,7 +662,19 @@ export function stairEditorPlacement(state: StairEditorState, ctx: StairEditorCo
       ? [e[0], e[1], [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2] as Vec2].every((p) => pointInOrNearPolygon(p, upperPoly))
       : null;
   }
-  return { fitsLower, topEdgeInUpper };
+  return { fitsLower, topEdgeInUpper, overlapsOther: stairEditorOverlapsOther(state, ctx) };
+}
+
+function stairEditorOverlapsOther(state: StairEditorState, ctx: StairEditorContext): boolean {
+  if (!ctx.connections.some((c) => c.kind === 'STAIR' && c.id !== state.connectionId)) return false;
+  const draft = stairOverlapEntry(ctx, { id: state.connectionId ?? '__draft__', spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, params: state.draft });
+  if (!draft) return false;
+  for (const c of ctx.connections) {
+    if (c.kind !== 'STAIR' || c.id === state.connectionId) continue;
+    const other = stairOverlapEntry(ctx, c);
+    if (other && stairPairOverlapArea(draft, other) > STAIR_OVERLAP_MIN_AREA) return true;
+  }
+  return false;
 }
 
 /** Another STAIR connection already links the same two spaces (either order): a warning, never blocking. */
