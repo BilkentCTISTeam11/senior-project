@@ -25,3 +25,15 @@ it('accepts the stair view message and rejects bad shapes (same samples as the w
   expect(parseHostToWeb({ type: 'homeStair/view', mode: 'only', focus: 'lower' })).toBeNull();
   expect(parseWebToHost(view)).toBeNull(); // host → web only
 });
+
+it('accepts the 3B camera azimuth and rejects bad shapes (same samples as the web copy)', () => {
+  expect(parseWebToHost('{"type":"homeStair/camera","azimuth":-2.356}')).toEqual({ type: 'homeStair/camera', azimuth: -2.356 });
+  expect(parseWebToHost({ type: 'homeStair/camera', azimuth: 0 })).toEqual({ type: 'homeStair/camera', azimuth: 0 });
+  for (const bad of [{ type: 'homeStair/camera' }, { type: 'homeStair/camera', azimuth: '1' }, { type: 'homeStair/camera', azimuth: Number.NaN }, { type: 'homeStair/camera', azimuth: Infinity }])
+    expect(parseWebToHost(bad)).toBeNull();
+});
+
+it('accepts an optional homeUpdatedAt on the stair draft and rejects bad values', () => {
+  expect(parseHostToWeb({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' })).toEqual({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' });
+  for (const bad of ['', 'x'.repeat(65), 5, null]) expect(parseHostToWeb({ ...draft, homeUpdatedAt: bad })).toBeNull();
+});

@@ -12,11 +12,13 @@ import { Tabs } from '../components/ui/Tabs';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import type { LevelMode } from '../rooms/dollhouseView';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
+import { throttle } from '../lib/throttle';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 import type { HostToWeb } from './protocol';
 
 const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
 const TABS = 'embed-home-levels';
+const CAMERA_THROTTLE_MS = 100;
 
 type StairDraft = Extract<HostToWeb, { type: 'homeStair/draft' }>;
 type StairView = Extract<HostToWeb, { type: 'homeStair/view' }>;
@@ -136,10 +138,25 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
       setView({ levelId: message.levelId, mode: message.mode, focus: message.focus });
     }
   }), [editor]);
+  // The host's home version (`homeUpdatedAt` on a draft) is newer than the cached home (the host saved a change, e.g. "Align to floor"):
+  // refetch the home, once per value, so the preview never keeps an old floor height.
+  const wantedAt = editor ? draft?.homeUpdatedAt : undefined;
+  const refetchedFor = useRef<string | null>(null);
+  const refetchHome = useRef(query.refetch);
+  refetchHome.current = query.refetch;
+  useEffect(() => {
+    if (!wantedAt || !fetched || fetched.updatedAt === wantedAt || refetchedFor.current === wantedAt) return;
+    refetchedFor.current = wantedAt;
+    void refetchHome.current();
+  }, [wantedAt, fetched]);
   // Tell the host which draft revision is now on screen.
   useEffect(() => {
     if (appliedRev !== null) postToHost({ type: 'homeStair/draftApplied', rev: appliedRev });
   }, [appliedRev]);
+
+  // The editor's arrows follow the screen: the host gets the 3B camera azimuth, throttled (the dollhouse throttles too; this is the wire's own limit).
+  const cameraOut = useMemo(() => throttle((azimuth: number) => postToHost({ type: 'homeStair/camera', azimuth }), CAMERA_THROTTLE_MS), []);
+  useEffect(() => () => cameraOut.cancel(), [cameraOut]);
 
   useEffect(() => {
     if (sentReady.current) return;
@@ -202,6 +219,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               focus={editor ? focus ?? undefined : undefined}
               levelMode={levelMode}
               highlightSpaceIds={editor ? highlight : undefined}
+              onCameraAzimuth={editor ? cameraOut.call : undefined}
             />
           </Suspense>
         </DollhouseBoundary>

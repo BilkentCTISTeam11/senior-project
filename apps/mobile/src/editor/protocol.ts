@@ -19,6 +19,8 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     params: z.unknown(),
     spaceAId: z.string().min(1).max(64),
     spaceBId: z.string().min(1).max(64),
+    // The host's current `home.updatedAt`: when it differs from the page's cached home (e.g. after "Align to floor") the page refetches the home.
+    homeUpdatedAt: z.string().min(1).max(64).optional(),
   }),
   // P3-6h: which level and room(s) the stair editor's 3D preview shows. The host sends it after every `ready` (the page
   // keeps no view across a reload) and whenever the user changes the level chips or picks a room; the page ignores a
@@ -62,6 +64,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
+  /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
+  z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;

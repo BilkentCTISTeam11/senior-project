@@ -57,5 +57,6 @@ export * from './stairDefaults';
 export * from './stairEditor';
 export * from './stairPresets';
 export * from './stairFocus';
+export * from './screenNudge';
 export * from './stairOverlap';
 export * from './levelFloor';

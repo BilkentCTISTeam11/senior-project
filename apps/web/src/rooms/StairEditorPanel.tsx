@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FlipHorizontal2, Plus, RotateCw, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -18,7 +18,7 @@ import {
   stairEditorRise,
   stairEditorSavePayload,
   stairEditorStepsSum,
-  stairEditorV2View,
+  nudgeFor, stairEditorV2View,
   stairEditorValidation,
   stairEditorWarnings,
   stairFocus,
@@ -34,6 +34,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { TabPanel, Tabs } from '../components/ui/Tabs';
 import { cn } from '../lib/cn';
+import { useHoldRepeat } from '../lib/useHoldRepeat';
 import { DollhouseBoundary } from './DollhouseBoundary';
 import { HomePlanSvg } from './HomePlanSvg';
 import { adj, cardOf, cm, Radios, Stepper } from './stairEditor/controls';
@@ -267,6 +268,15 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   };
 
   const request = (action: StairEditorAction) => dispatch(action);
+  // P3-6h: in 3B the arrows move the stair the way they point on screen (the camera azimuth snapped to a home axis); on the plan they keep their plan meaning.
+  const azimuth = useRef<number | null>(null);
+  const onCameraAzimuth = useCallback((a: number) => { azimuth.current = a; }, []);
+  useEffect(() => { if (view !== '3d') azimuth.current = null; }, [view]);
+  const nudge = (dir: 'left' | 'right' | 'up' | 'down') => request(nudgeFor(dir, view, azimuth.current, NUDGE));
+  const holdLeft = useHoldRepeat(() => nudge('left'));
+  const holdRight = useHoldRepeat(() => nudge('right'));
+  const holdUp = useHoldRepeat(() => nudge('up'));
+  const holdDown = useHoldRepeat(() => nudge('down'));
   /** P3-6h h2.6: the plan reports the raw pointer; the stair follows it by the offset it was grabbed at. */
   const onStairDrag = (point: Vec2, phase: 'start' | 'move' | 'end') => {
     if (phase === 'start') {
@@ -580,7 +590,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                     <div data-testid="stair-3d" className="h-80 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-72">
                       <DollhouseBoundary>
                         <Suspense fallback={<p className="p-4 text-sm text-ink-500">{t('common.loading')}</p>}>
-                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} />}
+                          {dollLevel && <HomeDollhouse home={draftHome} levelId={dollLevel} levelMode={dollMode} highlightSpaceIds={highlight} selectedSpaceId={null} onSelect={noop} fill draft={{ rev }} focus={focus ?? undefined} onCameraAzimuth={onCameraAzimuth} />}
                         </Suspense>
                       </DollhouseBoundary>
                     </div>
@@ -591,10 +601,10 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               {view === 'plan' && canDrag && <p data-testid="stair-drag-hint" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint')}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
-                <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} onClick={() => request({ type: 'nudge', dx: -NUDGE, dz: 0 })}><ArrowLeft className={icon} aria-hidden /></button>
-                <button type="button" className={tool} data-testid="stair-right" aria-label={t('homes.stairs.editor.right')} onClick={() => request({ type: 'nudge', dx: NUDGE, dz: 0 })}><ArrowRight className={icon} aria-hidden /></button>
-                <button type="button" className={tool} data-testid="stair-up" aria-label={t('homes.stairs.editor.up')} onClick={() => request({ type: 'nudge', dx: 0, dz: -NUDGE })}><ArrowUp className={icon} aria-hidden /></button>
-                <button type="button" className={tool} data-testid="stair-down" aria-label={t('homes.stairs.editor.down')} onClick={() => request({ type: 'nudge', dx: 0, dz: NUDGE })}><ArrowDown className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} {...holdLeft}><ArrowLeft className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-right" aria-label={t('homes.stairs.editor.right')} {...holdRight}><ArrowRight className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-up" aria-label={t('homes.stairs.editor.up')} {...holdUp}><ArrowUp className={icon} aria-hidden /></button>
+                <button type="button" className={tool} data-testid="stair-down" aria-label={t('homes.stairs.editor.down')} {...holdDown}><ArrowDown className={icon} aria-hidden /></button>
                 <button type="button" className={tool} data-testid="stair-rotate" onClick={() => request({ type: 'rotate', quarterTurns: 1 })}><RotateCw className={icon} aria-hidden />{t(radial ? 'homes.stairs.editor.rotate15' : 'homes.stairs.editor.rotate')}</button>
                 {d.type !== 'STRAIGHT' && (
                   <button type="button" className={tool} data-testid="stair-flip" onClick={() => request({ type: 'flip' })}><FlipHorizontal2 className={icon} aria-hidden />{t('homes.stairs.editor.flip')}</button>

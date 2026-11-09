@@ -4,9 +4,10 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, TOUCH, type BufferGeometry, type Object3D } from 'three';
-import { homeDollhouseRooms, homeDollhouseStairs, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
+import { cameraAzimuth, homeDollhouseRooms, homeDollhouseStairs, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
+import { throttle } from '../lib/throttle';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, roomWallVisibility, stairMainShown, upperLevelShown, visibleRooms, visibleStairs,
@@ -24,6 +25,8 @@ const STRUCTURE = '#c9c6bf';
 const STAIR = '#bdb9b0';
 const SELECTED = '#e0a86a';
 const STEP = 1.25;
+/** The camera azimuth is reported at most this often while the user orbits. */
+export const AZIMUTH_THROTTLE_MS = 100;
 
 interface RoomGeos {
   floor: BufferGeometry;
@@ -160,7 +163,7 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId, highlightSpaceIds, onSelect, reduced, apiRef }: {
+function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
@@ -170,6 +173,7 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
   selectedSpaceId: string | null;
   highlightSpaceIds: HighlightSpaceIds | undefined;
   onSelect: (spaceId: string) => void;
+  onAzimuth: ((azimuth: number) => void) | undefined;
   reduced: boolean;
   apiRef: MutableRefObject<ZoomApi | null>;
 }) {
@@ -180,6 +184,18 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
   const previous = useRef(new Map<string, boolean[]>());
   const minDistance = frame.radius * 0.15;
   const maxDistance = frame.radius * 5;
+
+  // The camera azimuth (camera-to-target direction on XZ) goes to the host throttled while orbiting, and at once when a frame or fly-to settles.
+  const azimuthCallback = useRef(onAzimuth);
+  azimuthCallback.current = onAzimuth;
+  const azimuthOut = useMemo(() => throttle((azimuth: number) => azimuthCallback.current?.(azimuth), AZIMUTH_THROTTLE_MS), []);
+  useEffect(() => () => azimuthOut.cancel(), [azimuthOut]);
+  const currentAzimuth = useCallback(() => {
+    const target = controls.current?.target;
+    return cameraAzimuth(camera.position, target ?? { x: frame.target[0], z: frame.target[2] });
+  }, [camera, frame]);
+  const reportAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthOut.call(currentAzimuth()); }, [azimuthOut, currentAzimuth]);
+  const settleAzimuth = useCallback(() => { if (azimuthCallback.current) azimuthOut.flush(currentAzimuth()); }, [azimuthOut, currentAzimuth]);
 
   const applyVisibility = useCallback(() => {
     for (const room of rooms) {
@@ -204,7 +220,8 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
     controls.current?.update();
     camera.lookAt(...frame.target);
     applyVisibility();
-  }, [camera, frame, applyVisibility, cancelTween]);
+    settleAzimuth();
+  }, [camera, frame, applyVisibility, cancelTween, settleAzimuth]);
 
   /** P3-6h: tween the camera and the orbit target to the new frame (400 ms, ease-in-out), starting from where they are now. */
   const flyTo = useCallback(() => {
@@ -226,9 +243,10 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
       camera.lookAt(...pose.target);
       applyVisibility();
       tween.current = t < 1 ? requestAnimationFrame(step) : null;
+      if (t >= 1) settleAzimuth();
     };
     tween.current = requestAnimationFrame(step);
-  }, [camera, frame, applyVisibility, cancelTween]);
+  }, [camera, frame, applyVisibility, cancelTween, settleAzimuth]);
 
   // Frame on mount (instant); when the shown levels or the focus change fly there, unless reduced motion asks for a jump.
   const mounted = useRef(false);
@@ -252,7 +270,8 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, bounds, selectedSpaceId,
       }
     }
     applyVisibility();
-  }, [bounds, camera, applyVisibility]);
+    reportAzimuth();
+  }, [bounds, camera, applyVisibility, reportAzimuth]);
 
   useEffect(() => {
     apiRef.current = {
@@ -339,9 +358,14 @@ export interface HomeDollhouseProps {
   levelMode?: LevelMode;
   /** P3-6h: the stair's lower room (blue) and upper room (amber) are tinted, with a coloured slab edge. */
   highlightSpaceIds?: HighlightSpaceIds;
+  /**
+   * The camera azimuth in radians (the camera-to-target direction on the XZ plane, `atan2(dx, dz)`, see `screenAxes`): reported on
+   * orbit changes (throttled to about 100 ms) and once after a frame or fly-to settles. The stair editor's arrows follow it.
+   */
+  onCameraAzimuth?: (azimuthRad: number) => void;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -412,7 +436,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

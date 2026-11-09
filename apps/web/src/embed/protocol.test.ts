@@ -100,6 +100,22 @@ describe('homeStair draft messages (P3-6g)', () => {
     expect(parseHostToWeb(big)).toBeNull();
     expect(parseHostToWeb({ ...draft, params: { pad: 'x'.repeat(20 * 1024) } })).not.toBeNull();
   });
+  it('host → web draft: optional homeUpdatedAt (non-empty string, at most 64 chars)', () => {
+    const draft = { type: 'homeStair/draft', rev: 1, connectionId: null, params: {}, spaceAId: 'a', spaceBId: 'b' };
+    expect(parseHostToWeb(draft)).toEqual(draft);
+    expect(parseHostToWeb({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' })).toEqual({ ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' });
+    for (const bad of ['', 'x'.repeat(65), 5, null]) expect(parseHostToWeb({ ...draft, homeUpdatedAt: bad })).toBeNull();
+  });
+
+  it('web → host camera azimuth', () => {
+    expect(parseWebToHost('{"type":"homeStair/camera","azimuth":-2.356}')).toEqual({ type: 'homeStair/camera', azimuth: -2.356 });
+    expect(parseWebToHost({ type: 'homeStair/camera', azimuth: 0 })).toEqual({ type: 'homeStair/camera', azimuth: 0 });
+    expect(parseWebToHost({ type: 'homeStair/camera' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeStair/camera', azimuth: '1' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeStair/camera', azimuth: Number.NaN })).toBeNull();
+    expect(parseWebToHost({ type: 'homeStair/camera', azimuth: Infinity })).toBeNull();
+  });
+
   it('web → host draftApplied', () => {
     expect(parseWebToHost('{"type":"homeStair/draftApplied","rev":2}')).toEqual({ type: 'homeStair/draftApplied', rev: 2 });
     expect(parseWebToHost({ type: 'homeStair/draftApplied', rev: -1 })).toBeNull();

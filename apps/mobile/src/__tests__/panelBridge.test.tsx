@@ -110,3 +110,18 @@ it('reports homeStair/draftApplied to onDraftApplied and ignores it when unset',
   expect(plain.options.fail).not.toHaveBeenCalled();
   await plain.hook.unmount();
 });
+
+it('reports homeStair/camera to onCameraAzimuth, ignores a bad azimuth and works when unset', async () => {
+  const send = jest.fn();
+  const onCameraAzimuth = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/vendor', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), onCameraAzimuth }));
+  await act(async () => { hook.result.current.onMessage({ type: 'homeStair/camera', azimuth: -2.356 }); });
+  expect(onCameraAzimuth).toHaveBeenCalledWith(-2.356);
+  await act(async () => { hook.result.current.onMessage({ type: 'homeStair/camera', azimuth: 'x' }); });
+  expect(onCameraAzimuth).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+  const plain = await setup();
+  await act(async () => { plain.hook.result.current.onMessage({ type: 'homeStair/camera', azimuth: 1 }); });
+  expect(plain.options.fail).not.toHaveBeenCalled();
+  await plain.hook.unmount();
+});

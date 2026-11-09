@@ -23,6 +23,8 @@ export interface PanelWebViewProps {
   prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string) => void;
   /** P3-6g: the page confirmed it shows a draft revision. */
   onDraftApplied?: (rev: number) => void;
+  /** P3-6h: the 3B camera azimuth (radians) the page reports while the user orbits. */
+  onCameraAzimuth?: (azimuth: number) => void;
   /** The page is ready (again after each reload): resend the latest draft. */
   onReady?: () => void;
   /** The page is not ready (on mount and whenever a reload drops it): hosts reset state tied to the page. */
@@ -33,7 +35,7 @@ export interface PanelWebViewProps {
   bare?: boolean;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onReady, onNotReady, handleRef, bare }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onReady, onNotReady, handleRef, bare }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -62,7 +64,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
   const leave = useCallback(() => { clear(); close(); }, [clear, close]);
   const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth });
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);

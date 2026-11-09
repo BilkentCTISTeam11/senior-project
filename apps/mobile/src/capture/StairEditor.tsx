@@ -1,7 +1,7 @@
 import {
   createStairEditorState, homeStairs, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
   stairEditorCanUndo, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
-  stairFootprintCentre, stairSpaceFloorY,
+  nudgeFor, stairFootprintCentre, stairSpaceFloorY,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
@@ -45,6 +45,8 @@ class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNo
   override render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 const DRAFT_DEBOUNCE_MS = 150;
+const NUDGE_REPEAT_MS = 120;
+const NUDGE_HOLD_DELAY_MS = 350;
 const EMBED_HOME_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const noop = () => {};
 /** The id the draft footprint carries in the plan while the stair is not saved yet (the same as the web editor). */
@@ -183,8 +185,10 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     return { ...home, connections: state.connectionId ? home.connections.map((c) => (c.id === state.connectionId ? row : c)) : [...home.connections, row] } as HomeDetail;
   }, [home, state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId]);
   const draftMessage = useMemo(() => (state.lowerSpaceId && state.upperSpaceId
-    ? { connectionId: state.connectionId, params: state.draft as unknown, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId } : null),
-  [state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId]);
+    ? { connectionId: state.connectionId, params: state.draft as unknown, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId,
+      // The page refetches its cached home when this differs from its own (after "Align to floor" the floor heights changed).
+      ...(home.updatedAt ? { homeUpdatedAt: home.updatedAt } : {}) } : null),
+  [state.draft, state.lowerSpaceId, state.upperSpaceId, state.connectionId, home.updatedAt]);
   const latestDraft = useRef(draftMessage);
   useEffect(() => { latestDraft.current = draftMessage; }, [draftMessage]);
   const sendDraft = useCallback(() => {
@@ -202,7 +206,22 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     return () => clearTimeout(timer);
   }, [draftMessage, opened3d, show3d, sendDraft]);
   // The tick belongs to one page instance: reset it whenever the page is not ready (first mount, reload, remount).
-  const resetApplied = useCallback(() => setAppliedRev(0), []);
+  const resetApplied = useCallback(() => { setAppliedRev(0); cameraAzimuth.current = null; }, []);
+  // P3-6h: the 3B camera azimuth the page reports; the arrows follow the screen while 3B shows (null until the first report).
+  const cameraAzimuth = useRef<number | null>(null);
+  const onCameraAzimuth = useCallback((azimuth: number) => { cameraAzimuth.current = azimuth; }, []);
+  // The arrow buttons: a press nudges once; holding repeats every 120 ms until the finger lifts.
+  const nudgeNow = (dir: 'left' | 'right' | 'up' | 'down') => dispatch(nudgeFor(dir, show3d ? '3d' : 'plan', cameraAzimuth.current));
+  const nudgeLatest = useRef(nudgeNow);
+  nudgeLatest.current = nudgeNow;
+  const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopHold = useCallback(() => { if (holdTimer.current !== null) clearInterval(holdTimer.current); holdTimer.current = null; }, []);
+  useEffect(() => stopHold, [stopHold]);
+  const startHold = (dir: 'left' | 'right' | 'up' | 'down') => {
+    stopHold();
+    nudgeLatest.current(dir);
+    holdTimer.current = setInterval(() => nudgeLatest.current(dir), NUDGE_REPEAT_MS);
+  };
   const choosePreview = (next: 'plan' | '3d') => { setPreview(next); if (next === '3d') { setOpened3d(true); if (previewFailed.current) { previewFailed.current = false; setPreviewTry((n) => n + 1); } } };
   const levelOf = (id: string | null) => home.spaces.find((x) => x.id === id)?.levelId;
   const lowerLevel = levelOf(state.lowerSpaceId);
@@ -422,13 +441,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <PreviewBoundary key={previewTry} onFail={() => { previewFailed.current = true; }} fallback={<Text testID="stair-3d-failed" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], padding: spacing[3] }}>{L('previewFailed')}</Text>}>
         <Suspense fallback={null}>
           <PanelWebView bare prefix={`/embed/home/${home.id}`} path={`/embed/home/${home.id}?editor=1`} title={L('view3d')} close={noop}
-            handleRef={webRef} onReady={handleReady} onNotReady={resetApplied} onDraftApplied={setAppliedRev} />
+            handleRef={webRef} onReady={handleReady} onNotReady={resetApplied} onDraftApplied={setAppliedRev} onCameraAzimuth={onCameraAzimuth} />
         </Suspense>
       </PreviewBoundary>
     </View>}
   </View>;
-  const move = (id: string, glyph: string, label: string, action: StairEditorAction) =>
-    <Button key={id} testID={`stair-${id}`} size="sm" variant="secondary" accessibilityLabel={label} onPress={() => dispatch(action)}>{glyph}</Button>;
+  const move = (id: string, glyph: string, label: string, dir: 'left' | 'right' | 'up' | 'down') =>
+    <Button key={id} testID={`stair-${id}`} size="sm" variant="secondary" accessibilityLabel={label} delayLongPress={NUDGE_HOLD_DELAY_MS}
+      onPress={() => nudgeNow(dir)} onLongPress={() => startHold(dir)} onPressOut={stopHold}>{glyph}</Button>;
 
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={requestClose}>
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -488,10 +508,10 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Text testID="stair-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('placement.help')}</Text>
           <Button testID="stair-fit" variant="secondary" block disabled={!state.lowerSpaceId} onPress={() => dispatch({ type: 'fit' })}>{L('placement.fit')}</Button>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-            {move('nudge-left', '←', L('placement.left'), { type: 'nudge', dx: -0.1, dz: 0 })}
-            {move('nudge-right', '→', L('placement.right'), { type: 'nudge', dx: 0.1, dz: 0 })}
-            {move('nudge-up', '↑', L('placement.up'), { type: 'nudge', dx: 0, dz: -0.1 })}
-            {move('nudge-down', '↓', L('placement.down'), { type: 'nudge', dx: 0, dz: 0.1 })}
+            {move('nudge-left', '←', L('placement.left'), 'left')}
+            {move('nudge-right', '→', L('placement.right'), 'right')}
+            {move('nudge-up', '↑', L('placement.up'), 'up')}
+            {move('nudge-down', '↓', L('placement.down'), 'down')}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
             <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L(radial ? 'placement.rotate15' : 'placement.rotate')}</Button>

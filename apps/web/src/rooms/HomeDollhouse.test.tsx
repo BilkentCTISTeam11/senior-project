@@ -418,3 +418,69 @@ it('jumps instantly under reduced motion', async () => {
   expect(ctl.api!.target.x).toBeCloseTo(8);
   goal(next).forEach((n, i) => expect(gl.camera.position.getComponent(i)).toBeCloseTo(n, 6));
 });
+
+// Camera azimuth for the stair editor's arrows (the camera-to-target direction on XZ, atan2(dx, dz)).
+const withAzimuth = async (onCameraAzimuth: (a: number) => void, focus: { target: { x: number; y: number; z: number }; radius: number } = FOCUS) => {
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} focus={focus} onCameraAzimuth={onCameraAzimuth} />); });
+};
+
+it('reports the camera azimuth once when the first frame is set (the default view looks from +x,+z: -135 degrees)', async () => {
+  const seen = vi.fn();
+  await withAzimuth(seen);
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(seen.mock.calls[0]![0]).toBeCloseTo((-3 * Math.PI) / 4, 6);
+});
+
+it('reports orbit changes throttled to about 100 ms, the latest value last', async () => {
+  vi.useFakeTimers();
+  const seen = vi.fn();
+  await withAzimuth(seen);
+  await act(async () => { vi.advanceTimersByTime(150); }); // past the window the first report opened
+  seen.mockClear();
+  const onChange = ctl.props.onChange as () => void;
+  ctl.api!.target.set(2, 1.5, 1.5);
+  // camera due west of the target looking east: azimuth +90 degrees
+  gl.camera.position.set(-3, 1.5, 1.5);
+  act(() => onChange());
+  // camera due south of the target (z larger) looking towards -z: azimuth 180 degrees
+  gl.camera.position.set(2, 1.5, 6);
+  act(() => onChange());
+  gl.camera.position.set(2, 1.5, -3);
+  act(() => onChange());
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(seen.mock.calls[0]![0]).toBeCloseTo(Math.PI / 2, 6);
+  await act(async () => { vi.advanceTimersByTime(100); });
+  expect(seen).toHaveBeenCalledTimes(2);
+  expect(seen.mock.calls[1]![0]).toBeCloseTo(0, 6); // camera at -z looks towards +z
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(seen).toHaveBeenCalledTimes(2);
+});
+
+it('reports once more when a fly-to settles', async () => {
+  vi.useFakeTimers();
+  const seen = vi.fn();
+  await withAzimuth(seen);
+  seen.mockClear();
+  await act(async () => { root!.render(<HomeDollhouse home={withStair()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} focus={{ target: { x: 8, y: 1.5, z: 1.5 }, radius: 4 }} onCameraAzimuth={seen} />); });
+  await act(async () => { vi.advanceTimersByTime(600); });
+  expect(seen).toHaveBeenCalled();
+  // the settled frame is the isometric view again
+  expect(seen.mock.calls.at(-1)![0]).toBeCloseTo((-3 * Math.PI) / 4, 4);
+});
+
+it('stops reporting after unmount', async () => {
+  vi.useFakeTimers();
+  const seen = vi.fn();
+  await withAzimuth(seen);
+  const onChange = ctl.props.onChange as () => void;
+  act(() => onChange());
+  act(() => onChange()); // pending trailing report
+  seen.mockClear();
+  act(() => root!.unmount());
+  root = undefined;
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(seen).not.toHaveBeenCalled();
+});

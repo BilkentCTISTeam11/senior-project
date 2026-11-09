@@ -11,13 +11,13 @@ import { spaceFocus, stairFocus } from '@keyif/scene-engine';
 import { resetEmbedForTests } from './host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>> }));
+const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>>, refetch: undefined as unknown as ReturnType<typeof vi.fn> }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
 }));
 vi.mock('../rooms/homes.api', () => ({
-  useHome: () => ({ data: state.home, error: state.error, isPending: state.pending, refetch: vi.fn() }),
+  useHome: () => ({ data: state.home, error: state.error, isPending: state.pending, refetch: state.refetch }),
 }));
 vi.mock('../rooms/HomeDollhouse', () => ({
   default: (p: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void; home: unknown }) => {
@@ -48,7 +48,7 @@ async function render(entry = '/embed/home/h1?v=2') {
 }
 
 const token = () => `h.${btoa(JSON.stringify({ sub: 'u1', email: 'u@test.local', role: 'USER', exp: Date.now() / 1000 + 600 }))}.s`;
-beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; });
+beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; state.refetch = vi.fn(); });
 afterEach(() => { act(() => root?.unmount()); delete window.ReactNativeWebView; resetEmbedForTests(); document.body.innerHTML = ''; });
 
 it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap, keeping it selected', async () => {
@@ -344,4 +344,55 @@ it('non-editor page: no toggle for a single level, none in editor mode', async (
   state.home = stairHome;
   view = await render('/embed/home/h1?editor=1');
   expect(view.container.querySelector('input[type="checkbox"]')).toBeNull();
+});
+
+it('editor mode: the dollhouse camera azimuth goes to the host as homeStair/camera, throttled to about 100 ms; not in the plain page', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  await render('/embed/home/h1?editor=1');
+  const camera = () => messages(postMessage).filter((m) => m.type === 'homeStair/camera');
+  const report = last().onCameraAzimuth as (a: number) => void;
+  expect(report).toBeTypeOf('function');
+  vi.useFakeTimers();
+  try {
+    report(1); report(2); report(3);
+    expect(camera()).toEqual([{ type: 'homeStair/camera', azimuth: 1 }]);
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(camera()).toEqual([{ type: 'homeStair/camera', azimuth: 1 }, { type: 'homeStair/camera', azimuth: 3 }]);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(camera()).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('plain page: no camera reporting is wired up', async () => {
+  await render('/embed/home/h1');
+  expect(last().onCameraAzimuth).toBeUndefined();
+});
+
+it('editor mode: a draft whose homeUpdatedAt differs from the cached home refetches it, once per value', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1?editor=1');
+  const cachedAt = (stairHome as { updatedAt: string }).updatedAt;
+  // the same version as the cache: no refetch
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 1, homeUpdatedAt: cachedAt })); });
+  expect(state.refetch).not.toHaveBeenCalled();
+  // no version at all (older host): no refetch
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 2 })); });
+  expect(state.refetch).not.toHaveBeenCalled();
+  // a newer version: one refetch, and the same value again (further drafts) does not loop
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 3, homeUpdatedAt: '2099-01-01T00:00:00.000Z' })); });
+  expect(state.refetch).toHaveBeenCalledTimes(1);
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 4, homeUpdatedAt: '2099-01-01T00:00:00.000Z' })); });
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 5, homeUpdatedAt: '2099-01-01T00:00:00.000Z' })); });
+  expect(state.refetch).toHaveBeenCalledTimes(1);
+  // a still newer value refetches again
+  act(() => { window.__keyifHostReceive?.(draftMsg({ rev: 6, homeUpdatedAt: '2099-02-01T00:00:00.000Z' })); });
+  expect(state.refetch).toHaveBeenCalledTimes(2);
+});
+
+it('plain page: a homeUpdatedAt is ignored (drafts are editor-only)', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1');
+  act(() => { window.__keyifHostReceive?.(draftMsg({ homeUpdatedAt: '2099-01-01T00:00:00.000Z' })); });
+  expect(state.refetch).not.toHaveBeenCalled();
 });

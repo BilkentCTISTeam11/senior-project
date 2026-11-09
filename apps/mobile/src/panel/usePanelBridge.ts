@@ -11,6 +11,8 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string) => void;
   /** P3-6g: the 3D embed showed draft revision `rev`. */
   onDraftApplied?: (rev: number) => void;
+  /** The 3B camera azimuth (radians, camera-to-target direction on XZ): the stair arrows follow the screen. */
+  onCameraAzimuth?: (azimuth: number) => void;
 }) {
   const callbacks = useRef({ send, options });
   useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
@@ -44,6 +46,7 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
     else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId);
     else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
+    else if (message.type === 'homeStair/camera') callbacks.current.options.onCameraAzimuth?.(message.azimuth);
     else if (message.type === 'error') callbacks.current.options.fail();
   }, [cancelBack]);
   const onAuthError = useCallback(() => callbacks.current.options.fail(), []);
