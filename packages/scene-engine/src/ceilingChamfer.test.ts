@@ -102,7 +102,7 @@ describe('CHAMFER on a dropped area (LV-5e m1a)', () => {
     const a = area({
       x: 0, z: 0, width: 5, depth: 4,
       polygon: [[0, 0], [5, 4], [0, 4]],
-      split: { a: [0, 0], b: [5, 4], side: -1 },
+      split: { a: [0, 0], b: [5, 4], side: 1 },
       transition: chamfer(0.4),
     });
     expect(issues(room, a)).toEqual([]);
@@ -156,18 +156,18 @@ describe('CHAMFER on a dropped area (LV-5e m1a)', () => {
     expect(issues(l, { ...a, transition: undefined })).toEqual([]);
   });
 
-  it('FULL on a non-split area is invalid; on a split it is still legacy geometry (m1c)', () => {
+  it('FULL on a non-split area is invalid; a valid split gets the m1c plane', () => {
     expect(issues(room, area({ transition: { kind: 'FULL' } }))).toHaveLength(1);
     const split = area({
       x: 0, z: 0, width: 5, depth: 4,
       polygon: [[0, 0], [5, 4], [0, 4]],
-      split: { a: [0, 0], b: [5, 4], side: -1 },
+      split: { a: [0, 0], b: [5, 4], side: 1 },
       transition: { kind: 'FULL' },
     });
     expect(issues(room, split)).toEqual([]);
     const g = extrudeRoom({ ...room, ceilingAreas: [split] });
     expect(g.droppedCeilingTops).toHaveLength(1);
-    expect(g.droppedCeilingRisers.length).toBeGreaterThan(0);
+    expect(g.droppedCeilingRisers).toHaveLength(0);
   });
 });
 

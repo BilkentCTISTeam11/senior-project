@@ -216,6 +216,152 @@ export function chamferGeometry(
   return { ok: true, outline, flat, freeEdge };
 }
 
+/** FULL slope limits. */
+const FULL_MIN_DEPTH = 0.1;
+const FULL_MIN_ANGLE = 2;
+/** Tolerance (metres) for a vertex on the step line / behind it. */
+const FULL_SIGN_EPS = 1e-5;
+
+export type FullSplitResult =
+  | {
+      ok: true;
+      /** Counter-clockwise region outline. */
+      outline: Vec2[];
+      /** Per vertex: signed distance to the step line, positive on `side` (0 on the cut). */
+      d: number[];
+      dMax: number;
+      /** Ceiling height of each outline vertex: `h - elevation * d / dMax`. */
+      ys: number[];
+      /** Per outline edge: true when the edge lies on the step line (no riser there). */
+      onCut: boolean[];
+    }
+  | { ok: false; reason: string };
+
+/**
+ * LV-5e-m1c: the FULL slope of a split area, one plane from the cut (full height) to the farthest
+ * vertex of the region (full drop), or why it is invalid. `d` is the signed perpendicular distance
+ * to the infinite line a-b, positive on `split.side` (the sign convention of `deriveSplitRegion`).
+ */
+export function fullSplitGeometry(
+  floorPolygon: readonly Vec2[],
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth' | 'elevation' | 'split'> & {
+    polygon?: readonly Vec2[];
+  },
+  ceilingHeight: number,
+): FullSplitResult {
+  const fail = (reason: string): FullSplitResult => ({ ok: false, reason });
+  const split = area.split;
+  if (!split) return fail('A fully sloped ceiling needs a straight step line.');
+  const length = Math.hypot(split.b[0] - split.a[0], split.b[1] - split.a[1]);
+  if (length < MIN_SPLIT_LENGTH) return fail('The ceiling step line must be at least 0.10 m long.');
+  const derived = deriveSplitRegion(floorPolygon, split);
+  if (!derived.ok) return fail(derived.reason);
+  // The derived region, never the stored polygon, so a stale polygon cannot render FULL on the wrong region.
+  const outline = ensureCounterClockwise(derived.polygon);
+  const dx = split.b[0] - split.a[0];
+  const dz = split.b[1] - split.a[1];
+  const d = outline.map(
+    (p) => (split.side * (dx * (p[1] - split.a[1]) - dz * (p[0] - split.a[0]))) / length,
+  );
+  if (d.some((v) => v < -FULL_SIGN_EPS)) {
+    return fail('Part of this region lies behind the step line; a full slope does not fit this shape.');
+  }
+  const dMax = Math.max(...d);
+  if (dMax < FULL_MIN_DEPTH) return fail('The sloped part must be at least 0.10 m deep.');
+  const angle = (Math.atan2(area.elevation, dMax) * 180) / Math.PI;
+  if (angle < FULL_MIN_ANGLE - 1e-9) {
+    return fail('The slope angle must be at least 2°; use a smaller area or a bigger drop.');
+  }
+  const n = outline.length;
+  const onCut = outline.map(
+    (_, i) => Math.abs(d[i]!) <= FULL_SIGN_EPS && Math.abs(d[(i + 1) % n]!) <= FULL_SIGN_EPS,
+  );
+  return {
+    ok: true,
+    outline,
+    d,
+    dMax,
+    ys: d.map((v) => ceilingHeight - (area.elevation * Math.max(0, v)) / dMax),
+    onCut,
+  };
+}
+
+export type FrameTransitionResult =
+  | {
+      ok: true;
+      kind: 'FULL' | 'CHAMFER';
+      /** Counter-clockwise room polygon. */
+      poly: Vec2[];
+      /** Open centre (exact inset by `width`); `open[i]` is the counterpart of `poly[i]`. */
+      open: Vec2[];
+      /** CHAMFER only: the inset by `width - run`, where the flat ring ends. */
+      mid?: Vec2[];
+    }
+  | { ok: false; reason: string };
+
+/** An exact inset must keep every edge's direction and be a simple polygon of real size. */
+function validInset(source: readonly Vec2[], inset: readonly Vec2[]): boolean {
+  const n = source.length;
+  for (let i = 0; i < n; i++) {
+    const [sx, sz] = source[(i + 1) % n]!;
+    const [px, pz] = source[i]!;
+    const [ox, oz] = inset[(i + 1) % n]!;
+    const [ix, iz] = inset[i]!;
+    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) return false;
+  }
+  return (
+    validatePolygon(inset).length === 0 &&
+    polygonArea(inset) >= MIN_REGION_AREA &&
+    footprintInsidePolygon(inset, source)
+  );
+}
+
+/**
+ * LV-5e-m1c: the exact (uncapped) geometry of a ceiling frame with a transition, or why it is
+ * invalid. Uses `offsetPolygonPerEdge`, so every ring quad is planar; a room with a corner sharper
+ * than about 60° (exact mitre longer than its edges) is rejected here while the legacy frame
+ * (`ceilingFrameOpenPolygon`) keeps working.
+ */
+export function ceilingFrameTransitionGeometry(
+  floorPolygon: readonly Vec2[],
+  frame: Pick<CeilingFrame, 'width' | 'elevation' | 'transition'>,
+): FrameTransitionResult {
+  const fail = (reason: string): FrameTransitionResult => ({ ok: false, reason });
+  const transition = frame.transition;
+  if (!transition) return fail('The ceiling frame has no transition.');
+  if (!(frame.width > 0)) return fail('The ceiling frame border must leave an open centre.');
+  const poly = ensureCounterClockwise(floorPolygon);
+  const insetBy = (distance: number) =>
+    offsetPolygonPerEdge(poly, poly.map(() => distance));
+  const shapeReason = (reason: string) =>
+    reason === 'MITRE_TOO_LONG'
+      ? 'The slope is too wide for a sharp corner of this room.'
+      : 'The slope does not fit this room shape.';
+  let run = frame.width;
+  if (transition.kind === 'CHAMFER') {
+    run = transition.run;
+    if (!(run >= CHAMFER_MIN_RUN)) return fail('The slope width must be at least 2 cm.');
+    if (!(run < frame.width)) return fail('The slope must be narrower than the ceiling frame border.');
+    const angle = (Math.atan2(frame.elevation, run) * 180) / Math.PI;
+    if (angle < CHAMFER_MIN_ANGLE - 1e-9 || angle > CHAMFER_MAX_ANGLE + 1e-9) {
+      return fail('The slope angle must be between 5° and 85°.');
+    }
+  }
+  const open = insetBy(frame.width);
+  if (!open.ok) return fail(shapeReason(open.reason));
+  if (!validInset(poly, open.polygon)) return fail('The ceiling frame border must leave an open centre.');
+  if (transition.kind === 'FULL') {
+    if ((Math.atan2(frame.elevation, frame.width) * 180) / Math.PI < FULL_MIN_ANGLE - 1e-9) {
+      return fail('The slope angle must be at least 2°; use a narrower border or a bigger drop.');
+    }
+    return { ok: true, kind: 'FULL', poly, open: open.polygon };
+  }
+  const mid = insetBy(frame.width - run);
+  if (!mid.ok) return fail(shapeReason(mid.reason));
+  if (!validInset(poly, mid.polygon)) return fail('The slope does not fit this room shape.');
+  return { ok: true, kind: 'CHAMFER', poly, open: open.polygon, mid: mid.polygon };
+}
+
 /**
  * Symmetric to `validateRaisedAreas` (task 03/13): at most one dropped-ceiling rectangle, inside the
  * room, `elevation` (how far it drops) in [0.02, 1.00] m, and at least 1.80 m of headroom under it —
@@ -324,16 +470,15 @@ export function validateCeilingAreas(
       if (!chamfer.ok) {
         issues.push({ code: 'CEILING_TRANSITION_INVALID', message: chamfer.reason, areaId: area.id });
       }
-    } else if (area.transition?.kind === 'FULL' && !area.split) {
-      // TODO(m1c): FULL on a split area (one plane, sign check) is not built yet; it renders as legacy.
-      issues.push({
-        code: 'CEILING_TRANSITION_INVALID',
-        message: 'A fully sloped ceiling needs a straight step line.',
-        areaId: area.id,
-      });
+    } else if (area.transition?.kind === 'FULL') {
+      const full = fullSplitGeometry(room.floorPolygon, area, room.ceilingHeight);
+      if (!full.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: full.reason, areaId: area.id });
+      }
     }
   }
   if (room.ceilingFrame) {
+    const framePrior = issues.length;
     const { width, elevation } = room.ceilingFrame;
     if (elevation < 0.02 || elevation > 1) {
       issues.push({
@@ -352,6 +497,12 @@ export function validateCeilingAreas(
         code: 'CEILING_FRAME_TOO_WIDE',
         message: 'The ceiling frame border must leave an open centre.',
       });
+    }
+    if (issues.length === framePrior && room.ceilingFrame.transition) {
+      const exact = ceilingFrameTransitionGeometry(room.floorPolygon, room.ceilingFrame);
+      if (!exact.ok) {
+        issues.push({ code: 'CEILING_TRANSITION_INVALID', message: exact.reason });
+      }
     }
   }
   return issues;

@@ -102,6 +102,14 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
     },
     hash: '4b56cae212e5d56759898a5b3d6ff0a5c171d79a74bb9eebf3d0d6577f7d6354',
   },
+  sharpCornerFrame: {
+    room: {
+      floorPolygon: [[0, 0], [6, 0], [6, 2.2], [5.5, 2.2]],
+      ceilingHeight: 2.7,
+      ceilingFrame: { width: 0.4, elevation: 0.2 },
+    },
+    hash: '0b878a58c14b1d74ffee946b33e5ceaccb5cc4fad1b3d523eb4729731894a784',
+  },
   areaAndFrame: {
     room: {
       ...base,

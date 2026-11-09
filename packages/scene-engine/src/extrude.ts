@@ -19,6 +19,8 @@ export {
 import {
   ceilingAreaOutline,
   ceilingFrameOpenPolygon,
+  ceilingFrameTransitionGeometry,
+  fullSplitGeometry,
   chamferGeometry,
   freeEdgeIntervals,
 } from './ceilingAreas';
@@ -626,7 +628,6 @@ export function extrudeRoom(
     const droppedY = h - dropped.elevation;
     // LV-5e: a valid CHAMFER replaces the vertical risers by inclined faces; an invalid one falls
     // back to the legacy geometry (validateCeilingAreas reports it).
-    // TODO(m1c): FULL on a split area and any frame transition still produce the legacy geometry.
     const chamfer =
       dropped.transition?.kind === 'CHAMFER'
         ? chamferGeometry(poly, dropped, dropped.transition.run)
@@ -646,6 +647,20 @@ export function extrudeRoom(
       });
       continue;
     }
+    // LV-5e-m1c: a valid FULL split is one inclined plane; no riser along the cut.
+    const full =
+      dropped.transition?.kind === 'FULL' ? fullSplitGeometry(poly, dropped, h) : null;
+    if (full?.ok) {
+      droppedCeilingTops.push(polygonMesh(full.outline, full.ys));
+      const edges = freeEdgeIntervals(poly, full.outline);
+      edges.forEach((edge, i) => {
+        if (full.onCut[i]) return;
+        for (const interval of edge.free) {
+          droppedCeilingRisers.push(riserMesh(edge.start, edge.dir, interval.from, interval.to, h, droppedY));
+        }
+      });
+      continue;
+    }
     droppedCeilingTops.push(planeMesh(corners, droppedY, false));
     for (const edge of freeEdgeIntervals(poly, corners)) {
       for (const interval of edge.free) {
@@ -656,23 +671,38 @@ export function extrudeRoom(
   const ceilingFrameTops: MeshData[] = [];
   const ceilingFrameRisers: MeshData[] = [];
   if (room.ceilingFrame) {
-    const open = ceilingFrameOpenPolygon(poly, room.ceilingFrame);
+    // LV-5e-m1c: with a transition the open centre is the exact (uncapped) inset; if that is invalid
+    // the legacy frame is built (validateCeilingAreas reports it).
+    const exact = room.ceilingFrame.transition
+      ? ceilingFrameTransitionGeometry(poly, room.ceilingFrame)
+      : null;
+    const open = exact?.ok ? exact.open : ceilingFrameOpenPolygon(poly, room.ceilingFrame);
     if (open) {
       const frameY = h - room.ceilingFrame.elevation;
+      const n = poly.length;
       // The ring's top: one quad per wall, between the room's own polygon and its inward-offset
       // open centre — `open[i]` is the offset counterpart of `poly[i]` by construction
       // (`offsetPolygon`), so consecutive quads share an edge exactly, with no gap or overlap.
-      for (let i = 0; i < poly.length; i++) {
+      for (let i = 0; i < n; i++) {
         const a = poly[i]!;
-        const b = poly[(i + 1) % poly.length]!;
+        const b = poly[(i + 1) % n]!;
         const c = open[(i + 1) % open.length]!;
         const d = open[i]!;
-        ceilingFrameTops.push(planeMesh([a, b, c, d], frameY, false));
+        if (exact?.ok && exact.kind === 'FULL') {
+          ceilingFrameTops.push(polygonMesh([a, b, c, d], [frameY, frameY, h, h]));
+        } else if (exact?.ok && exact.mid) {
+          const mc = exact.mid[(i + 1) % n]!;
+          const md = exact.mid[i]!;
+          ceilingFrameTops.push(planeMesh([a, b, mc, md], frameY, false));
+          ceilingFrameTops.push(polygonMesh([md, mc, c, d], [frameY, frameY, h, h]));
+        } else {
+          ceilingFrameTops.push(planeMesh([a, b, c, d], frameY, false));
+        }
       }
       // The open centre's own edge, wound the opposite way so `riserMesh`'s "outward" normal faces
       // inward, toward the centre, where it is actually seen from (same trick as a dropped area's
-      // own frame border used to, before task 15's whole-room redesign).
-      const innerReversed = [...open].reverse();
+      // own frame border used to, before task 15's whole-room redesign). A transition replaces it.
+      const innerReversed = exact?.ok ? [] : [...open].reverse();
       for (let i = 0; i < innerReversed.length; i++) {
         const start = innerReversed[i]!;
         const end = innerReversed[(i + 1) % innerReversed.length]!;
