@@ -64,4 +64,7 @@ Source file, outside the repo: `/Users/ulasctmac/m9-match-data/truth/yesiltepe-t
   nearly level ceiling, or 0.28 m if both were measured from the salon floor;
 - LV-0b depth read 10–14 cm between the two down-facing levels in all 8 scans.
 
-Needed: from which floor each ceiling height was measured, and the step measured directly at the step.
+**Settled by the owner, 2026-11-10:** the ceiling step measured at the step is **10–12 cm**. This agrees with the
+11 cm of 2026-11-09 and with the 10–14 cm depth reading. The 20 cm in the relayed file is wrong.
+
+Still open: from which floor each ceiling height (2.75 m, 2.47 m) was measured, and the platform edge positions.
