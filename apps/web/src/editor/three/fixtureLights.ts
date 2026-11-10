@@ -14,6 +14,7 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
+import { renderCapabilities } from '../lightOptics';
 
 /**
  * The fixture-relevant facts of every product, the input `resolveFixtureLights` / `litFixtureIds` read. CV2-16e0b: derived
@@ -60,7 +61,8 @@ export function resolveLights(
   tier: DeviceTier,
 ): ResolvedLights {
   if (!room || !scene) return { resolved: [], litIds: new Set() };
-  const key = [room, scene, products, tier];
+  const cookieOptics = renderCapabilities.cookieOptics;
+  const key = [room, scene, products, tier, cookieOptics];
   if (cacheKey && cacheKey.every((value, index) => value === key[index])) return cacheValue;
   const resolved = resolveFixtureLights({
     room,
@@ -68,6 +70,8 @@ export function resolveLights(
     fixtures: fixtureDimsOf(products),
     defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
     budget: lightBudget(tier),
+    // CV2-20 20b: OVAL / WASH resolve into cookie lights only while the renderer can draw them.
+    ...(cookieOptics ? { cookieOptics } : {}),
   });
   cacheKey = key;
   // CV2-16a: a merged spot light is lit for all its members.
@@ -85,7 +89,11 @@ export function useResolvedLights(
   products: Record<string, EditorProduct>,
   tier: DeviceTier = sessionTier(),
 ): ResolvedLights {
-  return useMemo(() => resolveLights(room, scene, products, tier), [room, scene, products, tier]);
+  return useMemo(
+    () => resolveLights(room, scene, products, tier),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cookie flag is module state the resolution reads
+    [room, scene, products, tier, renderCapabilities.cookieOptics],
+  );
 }
 
 /** The ids of the fixtures that really cast light: the single source for the viewport (`lit`), the list badge and the toolbar. */

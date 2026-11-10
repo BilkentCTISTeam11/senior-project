@@ -9,6 +9,7 @@ import {
   fixtureOn,
   isDefaultSpot,
   lightBudget,
+  lightSpecOf,
   NIGHT_PRESET,
   type OpeningFitContext,
   openingHoleOf,
@@ -41,6 +42,8 @@ import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
+import { cctLabelKey } from '../lightOptics';
+import { RowCaption, SpotLightControls } from './SpotLightControls';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
@@ -1637,16 +1640,30 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                <div
-                  className="mt-2 flex flex-wrap gap-1.5"
-                  role="group"
-                  aria-label={t('editor.colorTemperature')}
-                >
+                {product.fixtureType === 'SPOT' && (
+                  <SpotLightControls
+                    item={fixture}
+                    light={light}
+                    name={product.name}
+                    room={room}
+                    onChange={(patch) => setFixtureLight(fixture.id, patch)}
+                  />
+                )}
+                <RowCaption id={`cct-${fixture.id}`} name={product.name} text={t('editor.colorTemperature')} />
+                <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={`cct-${fixture.id}`}>
                   {[
                     { label: t('editor.presetColor'), value: null },
-                    { label: t('editor.warm'), value: 2700 },
-                    { label: t('editor.neutral'), value: 4000 },
-                    { label: t('editor.cool'), value: 5500 },
+                    ...(product.fixtureType === 'SPOT' && lightSpecOf(fixture.productId)
+                      ? // CV2-20: a spot product with a light spec offers its own colour temperatures (the preset chip stays).
+                        lightSpecOf(fixture.productId)!.cct.map((kelvin) => ({
+                          label: cctLabelKey(kelvin) ? t(cctLabelKey(kelvin)!) : `${kelvin} K`,
+                          value: kelvin,
+                        }))
+                      : [
+                          { label: t('editor.warm'), value: 2700 },
+                          { label: t('editor.neutral'), value: 4000 },
+                          { label: t('editor.cool'), value: 5500 },
+                        ]),
                   ].map((temperature) => (
                     <button
                       key={temperature.label}

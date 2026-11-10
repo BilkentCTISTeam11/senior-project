@@ -335,8 +335,13 @@ export function CatalogSheet({
           }
         } else {
           const result = replaceItem(replaceTarget.id, full);
-          if (result.ok) onClose();
-          else setNotice(t(result.reason));
+          if (result.ok) {
+            // Closing the sheet clears the placement notice; "the previous beam/optic was removed" (CV2-20) must outlive it, like the fallback size one.
+            const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+            onClose();
+            if (placementNotice === 'editor.opticNotAccepted')
+              useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+          } else setNotice(t(result.reason));
         }
       } else if (full) {
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
