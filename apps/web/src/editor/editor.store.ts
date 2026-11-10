@@ -277,6 +277,8 @@ export interface InspectState {
   returnPose: PendingCameraPose | null;
   returnMode: CameraMode;
   switched: boolean;
+  /** 66-A: the host this inspect was re-targeted from (a guest list row pick); null otherwise. */
+  retargetedFrom: string | null;
 }
 
 /** A group operation's outcome. `guests` is set when the refusal is `CONFIRM_GUESTS`: how many other items would go. */
@@ -2888,9 +2890,9 @@ export function inspectExitReason(
   const sheetAllowed =
     s.sheet === null ||
     s.sheet === 'variant' ||
-    // 66-A hook: the guest list sheet (`guests`, `guestHostId`) is not on main yet, so it is matched by name.
+    // 66-A: the guest list sheet is not on main yet (it lives on feature/editor-guest-list), so it is matched by name.
     (s.sheet as string | null) === 'guests' ||
-    // A replace of the inspected item, or of one of its guests opened from a guest list row (host inspect stays).
+    // A replace of the inspected item, or of one of its guests from a guest list row (`startGuestReplace`): host inspect stays.
     (s.sheet === 'catalog' &&
       s.replaceTarget?.kind === 'item' &&
       (s.replaceTarget.id === inspect.itemId || isInspectGuest(s, inspect, s.replaceTarget.id)));
@@ -2904,45 +2906,48 @@ export function inspectExitReason(
 }
 
 /**
- * 66-A: `itemId` is a guest of the inspected item, or of the host the open guest list shows (`guestHostId`, a field of the
- * guest list that is not on main yet, so it is read through a type guard). A guest stands on or hangs from its host
- * (`parentItemId`); the list lists exactly these, so after a re-target to one guest the others stay reachable.
+ * 66-A (the guest list, `feature/editor-guest-list`: sheet `guests`, the host is `selectedId`): `itemId` is a guest of the
+ * inspected host: it hangs from or stands on it (`parentItemId`), which is what the list shows. A replace from a list row
+ * (`startGuestReplace`) targets such a guest and keeps the host inspect; after a re-target the host is `retargetedFrom`,
+ * so a sibling's replace keeps it too.
  */
 function isInspectGuest(
   s: { scene: SceneDocument | null },
-  inspect: Pick<InspectState, 'itemId'>,
+  inspect: Pick<InspectState, 'itemId' | 'retargetedFrom'>,
   itemId: string,
 ): boolean {
-  const listHost = (s as { guestHostId?: string | null }).guestHostId;
   const parent = s.scene?.items.find((item) => item.id === itemId)?.parentItemId;
-  return parent !== undefined && (parent === inspect.itemId || parent === listHost);
+  return parent !== undefined && (parent === inspect.itemId || parent === inspect.retargetedFrom);
 }
 
 /**
- * 66-A: selecting a guest (from the guest list, while the host is inspected) re-targets inspect to the guest instead of
- * ending it: same `returnPose`, `returnMode` and `switched`, new `itemId`/kind/group. The rig re-enters from the live pose
- * when `inspect.itemId` changes (INS-3). Null (the caller then clears as usual) when the selection is not a guest of the
- * inspected item, when the guest is new in the scene (a duplicate exits, A3), or when the re-targeted state would be
- * cleared anyway. Only asked for when the reason to end is the selection itself.
- *
- * TODO(66-A contract): `guestHostId` is read as "the host whose list is open", so after a re-target the other guests of
- * that host stay reachable. If the list re-hosts itself on the re-targeted guest (guestHostId follows `inspect.itemId`),
- * the siblings are guests of nothing and selecting one exits; settle which, with the guest list's owner, before 66-A lands.
+ * 66-A: a guest list row pick (`select(guestId)` then `openSheet(null)`) re-targets inspect to the guest instead of ending
+ * it: same `returnPose`, `returnMode` and `switched`, new `itemId`/kind/group, and `retargetedFrom` remembering the host.
+ * The rig re-enters from the live pose when `inspect.itemId` changes (INS-3). The way back is the guest list's own return
+ * (`guestListReturn`, consumed by `openSheet(null)`, which re-selects the host): selecting `retargetedFrom` again returns
+ * inspect to the host, it does not end it. Only on a `selection` change, and only for the direct guests of the inspected
+ * item (`parentItemId === inspect.itemId`). Null (the caller then clears as usual) for anything else, for an id new in the
+ * scene (a duplicate exits, A3), or when the new state would be cleared anyway.
  */
 function inspectRetarget(
   s: Parameters<typeof inspectExitReason>[0],
   previous: Pick<EditorState, 'scene'>,
   inspect: InspectState,
 ): InspectState | null {
-  if (!s.selectedId || s.selectedId === inspect.itemId || !isInspectGuest(s, inspect, s.selectedId)) return null;
-  // A duplicate (A3) is a new item in the scene: the selection moving to the copy exits, a guest of the list does not.
-  if (!previous.scene?.items.some((item) => item.id === s.selectedId)) return null;
-  const composition = compositionOfItem(s.scene, s.selectedId);
+  const id = s.selectedId;
+  if (!id || id === inspect.itemId) return null;
+  if (!previous.scene?.items.some((item) => item.id === id)) return null;
+  const parent = s.scene?.items.find((item) => item.id === id)?.parentItemId;
+  const toGuest = parent === inspect.itemId;
+  const backToHost = inspect.retargetedFrom !== null && id === inspect.retargetedFrom;
+  if (!toGuest && !backToHost) return null;
+  const composition = compositionOfItem(s.scene, id);
   const next: InspectState = {
     ...inspect,
-    itemId: s.selectedId,
+    itemId: id,
     kind: composition ? 'composition' : 'item',
     compositionId: composition?.id ?? null,
+    retargetedFrom: toGuest ? (inspect.retargetedFrom ?? inspect.itemId) : null,
   };
   return inspectExitReason(s, next) === null ? next : null;
 }
@@ -5480,6 +5485,7 @@ const state: EditorState = {
       kind: composition ? 'composition' : 'item',
       compositionId: composition?.id ?? null,
       returnPose: null,
+      retargetedFrom: null,
       returnMode: s.cameraMode,
       // The rig's flight signal, nothing else: true once the inspect-owned switch to ORBIT has landed (at once from ORBIT).
       switched: s.cameraMode === 'ORBIT',

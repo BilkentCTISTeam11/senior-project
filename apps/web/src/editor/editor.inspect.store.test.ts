@@ -31,7 +31,7 @@ describe('enterInspect', () => {
   it('starts on the selected item, switches to ORBIT and remembers the mode it left', () => {
     write({ cameraMode: 'DOLLHOUSE' });
     expect(enter()).toBe(true);
-    expect(state().inspect).toEqual({ itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'DOLLHOUSE', switched: false });
+    expect(state().inspect).toEqual({ itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'DOLLHOUSE', switched: false, retargetedFrom: null });
     expect(state().cameraMode).toBe('ORBIT');
   });
 
@@ -288,7 +288,7 @@ describe('the reconciler clears inspect on every trigger of 3.4', () => {
   it('a viewer path: the reconciler still clears a read-only editor\'s inspect, but exitInspect does not run', () => {
     write({ readOnly: true });
     state().select('c0');
-    useEditorStore.setState({ inspect: { itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'ORBIT', switched: true } });
+    useEditorStore.setState({ inspect: { itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'ORBIT', switched: true, retargetedFrom: null } });
     state().exitInspect();
     expect(inspecting()).toBe(true);
     useEditorStore.setState({ selectedId: 'c1' });
@@ -463,14 +463,21 @@ describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
 });
 
 /**
- * 66-A hooks. The guest list (`Sheet` 'guests', store field `guestHostId`) is not on main yet: its sheet and host id are
- * written as plain state here, the way the list will write them. Guests are items with `parentItemId` of the host.
+ * 66-A hooks. The guest list (feature/editor-guest-list: sheet `guests`, the host is `selectedId`) is not on main yet:
+ * its sheet is written as plain state here. A row pick is `select(guestId)` then `openSheet(null)`; a replace from a row
+ * is `replaceTarget` on the guest with the catalogue open (`startGuestReplace`); `guestListReturn` ends in
+ * `select(host)`, `openSheet('guests')`. Guests are items whose `parentItemId` is the host.
  */
 describe('guest list hooks (66-A)', () => {
   const guest = (id: string, hostId: string): PlacedItem => ({
     id, productId: 'chair', variantId: null, assetVersion: 1, position: { x: 1, y: 0.5, z: 4 }, rotationY: 0, anchor: 'SURFACE', origin: 'MANUAL', parentItemId: hostId,
   });
-  const openGuests = (hostId: string) => write({ sheet: 'guests', guestHostId: hostId } as never);
+  const openGuests = () => write({ sheet: 'guests' } as never);
+  /** A row pick: select the guest, then close the list. */
+  const pick = (id: string) => {
+    state().select(id);
+    state().openSheet(null);
+  };
 
   beforeEach(() => {
     const scene = state().scene!;
@@ -481,15 +488,14 @@ describe('guest list hooks (66-A)', () => {
   });
 
   it('keeps inspect with the guests sheet open', () => {
-    openGuests('c0');
+    openGuests();
     expect(inspecting()).toBe(true);
     expect(enter('c0')).toBe(false); // already inspecting
   });
 
-  it('a duplicate of an inspected guest exits (A3): the copy is new in the scene, not a listed guest', () => {
-    openGuests('c0');
-    state().select('g1');
-    expect(state().inspect!.itemId).toBe('g1');
+  it('a duplicate of a guest, its copy selected while the host is inspected, exits (A3): new in the scene, not a listed guest', () => {
+    openGuests();
+    expect(state().inspect!.itemId).toBe('c0');
     // What a duplicate does to the store: one write that adds the copy (same parent) and moves the selection to it.
     const scene = state().scene!;
     useEditorStore.setState({
@@ -500,11 +506,34 @@ describe('guest list hooks (66-A)', () => {
   });
 
   it('selecting a guest re-targets inspect to the guest and keeps the original return pose and mode', () => {
-    openGuests('c0');
+    openGuests();
     state().select('g1');
-    expect(state().inspect).toEqual({ itemId: 'g1', kind: 'item', compositionId: null, returnPose: RETURN, returnMode: 'ORBIT', switched: true });
+    pick('g1');
+    expect(state().inspect).toEqual({ itemId: 'g1', kind: 'item', compositionId: null, returnPose: RETURN, returnMode: 'ORBIT', switched: true, retargetedFrom: 'c0' });
+  });
+
+  it('a sibling of the re-targeted guest is not a direct guest of it: selecting it exits', () => {
+    pick('g1');
     state().select('g2');
-    expect(state().inspect).toMatchObject({ itemId: 'g2', returnPose: RETURN });
+    expect(inspecting()).toBe(false);
+  });
+
+  it('the guest list return (select the host again, reopen the list) returns inspect to the host, not an exit', () => {
+    pick('g1');
+    expect(state().inspect!.itemId).toBe('g1');
+    // guestListReturn is consumed in openSheet(null): it re-selects the host and reopens `guests`.
+    state().select('c0');
+    openGuests();
+    expect(state().inspect).toMatchObject({ itemId: 'c0', retargetedFrom: null, returnPose: RETURN });
+    // And the host can be re-targeted to another guest again.
+    pick('g2');
+    expect(state().inspect).toMatchObject({ itemId: 'g2', retargetedFrom: 'c0' });
+  });
+
+  it('an item that was not the host re-targeted from is not a way back: it exits', () => {
+    pick('g1');
+    state().select('c1');
+    expect(inspecting()).toBe(false);
   });
 
   it('re-targeting keeps the saved mode and does not restore it', () => {
@@ -514,8 +543,8 @@ describe('guest list hooks (66-A)', () => {
     enter('c0');
     state().setInspectReturnPose(RETURN);
     state().markInspectSwitched();
-    openGuests('c0');
-    state().select('g1');
+    openGuests();
+    pick('g1');
     expect(state().inspect).toMatchObject({ itemId: 'g1', returnMode: 'DOLLHOUSE' });
     expect(state().cameraMode).toBe('ORBIT');
     state().exitInspect();
@@ -524,13 +553,13 @@ describe('guest list hooks (66-A)', () => {
   });
 
   it('selecting something that is not a guest of the inspected item still exits', () => {
-    openGuests('c0');
+    openGuests();
     state().select('c1');
     expect(inspecting()).toBe(false);
   });
 
   it('a re-target the reconciler would clear anyway clears instead', () => {
-    state().select('g1'); // re-targeted
+    pick('g1'); // re-targeted
     expect(state().inspect!.itemId).toBe('g1');
     state().openSheet('lighting');
     expect(inspecting()).toBe(false);
@@ -540,6 +569,14 @@ describe('guest list hooks (66-A)', () => {
     write({ sheet: 'catalog', replaceTarget: { kind: 'item', id: 'g1' } });
     expect(inspecting()).toBe(true);
     expect(state().inspect!.itemId).toBe('c0');
+    write({ replaceTarget: { kind: 'item', id: 'c1' } });
+    expect(inspecting()).toBe(false);
+  });
+
+  it('after a re-target a replace of a sibling guest (the host is retargetedFrom) keeps inspect too', () => {
+    pick('g1');
+    write({ sheet: 'catalog', replaceTarget: { kind: 'item', id: 'g2' } });
+    expect(inspecting()).toBe(true);
     write({ replaceTarget: { kind: 'item', id: 'c1' } });
     expect(inspecting()).toBe(false);
   });

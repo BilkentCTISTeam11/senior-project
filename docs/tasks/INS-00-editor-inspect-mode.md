@@ -294,7 +294,7 @@ INS-1.
 
 ### INS-2: store state and reconciler (on main)
 - Scope:
-  - `inspect: { itemId, kind: 'item' | 'composition', returnPose, returnMode, switched } | null`;
+  - `inspect: { itemId, kind: 'item' | 'composition', compositionId, returnPose, returnMode, switched, retargetedFrom } | null`;
   - R3: `modularCameraPose` merged into `pendingCameraPose: { position, target, fov } | null`, with the existing
     modular tests moved over, and the `closeModularSheet` drop rule (`:5310`) kept;
   - `enterInspect(id)`, which refuses for a viewer, `TOP_DOWN`, `FLOOR_PLAN`, `WALKTHROUGH`, `aiPhase !== 'idle'`,
@@ -304,17 +304,19 @@ INS-1.
     restore (R4);
   - not in `VIEWER_ACTIONS` (A1).
 
-  66-A guest list hooks (editor window, `Sheet` `guests`, store field `guestHostId`; not on `main` yet, so the code reads
-  them through a name match and a type guard and the tests stub the state):
+  66-A guest list hooks (editor window, `feature/editor-guest-list`, stacked on #104, not on `main`: sheet `guests`, the
+  host is `selectedId`, there is no `guestHostId`; the sheet is matched by name and the tests stub the state):
   - the allow-list also holds `guests`;
-  - selecting a guest (an item whose `parentItemId` is the inspected item or the list's `guestHostId`) re-targets inspect
-    to the guest instead of exiting: new `itemId`, kind and group, the original `returnPose`, `returnMode` and
-    `switched` kept; the rig re-enters from the live pose when `inspect.itemId` changes (INS-3). Only when the reason
-    to end is the selection; a duplicate of an inspected guest (a new id in the scene) exits (A3); if the re-targeted
-    state would be cleared anyway, it clears as usual. Open contract (TODO in the code): whether the list keeps
-    `guestHostId` on the original host (siblings stay reachable, as coded) or re-hosts on the re-targeted guest;
-  - `catalog` is also allowed when `replaceTarget` is a guest of the inspected item (replace from a list row keeps the
-    host inspect).
+  - a row pick (`select(guestId)` then `openSheet(null)`) re-targets inspect to the guest instead of exiting, only on a
+    `selection` change and only when `parentItemId === inspect.itemId`: new `itemId`, kind and group, the original
+    `returnPose`, `returnMode` and `switched` kept, `retargetedFrom` = the host; the rig re-enters from the live pose
+    when `inspect.itemId` changes (INS-3). A duplicate (an id new in the scene) exits (A3); a state that would be
+    cleared anyway clears;
+  - the guest list's return (`guestListReturn`, consumed in `openSheet(null)`, re-selects the host and reopens `guests`)
+    selects `retargetedFrom` again: inspect returns to the host (`retargetedFrom` cleared), it does not exit. Any other
+    selection, a sibling guest included, exits;
+  - `catalog` is also allowed when `replaceTarget` is a guest of the inspected host (`startGuestReplace`; after a
+    re-target the host is `retargetedFrom`, so a sibling's replace keeps inspect too).
 
   It never sets `dirty`, never adds an undo entry, and is never persisted or autosaved. `returnPose` is written by
   CameraRig on enter (INS-3); until then it is `null` and exit just restores the mode.
