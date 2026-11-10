@@ -3,7 +3,7 @@ import { Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
 import { DetectorAccountGate } from './detector-account-gate';
-import { addGeneratedPurge, GeneratedModelsPurge, type GeneratedPurgeResult, noGeneratedPurge, redact, withdrawnCapture } from './generated-models-purge';
+import { addGeneratedPurge, GeneratedModelsPurge, type GeneratedPurgeResult, noGeneratedPurge, redact, withdrawnCapture, withdrawnConsent } from './generated-models-purge';
 import { type ObjectCropListResponse, type ObjectCropManifestDto, type ObjectCropStoredResponse } from './dto/object-crops.dto';
 import {
   CROP_MAX_SIDE,
@@ -20,6 +20,8 @@ import {
 /** Arbitrary constant: the lock id of the retention sweep (one process sweeps at a time). */
 const SWEEP_LOCK_KEY = 90_001_001;
 const CROP_KEY = /^u\/[^/]+\/rooms\/[^/]+\/crops\//;
+/** A GEN crop's object key ends in `gen-<index>.jpg` (cropStorageKey); a MATCH crop's in `<index>.jpg`. */
+const GEN_CROP_KEY = /\/gen-\d+\.jpg$/;
 type Db = Prisma.TransactionClient | PrismaService;
 
 /** Ids are interpolated into object-key prefixes, so they must be real UUIDs (never a path fragment). */
@@ -67,8 +69,14 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     if (this.timer) clearInterval(this.timer);
   }
 
-  private async assertRoom(userId: string, roomId: string): Promise<void> {
+  /**
+   * The flag/plan gate (404, hides the feature), then the consents (403, M9-3b): OBJECT_PHOTOS for every crop, OBJECT_PHOTOS_GEN
+   * as well for GEN photos (the ones that may go to fal.ai). Re-read on every call.
+   */
+  private async assertRoom(userId: string, roomId: string, kinds: readonly CropKind[] = ['MATCH']): Promise<void> {
     if (!this.storage.enabled || !(await this.gate.isAllowed(userId))) throw disabled();
+    // OBJECT_PHOTOS_GEN's chain includes OBJECT_PHOTOS (and DETECTOR).
+    await this.gate.assertConsent(userId, kinds.includes('GEN') ? 'OBJECT_PHOTOS_GEN' : 'OBJECT_PHOTOS');
     await this.assertOwnedRoom(userId, roomId);
   }
 
@@ -79,7 +87,7 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
   }
 
   async putCrop(userId: string, roomId: string, objectRef: string, index: number, azimuthBin: number, body: Buffer, kind: CropKind = 'MATCH'): Promise<ObjectCropStoredResponse> {
-    await this.assertRoom(userId, roomId);
+    await this.assertRoom(userId, roomId, [kind]);
     const limits = cropLimits(kind);
     const label = kind === 'GEN' ? '1 MB' : '200 KB';
     if (!Number.isInteger(index) || index < 0 || index >= limits.maxPerObject) throw badCrop(`index must be 0-${limits.maxPerObject - 1}`);
@@ -145,7 +153,7 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
   }
 
   async setManifest(userId: string, roomId: string, dto: ObjectCropManifestDto): Promise<{ updated: number }> {
-    await this.assertRoom(userId, roomId);
+    await this.assertRoom(userId, roomId, dto.objects.some((o) => o.crops.some((c) => c.kind === 'GEN')) ? ['MATCH', 'GEN'] : ['MATCH']);
     let updated = 0;
     for (const object of dto.objects) {
       for (const crop of object.crops) {
@@ -214,23 +222,27 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
   }
 
   /** Deletes every object under the room's prefix (also orphans without a row), then the rows. Returns the row count. */
-  async purgeRoom(userId: string, roomId: string): Promise<number> {
+  async purgeRoom(userId: string, roomId: string, kinds?: readonly CropKind[]): Promise<number> {
     assertUuids(userId, roomId);
+    if (kinds && !kinds.includes('MATCH')) {
+      return this.purgeScope(roomCropPrefix(userId, roomId), (key) => GEN_CROP_KEY.test(key), { roomId, userId, kind: { in: [...kinds] } });
+    }
     return this.purgeScope(roomCropPrefix(userId, roomId), () => true, { roomId, userId });
   }
 
   /**
-   * M9-3W: crops (all kinds) and generated models (D11) of one room (`roomId`) or of the whole account. Both parts always run;
+   * M9-3W: crops (all kinds, or only `opts.kinds`: a GEN-only withdrawal keeps the MATCH crops) and generated models (D11) of one
+   * room (`roomId`) or of the whole account. Both parts always run;
    * a failure in one never stops the other. `purge` is `pending` when something could not be deleted: the rows (crops) and the
    * `generatedModel` fields (models) that are left are the retryable marker, and the retention sweep finishes the job.
    * Idempotent. Never throws for a storage failure; counts only, no ids, in the log.
    */
-  async purgeObjectData(userId: string, roomId?: string): Promise<{ purge: 'done' | 'pending'; crops: number; generated: GeneratedPurgeResult }> {
+  async purgeObjectData(userId: string, roomId?: string, opts: { kinds?: readonly CropKind[] } = {}): Promise<{ purge: 'done' | 'pending'; crops: number; generated: GeneratedPurgeResult }> {
     assertUuids(userId, ...(roomId ? [roomId] : []));
     let failed = 0;
     let crops = 0;
     try {
-      crops = roomId ? await this.purgeRoom(userId, roomId) : await this.purgeUser(userId);
+      crops = roomId ? await this.purgeRoom(userId, roomId, opts.kinds) : await this.purgeUser(userId, opts.kinds);
     } catch (error) {
       failed++;
       this.log.warn({ event: 'object_crops.purge_failed', scope: roomId ? 'room' : 'account', err: redact((error as Error).message) });
@@ -259,9 +271,13 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
    * Account deletion (users/account-deletion.service.ts, M9-3D) calls `purgeObjectData`, which wraps this; the retention sweep
    * removes crops and models of soft-deleted accounts as the backstop.
    */
-  async purgeUser(userId: string): Promise<number> {
+  async purgeUser(userId: string, kinds?: readonly CropKind[]): Promise<number> {
     assertUuids(userId);
     const prefix = `u/${userId}/rooms/`;
+    // M9-3b: `kinds` without MATCH (a generation-consent withdrawal) removes only the GEN photos; anything else removes all.
+    if (kinds && !kinds.includes('MATCH')) {
+      return this.purgeScope(prefix, (key) => key.startsWith(prefix) && CROP_KEY.test(key) && GEN_CROP_KEY.test(key), { userId, kind: { in: [...kinds] } });
+    }
     return this.purgeScope(prefix, (key) => key.startsWith(prefix) && CROP_KEY.test(key), { userId });
   }
 
@@ -270,19 +286,20 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     return this.purgeScope('u/', (key) => CROP_KEY.test(key), {});
   }
 
-  async purgeUserBestEffort(userId: string): Promise<{ purge: 'done' | 'pending' } | undefined> {
+  async purgeUserBestEffort(userId: string, opts: { kinds?: readonly CropKind[] } = {}): Promise<{ purge: 'done' | 'pending' } | undefined> {
     // Concurrent withdrawals of one account share one purge (a retry storm must not list the buckets many times over).
-    const running = this.inflight.get(userId);
+    const slot = `${userId}:${opts.kinds?.join(',') ?? 'all'}`;
+    const running = this.inflight.get(slot);
     if (running) return running;
-    const job = this.purgeObjectData(userId).then(
+    const job = this.purgeObjectData(userId, undefined, opts).then(
       (r) => ({ purge: r.purge }),
       (error: Error) => {
         this.log.warn({ event: 'object_data.purge_failed', err: redact(error.message) });
         return undefined;
       },
     );
-    this.inflight.set(userId, job);
-    void job.finally(() => this.inflight.delete(userId));
+    this.inflight.set(slot, job);
+    void job.finally(() => this.inflight.delete(slot));
     return job;
   }
 
@@ -301,6 +318,10 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
         { user: { NOT: { features: { has: UserFeature.ROOM_DETECTOR } } } },
         // M9-3W: CAPTURE withdrawn and not granted again (the catch-all for a withdrawal whose purge failed).
         { user: withdrawnCapture },
+        // M9-3b: photo consent withdrawn and not granted again (DETECTOR and OBJECT_PHOTOS withdrawals withdraw it), and the
+        // generation photos alone when only the generation consent was withdrawn.
+        { user: withdrawnConsent('OBJECT_PHOTOS') },
+        { kind: 'GEN', user: withdrawnConsent('OBJECT_PHOTOS_GEN') },
       ],
     };
     let removed = 0;

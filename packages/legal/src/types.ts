@@ -1,4 +1,9 @@
-export type LegalDocumentType = 'PRIVACY';
+export type LegalDocumentType =
+  | 'PRIVACY'
+  | 'DETECTOR'
+  | 'OBJECT_PHOTOS'
+  | 'OBJECT_PHOTOS_GEN'
+  | 'TRAINING';
 
 export interface LegalDocumentEntry {
   type: LegalDocumentType;

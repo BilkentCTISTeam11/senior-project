@@ -89,6 +89,7 @@ def make(data_home, client, clock, **kw):
     jpeg = solid_jpeg(size=(200, 160))
     plan = {"room_id": "room1", "objects": [{"object_id": f"o{i}", "crop_key": "k", "crop_sha256": hashlib.sha256(jpeg).hexdigest(), "box_in_crop": [0.1, 0.1, 0.8, 0.8]} for i in range(4)]}
     led = Ledger(data_home / "gen" / "ledger.jsonl", now=clock)
+    kw.setdefault("gen_consent", lambda room: True)
     return R.Runner("room1", plan, client=client, ledger=led, crop_source=Crops(jpeg), clock=clock, sleep=clock.sleep, poll_interval=2, **kw), led
 
 
@@ -236,3 +237,70 @@ def test_stale_uploaded_input_is_uploaded_again_before_paying(data_home):
     clock.t += 6 * 24 * 3600  # near the 7-day expiry set at upload time
     run.ensure_input("o0")
     assert cl.uploads == 2
+
+
+def test_no_consent_means_nothing_is_uploaded_or_submitted_and_nothing_is_reserved(data_home):
+    """M9-3b BLOCK 2: the gate is before the first upload and before the ledger; refusals are counted and logged without ids."""
+    clock = Clock()
+    client = FakeClient(clock)
+    lines = []
+    runner, led = make(data_home, client, clock, gen_consent=lambda room: False, out=lines.append)
+    for oid in ("o0", "o1"):
+        res = runner.run_call(oid, R.SAM3)
+        assert res["status"] == "refused" and "OBJECT_PHOTOS_GEN" in res["error"]
+    assert client.uploads == 0 and client.calls == []
+    assert led.committed() == 0
+    assert runner.consent_refused == 2
+    assert any("consent refused: 2" in x for x in lines) and not any("room1" in x for x in lines)
+
+
+def test_no_check_wired_fails_closed(data_home):
+    clock = Clock()
+    runner, led = make(data_home, FakeClient(clock), clock, gen_consent=None)
+    assert runner.run_call("o0", R.SAM3)["status"] == "refused"
+
+
+def test_a_failing_consent_check_is_a_refusal(data_home):
+    clock = Clock()
+
+    def boom(room):
+        raise RuntimeError("db down")
+
+    runner, led = make(data_home, FakeClient(clock), clock, gen_consent=boom)
+    assert runner.run_call("o0", R.SAM3)["status"] == "refused"
+
+
+def test_v2_input_upload_is_gated_too(data_home):
+    clock = Clock()
+    runner, led = make(data_home, FakeClient(clock), clock, gen_consent=lambda room: False, variant="v2")
+    with pytest.raises(R.ConsentRefused):
+        runner.ensure_input_v2("o0")
+
+
+def test_consent_is_read_on_every_call_so_a_withdrawal_applies_at_once(data_home):
+    clock = Clock()
+    state = {"ok": True}
+    runner, led = make(data_home, FakeClient(clock), clock, gen_consent=lambda room: state["ok"])
+    assert runner.run_call("o0", R.SAM3)["status"] == "ok"
+    state["ok"] = False
+    assert runner.run_call("o1", R.SAM3)["status"] == "refused"
+
+
+def test_has_gen_consent_asks_for_an_active_row_at_the_required_version_read_only():
+    from m9_match import roomdata
+
+    class Conn:
+        def __init__(self, rows):
+            self.rows, self.sql = rows, []
+
+        def run(self, sql, **params):
+            self.sql.append((sql, params))
+            return self.rows
+
+    yes, no = Conn([[1]]), Conn([])
+    assert roomdata.has_gen_consent(yes, "0198f1a2-0000-7000-8000-000000000002") is True
+    assert roomdata.has_gen_consent(no, "0198f1a2-0000-7000-8000-000000000002") is False
+    sql, params = yes.sql[0]
+    assert sql.lstrip().upper().startswith("SELECT") and "OBJECT_PHOTOS_GEN" in sql and "withdrawn_at IS NULL" in sql and "text_version >= :v" in sql
+    assert params == {"id": "0198f1a2-0000-7000-8000-000000000002", "v": roomdata.GEN_CONSENT_REQUIRED_VERSION}
+    assert roomdata.has_gen_consent(yes, "x; DROP TABLE rooms") is False and len(yes.sql) == 1  # an unsafe id never reaches SQL

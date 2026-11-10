@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { ObjectCropsService } from './object-crops.service';
 import { cropStorageKey, sha256Hex } from './object-crops';
@@ -12,7 +13,7 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
   const rows = new Map<string, Record<string, unknown>>();
   const bucket = new Map<string, Buffer>();
   const rk = (w: { roomId: string; objectRef: string; index: number; kind?: string }) => `${w.roomId}/${w.objectRef}/${w.kind === 'GEN' ? 'gen-' : ''}${w.index}`;
-  const state = { allowed: opts.allowed ?? true, room: opts.room ?? true, failUpsert: false };
+  const state = { allowed: opts.allowed ?? true, room: opts.room ?? true, failUpsert: false, consent: { OBJECT_PHOTOS: true, OBJECT_PHOTOS_GEN: true } as Record<string, boolean> };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
     $queryRaw: vi.fn(async () => (state.room ? [{ id: ROOM }] : [])),
@@ -50,7 +51,8 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
         for (const [key, row] of [...rows]) {
           if (skip.includes(row.storageKey as string)) continue;
           const hit = !base || Object.keys(base).length === 0 || (base.roomId && row.roomId === base.roomId) || (base.userId && row.userId === base.userId) || (base.id && base.id.in.includes(key)) || (base.objectRef && row.objectRef === base.objectRef && row.index === base.index && (row.kind ?? 'MATCH') === (base.kind ?? 'MATCH'));
-          if (hit) { rows.delete(key); count++; }
+          const kindOk = !base?.kind?.in || base.kind.in.includes((row.kind as string | undefined) ?? 'MATCH');
+          if (hit && kindOk) { rows.delete(key); count++; }
         }
         return { count };
       }),
@@ -62,7 +64,10 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
     delete: vi.fn(async (key: string) => { bucket.delete(key); }),
     list: vi.fn(async (prefix: string) => [...bucket.keys()].filter((k) => k.startsWith(prefix))),
   };
-  const gate = { isAllowed: vi.fn(async () => state.allowed) };
+  const gate = {
+    isAllowed: vi.fn(async () => state.allowed),
+    assertConsent: vi.fn(async (_user: string, type: string) => { if (!state.consent[type]) throw new ForbiddenException({ code: `${type}_CONSENT_REQUIRED` }); }),
+  };
   const service = new ObjectCropsService(prisma as never, gate as never, storage as never);
   return { service, prisma, storage, gate, rows, bucket, state };
 }
@@ -262,6 +267,44 @@ describe('ObjectCropsService', () => {
     // M9-3W: a withdrawn, not re-granted CAPTURE consent is a sweep reason too (and never-granted accounts are not).
     const withdrawn = where.OR.find((c: { user?: { consents?: unknown } }) => c.user?.consents);
     expect(withdrawn.user.consents).toEqual({ some: { type: 'CAPTURE', withdrawnAt: { not: null } }, none: { type: 'CAPTURE', withdrawnAt: null } });
+    // M9-3b: a withdrawn photo consent removes everything; a withdrawn generation consent removes the GEN crops only.
+    const consentOf = (type: string) => where.OR.find((c: { user?: { consents?: { some?: { type?: string } } }; kind?: string }) => c.user?.consents?.some?.type === type);
+    expect(consentOf('OBJECT_PHOTOS').kind).toBeUndefined();
+    expect(consentOf('OBJECT_PHOTOS_GEN').kind).toBe('GEN');
+  });
+
+  describe('consent gates (M9-3b)', () => {
+    it('a crop PUT without OBJECT_PHOTOS is a 403 before any room lookup, and list/manifest too; delete stays open', async () => {
+      h.state.consent.OBJECT_PHOTOS = false;
+      await expect(put(h)).rejects.toMatchObject({ status: 403 });
+      await expect(h.service.list(USER, ROOM)).rejects.toMatchObject({ status: 403 });
+      await expect(h.service.setManifest(USER, ROOM, { objects: [] } as never)).rejects.toMatchObject({ status: 403 });
+      expect(h.prisma.room.findFirst).not.toHaveBeenCalled();
+      expect(h.storage.put).not.toHaveBeenCalled();
+      expect(await h.service.deleteAll(USER, ROOM)).toEqual({ deleted: 0 });
+    });
+    it('the flag/plan 404 still comes before the consent 403', async () => {
+      h.state.allowed = false;
+      h.state.consent.OBJECT_PHOTOS = false;
+      await expect(put(h)).rejects.toMatchObject({ status: 404, response: { code: 'CROPS_DISABLED' } });
+      expect(h.gate.assertConsent).not.toHaveBeenCalled();
+    });
+    it('a GEN photo also needs OBJECT_PHOTOS_GEN; a matching crop does not', async () => {
+      h.state.consent.OBJECT_PHOTOS_GEN = false;
+      await expect(h.service.putCrop(USER, ROOM, REF, 0, 1, tinyJpeg(), 'GEN')).rejects.toMatchObject({ status: 403, response: { code: 'OBJECT_PHOTOS_GEN_CONSENT_REQUIRED' } });
+      await expect(put(h)).resolves.toMatchObject({ status: 'stored' });
+      await expect(h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 0, meta: {} }] }] } as never)).rejects.toMatchObject({ status: 403 });
+    });
+    it('a GEN-only purge removes the GEN crops and keeps the matching crops', async () => {
+      await put(h);
+      await h.service.putCrop(USER, ROOM, REF, 0, 1, tinyJpeg(), 'GEN');
+      expect(h.rows.size).toBe(2);
+      await h.service.purgeObjectData(USER, undefined, { kinds: ['GEN'] });
+      expect([...h.bucket.keys()]).toEqual([cropStorageKey(USER, ROOM, REF, 0)]);
+      expect([...h.rows.values()].map((r) => r.kind ?? 'MATCH')).toEqual(['MATCH']);
+      await h.service.purgeObjectData(USER);
+      expect(h.rows.size + h.bucket.size).toBe(0);
+    });
   });
 
   describe('purgeObjectData (M9-3W)', () => {

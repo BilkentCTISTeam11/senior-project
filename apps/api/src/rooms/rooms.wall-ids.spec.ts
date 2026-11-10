@@ -10,6 +10,7 @@ import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { type UpdateRoomDto } from './dto/room.dto';
 
@@ -76,6 +77,7 @@ beforeEach(async () => {
       { provide: PrismaService, useValue: prisma },
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: { isCurrent: vi.fn(async () => true), required: vi.fn(() => 1) } },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       // 61-H (merge): the room service checks a room's designs through the designs service.
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },

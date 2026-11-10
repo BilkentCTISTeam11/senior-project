@@ -13,13 +13,12 @@ import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
-import { ObjectCropsService } from '../capture/object-crops.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ConsentType, type UserFeature } from '../generated/prisma/client';
+import { type UserFeature } from '../generated/prisma/client';
 import { AccountDeletionService, type AccountDeletionResult } from './account-deletion.service';
 import { DeleteAccountDto, DeleteAccountResponse } from './dto/delete-account.dto';
 import { MeResponseDto } from './dto/me.response';
-import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
+import { CAPTURE_CONSENT_REQUIRED_VERSION, CONSENT_POLICY, type ConsentPolicy } from './consent';
 
 class OnboardingDto {
   @ApiProperty()
@@ -65,7 +64,8 @@ export interface MeResponse {
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[];
-  consentRequirements: { CAPTURE: number };
+  /** The text version a person's active row needs per consent type (M9-3b: the four detector types are additive). */
+  consentRequirements: { CAPTURE: number; DETECTOR: number; OBJECT_PHOTOS: number; OBJECT_PHOTOS_GEN: number; TRAINING: number };
 }
 
 /** FR-ACC-11: the profile surface — account, plan and quota status, consents. */
@@ -78,7 +78,7 @@ export class UsersController {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
-    private readonly objectCrops: ObjectCropsService,
+    @Inject(CONSENT_POLICY) private readonly consentPolicy: ConsentPolicy,
     private readonly accountDeletion: AccountDeletionService,
   ) {}
 
@@ -132,7 +132,13 @@ export class UsersController {
       features: row.features,
       vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
-      consentRequirements: { CAPTURE: this.requiredConsentVersion },
+      consentRequirements: {
+        CAPTURE: this.requiredConsentVersion,
+        DETECTOR: this.consentPolicy.required.DETECTOR,
+        OBJECT_PHOTOS: this.consentPolicy.required.OBJECT_PHOTOS,
+        OBJECT_PHOTOS_GEN: this.consentPolicy.required.OBJECT_PHOTOS_GEN,
+        TRAINING: this.consentPolicy.required.TRAINING,
+      },
       consents: row.consents.map((c) => ({
         type: c.type,
         grantedAt: c.grantedAt.toISOString(),
@@ -149,22 +155,6 @@ export class UsersController {
   @ApiNoContentResponse()
   async onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto): Promise<void> {
     await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
-  }
-
-  @Post('me/consents/capture/withdraw')
-  @CustomerOnly()
-  @HttpCode(204)
-  @ApiOperation({ summary: 'Withdraw active room capture consent; existing rooms remain' })
-  @ApiNoContentResponse()
-  async withdrawCapture(@CurrentUser() user: AuthUser): Promise<void> {
-    await this.prisma.userConsent.updateMany({
-      where: { userId: user.id, type: ConsentType.CAPTURE, withdrawnAt: null },
-      data: { withdrawnAt: new Date() },
-    });
-    // M9-3W: withdrawing CAPTURE also removes the object crops and generated 3D models on the server (the phone clears its own
-    // copies). The response stays 204: a failed delete leaves the rows and `generatedModel` fields in place and the retention
-    // sweep finishes it; calling this again is a safe retry (everything is idempotent).
-    await this.objectCrops.purgeUserBestEffort(user.id);
   }
 
   // POST, not DELETE: a body on DELETE is dropped by proxies, and the password must never travel in the URL.

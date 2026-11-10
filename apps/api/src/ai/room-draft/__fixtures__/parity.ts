@@ -15,7 +15,7 @@ export async function storedByCreate(draft: RoomDraft) {
     id: 'room-1', userId: 'u1', name: data.name, source: 'X', originClass: 'C', isTemplate: false, templateKey: null,
     ceilingHeight: 2.7, document: data.document, captureStatus: null, captureReport: null, createdAt: new Date(), updatedAt: new Date(),
   }));
-  const service = new RoomsService({ room: { create } } as never, { assertUser: vi.fn() } as never, { add: vi.fn() } as never, 3, {} as never, {} as never);
+  const service = new RoomsService({ room: { create } } as never, { assertUser: vi.fn() } as never, { add: vi.fn() } as never, 3, {} as never, {} as never, {} as never);
   if (draft.kind === 'RECT') await service.createRect('u1', draft.body as never);
   else await service.createPolygon('u1', draft.body as never);
   const data = create.mock.calls[0]![0].data;

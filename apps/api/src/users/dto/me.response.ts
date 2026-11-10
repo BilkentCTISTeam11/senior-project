@@ -22,6 +22,10 @@ export class ConsentResponse implements Consent {
 
 export class ConsentRequirementsResponse implements ConsentRequirements {
   @ApiProperty({ type: 'integer' }) CAPTURE!: number;
+  @ApiProperty({ type: 'integer' }) DETECTOR!: number;
+  @ApiProperty({ type: 'integer' }) OBJECT_PHOTOS!: number;
+  @ApiProperty({ type: 'integer' }) OBJECT_PHOTOS_GEN!: number;
+  @ApiProperty({ type: 'integer' }) TRAINING!: number;
 }
 
 export class MeResponseDto implements MeResponse {

@@ -27,7 +27,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { DesignsService } from '../../src/rooms/designs.service';
 import { EmptyModularCatalogProvider } from '../../src/rooms/modular-catalog.provider';
 import { RoomsService } from '../../src/rooms/rooms.service';
-import { captureConsentVersionProvider } from '../../src/users/consent';
+import { DEFAULT_CONSENT_POLICY } from '../../src/users/consent';
 
 export const PERF_LINE_SLUG = 'renoda-standart';
 export const PERF_DESIGN_NAME = 'CV3 perf — U mutfak';
@@ -369,7 +369,7 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
     databaseUrl: values.DATABASE_URL,
     lines: new ConfigLinesService(prisma, new AuditService(prisma), config),
     entitlements,
-    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue, designs, null as never),
+    rooms: new RoomsService(prisma, entitlements, null as never, DEFAULT_CONSENT_POLICY.required.CAPTURE, designs, null as never, null as never),
     designs,
   };
 }

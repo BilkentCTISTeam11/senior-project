@@ -131,7 +131,7 @@ def test_key_never_reaches_cli_output_or_files(tmp_path, data_home, capsys):
             return jpeg
 
     lines = []
-    r = Runner("room1", plan, client=FalClient(KEY, op), ledger=Ledger(data_home / "gen" / "ledger.jsonl"), crop_source=Crops(), out=lines.append)
+    r = Runner("room1", plan, client=FalClient(KEY, op), ledger=Ledger(data_home / "gen" / "ledger.jsonl"), crop_source=Crops(), gen_consent=lambda room: True, out=lines.append)
     res = r.run_call("o1", q.split("run/")[1])
     assert res["status"] == "released" and KEY not in json.dumps(res)
     blob = "".join(p.read_text(errors="ignore") for p in data_home.rglob("*") if p.is_file() and p.suffix in (".json", ".jsonl"))

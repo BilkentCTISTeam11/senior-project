@@ -20,7 +20,9 @@ export class DetectorModelService {
    * and the plan's capture entitlement from the database on every call, so removing the flag takes effect on the next call. `licenceStatus` is informational and never returned: the gate is the account flag.
    */
   async activeFor(userId: string): Promise<DetectorModelResponse> {
-    await this.gate.assertAllowed(userId, 'DETECTOR_DISABLED', 'The room detector is not enabled for this account.');
+    await this.gate.assertAllowed(userId, 'DETECTOR_DISABLED', 'The room detector is not enabled for this account.', { captureConsent: false });
+    // M9-3b: the download also needs the DETECTOR consent (403, re-read on every call).
+    await this.gate.assertConsent(userId, 'DETECTOR');
     if (!this.privateStorage.enabled) throw none();
     const model = await this.prisma.detectorModel.findFirst({
       where: { active: true },

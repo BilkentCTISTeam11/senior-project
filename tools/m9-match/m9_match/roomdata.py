@@ -37,6 +37,45 @@ CROPS_SQL = (
 )
 
 
+# M9-3b BLOCK 2: nothing may be sent to fal.ai (abroad) unless the crop owner has a current OBJECT_PHOTOS_GEN consent. This is checked
+# here, in the tool that talks to fal, whatever the API's DETECTOR_CONSENT_ENFORCED flag says (the API never calls fal itself).
+# Keep in step with apps/api/src/users/consent.ts DEFAULT_CONSENT_POLICY.required.OBJECT_PHOTOS_GEN.
+GEN_CONSENT_REQUIRED_VERSION = 1
+GEN_CONSENT_SQL = (
+    "SELECT 1 FROM rooms r JOIN user_consents c ON c.user_id = r.user_id "
+    "WHERE r.id = :id AND c.type = 'OBJECT_PHOTOS_GEN' AND c.withdrawn_at IS NULL AND c.text_version >= :v LIMIT 1"
+)
+
+
+def has_gen_consent(conn, room_id: str) -> bool:
+    """True when the room's owner has an active OBJECT_PHOTOS_GEN row at the required text version. conn: pg8000.native-like."""
+    if not UUIDISH.match(room_id):
+        return False
+    return bool(conn.run(GEN_CONSENT_SQL, id=room_id, v=GEN_CONSENT_REQUIRED_VERSION))
+
+
+def gen_consent_checker(dsn: str = DEFAULT_ROOM_DSN):  # pragma: no cover - needs a database
+    """A callable room_id -> bool that re-reads the consent (read-only connection, fresh each call) so a withdrawal applies at once.
+    Any database error is a refusal: the check fails closed."""
+
+    def check(room_id: str) -> bool:
+        try:
+            conn = connect_room_readonly(dsn)
+        except Exception:
+            return False
+        try:
+            return has_gen_consent(conn, room_id)
+        except Exception:
+            return False
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    return check
+
+
 @dataclass
 class CropRef:
     object_ref: str

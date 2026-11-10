@@ -65,6 +65,17 @@ describe('legal documents', () => {
     expect(doc?.markdown).toContain('[E-POSTA]');
   });
 
+  it('holds a draft Turkish text for each of the four detector consents (M9-3b), hashed like the privacy notice', () => {
+    for (const type of ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN', 'TRAINING'] as const) {
+      const doc = getLegalDocument(type, 1, 'tr');
+      expect(doc?.draft, type).toBe(true);
+      expect(doc?.markdown.startsWith('# '), type).toBe(true);
+      expect(sha(doc?.markdown ?? ''), type).toBe(doc?.sha256);
+    }
+    expect(getLegalDocument('TRAINING', 1, 'tr')?.markdown).toContain('silinmez ve yeniden eğitilmez');
+    expect(getLegalDocument('OBJECT_PHOTOS_GEN', 1, 'tr')?.markdown).toContain('fal.ai');
+  });
+
   // Once a version is approved (draft: false) its text is frozen. Add its sha256 here when it goes live; any later
   // edit then fails this test and must become a new version instead.
   const PINNED: Record<string, string> = {};

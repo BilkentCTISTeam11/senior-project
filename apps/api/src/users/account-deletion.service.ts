@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { ReviewsService } from '../reviews/reviews.service';
 import { ConsentEvidenceService } from './consent-evidence.service';
+import { TrainingPurgeService } from './training-purge';
 
 /** The hard delete follows the request after this many days (the privacy notice and `settings.deleteAccountNote` promise 30). */
 export const ACCOUNT_DELETION_GRACE_DAYS = 30;
@@ -24,6 +25,8 @@ export const PASSWORD_FAILURE_WINDOW_MS = 15 * 60_000;
 const HARD_DELETE_LOCK_KEY = 90_001_002;
 const DAY_MS = 86_400_000;
 const BATCH = 50;
+/** A shell whose purge is still pending this long after `hardDeleteAt` is logged as `account_deletion.stuck` (error level) on every run. */
+const STUCK_AFTER_MS = 7 * DAY_MS;
 
 export interface AccountDeletionResult {
   status: 'scheduled';
@@ -69,6 +72,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     private readonly reviews: ReviewsService,
     private readonly mail: MailService,
     private readonly failures: PerUserRateCounter,
+    private readonly training: TrainingPurgeService,
   ) {}
 
   /** One run shortly after boot and then daily (the API runs one replica; the advisory lock covers a second process). */
@@ -131,6 +135,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     let purge: 'done' | 'pending' = 'done';
     if (!row.dataPurgedAt) {
       purge = (await this.objectCrops.purgeObjectData(userId)).purge;
+      // M9-3b (§7, D14): the training-set hook too (raw items only; trained models are kept). `pending` keeps the step open.
+      if ((await this.training.purge(userId, 'account_deleted')) === 'pending') purge = 'pending';
       await this.prisma.$transaction(async (tx) => {
         await this.evidence.record({ userId, event: purge === 'done' ? 'purge_done' : 'purge_pending', locale: user.locale }, tx);
         if (purge === 'done') await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: now } });
@@ -261,17 +267,23 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     for (;;) {
       const due = await this.prisma.accountDeletion.findMany({
         where: { hardDeleteAt: { lte: now }, anonymisedAt: { not: null }, ...(cursor ? { userId: { gt: cursor } } : {}) },
-        select: { userId: true, user: { select: { locale: true } } },
+        select: { userId: true, hardDeleteAt: true, user: { select: { locale: true } } },
         orderBy: { userId: 'asc' },
         take: BATCH,
       });
       if (!due.length) return { deleted, deferred, failed };
       cursor = due[due.length - 1]!.userId;
-      for (const { userId, user } of due) {
+      for (const { userId, hardDeleteAt, user } of due) {
         try {
           const purged = await this.objectCrops.purgeObjectData(userId);
-          if (purged.purge !== 'done') {
+          // The training hook is asked again too: its answer was `pending` if it blocked the first pass (the hash derives from the id).
+          const trained = purged.purge === 'done' ? await this.training.purge(userId, 'account_deleted') : 'pending';
+          if (purged.purge !== 'done' || trained !== 'done') {
             deferred++;
+            // A purge that is still not done a week after the hard-delete date is an incident, not a retry: alert on this line.
+            if (hardDeleteAt && now.getTime() - hardDeleteAt.getTime() > STUCK_AFTER_MS) {
+              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained });
+            }
             continue;
           }
           await this.prisma.$transaction([

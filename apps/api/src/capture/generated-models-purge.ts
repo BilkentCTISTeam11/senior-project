@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { GENERATED_MODEL_KEY } from '@keyif/scene-schema';
-import { Prisma } from '../generated/prisma/client';
+import { type ConsentType, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { UUID_LOWER } from './object-crops';
@@ -36,13 +36,20 @@ export const generatedKeyRoom = (key: string): string | null => {
   return UUID_LOWER.test(room) ? room : null;
 };
 
-/** The account's CAPTURE consent was withdrawn and not granted again. (Accounts that never granted it are not touched.) */
-export const withdrawnCapture = {
-  consents: {
-    some: { type: 'CAPTURE' as const, withdrawnAt: { not: null } },
-    none: { type: 'CAPTURE' as const, withdrawnAt: null },
-  },
-} satisfies Prisma.UserWhereInput;
+/**
+ * The account withdrew a consent and did not grant it again. (Accounts that never granted it are not touched: crops and models
+ * written before the consent API existed stay until the owner decides what to do with them.)
+ */
+export const withdrawnConsent = (type: ConsentType) =>
+  ({
+    consents: {
+      some: { type, withdrawnAt: { not: null } },
+      none: { type, withdrawnAt: null },
+    },
+  }) satisfies Prisma.UserWhereInput;
+
+/** The account's CAPTURE consent was withdrawn and not granted again. */
+export const withdrawnCapture = withdrawnConsent('CAPTURE');
 
 interface RoomDoc {
   capturedObjects?: unknown[];
@@ -192,6 +199,8 @@ export class GeneratedModelsPurge {
         { deletedAt: { not: null } },
         { user: { deletedAt: { not: null } } },
         { user: withdrawnCapture },
+        // M9-3b: generation consent withdrawn (OBJECT_PHOTOS and DETECTOR withdrawals withdraw it too).
+        { user: withdrawnConsent('OBJECT_PHOTOS_GEN') },
         { user: { NOT: { features: { has: 'ROOM_DETECTOR' as const } } } },
       ],
     } satisfies Prisma.RoomWhereInput;
@@ -207,6 +216,7 @@ export class GeneratedModelsPurge {
         OR: [
           { deletedAt: { gte: cutoff } },
           { user: withdrawnCapture },
+          { user: withdrawnConsent('OBJECT_PHOTOS_GEN') },
           // Flag removed: bounded by recent activity so the daily listing does not walk every room of every account.
           { updatedAt: { gte: cutoff }, user: { NOT: { features: { has: 'ROOM_DETECTOR' as const } } } },
         ],

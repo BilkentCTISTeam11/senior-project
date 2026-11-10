@@ -45,6 +45,8 @@ async function customer(options: { flag: boolean; capture: boolean }) {
     await t.prisma.user.update({ where: { id: row.id }, data: { features: ['ROOM_DETECTOR'] } });
     // M9-3W: the account gate also needs an active CAPTURE consent.
     await t.prisma.userConsent.create({ data: { userId: row.id, type: 'CAPTURE', textVersion: 3 } });
+    // M9-3b: and the DETECTOR consent for the download (the consent endpoints have their own suite).
+    await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
   }
   if (options.capture) {
     await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
@@ -137,7 +139,36 @@ describe('GET /v1/capture/detector-model — access', () => {
     await t.prisma.user.update({ where: { id: u.id }, data: { suspendedUntil: new Date(Date.now() - 1000) } });
     expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(404)).body.code).toBe('DETECTOR_NONE');
     await t.prisma.user.update({ where: { id: u.id }, data: { status: 'ACTIVE', suspendedUntil: null, deletedAt: new Date() } });
+    // M9-3D: a deleted account says so. The test sets deleted_at itself, so ACCOUNT_DELETED is the guard working, not a bug.
+    expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(401)).body.code).toBe('ACCOUNT_DELETED');
+  });
+
+  it('regression: a live account never gets ACCOUNT_DELETED (active, suspended, a suspension that ended); only deleted_at does', async () => {
+    const u = await customer({ flag: true, capture: true });
+    const codes = async () => {
+      const res = await t.http().get(ROUTE).set(bearer(u.token));
+      return res.body.code as string;
+    };
+    expect(await codes()).not.toBe('ACCOUNT_DELETED');
+    await t.prisma.user.update({ where: { id: u.id }, data: { status: 'SUSPENDED', suspendedUntil: new Date(Date.now() + 3_600_000) } });
+    expect(await codes()).toBe('ACCOUNT_SUSPENDED');
+    await t.prisma.user.update({ where: { id: u.id }, data: { status: 'ACTIVE', suspendedUntil: null } });
+    expect(await codes()).not.toBe('ACCOUNT_DELETED');
+    expect((await t.http().get('/api/v1/users/me').set(bearer(u.token)).expect(200)).body.id).toBe(u.id);
+    // An id that does not exist is an ordinary expiry, not a deletion.
+    await t.prisma.user.delete({ where: { id: u.id } });
     expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(401)).body.code).toBe('TOKEN_INVALID');
+  });
+
+  it('a flagged account with the DETECTOR consent but no CAPTURE row reaches the model (fresh accounts must be able to download it)', async () => {
+    const u = await registerUser(t, { name: 'No capture row' });
+    emails.push(u.email);
+    const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
+    await t.prisma.user.update({ where: { id: row.id }, data: { features: ['ROOM_DETECTOR'] } });
+    await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    expect((await t.http().get(ROUTE).set(bearer(u.accessToken)).expect(403)).body.code).toBe('DETECTOR_CONSENT_REQUIRED');
+    await t.prisma.userConsent.create({ data: { userId: row.id, type: 'DETECTOR', textVersion: 1 } });
+    expect((await t.http().get(ROUTE).set(bearer(u.accessToken)).expect(404)).body.code).toBe('DETECTOR_NONE');
   });
 
   it('DETECTOR_NONE when no model is active', async () => {

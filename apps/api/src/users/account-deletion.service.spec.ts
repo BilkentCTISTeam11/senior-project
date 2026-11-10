@@ -20,7 +20,7 @@ const NOW = new Date('2026-11-10T12:00:00Z');
 type Marks = Partial<Record<'sessionsRevokedAt' | 'dataPurgedAt' | 'contentRemovedAt' | 'notifiedAt' | 'anonymisedAt', Date | null>>;
 
 /** A recording stand-in for Prisma: every `model.op` call is logged; the few reads the service needs return canned rows. */
-function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[] } = {}) {
+function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number } = {}) {
   const calls: string[] = [];
   const evidence: string[] = [];
   const marks = { sessionsRevokedAt: null, dataPurgedAt: null, contentRemovedAt: null, notifiedAt: null, anonymisedAt: null, ...over.marks };
@@ -42,7 +42,7 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
         const ids = args?.where?.anonymisedAt === null ? (over.stale ?? []) : (over.due ?? []);
         const fresh = ids.filter((id) => !seen.has(`${op}:${args?.where?.anonymisedAt === null}:${id}`));
         fresh.forEach((id) => seen.add(`${op}:${args?.where?.anonymisedAt === null}:${id}`));
-        return fresh.map((userId) => ({ userId, user: { locale: 'tr' } }));
+        return fresh.map((userId) => ({ userId, hardDeleteAt: new Date(NOW.getTime() - (over.overdueDays ?? 0) * 86_400_000), user: { locale: 'tr' } }));
       }
       return canned[`${name}.${op}`] ?? { count: 1 };
     },
@@ -64,9 +64,10 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const reviews = { recomputeProduct: vi.fn(async () => { calls.push('recomputeProduct'); }), recomputeVendor: vi.fn(async () => { calls.push('recomputeVendor'); }) };
   const mail = { sendAccountDeleted: vi.fn(async () => { calls.push('mail'); }) };
   const counter = new PerUserRateCounter();
+  const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
-  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter);
-  return { service, calls, evidence, crops, reviews, mail, counter };
+  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
+  return { service, calls, evidence, crops, reviews, mail, counter, training };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
 
@@ -126,6 +127,18 @@ describe('AccountDeletionService.request', () => {
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
   });
 
+  it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const ok = harness();
+    await ok.service.request(USER, 'pw', NOW);
+    expect(ok.training.purge).toHaveBeenCalledWith(USER, 'account_deleted');
+    const pending = harness({ training: 'pending' });
+    expect((await pending.service.request(USER, 'pw', NOW)).purge).toBe('pending');
+    expect(pending.evidence).toContain('purge_pending');
+    expect(pending.evidence).not.toContain('purge_done');
+    expect(pending.calls).toContain('user.update'); // the account is still anonymised
+  });
+
   it('records purge_pending, keeps the purge marker unset, and still anonymises', async () => {
     verifyPassword.mockResolvedValue(true);
     const h = harness({ purge: 'pending' });
@@ -163,6 +176,25 @@ describe('AccountDeletionService.sweepHardDeletes', () => {
     const h = harness({ due: [USER], purge: 'pending' });
     expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
     expect(h.calls).not.toContain('user.delete');
+  });
+
+  it('logs account_deletion.stuck at error level when the purge is still pending more than 7 days after the hard-delete date, and not before', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await harness({ due: [USER], purge: 'pending', overdueDays: 3 }).service.sweepHardDeletes(NOW);
+    expect(error).not.toHaveBeenCalled();
+    const h = harness({ due: [USER], purge: 'pending', overdueDays: 9 });
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: 'account_deletion.stuck', daysOverdue: 9 }));
+    expect(JSON.stringify(error.mock.calls)).not.toContain(USER);
+  });
+
+  it('keeps the shell while the training-set hook is still pending, and deletes it once the hook is done', async () => {
+    const pending = harness({ due: [USER], training: 'pending' });
+    expect(await pending.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(pending.calls).not.toContain('user.delete');
+    const done = harness({ due: [USER] });
+    expect(await done.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1 });
+    expect(done.training.purge).toHaveBeenCalledWith(USER, 'account_deleted');
   });
 
   it('a failing account is counted and logged and does not stop the next one', async () => {

@@ -68,8 +68,12 @@ def build_payload(endpoint: str, image_url: str, box_prompt: dict, mask_url: str
     raise LedgerRefused(f"unknown endpoint {endpoint!r}")
 
 
+class ConsentRefused(LedgerRefused):
+    """The crop owner has no current OBJECT_PHOTOS_GEN consent (or it could not be checked): nothing is uploaded or submitted."""
+
+
 class Runner:
-    def __init__(self, room_id: str, plan: dict, *, client, ledger: Ledger, crop_source, retry: set[str] | None = None, only: str | None = None, variant: str = "",
+    def __init__(self, room_id: str, plan: dict, *, client, ledger: Ledger, crop_source, gen_consent=None, retry: set[str] | None = None, only: str | None = None, variant: str = "",
                  workers: int = MAX_IN_FLIGHT, poll_interval: float = 3.0, max_poll: float = MAX_POLL_S, clock=time.time, sleep=time.sleep, out=print):
         self.room_id, self.plan, self.client, self.ledger, self.crops = safe(room_id), plan, client, ledger, crop_source
         self.retry, self.only, self.variant = retry or set(), only, variant
@@ -78,6 +82,22 @@ class Runner:
         self._input_locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
         self.results: list[dict] = []
+        # M9-3b BLOCK 2: room_id -> bool, True only when the crop owner has a current OBJECT_PHOTOS_GEN row. None = no check wired = refuse.
+        self.gen_consent = gen_consent
+        self.consent_refused = 0
+
+    def _require_consent(self) -> None:
+        """Called before anything leaves the machine (upload, submit). Fail closed; a refusal is counted and logged without ids."""
+        try:
+            ok = bool(self.gen_consent is not None and self.gen_consent(self.room_id))
+        except Exception:
+            ok = False
+        if not ok:
+            with self._guard:
+                self.consent_refused += 1
+                n = self.consent_refused
+            self.out(f"consent refused: {n} call(s) not sent (no current OBJECT_PHOTOS_GEN consent for the crop owner)")
+            raise ConsentRefused("the crop owner has no current OBJECT_PHOTOS_GEN consent: nothing was sent to fal.ai")
 
     # -- inputs ------------------------------------------------------------------------------------------------------
     def _object(self, oid: str) -> dict:
@@ -87,6 +107,7 @@ class Runner:
         """Input v2: enhanced crop + SAM 2.1 mask (built offline, then uploaded once; free)."""
         from .enhance import write_v2_files
 
+        self._require_consent()
         with self._guard:
             lock = self._input_locks.setdefault(oid + "@v2", threading.Lock())
         with lock:
@@ -115,6 +136,7 @@ class Runner:
     def ensure_input(self, oid: str) -> dict:
         if self.variant == "v2":
             return self.ensure_input_v2(oid)
+        self._require_consent()
         with self._guard:
             lock = self._input_locks.setdefault(oid, threading.Lock())
         with lock:
@@ -140,6 +162,7 @@ class Runner:
         key = f"{oid}={endpoint}" + (f"@{self.variant}" if self.variant else "")
         rec: dict = {"object_id": oid, "endpoint": endpoint, **({"variant": self.variant} if self.variant else {})}
         try:
+            self._require_consent()  # before the ledger too: a refused call reserves nothing
             inp = self.ensure_input(oid)
             payload = build_payload(endpoint, inp["file_url"], inp["box_prompt"], inp.get("mask_url"))
             action, call = self.ledger.begin(oid, endpoint, payload, retry=(key in self.retry), variant=self.variant)

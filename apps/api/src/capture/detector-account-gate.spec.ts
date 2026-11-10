@@ -4,10 +4,11 @@ import { DetectorAccountGate } from './detector-account-gate';
 import { DetectorModelService } from './detector-model.service';
 
 const base = { role: Role.END_USER, status: UserStatus.ACTIVE, suspendedUntil: null, deletedAt: null, features: [UserFeature.ROOM_DETECTOR] };
-function gate(user: unknown, captureEnabled = true, activeConsents = 1) {
+function gate(user: unknown, captureEnabled = true, activeConsents = 1, current: Record<string, boolean> = { DETECTOR: true, OBJECT_PHOTOS: true, OBJECT_PHOTOS_GEN: true }) {
   const prisma = { user: { findUnique: vi.fn(async () => user) }, userConsent: { count: vi.fn(async () => activeConsents) }, detectorModel: { findFirst: vi.fn(async () => null) } };
   const entitlements = { forUser: vi.fn(async () => ({ captureEnabled })) };
-  return { prisma, gate: new DetectorAccountGate(prisma as never, entitlements as never) };
+  const consents = { allows: vi.fn(async (_u: string, type: string) => current[type] === true), required: vi.fn(() => 1) };
+  return { prisma, consents, gate: new DetectorAccountGate(prisma as never, entitlements as never, consents as never) };
 }
 
 describe('DetectorAccountGate', () => {
@@ -41,5 +42,47 @@ describe('DetectorAccountGate', () => {
     const on = gate(base);
     const none = new DetectorModelService(on.prisma as never, on.gate, { enabled: true } as never);
     await expect(none.activeFor('u')).rejects.toMatchObject({ response: { code: 'DETECTOR_NONE' } });
+  });
+  describe('consents (M9-3b)', () => {
+    it('isFlagged looks only at the account (no plan, no CAPTURE consent)', async () => {
+      const g = gate(base, false, 0);
+      expect(await g.gate.isFlagged('u')).toBe(true);
+      expect(g.prisma.userConsent.count).not.toHaveBeenCalled();
+      expect(await gate({ ...base, features: [] }).gate.isFlagged('u')).toBe(false);
+    });
+    it.each([
+      ['DETECTOR', 'DETECTOR_CONSENT_REQUIRED'],
+      ['OBJECT_PHOTOS', 'CROPS_CONSENT_REQUIRED'],
+      ['OBJECT_PHOTOS_GEN', 'GEN_CONSENT_REQUIRED'],
+    ] as const)('%s missing is a 403 %s with the required version', async (type, code) => {
+      const g = gate(base, true, 1, { DETECTOR: true, OBJECT_PHOTOS: true, OBJECT_PHOTOS_GEN: true, [type]: false });
+      await expect(g.gate.assertConsent('u', type)).rejects.toMatchObject({ status: 403, response: { code, details: { type, requiredVersion: 1 } } });
+      expect(g.consents.allows).toHaveBeenCalledWith('u', type);
+    });
+    it('the model endpoint needs no CAPTURE row (chicken-and-egg with the first room POST); the crop path still does', async () => {
+      const g = gate(base, true, 0);
+      expect(await g.gate.isAllowed('u', { captureConsent: false })).toBe(true);
+      expect(await g.gate.isAllowed('u')).toBe(false);
+      const service = new DetectorModelService(g.prisma as never, g.gate, { enabled: true } as never);
+      await expect(service.activeFor('u')).rejects.toMatchObject({ status: 404, response: { code: 'DETECTOR_NONE' } });
+    });
+    it('the whole chain must be current: GEN under a withdrawn DETECTOR or OBJECT_PHOTOS is refused, naming the first missing link', async () => {
+      const g = gate(base, true, 1, { DETECTOR: false, OBJECT_PHOTOS: true, OBJECT_PHOTOS_GEN: true });
+      await expect(g.gate.assertConsent('u', 'OBJECT_PHOTOS_GEN')).rejects.toMatchObject({ status: 403, response: { code: 'DETECTOR_CONSENT_REQUIRED' } });
+      await expect(g.gate.assertConsent('u', 'OBJECT_PHOTOS')).rejects.toMatchObject({ response: { code: 'DETECTOR_CONSENT_REQUIRED' } });
+      const photos = gate(base, true, 1, { DETECTOR: true, OBJECT_PHOTOS: false, OBJECT_PHOTOS_GEN: true });
+      await expect(photos.gate.assertConsent('u', 'OBJECT_PHOTOS_GEN')).rejects.toMatchObject({ response: { code: 'CROPS_CONSENT_REQUIRED' } });
+      await expect(photos.gate.assertConsent('u', 'DETECTOR')).resolves.toBeUndefined();
+    });
+    it('a current consent passes', async () => {
+      await expect(gate(base).gate.assertConsent('u', 'DETECTOR')).resolves.toBeUndefined();
+    });
+    it('the model endpoint: the flag 404 first, then the DETECTOR 403, and a consenting account reaches DETECTOR_NONE', async () => {
+      const off = gate({ ...base, features: [] }, true, 1, { DETECTOR: false });
+      await expect(new DetectorModelService(off.prisma as never, off.gate, { enabled: true } as never).activeFor('u')).rejects.toMatchObject({ status: 404, response: { code: 'DETECTOR_DISABLED' } });
+      const noConsent = gate(base, true, 1, { DETECTOR: false });
+      await expect(new DetectorModelService(noConsent.prisma as never, noConsent.gate, { enabled: true } as never).activeFor('u')).rejects.toMatchObject({ status: 403, response: { code: 'DETECTOR_CONSENT_REQUIRED' } });
+      expect(noConsent.prisma.detectorModel.findFirst).not.toHaveBeenCalled();
+    });
   });
 });

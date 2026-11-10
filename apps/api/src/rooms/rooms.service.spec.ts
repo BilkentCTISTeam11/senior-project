@@ -2,11 +2,12 @@ import { Test } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomsService } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { DesignsService } from './designs.service';
 import { ObjectCropsService } from '../capture/object-crops.service';
@@ -53,15 +54,19 @@ const tx = {
   design: { aggregate: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
+const consentState = { allows: vi.fn(), isCurrent: vi.fn(), required: vi.fn(), count: vi.fn() };
 let service: RoomsService;
 beforeEach(async () => {
   vi.resetAllMocks();
+  consentState.allows.mockResolvedValue(true);
+  consentState.required.mockReturnValue(1);
   const module = await Test.createTestingModule({
     providers: [
       RoomsService,
       { provide: PrismaService, useValue: prisma },
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: consentState },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
       { provide: ObjectCropsService, useValue: objectCrops },
@@ -133,6 +138,42 @@ it('enqueue failure never fails a saved capture; create enqueues after consent t
   expect(result.captureStatus).toBe('PENDING');
   expect(tx.userConsent.create).toHaveBeenCalledTimes(1);
   expect(tx.room.create.mock.calls[0]?.[0].data.captureStatus).toBe('PENDING');
+});
+describe('createCapture DETECTOR tripwire (M9-3b): strip, never fail', () => {
+  const capture = (source: string) => ({
+    name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [],
+    capturedObjects: [{ category: 'seating.armchair', source, anchor: 'FLOOR', width: 0.8, depth: 0.8, height: 0.9, position: { x: 1, y: 0, z: 2 }, rotationY: 0, visible: true }],
+  });
+  beforeEach(() => {
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  });
+  it('a DETECTOR box without the consent is dropped and counted, never a 400: the room is saved with the other boxes', async () => {
+    consentState.allows.mockResolvedValue(false);
+    const body = capture('DETECTOR');
+    body.capturedObjects.push({ ...body.capturedObjects[0]!, source: 'MANUAL' });
+    await expect(service.createCapture('owner', body as never)).resolves.toBeTruthy();
+    expect(consentState.allows).toHaveBeenCalledWith('owner', 'DETECTOR', tx);
+    expect(tx.room.create).toHaveBeenCalledTimes(1);
+    const stored = (tx.room.create.mock.calls[0]![0].data.document as { capturedObjects: { source: string }[] }).capturedObjects;
+    expect(stored.map((o) => o.source)).toEqual(['MANUAL']);
+    expect(consentState.count).toHaveBeenCalledWith('detector_boxes_stripped', 'DETECTOR', 1);
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+  it('with the consent (or with enforcement off, where allows() answers true) every box is kept and nothing is counted', async () => {
+    await expect(service.createCapture('owner', capture('DETECTOR') as never)).resolves.toBeTruthy();
+    const stored = (tx.room.create.mock.calls[0]![0].data.document as { capturedObjects: { source: string }[] }).capturedObjects;
+    expect(stored.map((o) => o.source)).toEqual(['DETECTOR']);
+    expect(consentState.count).not.toHaveBeenCalled();
+  });
+  it('MANUAL and ROOMPLAN boxes never ask for the consent (the tripwire is not a guarantee)', async () => {
+    consentState.allows.mockResolvedValue(false);
+    await expect(service.createCapture('owner', capture('MANUAL') as never)).resolves.toBeTruthy();
+    await expect(service.createCapture('owner', capture('ROOMPLAN') as never)).resolves.toBeTruthy();
+    expect(consentState.allows).not.toHaveBeenCalled();
+    expect(consentState.count).not.toHaveBeenCalled();
+  });
 });
 it('a hanging queue returns the saved PENDING room within 1.5 seconds and handles late rejection', async () => {
   vi.useFakeTimers();

@@ -28,6 +28,12 @@ export const envSchema = z.object({
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
   /**
+   * M9-3b rollout switch. While false (the default outside production; unset means true when NODE_ENV=production) the detector consent gates (model download, crop PUT, GEN photos, detector boxes
+   * in a room POST) compute their decision, log a counter (no ids) and ALLOW; grant/withdraw, evidence and the purge on withdrawal
+   * work regardless. Turn it on per environment once the phone ships the consent screens (3c).
+   */
+  DETECTOR_CONSENT_ENFORCED: bool.optional(),
+  /**
    * MOD-1a modular sofas: while false, new or structurally changed compositions are refused (422 FEATURE_DISABLED); unchanged
    * stored ones stay saveable. A moved group is unchanged for the flag rule, but it still needs a loaded system revision to
    * lay out; with no system it is refused (422 COMPOSITION_SYSTEM_UNKNOWN).

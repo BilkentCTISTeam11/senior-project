@@ -1889,10 +1889,26 @@
         "properties": {
           "CAPTURE": {
             "type": "integer"
+          },
+          "DETECTOR": {
+            "type": "integer"
+          },
+          "OBJECT_PHOTOS": {
+            "type": "integer"
+          },
+          "OBJECT_PHOTOS_GEN": {
+            "type": "integer"
+          },
+          "TRAINING": {
+            "type": "integer"
           }
         },
         "required": [
-          "CAPTURE"
+          "CAPTURE",
+          "DETECTOR",
+          "OBJECT_PHOTOS",
+          "OBJECT_PHOTOS_GEN",
+          "TRAINING"
         ],
         "type": "object"
       },
@@ -3092,7 +3108,6 @@
           "password": {
             "description": "The current password (re-authentication).",
             "maxLength": 128,
-            "minLength": 1,
             "type": "string"
           }
         },
@@ -3852,6 +3867,74 @@
         "required": [
           "name",
           "termsUrl"
+        ],
+        "type": "object"
+      },
+      "GrantConsentDto": {
+        "properties": {
+          "client": {
+            "description": "The client that sent the grant (evidence).",
+            "enum": [
+              "mobile",
+              "web"
+            ],
+            "type": "string"
+          },
+          "locale": {
+            "description": "Locale of the text shown.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "textSha256": {
+            "description": "Lower-case hex sha256 of the exact text shown (UTF-8).",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "textVersion": {
+            "description": "The text version the person saw.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "textVersion",
+          "textSha256",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "GrantedConsentResponse": {
+        "properties": {
+          "created": {
+            "description": "False when an active grant of this version (or a newer one) already existed; nothing was written.",
+            "type": "boolean"
+          },
+          "grantedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "textVersion": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "DETECTOR",
+              "OBJECT_PHOTOS",
+              "OBJECT_PHOTOS_GEN",
+              "TRAINING"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "textVersion",
+          "grantedAt",
+          "created"
         ],
         "type": "object"
       },
@@ -6412,9 +6495,17 @@
             "minimum": 0,
             "type": "number"
           },
+          "kind": {
+            "default": "MATCH",
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
+          },
           "meta": {
             "additionalProperties": true,
-            "description": "Selection metadata from the phone manifest (at most 4 KB).",
+            "description": "Selection metadata from the phone manifest (at most 4 KB for MATCH, 8 KB for GEN).",
             "type": "object"
           }
         },
@@ -6487,6 +6578,13 @@
           "index": {
             "type": "number"
           },
+          "kind": {
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
+          },
           "meta": {
             "additionalProperties": true,
             "type": [
@@ -6507,6 +6605,7 @@
         },
         "required": [
           "objectRef",
+          "kind",
           "index",
           "sha256",
           "bytes",
@@ -6524,9 +6623,17 @@
             "type": "number"
           },
           "index": {
+            "description": "MATCH 0-7, GEN 0-3.",
             "maximum": 7,
             "minimum": 0,
             "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "MATCH",
+              "GEN"
+            ],
+            "type": "string"
           },
           "objectRef": {
             "format": "uuid",
@@ -6546,6 +6653,7 @@
         },
         "required": [
           "objectRef",
+          "kind",
           "index",
           "sha256",
           "bytes",
@@ -8928,9 +9036,11 @@
       "ReplyDto": {
         "properties": {
           "body": {
-            "description": "The single public reply; goes live after admin moderation",
-            "maxLength": 500,
-            "minLength": 10,
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "designId": {
             "type": "string"
           }
         },
@@ -11580,6 +11690,22 @@
         "required": [
           "reasonCode",
           "note"
+        ],
+        "type": "object"
+      },
+      "WithdrawConsentResponse": {
+        "properties": {
+          "purge": {
+            "description": "`pending`: something could not be deleted yet; the retention sweep retries and a repeat of this call is safe.",
+            "enum": [
+              "done",
+              "pending"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "purge"
         ],
         "type": "object"
       }
@@ -17966,6 +18092,98 @@
         ]
       }
     },
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/gen/{index}": {
+      "put": {
+        "operationId": "ObjectCropsController_putGen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "objectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Integer 0-3: the quadrant of the view.",
+            "in": "header",
+            "name": "X-Crop-Azimuth-Bin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropStoredResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one generation photo as a raw JPEG (M9-1c2; at most 1 MB, index 0-3; same sha256 is a no-op)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
     "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
       "put": {
         "operationId": "ObjectCropsController_put_v1",
@@ -21394,7 +21612,7 @@
     },
     "/api/v1/users/me/consents/capture/withdraw": {
       "post": {
-        "operationId": "UsersController_withdrawCapture_v1",
+        "operationId": "ConsentsController_withdrawCapture_v1",
         "parameters": [],
         "responses": {
           "204": {
@@ -21416,7 +21634,143 @@
             "bearer": []
           }
         ],
-        "summary": "Withdraw active room capture consent; existing rooms remain",
+        "summary": "Withdraw active room capture consent; existing rooms remain. The server removes crops and generated models (alias of the CAPTURE withdrawal)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/{type}": {
+      "post": {
+        "operationId": "ConsentsController_grant_v1",
+        "parameters": [
+          {
+            "description": "Case-insensitive.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "DETECTOR",
+                "OBJECT_PHOTOS",
+                "OBJECT_PHOTOS_GEN",
+                "TRAINING"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantedConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CONSENT_PREREQUISITE: OBJECT_PHOTOS needs DETECTOR, OBJECT_PHOTOS_GEN needs OBJECT_PHOTOS."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Grant DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN or TRAINING consent (M9-3b). Idempotent; test-only (ROOM_DETECTOR accounts)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/consents/{type}/withdraw": {
+      "post": {
+        "operationId": "ConsentsController_withdraw_v1",
+        "parameters": [
+          {
+            "description": "Case-insensitive.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "DETECTOR",
+                "OBJECT_PHOTOS",
+                "OBJECT_PHOTOS_GEN",
+                "TRAINING"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw one consent and the ones that depend on it (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). The server purges crops and generated models; TRAINING calls the training-set hook",
         "tags": [
           "users"
         ]

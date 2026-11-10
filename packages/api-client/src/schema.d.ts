@@ -2402,6 +2402,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/gen/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload one generation photo as a raw JPEG (M9-1c2; at most 1 MB, index 0-3; same sha256 is a no-op) */
+        put: operations["ObjectCropsController_putGen_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
         parameters: {
             query?: never;
@@ -3491,8 +3508,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw active room capture consent; existing rooms remain */
-        post: operations["UsersController_withdrawCapture_v1"];
+        /** Withdraw active room capture consent; existing rooms remain. The server removes crops and generated models (alias of the CAPTURE withdrawal) */
+        post: operations["ConsentsController_withdrawCapture_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN or TRAINING consent (M9-3b). Idempotent; test-only (ROOM_DETECTOR accounts) */
+        post: operations["ConsentsController_grant_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/{type}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw one consent and the ones that depend on it (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). The server purges crops and generated models; TRAINING calls the training-set hook */
+        post: operations["ConsentsController_withdraw_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5329,6 +5380,10 @@ export interface components {
         };
         ConsentRequirementsResponse: {
             CAPTURE: number;
+            DETECTOR: number;
+            OBJECT_PHOTOS: number;
+            OBJECT_PHOTOS_GEN: number;
+            TRAINING: number;
         };
         ConsentResponse: {
             /** Format: date-time */
@@ -5974,6 +6029,31 @@ export interface components {
             /** @description Generator endpoint or tool name. */
             name: string;
             termsUrl: string | null;
+        };
+        GrantConsentDto: {
+            /**
+             * @description The client that sent the grant (evidence).
+             * @enum {string}
+             */
+            client?: "mobile" | "web";
+            /**
+             * @description Locale of the text shown.
+             * @enum {string}
+             */
+            locale: "tr" | "en";
+            /** @description Lower-case hex sha256 of the exact text shown (UTF-8). */
+            textSha256: string;
+            /** @description The text version the person saw. */
+            textVersion: number;
+        };
+        GrantedConsentResponse: {
+            /** @description False when an active grant of this version (or a newer one) already existed; nothing was written. */
+            created: boolean;
+            /** Format: date-time */
+            grantedAt: string;
+            textVersion: number;
+            /** @enum {string} */
+            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
         };
         HealthResponse: {
             /**
@@ -6622,7 +6702,12 @@ export interface components {
         };
         ObjectCropManifestCropDto: {
             index: number;
-            /** @description Selection metadata from the phone manifest (at most 4 KB). */
+            /**
+             * @default MATCH
+             * @enum {string}
+             */
+            kind: "MATCH" | "GEN";
+            /** @description Selection metadata from the phone manifest (at most 4 KB for MATCH, 8 KB for GEN). */
             meta: {
                 [key: string]: unknown;
             };
@@ -6646,6 +6731,8 @@ export interface components {
             createdAt: string;
             height: number;
             index: number;
+            /** @enum {string} */
+            kind: "MATCH" | "GEN";
             meta: {
                 [key: string]: unknown;
             } | null;
@@ -6656,7 +6743,10 @@ export interface components {
         };
         ObjectCropStoredResponse: {
             bytes: number;
+            /** @description MATCH 0-7, GEN 0-3. */
             index: number;
+            /** @enum {string} */
+            kind: "MATCH" | "GEN";
             /** Format: uuid */
             objectRef: string;
             sha256: string;
@@ -7259,8 +7349,8 @@ export interface components {
             imageIds: string[];
         };
         ReplyDto: {
-            /** @description The single public reply; goes live after admin moderation */
             body: string;
+            designId?: string;
         };
         ReportDto: {
             reason: string;
@@ -8008,6 +8098,13 @@ export interface components {
             note: string;
             /** @enum {string} */
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        WithdrawConsentResponse: {
+            /**
+             * @description `pending`: something could not be deleted yet; the retention sweep retries and a repeat of this call is safe.
+             * @enum {string}
+             */
+            purge: "done" | "pending";
         };
     };
     responses: never;
@@ -11835,6 +11932,53 @@ export interface operations {
             };
         };
     };
+    ObjectCropsController_putGen_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Integer 0-3: the quadrant of the view. */
+                "X-Crop-Azimuth-Bin": string;
+            };
+            path: {
+                roomId: string;
+                objectRef: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropStoredResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ObjectCropsController_put_v1: {
         parameters: {
             query?: never;
@@ -13934,7 +14078,7 @@ export interface operations {
             };
         };
     };
-    UsersController_withdrawCapture_v1: {
+    ConsentsController_withdrawCapture_v1: {
         parameters: {
             query?: never;
             header?: never;
@@ -13948,6 +14092,88 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConsentsController_grant_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case-insensitive. */
+                type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantConsentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantedConsentResponse"];
+                };
+            };
+            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description CONSENT_PREREQUISITE: OBJECT_PHOTOS needs DETECTOR, OBJECT_PHOTOS_GEN needs OBJECT_PHOTOS. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConsentsController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Case-insensitive. */
+                type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithdrawConsentResponse"];
+                };
             };
             default: {
                 headers: {

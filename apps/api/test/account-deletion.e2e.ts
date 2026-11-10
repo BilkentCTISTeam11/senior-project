@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type RoomDocument } from '@keyif/scene-schema';
+import { grantConsents } from './helpers/consents';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
 import { ObjectCropsService } from '../src/capture/object-crops.service';
 import { PrivateStorageService } from '../src/storage/private-storage.service';
@@ -44,6 +45,7 @@ describe('account deletion', () => {
     const row = await t.prisma.user.update({ where: { email: u.email }, data: { features: ['ROOM_DETECTOR'] } });
     users.push(row.id);
     await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    await grantConsents(t, u.accessToken); // M9-3b: DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN
     const rooms: { id: string; objectRef: string; glb: string }[] = [];
     for (let i = 0; i < roomCount; i++) {
       const res = await t.http().post('/api/v1/rooms/capture').set(bearer(u.accessToken)).send(capture).expect(201);
@@ -65,7 +67,8 @@ describe('account deletion', () => {
 
   const cropState = async (userId: string) => ({ rows: await t.prisma.roomObjectCrop.count({ where: { userId } }), objects: (await priv.list(`u/${userId}/rooms/`)).length });
   const del = (token: string, password: string) => t.http().post('/api/v1/users/me/delete').set(bearer(token)).send({ password });
-  const evidenceOf = (userId: string) => t.prisma.consentEvidence.findMany({ where: { userHash: { in: evidence.userHashes(userId) } }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
+  // The account() helper grants the consents through the API (grant evidence); the deletion flow's own events are what these tests read.
+  const evidenceOf = (userId: string) => t.prisma.consentEvidence.findMany({ where: { userHash: { in: evidence.userHashes(userId) }, event: { not: 'grant' } }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
 
   beforeAll(async () => {
     await assertE2eTarget(process.env, 'suite'); // this suite runs the unscoped hard-delete job: isolated target or CI only

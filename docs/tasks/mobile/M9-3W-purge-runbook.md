@@ -69,3 +69,19 @@ loads `apps/api/test/m9-e2e.env`: DB `keyif_m9_e2e`, Redis DB 12, buckets `keyif
 `node test/run-e2e-m9.cjs --migrate` runs `prisma migrate deploy` against that DB only. A guard (`test/helpers/e2e-guard.ts`, in
 the global setup and in `createTestApp`) refuses any target whose database does not end in `_e2e`, whose buckets do not end in
 `-e2e` / `-e2e-private`, or that does not use Redis DB 12. `apps/api/.env` (dev) is never changed.
+
+
+## Before DETECTOR_CONSENT_ENFORCED is turned on for an environment (M9-3b)
+
+`DETECTOR_CONSENT_ENFORCED` is false in development (the gates log and allow) and true by default when `NODE_ENV=production`
+(set it explicitly to `false` to override). While it was off, crops and generated models could be stored without an
+OBJECT_PHOTOS / OBJECT_PHOTOS_GEN row. Before flipping it on for a live environment (and after taking a manual backup):
+
+1. Run the read-only audit (it deletes nothing): `DATABASE_URL=... pnpm --filter @keyif/api consent:audit --expect-database NAME --list`.
+2. For every account it lists, decide with the owner, then purge with `purge:user` (dry run first, then `--yes`), or ask the
+   person for consent in the app.
+3. Only then switch enforcement on. Afterwards the retention sweep removes rows of accounts that withdraw a consent.
+
+Sending crops to fal.ai is fail-closed regardless of the flag: `tools/m9-match` (`gen run`, `gen watch`) re-reads the crop owner's
+OBJECT_PHOTOS_GEN row before every upload and submit and refuses (counting the refusals) when it is not current. The API never
+calls fal.ai.

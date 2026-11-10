@@ -57,7 +57,7 @@ def cmd_enhance(a, plan: dict, *, out=print) -> int:
     return 0
 
 
-def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, s3=None, write_conn=None, ledger=None, out=print, sleep=time.sleep, clock=time.time) -> int:
+def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, gen_consent=None, s3=None, write_conn=None, ledger=None, out=print, sleep=time.sleep, clock=time.time) -> int:
     sub = a.gen_cmd
     variant = getattr(a, "variant", "") or ""
     if sub == "watch":
@@ -116,7 +116,7 @@ def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, s3=None, write_
             return 0
         client = client or FalClient(load_key())
         crop_source = crop_source or roomdata.S3Reader.from_env_file()
-        runner = Runner(a.room, plan, client=client, ledger=ledger, crop_source=crop_source, retry=retry, variant=variant, workers=a.workers, out=out, sleep=sleep, clock=clock)
+        runner = Runner(a.room, plan, client=client, ledger=ledger, crop_source=crop_source, gen_consent=gen_consent or roomdata.gen_consent_checker(a.room_dsn), retry=retry, variant=variant, workers=a.workers, out=out, sleep=sleep, clock=clock)
         res = run_plan(runner, calls)
         for r in res:
             out(f"  {r['object_id'][:8]} {r['endpoint']}: {r['status']}" + (f" ({r['error']})" if r.get("error") else ""))

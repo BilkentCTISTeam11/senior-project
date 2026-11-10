@@ -10,6 +10,7 @@ import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 
 /** Task 61-H: a room edit that puts anything above the ceiling is refused (doors/windows, every design's products). */
@@ -95,6 +96,7 @@ beforeEach(async () => {
       { provide: PrismaService, useValue: prisma },
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: { isCurrent: vi.fn(async () => true), required: vi.fn(() => 1) } },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: { add: vi.fn() } },
       { provide: DesignsService, useValue: { catalogFor } },
       { provide: ObjectCropsService, useValue: { purgeRoomBestEffort: vi.fn() } },

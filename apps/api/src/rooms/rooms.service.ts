@@ -50,6 +50,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ObjectCropsService } from '../capture/object-crops.service';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
@@ -121,6 +122,7 @@ export class RoomsService {
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly designs: DesignsService,
     private readonly objectCrops: ObjectCropsService,
+    private readonly consentState: ConsentStateService,
     // M9-1c: builds generatedModel.url on the way out. Optional so positional test/dev constructions keep working.
     @Optional() private readonly storage?: StorageService,
   ) {}
@@ -223,15 +225,25 @@ export class RoomsService {
       if (!current && consentVersion < this.requiredConsentVersion) {
         throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
       }
+      // M9-3b tripwire (§3.2, SHOULD 5; M9-2 §4.2: a detection never fails a scan). A detector box needs the DETECTOR consent. Without
+      // it (and only while DETECTOR_CONSENT_ENFORCED) the DETECTOR boxes are dropped from the payload and counted, and the room is
+      // saved without them; with enforcement off the gap is only counted and logged. Not a server guarantee: a modified client can
+      // send the same boxes as MANUAL. It catches bugs of our own client, nothing more.
+      let capturedObjects = dto.capturedObjects;
+      const detected = capturedObjects.filter((o) => o.source === 'DETECTOR').length;
+      if (detected > 0 && !(await this.consentState.allows(userId, 'DETECTOR', tx))) {
+        capturedObjects = capturedObjects.filter((o) => o.source !== 'DETECTOR');
+        this.consentState.count('detector_boxes_stripped', 'DETECTOR', detected);
+      }
       const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
       const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
-      if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+      if ((dto.surfaceColors !== undefined || capturedObjects.some((o) => o.colorHex !== undefined))
         && effective < CAPTURE_COLOR_CONSENT_VERSION) {
         throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), capturedObjects, tx, dto.surfaceColors);
       if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });

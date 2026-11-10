@@ -156,7 +156,7 @@ class Stages:
         self.t = now
 
 
-def process_room(cand: Candidate, a, *, conn, ledger, dry_run: bool, client=None, client_factory=None, crops=None, crops_factory=None, write_conn=None, s3=None,
+def process_room(cand: Candidate, a, *, conn, ledger, dry_run: bool, gen_consent=None, client=None, client_factory=None, crops=None, crops_factory=None, write_conn=None, s3=None,
                  mask_fn=None, ctx="auto", out=print, sleep=time.sleep, clock=time.time, state: dict | None = None) -> dict:
     """One room, start to finish. Returns the room report (also written to <room>/watch-report.json unless dry-run)."""
     from .mvrun import fetch_views, flat_object, load_views, texture_sam_object
@@ -204,7 +204,7 @@ def process_room(cand: Candidate, a, *, conn, ledger, dry_run: bool, client=None
     if sam:
         if client is None:
             client = client_factory() if client_factory else _default_client()
-        runner = Runner(cand.room_id, plan, client=client, ledger=ledger, crop_source=crops, variant="v2", workers=4, out=out, sleep=sleep, clock=clock)
+        runner = Runner(cand.room_id, plan, client=client, ledger=ledger, crop_source=crops, gen_consent=gen_consent or roomdata.gen_consent_checker(a.room_dsn), variant="v2", workers=4, out=out, sleep=sleep, clock=clock)
         for o in sam:  # input v2 (light, upscale < 768 px, SAM 2.1 mask) one at a time: the local models are heavy
             try:
                 runner.ensure_input_v2(o["object_id"])

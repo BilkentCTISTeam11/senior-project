@@ -176,7 +176,7 @@ def run_watch(world, data_home, *, dry=False, conn=None, ledger=None, clock=None
     wc, s3, crops = WriteConn(json.loads(json.dumps(world.doc))), S3(), Crops(world)
     client = GlbClient(clock, world.model_glb)
     deps = dict(room_conn=conn, ledger=ledger or Ledger(data_home / "gen" / "ledger.jsonl", budget=50.0, now=clock), out=lines.append, clock=clock, sleep=clock.sleep,
-                client=client, crops=crops, write_conn=wc, s3=s3, mask_fn=silhouette_mask, ctx=None)
+                client=client, crops=crops, write_conn=wc, s3=s3, mask_fn=silhouette_mask, ctx=None, gen_consent=lambda room: True)
     deps.update(kw)
     rc = Wt.watch_once(args(dry_run=dry), **deps)
     return rc, lines, dict(conn=conn, wc=wc, s3=s3, crops=crops, client=client, clock=clock, ledger=deps["ledger"])
@@ -420,3 +420,11 @@ def test_views_without_fit_are_not_projected(tmp_path, monkeypatch):
     notes = []
     assert mvrun.load_views("r", {"object_id": "o", "views": [{"index": 0}]}, notes=notes) == []
     assert "fitApplied false" in notes[0]
+
+
+def test_watch_sends_nothing_to_fal_without_the_owners_gen_consent(world, data_home, fake_enhance):
+    """M9-3b BLOCK 2: a room whose owner has no current OBJECT_PHOTOS_GEN row: no upload, no submit, no spend, nothing placed."""
+    rc, lines, d = run_watch(world, data_home, gen_consent=lambda room: False)
+    assert d["client"].calls == []
+    assert d["ledger"].committed() == 0
+    assert any("consent refused" in x for x in lines)
