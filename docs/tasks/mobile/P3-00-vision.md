@@ -151,8 +151,8 @@ Status as of 2026-11-10 (done = built, committed, and the owner's phone test pas
 |---|---|---|
 | P3-0 | Data model: home / level / space graph with per-space elevation and connections ([spec](P3-0-home-model.md)); building/unit/voids are additive later. Today's rooms become one-room homes | **Done** (`90d8d1b7`). `HomeVoid` is not built |
 | P3-1 | Measurement spike on the owner's home: rooms per session, drift, thermal. Nothing leaves the phone | **Done**: probe and runs 1–3 ([results](P3-1-results.md)). The P3-1c exterior probe is built; no run result is recorded |
-| P3-2 | Multi-room capture (one session, `StructureBuilder`), save per room, door matching | **Partly.** Done: 2a–c, 2e, 2f0–f8, 2g a/b/c/f/g/h/i, 2h, 2i, 2k, 2l. Not built: 2d (validation doc), 2g-d (home door matching), 2g-e (web plan and kind label). Room quota is the interim rule (P3-2 §5.6) |
-| P3-3 | Home view: 2D plan and 3D dollhouse on phone and web; **plan-based onboarding** and My Rooms | **Partly.** Done: 3a (phone plan), 3b (web home page), 3c (dollhouse, web and phone). Not built: 3d (manual placement), 3e (onboarding; waits for the owner's decision Q7) |
+| P3-2 | Multi-room capture (one session, `StructureBuilder`), save per room, door matching | **Partly.** Done: 2a–c, 2e, 2f0–f8, 2g a/b/c/f/g/h/i, 2h, 2i, 2k, 2l. Not built: 2d (validation doc), 2g-d (home door matching), 2g-e (web plan and kind label). Room quota: a home counts as one unit, 30 rooms per home ([P3-quota-home.md](P3-quota-home.md), 2026-11-10) |
+| P3-3 | Home view: 2D plan and 3D dollhouse on phone and web; **plan-based onboarding** and My Rooms | **Partly.** Done: 3a (phone plan), 3b (web home page), 3c (dollhouse, web and phone), 3e (home overview: outside → level → room → editor, [spec](P3-3e-home-overview.md), owner decision 2026-11-10; furniture boxes e3 not built). Not built: 3d (manual placement) |
 | P3-4 | Open plan, zones, partitions, "separate room?" | Not started |
 | P3-5 | Resume later: relocalisation or snap at a shared door | Not started |
 | P3-6 | Levels and parametric stairs, voids, split levels (villa, duplex) | **Partly.** Done: 6a–h (stairs: straight, L, U, winders, spiral, helical; railings; stairwell opening; regulation check; live 3D preview; editor feedback). Not built: seeding a stair from the scan, double-height voids (`HomeVoid`) |
@@ -167,10 +167,12 @@ The golden corridor corpus (§3.7) and the performance budget (§4) are acceptan
 ## 9. Decisions
 ### Still open (2026-11-10)
 - **6. Image models.** Whether image models (SAM 3D) wait for M9's legal review. CON-12 applies.
-- **7. Onboarding scope** (from §5): whether onboarding means the introduction screens, the create-a-room routes, or
-  both. P3-3e waits for this.
 
 ### Decided
+- **7. Onboarding scope (owner, 2026-11-10):** neither introduction screens nor create-a-room routes: P3-3e is the home
+  overview from the owner's reference video, outside → level → room → editor ([P3-3e-home-overview.md](P3-3e-home-overview.md)).
+- **Room quota Q-A (owner, 2026-11-10):** a home counts as one unit, up to 30 rooms per home ([P3-quota-home.md](P3-quota-home.md)).
+
 Questions 1–5 and 8 were put to the owner in the presentation and decided on 2026-11-04; each outcome is in the
 "Decided (owner, 2026-11-04)" block below.
 1. Design scope: per room or per home. **Decided: all scopes.**
