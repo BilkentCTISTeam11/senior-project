@@ -67,7 +67,7 @@ export function FloorPlanView() {
       <svg
         data-testid="floor-plan"
         viewBox={vb}
-        className="size-full bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
+        className="size-full touch-none bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
         preserveAspectRatio="xMidYMid meet"
         style={{ fontFamily: 'inherit' }}
       >

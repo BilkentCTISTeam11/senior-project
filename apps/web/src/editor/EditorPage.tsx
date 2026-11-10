@@ -12,6 +12,7 @@ import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
+import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
@@ -29,6 +30,8 @@ export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
   const navigate = useNavigate();
+  // Task 65: the page does not zoom, scroll or rubber-band while the editor is open (restored on leaving).
+  useEditorGestureLock();
   const design = useDesign(designId);
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
