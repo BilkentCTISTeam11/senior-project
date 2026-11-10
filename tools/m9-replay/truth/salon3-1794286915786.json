@@ -1,0 +1,9 @@
+{
+  "scan": "salon3-1794286915786",
+  "source": "owner answers 2026-11-09 (counts) and 2026-11-10 (positions in this scan); cluster ids are prefixes of the clusterId in the raw scan",
+  "counts": {"decor.mirror": 1, "climate.air_conditioner": 1, "lighting.chandelier": 2, "lighting.spotlight": 16, "decor.plant": 15},
+  "clusters": {"decor.mirror": ["78c51184"], "climate.air_conditioner": ["34bed607"], "lighting.chandelier": ["4c820281", "40d91ce6"]},
+  "notFalse": "informational: 38916c50 (chandelier over the TV area: none there, only corner spots and plants), 96440a17 and 3ffae3eb (kitchen ceiling: 8 spots, no chandelier), 9a1cebf9 (mirror beside the TV: none)",
+  "notes": "kitchen: 8 of the 16 spots, 2 rugs, ceramic floor (salon parquet): floor-zone ground truth",
+  "deferred": ["lighting.spotlight (12 px at scan distance)", "decor.plant (C5)"]
+}
