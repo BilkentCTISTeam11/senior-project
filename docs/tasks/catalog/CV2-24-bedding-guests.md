@@ -1,6 +1,6 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B categories + soft-host rules, 66-C assets)
 
-Status: SPEC rev 2 (2026-11-10): owner answers recorded in §0a; they override the options and recommendations elsewhere. Docs only, not yet architect-reviewed. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
+Status: SPEC rev 3 (2026-11-10): owner decisions applied throughout; §0a is the decision log. Docs only, not yet architect-reviewed. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
 ClickUp: z8tj1hpghk (one tree) and z8tj1hpghp (seed and import). Owner request 2026-11-10 (via the editor window): like IKEA Kreativ, a bed
 carries separate bedding products that the user can select, replace or remove.
 Split: **66-A** editor UI ("Üzerindekiler" list, engine rules) belongs to the editor window and is NOT in this spec. **66-B** (categories and
@@ -18,21 +18,13 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
 ## 0a. Owner answers (2026-11-10, rev 2): decisions
 | # | Decision | Effect in this spec |
 |---|---|---|
-| S1 | The four leaves are **flat under `dekorasyon`, next to `kirlent`** (no group) | §2.1 as written; the `yatak-tekstili` alternative is dropped |
-| S2 | Undressed beds in **six sizes 90×190, 100×200, 120×200, 140×190, 160×200, 180×200**: 8 families × 6 = **48 beds** | §4.1 as written |
-| Q2 | `yorgan-nevresim` is **one product (duvet + cover) per mattress width** 90/100/120/140/160/180; `yatak-ortusu` follows the same per-width rule. **The editor auto-picks the fitting size** (E6 becomes a 66-A requirement) | §4.2: the per-width members are the plan (yorgan-nevresim 48, yatak-ortusu 24, bedding total 93); the sales-size fallback is dropped |
-| Q3 | **Yes**: `battaniye` also goes on `kanepe`, `moduler-kanepe`, `koltuk` and `berjer`; `cocuk-karyolasi` takes bedding | §3.1: the four sofa/armchair hosts are in the v2 file (v1 guests + `battaniye`, fraction unchanged) |
-| Q4 | **Tucked look in v1** (`drapeM` = 0, `bottom-centre` origin, no gate or engine change). The overhanging drape (E1/E2, `rest-plane` origin) is **round 2** | §4.2 and §4.5: no `rest-plane` rule in v1 |
-| Q5 | The owner sets the exact prices later; the §4.1 and §6 bands stay proposals | The price overlays are filled with the owner's figures before the freeze |
-
-**Dependency on CV2-22 (orchestrator agrees in principle; the CV2-22 author is told by the orchestrator, rev 2 in progress there):**
-- The four leaf rows are folded into CV2-22's frozen `catalog-cv222-tree-v1.json`. CV2-22's generator must accept SURFACE anchors and `dekorasyon` as an
-  existing-root parent, and its counts grow by 4 leaves, 4 rules and 4 gated slugs.
-- CV2-24 step 2 then adds only:
-  - the roles and canonical-leaf overlay rows (if CV2-22 does not generate them from the frozen file);
-  - the `textiles.throw` → `battaniye` mapping;
-  - the separate `catalog_soft_host_v2` migration, dated after CV2-22's M2.
-- If CV2-22 is not merged when 66-B must ship, use the standalone fallback in §2.2.
+| S1 | The four leaves are **flat under `dekorasyon`, next to `kirlent`** (no group) | §2.1 |
+| S2 | Undressed beds in **six sizes 90×190, 100×200, 120×200, 140×190, 160×200, 180×200**: 8 families × 6 = **48 beds** | §4.1 |
+| Q2 | `yorgan-nevresim` is **one product (duvet + cover) per mattress width** 90/100/120/140/160/180; `yatak-ortusu` follows the same per-width rule. **The editor auto-picks the fitting size** (66-A requirement R1) | §4.2, §5 |
+| Q3 | `battaniye` also goes on `kanepe`, `moduler-kanepe`, `koltuk` and `berjer`; `cocuk-karyolasi` takes bedding | §3.1 |
+| Q4 | **Tucked look in v1** (no geometry below the rest plane, `bottom-centre` origin, no gate or engine change). The overhanging drape is **round 2** | §4.2, §5 |
+| Q5 | The owner sets the exact prices later; the bands in §4.1 and §6 are proposals | §6 |
+| Orchestrator | The four leaf rows are **folded into CV2-22's frozen tree** (agreed in principle; the orchestrator informs the CV2-22 author, whose rev 2 is in progress) | §2.2 |
 
 ## 1. Verified facts (origin/main c4bd444f; file:line)
 
@@ -112,7 +104,7 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
 
 ## 2. Categories (66-B)
 
-### 2.1 New leaves (recommended: flat under `dekorasyon`, next to `kirlent`)
+### 2.1 New leaves (flat under `dekorasyon`, next to `kirlent`)
 | Slug | TR / EN | Parent (depth) | Sort | Anchors default / allowed | carries | accepts_recessed | Room types | Fixture | Importer price default (indicative, TRY) |
 |---|---|---|---|---|---|---|---|---|---|
 | `yastik` | Yastık / Pillows | `dekorasyon` (1) | 10 | SURFACE / SURFACE | false | false | BEDROOM, KIDS (+HOSPITALITY if CV2-22 M1 is in the release) | NONE | PIECE 350-1,800 |
@@ -122,27 +114,30 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
 
 - None of the new leaves is itself a soft host (soft host null). They are gated: hidden until ≥ 2 ACTIVE cards each. A SIZE family counts once, so every leaf
   ships with at least 2 families (section 4.3).
-- Why `dekorasyon`: it is already "Tekstil ve Dekor" and holds `kirlent`. Depth 1 keeps the leaves visible as mobile chips, and the CV2-22 generator needs no
-  group-under-existing-root generalisation. Alternative (owner question S1): a group `yatak-tekstili` (Yatak Tekstili / Bed Linen) under `dekorasyon` with the
-  four leaves at depth 2. That gives one tidy chip on mobile, but the leaves are reachable there only through the group chip.
+- `dekorasyon` is already "Tekstil ve Dekor" and holds `kirlent`. Depth 1 keeps the leaves visible as mobile chips, and the CV2-22 generator needs no
+  group-under-existing-root generalisation.
 - SURFACE only, not FLOOR: a pillow on the floor is a `kirlent` (minder). Because of `hostAcceptsGuest` (`softHost.ts:41-45`), bedding is also accepted on any
   `carriesItems` host (a duvet on a dining table). Restricting that is engine question E5.
 - Category-roles overlay row per leaf (in the CV2-22 overlay layer): `role: object`, `mounts: ['surface']`, `defaultMount: 'surface'`,
-  `originRules.surface['renoda-fixture'] = 'bottom-centre'` (or the rest-plane rule if E2 is accepted), `carriesItems: false`. No `abo` or `renoda-sam3d` rule:
+  `originRules.surface['renoda-fixture'] = 'bottom-centre'`, `carriesItems: false`. No `abo` or `renoda-sam3d` rule:
   no source exists.
 - Capture taxonomy: map the existing key `textiles.throw` → `battaniye` (it is unmapped today). No new capture keys (section 8).
 
-### 2.2 Migration placement — recommendation: fold into CV2-22
-- **Tree rows: fold the four leaves into CV2-22's frozen `catalog-cv222-tree-v1.json`** (same generator, same M2, same gate list and overlay layer, one release).
-  CV2-22 is still spec rev 1, so folding costs one table edit. Two small generator generalisations are needed and are tested in CV2-22's step 3:
-  1. SURFACE in anchors (SURFACE-only rules already exist on main);
-  2. `dekorasyon` in the existing-root preflight list.
-  Counts in CV2-22 become 28 categories / 20 rules / 28 gated slugs (`catalog-gated-cv222.json`).
-- **Soft-host change: a separate small migration** `<ts>_catalog_soft_host_v2` (section 3), dated after M2 in the same release. It is an existing-leaf rule
-  change, the same pattern as CV2-22 §4.3.
-- Fallback, if CV2-22 slips or the owner wants bedding first: a standalone `<ts>_catalog_cv224_tree` (own frozen `catalog-cv224-tree-v1.json`) built with the
-  same generalised generator. Whichever lands first carries the generator generalisation, and the other rebases on it. **Decision for the orchestrator before
-  CV2-22 step 3 starts**; the CV2-22 window must be told either way.
+### 2.2 Migration placement: folded into CV2-22
+- **Tree rows:** the four leaves go into CV2-22's frozen `catalog-cv222-tree-v1.json`. They share its generator, its M2 migration, its gate list
+  (`catalog-gated-cv222.json`) and its overlay layer (`category-roles-cv222.json`, `canonical-leaves-cv222.json`, `seed-import-defaults-cv222.json`), and ship in
+  the same release.
+- **Requirements on CV2-22** (the orchestrator passes them to its author):
+  1. SURFACE allowed in the generator's anchors (SURFACE-only rules already exist on main);
+  2. `dekorasyon` in the existing-root preflight list;
+  3. counts +4 categories, +4 rules, +4 gated slugs;
+  4. the capture remap `textiles.throw` → `battaniye`.
+  Generator tests for (1) and (2) belong to CV2-22's step 3.
+- **Soft-host change:** a separate small migration `<ts>_catalog_soft_host_v2` (§3), dated after CV2-22's M2 in the same release. It is an existing-leaf rule
+  change (the pattern of CV2-22 §4.3), and it is owned by this spec.
+- **What CV2-24 step 2 delivers:**
+  - the soft-host v2 frozen file, generator, migration, seed merge and tests;
+  - a cross-check test that the four leaves in the CV2-22 frozen tree match §2.1 exactly.
 
 ## 3. Soft-host rules v2 (66-B)
 
@@ -163,7 +158,7 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
   }
 }
 ```
-- Owner Q3 (rev 2): a throw also goes on sofas and armchairs. The fractions are unchanged.
+- A throw also goes on sofas and armchairs (Q3); their fractions are unchanged.
 - The B2 throw has to look right on a seat as well. The fit matrix (§4.6) adds one ABO `kanepe` and one ABO `koltuk`.
 - `ranza` and `besik` are excluded: a bunk bed has two decks with no single seat plane, and crib bedding (60×120) is a separate size class.
 - The seat fraction stays 0.45. Its meaning stays "the mattress top". Every bedding item rests on that plane (section 3.3).
@@ -217,7 +212,7 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
   - metal: siyah, beyaz;
   - döşemeli: adaçayı yeşili.
 - **Sizes** (mattress W × L, cm), one SIZE family per style × colour: **90×190, 100×200, 120×200, 140×190, 160×200, 180×200** (default 160×200). 8 × 6 =
-  **48 products**. Owner question S2 can reduce this.
+  **48 products**.
 - **Mattress:** bare, quilted ticking (damask-like synthesised pattern, piped edge, light sheen), 22–25 cm visible, top at 0.48–0.55 m. **Nothing on top.**
 - **Seat-plane constraint** (asserted per receipt): `mattressTopY` = 0.45 × H ± 0.01 with 0.6 ≤ H ≤ 1.3. For example, top 0.52 → H = 1.156. The headboard
   height is derived from this, not chosen freely.
@@ -225,7 +220,7 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
 - **Receipt `measured`:** outer {w, h, d}, `mattress {w, l, topY, x0, z0, z1}`, `seatFractionError`, triangles. The mattress box is also written to the product
   description dims (e.g. "Yatak ölçüsü 160×200 cm").
 - **Budgets:** ≤ 25 000 triangles (never simplified on mobile); base colour 2048, ORM and normal 1024; ≤ 6 MB.
-- **Prices** (owner sets; proposed bands, TRY, mattress included, multiples of 50):
+- **Prices** (the owner sets the exact prices; proposed bands, TRY, mattress included, multiples of 50):
 
   | Size | Band |
   |---|---|
@@ -237,47 +232,40 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
   Within a family, price rises with size. Baza-kapitone and ahşap are at the top of the band, metal at the bottom.
 
 ### 4.2 Wave B2 — bedding, `gen_bedding.py` (new; reuses `gen_textile.py`'s texture synthesis, sheen and determinism, and `gen_common.py`)
-**Drape model.** Parametric and deterministic, like the approved curtain fold model. Cloth simulation is not used: it is not byte-reproducible enough for the
-double-run gate. A Blender cloth sim may be used once, offline, as a visual reference to tune the parameters.
-- **Top layer:** a rounded slab with quilt puff, a stitch-channel normal map and edge roll radius = thickness / 2.
-- **Side skirt:** a curve from the mattress edge down to `drapeM`. It hugs the mattress side within a 0.8–1.5 cm gap, carries seeded ripple folds (period and
-  amplitude jitter per assetId), and has a slight outward flare at the hem.
+**Shape model: tucked look (v1).**
+- Parametric and deterministic, like the approved curtain fold model. Cloth simulation is not used: it is not byte-reproducible enough for the double-run gate.
+- **Duvet and bedspread:**
+  - a top layer: a rounded slab with quilt puff (duvet 4–6 cm, bedspread ≤ 1.2 cm), a stitch-channel normal map and an edge roll of radius = thickness / 2;
+  - the edges are tucked: rolled down and under the top layer, with seeded ripples (period and amplitude jitter per assetId);
+  - **no geometry below the rest plane** (min y = 0).
+- **Pillow:** a squashed superellipsoid with corner pinch and a seam.
+- **Throw:** a folded slab (three layers) with a soft fold edge.
 
-**Engine-fit constraints (they hold whatever E1/E2 decide):**
-- Outer footprint ≤ nominal mattress W + 2 × 1.5 cm and ≤ L + 1.5 cm. The frame is wider than or equal to the mattress, so this fits the existing 2 cm
-  overhang (`surfaceSupport.ts:4,126-133`).
-- **Origin:**
-  - If E2 is accepted, a new origin rule `rest-plane`: origin at the underside of the top layer at its centre, the skirt down to y = −`drapeM`, and the receipt
-    records `drapeM`.
-  - Otherwise `bottom-centre` with `drapeM` = 0. This is the "tucked" look: the skirt is folded under the top layer and no geometry is below the rest plane.
-  - The generator supports both. The params file chooses, and the frozen run uses whatever the architect and 66-A accept. **Default for the first run:
-    `drapeM` = 0 (tucked)**, because it needs no engine or gate change.
-- **Visibility test:** the skirt must not show below the mattress bottom on the smallest bed in the band (`drapeM` ≤ visible mattress height − 2 cm).
+**Engine-fit constraints** (they hold on the current engine, with no change):
+- Outer footprint ≤ mattress W + 2 × 1.5 cm and ≤ L + 1.5 cm. The frame is wider than or equal to the mattress, so this is inside the 2 cm overhang
+  (`surfaceSupport.ts:4,126-133`).
+- Origin `bottom-centre` (x and z centred on the footprint, min y = 0 at the rest plane), the same rule the gate already applies to SURFACE mounts.
+- Receipt `measured`: outer {w, h, d}, `nominalMattress {w, l}`, `thickness`, triangles.
 
 **Products** (colourways shared across `yastik` and `yorgan-nevresim`, so matching sets exist; no brand designs):
 
-| Leaf | Looks × colours | Sizes (SIZE family members) | Count |
+| Leaf | Looks × colours | SIZE family members | Count |
 |---|---|---|---|
-| `yorgan-nevresim` (duvet in a cover; product = yorgan + nevresim, see Q2) | ranforce düz: beyaz, gri, bej, toz pembe; pamuk saten: ekru, antrasit; çizgili: lacivert-beyaz; keten-look: haki | **Tek** (built for a 100×200 mattress, fit band 90–120), **Çift** (built for 160×200, band 140–160), **King** (built for 180×200, band 180) | 8 × 3 = 24 |
+| `yorgan-nevresim` (one product = duvet + cover) | ranforce düz: beyaz, gri, bej, toz pembe; pamuk saten: ekru, antrasit; çizgili: lacivert-beyaz; keten-look: haki | one per mattress width **90, 100, 120, 140, 160, 180** (length 200; default 160) | 8 × 6 = 48 |
 | `yastik` (50×70, lying flat, in a pillowcase of the same colourways) | same 8 colourways | **1 adet** (50×70), **2'li** (two pillows side by side, 105×70) | 8 × 2 = 16 |
-| `yatak-ortusu` (pike / kapitone, thickness ≤ 1.2 cm, covers the whole top) | waffle pike: beyaz, ekru; kapitone: gri, mavi | **Tek** (band 90–120), **Çift** (band 140–180) | 4 × 2 = 8 |
-| `battaniye` (throw 130×170 folded in three across the foot: ~130 × 57 × 4 cm) | örgü (knit cable normal map): krem, gri, hardal; peluş: antrasit; müslin: bej | one size; standalone products | 5 |
+| `yatak-ortusu` (pike / kapitone, ≤ 1.2 cm, covers the whole top) | waffle pike: beyaz, ekru; kapitone: gri, mavi | one per mattress width **90, 100, 120, 140, 160, 180** (length 200; default 160) | 4 × 6 = 24 |
+| `battaniye` (throw 130×170 folded in three: ~130 × 57 × 4 cm; on a bed across the foot, on a sofa or armchair on the seat) | örgü (knit cable normal map): krem, gri, hardal; peluş: antrasit; müslin: bej | one size; standalone products | 5 |
 
-Total **53 products**.
+Total **93 products**.
 
-**One duvet across widths (no `ITEM_PARAMS`):**
-- One rigid GLB per sales size. Each is modelled for the **widest mattress of its band** (Tek → 120, Çift → 160, King → 180), so that it never overhangs the frame
-  of any bed in its band.
-- On a narrower mattress the top layer is wider than the mattress, so the skirt hangs further out. Footprint check: the Tek duvet (120 + 3 = 1.23 m) on a 90 bed
-  whose frame is ≥ 0.90 is **refused** (1.23 > 0.90 + 0.04).
-- **Recommended fix, kept consistent with the engine:** members per **mattress width**, not per sales size, for the duvet and the bedspread: 90, 100, 120, 140,
-  160, 180 (length 200; on a 190 bed the duvet lies 10 cm short of the head, which is invisible under the pillow zone).
-  - Each member is named by the Turkish sales size it corresponds to, e.g. `Ranforce Nevresim + Yorgan, Gri — Çift kişilik (160×200 yatak)`.
-  - This raises `yorgan-nevresim` to 8 × 6 = **48** and `yatak-ortusu` to 4 × 6 = **24** (bedding total **93**).
-  - The fallback with fewer products (sales sizes, built for the narrowest width of the band) leaves the duvet visibly narrow on the wider beds. The owner
-    chooses (Q2).
-- **Editor (E6):** when a bedding item is dropped on or carried to a bed, auto-pick the family member whose width fits the host (the largest member with outer
-  width ≤ host bbox width + 0.04). When the bed is replaced with another width, the guest swaps to the fitting member or is reported.
+**Width fit:**
+- Each duvet and bedspread member is modelled for exactly its mattress width. Names carry the Turkish sales size and the width, e.g.
+  `Ranforce Nevresim + Yorgan, Gri — Çift kişilik (160×200 yatak)`.
+- On a 190 bed (90×190, 140×190) the 200 member lies 10 cm short at the head, where the pillows are.
+- Engine behaviour today: a member wider than the bed bbox + 4 cm is refused. A narrower member is accepted and simply looks small.
+- **The editor auto-picks the fitting member** (66-A requirement R1, §5). On drop, set placement and bed replacement, it takes the largest member whose outer
+  width ≤ host bbox width + 0.04 m. If none fits, the item is refused with a notice.
+- The receipt records `nominalMattress.w`, so the editor can match by data rather than by name.
 
 **Materials and budgets:**
 - Opaque fabric with `KHR_materials_sheen` (satin and peluş higher, ranforce low), baked base colour + ORM + normal, tileable numpy synthesis (as `gen_textile.py`).
@@ -293,8 +281,7 @@ Every leaf has ≥ 2 cards (families or standalone products) at the first ACTIVE
 - `yatak` +8 families.
 
 ### 4.4 Wave B3 — dressed SETS (bundles)
-- **Constraint:** no duplicate members (`schema.prisma:1016`), hence the `2'li` pillow product. A quantity on `BundleMember` is the alternative; it is a schema,
-  API and `addBundle` change and is not proposed.
+- **Constraint:** no duplicate members (`schema.prisma:1016`), hence the `2'li` pillow product (bundle quantities are out of scope, §9).
 - **Sets** (vendor `renoda-studyo`, category `yatak`, `isBundle` true, product key `renoda-fixture:set-<bed>-<bedding>`). 6 proposed:
 
   | Set | Bed | Duvet | Pillows | Throw |
@@ -317,17 +304,16 @@ Every leaf has ≥ 2 cards (families or standalone products) at the first ACTIVE
   member price later).
 - **Image:** the B2 render of the dressed set (studio + room). No GLB (`has3d` via `isBundle`, `products.service.ts:250`).
 - **Import:** a small frozen `bundle-sets-cv224-b3.json` plus an idempotent bundle step in the delta (upsert the bundle product and members, price check,
-  rollback deletes only these bundles). Members must already be ACTIVE (B1 and B2 live). The alternative, manual creation in the vendor UI as `renoda-studyo`,
-  is rejected (not reproducible, no rollback).
+  rollback deletes only these bundles). Members must already be ACTIVE (B1 and B2 live). The sets are not
+  created by hand in the vendor UI (that would not be reproducible and has no rollback).
 
-### 4.5 Import path — recommendation: path B, new set kind `object`
+### 4.5 Import path: path B, new set kind `object`
 - Extend `OPENING_SETS` with `b1: {kind: 'object', categories: ['yatak'], mount: 'floor', familyAxis: 'SIZE', …}` and
   `b2: {kind: 'object', categories: ['yastik','yorgan-nevresim','yatak-ortusu','battaniye'], mount: 'surface', …}`.
 - An `object`-kind record carries no opening block. It passes the gate natively (role `object`, `category-roles` row and origin rule; `gate.ts:292-299,421`), so
-  no `role_unsupported` lift is needed. If E2 is accepted, the gate gains the `rest-plane` origin rule for the four bedding leaves only (an allowlist, as
-  `TEXTILE_ORIGIN_RULES`).
+  no `role_unsupported` lift and no new origin rule is needed.
 - Descriptors: an own `object` branch in `opening-descriptors.ts`. `OPENING_KIND_CATEGORY` gains `bed → yatak` and the four bedding kinds.
-- Path A (`object-import.ts`) stays spot-specific. Architect question A1: confirm path B, or argue for path A with evidence.
+- Path A (`object-import.ts`) stays spot-specific and is not used. The architect checks this choice against path A with evidence (review item A1).
 - Pins of g1a/g1b/g2a/g3a stay byte-identical (tested as in g3a).
 - **Canaries:** B1 `yatak-baza-kapitone-gri-160x200`, B2 `yorgan-nevresim-ranforce-gri-160`, B3 set 1.
 
@@ -338,8 +324,10 @@ Every leaf has ≥ 2 cards (families or standalone products) at the first ACTIVE
     deterministic.
 - **Per wave:**
   - a contact sheet;
-  - for B2, a **fit matrix**: every duvet and bedspread member on every bed width 90…180, plus one ABO tall bed and one ABO low bed with their 0.45 / 0.9
-    plane, so float or sink is visible.
+  - for B2, a **fit matrix**:
+    - every duvet and bedspread member on its own width and on the next-wider width (the auto-pick boundary);
+    - one ABO tall bed and one ABO low bed at their 0.45 / 0.9 plane, so float or sink is visible;
+    - the throw on one ABO `kanepe` and one ABO `koltuk`.
 - An owner approval page is published as an Artifact, like the CV2-16g review page. Prototype renders of 1 bed and 1 duvet, pillow and throw come first, for an
   early look check before the full run.
 
@@ -351,40 +339,44 @@ Every leaf has ≥ 2 cards (families or standalone products) at the first ACTIVE
 
 B1 can go live before the categories (`yatak` exists). B2 needs the 66-B release live (leaves + soft host v2). B3 needs B1 + B2 ACTIVE.
 
-## 5. Engine questions for the editor window (66-A answers; this spec follows)
-- **E1 Overhang.** `SURFACE_OVERHANG` 0.02 m (`surfaceSupport.ts:4`) refuses wider guests; supportGuest/clamp cannot rescue them (§1.1). The assets keep the
-  outer footprint ≤ mattress + 1.5 cm per side, and the frame is wider than or equal to the mattress, so v1 needs no change. Is a per-category allowance wanted
-  for bedspreads that drape over a wider frame (later)?
-- **E2 Rest-plane origin.** Accept guests whose geometry hangs below the seat plane (origin at the rest plane, min y = −drapeM; gate rule `rest-plane` for the
-  bedding leaves)? Does anything use the product height of a SURFACE guest in a way that breaks (too-tall, collision)? Without it, v1 ships "tucked" (drapeM 0).
-- **E3 Layering.** There is no stacking rule. `surfaceSpot` ignores siblings, so a second guest lands on the first (`surfacePlacement.ts:75-112`). Proposed: a
-  bedding layer order (bedspread/duvet 0, throw 1, pillow 2): a higher-layer guest dropped over a lower-layer sibling rests at `seat + lower.thickness`
-  (valid, since y ∈ seat range), and the pair is exempt from the `surface-guests` ITEM_OVERLAP warning (`validation.ts:1218-1234`), like `wallPairLayered`. No
-  nesting (`editor.surface.nested`, `surfaceBindings.ts:30-31`).
-- **E4 Spot choice.** For a bedding guest on a bed, place it by category: duvet foot-aligned, pillow head zone, throw at the foot (instead of centre-first), so
+## 5. Engine requirements and questions for the editor window (66-A; this spec follows its answers)
+**Requirement**
+- **R1 Width fit (owner Q2).** Auto-pick the fitting SIZE member of `yorgan-nevresim` and `yatak-ortusu` on drop, bundle placement, replace and bed swap
+  (`carryGuests`, `surfacePlacement.ts:36`). Refuse with a notice when no member fits. Replace must check `hostAcceptsGuest` (66-A is fixing this).
+
+**Questions**
+- **E3 Layering.** There is no stacking rule. `surfaceSpot` ignores siblings, so a second guest lands on the first (`surfacePlacement.ts:75-112`), and validation
+  has only the WARNING `ITEM_OVERLAP` `surface-guests` (`validation.ts:1218-1234`). Proposed:
+  - a bedding layer order (bedspread/duvet 0, throw 1, pillow 2);
+  - a higher-layer guest dropped over a lower-layer sibling rests at `seat + lower.thickness` (valid, since y is in the seat range);
+  - the pair is exempt from the warning, like `wallPairLayered`;
+  - no nesting (`editor.surface.nested`, `surfaceBindings.ts:30-31`).
+- **E4 Spot choice.** For a bedding guest on a bed, place it by category (duvet foot-aligned, pillow head zone, throw at the foot) instead of centre-first, so
   that the default arrangement is disjoint.
-- **E5 Hosts.** Should the bedding leaves be "soft-host-only guests" (refused on `carriesItems` tables and dressers)? Today `hostAcceptsGuest` accepts them
+- **E5 Hosts.** Should duvet and bedspread be "soft-host-only guests" (refused on `carriesItems` tables and dressers)? Today `hostAcceptsGuest` accepts them
   everywhere (`softHost.ts:41-45`). Recommendation: yes for duvet and bedspread; pillow and throw everywhere.
-- **E6 Width fit.** Auto-pick the fitting SIZE member on drop, replace and bed swap (`carryGuests`, `surfacePlacement.ts:36`), and refuse with a notice when no
-  member fits. Replace must check `hostAcceptsGuest` (66-A is fixing this).
-- **E7 ABO plane accuracy.** 0.45 × H is approximate on ABO beds, and beds above 1.3 m take no guests. Follow-ups: the heightMap seat, or a per-product seat
+- **E7 ABO plane accuracy.** 0.45 × H is approximate on ABO beds, and beds above 1.3 m take no guests. Follow-ups: a heightMap seat or a per-product seat
   override. Step 1 measures the error.
-- **E8 Public cards.** The soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions must use the editor batch or a
+- **E8 Public cards.** The soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions use the editor batch or a
   server-side filter.
 
+**Round 2 (owner Q4; not in v1):** an overhanging drape. It needs:
+- a per-category overhang allowance beyond `SURFACE_OVERHANG` 0.02 m (`surfaceSupport.ts:4`; supportGuest and clamp cannot rescue a wider guest);
+- a rest-plane origin with geometry below the seat plane, plus its gate rule.
+
 ## 6. Pricing
-The owner sets every price before the freeze; it is edited in the price overlays (`seed-import-defaults-bedding-b2.json`, `-beds-b1.json`). Proposed bands
+The owner sets every exact price before the freeze, in the price overlays (`seed-import-defaults-bedding-b2.json`, `-beds-b1.json`). Proposed bands
 (TRY, multiples of 50, 2026 Turkish retail):
 
 | Product | Band |
 |---|---|
 | yastık 1 adet | 350-900 |
 | yastık 2'li | 650-1,600 |
-| yorgan + nevresim, tek 90-120 | 1,500-3,500 |
-| yorgan + nevresim, çift 140-160 | 2,200-5,000 |
+| yorgan + nevresim, 90-120 | 1,500-3,500 |
+| yorgan + nevresim, 140-160 | 2,200-5,000 |
 | yorgan + nevresim, 180 | 2,800-6,500 |
-| yatak örtüsü, tek | 700-1,800 |
-| yatak örtüsü, çift | 1,000-3,500 |
+| yatak örtüsü, 90-120 | 700-1,800 |
+| yatak örtüsü, 140-180 | 1,000-3,500 |
 | battaniye / şal | 500-2,500 |
 | beds | section 4.1 |
 | sets | sum of the members |
@@ -394,17 +386,17 @@ Within a family the price rises with width; satin and peluş sit above ranforce 
 ## 7. Step split with acceptance
 | Step | Content | Size | Acceptance |
 |---|---|---|---|
-| 0 | Architect review of this spec (+ CV2-22 coordination decision §2.2); 66-A answers E1–E8 | S | written review; E2/E3 decided |
+| 0 | Architect review of this spec; 66-A confirms R1 and answers E3–E8; CV2-22 rev 2 carries the §2.2 requirements | S | written review; R1 accepted; E3 decided |
 | 1 | **Bed audit** (no writes): every live/seed `yatak`/`ranza` product classified dressed / bare mattress / frame-only / not-a-bed from thumbnails + GLB top-profile (height-map tool), plus the seat-plane error vs 0.45·H and the out-of-band (H > 1.3) list; orientation convention check | S | table in `CV2-24-bed-audit.md`; owner sees the not-a-bed list (e.g. `B07H8PWFFS`) |
-| 2 | 66-B: tree rows folded into CV2-22 (or the fallback file), roles/leaves overlay rows, `textiles.throw` → `battaniye`, soft-host v2 frozen file + generator + migration + seed merge + tests | M | CV2-22 §8 S1–S6 green; v1 files byte-identical; v2 guard: admin-edited `yatak` rule kept with NOTICE; second deploy no-op; scratch-DB seed equals the post-migration state; scene-engine test: a `yorgan-nevresim` guest is accepted on `yatak` and `cocuk-karyolasi` and refused on `ranza` |
+| 2 | 66-B (after CV2-22 step 3): soft-host v2 frozen file + generator + migration + seed merge + tests; cross-check of the four leaves in the CV2-22 frozen tree | M | CV2-22 §8 S1–S6 green; v1 files byte-identical; v2 guard: admin-edited `yatak` rule kept with NOTICE; second deploy no-op; scratch-DB seed equals the post-migration state; scene-engine test: a `yorgan-nevresim` guest is accepted on `yatak` and `cocuk-karyolasi` and refused on `ranza`; a `battaniye` guest is accepted on `kanepe` |
 | 3 | B1 `gen_bed.py` + params + tests + prototype renders → owner look approval | M | pytest determinism, bounds, seat-fraction ≤ 1 cm, budgets; owner OK on the page |
-| 4 | B2 `gen_bedding.py` + params + tests + prototypes + fit matrix → owner approval | M | pytest determinism, footprint ≤ mattress + 3 cm, drape visibility, no glass names, budgets; owner OK |
-| 5 | Import path B `object` kind: registry b1/b2, descriptors, gate (rest-plane only if E2), overlays, pins null; worker scratch DB plan/apply/rollback | M | catalog-manifest/worker tests as in g3a; g1a/g1b/g2a/g3a pins unchanged |
+| 4 | B2 `gen_bedding.py` + params + tests + prototypes + fit matrix → owner approval | M | pytest determinism, footprint ≤ mattress + 3 cm, min y = 0 (tucked), no glass names, budgets; owner OK |
+| 5 | Import path B `object` kind: registry b1/b2, descriptors, overlays, pins null; worker scratch DB plan/apply/rollback | M | catalog-manifest/worker tests as in g3a; g1a/g1b/g2a/g3a pins unchanged |
 | 6 | Server double run + Mac freeze + pins for B1, then B2 | S | 0 sha differences; verify `--freeze` admissible, 0 blockers |
 | 7 | B3 bundle data + bundle step + `addBundle` fixture test | S | six sets place all-or-nothing on a test room; price = sum enforced; rollback leaves members |
 | 8 | Live (each an owner go): 66-B release, then B1, B2, B3 per runbook | — | canaries ACTIVE after glance; leaves become visible at ≥ 2 cards |
 
-Order: 0 → (1 ∥ 2 ∥ 3) → 4 (needs 3's bed builder) → 5 → 6 → 7 → 8. Reviewers:
+Order: 0 → (1 ∥ 2 after CV2-22 step 3 ∥ 3) → 4 (needs 3's bed builder) → 5 → 6 → 7 → 8. Reviewers:
 - architect: spec, step 2 generator, step 5 path;
 - code: all steps;
 - API/security: step 2 (migrations) and step 7;
@@ -421,6 +413,7 @@ Order: 0 → (1 ∥ 2 ∥ 3) → 4 (needs 3's bed builder) → 5 → 6 → 7 →
 ## 9. Out of scope
 - The editor UI and engine changes (66-A).
 - Stretch duvets (`ITEM_PARAMS`).
+- Overhanging drape (round 2, §5).
 - Crib and bunk-bed bedding.
 - Sheets (çarşaf) as separate products.
 - Duvet inserts without a cover.
@@ -428,15 +421,5 @@ Order: 0 → (1 ∥ 2 ∥ 3) → 4 (needs 3's bed builder) → 5 → 6 → 7 →
 - Re-categorising ABO decorative pillows.
 - Changes to dressed ABO beds.
 
-## 10. Owner questions (Turkish, with recommendations): ANSWERED 2026-11-10, see §0a (S1 düz liste; S2/Q2 altı ölçü; Q3 evet; Q4 sıkıştırılmış görünüm; Q5 fiyatlar sonra)
-- **S1 — Kategori yeri.** Dört yeni kategori "Tekstil ve Dekor" altında, Kırlent'in yanında düz liste olsun (öneri). Alternatif: aynı kökte tek bir
-  "Yatak Tekstili" grubu, dördü onun altında; mobilde tek çip olur ama alt kategoriler oradan seçilemez.
-- **S2 — Kaç çıplak yatak.** Öneri: 4 stil (bazalı kapitone, ahşap, metal, döşemeli) × 8 renk ailesi × 6 ölçü (90×190, 100×200, 120×200, 140×190,
-  160×200, 180×200) = 48 ürün. Daha az istenirse yalnızca 90×190, 160×200 ve 180×200 (24 ürün).
-- **Q2 — Nevresim ürünü ve ölçüler.** Ürün "yorgan + nevresim" olarak tek parça satılsın; fiyata ikisi de dahil (öneri). Ölçü her yatak genişliği için ayrı
-  ürün olsun (90…180; görüntü her yatakta oturur; 48 nevresim ürünü), ya da piyasa ölçüsü (tek/çift/king; daha az ürün ama geniş yatakta dar görünür).
-  Öneri: yatak genişliğine göre.
-- **Q3 — Battaniye kanepede de olsun mu?** Öneri: evet. Şal/battaniye kanepe, koltuk ve berjere de konabilsin; çocuk karyolası da yatak gibi nevresim alsın.
-- **Q4 — Sarkma (drape).** İlk sürüm "yatağa sıkıştırılmış" görünümle çıksın (motor değişikliği gerekmez). Kenardan sarkan görünüm editör ekibinin onayıyla
-  ikinci tur (öneri).
-- **Q5 — Fiyatlar.** Bölüm 6'daki bantlar uygun mu? Kesin fiyatları siz verin; setler parçaların toplamı.
+## 10. Owner questions
+None open. The 2026-11-10 answers are in §0a.
