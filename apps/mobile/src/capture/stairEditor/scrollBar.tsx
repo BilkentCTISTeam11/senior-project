@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { View } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import type { ReactNode } from 'react';
+import Animated, { type SharedValue, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme';
 import { AppBar } from '../../ui';
@@ -39,7 +40,28 @@ export function useHidingBar(pinned: boolean) {
   });
   const barStyle = useAnimatedStyle(() => ({ height: BAR_ROW_HEIGHT * progress.get() }));
   const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: (progress.get() - 1) * BAR_ROW_HEIGHT }] }));
-  return { onScroll, barStyle, slideStyle };
+  return { onScroll, barStyle, slideStyle, progress };
+}
+
+/**
+ * The editor's view toggles (Plan / 3D, lower / upper floor) hide and return with the top bar: the same `progress` shared value
+ * (1 shown, 0 hidden) drives the height, so the plan below moves up. The natural height is measured on layout (not per scroll),
+ * the content slides up while the row collapses. `paddingBottom` + the equal negative `marginBottom` fold the parent's flex gap
+ * into the collapsing height, so a hidden row leaves no gap behind. Until measured, a shown row has its natural height.
+ */
+export const HIDING_ROW_GAP = 8;
+export function HidingRow({ progress, testID, children }: { progress: SharedValue<number>; testID?: string; children: ReactNode }) {
+  const measured = useSharedValue(-1);
+  const rowStyle = useAnimatedStyle(() => {
+    const h = measured.get();
+    const p = progress.get();
+    if (h < 0) return p >= 1 ? {} : { height: 0 };
+    return { height: h * p };
+  });
+  const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -(1 - progress.get()) * Math.max(measured.get(), 0) }] }));
+  return <Animated.View testID={testID} style={[{ overflow: 'hidden', marginBottom: -HIDING_ROW_GAP }, rowStyle]}>
+    <Animated.View onLayout={(e) => measured.set(e.nativeEvent.layout.height)} style={[{ paddingBottom: HIDING_ROW_GAP }, slideStyle]}>{children}</Animated.View>
+  </Animated.View>;
 }
 
 /** The editor's top bar: the status-bar inset stays, the 56 pt row slides up and releases its space. */

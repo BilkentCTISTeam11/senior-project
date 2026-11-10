@@ -216,6 +216,71 @@ describe('top bar hides on scroll (P3-6j)', () => {
     expect(rowHeight(screen)).toBe(0);
   });
 
+  describe('the view toggles hide with the bar (P3-6k)', () => {
+    /** The collapsing wrapper of a toggle row and the inner view that reports its natural height. */
+    const rowOf = (screen: Screen, id: string) => { const inner = screen.getByTestId(id).parent!; return { inner, outer: inner.parent! }; };
+    const measure = async (screen: Screen, id: string, height: number) => { await fireEvent(rowOf(screen, id).inner, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } }); };
+    const heightOf = (screen: Screen, id: string) => StyleSheet.flatten(rowOf(screen, id).outer.props.style).height as number | undefined;
+    const slideOf = (screen: Screen, id: string) => (StyleSheet.flatten(rowOf(screen, id).inner.props.style).transform as { translateY: number }[])[0]!.translateY;
+
+    it('the Plan / 3D row and the lower / upper row collapse to 0 on a scroll down and return on a scroll up, with the bar', async () => {
+      const screen = await open(straight);
+      expect(heightOf(screen, 'stair-plan-view')).toBeUndefined(); // natural height until measured
+      await measure(screen, 'stair-preview-switch', 60);
+      await measure(screen, 'stair-plan-view', 60);
+      await scrollTo(screen, 0);
+      for (const id of ['stair-preview-switch', 'stair-plan-view']) expect(heightOf(screen, id)).toBe(60); // the inner view's own height (row + the 8 pt gap folded in)
+      await scrollTo(screen, 6);
+      expect(heightOf(screen, 'stair-plan-view')).toBe(60);
+      await scrollTo(screen, 120);
+      expect(rowHeight(screen)).toBe(0);
+      for (const id of ['stair-preview-switch', 'stair-plan-view']) { expect(heightOf(screen, id)).toBe(0); expect(slideOf(screen, id)).toBe(-60); }
+      await scrollTo(screen, 117);
+      expect(heightOf(screen, 'stair-plan-view')).toBe(0);
+      await scrollTo(screen, 114);
+      expect(rowHeight(screen)).toBe(56);
+      for (const id of ['stair-preview-switch', 'stair-plan-view']) { expect(heightOf(screen, id)).toBe(60); expect(slideOf(screen, id)).toBeCloseTo(0); }
+      await scrollTo(screen, 300);
+      expect(heightOf(screen, 'stair-plan-view')).toBe(0);
+      await scrollTo(screen, 0);
+      expect(heightOf(screen, 'stair-preview-switch')).toBe(60);
+    });
+
+    it('the plan and the buttons stay mounted while hidden, and share the bar\'s timing (none with reduced motion)', async () => {
+      const screen = await open(straight);
+      await measure(screen, 'stair-plan-view', 60);
+      await scrollTo(screen, 120);
+      expect(screen.getByTestId('stair-plan')).toBeTruthy();
+      expect(screen.getByTestId('stair-plan-view-lower')).toBeTruthy();
+      expect(animationLog).toEqual([{ kind: 'timing', target: 0 }]); // one animation drives the bar and the rows
+      await cleanup();
+      resetAnimationLog(); setReducedMotion(true);
+      const reduced = await open(straight);
+      await measure(reduced, 'stair-plan-view', 60);
+      await scrollTo(reduced, 120);
+      expect(heightOf(reduced, 'stair-plan-view')).toBe(0);
+      await scrollTo(reduced, 100);
+      expect(heightOf(reduced, 'stair-plan-view')).toBe(60);
+      expect(animationLog).toEqual([]);
+    });
+
+    it('stays shown for a screen reader and while a dialog is open', async () => {
+      jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(true));
+      const reader = await open(straight);
+      await act(async () => { await Promise.resolve(); });
+      await measure(reader, 'stair-plan-view', 60);
+      await scrollTo(reader, 200);
+      expect(heightOf(reader, 'stair-plan-view')).toBe(60);
+      await cleanup();
+      jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockImplementation(() => Promise.resolve(false));
+      const screen = await open(straight);
+      await measure(screen, 'stair-plan-view', 60);
+      await press(screen, 'stair-delete');
+      await scrollTo(screen, 200);
+      expect(heightOf(screen, 'stair-plan-view')).toBe(60);
+    });
+  });
+
   it('keeps the status-bar inset above the row (content never slides under it)', async () => {
     const screen = await open(straight);
     expect(StyleSheet.flatten(screen.getByTestId('stair-top-bar').props.style).paddingTop).toBe(0);

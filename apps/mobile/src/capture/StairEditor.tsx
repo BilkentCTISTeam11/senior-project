@@ -5,7 +5,7 @@ import {
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
-import { Component, lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, type ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -27,7 +27,7 @@ import {
 } from './homeCapture.api';
 import { defaultStairSpaces, isEstimatedStair, isStairRoom, stairContext, stairEligible } from './homeStairList';
 import { cardOf, Choice, entryOf, EPS, Radio, round3, Stepper, StairDisabledContext, type StepperUnit } from './stairEditor/controls';
-import { HidingBar, useHidingBar } from './stairEditor/scrollBar';
+import { HidingBar, HidingRow, useHidingBar } from './stairEditor/scrollBar';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { GozSection } from './stairEditor/GozSection';
@@ -507,12 +507,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const riserCm = rise && rise.rise >= 0.1 && !hasSteps ? Math.round((rise.rise / d.riserCount) * 1000) / 10 : null;
 
   const tickVisible = show3d && sentRev > 0 && appliedRev >= sentRev;
+  // P3-6k: with the plan pinned above the scroll view, the view toggles hide and return with the top bar; in the scroll content they scroll away on their own.
+  const hide = (row: ReactElement) => showPanel ? <HidingRow progress={bar.progress}>{row}</HidingRow> : row;
   const planView = <View testID="stair-plan" style={{ gap: spacing[2] }}>
-    {pinned && can3d && <View testID="stair-preview-switch" accessibilityRole="radiogroup" accessibilityLabel={L('previewLabel')} style={{ flexDirection: 'row', gap: spacing[2], alignItems: 'center' }}>
+    {pinned && can3d && hide(<View testID="stair-preview-switch" accessibilityRole="radiogroup" accessibilityLabel={L('previewLabel')} style={{ flexDirection: 'row', gap: spacing[2], alignItems: 'center' }}>
       <View style={{ flex: 1 }}><Radio testID="stair-preview-plan" label={L('viewPlan')} checked={preview === 'plan'} onPress={() => choosePreview('plan')} /></View>
       <View style={{ flex: 1 }}><Radio testID="stair-preview-3d" label={L('view3d')} checked={preview === '3d'} onPress={() => choosePreview('3d')} /></View>
       {tickVisible && <Text testID="stair-draft-tick" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{'\u2713 '}{L('draftUpdated')}</Text>}
-    </View>}
+    </View>)}
     {show3d && chipLevels.length > 0 && <View testID="stair-level-chips" accessibilityRole="radiogroup" accessibilityLabel={L('levelsLabel')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
       <View style={{ flexGrow: 1, minWidth: 84 }}><Radio testID="stair-level-chip-all" label={L('levelAll')} checked={activeChip === 'all'} onPress={() => setChip('all')} /></View>
       {chipLevels.map((l) => <View key={l.id} style={{ flexGrow: 1, minWidth: 84 }}>
@@ -520,11 +522,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       </View>)}
     </View>}
     {!show3d && <>
-      <View testID="stair-plan-view" accessibilityRole="radiogroup" accessibilityLabel={L('placement.view')} style={{ flexDirection: 'row', gap: spacing[2] }}>
+      {hide(<View testID="stair-plan-view" accessibilityRole="radiogroup" accessibilityLabel={L('placement.view')} style={{ flexDirection: 'row', gap: spacing[2] }}>
         {(['lower', 'upper'] as const).map((v) => <View key={v} style={{ flex: 1 }}>
           <Radio testID={`stair-plan-view-${v}`} label={L(v === 'lower' ? 'placement.viewLower' : 'placement.viewUpper')} checked={view === v} onPress={() => setView(v)} />
         </View>)}
-      </View>
+      </View>)}
       <HomeFloorPlan home={draftHome} levelId={planLevelId} viewAngle={viewAngle} onScrollLock={pinned ? undefined : planScroll.onMultiTouch} {...(fitExtent ? { fitExtent } : {})}
         onPlanPress={(point) => dispatch({ type: 'moveCentreTo', point })} {...(canDrag ? { dragStairId: stairId, onStairDrag } : {})} />
       {canDrag && <Text testID="stair-drag-hint" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{L('placement.dragHint')}</Text>}
