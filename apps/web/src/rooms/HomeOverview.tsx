@@ -416,7 +416,9 @@ function Scene(props: SceneProps) {
         at.set(label.id, [px, py]);
         boxes.push({ id: label.id, x: px, y: py, ...labelSize(Math.max(label.name.length, label.areaText.length)), weight: label.area });
       }
-      const keep = visibleLabelIds(boxes);
+      // Room stage: only the focused room's label (the others sit over the stair and the neighbours); level stage: all, overlap rule.
+      const st = current.current.state;
+      const keep = visibleLabelIds(boxes, st.stage === 'room' ? st.spaceId : null);
       for (const label of l.labels) {
         const el = l.labelEls.current.get(label.id);
         const p = at.get(label.id);
@@ -494,8 +496,17 @@ function Scene(props: SceneProps) {
       const drawn = !!st?.drawn;
       const main = objects.current.get(`stair-main:${stair.id}`);
       const upper = objects.current.get(`stair-upper:${stair.id}`);
-      if (main) main.visible = drawn && levelShown(stair.lowerLevelId);
-      if (upper) upper.visible = drawn && levelShown(stair.upperLevelId);
+      // Each part rides its own level: shown only while that level is, and lifted with its slide. The upper part (the stairwell
+      // guard) stands on the upper floor, so it also goes as soon as that level has faded half away (no rail hanging in the air).
+      const lo = tg.levels[stair.lowerLevelId], up = tg.levels[stair.upperLevelId];
+      if (main) {
+        main.visible = drawn && levelShown(stair.lowerLevelId);
+        if (main.position) main.position.y = lo?.offsetY ?? 0;
+      }
+      if (upper) {
+        upper.visible = drawn && levelShown(stair.upperLevelId) && (up?.alpha ?? 0) >= 0.5;
+        if (upper.position) upper.position.y = up?.offsetY ?? 0;
+      }
     }
     invalidate();
   }, [invalidate]);

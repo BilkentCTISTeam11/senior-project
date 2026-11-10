@@ -20,6 +20,16 @@ describe('visibleLabelIds', () => {
   });
 });
 
+describe('visibleLabelIds, room stage', () => {
+  it('keeps only the focused room\'s label, even when a larger room overlaps it', () => {
+    expect([...visibleLabelIds([box('small', 30, 5, 4), box('big', 0, 0, 20), box('far', 300, 0, 9)], 'small')]).toEqual(['small']);
+  });
+  it('keeps none when the focused room has no box (off screen), and everything again without a focus', () => {
+    expect([...visibleLabelIds([box('a', 0, 0, 10), box('b', 300, 0, 5)], 'gone')]).toEqual([]);
+    expect([...visibleLabelIds([box('a', 0, 0, 10), box('b', 300, 0, 5)], null)].sort()).toEqual(['a', 'b']);
+  });
+});
+
 describe('scale', () => {
   it('sizes a label from its longest line', () => {
     expect(labelSize(2).w).toBe(36);

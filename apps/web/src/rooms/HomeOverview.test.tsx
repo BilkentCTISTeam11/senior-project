@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry, Group, Plane, Vector3 } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type * as engine from '@keyif/scene-engine';
 import { homeDollhouseRooms } from '@keyif/scene-engine';
 import HomeOverview, { levelClipPlanes, look, roomCutPlane, setTranslucent } from './HomeOverview';
 import type { HomeDetail } from './homes.api';
@@ -16,6 +17,18 @@ const ctl = vi.hoisted(() => ({
   api: undefined as undefined | { target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void },
   props: {} as Record<string, unknown>,
 }));
+// A stair with a stairwell guard: `meshUpper` (the engine's split) is the stair mesh again, when a test asks for it.
+const stairs = vi.hoisted(() => ({ withUpper: false }));
+vi.mock('@keyif/scene-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof engine>();
+  return {
+    ...actual,
+    homeDollhouseStairs: (...a: Parameters<typeof actual.homeDollhouseStairs>) => {
+      const d = actual.homeDollhouseStairs(...a);
+      return stairs.withUpper ? { ...d, stairs: d.stairs.map((x) => ({ ...x, meshUpper: x.mesh })) } : d;
+    },
+  };
+});
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o ? `${key}:${Object.values(o).join(',')}` : key), i18n: { resolvedLanguage: 'en' } }),
 }));
@@ -447,6 +460,59 @@ it('draws no ghost hall: a stair shows only its own mesh, at the level stage too
   expect(element.querySelector('[name^="stair-c1"]')).not.toBeNull(); // the stair itself is there
   await rerender(OUT, h);
   expect(element.querySelector('[name^="stair-ghost"]')).toBeNull();
+});
+
+const withStair = () => {
+  const h = home();
+  (h as unknown as { connections: unknown[] }).connections = [{
+    id: 'c1', kind: 'STAIR', spaceAId: 's-a', spaceBId: 's-c', openingAId: null, openingBId: null, stale: false, source: 'USER',
+    params: { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 17, treadDepth: 0.27 },
+  }];
+  return h;
+};
+type Placed = { visible: boolean; position?: { y: number } };
+const part = (name: 'main' | 'upper') => element.querySelector(`[name="stair-c1"] > :has(> mesh[name="stair-${name}-c1"])`) as unknown as Placed;
+
+it('the stair\'s upper part (the stairwell guard) is drawn only while its level shows, and slides with it; the stair itself stays on its lower level', async () => {
+  stairs.withUpper = true;
+  try {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
+    const h = withStair();
+    await render(OUT, h);
+    expect(part('main').visible).toBe(true);
+    expect(part('upper').visible).toBe(true); // the whole home: both levels show
+    // The groups are DOM stand-ins here; give them the position a three.js group has, to see the slide.
+    part('main').position = { y: -1 };
+    part('upper').position = { y: -1 };
+    for (const state of [LEVEL1, ROOM_A]) {
+      await rerender(state, h);
+      expect(part('main').visible).toBe(true); // the steps stand on the ground floor, which is shown
+      expect(part('upper').visible).toBe(false); // the first floor slid away: no guard hanging in the air
+      expect(part('main').position!.y).toBe(0);
+      expect(part('upper').position!.y).toBeCloseTo(targetOf(state).levels.l2!.offsetY);
+      expect(part('upper').position!.y).toBeGreaterThan(0); // it rides the level that left
+    }
+    await rerender({ stage: 'level', levelId: 'l2', spaceId: null }, h);
+    expect(part('upper').visible).toBe(true); // its own level is the chosen one
+    expect(part('upper').position!.y).toBe(0);
+    expect(part('main').visible).toBe(true); // the ground floor shows below, dimmed
+  } finally {
+    stairs.withUpper = false;
+  }
+});
+
+it('the room stage labels only the focused room; the level stage keeps every label', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
+  const visibility = () => Object.fromEntries([...element.querySelectorAll<HTMLElement>('[data-testid="overview-label"]')].map((l) => [l.getAttribute('data-space-id'), l.style.visibility]));
+  await render(LEVEL1);
+  await rerender(LEVEL1); // the labels are placed from the settled camera
+  expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'visible' });
+  await rerender(ROOM_A);
+  expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'hidden' });
+  await rerender({ stage: 'room', levelId: 'l1', spaceId: 's-b' });
+  expect(visibility()).toEqual({ 's-a': 'hidden', 's-b': 'visible' });
+  await rerender(LEVEL1);
+  expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'visible' });
 });
 
 it('frees the orbit around the vertical axis in every stage (no azimuth limit)', async () => {

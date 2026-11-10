@@ -14,8 +14,12 @@ export interface LabelBox {
 
 const overlaps = (a: LabelBox, b: LabelBox): boolean => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 
-/** Ids of the labels that stay: larger rooms first, a label that would overlap a kept one is dropped (ties by id). */
-export function visibleLabelIds(boxes: readonly LabelBox[]): Set<string> {
+/**
+ * Ids of the labels that stay: larger rooms first, a label that would overlap a kept one is dropped (ties by id).
+ * `onlyId` (the room stage's focused room): that label alone stays (or none when it has no box), whatever its neighbours.
+ */
+export function visibleLabelIds(boxes: readonly LabelBox[], onlyId?: string | null): Set<string> {
+  if (onlyId) return new Set(boxes.filter((b) => b.id === onlyId).map((b) => b.id));
   const kept: LabelBox[] = [];
   for (const box of [...boxes].sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))) {
     if (!kept.some((k) => overlaps(k, box))) kept.push(box);
