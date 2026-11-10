@@ -430,14 +430,42 @@ export type StructureFinish = z.infer<typeof StructureFinishSchema>;
  */
 export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
 export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
-export const CurtainRailSchema = z.object({
-  id: z.string().min(1),
-  wallIndex: z.number().int().nonnegative(),
-  offset: z.number().finite(),
-  length: z.number().positive().max(20),
-  height: z.number().positive().max(10),
-  mount: CurtainRailMountSchema.optional(),
-});
+/**
+ * CV2-21: one layer of a rail; index 0 is the back layer (next to the window), the last the front (towards the room). A layer
+ * names at most one curtain item. `open` (0 = closed .. 1 = fully open, absent = closed) is the per-layer open state (step 21d).
+ */
+export const CurtainRailLayerSchema = z
+  .object({
+    /** The curtain item hanging on this layer; absent = empty layer. A dangling id is tolerated (the slot counts as empty). */
+    itemId: z.string().min(1).max(64).optional(),
+    open: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+export type CurtainRailLayer = z.infer<typeof CurtainRailLayerSchema>;
+/** CV2-21: a korniş or rail holds 1..3 layers. */
+export const CURTAIN_RAIL_MAX_LAYERS = 3;
+
+export const CurtainRailSchema = z
+  .object({
+    id: z.string().min(1),
+    wallIndex: z.number().int().nonnegative(),
+    offset: z.number().finite(),
+    length: z.number().positive().max(20),
+    height: z.number().positive().max(10),
+    mount: CurtainRailMountSchema.optional(),
+    /**
+     * CV2-21: 1-3 layers, back to front (needs the `curtain-layers-v1` capability: an older client would strip this key on save).
+     * Absent = the legacy single layer: every curtain on the rail hangs at layer 0, exactly as before.
+     */
+    layers: z.array(CurtainRailLayerSchema).min(1).max(CURTAIN_RAIL_MAX_LAYERS).optional(),
+  })
+  .refine(
+    (rail) => {
+      const ids = (rail.layers ?? []).flatMap((layer) => (layer.itemId === undefined ? [] : [layer.itemId]));
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'A curtain can hang on only one layer of a rail.', path: ['layers'] },
+  );
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
 /**
