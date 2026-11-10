@@ -13,7 +13,7 @@ import { IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import type { HomeDetail } from '../capture/homeCapture.api';
 import { arrowHead, canvasMatrix, hitStair, panOffset, pinchScale, projectPlanPoint, screenToPlan, type PlanProjection } from './canvasTransform';
-import { bodyHit, HIT_MARGIN_PT, hitMarginPt, IDLE_TRANSFORM, layoutHit, MIN_TARGET_PT, poseMatrix, type PlacementLayoutView } from './placementLayout';
+import { bodyHit, DRAG_SLOP_PT, HIT_MARGIN_PT, hitMarginPt, IDLE_TRANSFORM, layoutHit, MIN_TARGET_PT, poseMatrix, roomSizePt, type PlacementLayoutView } from './placementLayout';
 
 /** P3-3a A2: the home plan of one level (read-only drawing; a tap on a room reports its space id). */
 const AnimatedGroup = Animated.createAnimatedComponent(G);
@@ -205,6 +205,8 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
     : picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
   const level = home.levels.find((l) => l.id === levelId);
   useEffect(() => { if (levelId) onLevelChange?.(levelId); }, [levelId, onLevelChange]);
+  // P3-3d: while the layout mode drives the level, the plan's own tab follows it, so leaving the mode keeps the level that was edited.
+  if (layout && controlledLevelId && picked !== controlledLevelId) setPicked(controlledLevelId);
   const layoutBase = layout?.baseHome;
   const plan: HomePlan | null = useMemo(() => {
     if (!levelId) return null;
@@ -314,19 +316,26 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
   }, [onMultiTouch, onScrollLock, twoFingers, dragLocked, lockSent]);
 
   // P3-6h3b: a one-finger drag on a stair. The footprint (plan metres) lives in a shared value so the hit test runs on
-  // the UI thread in `onTouchesDown`, which activates the pan (inside the footprint, one finger) or fails it at once, so
-  // taps, double taps and scrolling are untouched elsewhere. State: 0 idle, 1 activated (waiting for onStart), 2 dragging.
+  // the UI thread in `onTouchesDown`, which fails the pan at once outside the footprint (taps, double taps and scrolling are untouched
+  // elsewhere). State: 0 idle, 1 armed (touch down on the target; layout mode waits for `DRAG_SLOP_PT` of movement), 2 activated
+  // (waiting for onStart), 3 dragging. The stair drag activates at touch down; the layout mode only after the slop, so a tap that
+  // lands on the selected room is still a tap (the pan fails when the finger lifts without moving).
   const dragStair = dragStairId ? plan?.stairs.find((s) => s.connectionId === dragStairId && s.role === 'up') ?? plan?.stairs.find((s) => s.connectionId === dragStairId) : undefined;
   // P3-3d: in the layout mode the drag target is the selected room's polygon (one Pan for both: a second manual-activation pan would compete).
   const selectedId = layout?.selectedId ?? null;
   const selectedRoom = selectedId ? plan?.rooms.find((r) => r.spaceId === selectedId && !r.invalid && r.polygon.length >= 3) : undefined;
   const dragTarget: readonly Vec2[] | undefined = layout ? selectedRoom?.polygon : dragStair?.footprint;
-  const dragMargin = layout && selectedRoom ? hitMarginPt(selectedRoom.polygon, projection.pixelsPerMetre) : STAIR_HIT_MARGIN;
+  // The shorter side of the selected room on screen at zoom 1, in the view frame (the margin is worked out at touch time with the current zoom).
+  const dragSizePt = layout && selectedRoom ? roomSizePt(selectedRoom.polygon, projection) : 0;
+  const inLayout = !!layout;
   const dragFootprint = useSharedValue<Vec2[] | null>(null);
+  const dragSize = useSharedValue(0);
   const dragState = useSharedValue(0);
   const dragDown = useSharedValue<Vec2>([0, 0]);
+  const dragDownScreen = useSharedValue<Vec2>([0, 0]);
   const dragLast = useSharedValue<Vec2>([0, 0]);
   useEffect(() => { dragFootprint.set(dragTarget ? dragTarget.map((p) => [p[0], p[1]] as Vec2) : null); }, [dragTarget, dragFootprint]);
+  useEffect(() => { dragSize.set(dragSizePt); }, [dragSizePt, dragSize]);
   const finger = useSharedValue<Vec2>([0, 0]);
   const emitDrag = (point: Vec2, phase: StairDragPhase, pixelsPerMetre = 0) => {
     if (layout) layout.onDrag(point, phase, pixelsPerMetre);
@@ -338,7 +347,7 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
       if (dragState.get() !== 0) {
         // A later finger ends the drag: the caller keeps the last position.
         if (event.numberOfTouches > 1) {
-          if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
+          if (dragState.get() === 3) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
           dragState.set(0);
           scheduleOnRN(setDragLock, false);
           manager.fail();
@@ -349,23 +358,45 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
       if (!footprint || !touch || event.numberOfTouches !== 1) { manager.fail(); return; }
       if (cameraChanged && touch.x >= width - RESET_CORNER && touch.y <= RESET_CORNER) { manager.fail(); return; }
       const camera = { scale: zoom.get(), offset: [tx.get(), ty.get()] as Vec2 };
-      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, dragMargin)) { manager.fail(); return; }
+      const margin = inLayout ? hitMarginPt(dragSize.get(), zoom.get()) : STAIR_HIT_MARGIN;
+      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, margin)) { manager.fail(); return; }
       finger.set([touch.x, touch.y]);
       const point = screenToPlan([touch.x, touch.y], camera, viewport, projection);
       dragDown.set(point);
+      dragDownScreen.set([touch.x, touch.y]);
       dragLast.set(point);
-      dragState.set(1);
       scheduleOnRN(setDragLock, true);
+      if (inLayout) { dragState.set(1); return; }
+      dragState.set(2);
       manager.activate();
     })
-    .onTouchesUp((_event, manager) => { if (dragState.get() === 2) manager.end(); })
-    .onStart(() => {
-      if (dragState.get() !== 1) return;
+    .onTouchesMove((event, manager) => {
+      // The layout drag starts only once the finger has moved `DRAG_SLOP_PT`; the room then catches up to the finger (the drag is measured from the touch-down point).
+      if (dragState.get() !== 1 || event.numberOfTouches !== 1) return;
+      const touch = event.changedTouches[0];
+      if (!touch) return;
+      const down = dragDownScreen.get();
+      if (Math.hypot(touch.x - down[0], touch.y - down[1]) < DRAG_SLOP_PT) return;
       dragState.set(2);
+      manager.activate();
+    })
+    .onTouchesUp((_event, manager) => {
+      const state = dragState.get();
+      if (state >= 2) { manager.end(); return; }
+      if (state === 1) {
+        // Lifted without reaching the slop: a tap. Fail so that the double tap and the tap (queued behind this pan) run; nothing was emitted.
+        dragState.set(0);
+        scheduleOnRN(setDragLock, false);
+        manager.fail();
+      }
+    })
+    .onStart(() => {
+      if (dragState.get() !== 2) return;
+      dragState.set(3);
       scheduleOnRN(emitDrag, dragDown.get(), 'start', projection.pixelsPerMetre * zoom.get());
     })
     .onUpdate((event) => {
-      if (dragState.get() !== 2) return;
+      if (dragState.get() !== 3) return;
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
       if (point[0] === dragLast.get()[0] && point[1] === dragLast.get()[1]) return;
       dragLast.set(point);
@@ -373,7 +404,7 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
       scheduleOnRN(emitDrag, point, 'move', projection.pixelsPerMetre * zoom.get());
     })
     .onEnd((event, success) => {
-      if (dragState.get() !== 2) return;
+      if (dragState.get() !== 3) return;
       dragState.set(0);
       if (!success) { scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get()); return; }
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
@@ -381,7 +412,7 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
     })
     .onFinalize(() => {
       // Whatever ended the touch (a system cancel included), the drag stops and the parent scroll is released.
-      if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
+      if (dragState.get() === 3) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
       dragState.set(0);
       scheduleOnRN(setDragLock, false);
     });

@@ -34,6 +34,8 @@ export const BIG_MOVE_M = 1;
 /** Smallest touch target (points): a smaller room gets a wider hit margin. */
 export const MIN_TARGET_PT = 44;
 export const HIT_MARGIN_PT = 12;
+/** A one-finger touch that starts on the selected room becomes a drag only after it has moved this far (points); a shorter touch is a tap. */
+export const DRAG_SLOP_PT = 6;
 /** The API's `HOME_MAX_OFFSET`: a pose beyond it would be a 400, so a drag stops there. */
 export const POSE_LIMIT = 10_000;
 /** The wall thicknesses a user may pick for a selected shared wall (cm). Never applied automatically. */
@@ -180,9 +182,12 @@ export function layoutFeedback(shared: SharedWalls | null, focusId: string | nul
   return { crossings: list(crossings, 'overlapCm') as LayoutFeedback['crossings'], gaps: list(gaps, 'cm') as LayoutFeedback['gaps'], flags: list(flags, 'cm') as LayoutFeedback['flags'] };
 }
 
-/** Room pairs the draft leaves crossing, where at least one of the two was moved: the "N uyari" of the save prompt. */
-export function crossingWarnings(shared: SharedWalls | null, movedIds: ReadonlySet<string>): number {
-  if (!shared) return 0;
+/**
+ * Room pairs the draft leaves crossing, where at least one of the two was moved: the "N uyari" of the save prompt. `null` when the shared-wall
+ * pass failed (`shared` is null): the caller says it could not check instead of reporting no warnings.
+ */
+export function crossingWarnings(shared: SharedWalls | null, movedIds: ReadonlySet<string>): number | null {
+  if (!shared) return null;
   const pairs = new Set<string>();
   for (const note of shared.notes) {
     if (note.kind !== 'CROSSING' || (!movedIds.has(note.a.spaceId) && !movedIds.has(note.b.spaceId))) continue;
@@ -245,22 +250,44 @@ export function bodyHit(shared: SharedWalls | null, levelId: string | null, sele
   return best;
 }
 
-/** The hit margin (points) of a room's polygon: 12, and more for a room that is smaller than the 44 pt minimum target. */
-export function hitMarginPt(polygon: readonly Vec2[], pixelsPerMetre: number): number {
-  if (polygon.length < 3 || !(pixelsPerMetre > 0)) return HIT_MARGIN_PT;
-  const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
-  const smallest = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) * pixelsPerMetre;
-  return Math.max(HIT_MARGIN_PT, (MIN_TARGET_PT - smallest) / 2);
+/**
+ * The on-screen size (points, at zoom 1) of the shorter side of a polygon's bounding box in the VIEW frame: the plan is drawn turned by
+ * the view angle, so the box is measured on the projected points, not on the home-frame bbox. 0 for a polygon without area.
+ */
+export function roomSizePt(polygon: readonly Vec2[], projection: PlanProjection): number {
+  if (polygon.length < 3) return 0;
+  const points = polygon.map((p) => projectPlanPoint(p, projection));
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+}
+
+/**
+ * The hit margin (points on screen) around the selected room that arms a drag: none (the touch must be inside the room, so a tap on a
+ * neighbour or on the wall between stays a tap), except for a room whose shorter side is under the 44 pt minimum target at the current
+ * zoom, which is padded out to 44 pt. Runs on the UI thread.
+ */
+export function hitMarginPt(sizePt: number, zoom: number): number {
+  'worklet';
+  const onScreen = sizePt * zoom;
+  return onScreen < MIN_TARGET_PT ? (MIN_TARGET_PT - onScreen) / 2 : 0;
 }
 
 // ───────────────────────────── save ─────────────────────────────
 
 export interface PlacementBody { spaces: { id: string; x: number; z: number; rotationY: number }[] }
 
-/** The one write: only the spaces the draft really moves (`placementMoved`), in base order. Empty = nothing to save. */
+/** An angle in radians as the equivalent one in (-PI, PI]; one already in range is returned as is. */
+export function normalizeAngle(radians: number): number {
+  if (!Number.isFinite(radians)) return 0;
+  if (radians > -Math.PI && radians <= Math.PI) return radians;
+  const wrapped = radians - 2 * Math.PI * Math.floor((radians + Math.PI) / (2 * Math.PI));
+  return wrapped <= -Math.PI ? Math.PI : wrapped;
+}
+
+/** The one write: only the spaces the draft really moves (`placementMoved`), in base order, with `rotationY` normalised. Empty = nothing to save. */
 export function placementPayload(base: Pick<HomeDetail, 'spaces'>, draft: PlacementDraft): { body: PlacementBody; moved: PlacementMove[] } {
   const moved = placementMoved(base.spaces, draft);
-  return { moved, body: { spaces: moved.map((m) => ({ id: m.spaceId, x: m.to.x, z: m.to.z, rotationY: m.to.rotationY })) } };
+  return { moved, body: { spaces: moved.map((m) => ({ id: m.spaceId, x: m.to.x, z: m.to.z, rotationY: normalizeAngle(m.to.rotationY) })) } };
 }
 
 /** Moves of placed rooms longer than `thresholdM` at the centroid: those are placements, not drift corrections. */

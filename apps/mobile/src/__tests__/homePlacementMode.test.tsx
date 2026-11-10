@@ -1,27 +1,34 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
+import { Alert, BackHandler } from 'react-native';
 import type { ReactNode } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { homePlan } from '@keyif/scene-engine';
+import { homePlan, sharedWalls } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import HomeScreen from '../app/homes/[id]';
 import { fitProjection } from '../rooms/HomeFloorPlan';
-import { stripPoseOf } from '../rooms/placementLayout';
+import { DRAG_SLOP_PT, LIVE_THROTTLE_MS, stripPoseOf } from '../rooms/placementLayout';
+import { useHomePlacement } from '../rooms/useHomePlacement';
 import { client, useMe } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { homeKey, type HomeDetail } from '../capture/homeCapture.api';
 import { animatedPropsOf, fakeStateManager, lastGestureWith, resetAnimatedProps, resetGestures, resetSharedValues, sharedValues } from '../test-utils/gestureMocks';
 import { placementHome, planInputOf, space } from '../test-utils/placementHome';
+import { playTouch, touches } from '../test-utils/panArbiter';
 import { toast } from '../ui';
 import i18n from '../i18n';
 
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
+// Passes through; one test makes the shared-wall pass fail to see the save prompt.
+jest.mock('@keyif/scene-engine', () => {
+  const actual = jest.requireActual('@keyif/scene-engine');
+  return { ...actual, sharedWalls: jest.fn(actual.sharedWalls) };
+});
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PUT: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
 const mockNavigation = { addListener: jest.fn(() => jest.fn()), dispatch: jest.fn() };
@@ -39,7 +46,6 @@ function wrapper({ children }: { children: ReactNode }) {
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const fail = (status: number, code: string, details?: unknown) => ({ error: { statusCode: status, code, message: code, details }, response: { ok: false, status } });
 type Handlers = Record<string, (...args: unknown[]) => void>;
-const touches = (points: Vec2[]) => ({ numberOfTouches: points.length, changedTouches: [{ id: 0, x: points.at(-1)?.[0] ?? 0, y: points.at(-1)?.[1] ?? 0 }], allTouches: points.map((p, id) => ({ id, x: p[0], y: p[1] })) });
 const sleep = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
 let current: HomeDetail;
@@ -54,9 +60,14 @@ async function tap(p: Vec2, levelId = 'l1') {
   await act(() => { (lastGestureWith('Tap', 'maxDistance')!.handlers as unknown as Handlers).onEnd!({ x: at[0], y: at[1] }, true); });
 }
 const pan = () => lastGestureWith('Pan', 'manualActivation')!.handlers as unknown as Handlers;
+const tapHandlers = () => lastGestureWith('Tap', 'maxDistance')!.handlers as unknown as Handlers;
+/** A touch played through the pan and the tap behind it (see `playTouch`): the pan arms on touch down and activates after the slop. */
+const touch = (down: Vec2, moves: Vec2[] = [], up?: Vec2) => playTouch(pan(), tapHandlers(), toScreen(down), moves.map((m) => toScreen(m)), up ? toScreen(up) : undefined);
 async function dragStart(from: Vec2, to: Vec2, levelId = 'l1') {
   const a = toScreen(from, levelId), b = toScreen(to, levelId), manager = fakeStateManager();
   await act(() => { pan().onTouchesDown!(touches([a]), manager); });
+  expect(manager.activate).not.toHaveBeenCalled();
+  await act(() => { pan().onTouchesMove!(touches([[a[0] + DRAG_SLOP_PT + 2, a[1]]]), manager); });
   expect(manager.activate).toHaveBeenCalledTimes(1);
   await act(() => { pan().onStart!({ x: a[0], y: a[1] }); });
   await act(() => { pan().onUpdate!({ x: b[0], y: b[1] }); });
@@ -149,6 +160,10 @@ describe('layout mode on the home screen', () => {
     expect(manager.activate).not.toHaveBeenCalled();
   });
   it('moves the dragged room by transform and refreshes the feedback only on the throttle', async () => {
+    // Animation frames are held by hand, to see the transform reset wait for the frame after the commit.
+    const frames: FrameRequestCallback[] = [];
+    jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return frames.length; });
+    jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
     const screen = await enter();
     await tap([2, 1.5]);
     const b = await dragStart([2, 1.5], [2, 1.6]);
@@ -162,9 +177,13 @@ describe('layout mode on the home screen', () => {
     expect(matrix[5]).toBeCloseTo(0.1 * proj.pixelsPerMetre, 3);
     await dragEnd(b);
     expect(screen.queryByTestId('home-plan-readout')).toBeNull();
-    // The mocked animated props are read on render only; the transform itself (the shared value the UI thread reads) is back to idle.
+    // The mocked animated props are read on render only; the transform itself (the shared value the UI thread reads) goes back to idle
+    // one frame after the commit that holds the new pose, not in the same frame.
+    const transformActive = () => sharedValues.some((v) => Array.isArray(v.value) && v.value.length === 7 && v.value[0] === 1);
+    expect(transformActive()).toBe(true);
+    await act(() => { for (const frame of frames.splice(0)) frame(0); });
     expect(sharedValues.some((v) => Array.isArray(v.value) && v.value.length === 7 && v.value[0] === 0)).toBe(true);
-    expect(sharedValues.some((v) => Array.isArray(v.value) && v.value.length === 7 && v.value[0] === 1)).toBe(false);
+    expect(transformActive()).toBe(false);
   });
   it('snaps the door onto the matched door while dragging along the wall (snap on) and not with the switch off', async () => {
     const screen = await enter();
@@ -349,7 +368,7 @@ describe('Kaydet failures', () => {
     const screen = await enter();
     current = fresh;
     await nudgeB(screen);
-    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('The home changed elsewhere, and so did the rooms you adjusted. Place them again.'));
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('The home changed elsewhere, and so did the rooms you adjusted: Mutfak. Place them again.'));
     expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
   });
   it('409 HOME_CHANGED: a retry where the fresh home already holds the draft is a success', async () => {
@@ -431,11 +450,218 @@ describe('leaving the screen and the starting level', () => {
     expect(mockNavigation.dispatch).toHaveBeenCalledWith(action);
     await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
   });
+  it('a leave that did not remove the screen is asked again the next time', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    const action = { type: 'GO_BACK' };
+    answerAlerts('confirm');
+    await act(() => { listener()!({ preventDefault: jest.fn(), data: { action } }); });
+    expect(mockNavigation.dispatch).toHaveBeenCalledWith(action);
+    await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
+    // The (mocked) dispatch left us on the screen: a new change and a new leave must prompt again.
+    await fireEvent.press(screen.getByTestId('home-placement-enter'));
+    await tap([2, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    const preventDefault = jest.fn();
+    answerAlerts('cancel');
+    await act(() => { listener()!({ preventDefault, data: { action } }); });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).toHaveBeenCalledWith('Discard your changes?', undefined, expect.any(Array));
+  });
+  it('Android back inside the layout mode is Cancel: it exits a clean mode, and asks first when there are changes', async () => {
+    const spy = jest.spyOn(BackHandler, 'addEventListener');
+    const screen = await enter();
+    const handler = () => (spy.mock.calls.filter(([name]) => name === 'hardwareBackPress').at(-1)![1] as () => boolean);
+    let handled = false;
+    await act(() => { handled = handler()(); });
+    expect(handled).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
+    expect(Alert.alert).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('home-placement-enter'));
+    await tap([2, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    answerAlerts('cancel');
+    await act(() => { handler()(); });
+    expect(Alert.alert).toHaveBeenCalledWith('Discard your changes?', undefined, expect.any(Array), expect.anything());
+    expect(screen.getByTestId('placement-panel')).toBeTruthy();
+    answerAlerts('confirm');
+    await act(() => { handler()(); });
+    await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
+  });
+  it('leaving the mode keeps the floor that was edited', async () => {
+    const screen = await open();
+    await fireEvent.press(screen.getByTestId('home-placement-enter'));
+    await fireEvent.press(screen.getByTestId('placement-level-l2'));
+    await fireEvent.press(screen.getByTestId('placement-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
+    expect(screen.getByTestId('home-plan-level-l2').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('home-plan-level-l1').props.accessibilityState.selected).toBe(false);
+  });
   it('opens on the level tab that was selected before', async () => {
     const screen = await open();
     await fireEvent.press(screen.getByTestId('home-plan-level-l2'));
     await fireEvent.press(screen.getByTestId('home-placement-enter'));
     await waitFor(() => expect(screen.getByTestId('placement-level-l2').props.accessibilityState.selected).toBe(true));
     expect(screen.getByTestId('placement-level-l1').props.accessibilityState.selected).toBe(false);
+  });
+});
+
+describe('taps and drags on the plan (review)', () => {
+  it('a tap on the selected room, still or with finger jitter, selects it again and leaves no draft change or undo step', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    const a = toScreen([2, 1.5]);
+    const still = await playTouch(pan(), tapHandlers(), a);
+    expect(still.outcome).toBe('tap');
+    const jitter = await playTouch(pan(), tapHandlers(), a, [[a[0] + 3, a[1] + 2], [a[0] - 2, a[1] + 4]]);
+    expect(jitter.outcome).toBe('tap');
+    expect(screen.getByText('Selected: Salon')).toBeTruthy();
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: none');
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId('home-plan-readout')).toBeNull();
+  });
+  it('a tap on the shared wall or on the next room is a tap too: the wall opens, the next room is selected', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    expect((await touch([4.125, 1.5])).outcome).toBe('tap');
+    expect(screen.getByTestId(/^placement-wall-thickness-/)).toBeTruthy();
+    expect(screen.getByText('Selected: Salon')).toBeTruthy();
+    expect((await touch([5.5, 1.5])).outcome).toBe('tap');
+    expect(screen.getByText('Selected: Mutfak')).toBeTruthy();
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true);
+  });
+  it('past the slop the same touch is a drag', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    const a = toScreen([2, 1.5]), b = toScreen([1.8, 1.5]);
+    const result = await playTouch(pan(), tapHandlers(), a, [[a[0] - 8, a[1]], b], b);
+    expect(result.outcome).toBe('drag');
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 20 cm left');
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(false);
+  });
+});
+
+describe('Kaydet in flight and open prompts (review)', () => {
+  it('while the request is in flight nothing edits the draft: controls are disabled and a drag, undo or cancel does nothing', async () => {
+    let release!: (value: unknown) => void;
+    (client.PUT as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const screen = await enter();
+    await tap([5.5, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+    for (const id of ['placement-nudge-left', 'placement-undo', 'placement-cancel', 'placement-rotate-left']) expect(screen.getByTestId(id).props.accessibilityState.disabled).toBe(true);
+    const a = toScreen([5.5, 1.5]);
+    expect((await playTouch(pan(), tapHandlers(), a, [[a[0] + 10, a[1]], [a[0] + 40, a[1]]])).outcome).toBe('drag');
+    expect(screen.queryByTestId('home-plan-readout')).toBeNull();
+    await fireEvent.press(screen.getByTestId('placement-cancel'));
+    expect(Alert.alert).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    expect(client.PUT).toHaveBeenCalledTimes(1);
+    await act(async () => { release(fail(409, 'STAIR_OVERLAP', { otherId: 'x' })); });
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('A staircase would overlap another one. Nothing was saved.'));
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 1 cm right');
+  });
+  it('taps on Kaydet while its prompt is open do not stack alerts or requests', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    await drag([2, 1.5], [2.3, 1.5]);
+    alertSpy().mockImplementation(() => undefined);
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(client.PUT).not.toHaveBeenCalled();
+  });
+  it('says so when the overlap check itself failed, instead of saving as if there were no warnings', async () => {
+    const screen = await enter();
+    await tap([5.5, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    jest.mocked(sharedWalls).mockImplementation(() => { throw new Error('boom'); });
+    try {
+      answerAlerts('cancel');
+      await fireEvent.press(screen.getByTestId('placement-save'));
+      await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('The rooms could not be checked for overlaps. Save anyway?', undefined, expect.any(Array), expect.anything()));
+      expect(client.PUT).not.toHaveBeenCalled();
+    } finally {
+      jest.mocked(sharedWalls).mockImplementation(jest.requireActual('@keyif/scene-engine').sharedWalls);
+    }
+  });
+  it('unmounting during a drag clears the session and its timer', async () => {
+    jest.useFakeTimers();
+    try {
+      const scheduled = jest.spyOn(globalThis, 'setTimeout'), cleared = jest.spyOn(globalThis, 'clearTimeout');
+      const { result, unmount } = await renderHook(() => useHomePlacement(base, 0));
+      await act(() => { result.current.enter('l1'); });
+      await act(() => { result.current.view!.onSelect('s-a', null); });
+      await act(() => { result.current.view!.onDrag([2, 1.5], 'start', 30); });
+      await act(() => { result.current.view!.onDrag([2.2, 1.5], 'move', 30); });
+      // The trailing throttle of the drag (LIVE_THROTTLE_MS) is armed ...
+      const index = scheduled.mock.calls.findIndex(([, delay]) => delay === LIVE_THROTTLE_MS);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const timer = scheduled.mock.results[index]!.value;
+      expect(cleared).not.toHaveBeenCalledWith(timer);
+      await unmount();
+      // ... and cleared with the screen.
+      expect(cleared).toHaveBeenCalledWith(timer);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('5 cm without a long press (review)', () => {
+  it('has a visible 1 / 5 cm step and a screen reader action for the other step', async () => {
+    const screen = await enter();
+    await tap([2, 1.5]);
+    const right = () => screen.getByTestId('placement-nudge-right');
+    expect(right().props.accessibilityLabel).toBe('Move 1 cm right');
+    expect(right().props.accessibilityActions).toEqual([{ name: 'nudgeOther', label: 'Move 5 cm right' }]);
+    await fireEvent.press(screen.getByTestId('placement-step-5'));
+    expect(screen.getByTestId('placement-step-5').props.accessibilityState.selected).toBe(true);
+    expect(right().props.accessibilityLabel).toBe('Move 5 cm right');
+    await fireEvent.press(right());
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 5 cm right');
+    await fireEvent.press(screen.getByTestId('placement-step-1'));
+    await fireEvent(screen.getByTestId('placement-nudge-up'), 'accessibilityAction', { nativeEvent: { actionName: 'nudgeOther' } });
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 5 cm right, 5 cm up');
+    await fireEvent.press(screen.getByTestId('placement-nudge-down'));
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 5 cm right, 4 cm up');
+  });
+});
+
+describe('409 with the selection or the floor gone (review)', () => {
+  const sleepRoom = (home: HomeDetail) => home.spaces.filter((s) => s.id !== 's-u');
+  it('clears the selection, repoints the floor and names the dropped rooms', async () => {
+    const fresh = placementHome({ updatedAt: '2026-11-10T08:00:00Z' }, sleepRoom(base));
+    (client.PUT as jest.Mock).mockResolvedValueOnce(fail(409, 'HOME_CHANGED'));
+    const screen = await enter();
+    await fireEvent.press(screen.getByTestId('placement-level-l2'));
+    await tap([2, 1.5], 'l2');
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    current = fresh;
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('The home changed elsewhere, and so did the rooms you adjusted: Yatak. Place them again.'));
+    expect(screen.queryByTestId('placement-selected')).toBeNull();
+    expect(screen.queryByTestId('placement-level-l2')).toBeNull();
+    expect(screen.getByTestId('home-plan-room-s-a')).toBeTruthy();
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
+  });
+  it('keeps what survived and names only what was dropped', async () => {
+    const fresh = placementHome({ updatedAt: '2026-11-10T08:00:00Z' }, base.spaces.map((s) => (s.id === 's-u' ? { ...s, x: 9 } : s)));
+    (client.PUT as jest.Mock).mockResolvedValueOnce(fail(409, 'HOME_CHANGED'));
+    const screen = await enter();
+    await tap([5.5, 1.5]);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    await fireEvent.press(screen.getByTestId('placement-level-l2'));
+    await tap([2, 1.5], 'l2');
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    current = fresh;
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('The home changed elsewhere. Your adjustments to Yatak were dropped; the others were kept. Check them and save again.'));
+    expect(screen.getByTestId('placement-level-l2').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(false);
   });
 });

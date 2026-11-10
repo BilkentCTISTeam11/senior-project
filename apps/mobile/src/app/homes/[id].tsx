@@ -2,7 +2,7 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Box, Pencil } from 'lucide-react-native';
 import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
@@ -40,7 +40,8 @@ export default function HomeScreen() {
   // P3-3d: leaving the screen (AppBar back, swipe back) with unplaced changes asks first.
   const navigation = useNavigation();
   const leaving = useRef(false);
-  const { dirty, discard } = placement;
+  const { dirty, discard, active } = placement;
+  const cancelLayout = placement.panel?.onCancel;
   useEffect(() => {
     if (!dirty) return;
     return navigation.addListener('beforeRemove', (event) => {
@@ -48,10 +49,23 @@ export default function HomeScreen() {
       event.preventDefault();
       Alert.alert(t('homes.placement.confirm.discardTitle'), undefined, [
         { text: t('homes.placement.confirm.keep'), style: 'cancel' },
-        { text: t('homes.placement.confirm.discard'), style: 'destructive', onPress: () => { leaving.current = true; discard(); navigation.dispatch(event.data.action); } },
+        {
+          text: t('homes.placement.confirm.discard'), style: 'destructive', onPress: () => {
+            leaving.current = true;
+            discard();
+            // The dispatch re-enters this listener synchronously; if the action does not remove the screen after all, the next back asks again.
+            try { navigation.dispatch(event.data.action); } finally { leaving.current = false; }
+          },
+        },
       ]);
     });
   }, [dirty, discard, navigation, t]);
+  // Android hardware back inside the layout mode is "Cancel" (it exits the mode, or asks first when there are changes), not "leave the screen".
+  useEffect(() => {
+    if (!active || !cancelLayout) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { cancelLayout(); return true; });
+    return () => subscription.remove();
+  }, [active, cancelLayout]);
   const guarded = useHomeWriteGuard(id);
   const planScroll = usePlanScrollLock();
   const autoOpened = useRef(false);

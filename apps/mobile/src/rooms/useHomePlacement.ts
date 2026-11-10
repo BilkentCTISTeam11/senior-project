@@ -163,14 +163,16 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
   const [base, setBase, baseRef] = useStateRef<HomeDetail | null>(null);
   const [history, setHistory, historyRef] = useStateRef(createPlacementHistory());
-  const [levelId, setLevelId] = useState<string | null>(null);
+  const [levelId, setLevelId, levelRef] = useStateRef<string | null>(null);
   const [selectedId, setSelectedId, selectedRef] = useStateRef<string | null>(null);
   const [bodyId, setBodyId] = useState<string | null>(null);
   const [snapOn, setSnapOn, snapRef] = useStateRef(true);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [live, setLive] = useState<LiveInfo | null>(null);
   const [saving, setSaving] = useState(false);
+  // `savingRef`: the PUT is in flight (edits are ignored); `askingRef`: a save or other confirmation is open (a second tap must not stack alerts or PUTs).
   const savingRef = useRef(false);
+  const askingRef = useRef(false);
   const dragRef = useRef<DragSession | null>(null);
   const transform = useSharedValue<number[]>([...IDLE_TRANSFORM]);
 
@@ -206,13 +208,18 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   const doors = draggingId && live ? live.doors : idleDoors;
 
   // The dragged room is drawn from its geometry at the start pose, moved by `transform`; when the draft that holds the new pose has
-  // rendered (or the drag was cancelled) the transform goes back to identity. A layout effect, so it follows the commit at once.
+  // rendered (or the drag was cancelled) the transform goes back to identity, one frame later: the shared value reaches the UI thread
+  // before the committed geometry does, so resetting it in the same frame showed the room at its start pose for one frame.
   useLayoutEffect(() => {
-    if (!dragRef.current) transform.set([...IDLE_TRANSFORM]);
+    if (dragRef.current) return;
+    const frame = requestAnimationFrame(() => { if (!dragRef.current) transform.set([...IDLE_TRANSFORM]); });
+    return () => cancelAnimationFrame(frame);
   }, [draggingId, applied, selectedId, transform]);
+  // Leaving the screen mid-drag drops the session and its timer.
   useEffect(() => () => {
     const d = dragRef.current;
     if (d?.timer) clearTimeout(d.timer);
+    dragRef.current = null;
   }, []);
 
   const nameOf = useCallback((id: string) => base?.spaces.find((s) => s.id === id)?.room.name ?? '', [base]);
@@ -234,7 +241,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     setBodyId(null);
     setDraggingId(null);
     setLive(null);
-  }, [setBase, setHistory, setSelectedId]);
+  }, [setBase, setHistory, setLevelId, setSelectedId]);
 
   /** Opens the mode on `startLevelId` (the level tab the plan showed) when that floor has a drawable room, else on the default one. */
   const enter = useCallback((startLevelId?: string | null) => {
@@ -244,7 +251,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     setLevelId(startLevelId && home.spaces.some((s) => s.levelId === startLevelId && validRoom(s)) ? startLevelId : defaultPlanLevel(planInput(home)));
     setSelectedId(null);
     setBodyId(null);
-  }, [home, setBase, setHistory, setSelectedId]);
+  }, [home, setBase, setHistory, setLevelId, setSelectedId]);
 
   const select = useCallback((spaceId: string | null, body: string | null) => {
     setSelectedId(spaceId);
@@ -254,7 +261,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   const setLevel = useCallback((id: string) => {
     setLevelId(id);
     select(null, null);
-  }, [select]);
+  }, [select, setLevelId]);
 
   // ── drag ──
   const flush = useCallback(() => {
@@ -287,7 +294,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const b = baseRef.current;
     if (phase === 'start') {
       const id = selectedRef.current;
-      if (!b || !id || dragRef.current) return;
+      if (!b || !id || dragRef.current || savingRef.current) return;
       const space = b.spaces.find((s) => s.id === id);
       const draftNow = historyRef.current.present;
       const pose = space ? poseOfSpace(b, space, draftNow) : null;
@@ -325,7 +332,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   // ── buttons ──
   const applyToSelected = useCallback((change: (space: HomeSpaceView, pose: PlacementPose) => PlacementPose | null, nudge: boolean) => {
     const b = baseRef.current, id = selectedRef.current;
-    if (!b || !id || dragRef.current) return;
+    if (!b || !id || dragRef.current || savingRef.current) return;
     const space = b.spaces.find((s) => s.id === id);
     const draftNow = historyRef.current.present;
     const pose = space ? poseOfSpace(b, space, draftNow) : null;
@@ -338,8 +345,10 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const turn = () => applyToSelected((space, pose) => rotatedPose(space, pose, deltaDeg * DEG), Math.abs(deltaDeg) < 45);
     if (Math.abs(deltaDeg) < 45) { turn(); return; }
     const space = baseRef.current?.spaces.find((s) => s.id === selectedRef.current);
-    if (!space) return;
-    void ask(t('homes.placement.confirm.layoutTitle'), t('homes.placement.confirm.turnBody', { room: space.room.name }), t('homes.placement.confirm.turn'), t('common.cancel')).then((yes) => { if (yes) turn(); });
+    if (!space || savingRef.current || askingRef.current) return;
+    askingRef.current = true;
+    void ask(t('homes.placement.confirm.layoutTitle'), t('homes.placement.confirm.turnBody', { room: space.room.name }), t('homes.placement.confirm.turn'), t('common.cancel'))
+      .then((yes) => { askingRef.current = false; if (yes) turn(); });
   }, [applyToSelected, baseRef, selectedRef, t]);
 
   const onNudge = useCallback((direction: NudgeDirection, long: boolean) => {
@@ -363,69 +372,94 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   }, [applyToSelected, selectedRef, shared]);
 
   const onUndo = useCallback(() => {
-    if (dragRef.current) return;
+    if (dragRef.current || savingRef.current) return;
     setHistory(placementUndo(historyRef.current));
   }, [historyRef, setHistory]);
 
   // ── cancel and save ──
   const onCancel = useCallback(() => {
     const b = baseRef.current;
-    if (!b) return;
+    if (!b || savingRef.current || askingRef.current) return;
     if (placementMoved(b.spaces, historyRef.current.present).length === 0) { reset(); return; }
-    void ask(t('homes.placement.confirm.discardTitle'), undefined, t('homes.placement.confirm.discard'), t('homes.placement.confirm.keep')).then((yes) => { if (yes) reset(); });
+    askingRef.current = true;
+    void ask(t('homes.placement.confirm.discardTitle'), undefined, t('homes.placement.confirm.discard'), t('homes.placement.confirm.keep'))
+      .then((yes) => { askingRef.current = false; if (yes) reset(); });
   }, [baseRef, historyRef, reset, t]);
 
   const handleChanged = useCallback(async (b: HomeDetail, draftNow: PlacementDraft) => {
     try {
       const fresh = await fetchHome(b.id);
       queryClient.setQueryData(homeKey(b.id), fresh);
-      // A retry where every moved room already holds the draft's pose is a success.
-      if (placementMoved(fresh.spaces, draftNow).length === 0) {
+      // A retry where every moved room already holds the draft's pose is a success; a moved room that is gone from the fresh home is not.
+      const gone = placementMoved(b.spaces, draftNow).some((m) => !fresh.spaces.some((s) => s.id === m.spaceId));
+      if (!gone && placementMoved(fresh.spaces, draftNow).length === 0) {
         toast.show(t('homes.placement.saved'));
         reset();
         return;
       }
-      const kept = reconcileDraft(b, fresh, draftNow).draft;
+      if (!fresh.spaces.some(validRoom)) {
+        toast.show(t('homes.placement.gone'));
+        reset();
+        return;
+      }
+      const { draft: kept, dropped } = reconcileDraft(b, fresh, draftNow);
       setBase(fresh);
       setHistory(createPlacementHistory(kept, fresh.spaces));
       setBodyId(null);
-      toast.show(t(Object.keys(kept).length > 0 ? 'homes.placement.changedKept' : 'homes.placement.changedDropped'));
+      // The selection and the floor may be gone from the fresh home: repoint both together, so the plan never shows a floor that has no
+      // rooms or a selected room from another floor.
+      const level = levelRef.current;
+      const nextLevel = level && fresh.spaces.some((s) => s.levelId === level && validRoom(s)) ? level : defaultPlanLevel(planInput(fresh));
+      if (nextLevel !== level) setLevelId(nextLevel);
+      const selected = fresh.spaces.find((s) => s.id === selectedRef.current);
+      if (!selected || !validRoom(selected) || selected.levelId !== nextLevel) select(null, null);
+      const names = dropped.map((id) => b.spaces.find((s) => s.id === id)?.room.name ?? '').filter(Boolean).join(', ');
+      const key = dropped.length === 0 ? (Object.keys(kept).length > 0 ? 'changedKept' : 'changedDropped') : Object.keys(kept).length > 0 ? 'changedPartial' : 'changedDroppedNamed';
+      toast.show(t(`homes.placement.${key}`, { rooms: names }));
     } catch {
       toast.show(t('common.error'));
     }
-  }, [reset, setBase, setHistory, t]);
+  }, [levelRef, reset, select, selectedRef, setBase, setHistory, setLevelId, t]);
 
   const onSave = useCallback(async () => {
     const b = baseRef.current;
-    if (!b || savingRef.current || dragRef.current) return;
-    const draftNow = historyRef.current.present;
-    const { body, moved: movedNow } = placementPayload(b, draftNow);
-    if (movedNow.length === 0) { reset(); return; }
-    if (placementStairRewrites(b.spaces, draftNow, b.connections).invalid.length > 0) { toast.show(t('homes.placement.stairParams')); return; }
-    const cancel = t('common.cancel'), anyway = t('homes.placement.confirm.saveAnyway');
-    const big = bigMoves(b, movedNow);
-    if (big.length > 0 && !(await ask(t('homes.placement.confirm.layoutTitle'), t('homes.placement.confirm.bigBody', { rooms: big.map((x) => x.name).join(', ') }), anyway, cancel))) return;
-    const warnings = crossingWarnings(safeShared(applyPlacementDraft(b, draftNow)), new Set(movedNow.map((m) => m.spaceId)));
-    if (warnings > 0 && !(await ask(t('homes.placement.confirm.warn', { count: warnings }), undefined, anyway, cancel))) return;
-    savingRef.current = true;
-    setSaving(true);
+    if (!b || savingRef.current || askingRef.current || dragRef.current) return;
+    // Held from the tap to the end, so a second tap during a prompt or the request neither stacks an alert nor sends a second PUT.
+    askingRef.current = true;
     try {
-      await putHomePlacements(b.id, { baseUpdatedAt: b.updatedAt, spaces: body.spaces });
-      toast.show(t('homes.placement.saved'));
-      reset();
-    } catch (error) {
-      const kind = placementsWriteError(error);
-      if (kind === 'changed') await handleChanged(b, draftNow);
-      else if (kind === 'stairOverlap') toast.show(t('homes.placement.stairOverlap'));
-      else if (kind === 'stairParams') toast.show(t('homes.placement.stairParams'));
-      else if (kind === 'gone') {
-        await queryClient.invalidateQueries({ queryKey: homeKey(b.id) });
-        toast.show(t('homes.placement.gone'));
+      const draftNow = historyRef.current.present;
+      const { body, moved: movedNow } = placementPayload(b, draftNow);
+      if (movedNow.length === 0) { reset(); return; }
+      if (placementStairRewrites(b.spaces, draftNow, b.connections).invalid.length > 0) { toast.show(t('homes.placement.stairParams')); return; }
+      const cancel = t('common.cancel'), anyway = t('homes.placement.confirm.saveAnyway');
+      const big = bigMoves(b, movedNow);
+      if (big.length > 0 && !(await ask(t('homes.placement.confirm.layoutTitle'), t('homes.placement.confirm.bigBody', { rooms: big.map((x) => x.name).join(', ') }), anyway, cancel))) return;
+      const warnings = crossingWarnings(safeShared(applyPlacementDraft(b, draftNow)), new Set(movedNow.map((m) => m.spaceId)));
+      // `null`: the overlap check itself failed, which is not "no warnings".
+      if (warnings === null && !(await ask(t('homes.placement.confirm.checkFailed'), undefined, anyway, cancel))) return;
+      if (warnings !== null && warnings > 0 && !(await ask(t('homes.placement.confirm.warn', { count: warnings }), undefined, anyway, cancel))) return;
+      savingRef.current = true;
+      setSaving(true);
+      try {
+        await putHomePlacements(b.id, { baseUpdatedAt: b.updatedAt, spaces: body.spaces });
+        toast.show(t('homes.placement.saved'));
         reset();
-      } else toast.show(t('common.error'));
+      } catch (error) {
+        const kind = placementsWriteError(error);
+        if (kind === 'changed') await handleChanged(b, draftNow);
+        else if (kind === 'stairOverlap') toast.show(t('homes.placement.stairOverlap'));
+        else if (kind === 'stairParams') toast.show(t('homes.placement.stairParams'));
+        else if (kind === 'gone') {
+          await queryClient.invalidateQueries({ queryKey: homeKey(b.id) });
+          toast.show(t('homes.placement.gone'));
+          reset();
+        } else toast.show(t('common.error'));
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      askingRef.current = false;
     }
   }, [baseRef, handleChanged, historyRef, reset, t]);
 
@@ -493,7 +527,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     return {
       levels: levels.filter((l) => base.spaces.some((s) => s.levelId === l.id && validRoom(s))).map((l) => ({ id: l.id, name: l.name })),
       levelId, onLevel: setLevel, selected, bodyId, onBody: (id) => setBodyId(id), onThickness,
-      snapOn, onSnap: setSnapOn, canUndo: placementCanUndo(history) && !draggingId, onUndo, hasChanges: moved.length > 0, saving,
+      snapOn, onSnap: setSnapOn, canUndo: placementCanUndo(history) && !draggingId && !saving, onUndo, hasChanges: moved.length > 0, saving,
       onRotate, onNudge, onRestore, onCancel, onSave: () => { void onSave(); },
     };
   }, [angle, base, bodyId, doorText, doors, draft, draggingId, feedback, handPlacedIds, history, levelId, levels, live, moved.length, nameOf, num, onCancel, onNudge, onRestore,

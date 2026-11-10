@@ -3,8 +3,8 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { applyPlacementDraft } from '@keyif/scene-engine';
 import { projectPlanPoint, type PlanProjection } from '../rooms/canvasTransform';
 import {
-  bigMoves, bodyHit, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, nudgedPose, placementPayload,
-  poseMatrix, reconcileDraft, rotatedPose, shiftWords, stripPoseOf, thicknessMove, viewToHome,
+  bigMoves, bodyHit, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, normalizeAngle, nudgedPose, placementPayload,
+  poseMatrix, reconcileDraft, roomSizePt, rotatedPose, shiftWords, stripPoseOf, thicknessMove, viewToHome,
 } from '../rooms/placementLayout';
 import { placementHome, planInputOf, space } from '../test-utils/placementHome';
 
@@ -117,10 +117,20 @@ describe('hit tests', () => {
     expect(layoutHit(overlapping, [1.5, 1.5], 'big', 0)).toBe('big');
     expect(layoutHit(overlapping, [20, 20], null, 0.5)).toBeNull();
   });
-  it('widens the hit margin of a room smaller than the 44 pt target', () => {
-    expect(hitMarginPt([[0, 0], [1, 0], [1, 1], [0, 1]], 100)).toBe(12);
-    expect(hitMarginPt([[0, 0], [0.2, 0], [0.2, 0.3], [0, 0.3]], 100)).toBeCloseTo(12, 9);
-    expect(hitMarginPt([[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], 100)).toBeCloseTo(17, 9);
+  it('has no hit margin around a room that is at least 44 pt on screen, and pads a smaller one out to 44 pt (zoom included)', () => {
+    expect(hitMarginPt(100, 1)).toBe(0);
+    expect(hitMarginPt(44, 1)).toBe(0);
+    expect(hitMarginPt(20, 1)).toBeCloseTo(12, 9);
+    expect(hitMarginPt(10, 1)).toBeCloseTo(17, 9);
+    expect(hitMarginPt(10, 0.5)).toBeCloseTo(19.5, 9);
+    expect(hitMarginPt(10, 5)).toBe(0);
+  });
+  it('measures the on-screen size of a room in the view frame, not on the home-frame bounding box', () => {
+    const slab: Vec2[] = [[0, 0], [2, 0], [2, 0.1], [0, 0.1]];
+    expect(roomSizePt(slab, { origin: [0, 0], pixelsPerMetre: 100 })).toBeCloseTo(10, 9);
+    // Turned by 45 degrees the same slab is about 148 pt each way in its bounding box on screen.
+    expect(roomSizePt(slab, { origin: [0, 0], pixelsPerMetre: 100, angle: Math.PI / 4 })).toBeCloseTo((2.1 / Math.SQRT2) * 100, 6);
+    expect(roomSizePt([[0, 0], [1, 0]], { origin: [0, 0], pixelsPerMetre: 100 })).toBe(0);
   });
   it('finds a shared wall of the selected room only', () => {
     const shared = sharedOf();
@@ -160,7 +170,8 @@ describe('shared wall feedback and thickness', () => {
     expect(layoutFeedback(shared, 's-u').crossings).toEqual([]);
     expect(crossingWarnings(shared, new Set(['s-a']))).toBe(1);
     expect(crossingWarnings(shared, new Set(['s-u']))).toBe(0);
-    expect(crossingWarnings(null, new Set(['s-a']))).toBe(0);
+    // A failed shared-wall pass is "could not check", never "no warnings".
+    expect(crossingWarnings(null, new Set(['s-a']))).toBeNull();
   });
   it('reports a gap wider than a partition', () => {
     const far = applyPlacementDraft(home, { 's-a': { x: -0.2, z: 0, rotationY: 0 } });
@@ -175,6 +186,17 @@ describe('save payload', () => {
     expect(body.spaces).toEqual([{ id: 's-b', x: 4.3, z: 0.08, rotationY: 0 }]);
     expect(moved.map((m) => m.spaceId)).toEqual(['s-b']);
     expect(placementPayload(home, { 's-a': { x: 0, z: 0, rotationY: 0 } }).body.spaces).toEqual([]);
+  });
+  it('sends rotationY in (-PI, PI]', () => {
+    const sent = placementPayload(home, { 's-a': { x: 0.1, z: 0, rotationY: 2 * Math.PI + 0.1 }, 's-b': { x: 4.25, z: 0.08, rotationY: -5 } }).body.spaces;
+    expect(sent[0]!.rotationY).toBeCloseTo(0.1, 9);
+    expect(sent[1]!.rotationY).toBeCloseTo(2 * Math.PI - 5, 9);
+    expect(normalizeAngle(0.5)).toBe(0.5);
+    expect(normalizeAngle(Math.PI)).toBe(Math.PI);
+    expect(normalizeAngle(-Math.PI)).toBe(Math.PI);
+    expect(normalizeAngle(3 * Math.PI)).toBeCloseTo(Math.PI, 9);
+    expect(normalizeAngle(-7)).toBeCloseTo(-7 + 2 * Math.PI, 9);
+    expect(normalizeAngle(Number.NaN)).toBe(0);
   });
   it('an unplaced room always counts, even at its stored pose', () => {
     expect(placementPayload(home, { 's-c': { x: 0, z: 0, rotationY: 0 } }).body.spaces).toHaveLength(1);

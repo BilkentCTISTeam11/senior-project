@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { colors, radii, spacing, typography } from '../theme';
 import { Button, Chip, ChipRow, IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { THICKNESS_CHOICES_CM } from './placementLayout';
+import { NUDGE_CM, NUDGE_LONG_CM, THICKNESS_CHOICES_CM } from './placementLayout';
 import type { NudgeDirection, PlacementPanelModel } from './useHomePlacement';
 
 /**
@@ -25,12 +25,19 @@ const nudgeIcon = { left: ArrowLeft, right: ArrowRight, up: ArrowUp, down: Arrow
 export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
   const { t } = useTranslation();
   const [advanced, setAdvanced] = useState(false);
+  // The step of the arrow buttons: 1 cm, or 5 cm without a long press (a long press and the screen reader action still give 5 cm at step 1).
+  const [stepCm, setStepCm] = useState<number>(NUDGE_CM);
   const sel = model.selected;
+  const busy = model.saving;
   const label = (key: string, options?: Record<string, unknown>) => t(`homes.placement.${key}`, options);
   const nudge = (direction: NudgeDirection, key: string) => {
     const Icon = nudgeIcon[direction];
-    return <IconButton key={direction} testID={`placement-nudge-${direction}`} accessibilityLabel={label(key)} icon={<Icon size={22} color={colors.ink[950]} />}
-      onPress={() => model.onNudge(direction, false)} onLongPress={() => model.onNudge(direction, true)} delayLongPress={400} />;
+    const other = stepCm === NUDGE_LONG_CM ? NUDGE_CM : NUDGE_LONG_CM;
+    return <IconButton key={direction} testID={`placement-nudge-${direction}`} accessibilityLabel={label(key, { cm: stepCm })} icon={<Icon size={22} color={colors.ink[950]} />}
+      disabled={busy} accessibilityState={{ disabled: busy }}
+      accessibilityActions={[{ name: 'nudgeOther', label: label(key, { cm: other }) }]}
+      onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'nudgeOther') model.onNudge(direction, other === NUDGE_LONG_CM); }}
+      onPress={() => model.onNudge(direction, stepCm === NUDGE_LONG_CM)} onLongPress={() => model.onNudge(direction, true)} delayLongPress={400} />;
   };
 
   return <View testID="placement-panel" style={{ gap: spacing[3] }}>
@@ -39,7 +46,7 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
     <Note testID="placement-rescan-line" color={colors.ink[500]}>{label('rescanLine')}</Note>
 
     {model.levels.length >= 2 && <View accessibilityRole="tablist" accessibilityLabel={label('levels')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-      {model.levels.map((l) => <Chip key={l.id} testID={`placement-level-${l.id}`} accessibilityRole="tab" active={l.id === model.levelId} onPress={() => model.onLevel(l.id)}>{l.name}</Chip>)}
+      {model.levels.map((l) => <Chip key={l.id} testID={`placement-level-${l.id}`} accessibilityRole="tab" active={l.id === model.levelId} disabled={busy} onPress={() => model.onLevel(l.id)}>{l.name}</Chip>)}
     </View>}
 
     {!sel && <Note testID="placement-hint">{label('hint')}</Note>}
@@ -54,13 +61,17 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
       {sel.handPlaced && sel.placed && <Note testID="placement-rescan-note" color={colors.ink[500]}>{label('rescanNote')}</Note>}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing[2] }}>
-        <Button testID="placement-rotate-left" size="sm" variant="secondary" accessibilityLabel={label('rotateLeft')} onPress={() => model.onRotate(1)}>{'1° ↺'}</Button>
-        <Button testID="placement-rotate-right" size="sm" variant="secondary" accessibilityLabel={label('rotateRight')} onPress={() => model.onRotate(-1)}>{'1° ↻'}</Button>
+        <Button testID="placement-rotate-left" size="sm" variant="secondary" accessibilityLabel={label('rotateLeft')} disabled={busy} onPress={() => model.onRotate(1)}>{'1° ↺'}</Button>
+        <Button testID="placement-rotate-right" size="sm" variant="secondary" accessibilityLabel={label('rotateRight')} disabled={busy} onPress={() => model.onRotate(-1)}>{'1° ↻'}</Button>
       </View>
 
       <View testID="placement-nudge" style={{ gap: spacing[1] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}>
           {nudge('left', 'nudgeLeft')}{nudge('up', 'nudgeUp')}{nudge('down', 'nudgeDown')}{nudge('right', 'nudgeRight')}
+        </View>
+        <View accessibilityRole="radiogroup" accessibilityLabel={label('nudgeStep')} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+          <Note>{label('nudgeStep')}</Note>
+          {[NUDGE_CM, NUDGE_LONG_CM].map((cm) => <Chip key={cm} testID={`placement-step-${cm}`} accessibilityLabel={label('nudgeStepValue', { cm })} active={cm === stepCm} disabled={busy} onPress={() => setStepCm(cm)}>{label('chip', { cm })}</Chip>)}
         </View>
         <Note color={colors.ink[500]}>{label('nudgeHint')}</Note>
       </View>
@@ -71,18 +82,18 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontWeight: typography.weights.medium }}>{label('advanced')}</Text>
       </Pressable>
       {advanced && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-        <Button testID="placement-turn-90-left" size="sm" variant="secondary" accessibilityLabel={label('turn90Left')} onPress={() => model.onRotate(90)}>{'90° ↺'}</Button>
-        <Button testID="placement-turn-90-right" size="sm" variant="secondary" accessibilityLabel={label('turn90Right')} onPress={() => model.onRotate(-90)}>{'90° ↻'}</Button>
+        <Button testID="placement-turn-90-left" size="sm" variant="secondary" accessibilityLabel={label('turn90Left')} disabled={busy} onPress={() => model.onRotate(90)}>{'90° ↺'}</Button>
+        <Button testID="placement-turn-90-right" size="sm" variant="secondary" accessibilityLabel={label('turn90Right')} disabled={busy} onPress={() => model.onRotate(-90)}>{'90° ↻'}</Button>
       </View>}
 
-      {sel.canRestore && <Button testID="placement-restore" size="sm" variant="secondary" onPress={model.onRestore}>{label('restore')}</Button>}
+      {sel.canRestore && <Button testID="placement-restore" size="sm" variant="secondary" disabled={busy} onPress={model.onRestore}>{label('restore')}</Button>}
 
       {sel.walls.length > 0 && <View style={{ gap: spacing[2] }}>
         <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{label('wallsTitle')}</Text>
         {sel.walls.map((wall) => {
           const open = wall.id === model.bodyId;
           return <View key={wall.id} style={{ gap: spacing[2] }}>
-            <Pressable testID={`placement-wall-${wall.id}`} accessibilityRole="button" accessibilityState={{ selected: open }} onPress={() => model.onBody(open ? null : wall.id)}
+            <Pressable testID={`placement-wall-${wall.id}`} accessibilityRole="button" accessibilityState={{ selected: open, disabled: busy }} disabled={busy} onPress={() => model.onBody(open ? null : wall.id)}
               style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[2], borderRadius: radii.md, borderWidth: 1, borderColor: open ? colors.copper[600] : colors.ink[200], backgroundColor: colors.white }}>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{label('wallRow', { room: wall.room, cm: wall.thicknessCm })}</Text>
             </Pressable>
@@ -90,7 +101,7 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
               <Note testID={`placement-wall-thickness-${wall.id}`}>{label('wallThickness', { cm: wall.thicknessCm })}</Note>
               {wall.loadBearing && <Note testID={`placement-wall-load-${wall.id}`} color={colors.warningText}>{label('loadBearing')}</Note>}
               <ChipRow>
-                {THICKNESS_CHOICES_CM.map((cm) => <Chip key={cm} testID={`placement-thickness-${wall.id}-${cm}`} accessibilityLabel={label('setThickness', { cm })} active={cm === wall.thicknessCm} onPress={() => model.onThickness(wall.id, cm)}>{label('chip', { cm })}</Chip>)}
+                {THICKNESS_CHOICES_CM.map((cm) => <Chip key={cm} testID={`placement-thickness-${wall.id}-${cm}`} accessibilityLabel={label('setThickness', { cm })} active={cm === wall.thicknessCm} disabled={busy} onPress={() => model.onThickness(wall.id, cm)}>{label('chip', { cm })}</Chip>)}
               </ChipRow>
             </View>}
           </View>;
@@ -100,13 +111,13 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
 
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: spacing[3] }}>
       <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{label('snap')}</Text>
-      <Switch testID="placement-snap" accessibilityLabel={label('snap')} value={model.snapOn} onValueChange={model.onSnap}
+      <Switch testID="placement-snap" accessibilityLabel={label('snap')} value={model.snapOn} disabled={busy} onValueChange={model.onSnap}
         trackColor={{ false: colors.ink[300], true: colors.emerald[500] }} />
     </View>
 
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
       <Button testID="placement-undo" size="sm" variant="secondary" disabled={!model.canUndo} onPress={model.onUndo}>{label('undo')}</Button>
-      <Button testID="placement-cancel" size="sm" variant="secondary" onPress={model.onCancel}>{label('cancel')}</Button>
+      <Button testID="placement-cancel" size="sm" variant="secondary" disabled={busy} onPress={model.onCancel}>{label('cancel')}</Button>
       <Button testID="placement-save" size="sm" loading={model.saving} disabled={!model.hasChanges} onPress={model.onSave}>{label('save')}</Button>
     </View>
     <Note testID="placement-footer" color={colors.ink[500]}>{label('footer')}</Note>

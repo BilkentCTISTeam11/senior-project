@@ -8,6 +8,7 @@ import type { PlacementLayoutView } from '../rooms/placementLayout';
 import type { HomeDetail } from '../capture/homeCapture.api';
 import { colors } from '../theme';
 import { animatedPropsOf, fakeStateManager, lastGesture, lastGestureWith, resetAnimatedProps, resetGestures, resetSharedValues } from '../test-utils/gestureMocks';
+import { playTouch, touches } from '../test-utils/panArbiter';
 import { placementHome, planInputOf } from '../test-utils/placementHome';
 import i18n from '../i18n';
 
@@ -20,7 +21,6 @@ const base = placementHome();
 const extent = homePlan(planInputOf(base), 'l1').extent!;
 const projection = fitProjection(extent, 340, 272);
 const toScreen = (p: Vec2): Vec2 => [projection.origin[0] + p[0] * projection.pixelsPerMetre, projection.origin[1] + p[1] * projection.pixelsPerMetre];
-const touches = (points: Vec2[]) => ({ numberOfTouches: points.length, changedTouches: [{ id: 0, x: points.at(-1)?.[0] ?? 0, y: points.at(-1)?.[1] ?? 0 }], allTouches: points.map((p, id) => ({ id, x: p[0], y: p[1] })) });
 const stroke = (value: string) => ({ type: 0, payload: (processColor(value) as number) >>> 0 });
 const firstPoint = (d: string): [number, number] => { const [x, y] = d.slice(1).split(' ').map(Number); return [x!, y!]; };
 const shared = sharedWalls(base as unknown as DollhouseInput);
@@ -66,23 +66,70 @@ describe('HomeFloorPlan layout mode', () => {
     await render(plan(base, layoutView()));
     expect(lastGesture('Exclusive')!.children!.map((c) => c.kind)).toEqual(['Pan', 'Tap', 'Tap']);
   });
-  it('drags only the selected room and reports start, move and end with home points and the screen scale', async () => {
+  const touch = (down: Vec2, moves: Vec2[] = [], up?: Vec2) => playTouch(pan(), tapHandler(), down, moves, up);
+  const near = (p: Vec2, dx: number, dy = 0): Vec2 => [p[0] + dx, p[1] + dy];
+  it('drags only the selected room once the finger has moved past the slop, and reports start, move and end with home points and the screen scale', async () => {
     const view = layoutView({ selectedId: 's-a' });
     await render(plan(base, view));
-    const miss = fakeStateManager();
-    await act(() => { pan().onTouchesDown!(touches([toScreen([5.5, 1.5])]), miss); });
-    expect(miss.fail).toHaveBeenCalledTimes(1);
-    const hit = fakeStateManager(), a = toScreen([2, 1.5]), b = toScreen([2.4, 1.5]);
-    await act(() => { pan().onTouchesDown!(touches([a]), hit); });
-    expect(hit.activate).toHaveBeenCalledTimes(1);
-    await act(() => { pan().onStart!({ x: a[0], y: a[1] }); pan().onUpdate!({ x: b[0], y: b[1] }); pan().onEnd!({ x: b[0], y: b[1] }, true); pan().onFinalize!({}, true); });
+    const miss = await touch(toScreen([5.5, 1.5]));
+    expect(miss.manager.fail).toHaveBeenCalledTimes(1);
+    expect(miss.outcome).toBe('tap');
+    const a = toScreen([2, 1.5]), b = toScreen([2.4, 1.5]);
+    const result = await touch(a, [near(a, 8), b], b);
+    expect(result.outcome).toBe('drag');
+    expect(result.manager.activate).toHaveBeenCalledTimes(1);
+    expect(result.manager.fail).not.toHaveBeenCalled();
     const calls = jest.mocked(view.onDrag).mock.calls;
-    expect(calls.map((c) => c[1])).toEqual(['start', 'move', 'end']);
+    expect(calls.map((c) => c[1])).toEqual(['start', 'move', 'move', 'end']);
     expect(calls[0]![0][0]).toBeCloseTo(2, 6);
-    expect(calls[1]![0][0]).toBeCloseTo(2.4, 6);
-    expect(calls[2]![2]).toBeCloseTo(projection.pixelsPerMetre, 6);
+    expect(calls[2]![0][0]).toBeCloseTo(2.4, 6);
+    expect(calls[3]![2]).toBeCloseTo(projection.pixelsPerMetre, 6);
   });
-  it('a small selected room has a wider hit margin than 12 pt', async () => {
+  it('a touch on the selected room that lifts without moving past the slop is a tap: the pan fails, nothing is dragged, the tap runs', async () => {
+    const view = layoutView({ selectedId: 's-a' });
+    await render(plan(base, view));
+    const a = toScreen([2, 1.5]);
+    const still = await touch(a);
+    expect(still.outcome).toBe('tap');
+    expect(still.manager.activate).not.toHaveBeenCalled();
+    expect(still.manager.fail).toHaveBeenCalledTimes(1);
+    expect(view.onDrag).not.toHaveBeenCalled();
+    expect(view.onSelect).toHaveBeenLastCalledWith('s-a', null);
+    const jitter = await touch(a, [near(a, 3, 2), near(a, 4, -2)]);
+    expect(jitter.outcome).toBe('tap');
+    expect(view.onDrag).not.toHaveBeenCalled();
+    // Just past the slop it is a drag.
+    const drag = await touch(a, [near(a, 7)]);
+    expect(drag.outcome).toBe('drag');
+    expect(jest.mocked(view.onDrag).mock.calls.map((c) => c[1])).toEqual(['start', 'move', 'end']);
+  });
+  it('a tap on the shared wall body or on a neighbouring room does not arm the drag (no margin around a room that is big enough)', async () => {
+    const view = layoutView({ selectedId: 's-a' });
+    await render(plan(base, view));
+    const wall = await touch(toScreen([4.125, 1.5]));
+    expect(wall.outcome).toBe('tap');
+    expect(wall.manager.fail).toHaveBeenCalledTimes(1);
+    expect(view.onSelect).toHaveBeenLastCalledWith('s-a', bodyId);
+    const neighbour = await touch(toScreen([5.5, 1.5]));
+    expect(neighbour.outcome).toBe('tap');
+    expect(view.onSelect).toHaveBeenLastCalledWith('s-b', null);
+    // Two points outside the edge of the selected room: still no grab.
+    const edge = toScreen([0, 1.5]);
+    expect((await touch(near(edge, -2))).outcome).toBe('tap');
+    expect(view.onDrag).not.toHaveBeenCalled();
+  });
+  it('a second finger while the touch is armed ends it without a drag', async () => {
+    const view = layoutView({ selectedId: 's-a' });
+    await render(plan(base, view));
+    const a = toScreen([2, 1.5]), manager = fakeStateManager();
+    await act(() => { pan().onTouchesDown!(touches([a]), manager); });
+    await act(() => { pan().onTouchesDown!(touches([a, near(a, 30)]), manager); });
+    expect(manager.fail).toHaveBeenCalledTimes(1);
+    await act(() => { pan().onTouchesMove!(touches([near(a, 30)]), manager); });
+    expect(manager.activate).not.toHaveBeenCalled();
+    expect(view.onDrag).not.toHaveBeenCalled();
+  });
+  it('a small selected room is padded out to a 44 pt target, measured on screen in the view frame and with the zoom', async () => {
     const tiny = placementHome({}, [
       { ...(base.spaces[0] as object), room: { ...(base.spaces[0] as { room: object }).room, floorPolygon: [[0, 0], [0.3, 0], [0.3, 0.3], [0, 0.3]] } },
       base.spaces[1],
@@ -91,10 +138,14 @@ describe('HomeFloorPlan layout mode', () => {
     const proj = fitProjection(tinyExtent, 340, 272);
     const view = layoutView({ baseHome: tiny, selectedId: 's-a', shared: null });
     await render(<HomeFloorPlan home={tiny} levelId="l1" fitExtent={tinyExtent} layout={view} />);
-    const manager = fakeStateManager();
-    // 0.3 m is about 8 pt here, so the margin is (44 - 8) / 2 = 18 pt: a touch 16 pt outside the room edge still grabs it.
-    await act(() => { pan().onTouchesDown!(touches([[proj.origin[0] + 0.3 * proj.pixelsPerMetre + 16, proj.origin[1] + 0.15 * proj.pixelsPerMetre]]), manager); });
-    expect(manager.activate).toHaveBeenCalledTimes(1);
+    const right = proj.origin[0] + 0.3 * proj.pixelsPerMetre, middle = proj.origin[1] + 0.15 * proj.pixelsPerMetre;
+    // 0.3 m is about 8 pt here, so the margin is (44 - 8) / 2 = 18 pt: a touch 16 pt outside the room edge still arms it, one 24 pt outside does not.
+    const armed = await touch([right + 16, middle], [[right + 24, middle]]);
+    expect(armed.outcome).toBe('drag');
+    const far = await touch([right + 24, middle], [[right + 32, middle]]);
+    expect(far.outcome).toBe('tap');
+    expect(far.manager.fail).toHaveBeenCalledTimes(1);
+    expect(far.manager.activate).not.toHaveBeenCalled();
   });
   it('draws the selected room in a group that carries the live transform', async () => {
     const dx = 0.5;
