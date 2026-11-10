@@ -1,6 +1,6 @@
 # CV2-23 — Editor ceiling types (spec)
 
-Status: rev 1, 2026-11-10. Spec only, no product code. Base `origin/main` c4bd444f, branch `feat/cv2-23-ceiling-types`
+Status: rev 2, 2026-11-10 (owner and coordinator answers folded in, §9). Spec only, no product code. Base `origin/main` c4bd444f, branch `feat/cv2-23-ceiling-types`
 (worktree `/Users/ulasctmac/projects/wt-23`). Needs an independent architect review before C0 is dispatched.
 
 ## 0. Owner request and context
@@ -539,10 +539,9 @@ All system meshes:
   - `panel-armatur`: 600×600, 300×1200 and 600×1200 lay-in panels with exact module footprints (dimension check in
     the importer, ±2 mm);
   - `lineer-armatur` and `led-profil`: lengths 1200/1500.
-  - **New leaf `yuksek-tavan-armaturu` (Yüksek Tavan Armatürü)** under `aydinlatma`: high-bay and industrial
-    pendants (matches detector Tier B `high_bay_light`); fixture `PENDANT`, CEILING anchor.
-    - This is a **category tree change**, a DB data migration in the CV2-16 tree style.
-    - Assets: Blender-made (aluminium dome, UFO high-bay).
+  - **Leaf `yuksek-tavan-armaturu` (Yüksek Tavan Armatürü)**, for high-bay and industrial pendants (detector Tier B
+    `high_bay_light`): **owned by CV2-22** (`/Users/ulasctmac/projects/wt-22`, its category migration and products).
+    - CV2-23 only references it: in EXPOSED ranking (§6) and M9 matching. It does **not** add the leaf or a migration.
 - **Pricing and BOM** (`surfaces.ts:65` `surfaceReferences`, `cost.ts:225`):
   - tile and slat material refs are added as surface references;
   - tile m² = main-plane region area;
@@ -600,7 +599,7 @@ All system meshes:
   - Yön.
 - **EXPOSED:**
   - Döşeme: `Beton | Trapez sac`;
-  - Tavan rengi: the ceiling paint picker with a **"Siyah (RAL 9005)"** quick chip;
+  - Tavan rengi: the ceiling paint picker with a **"Siyah (RAL 9005)"** quick chip. Choosing or accepting EXPOSED keeps the current colour; it is never painted black automatically (Q6);
   - "Kirişler ve kanallar tavanla aynı renk" switch;
   - **Kirişler ve kanallar:** a list with "Kiriş ekle" / "Kanal ekle". Each row has length, width, sarkma (drop),
     yön; tap a row to select it in 3D and drag it.
@@ -674,13 +673,17 @@ All system meshes:
     `ceilingHeight − bottom` → drop, round/rect from the class);
   - grid origin and angle from a scan are a C3 item (T-bar segmentation). Until then the proposal uses `Ortala (karo)`
     along the longest wall.
-- **Notify:** M9 (`renoda-m9-23`) and the detector window get this spec's §2 vocabulary before C1 commits. The
-  detector's label set must map 1:1 to `CeilingTypeSchema`, with `unknown` meaning no proposal.
+- **Vocabulary (frozen, rev 2):** `CeilingTypeSchema` = `FLAT | GRID | EXPOSED | SLAT | COFFERED | SLOPED`. It maps
+  1:1 to the detector C1 labels (finished flat, suspended grid, exposed/industrial, slat/baffle, coffered,
+  sloped-beam); detector `unknown` = no proposal. The enum names stay stable: renaming or adding a value needs the
+  detector and M9 windows' agreement. The coordinator informs the detector and M9 windows (2026-11-10).
 
 ## 7. Risks
 
 1. **The LV-5e dependency.** The ceiling surface and slopes live on the unmerged P3 branch. Porting part of it to main
    risks a conflict with the P3 merge. Waiting for the P3 merge delays C0.
+   - Decided (Q3): a separate small PR brings the LV-5e ceiling engine to main, **coordinated with the P3 /
+     level-capture window (`renoda-roomplan-27` / roomplan-kot-plan) as a prerequisite of C0**.
    - Mitigation: C0 is a **port of exactly the LV-5e engine commits** (cherry-pick of 3debaa60 and 1cab91e8, schema
      parts included), agreed with the P3 window, so the later merge is a no-op for those files.
 2. **Clearance semantics** (`ceilingHeight` = mount plane). A scan of a coffered or slat ceiling may measure an average
@@ -715,7 +718,7 @@ steps).
 
 | step | content | DB / API | depends |
 |---|---|---|---|
-| **C0** | Ceiling surface on main: port LV-5e engine (`ceilingSurface.ts`, transitions in schema) or wait for P3; switch every footprint reader listed in §3.1 (AI candidates, livingPair, default spots, cornice, run tops, curtain-rail crossings, web placement) | none (schema additive, as LV-5e) | P3 window agreement |
+| **C0** | Prerequisite: agreement with the P3 / level-capture window (`renoda-roomplan-27` / roomplan-kot-plan). Then a separate small PR brings the LV-5e ceiling engine (`ceilingFaces`, `minCeilingOverFootprint`, transitions in schema) to main; switch every footprint reader listed in §3.1 (AI candidates, livingPair, default spots, cornice, run tops, curtain-rail crossings, web placement) | none (schema additive, as LV-5e) | P3 / level-capture window agreement |
 | **C1** | Schema `CeilingTypeSchema`, `CeilingSystemSchema`, `scene.ceilingSystem`; capability `ceiling-system-v1` + flag `CEILING_SYSTEMS_ENABLED`; `validateCeilingSystem`; `ceilingCells`; `snapCeilingFixture`; `ceilingFixtureFit`; surface refs and cost for tile/slat | small API (env flag, capability map, surface-ref check); **no DB** | C0 |
 | **C2** | GRID render (UV per cell, T-bars, fade, pick, plan view) + the "Tavan tipi" sheet with FLAT/GRID, fields, presets | none | C1 |
 | **C3** | GRID fixture snapping (drag, add, bundle), lay-in RECT holes, recess per §3.4 for GRID, `CEILING_FIXTURE_OFF_GRID`, realign action, default spots and AI candidates on grid cells | none | C2 |
@@ -724,7 +727,7 @@ steps).
 | **C6** | EXPOSED: room `ceilingMembers` (schema, engine faces, `validateCeilingMembers`), API DTO + PATCH carry + api-client, member render/pick/drag, member editor list, EXPOSED system (deck, colours), recess refusals, pendant-from-beam | **API (no DB)** | C0, C1 |
 | **C7** | SLOPED preset: picker card → LV-5e editor; gable helper (two FULL splits on one line); members on slope faces | none beyond C6 | C0, C6 |
 | **C8** | Scan proposal: `room.ceilingCapture` (capture DTO + carry), mobile scan-review chip, editor banner + first-load apply, member candidates from detector C2 | **API (no DB)** | C1, detector C1 |
-| **C9** | Catalogue: tile, slat and baffle surface products (Blender procedural, licence recorded), panel module checks in importer, new leaf `yuksek-tavan-armaturu` + high-bay products | **DB data migration (category) + seed import** | C2 |
+| **C9** | Catalogue: tile, slat and baffle surface products (Blender procedural, licence recorded), panel module checks in importer (no new leaf: `yuksek-tavan-armaturu` is CV2-22's) | **seed import only (no category migration)** | C2 |
 | C9b (later) | Slat/baffle product presets in `ProductSurfaceSpec` | DB schema migration | C4, owner |
 
 ### Acceptance and tests per step
@@ -786,7 +789,7 @@ steps).
 - **C9:**
   - manifest licence fields present;
   - importer rejects a `panel-armatur` whose footprint is not a module (±2 mm) when flagged as lay-in;
-  - the category tree migration is applied on the scratch DB only (CV2-20 runner pattern), never on shared DBs.
+  - seed import runs on the scratch DB only (CV2-20 runner pattern), never on shared DBs.
 
 **Ordering:** C0 → C1 → C2 → C3 is the owner-visible "grid + snap" path. After that, C4, C5 and C6 can run in
 parallel; C7 follows C6; C8 waits for detector C1; C9 can start after C2 (assets in parallel).
@@ -794,28 +797,16 @@ parallel; C7 follows C6; C8 waits for detector C1; C9 can start after C2 (assets
 **Run environment:** all Playwright runs use the scratch-DB runner pattern (`run-cv220-baseline.cjs`: API 3101, web
 5274, Redis DB 6), never ports 3000/5173/8081/3100/5273/8082 or shared databases.
 
-## 9. Owner questions (Türkçe)
+## 9. Decisions (2026-11-10)
 
-1. **Tavan tipi tasarım düzeyinde mi olsun?** Öneri: evet.
-   - Her tasarım kendi tavan sistemini seçebilir ("asma tavan yaptırsam nasıl olur").
-   - Tarama sadece öneri verir.
-   - Kirişler, kanallar ve eğim ise oda düzeyinde kalır (binanın gerçeği).
-2. **Asma tavanda oda yüksekliği ızgara yüzü kabul edilsin mi?** Öneri: evet. Taranan görünür tavan = ızgara yüzü.
-   - Plenum varsayılan 15 cm; gömme panel ve spot için kullanılır.
-   - Açık tavanlı bir odada ızgarayı kirişlerin altına indirmek (sistem "drop") v1'de yok, sadece uyarı verilir.
-   - Sonra istenirse ayrı adım olur.
-3. **LV-5e (eğimli tavan) şu an P3 dalında.**
-   - Seçenek A: motor kısmını (ceilingSurface) P3 penceresiyle anlaşarak ayrı küçük bir PR ile main'e alalım (C0).
-   - Seçenek B: P3 birleşmesini bekleyelim.
-   - Öneri: A. Izgara ve kiriş işleri buna bağlı.
-4. **Gömme panel (lay-in) RECESS_ENABLED bayrağına bağlı olmasın mı?** Öneri: bağlı olmasın.
-   - Izgaraya oturan panel normal sıva altı panel gibi davranır, karo sadece görselde kalkar.
-   - Yeni bayrak CEILING_SYSTEMS_ENABLED ile açılır.
-   - Yuvarlak gömme spot yine RECESS_ENABLED'e bağlı kalır.
-5. **Katalog:** "Yüksek Tavan Armatürü" yeni yaprağı (kategori ağacı göçü) ve ızgara karoları, ahşap çıta ve baffle
-   ürünleri eklensin mi?
-   - Dokular Blender'da prosedürel üretilir; ambientCG/Poly Haven CC0 varsa önce o kullanılır, lisans kaydı tutulur.
-   - Öneri: evet, C9 olarak.
-6. **Açık tavan önerisi gelince renk ne olsun?** Öneri: mevcut tavan rengi korunur, otomatik siyaha boyanmaz.
-   - Seçicide "Siyah (RAL 9005)" hızlı seçeneği olur.
-   - CV2-20'deki tavan aydınlatma (P3/P3b) kararı açık tavanın görünüşünü de etkiler.
+| # | question | answer | by |
+|---|---|---|---|
+| Q1 | Ceiling system per design; members, slopes and the scan capture per room? | Yes (§2.1) | coordinator |
+| Q2 | Room height = grid face; plenum default 15 cm; no lowering of the grid below beams in v1? | Yes: v1 only warns (`CEILING_MEMBER_BELOW_SYSTEM`) | owner |
+| Q3 | LV-5e engine to main: separate PR or wait for P3? | Separate small PR with `ceilingFaces` and `minCeilingOverFootprint`, coordinated with the P3 / level-capture window (`renoda-roomplan-27` / roomplan-kot-plan); that coordination is a prerequisite of C0 | coordinator |
+| Q4 | Lay-in panels tied to `RECESS_ENABLED`? | No: new flag `CEILING_SYSTEMS_ENABLED`, independent; round recessed spots stay on `RECESS_ENABLED` | coordinator |
+| Q5 | New leaf and products? | `yuksek-tavan-armaturu` is owned by CV2-22 (`wt-22`), only referenced here. Grid tile, slat and baffle products under `tavan-kaplama` as C9 (Blender procedural or CC0, licences recorded): yes | coordinator |
+| Q6 | Colour when EXPOSED is proposed? | Keep the current colour; quick option "Siyah (RAL 9005)" in the picker; never automatic black | owner |
+
+The ceiling-type enum names are frozen (§6): they map one-to-one to the detector labels, and `unknown` means no
+proposal.
