@@ -27,6 +27,7 @@ export * from './openingBindings';
 export * from './structureOpenings';
 export * from './wallIds';
 export * from './curtainRails';
+export * from './curtainLayers';
 export * from './elevation';
 
 export * from './anchors';

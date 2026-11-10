@@ -24,6 +24,7 @@ import {
   isHangingItem,
   localCeilingOver,
   isHeightAdjustable,
+  isCurtain,
   isCeilingRecessGuest,
   isRecessGuest,
   maxRecess,
@@ -58,9 +59,11 @@ import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
 import { GuestToolbarButtons } from '../GuestToolbarButtons';
 import { ToolbarButton } from './ToolbarButton';
+import { CurtainLayerChips } from './CurtainLayerChips';
 import { BeamAngleControl } from './BeamAngleControl';
 import { createSlideRig, type SlideRig } from './slidingProduct';
-import { useOpenProgress } from './useOpenProgress';
+import { useOpenFraction, useOpenProgress } from './useOpenProgress';
+import { applyCurtainPanels, openPanelBoxes } from './curtainPanels';
 import { type SlideMode } from '@keyif/scene-engine';
 export { ToolbarButton };
 import { DropInput } from './DropInput';
@@ -75,6 +78,7 @@ import {
   worldPerPixel,
 } from './dropHandle';
 import { editorMetalness } from './editorMaterial';
+import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
@@ -164,6 +168,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
+  // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
+  const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
   const url = modelUrlOf(props.item, props.product, recess.participant);
   // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
@@ -208,6 +214,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
               touch={touch}
               cutouts={cutouts}
               onUnsupported={refuse}
+              {...(layerPlan ? { layerRender: { renderOrder: layerPlan.renderOrder, foldScale: layerPlan.foldScale, open: layerPlan.open } } : {})}
             />
           </Suspense>
         </ModelErrorBoundary>
@@ -405,6 +412,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           </span>
         </ToolbarButton>
       )}
+      {/* CV2-21c: the layer chips of a curtain on a layered rail (flag on). */}
+      {isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }) && <CurtainLayerChips item={item} />}
       {product.fixtureType === 'SPOT' && <BeamAngleControl item={item} scene={scene} />}
       {/* CV2-04g §4: a recessed ceiling spot's depth is a product property, so its per-item field is hidden. */}
       {product.fixtureType === 'SPOT' &&
@@ -775,6 +784,7 @@ export function Model({
   castShadows = true,
   onGlass,
   slide,
+  layerRender,
 }: {
   url: string;
   variantValue: string | null;
@@ -803,13 +813,23 @@ export function Model({
    * which then renders exactly as before.
    */
   slide?: { mode: SlideMode; travel: number; open: boolean };
+  /**
+   * CV2-21b: a curtain on a layered rail: the render order of every child mesh (the back layer first) and the render-only fold scale on the
+   * model's local z. Absent for every other model, which renders exactly as before.
+   */
+  layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
 }) {
   const gltf = useGLTF(url);
+  // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
+  const openable = layerRender !== undefined;
   const slideMode = slide?.mode;
   const slideTravel = slide?.travel;
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    // CV2-21d: a curtain on a layered rail can open: its two panels (split once per URL) or, failing that, the whole pair get a rig. Done
+    // before the per-instance materials are cloned below, so each half owns its clone.
+    const panelRig = openable ? applyCurtainPanels(cloned, gltf.scene) : null;
     // R3F raycasts every child of a draggable group on each pointer move. On touch, the
     // bounding box below handles picking without testing every triangle in every model.
     if (touch) cloned.raycast = () => false;
@@ -871,8 +891,8 @@ export function Model({
     const glass = modelGlass(cloned, glassMeshes);
     // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
     if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig };
-  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel]);
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig, panelRig };
+  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel, openable]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -924,6 +944,28 @@ export function Model({
     const { shadowChanged } = applyFixtureEmission(model.parts, emission);
     if (shadowChanged) requestLampShadowRefresh();
   }, [model, emission]);
+
+  // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
+  const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
+  // The panels moved: the static shadow maps are redrawn once when the ease settles (a curtain that casts none never asks).
+  const panelsSettled = useCallback(() => {
+    if (castShadows) requestLampShadowRefresh();
+  }, [castShadows]);
+  useOpenFraction(layerRender?.open ?? 0, panelApply, panelsSettled);
+  // CV2-21b: applied to this instance's own clone only (never the cached GLTF); undone when the curtain leaves a layered rail.
+  const layerOrder = layerRender?.renderOrder;
+  const layerScale = layerRender?.foldScale;
+  const layered = useRef(false);
+  useLayoutEffect(() => {
+    if (layerOrder === undefined || layerScale === undefined) {
+      if (!layered.current) return;
+      layered.current = false;
+      applyCurtainLayer(model.scene, 0, 1);
+      return;
+    }
+    layered.current = true;
+    applyCurtainLayer(model.scene, layerOrder, layerScale);
+  }, [model, layerOrder, layerScale]);
 
   useFrame(() => {
     const active = transition.current;
@@ -1384,14 +1426,33 @@ export function Draggable({
     const root = runFade(s.room, s.scene, s.templates).roots.get(item.id);
     return root !== undefined && s.selectedId === root;
   });
+  const ghosted = useEditorStore((s) => layerGhosted(s.scene, s.selectedId, item.id));
   useFrame(() => {
     const g = group.current;
     if (!g) return;
     const base = itemFadeAlpha(item, shellFade, fadeWall);
-    const alpha = selected || hostSelected ? Math.max(0.5, base) : base;
+    const shown = selected || hostSelected ? Math.max(0.5, base) : base;
+    // CV2-21c: the curtains in front of a selected back curtain fade to a ghost so its outline is visible (render only).
+    const alpha = ghosted ? Math.min(shown, CURTAIN_GHOST_ALPHA) : shown;
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);
+  });
+  // CV2-21b §4.3 (touch only): a back-layer curtain a closed DRAPE/BLACKOUT in front fully covers is not drawn while the camera is in front
+  // of that curtain; shown again while it is selected. It hides through its OWN inner group (`occlusionGroup`), never the outer item group,
+  // whose `visible` belongs to the shell fade (`applyItemFade`). Written only when the answer changes, and a change redraws the static
+  // shadow maps once (a hidden curtain casts none).
+  const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(item.id) ?? null);
+  const occlusion = layerPlan?.occlusion ?? null;
+  const panelBoxes = layerPlan ? openPanelBoxes(geometricSize(product).width, layerPlan.open) : null;
+  const occlusionGroup = useRef<Group>(null);
+  useFrame(({ camera }) => {
+    const g = occlusionGroup.current;
+    if (!g) return;
+    const hide = touch && occlusion !== null && !selected && cameraOnRoomSide(occlusion, camera.position);
+    if (g.visible === !hide) return;
+    g.visible = !hide;
+    requestLampShadowRefresh();
   });
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
@@ -1452,6 +1513,9 @@ export function Draggable({
   }), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    // CV2-21c: on touch, a tap that lands on a closed curtain in front of this one belongs to that front curtain (the boxes of stacked
+    // curtains nearly coincide): this one lets the event pass instead of taking it. The layer chips reach the others.
+    if (yieldsTapToFront(layerPlan, { touch: touch && e.pointerType === 'touch', selectedId: useEditorStore.getState().selectedId, itemId: item.id }, e.point)) return;
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
@@ -1738,12 +1802,23 @@ export function Draggable({
       }}
     >
       {touch && (
-        <mesh ref={hitBox} position={[0, size.height / 2, 0]}>
-          <boxGeometry args={[size.width, size.height, size.depth]} />
-          <meshBasicMaterial visible={false} />
-        </mesh>
+        // CV2-21d: a curtain whose layer is open has two panel boxes (each panel is `1 - open * 0.75` of its half, at its outer edge), so a tap in
+        // the gap goes through to the curtain behind; otherwise the one box, as before.
+        panelBoxes ? (
+          panelBoxes.map((box, p) => (
+            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]}>
+              <boxGeometry args={[box.width, size.height, size.depth]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+          ))
+        ) : (
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]}>
+            <boxGeometry args={[size.width, size.height, size.depth]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+        )
       )}
-      {children}
+      <group ref={occlusionGroup} name="item-model">{children}</group>
     </group>
   );
 }

@@ -27,6 +27,8 @@ import {
   type WindowFillLight,
   windowFillLights,
   openGlazedShare,
+  curtainLayerRole,
+  type CurtainLayerRole,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
@@ -225,10 +227,14 @@ function WindowFills({
         openNow[o.id] = true;
     }
     const curtains = new Map<string, number>();
+    // CV2-21 R4: the role of each curtain (type first, name fallback until the catalogue type of 21a0 reaches the editor); only layered rails read it.
+    const curtainRoles = new Map<string, CurtainLayerRole>();
     for (const item of scene.items) {
       const product = effectiveProduct(item, products[item.productId]);
-      if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }))
+      if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) {
         curtains.set(item.id, geometricSize(product).width);
+        curtainRoles.set(item.id, curtainLayerRole(product));
+      }
     }
     return windowFillLights(room, scene, exterior, {
       max,
@@ -237,6 +243,7 @@ function WindowFills({
       openGlazedOpenings,
       openDoors: openNow,
       curtains,
+      curtainRoles,
     });
   }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass]);
   const slots = windowFillSlots(fills.length, max);

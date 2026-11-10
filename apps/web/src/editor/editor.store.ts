@@ -10,6 +10,7 @@ import {
   type CurtainRailMount,
   type MaterialRef,
   type CurtainRail,
+  type CurtainRailLayer,
   type ExteriorLight,
   effectiveAnchor,
   isColorHex,
@@ -76,6 +77,19 @@ import {
   offsetAtPoint,
   curtainOnRail,
   isCurtain,
+  layerOfCurtain,
+  autoOrderLayer,
+  curtainLayerRole,
+  openingOfRail,
+  railMount,
+  pickCurtainFamilyMember,
+  shrinkCurtainLayers,
+  splitLegacyStack,
+  swapCurtainLayerSlots,
+  windowRailSpan,
+  type RailCurtain,
+  slotOccupantRole,
+  pruneCurtainLayers,
   maxRecess,
   nearestRail,
   CURTAIN_CATEGORIES,
@@ -344,6 +358,10 @@ export interface EditorState {
   templates: TemplateCatalog;
   /** CV3-01a Part E `features.customFurniture`: the cost panel lists configured modules only while it is on. */
   customFurnitureEnabled: boolean;
+  /** CV2-21c: the layer the open catalog sheet is picking a curtain for; valid only while `session` is the current `catalogSession`. */
+  layerTarget: { railId: string; layer: number; session: number } | null;
+  /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
+  curtainLayersEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -526,6 +544,7 @@ export interface EditorState {
     /** CV3-01b: built by `fetchTemplateCatalog` (editor) or from the share response; empty without template products. */
     templates?: TemplateCatalog;
     customFurnitureEnabled?: boolean;
+    curtainLayersEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -697,6 +716,27 @@ export interface EditorState {
   setCurtainRailMount: (railId: string, mount: CurtainRailMount) => void;
   setCurtainRailHeight: (railId: string, height: number) => void;
   removeCurtainRail: (railId: string) => void;
+  /**
+   * CV2-21c: the layered-rail actions. All of them need `curtainLayersEnabled` (the controls are hidden without it); each is one undo step.
+   * `setCurtainRailLayerCount` grows (an empty layer appended; a ceiling korniş refuses a new track over a recessed spot), shrinks
+   * (occupied upper layers compact into free lower ones; curtains that still do not fit are deleted only with `confirmed`, else
+   * `reason: 'CONFIRM'` with `params.count`), or turns a legacy rail into a layered one (an overlapping stack is split, O5).
+   */
+  setCurtainRailLayerCount: (railId: string, count: number, options?: { confirmed?: boolean }) => PlacementResult;
+  /** Hangs `product` (or the SIZE-family member that fits the layer span best, from `options.familyMembers`) on the free layer `layer`. */
+  addCurtainToLayer: (railId: string, layer: number, product: EditorProduct, options?: { familyMembers?: readonly EditorProduct[] }) => PlacementResult<string>;
+  swapCurtainLayers: (railId: string, a: number, b: number) => PlacementResult;
+  /**
+   * CV2-21d: opens (1) or closes (0, removes the key) the curtain on layer `layer` of a layered rail: its panels gather toward their stack sides and the
+   * window lets more light through. Needs a curtain in the slot; one undo step; flag on only.
+   */
+  setCurtainLayerOpen: (railId: string, layer: number, open: number) => PlacementResult;
+  /** Moves a slotted curtain one layer towards the room (`forward`) or the window (`backward`), swapping with what is there. */
+  moveCurtainLayer: (itemId: string, direction: 'forward' | 'backward') => PlacementResult;
+  /** "Katmanlara ayır": splits the overlapping stack of a legacy rail into layers (side-by-side curtains stay unassigned). */
+  splitCurtainStack: (railId: string) => PlacementResult;
+  /** Opens the perde picker scoped to one layer of a rail (`layerTarget`). */
+  openCurtainLayerPicker: (railId: string, layer: number) => void;
   setCeiling: (material: string | MaterialRef) => void;
   /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
    * existing dimensions if it was already on, else using the defaults. */
@@ -912,7 +952,8 @@ export function hangCurtains(
       (previous ? (scene.curtainRails ?? []).find((r) => r.id === previous.id) : undefined);
     if (!rail) return item;
     const size = geometricSize(product);
-    const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width);
+    // CV2-21: a curtain on a layered rail hangs on its slot's line (unassigned = layer 0, the legacy line).
+    const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width, layerOfCurtain(scene, rail.id, item.id) ?? 0);
     if (
       Math.abs(hung.x - item.position.x) < 1e-6 &&
       Math.abs(hung.y - item.position.y) < 1e-6 &&
@@ -1005,12 +1046,110 @@ export function curtainsOnRail(
     .map((item) => item.id);
 }
 
+/** CV2-21 N4: shown when a curtain cannot take a layer of a layered rail (all taken, or the flag is off). */
+export const CURTAIN_LAYERS_FULL = 'editor.curtainRail.layers.full';
+
+/**
+ * CV2-21: the layer a curtain takes on `rail`. A rail without `layers` has no layers to choose (null layer: the legacy line, nothing
+ * written). On a layered rail a curtain already in a slot keeps it; any other curtain needs a free layer, which writing a slot makes
+ * a flag change: flag off is refused; flag on takes the auto-order free layer (`autoOrderLayer`), none free is refused too.
+ * `itemId` is the curtain's id when it already exists (a replace, a re-mount, a drag).
+ */
+function curtainLayerChoice(
+  scene: SceneDocument,
+  rail: CurtainRail,
+  product: Pick<EditorProduct, 'name' | 'slug'>,
+  products: Record<string, EditorProduct>,
+  layersEnabled: boolean,
+  itemId?: string,
+): { railId: string; layer: number | null } | { refused: true } {
+  if (!rail.layers) return { railId: rail.id, layer: null };
+  const kept = itemId === undefined ? null : layerOfCurtain(scene, rail.id, itemId);
+  if (kept !== null) return { railId: rail.id, layer: kept };
+  if (!layersEnabled) return { refused: true };
+  const free = autoOrderLayer(rail, curtainLayerRole(product), slotOccupantRole(scene, dimsOf(products)));
+  return free === null ? { refused: true } : { railId: rail.id, layer: free };
+}
+
+/**
+ * CV2-21: `itemId` names one slot of `railId` (`layer`), and no other: every slot that names it elsewhere is cleared, so a curtain that
+ * leaves a rail never leaves a stale slot behind (`railId` null clears it everywhere). The same scene object when nothing changes.
+ */
+function slotCurtain(scene: SceneDocument, itemId: string, railId: string | null, layer: number | null): SceneDocument {
+  if (!scene.curtainRails?.some((r) => r.layers)) return scene;
+  let changed = false;
+  const curtainRails = scene.curtainRails.map((rail) => {
+    if (!rail.layers) return rail;
+    const want = rail.id === railId ? layer : null;
+    const at = rail.layers.findIndex((l) => l.itemId === itemId);
+    if (at === want || (at < 0 && want === null)) return rail;
+    changed = true;
+    const layers = rail.layers.map((l, k) => {
+      if (k === at) {
+        // The open fraction leaves with the curtain (F1): a curtain added to a slot later starts closed.
+        const { itemId: _gone, open: _open, ...rest } = l;
+        return rest;
+      }
+      return l;
+    }).map((l, k) => {
+      if (k !== want) return l;
+      const { open: _stale, ...rest } = l as CurtainRailLayer;
+      return { ...rest, itemId };
+    });
+    return { ...rail, layers };
+  });
+  return changed ? { ...scene, curtainRails } : scene;
+}
+
+type CurtainHung = { x: number; y: number; z: number; wallIndex: number; rotationY: number; railId: string; layer: number | null };
+
+/** CV2-21c: the notice keys of the layer actions. */
+export const CURTAIN_LAYERS_DISABLED = 'editor.curtainRail.layers.disabled';
+export const CURTAIN_LAYERS_RECESS_BLOCKED = 'editor.curtainRail.layers.recessBlocked';
+/** The same refusal worded for the WALL to CEILING switch (the tracks of a 2-3 layer rail, not one new layer). */
+export const CURTAIN_LAYERS_RECESS_BLOCKED_MOUNT = 'editor.curtainRail.layers.recessBlockedMount';
+
+/** CV2-21c: the curtains hanging on `rail` as the legacy split reads them (centre along the wall, width, role, name). */
+export function railCurtainsOf(
+  scene: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+  rail: CurtainRail,
+): RailCurtain[] {
+  const walls = wallsOf(room.floorPolygon);
+  const out: RailCurtain[] = [];
+  for (const item of scene.items) {
+    const product = effectiveProduct(item, products[item.productId]);
+    const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
+    if (!product || !wall || !isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) continue;
+    const along = alongWall(wall, item.position.x, item.position.z);
+    if (railAt(scene.curtainRails, item.wallIndex, along)?.id !== rail.id) continue;
+    out.push({ id: item.id, along, width: geometricSize(product).width, role: curtainLayerRole(product), name: product.name });
+  }
+  return out;
+}
+
+/**
+ * CV2-21c (R2): whether the ceiling tracks of `railId` in `after` cross a recessed ceiling spot that `before` did not already conflict
+ * with: the editor's validator runs on both and the rail's `recess-overlap` BLOCKs are compared.
+ */
+function layerTracksHitRecess(get: () => EditorState, before: SceneDocument, after: SceneDocument, railId: string): boolean {
+  const { room, products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline } = get();
+  if (!room) return false;
+  const count = (scene: SceneDocument) =>
+    validateEditorScene(room, scene, products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline, { skipWalkway: true })
+      .issues.filter((i) => i.severity === 'BLOCK' && i.details?.railId === railId).length;
+  return count(after) > count(before);
+}
+
 /**
  * 57-D: where a new curtain hangs: on the rail nearest the drop point, or without one on the first
  * rail that has no curtain yet (else the first rail), centred on it. Null when the room has no rail.
  * 57-D review: `slot` spreads several curtains of one bundle along the same rail (slot `index` of
  * `count` is centred in its own equal share of the rail) so they do not stack; every curtain stays
  * fully on its rail (`curtainOnRail` with its width).
+ * CV2-21 (N4): on a layered rail the curtain takes its layer (`curtainLayerChoice`); `{ refused }` when it cannot (flag off, or no free
+ * layer). `options.noLayers` (a bundle) refuses a layered rail outright until 21c lays bundles out in layers.
  */
 function curtainPlacement(
   room: RoomDocument,
@@ -1019,7 +1158,8 @@ function curtainPlacement(
   product: EditorProduct,
   position?: { x: number; z: number },
   slot?: { index: number; count: number },
-): { x: number; y: number; z: number; wallIndex: number; rotationY: number } | null {
+  options: { layersEnabled?: boolean; itemId?: string; noLayers?: boolean } = {},
+): CurtainHung | { refused: true } | null {
   const walls = wallsOf(room.floorPolygon);
   const rails = (scene.curtainRails ?? []).filter((r) => walls[r.wallIndex]);
   if (rails.length === 0) return null;
@@ -1035,17 +1175,19 @@ function curtainPlacement(
         return Math.hypot(rx - position.x, rz - position.z) < Math.hypot(bx - position.x, bz - position.z) ? r : best;
       })
     : (rails.find((r) => curtainsOnRail(scene, room, products, r.id).length === 0) ?? rails[0]!);
+  const choice = options.noLayers && rail.layers ? { refused: true as const } : curtainLayerChoice(scene, rail, product, products, options.layersEnabled === true, options.itemId);
+  if ('refused' in choice) return { refused: true };
   const wall = walls[rail.wallIndex]!;
   const along =
-    slot && slot.count > 1
+    slot && slot.count > 1 && !rail.layers
       ? rail.offset + (rail.length * (slot.index + 0.5)) / slot.count
       : position
         ? alongWall(wall, position.x, position.z)
         : rail.offset + rail.length / 2;
   const size = geometricSize(product);
-  const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width);
+  const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width, choice.layer ?? 0);
   const rotationY = normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]));
-  return { x: hung.x, y: hung.y, z: hung.z, wallIndex: rail.wallIndex, rotationY };
+  return { x: hung.x, y: hung.y, z: hung.z, wallIndex: rail.wallIndex, rotationY, railId: rail.id, layer: choice.layer };
 }
 
 /** 57-D: whether a curtain item hangs on a rail right now. */
@@ -1626,8 +1768,12 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
   // 57-D review: a curtain only ever remounts onto a korniş or a rail (the nearest one), on its rod.
   if (CURTAIN_CATEGORIES.has(product.categorySlug ?? '')) {
     if (target !== 'WALL') return { ok: false, reason: 'editor.curtainRail.only' };
-    const hung = curtainPlacement(room, scene, { ...products, [product.id]: product }, product, item.position);
+    const hung = curtainPlacement(room, scene, { ...products, [product.id]: product }, product, item.position, undefined, {
+      layersEnabled: store.curtainLayersEnabled,
+      itemId: item.id,
+    });
     if (!hung) return { ok: false, reason: 'editor.curtainRail.needRail' };
+    if ('refused' in hung) return { ok: false, reason: CURTAIN_LAYERS_FULL };
     const { parentItemId: _parent, ...rest } = swapped;
     const curtain: PlacedItem = {
       ...rest,
@@ -1636,7 +1782,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
       rotationY: hung.rotationY,
       position: { x: hung.x, y: hung.y, z: hung.z },
     };
-    store.commit((s) => ({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }));
+    store.commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }, item.id, hung.railId, hung.layer));
     return { ok: true, value: undefined };
   }
   const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product);
@@ -2044,6 +2190,10 @@ export function findDuplicatePlacement(
     previousAnchors?: PreviousAnchors;
     previousSurfaceBindings?: PreviousSurfaceBindings;
     customFurnitureBaseline?: EditorFurnitureBaseline;
+    /** CV2-21 (N4): `features.curtainLayers`. Needed to copy a curtain of a layered rail (the copy takes the next free layer). */
+    curtainLayersEnabled?: boolean;
+    /** Out: for a curtain of a layered rail, the slot the copy takes (`railId`, `layer`), or `refused` (flag off, or no free layer). */
+    layerOut?: { railId?: string; layer?: number; refused?: boolean };
   } = {},
 ): PlacedItem | null {
   const product = effectiveProduct(item, products[item.productId]);
@@ -2069,6 +2219,7 @@ export function findDuplicatePlacement(
     (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1];
 
   const proposals: PlacedItem[] = [];
+  let layeredCopy: { railId: string; layer: number } | null = null;
   // Task 63: a wall overlap is a BLOCK (never a fallback), so a wall copy searches wider before giving up.
   const steps = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6];
   if (item.anchor === 'SURFACE') {
@@ -2082,7 +2233,20 @@ export function findDuplicatePlacement(
   } else if (item.anchor === 'WALL' && wall) {
     const along = alongOf(wall, item.position.x, item.position.z);
     const rail = isCurtain(subject) ? (railAt(scene.curtainRails, wall.index, along) ?? nearestRail(scene.curtainRails, wall.index, along)) : null;
-    for (const k of steps) {
+    // CV2-21 (N4): a copy on a layered rail goes to the next free layer at the same place along it (never beside it); none free, or the
+    // flag off, is refused. A rail without layers keeps the along-the-rail offsets.
+    if (rail?.layers) {
+      const choice = curtainLayerChoice(scene, rail, product, products, options.curtainLayersEnabled === true);
+      if ('refused' in choice) {
+        if (options.layerOut) options.layerOut.refused = true;
+        return null;
+      }
+      const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width, choice.layer ?? 0);
+      if (options.layerOut) Object.assign(options.layerOut, { railId: choice.railId, layer: choice.layer ?? 0 });
+      layeredCopy = { railId: choice.railId, layer: choice.layer ?? 0 };
+      proposals.push({ ...base, position: { x: hung.x, y: hung.y, z: hung.z } });
+    }
+    for (const k of rail?.layers ? [] : steps) {
       const target = along + k * (size.width + DUPLICATE_GAP);
       let position: PlacedItem['position'];
       if (rail) {
@@ -2132,6 +2296,10 @@ export function findDuplicatePlacement(
   // A copy must add no BLOCK of its own. Overlaps are only warnings in the validator, so the first free candidate
   // (no new overlap at all) wins; else the first one that at least clears the original item.
   const known = new Set(before.issues.map(issueKey));
+  const withCopy = (c: PlacedItem) => {
+    const next = withDuplicate(scene, item.id, c);
+    return layeredCopy ? slotCurtain(next, c.id, layeredCopy.railId, layeredCopy.layer) : next;
+  };
   let fallback: PlacedItem | null = null;
   for (const proposal of proposals) {
     let candidate = proposal;
@@ -2149,8 +2317,8 @@ export function findDuplicatePlacement(
     const key = positionKey(candidate.position);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (overOriginal(candidate.position)) continue;
-    const after = validate(withDuplicate(scene, item.id, candidate));
+    if (!layeredCopy && overOriginal(candidate.position)) continue;
+    const after = validate(withCopy(candidate));
     // Task 61 (S4): a copy that would be too tall for the room is refused like a new BLOCK (61-H: TOO_TALL is a BLOCK).
     if (newIssuesFor(before, after, copyId, 'BLOCK') > 0) continue;
     const overlaps = after.issues.filter(
@@ -2780,7 +2948,8 @@ export function computeReplacement(
     if (item.anchor !== 'WALL') return { ok: false, reason: 'editor.curtainRail.only' };
     const rail = wall ? railAt(scene.curtainRails, wall.index, alongWall(wall, x, z)) : null;
     if (!wall || !rail) return { ok: false, reason: 'editor.curtainRail.needRail' };
-    const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width);
+    // CV2-21: the replacement keeps the item id, so it keeps its slot and hangs on that layer's line.
+    const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width, layerOfCurtain(scene, rail.id, item.id) ?? 0);
     ({ x, z } = hung);
   }
   // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to (a
@@ -3129,6 +3298,8 @@ const state: EditorState = {
   customFurnitureBaseline: emptyFurnitureBaseline(),
   templates: new Map(),
   customFurnitureEnabled: false,
+  curtainLayersEnabled: false,
+  layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
   modularBaseline: null,
@@ -3214,7 +3385,7 @@ const state: EditorState = {
     if (proposal.designId !== designId || aiPhase === 'pending') return { ok: false, reason: 'editor.ai.blocked' };
     let merged: SceneDocument;
     try {
-      merged = mergeAiProposal({ current: scene, proposal, selection, room, products, ...context });
+      merged = mergeAiProposal({ current: scene, proposal, selection, room, products, curtainLayersEnabled: get().curtainLayersEnabled, ...context });
     } catch (error) {
       return {
         ok: false,
@@ -3271,6 +3442,7 @@ const state: EditorState = {
     publicCost,
     templates = new Map(),
     customFurnitureEnabled = false,
+    curtainLayersEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3299,6 +3471,7 @@ const state: EditorState = {
       products: map,
       templates,
       customFurnitureEnabled,
+      curtainLayersEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -3896,7 +4069,10 @@ const state: EditorState = {
     }
     // …and the last step re-derives run poses, so a missed lock cannot desync the editor from the server (§7).
     // 03d review m1/m4: the saved members are the memory (face-swap vote, detached poses), as on the server.
-    const next = deriveRunPoses(room, mutated, dimsOf(products), templates, mutated, get().customFurnitureBaseline.runPoses);
+    const derived = deriveRunPoses(room, mutated, dimsOf(products), templates, mutated, get().customFurnitureBaseline.runPoses);
+    // CV2-21 O1: slots naming a missing or non-curtain item are cleared in the same step (removal-only, never flag gated), so a delete
+    // clears its slot and `CURTAIN_LAYER_STALE` only shows on content the editor has not touched.
+    const next = pruneCurtainLayers(derived, dimsOf(products), (item, categorySlug) => isCurtain({ anchor: item.anchor, categorySlug }));
     const transient = options?.transient ?? false;
     const deferTouchValidation =
       dragging &&
@@ -3958,9 +4134,9 @@ const state: EditorState = {
     }
     // 57-D: a curtain goes on a korniş or a rail and nowhere else.
     if (isCurtainProduct(product)) {
-      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, get().products, product, position) : null;
-      if (!hung) {
-        const reason = anchor === 'WALL' ? 'editor.curtainRail.needRail' : 'editor.curtainRail.only';
+      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, get().products, product, position, undefined, { layersEnabled: get().curtainLayersEnabled, itemId: id }) : null;
+      if (!hung || 'refused' in hung) {
+        const reason = hung ? CURTAIN_LAYERS_FULL : anchor === 'WALL' ? 'editor.curtainRail.needRail' : 'editor.curtainRail.only';
         set({ placementNotice: reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
         return { ok: false, reason };
       }
@@ -3975,7 +4151,7 @@ const state: EditorState = {
         origin: 'MANUAL',
         wallIndex: hung.wallIndex,
       };
-      get().commit((s) => ({ ...s, items: [...s.items, curtain] }));
+      get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, hung.railId, hung.layer));
       set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
       return { ok: true, value: id };
     }
@@ -4136,6 +4312,8 @@ const state: EditorState = {
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     let noWall = false;
     let noRail = false;
+    // CV2-21 (N4): a bundle's curtains never go onto a layered rail until 21c lays them out in layers.
+    let layersFull = false;
     // 57-D review: several curtain members share one rail, each in its own share of it.
     const curtainMembers = bundleProduct.bundleMembers.filter((m) => isCurtainProduct(m.product));
     const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
@@ -4148,9 +4326,10 @@ const state: EditorState = {
       // 57-D: a curtain member hangs on a korniş or a rail, or the whole bundle is refused.
       if (isCurtainProduct(product)) {
         const slot = { index: curtainMembers.indexOf(member), count: curtainMembers.length };
-        const hung = anchor === 'WALL' ? curtainPlacement(room, scene, bundleProducts, product, undefined, slot) : null;
-        if (!hung) {
-          noRail = true;
+        const hung = anchor === 'WALL' ? curtainPlacement(room, scene, bundleProducts, product, undefined, slot, { noLayers: true }) : null;
+        if (!hung || 'refused' in hung) {
+          if (hung) layersFull = true;
+          else noRail = true;
           return {} as PlacedItem;
         }
         return {
@@ -4205,6 +4384,7 @@ const state: EditorState = {
     });
     // CV2-12a: a WALL member needs a wall long enough, the same width-checked path as `addItem`; all or nothing.
     if (noWall) return { ok: false, reason: 'editor.mount.noWall' };
+    if (layersFull) return { ok: false, reason: CURTAIN_LAYERS_FULL };
     if (noRail) return { ok: false, reason: 'editor.curtainRail.needRail' };
     for (let index = 0; index < items.length; index++) {
       const guest = items[index]!;
@@ -4353,14 +4533,17 @@ const state: EditorState = {
     if (decision === 'no3d') return refuse('NO_3D', 'editor.no3dModel');
     if (decision === 'quota') return refuse('QUOTA', 'editor.placementLimit');
     const copyId = newId();
+    const layerOut: { railId?: string; layer?: number; refused?: boolean } = {};
     const copy = findDuplicatePlacement(room, scene, products, item, {
       copyId,
       previousAnchors: get().validationBaseline,
       previousSurfaceBindings: get().surfaceValidationBaseline,
       customFurnitureBaseline: get().customFurnitureBaseline,
+      curtainLayersEnabled: get().curtainLayersEnabled,
+      layerOut,
     });
-    if (!copy) return refuse('NO_SPACE', 'editor.duplicateNoSpace');
-    get().commit((s) => withDuplicate(s, item.id, copy));
+    if (!copy) return layerOut.refused ? refuse('LAYERS_FULL', CURTAIN_LAYERS_FULL) : refuse('NO_SPACE', 'editor.duplicateNoSpace');
+    get().commit((s) => (layerOut.railId ? slotCurtain(withDuplicate(s, item.id, copy), copyId, layerOut.railId, layerOut.layer ?? 0) : withDuplicate(s, item.id, copy)));
     set({ ...selectionPatch({ item: copyId }), capturedNotice: null, hoveredItemId: null });
     return { ok: true, value: copyId };
   },
@@ -4384,6 +4567,7 @@ const state: EditorState = {
     }
     // 57-D review: raised after the commit (which clears the notice), or at the drop mid-drag.
     let curtainNotice: string | null = null;
+    let curtainSlot: { railId: string; layer: number | null } | null = null;
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
@@ -4458,10 +4642,20 @@ const state: EditorState = {
             (position.x - curtainWall.start[0]) * curtainWall.dir[0] +
             (position.z - curtainWall.start[1]) * curtainWall.dir[1];
           const rail = nearestRail(s.curtainRails, onWall, along);
-          if (rail) {
+          // CV2-21 (N4): a slotted curtain dragged along its rail stays in its slot, on its layer's line. Dragged onto another layered
+          // rail it takes a free layer there (auto order; the flag must be on) and its old slot is cleared; with none free, or the
+          // flag off, it snaps back and the "full" notice shows.
+          const choice = rail ? curtainLayerChoice(s, rail, product, get().products, get().curtainLayersEnabled, id) : null;
+          if (choice && 'refused' in choice) {
+            if (get().dragging) refusedDragNotice = CURTAIN_LAYERS_FULL;
+            else curtainNotice = CURTAIN_LAYERS_FULL;
+            return s;
+          }
+          if (rail && choice) {
             const size = geometricSize(product);
-            const hung = curtainOnRail(rail, curtainWall, along, size.height, railHeight(rail, room), size.width);
+            const hung = curtainOnRail(rail, curtainWall, along, size.height, railHeight(rail, room), size.width, choice.layer ?? 0);
             position = { x: hung.x, y: hung.y, z: hung.z };
+            curtainSlot = { railId: choice.railId, layer: choice.layer };
           } else {
             // 57-D: a curtain on a rail never leaves it for a wall without one; one that is on no
             // rail (a legacy design) may move, but the user is told it needs a korniş or a rail.
@@ -4542,7 +4736,8 @@ const state: EditorState = {
           }
           return s;
         }
-        return { ...s, items: moved.scene.items };
+        const next = { ...s, items: moved.scene.items };
+        return curtainSlot ? slotCurtain(next, id, curtainSlot.railId, curtainSlot.layer) : next;
       },
       { transient: get().dragging },
     );
@@ -4569,9 +4764,9 @@ const state: EditorState = {
     // 57-D: a curtain stays on its korniş or rail. 57-D review: a legacy curtain off the wall (saved
     // before 57-D, on the floor, a surface or the ceiling) may go back onto the wall, hung on the nearest korniş or rail.
     if (isCurtainProduct(product)) {
-      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, products, product, item.position) : null;
-      if (!hung) {
-        const reason = anchor === 'WALL' ? 'editor.curtainRail.needRail' : 'editor.curtainRail.only';
+      const hung = anchor === 'WALL' ? curtainPlacement(room, scene, products, product, item.position, undefined, { layersEnabled: get().curtainLayersEnabled, itemId }) : null;
+      if (!hung || 'refused' in hung) {
+        const reason = hung ? CURTAIN_LAYERS_FULL : anchor === 'WALL' ? 'editor.curtainRail.needRail' : 'editor.curtainRail.only';
         set({ placementNotice: reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
         return false;
       }
@@ -4587,7 +4782,7 @@ const state: EditorState = {
         rotationY: hung.rotationY,
         position: { x: hung.x, y: hung.y, z: hung.z },
       };
-      get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? curtain : i)) }));
+      get().commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === itemId ? curtain : i)) }, itemId, hung.railId, hung.layer));
       return true;
     }
     if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL' && item.anchor !== 'SURFACE')
@@ -4844,6 +5039,14 @@ const state: EditorState = {
       const rails = s.curtainRails ?? [];
       const rail = rails.find((r) => r.id === railId);
       if (!rail || (rail.mount ?? 'WALL') === mount) return s;
+      // CV2-21c (P1): a 2-3 layer rail switched to a korniş must not put a track over a recessed spot.
+      if (mount === 'CEILING' && (rail.layers?.length ?? 1) >= 2) {
+        const probe = hangCurtains({ ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...r, mount } : r)) }, room, products, s);
+        if (layerTracksHitRecess(get, s, probe, railId)) {
+          set({ placementNotice: CURTAIN_LAYERS_RECESS_BLOCKED_MOUNT, placementNoticeSeq: get().placementNoticeSeq + 1 });
+          return s;
+        }
+      }
       // A rail made from a korniş starts where the korniş was (clamped under the ceiling); a korniş
       // takes the ceiling rule.
       const switched = { ...rail, mount };
@@ -4874,6 +5077,166 @@ const state: EditorState = {
         s,
       );
     });
+  },
+  setCurtainRailLayerCount: (railId, count, options = {}) => {
+    const { room, scene, products } = get();
+    const refuse = (reason: string): PlacementResult => {
+      set({ placementNotice: reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason };
+    };
+    if (!room || !scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    if (!rail) return { ok: false, reason: 'NOT_FOUND' };
+    const target = Math.max(1, Math.min(3, Math.round(count)));
+    let layers: CurtainRailLayer[];
+    let removed: string[] = [];
+    if (!rail.layers) {
+      // A legacy rail turns layered: an overlapping stack is split (O5); a lone curtain takes its auto-order layer; side-by-side ones stay.
+      const on = railCurtainsOf(scene, room, products, rail);
+      const split = on.length >= 2 ? splitLegacyStack(rail, on) : null;
+      layers = Array.from({ length: Math.max(target, split?.layers.length ?? 1) }, (_, k) => split?.layers[k] ?? {});
+      if (!split && on.length === 1) {
+        const free = autoOrderLayer({ layers }, on[0]!.role, () => null) ?? 0;
+        layers[free] = { itemId: on[0]!.id };
+      }
+    } else if (target > rail.layers.length) {
+      layers = [...rail.layers, ...Array.from({ length: target - rail.layers.length }, () => ({}))];
+    } else if (target < rail.layers.length) {
+      ({ layers, removed } = shrinkCurtainLayers(rail.layers, target));
+      if (removed.length > 0 && !options.confirmed) return { ok: false, reason: 'CONFIRM', params: { count: removed.length } };
+    } else return { ok: true, value: undefined };
+    const gone = new Set(removed);
+    const next: SceneDocument = normaliseCurtainRails(room, {
+      ...scene,
+      items: gone.size ? scene.items.filter((i) => !gone.has(i.id)) : scene.items,
+      curtainRails: (scene.curtainRails ?? []).map((r) => (r.id === railId ? { ...r, layers } : r)),
+    });
+    // A new ceiling track must not cross a recessed spot (R2).
+    if (railMount(rail) === 'CEILING' && layers.length > (rail.layers?.length ?? 1) && layerTracksHitRecess(get, scene, next, railId))
+      return refuse(CURTAIN_LAYERS_RECESS_BLOCKED);
+    const before = scene.curtainRails!.find((r) => r.id === railId)!.height;
+    const hung = hangCurtains(next, room, products, scene);
+    get().commit(() => hung);
+    if (get().selectedId !== null && gone.has(get().selectedId!)) set({ selectedId: null });
+    // O2: one profile, one height: a front track under a lower ceiling lowers the whole korniş (and the back curtain with it).
+    const lowered = Math.round((before - hung.curtainRails!.find((r) => r.id === railId)!.height) * 100);
+    if (lowered > 0)
+      set({
+        placementNotice: 'editor.curtainRail.layers.rodLowered',
+        placementNoticeParams: { key: 'editor.curtainRail.layers.rodLowered', values: { cm: lowered } },
+        placementNoticeSeq: get().placementNoticeSeq + 1,
+      });
+    return { ok: true, value: undefined };
+  },
+  addCurtainToLayer: (railId, layer, product, options) => {
+    const { room, scene } = get();
+    if (!room || !scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    const wall = rail ? wallsOf(room.floorPolygon)[rail.wallIndex] : undefined;
+    if (!rail?.layers || !wall || layer < 0 || layer >= rail.layers.length) return { ok: false, reason: 'NOT_FOUND' };
+    if (!isCurtainProduct(product)) return { ok: false, reason: 'editor.curtainRail.only' };
+    const occupant = slotOccupantRole(scene, dimsOf(get().products));
+    const slot = rail.layers[layer]!;
+    if (slot.itemId !== undefined && occupant(slot.itemId) !== null) return { ok: false, reason: CURTAIN_LAYERS_FULL };
+    // The layer's span: the window's own span on the rail, or the whole rail when it belongs to no window.
+    const owner = openingOfRail(rail, room.openings);
+    const span = owner ? windowRailSpan(rail, owner) : { start: rail.offset, end: rail.offset + rail.length };
+    const member = pickCurtainFamilyMember([product, ...(options?.familyMembers ?? []).filter((m) => m.id !== product.id && (m.familyAxis ?? 'SIZE') === 'SIZE')].map((p) => ({ width: geometricSize(p).width, p })), span.end - span.start)?.p ?? product;
+    if (!member.asset?.glbUrl) return { ok: false, reason: 'editor.no3dModel' };
+    get().addProducts([member]);
+    const size = geometricSize(member);
+    const id = newId();
+    const hung = curtainOnRail(rail, wall, (span.start + span.end) / 2, size.height, railHeight(rail, room), size.width, layer);
+    const curtain: PlacedItem = {
+      id, productId: member.id, variantId: null, assetVersion: member.asset.version ?? 1,
+      position: { x: hung.x, y: hung.y, z: hung.z }, rotationY: normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1])),
+      anchor: 'WALL', origin: 'MANUAL', wallIndex: rail.wallIndex,
+    };
+    get().commit((s) => slotCurtain({ ...s, items: [...s.items, curtain] }, id, railId, layer));
+    set({ selectedId: id, selectedCapturedId: null, selectedCompositionId: null, capturedNotice: null });
+    return { ok: true, value: id };
+  },
+  swapCurtainLayers: (railId, a, b) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    if (!rail?.layers || !rail.layers[a] || !rail.layers[b]) return { ok: false, reason: 'NOT_FOUND' };
+    if (a === b) return { ok: true, value: undefined };
+    const swapped: SceneDocument = {
+      ...scene,
+      curtainRails: (scene.curtainRails ?? []).map((r) => (r.id === railId ? { ...r, layers: swapCurtainLayerSlots(rail.layers!, a, b) } : r)),
+    };
+    const hung = hangCurtains(swapped, room, products, scene);
+    get().commit(() => hung);
+    return { ok: true, value: undefined };
+  },
+  setCurtainLayerOpen: (railId, layer, open) => {
+    const { scene } = get();
+    if (!scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    const slot = rail?.layers?.[layer];
+    if (!rail?.layers || !slot || slot.itemId === undefined || slotOccupantRole(scene, dimsOf(get().products))(slot.itemId) === null)
+      return { ok: false, reason: 'NOT_FOUND' };
+    const next = Math.round(Math.min(1, Math.max(0, open)) * 1000) / 1000;
+    if ((slot.open ?? 0) === next) return { ok: true, value: undefined };
+    get().commit((s) => ({
+      ...s,
+      curtainRails: (s.curtainRails ?? []).map((r) =>
+        r.id !== railId || !r.layers
+          ? r
+          : {
+              ...r,
+              layers: r.layers.map((l, k) => {
+                if (k !== layer) return l;
+                const { open: _old, ...rest } = l;
+                return next > 0 ? { ...rest, open: next } : rest;
+              }),
+            },
+      ),
+    }));
+    return { ok: true, value: undefined };
+  },
+  moveCurtainLayer: (itemId, direction) => {
+    const { scene } = get();
+    const rail = scene?.curtainRails?.find((r) => r.layers?.some((l) => l.itemId === itemId));
+    const at = rail?.layers?.findIndex((l) => l.itemId === itemId) ?? -1;
+    const to = at + (direction === 'forward' ? 1 : -1);
+    if (!rail?.layers || at < 0 || to < 0 || to >= rail.layers.length) return { ok: false, reason: 'NOT_FOUND' };
+    return get().swapCurtainLayers(rail.id, at, to);
+  },
+  splitCurtainStack: (railId) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    const split = rail && !rail.layers ? splitLegacyStack(rail, railCurtainsOf(scene, room, products, rail)) : null;
+    if (!rail || !split) return { ok: false, reason: 'NOT_FOUND' };
+    const next: SceneDocument = {
+      ...scene,
+      curtainRails: (scene.curtainRails ?? []).map((r) => (r.id === railId ? { ...r, layers: split.layers } : r)),
+    };
+    const hung = hangCurtains(next, room, products, scene);
+    get().commit(() => hung);
+    return { ok: true, value: undefined };
+  },
+  openCurtainLayerPicker: (railId, layer) => {
+    // The layer controls only exist with the flag on; a stray call does nothing (the picker would otherwise offer a write the flag forbids).
+    if (!get().curtainLayersEnabled) return;
+    set((s) => ({
+      placementNotice: null,
+      surfacePick: null,
+      ...sheetPatch(s, 'catalog', true),
+      catalogBranch: 'perde',
+      catalogSession: s.catalogSession + 1,
+      replaceTarget: null,
+      wallPick: false,
+      hoveredWall: null,
+      layerTarget: { railId, layer, session: s.catalogSession + 1 },
+    }));
   },
   removeCurtainRail: (railId) => {
     const { room, products, selectedId } = get();

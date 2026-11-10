@@ -297,3 +297,41 @@ describe('curtain rail mount (57-D)', () => {
     expect(() => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, mount: 'FLOOR' }] })).toThrow();
   });
 });
+
+describe('curtain rail layers (CV2-21)', () => {
+  const rail = { id: 'r', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  const parse = (layers: unknown) => parseSceneDocument({ ...legacy, curtainRails: [{ ...rail, layers }] });
+
+  it('reads a rail without layers unchanged (no key appears)', () => {
+    const scene = parseSceneDocument({ ...legacy, curtainRails: [rail] });
+    expect(scene.curtainRails).toEqual([rail]);
+    expect('layers' in scene.curtainRails![0]!).toBe(false);
+  });
+
+  it('keeps 1 to 3 layers with their item ids and open fractions', () => {
+    expect(parse([{}]).curtainRails![0]!.layers).toEqual([{}]);
+    expect(parse([{ itemId: 'a' }, { itemId: 'b', open: 0.5 }, {}]).curtainRails![0]!.layers).toEqual([{ itemId: 'a' }, { itemId: 'b', open: 0.5 }, {}]);
+  });
+
+  it('refuses no layers, four layers, a bad open fraction, an empty item id and unknown layer keys', () => {
+    expect(() => parse([])).toThrow();
+    expect(() => parse([{}, {}, {}, {}])).toThrow();
+    expect(() => parse([{ open: 1.2 }])).toThrow();
+    expect(() => parse([{ open: -0.1 }])).toThrow();
+    expect(() => parse([{ itemId: '' }])).toThrow();
+    expect(() => parse([{ itemId: 'a', colour: 'red' }])).toThrow();
+  });
+
+  it('refuses one curtain on two layers of a rail, accepts empty layers repeated', () => {
+    expect(() => parse([{ itemId: 'a' }, { itemId: 'a' }])).toThrow();
+    expect(parse([{}, {}]).curtainRails![0]!.layers).toEqual([{}, {}]);
+  });
+
+  it('why the capability key exists: a reader of the old shape drops the key on parse', async () => {
+    const { z } = await import('zod');
+    const OldRail = z.object({
+      id: z.string(), wallIndex: z.number(), offset: z.number(), length: z.number(), height: z.number(), mount: z.enum(['CEILING', 'WALL']).optional(),
+    });
+    expect(OldRail.parse({ ...rail, layers: [{ itemId: 'a' }] })).toEqual(rail);
+  });
+});
