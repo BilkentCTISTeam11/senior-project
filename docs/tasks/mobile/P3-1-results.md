@@ -346,6 +346,36 @@ read and deleted; no personal detail is recorded here.
 - The capture check flags (corners at 95.5° and 99°) are real geometry, according to the owner. The fridge
   "crosses a wall" flag is a false positive: the fridge stands next to the wall.
 
+## 3h. Exterior tape measurements (owner, 2026-11-10)
+
+Given in chat, without an exterior probe run (P3-1c §9 asks for them next to a run; no run is recorded yet). Values
+as dictated; the grouping and the reading in the last column are the orchestrator's and are not confirmed.
+
+| Owner's words | Value | Reading (unconfirmed) |
+|---|---|---|
+| column height from the ground | 2.30 m | car-port pillar; with the next row, P3-1c §9 check 6 (car-port clear height) |
+| column top to the balcony base | 39 cm | clear height to the balcony underside = 2.69 m if "base" is the underside |
+| car-park floor length | 3.20 m | |
+| car-park floor to the pavement | 2.3–2.5 m | |
+| car-park width | 3.42 m | |
+| car-park step | width 30 cm, depth 18 cm; second step depth 13 cm | street ground step (§9 check 5) if "depth" means height: 18 + 13 = 31 cm |
+| left end of the car-park floor to the neighbour's wall | 2.4 m | |
+| series A (14 values, cm) | 30, 19, 21, 19, 18, 18, 18, 18, 18, 19, 19, 21.5, 25, 17 | sum 280.5; looks like the riser heights of the outside stair |
+| series B (14 values, cm), width 80 | 265, 60, 120, 119, 120, 120, 120, 126, 63, 60, 52, 61, 30, 182 | sum 1498; unlabelled (runs along the same stair or path?) |
+| from the garden's outer gate | 253 cm + top step 90 cm | |
+| step height / width there | 15 cm / 198 cm | |
+| outer door, whole length | 250 cm | |
+| top of the storey-1 window to the bottom of the storey-2 window | 160 cm | |
+| top of the storey-1 window to the floor of the top step in front of the outer door | 210 cm | |
+| reveal ("kasa") depth | about 30 cm (estimate) | §9 check 4 |
+| balcony inside / outside | 60 / 150 cm | §9 check 2 (overhang), which is which is not stated |
+| buttress | 77 cm | |
+| garden width | about 370 cm on average, tapering | §9 check 3, one value only |
+| outside of the stair to the buttress | 640 cm | |
+
+Missing for the P3-1c gates: the ground baseline tape (§9 check 1) taken during a probe walk, and the probe run
+itself. These numbers can serve as a rough reference for the exterior massing in the home view (P3-3e) until then.
+
 ## 4. Recommendations for P3-2
 - **Alignment:** take room placement and storey from `StructureBuilder`. Store it per `HomeSpace` (x, z, rotationY,
   elevation) and the storey as `HomeLevel`. Do not rely on a shared AR world frame between rooms.
