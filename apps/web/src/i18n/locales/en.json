@@ -6069,6 +6069,9 @@
       "gone": "This stair was deleted elsewhere; the home was reloaded.",
       "changed": "The home changed elsewhere and was reloaded. Your draft is kept; check it and save again.",
       "editor": {
+        "limitMin": "At least {{value}}",
+        "limitMax": "At most {{value}}",
+        "typeHint": "Select to type a value",
         "title": "Stair",
         "titleNew": "Add stair",
         "close": "Close",

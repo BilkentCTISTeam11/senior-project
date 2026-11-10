@@ -677,6 +677,9 @@
       "deleted": "Merdiven silindi",
       "gone": "Bu merdiven başka bir yerde silinmiş. Ev yeniden yüklendi.",
       "editor": {
+        "limitMin": "En az {{value}}",
+        "limitMax": "En çok {{value}}",
+        "typeHint": "Değeri yazmak için seçin",
         "titleNew": "Merdiven ekle",
         "titleEdit": "Merdiveni düzenle",
         "estimatedNote": "Tahmini merdiven (taramadan). Ölçüleri kontrol edip kaydedince senin merdivenin olur.",

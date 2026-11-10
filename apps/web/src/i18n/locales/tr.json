@@ -6063,6 +6063,9 @@
       "gone": "Bu merdiven başka bir yerde silinmiş; ev yeniden yüklendi.",
       "changed": "Ev başka bir yerde değişti ve yeniden yüklendi. Taslağınız duruyor; kontrol edip tekrar kaydedin.",
       "editor": {
+        "limitMin": "En az {{value}}",
+        "limitMax": "En çok {{value}}",
+        "typeHint": "Değeri yazmak için seçin",
         "title": "Merdiven",
         "titleNew": "Merdiven ekle",
         "close": "Kapat",

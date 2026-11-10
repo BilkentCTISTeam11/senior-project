@@ -680,6 +680,9 @@
       "deleted": "Staircase deleted",
       "gone": "This staircase was removed elsewhere. The home was reloaded.",
       "editor": {
+        "limitMin": "At least {{value}}",
+        "limitMax": "At most {{value}}",
+        "typeHint": "Select to type a value",
         "titleNew": "Add staircase",
         "titleEdit": "Edit staircase",
         "estimatedNote": "Estimated staircase (from the scan). Check the measurements and save to make it yours.",
