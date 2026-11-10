@@ -11,6 +11,7 @@ import {
   POCKET_MIN_WALL_DEPTH,
   slideModeOfSpec,
   slideNeedsRun,
+  slideFaceOf,
   slideSideOf,
   slideStackSpace,
   SURFACE_RAIL_TOP,
@@ -98,6 +99,11 @@ export interface OpeningFitContext {
    * POCKET product is not checked for `WALL_TOO_THIN`.
    */
   wallDepth?: number;
+  /**
+   * CV2-16g1b-1c: the opening is cut in an INTERIOR wall. A SURFACE (barn) door there can hang on either face, `OUTWARD_*` meaning face 1
+   * (`slideFaceOf`), so `effectiveFit` keeps an `OUTWARD_*` swing instead of normalising it to `INWARD_*`. Absent = an outer wall (one face).
+   */
+  interiorWall?: boolean;
 }
 
 export interface OpeningFit {
@@ -148,6 +154,8 @@ const BLOCK_OF: Record<OpeningResizeError, OpeningFitBlock> = {
  *   and neither side is `blocked: NO_STACK_SPACE`. SURFACE also needs room for the rail bar (`sill + outer.height + SURFACE_RAIL_TOP <=
  *   ceiling`, else `TOO_TALL`). POCKET needs `wallDepth >= POCKET_MIN_WALL_DEPTH` (`blocked: WALL_TOO_THIN`, with `minWallDepth`).
  *   Block order: the resize rules, the rail height, the stack space, the wall depth.
+ * - CV2-16g1b-1c: with `context.interiorWall`, a SURFACE door keeps `OUTWARD_<side>` (face 1 of the interior wall) instead of reading it as
+ *   `INWARD_<side>`; LEFT/RIGHT stays "seen from face 0". POCKET, IN_FRAME and outer walls are unchanged.
  */
 export function effectiveFit(
   spec: OpeningFitSpec,
@@ -193,7 +201,9 @@ export function effectiveFit(
         else noStackSpace = true;
       }
     }
-    swing = opening.swing === `INWARD_${side}` ? undefined : (`INWARD_${side}` as SwingDirection);
+    // CV2-16g1b-1c: a SURFACE door on an interior wall keeps its face (OUTWARD = face 1); everything else reads as INWARD, as before.
+    const facing = slideFaceOf(opening.swing, mode, context?.interiorWall === true) === 1 ? 'OUTWARD' : 'INWARD';
+    swing = opening.swing === `${facing}_${side}` ? undefined : (`${facing}_${side}` as SwingDirection);
   }
 
   const sillHeight = opening.type === 'WINDOW' ? opening.sillHeight : (spec.sillHeight ?? opening.sillHeight);

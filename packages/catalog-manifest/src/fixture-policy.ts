@@ -1,3 +1,4 @@
+import type { OpeningSlideMode } from './schema';
 import { G1A_ASSET_IDS, G1A_LEAF_DIMS, G1A_LOOK_FACTS, g1aAssetParts } from './opening-g1a-core';
 /** Generator image named in the CV2-03 handoff (shared by the 05a3 converter and the A-09 adapter). */
 export const FIXTURE_GENERATOR = 'gen_fixture.py (renoda/blender:4.2.3)';
@@ -107,7 +108,17 @@ export const OPENING_FIXTURE_SOURCES_SHA256 =
  */
 export type DoorFixtureOperation = 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING';
 export type WindowFixtureOperation = DoorFixtureOperation | 'FIXED' | 'TILT_TURN';
-interface OpeningFixtureExpectationBase {
+/**
+ * CV2-16g1b (spec section 9.7): the sliding facts of an expectation. They are set exactly when `operation` is `SLIDING` (the gate refuses the columns on
+ * any other operation and demands them on a SLIDING one: `opening_slide_mode_*`, `opening_sliding_incomplete`) and feed `opening.slideMode`,
+ * `opening.slideDepth` and `opening.stackHint` of the record. For `SURFACE` `nominal` is the HOLE the leaf overhangs, otherwise the outer size.
+ */
+export interface SlidingFixtureFacts {
+  slideMode?: OpeningSlideMode;
+  slideDepth?: number;
+  stackHint?: 'LEFT' | 'RIGHT';
+}
+interface OpeningFixtureExpectationBase extends SlidingFixtureFacts {
   nominal: { width: number; height: number };
   /**
    * CV2-16d1: whether the measured GLB must carry a glass primitive (material name starting `Glass`); a mismatch is

@@ -6,6 +6,8 @@
  *  - `g2a`: kind `opening`, the 33 G2a PVC windows and balcony doors (categories `pencere` and `kapi`, 12 SIZE families type x colour; CV2-16g2a).
  *  - `g3a`: kind `textile`, the 33 G3a curtain pairs (category `perde`, SIZE families look x colour, NO opening block and no spec row).
  *
+ *  - `g1b`: kind `opening`, the 21 G1b sliding doors (category `kapi`, barn / pocket / sürme, 7 SIZE families; CV2-16g1b; the spec rows carry `slide_mode`).
+ *
  * CV2-16g2a (spec rev 2 section 8.3): every set names its own price overlay (`defaultsFile`, `defaultsSha256`); the delta pins carry the same sha.
  *
  * Pure (no data embed): the pins and price overlays live with the importer in `opening-delta.ts`. The g1a entry only re-points at the
@@ -29,6 +31,20 @@ import {
   g1aPriceViolations,
   g1aSourcesDrift,
 } from './opening-g1a';
+import {
+  G1B_ASSET_IDS,
+  G1B_CANARY_ASSET_IDS,
+  G1B_PRICE_BAND,
+  g1bDescriptionTr,
+  g1bExpectedSourcesBytes,
+  g1bFamilies,
+  g1bNameTr,
+  g1bPriceViolations,
+  g1bRecordViolation,
+  g1bSourcesDrift,
+  G1B_FIXTURE_SET,
+  validateG1bFixtureRows,
+} from './opening-g1b';
 import {
   G2A_ASSET_IDS,
   G2A_CANARY_ASSET_IDS,
@@ -60,8 +76,13 @@ import {
 } from './opening-g3a';
 
 export type OpeningMobileGlassMode = 'identical' | 'merged';
-export type OpeningSetName = 'g1a' | 'g2a' | 'g3a';
-export const OPENING_SET_NAMES: readonly OpeningSetName[] = Object.freeze(['g1a', 'g2a', 'g3a']);
+export type OpeningSetName = 'g1a' | 'g1b' | 'g2a' | 'g3a';
+export const OPENING_SET_NAMES: readonly OpeningSetName[] = Object.freeze([
+  'g1a',
+  'g1b',
+  'g2a',
+  'g3a',
+]);
 /** Objects per asset: primary GLB, mobile GLB and two renders. */
 export const OPENING_OBJECTS_PER_ASSET = 4;
 
@@ -85,6 +106,17 @@ interface OpeningSetBase {
    * primitive; `merged` (g2a, spec rev 2 section 8.6) merges the panes of a glass material into ONE primitive and drops `Spacer`.
    */
   mobileGlass: OpeningMobileGlassMode;
+  /**
+   * CV2-16g1b (spec section 4.4): the GLB has separate nodes (`Body`, `Slide_*`) and a glass material may sit in more than one of them (the sürme's fixed and
+   * moving panes). The derivative then merges panes within a mesh only and never across nodes (moving parts must survive), so the mobile GLB keeps exactly
+   * the primary's glass primitive count. Only meaningful with `mobileGlass: 'merged'`; absent = false (g1a, g2a, g3a).
+   */
+  mobileGlassPerNode?: boolean;
+  /**
+   * CV2-16g1b: the set's record check reads the glTF NODES of the primary and the mobile GLB (`nodeFacts`); the loader then asks the inspector for them. Absent
+   * = false (g1a, g2a, g3a keep their facts byte-identical).
+   */
+  nodeContract?: boolean;
   familyAxis: 'SIZE';
   assetIds: readonly string[];
   canaryModelIds: readonly string[];
@@ -98,10 +130,32 @@ interface OpeningSetBase {
   families: () => OpeningSetFamily[];
   priceViolations: (prices: Readonly<Record<string, number>>) => string[];
 }
+/** A measured glTF node (`AssetFacts.nodeFacts`). */
+export interface OpeningRecordNode {
+  name: string;
+  mesh?: string | null;
+  identity?: boolean;
+  min: readonly number[];
+  max: readonly number[];
+}
 /** The measured facts a set's record check reads (a `CatalogRecord` satisfies it). */
 export interface OpeningRecordFacts {
   dimensions?: { width: number; height: number; depth: number };
-  primary?: { bounds: { min: readonly number[]; max: readonly number[] }; triangles?: number };
+  primary?: {
+    bounds: { min: readonly number[]; max: readonly number[] };
+    triangles?: number;
+    glassPrimitiveCount?: number;
+    nodeFacts?: readonly OpeningRecordNode[];
+  };
+  /** CV2-16g1b: the mobile GLB's measured nodes (a set with a node contract compares them with the primary's). */
+  mobile?: { nodeFacts?: readonly OpeningRecordNode[] } | object;
+  /** CV2-16g1b: the record's opening block (the sliding columns a set may pin). */
+  opening?: {
+    nominal?: { width: number; height: number };
+    slideDepth?: number;
+    stackHint?: string;
+    slideMode?: string;
+  };
 }
 export interface OpeningKindSet extends OpeningSetBase {
   kind: 'opening';
@@ -123,6 +177,7 @@ export type OpeningSet = OpeningKindSet | TextileKindSet;
 
 export const OPENING_SETS: Readonly<{
   g1a: OpeningKindSet;
+  g1b: OpeningKindSet;
   g2a: OpeningKindSet;
   g3a: TextileKindSet;
 }> = Object.freeze({
@@ -154,6 +209,30 @@ export const OPENING_SETS: Readonly<{
     },
     families: () => g1aFamilies(),
     priceViolations: g1aPriceViolations,
+  },
+  g1b: {
+    name: 'g1b',
+    kind: 'opening',
+    sourcesFile: 'opening-sources-g1b.json',
+    sourcesSha256: createHash('sha256').update(g1bExpectedSourcesBytes()).digest('hex'),
+    defaultsFile: 'seed-import-defaults-openings-g1b.json',
+    defaultsSha256: '8e88ca6ebcc4762364a90871f3a88bb0aa729dc16b8fdf7e706bc1f3ffde34c3',
+    mobileGlass: 'merged',
+    mobileGlassPerNode: true,
+    nodeContract: true,
+    familyAxis: 'SIZE',
+    assetIds: G1B_ASSET_IDS,
+    canaryModelIds: G1B_CANARY_ASSET_IDS,
+    objectCount: G1B_ASSET_IDS.length * OPENING_OBJECTS_PER_ASSET,
+    priceBand: G1B_PRICE_BAND,
+    fixtureSet: G1B_FIXTURE_SET,
+    validateRows: validateG1bFixtureRows,
+    recordCheck: g1bRecordViolation,
+    sourcesDrift: g1bSourcesDrift,
+    nameTr: g1bNameTr,
+    descriptionTr: g1bDescriptionTr,
+    families: () => g1bFamilies(),
+    priceViolations: g1bPriceViolations,
   },
   g2a: {
     name: 'g2a',
@@ -227,12 +306,16 @@ export const isMobileDroppedMaterial = (name: string): boolean => /^Spacer(\.\d+
  *    one primitive per window. The glass NAMES stay: the mobile glass names equal the primary's, the mobile glass primitive count equals the number
  *    of glass names, and the non-glass names are exactly the primary's without `Spacer` (a dropped `Handle` or `Frame` is refused).
  *
+ * `perNode` (g1b, `mobileGlassPerNode`): the glass material may sit in several nodes of the GLB; the derivative keeps one glass primitive per node and the
+ * mobile count must equal the primary's.
+ *
  * Returns whether the pair is a mismatch (`opening_mobile_glass_mismatch`).
  */
 export function openingMobileGlassMismatch(
   mode: OpeningMobileGlassMode,
   primary: { primitiveMaterialNames?: readonly string[]; glassPrimitiveCount?: number },
   mobile: { primitiveMaterialNames?: readonly string[]; glassPrimitiveCount?: number },
+  perNode = false,
 ): boolean {
   const p = primary.primitiveMaterialNames;
   const m = mobile.primitiveMaterialNames;
@@ -253,7 +336,10 @@ export function openingMobileGlassMismatch(
   const mGlass = glass(m);
   return (
     JSON.stringify([...pGlass].sort()) !== JSON.stringify([...mGlass].sort()) ||
-    mobile.glassPrimitiveCount !== mGlass.length ||
+    // one primitive per glass material; per-node sets (g1b) keep one per node and material, so exactly the primary's count (a lost pane is refused)
+    (perNode
+      ? mobile.glassPrimitiveCount !== primary.glassPrimitiveCount
+      : mobile.glassPrimitiveCount !== mGlass.length) ||
     mobile.glassPrimitiveCount > primary.glassPrimitiveCount ||
     // the other materials are the primary's without the dropped spacer: nothing else is lost (Frame, Handle) and nothing is added
     JSON.stringify(m.filter((n) => !n.startsWith('Glass')).sort()) !==
