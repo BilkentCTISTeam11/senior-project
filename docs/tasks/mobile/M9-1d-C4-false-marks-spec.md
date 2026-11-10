@@ -353,3 +353,51 @@ C4 stays logged only (`c4Enabled` false, not wired to JS). What changed after th
 - **L4** parity: Swift and Python count only relabelled spots whose old reason is `eligible`.
 - **JSON margin**: all C4 members are shed (rows, `stats.c4`, `settings.c4`) before any older member is thinned.
 - **Log**: no `mergedInto` member; `tierReasons` are in the log, not on the mark.
+
+## 12. Rev 2.4 (2026-11-10): salon3 findings (A3 needs M1, M3 reaches a TV standing in front of the wall)
+
+Still logged only (`c4Enabled` false). Swift (`DetectorC4`, `detectorC4ScreenOverlap`, `detectorMarkPlan`) and the Python port (`tools/m9-replay/c4.py`) change together.
+
+- **A3 (glassConflict) needs an M1 pass.** The set of mirrors that can conflict a wall AC (`keptMirrors`) is now "survived M1-M3 and M5 **and** M1 = `pass`". A mirror
+  whose M1 is `undecidable` (all its observations vetoed, or no counters in a pre-C4 scan) or `fail` no longer rejects an AC; `painting_frame` is unchanged.
+  M6 (one kept mirror suppresses reflections) keeps its own set (`c4Mirrors`) and is unchanged.
+- **M3 root cause on salon3.** The false mirror `9a1cebf9` (centre inside the TV rectangle on the wall, IoU 0.28) was never compared with the TV, because the
+  TV's nearest corner is 0.305 m from the wall plane and M3 skipped any TV further than `screenPlaneM` = 0.3 m. The TV stands on a console in front of the wall.
+- **M3 widening.** New constants (named in both ports, logged in `settings.c4.m3`): `screenWallM` / `SCREEN_WALL_M` = 0.5 m (TV-to-plane tolerance) and
+  `screenMarginM` / `SCREEN_MARGIN` = 0.15 m (a mirror-class rectangle that touches, overlaps or lies within 0.15 m of the TV rectangle fails M3 with `screen`).
+  `screenPlaneM` (0.3) stays the on-surface radius of the depth shadow and of the replay's `on_surface`. Both new values are [1-scan] placeholders.
+- **Accepted tradeoff.** The 0.15 m `SCREEN_MARGIN` also makes a real frame or mirror within 15 cm of a television count as a screen (`screen` reject). One scan cannot separate the two; revisit with more homes before `c4.enabled`.
+- **Fixtures** (23 -> 25): `ac-a3-a4` now gives the mirror an M1 pass (AC still `glassConflict`), new `ac-a3-undecidable-mirror` (AC kept) and `m3-tv-margin` (TV 0.41 m in
+  front of the wall, mirror 0.1 m beyond its edge fails M3, a mirror 2.1 m away is kept). `c4-golden/pre-c4-rows.json` neutrality is unchanged.
+  `RoomC4Tests` byte-cap test: the "partial block" padding is now searched in a window around the bisection result (its padding was not monotonic and the two new
+  settings keys moved the bisection onto an unreachable overshoot).
+- **Two scans (replay C4 per-cluster rows).**
+  - salon2 (no counters): identical before and after: AC `06d9` kept, mirror `bf51` kept, chandeliers `622c` and `7c12` kept (tier low `wallFixture` for `622c`); false ACs `f431`, `30e8` still `glassConflict`.
+  - salon3 (first pass): mirror `9a1cebf9` `eligible` -> `screen` (M3 fail); mirror `78c51184` kept (M1 pass); chandeliers `4c82`, `40d9` unchanged. The AC `34bed607` was still
+    `glassConflict` because of two `painting_frame` neighbours; fixed below.
+
+### 12.1 A3 picture-frame neighbours
+
+A `painting_frame` neighbour (same wall, within 0.5 m, n >= the AC's) no longer conflicts an AC when (a) it is a screen overlap (`detectorC4ScreenOverlap`: the television read as a
+painting, salon3 `e31f3266`), or (b) its rectangle has IoU >= `paintingTwinIoU` / `PAINTING_TWIN_IOU` = 0.5 with a mirror cluster that C4 rejected (any reject except the M5 `duplicate`, whose
+twin is a kept mirror): the same false object, a cabinet front (salon3 `8655b769` / `51838f88`). Mirrors are visited first, so the rejected set is complete when an AC is evaluated.
+A plain picture frame still conflicts. Fixtures: `ac-a3-painting-conflict`, `ac-a3-painting-screen`, `ac-a3-painting-twin`.
+
+### 12.2 Mirrors that are not on a wall
+
+Root cause of the salon3 mirror count 2 -> 3: `71235d45` (n=5) and `19e82486` (n=4) are mirror clusters with `surface: floor` (a floor-standing reading, no wall hit). The mirror verdict branch needs a
+wall hit, so they got no gate at all (`gates {}`), no M1/M2/M3, and took the key-limit slots freed by `9a1cebf9`. Rule: a mirror verdict without a live wall gets M1 `undecidable` and
+tier low `noWall` (never rejected, so a real standing mirror is still listed, hidden by default). A wall mirror with M1 `undecidable` is unchanged (salon2 `bf51` stays visible).
+Fixture: `m-no-wall`. Fixtures are now 29 (Swift and Python assert the same count).
+
+### 12.3 Two scans after 12.1 and 12.2
+
+- salon2 (no counters), unchanged: AC `06d9` kept, mirror `bf51` kept (visible), chandeliers `622c` (tier low `wallFixture`) and `7c12` kept; mirror table 5 after / 3 tier low as before; false ACs `f431`, `30e8` still `glassConflict`.
+- salon3: AC `34bed607` -> `eligible`, tier low `unverified` (A2 fail), A3 pass (the table still lists it as "real lost" only because its old reason is `duplicate`); mirror `78c51184` the only visible mirror, `9a1cebf9` `screen`,
+  `11133d1b` tier low `storageOverlap`, `71235d45` and `19e82486` tier low `noWall` (4 after, 3 tier low, 1 visible); chandeliers `4c82`, `40d9` kept (tier low).
+
+### 12.4 Negative-branch fixtures (review)
+
+Fixtures are now 35: `m3-tv-far` (TV 0.61 m from the wall plane does not reject), `m3-tv-touch` (rectangle gap 0: shared edge and a 0.15 m overlap both reject), `ac-a3-painting-offset`
+(IoU 0.18 with the rejected mirror still conflicts), `ac-a3-painting-dup-twin` (twin of an M5 duplicate still conflicts), `ac-a3-painting-other-wall` (rejected mirror on another wall still conflicts),
+`m-no-live-wall` (wall hit whose identifier is not a UUID, so no live wall: tier low `noWall`; the Python port applies the same UUID test, and the scan-evaluation tests now use UUID wall ids).

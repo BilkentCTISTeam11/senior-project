@@ -21,7 +21,7 @@ struct Fixture {
 }
 
 /// The exact number of golden fixtures; `tools/m9-replay/test_replay.py` asserts the same number, so a fixture added to one side only fails both.
-let expectedFixtureCount = 23
+let expectedFixtureCount = 35
 
 func loadFixtures(directory: String = "c4-fixtures", count: Int? = expectedFixtureCount, only: String? = nil) -> [Fixture] {
   let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(directory)
@@ -269,7 +269,7 @@ struct RoomC4Tests {
         if withC4 { settingsBlock["c4"] = settings; statsBlock["c4"] = c4Stats }
         let fat = (0..<(pad / 270)).map { ["t": $0, "pad": String(repeating: "x", count: 250)] as [String: Any] }
         return ["settings": settingsBlock, "stats": statsBlock, "clusters": (0..<10).map { ["cls": "pad", "n": $0] as [String: Any] },
-          "placementDebug": fat + [["t": -1, "pad": String(repeating: "y", count: pad % 270 / 2)] as [String: Any]]]
+          "placementDebug": fat + [["t": -1, "pad": String(repeating: "y", count: min(pad % 270, 250))] as [String: Any]]]
       }
       // Sizes are those of the rounded block (`detectorBoundedJSON` rounds floats first).
       func rounded(_ block: [String: Any]) -> Int { size(detectorJSONValue(block) as! [String: Any]) }
@@ -295,7 +295,13 @@ struct RoomC4Tests {
       // stats.c4 goes before settings.c4: a block that only needs the (smaller) stats.c4 gone keeps settings.c4.
       var statsOnly = marginBlock(withC4: false, pad: 0); (statsOnly["stats"] as? [String: Any]).map { var m = $0; m["c4"] = c4Stats; statsOnly["stats"] = m }
       let statsCost = rounded(statsOnly) - rounded(marginBlock(withC4: false, pad: 0))
-      let partialPad = pad(for: detectorByteCeiling - c4Cost + 20)   // with both c4 members the block is over the cap by 20 B
+      // With both c4 members the block is over the cap by about 20 B. The pad size has small gaps (a full row jumps by 270 B, the last row is `min(pad % 270, 250)`
+      // characters) and the bisection assumes it is monotonic, so it can land off whenever the c4 settings change size (rev 2.4 added two M3 constants):
+      // take the first pad in a window around it that is 0-40 B over the cap.
+      let partialStart = pad(for: detectorByteCeiling - c4Cost + 20)
+      let found = ((max(0, partialStart - 600))..<(partialStart + 600)).first { let o = rounded(marginBlock(withC4: true, pad: $0)) - detectorByteCeiling; return o >= 0 && o <= 40 }
+      check(found != nil, "partial block: a padding with 0-40 B over the cap exists near the bisection result \(partialStart)")
+      let partialPad = found ?? partialStart
       let partial = marginBlock(withC4: true, pad: partialPad)
       check(rounded(partial) >= detectorByteCeiling && rounded(partial) - detectorByteCeiling < statsCost - 30, "partial block: over the cap by less than stats.c4 alone (\(statsCost) B): \(rounded(partial))")
       let partialOut = detectorBoundedJSON(partial)!

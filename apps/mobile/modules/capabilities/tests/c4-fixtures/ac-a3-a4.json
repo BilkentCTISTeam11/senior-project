@@ -1,6 +1,6 @@
 {
  "name": "ac-a3-a4",
- "note": "A3: a mirror cluster on the same wall within 0.5 m with at least as many observations -> glassConflict; A4: centre lower than 1.6 m above the floor -> tier low lowMount",
+ "note": "A3 (rev 2.4): an M1-PASS mirror cluster on the same wall within 0.5 m with at least as many observations -> glassConflict; A4: centre lower than 1.6 m above the floor -> tier low lowMount",
  "room": {
   "floor": 0,
   "ceiling": 2.7,
@@ -109,7 +109,55 @@
    ],
    "n": 9,
    "maxScore": 0.95,
-   "wall": 0
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 80,
+    "roiBehind": 40,
+    "roiImage": 30,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
   },
   {
    "id": "LOW",
@@ -144,6 +192,14 @@
    "gates": {
     "A4": "fail",
     "A3": "pass"
+   }
+  },
+  "M": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "M1": "pass",
+    "M5": "pass"
    }
   }
  }

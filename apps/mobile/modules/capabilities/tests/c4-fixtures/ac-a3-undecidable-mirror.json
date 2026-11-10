@@ -1,0 +1,131 @@
+{
+ "name": "ac-a3-undecidable-mirror",
+ "note": "A3 (rev 2.4): a mirror whose M1 gate is undecidable (no reflection evidence) is not kept for A3 and never conflicts the AC; salon3 9a1cebf9 beside the TV",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "AC",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    1.0,
+    2.3,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "M",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    1.0,
+    1.7,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.6
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0
+  }
+ ],
+ "expect": {
+  "AC": {
+   "reject": null,
+   "tierReasons": [],
+   "gates": {
+    "A3": "pass",
+    "A4": "pass"
+   }
+  },
+  "M": {
+   "reject": null,
+   "gates": {
+    "M1": "undecidable"
+   }
+  }
+ }
+}

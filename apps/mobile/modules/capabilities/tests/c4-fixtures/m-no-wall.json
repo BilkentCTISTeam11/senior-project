@@ -1,0 +1,110 @@
+{
+ "name": "m-no-wall",
+ "note": "Rev 2.4: a mirror cluster that is not on a live wall (floor-standing reading, salon3 71235d45) has no M1 evidence: tier low noWall, never a visible mark",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL",
+    "FLOOR"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "F",
+   "cls": "mirror",
+   "surface": "floor",
+   "position": [
+    0.4,
+    0.0,
+    -3.0
+   ],
+   "size": [
+    0.45,
+    1.5
+   ],
+   "n": 5,
+   "maxScore": 0.9,
+   "wall": 0
+  }
+ ],
+ "expect": {
+  "F": {
+   "reject": null,
+   "tierReasons": [
+    "noWall"
+   ],
+   "gates": {
+    "M1": "undecidable"
+   }
+  }
+ }
+}

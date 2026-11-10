@@ -174,8 +174,8 @@ class DepthShadow(unittest.TestCase):
 
     @staticmethod
     def walls():
-        return [{'id': 'N', 'x': 0, 'y': 1.25, 'z': -2, 'yaw': 0, 'width': 4, 'height': 2.5}, {'id': 'S', 'x': 0, 'y': 1.25, 'z': 2, 'yaw': math.pi, 'width': 4, 'height': 2.5},
-                {'id': 'E', 'x': 2, 'y': 1.25, 'z': 0, 'yaw': math.pi / 2, 'width': 4, 'height': 2.5}, {'id': 'W', 'x': -2, 'y': 1.25, 'z': 0, 'yaw': -math.pi / 2, 'width': 4, 'height': 2.5}]
+        return [{'id': '6F1C2D3E-0000-4000-8000-000000000101', 'x': 0, 'y': 1.25, 'z': -2, 'yaw': 0, 'width': 4, 'height': 2.5}, {'id': '6F1C2D3E-0000-4000-8000-000000000102', 'x': 0, 'y': 1.25, 'z': 2, 'yaw': math.pi, 'width': 4, 'height': 2.5},
+                {'id': '6F1C2D3E-0000-4000-8000-000000000103', 'x': 2, 'y': 1.25, 'z': 0, 'yaw': math.pi / 2, 'width': 4, 'height': 2.5}, {'id': '6F1C2D3E-0000-4000-8000-000000000104', 'x': -2, 'y': 1.25, 'z': 0, 'yaw': -math.pi / 2, 'width': 4, 'height': 2.5}]
 
     @staticmethod
     def obs(cam_x, point, cls='potted_plant', **extra):
@@ -259,7 +259,7 @@ class DepthShadow(unittest.TestCase):
             self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
 
 
-EXPECTED_FIXTURES = 23
+EXPECTED_FIXTURES = 35
 
 
 class C4Port(unittest.TestCase):
@@ -317,10 +317,10 @@ class C4Port(unittest.TestCase):
 
     @staticmethod
     def scan(with_counters=False):
-        wall = {'id': 'A', 'x': 0, 'y': 1.35, 'z': 0, 'yaw': 0, 'width': 6, 'height': 2.7}
+        wall = {'id': '6F1C2D3E-0000-4000-8000-00000000000A', 'x': 0, 'y': 1.35, 'z': 0, 'yaw': 0, 'width': 6, 'height': 2.7}
 
         def r(cls, key, surface, pos, size, n, reason='eligible', cid=None, **extra):
-            return dict(row(cls, key, surface, pos, size, n, 0.95, reason=reason, cid=cid), surfaceId='A' if surface == 'wall' else None, **extra)
+            return dict(row(cls, key, surface, pos, size, n, 0.95, reason=reason, cid=cid), surfaceId='6F1C2D3E-0000-4000-8000-00000000000A' if surface == 'wall' else None, **extra)
         mirror_ev = {'ev': {'obs': 5, 'depthOk': 5, 'roiSamples': 100, 'roiBehind': 60, 'roiImage': 50, 'views': 3, 'spreadDeg': 40}} if with_counters else {}
         rows = [r('mirror', 'decor.mirror', 'wall', (-1.5, 1.4, 0), (1.0, 1.5), 91, cid='aaaa-real-mirror', **({'c4': mirror_ev} if with_counters else {})),
                 r('mirror', 'decor.mirror', 'wall', (1.0, 1.0, 0), (1.1, 1.8), 43, reason='keyLimit', cid='bbbb-tv'),

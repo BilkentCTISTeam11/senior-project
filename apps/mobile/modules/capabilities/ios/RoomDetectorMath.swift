@@ -633,7 +633,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
   var mirrorBoxes: [(wall: UUID, box: CGRect)] = []
   // C4: mirrors that survived M1-M3 and M5 (rev 2.1 M6): only these suppress reflections.
   var c4Mirrors: [(wall: UUID, box: CGRect)] = []
-  var c4KeptMirrors = Set<Int>()
+  var c4KeptMirrors = Set<Int>(), c4RejectedMirrors = Set<Int>()
   var verdicts = [DetectorC4Verdict?](repeating: nil, count: clusters.count)
   let ranked = detectorRankOrder(clusters)
   let order = ranked.filter { clusters[$0].entry.key == detectorMirrorKey } + ranked.filter { clusters[$0].entry.key != detectorMirrorKey }
@@ -658,9 +658,12 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
         } else {
           var verdict: DetectorC4Verdict?
           if let c4, DetectorC4.keys.contains(key) {
-            var v = detectorC4Verdict(index: index, clusters: clusters, excluded: absorbed, hit: hit, ctx: c4, keptMirrors: c4KeptMirrors)
+            var v = detectorC4Verdict(index: index, clusters: clusters, excluded: absorbed, hit: hit, ctx: c4, keptMirrors: c4KeptMirrors, rejectedMirrors: c4RejectedMirrors)
             detectorC4MirrorRules(&v, key: key, cluster: cluster, hit: hit, box: box, mirrors: &c4Mirrors)
-            if key == detectorMirrorKey, v.reject == nil, hit.kind == .wall, box != nil { c4KeptMirrors.insert(index) }
+            // `box != nil` (a finite size) is Swift-only: the Python port takes finite sizes for granted, so this is not a parity gap.
+            if key == detectorMirrorKey, v.reject == nil, hit.kind == .wall, box != nil, v.gates["M1"] == "pass" { c4KeptMirrors.insert(index) }
+            // Rev 2.4 (A3): a mirror rejected by M1-M3 (not an M5 duplicate, whose twin is a kept mirror) makes a coincident painting frame the same false object.
+            if key == detectorMirrorKey, let r = v.reject, r != "duplicate" { c4RejectedMirrors.insert(index) }
             verdicts[index] = v; verdict = v
           }
           if c4On, let rejected = verdict?.reject {
@@ -931,7 +934,13 @@ enum DetectorC4 {
   static let storageGrowM: Float = 0.05, storageDepthM: Float = 0.15
   static let storageCategories: Set<String> = ["storage", "refrigerator", "oven"]
   static let screenIoU: Float = 0.3, screenPlaneM: Float = 0.3
+  /// Rev 2.4 (M3) [1-scan]: a television may stand up to `screenWallM` in front of the wall plane (console, RoomPlan wall offset; salon3: 0.305 m), and a
+  /// mirror-class rectangle within `screenMarginM` of the television rectangle (touching or overlapping included) is its frame or reflection.
+  /// `screenPlaneM` is no longer M3's plane gate: it stays the on-surface radius of the depth shadow.
+  static let screenWallM: Float = 0.5, screenMarginM: Float = 0.15
   static let mirrorGapM: Float = 0.5
+  /// Rev 2.4 (A3): a painting frame whose rectangle has this IoU with a C4-rejected mirror is that mirror's twin and no glass of its own.
+  static let paintingTwinIoU: Float = 0.5
   // L1-L4
   static let flushGapM: Float = 0.25, spotSizeM: Float = 0.35, gapMinObs = 3
   static let nearWallM: Float = 0.5, fixtureReachM: Float = 1.2, fixtureTopM: Float = 0.35
@@ -946,7 +955,7 @@ enum DetectorC4 {
     ["enabled": enabled, "keys": keys.sorted(), "keyLimits": keyLimits,
      "m1": ["minObs": minObs, "minViews": minViews, "minRoiSamples": minRoiSamples, "behindShare": behindShare, "imageShare": imageShare],
      "m2": ["frontShare": frontShare, "frontM": frontM, "minNearPoints": minNearPoints, "growM": storageGrowM, "depthM": storageDepthM],
-     "m3": ["iou": screenIoU, "planeM": screenPlaneM], "m5GapM": mirrorGapM,
+     "m3": ["iou": screenIoU, "planeM": screenPlaneM, "wallM": screenWallM, "marginM": screenMarginM], "m5GapM": mirrorGapM, "a3TwinIoU": paintingTwinIoU,
      "light": ["flushGapM": flushGapM, "spotSizeM": spotSizeM, "nearWallM": nearWallM, "fixtureReachM": fixtureReachM, "fixtureTopM": fixtureTopM,
        "chandelierMinN": chandelierMinN, "tooLowBelowCeilingM": tooLowBelowCeilingM, "plantReachM": plantReachM,
        "merge": ["meetM": mergeMeetM, "angleDeg": mergeAngleDeg, "apartM": mergeApartM, "aboveFloorM": mergeAboveFloorM]],
@@ -1110,7 +1119,8 @@ func detectorC4StorageOverlap(_ p: SIMD3<Float>, normal: SIMD3<Float>, objects: 
   }
   return false
 }
-/// M3: a RoomPlan television on the same wall (a corner within 0.3 m of the plane) whose wall-local rectangle holds the cluster's centre or has IoU >= 0.3.
+/// M3: a RoomPlan television on the same wall (a corner within `screenWallM` of the plane) whose wall-local rectangle holds the cluster's centre, has
+/// IoU >= 0.3, or lies within `screenMarginM` of the cluster rectangle (rev 2.4).
 func detectorC4ScreenOverlap(rect: CGRect, wall: RoomWallSnapshot, objects: [RoomColorObject]) -> Bool {
   let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), centre = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
   for o in objects where o.category == "television" && (0..<3).allSatisfy({ o.size[$0].isFinite && o.size[$0] > 0 }) {
@@ -1120,9 +1130,10 @@ func detectorC4ScreenOverlap(rect: CGRect, wall: RoomWallSnapshot, objects: [Roo
       let l = detectorWallLocal(w, wall: wall)
       lo = simd_min(lo, l); hi = simd_max(hi, l); plane = min(plane, abs(simd_dot(w - centre, normal)))
     } } }
-    guard plane <= DetectorC4.screenPlaneM else { continue }
+    guard plane <= DetectorC4.screenWallM else { continue }
     let tv = CGRect(x: CGFloat(lo.x), y: CGFloat(lo.y), width: CGFloat(hi.x - lo.x), height: CGFloat(hi.y - lo.y))
-    if tv.contains(CGPoint(x: rect.midX, y: rect.midY)) || detectorIoU(rect, tv) >= CGFloat(DetectorC4.screenIoU) { return true }
+    if tv.contains(CGPoint(x: rect.midX, y: rect.midY)) || detectorIoU(rect, tv) >= CGFloat(DetectorC4.screenIoU)
+      || detectorC4RectGap(rect, tv) <= DetectorC4.screenMarginM { return true }
   }
   return false
 }
@@ -1171,10 +1182,10 @@ func detectorC4CeilingMerge(_ a: DetectorCluster, _ b: DetectorCluster, ctx: Det
 }
 
 /// The C4 verdict of one cluster against the frozen live room. `excluded` holds the absorbed indices (they are not neighbours).
-/// `hit` is the cluster's live surface hit (a wall hit for wall clusters).
-/// `keptMirrors` (rev 2.2): the indices of the mirror clusters that survived M1-M3 and M5, the same set M6 uses; only those can conflict an AC (A3).
+/// `hit` is the cluster's live surface hit (a wall hit for wall clusters). `rejectedMirrors` (rev 2.4): mirror clusters rejected by M1-M3 (never an M5 duplicate).
+/// `keptMirrors` (rev 2.4): the indices of the mirror clusters that survived M1-M3 and M5 AND whose M1 gate is `pass`; only those can conflict an AC (A3).
 func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<Int>, hit: SurfaceHit, ctx: DetectorC4Context,
-                       keptMirrors: Set<Int> = []) -> DetectorC4Verdict {
+                       keptMirrors: Set<Int> = [], rejectedMirrors: Set<Int> = []) -> DetectorC4Verdict {
   let cluster = clusters[index]
   var v = DetectorC4Verdict()
   let key = cluster.entry.key ?? "", s = cluster.c4.summary, p = cluster.position, size = cluster.size
@@ -1201,6 +1212,10 @@ func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<In
     // Rev 2.3: `glassFront` only when M1 FAILS; with M1 undecidable (no ROI evidence) the mark is demoted, never rejected.
     if overlap { if m1 == "fail" { reject("glassFront") } else { demote("storageOverlap") } }
     if v.reject == nil, m1 == "fail" { demote("noReflection") }
+  } else if key == detectorMirrorKey {
+    // Rev 2.4: a mirror that is not on a live wall (a floor-standing reading) has no M1 evidence at all; it is shown only as tier low, `noWall`.
+    v.gates["M1"] = "undecidable"
+    demote("noWall")
   } else if DetectorC4.lightKeys.contains(key), cluster.surface == "ceiling" {
     let local = detectorC4NearestWall(p, ctx: ctx), ceilingLocal = local.top.isFinite ? local.top : ctx.ceiling
     // L1 wall-top fixture: near a wall AND next to a wall-anchored AC or curtain whose top reaches the local ceiling.
@@ -1255,14 +1270,27 @@ func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<In
       v.gates["A2"] = ok ? "pass" : "fail"
       if !ok { demote("unverified") }
     }
-    // A3: a mirror or picture frame on the same wall within 0.5 m with at least as many observations.
+    // A3: a mirror or picture frame on the same wall within 0.5 m with at least as many observations. Rev 2.4: a picture frame is not glass when it is a screen
+    // overlap (the television read as a painting) or coincides (IoU >= 0.5) with a mirror cluster C4 rejected (the same false object, e.g. a cabinet front).
     let rect = CGRect(x: CGFloat(hit.local.x - size.x / 2), y: CGFloat(hit.local.y - size.y / 2), width: CGFloat(size.x), height: CGFloat(size.y))
     let glass = clusters.indices.contains { j in
       let o = clusters[j]
       guard j != index, !excluded.contains(j), (o.cls == "mirror" && keptMirrors.contains(j)) || o.cls == "painting_frame", o.surface == "wall", o.n >= cluster.n,
         let other = detectorSurfaceHit(surface: o.surface, surfaceId: o.surfaceId, position: o.position, liveWalls: ctx.walls), other.surfaceId == hit.surfaceId else { return false }
       let r = CGRect(x: CGFloat(other.local.x - o.size.x / 2), y: CGFloat(other.local.y - o.size.y / 2), width: CGFloat(o.size.x), height: CGFloat(o.size.y))
-      return detectorC4RectGap(rect, r) <= DetectorC4.mirrorGapM
+      guard detectorC4RectGap(rect, r) <= DetectorC4.mirrorGapM else { return false }
+      if o.cls == "painting_frame" {
+        if let otherWall = detectorLiveWall(other, liveWalls: ctx.walls), detectorC4ScreenOverlap(rect: r, wall: otherWall, objects: ctx.objects) { return false }
+        let twin = rejectedMirrors.contains { k in
+          let m = clusters[k]
+          guard !excluded.contains(k), m.surface == "wall", let mh = detectorSurfaceHit(surface: m.surface, surfaceId: m.surfaceId, position: m.position, liveWalls: ctx.walls),
+            mh.surfaceId == other.surfaceId else { return false }
+          let mr = CGRect(x: CGFloat(mh.local.x - m.size.x / 2), y: CGFloat(mh.local.y - m.size.y / 2), width: CGFloat(m.size.x), height: CGFloat(m.size.y))
+          return detectorIoU(r, mr) >= CGFloat(DetectorC4.paintingTwinIoU)
+        }
+        if twin { return false }
+      }
+      return true
     }
     v.gates["A3"] = glass ? "fail" : "pass"
     if glass { reject("glassConflict") }

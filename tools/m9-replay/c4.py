@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import uuid
 from pathlib import Path
 
 C4_KEYS = {'decor.mirror', 'climate.air_conditioner', 'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling'}
@@ -28,6 +29,10 @@ FRONT_SHARE, FRONT_M, MIN_NEAR = 0.5, 0.2, 10
 STORAGE_GROW, STORAGE_DEPTH = 0.05, 0.15
 STORAGE_CATEGORIES = {'storage', 'refrigerator', 'oven'}
 SCREEN_IOU, SCREEN_PLANE = 0.3, 0.3
+# Rev 2.4 (M3): the TV may stand up to SCREEN_WALL_M in front of the wall plane (console, RoomPlan wall offset; salon3 TV: 0.305 m) and a mirror-class
+# cluster within SCREEN_MARGIN of the TV rectangle (touching or overlapping included) is the screen's frame or reflection. [1-scan] placeholders.
+SCREEN_WALL_M, SCREEN_MARGIN = 0.5, 0.15
+PAINTING_TWIN_IOU = 0.5  # rev 2.4 (A3): a painting frame with this IoU against a C4-rejected mirror is its twin, no glass of its own
 MIRROR_GAP = 0.5
 FLUSH_GAP, SPOT_SIZE, GAP_MIN_OBS = 0.25, 0.35, 3
 NEAR_WALL, FIXTURE_REACH, FIXTURE_TOP = 0.5, 1.2, 0.35
@@ -314,7 +319,8 @@ def storage_overlap(p, normal, objects):
 
 
 def screen_overlap(rect, wall: Wall, objects):
-    """M3: a television on the same wall whose wall-local rectangle holds the centre or has IoU >= 0.3."""
+    """M3: a television on the same wall (a corner within SCREEN_WALL_M of the plane) whose wall-local rectangle holds the centre, has IoU >= 0.3
+    or lies within SCREEN_MARGIN of the cluster rectangle (rev 2.4)."""
     for o in objects:
         if o.category != 'television' or not o.usable():
             continue
@@ -324,11 +330,11 @@ def screen_overlap(rect, wall: Wall, objects):
             lo = [min(lo[0], l[0]), min(lo[1], l[1])]
             hi = [max(hi[0], l[0]), max(hi[1], l[1])]
             plane = min(plane, abs(dot(sub(c, wall.centre), wall.normal)))
-        if plane > SCREEN_PLANE:
+        if plane > SCREEN_WALL_M:
             continue
         tv = (lo[0], lo[1], hi[0], hi[1])
         centre = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
-        if rect_contains(tv, centre) or rect_iou(rect, tv) >= SCREEN_IOU:
+        if rect_contains(tv, centre) or rect_iou(rect, tv) >= SCREEN_IOU or rect_gap(rect, tv) <= SCREEN_MARGIN:
             return True
     return False
 
@@ -363,7 +369,15 @@ class Verdict:
         return j
 
 
-def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirrors: set = frozenset()) -> Verdict:
+def _is_uuid(text) -> bool:
+    try:
+        uuid.UUID(str(text))
+        return True
+    except ValueError:
+        return False
+
+
+def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirrors: set = frozenset(), rejected_mirrors: set = frozenset()) -> Verdict:
     """`detectorC4Verdict`."""
     c = clusters[index]
     v = Verdict()
@@ -378,7 +392,8 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
             v.tier_reasons.append(r)
 
     kind, wall, local = hit
-    if key == MIRROR_KEY and kind == 'wall':
+    # Swift resolves the live wall through the UUID of the hit (`detectorLiveWall`): a wall whose identifier is not a UUID is no live wall.
+    if key == MIRROR_KEY and kind == 'wall' and _is_uuid(wall.id):
         if s['obs'] < MIN_OBS or s['views'] < MIN_VIEWS or s['roiSamples'] < MIN_ROI:
             m1 = 'undecidable'
         else:
@@ -401,6 +416,10 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
                 demote('storageOverlap')
         if v.reject is None and m1 == 'fail':
             demote('noReflection')
+    elif key == MIRROR_KEY:
+        # Rev 2.4: a mirror that is not on a live wall (a floor-standing reading) has no M1 evidence at all; tier low only, `noWall`.
+        v.gates['M1'] = 'undecidable'
+        demote('noWall')
     elif key in LIGHT_KEYS and c.surface == 'ceiling':
         near_dist, top = nearest_wall(p, ctx)
         ceiling_local = top if math.isfinite(top) else ctx.ceiling
@@ -480,9 +499,23 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
             other = surface_hit(o, ctx)
             if other is None or other[0] != 'wall' or other[1].id != wall.id:
                 continue
-            if rect_gap(rect, rect_of(other[2], o.size)) <= MIRROR_GAP:
-                glass = True
-                break
+            r = rect_of(other[2], o.size)
+            if rect_gap(rect, r) > MIRROR_GAP:
+                continue
+            if o.cls == 'painting_frame':
+                if screen_overlap(r, other[1], ctx.objects):
+                    continue
+                twin = False
+                for k in rejected_mirrors:
+                    m = clusters[k]
+                    mh = surface_hit(m, ctx) if k not in excluded and m.surface == 'wall' else None
+                    if mh is not None and mh[0] == 'wall' and mh[1].id == other[1].id and rect_iou(r, rect_of(mh[2], m.size)) >= PAINTING_TWIN_IOU:
+                        twin = True
+                        break
+                if twin:
+                    continue
+            glass = True
+            break
         v.gates['A3'] = 'fail' if glass else 'pass'
         if glass:
             reject('glassConflict')
@@ -562,6 +595,7 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
     verdicts: dict = {}
     mirrors: list = []
     kept_mirrors: set = set()
+    rejected_mirrors: set = set()
     for i in order:
         c = clusters[i]
         if i in excluded or c.key not in C4_KEYS:
@@ -575,10 +609,13 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
                 continue
             if c.glass_prone and hit[0] == 'wall' and in_opening(hit[2], hit[1], ctx.openings):
                 continue
-        v = verdict(i, clusters, excluded, hit, ctx, kept_mirrors)
+        v = verdict(i, clusters, excluded, hit, ctx, kept_mirrors, rejected_mirrors)
         mirror_rules(v, c, hit, mirrors)
-        if c.key == MIRROR_KEY and v.reject is None and hit[0] == 'wall':
+        # Rev 2.4 (A3): only a mirror that M1 confirmed (reflection evidence) can conflict an AC; undecidable or failed M1 cannot.
+        if c.key == MIRROR_KEY and v.reject is None and hit[0] == 'wall' and v.gates.get('M1') == 'pass':
             kept_mirrors.add(i)
+        if c.key == MIRROR_KEY and v.reject not in (None, 'duplicate'):
+            rejected_mirrors.add(i)
         verdicts[c.id] = v
     # L4 counts only the relabelled spots whose old reason is `eligible` (Swift: `reasons[i] == "eligible"`); without `old_reasons` (fixtures) every
     # verdict that reached the rules is taken to be eligible.
