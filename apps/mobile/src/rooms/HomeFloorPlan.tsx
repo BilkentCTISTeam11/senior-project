@@ -1,4 +1,4 @@
-import { defaultPlanLevel, homePlan, planHitTest, sharedWalls, viewBoundsOf, type DollhouseInput, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, planHitTest, sharedBodySpans, sharedWalls, viewBoundsOf, type DollhouseInput, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -184,7 +184,7 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     : picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
   const level = home.levels.find((l) => l.id === levelId);
   const plan: HomePlan | null = useMemo(() => (levelId ? homePlan(input, levelId) : null), [input, levelId]);
-  // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines; a failure draws none.
+  // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines, solid along the wall with the doors, openings and low windows cut out; a failure draws none.
   const shared: SharedWalls | null = useMemo(() => {
     try {
       return sharedWalls(home as unknown as DollhouseInput);
@@ -370,10 +370,10 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
           style={{ width: '100%', height, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
           <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
             <AnimatedGroup animatedProps={transform}>
-              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId).map((body) => (
-                <Polygon key={body.id} testID="home-plan-shared-wall" points={pointsOf(body.polygon, project)} fill={colors.ink[950]}
+              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId).flatMap((body) => sharedBodySpans(body).map((quad, i) => (
+                <Polygon key={`${body.id}#${i}`} testID="home-plan-shared-wall" points={pointsOf(quad, project)} fill={colors.ink[950]}
                   fillOpacity={body.confidence === 'low' ? 0.35 : 1} strokeWidth={0} />
-              ))}
+              )))}
               {drawn.map((room) => {
                 const selected = room.spaceId === selectedSpaceId;
                 return <Polygon key={room.spaceId} testID={`home-plan-room-${room.spaceId}`} points={pointsOf(room.polygon, project)}

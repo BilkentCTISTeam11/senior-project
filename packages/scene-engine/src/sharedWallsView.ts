@@ -19,14 +19,28 @@ export function sharedWallSkips(room: RoomSharedWalls | undefined): WallSkip[] {
 
 /**
  * The openings of a room as the home views cut them: its own, except those a shared body replaces (they come back as the body's
- * union openings, so both rooms cut the same holes), plus the openings the body adds from the other room, plus the stair
+ * union openings, so both rooms cut the same holes; only the part outside the body's height range stays), plus the openings the body adds from the other room, plus the stair
  * hall's inferred ones. Synthetic ones have ids `shared:<body>:<i>` / `inferred:<connection>`. Without `room`, the input as it is.
  */
 export function sharedRoomOpenings(own: readonly RoomOpening[], room: RoomSharedWalls | undefined): RoomOpening[] {
   if (!room || (room.intervals.length === 0 && room.inferred.length === 0)) return [...own];
-  const kept = own.filter(
-    (o) => !room.intervals.some((i) => i.wallIndex === o.wallIndex && o.offset >= i.u0 - 1e-3 && o.offset + o.width <= i.u1 + 1e-3 && overlapLen(o.sillHeight, o.sillHeight + o.height, i.y0, i.y1) > SKIP_EPS),
-  );
+  // An own opening a body replaces (whole in `u`, overlapping it in `y`) leaves; the part of it outside the body's height range
+  // (a taller room's window above the body's top, a door below a body that starts higher) stays as an opening of its own.
+  const kept: RoomOpening[] = [];
+  for (const o of own) {
+    let pieces: [number, number][] = [[o.sillHeight, o.sillHeight + o.height]];
+    let cut = false;
+    for (const i of room.intervals) {
+      if (i.wallIndex !== o.wallIndex || o.offset < i.u0 - 1e-3 || o.offset + o.width > i.u1 + 1e-3 || !(overlapLen(o.sillHeight, o.sillHeight + o.height, i.y0, i.y1) > SKIP_EPS)) continue;
+      cut = true;
+      pieces = pieces.flatMap(([p0, p1]): [number, number][] => [[p0, Math.min(p1, i.y0)], [Math.max(p0, i.y1), p1]]).filter(([p0, p1]) => p1 - p0 > 0.01);
+    }
+    if (!cut) {
+      kept.push(o);
+      continue;
+    }
+    pieces.forEach(([p0, p1], n) => kept.push({ ...o, id: n === 0 ? o.id : `${o.id}:part${n}`, sillHeight: p0, height: p1 - p0 }));
+  }
   const synth = (id: string, wallIndex: number, o: SharedOpening): RoomOpening => ({
     id, wallIndex, type: 'OPENING', width: o.u1 - o.u0, height: o.y1 - o.y0, sillHeight: Math.max(0, o.y0), offset: Math.max(0, o.u0), swing: 'NONE',
   });
@@ -92,4 +106,34 @@ export function sharedBodyMesh(body: SharedWallBody): MeshData {
     if (o.y1 < body.yMax - 1e-3) level(o.y1, [0, -1, 0]);
   }
   return mergeMeshData(parts);
+}
+
+/** The plan is cut this high above the floor: an opening whose span contains it is a gap in the drawn body. */
+export const SHARED_PLAN_CUT = 1.2;
+
+/**
+ * The solid parts of a shared body at the plan's cut height (the body's `yMin` + `cut`): its quad (home frame, x/z) along the wall,
+ * minus the openings that are open at that height (doors, openings, low windows), so the doorway is clear in the plan. One quad
+ * per solid span, each [A start, A end, B end, B start] like `body.polygon`; the whole body when nothing is cut.
+ */
+export function sharedBodySpans(body: SharedWallBody, cut = SHARED_PLAN_CUT): [Vec2, Vec2, Vec2, Vec2][] {
+  const [a0, a1, b1, b0] = body.polygon;
+  const len = body.u1 - body.u0;
+  if (!(len > 1e-6)) return [];
+  const lerp = (p: Vec2, q: Vec2, t: number): Vec2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const at = (u: number) => (u - body.u0) / len;
+  const y = body.yMin + cut;
+  const gaps = body.openings
+    .filter((o) => o.y0 < y - 1e-6 && o.y1 > y + 1e-6)
+    .map((o): [number, number] => [Math.max(body.u0, o.u0), Math.min(body.u1, o.u1)])
+    .filter(([u0, u1]) => u1 - u0 > 1e-3)
+    .sort((p, q) => p[0] - q[0]);
+  const spans: [number, number][] = [];
+  let from = body.u0;
+  for (const [u0, u1] of gaps) {
+    if (u0 > from + 1e-3) spans.push([from, u0]);
+    from = Math.max(from, u1);
+  }
+  if (body.u1 > from + 1e-3) spans.push([from, body.u1]);
+  return spans.map(([u0, u1]) => [lerp(a0, a1, at(u0)), lerp(a0, a1, at(u1)), lerp(b0, b1, at(u1)), lerp(b0, b1, at(u0))]);
 }

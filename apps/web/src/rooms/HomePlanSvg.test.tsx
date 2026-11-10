@@ -346,6 +346,28 @@ it('P3-3f: two rooms 0.20 m apart share one poche body between their inner lines
   expect(bodies[0]!.getAttribute('class')).not.toContain('/35');
 });
 
+/** The extent of a drawn polygon's points along its longer side (pixels). */
+const longSide = (poly: Element) => {
+  const pts = poly.getAttribute('points')!.trim().split(/\s+/).map((p) => p.split(',').map(Number) as [number, number]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  return { w, h, lo: w > h ? Math.min(...xs) : Math.min(...ys), hi: w > h ? Math.max(...xs) : Math.max(...ys) };
+};
+
+it('P3-3f: a door on the shared wall cuts the plan body: two solid spans with the doorway clear, a high window leaves it solid', async () => {
+  const withOpening = (o: object) => rooms({ room: { ...space('a', 'l0').room, openings: [{ id: 'o1', wallIndex: 1, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE', ...o }] } }, { x: 4.2 });
+  await render(withOpening({}), 'l0');
+  const spans = [...el.querySelectorAll('[data-testid="home-plan-shared-wall"]')];
+  expect(spans).toHaveLength(2);
+  const [first, second] = spans.map(longSide).sort((p, q) => p.lo - q.lo) as [ReturnType<typeof longSide>, ReturnType<typeof longSide>];
+  const scale = (first.hi - first.lo) / 1; // 1 m of wall before the door
+  expect((second.lo - first.hi) / scale).toBeCloseTo(0.9, 1); // the doorway
+  expect((second.hi - second.lo) / scale).toBeCloseTo(1.1, 1); // 1.9 .. 3 m
+  act(() => root?.unmount()); el.remove();
+  await render(withOpening({ type: 'WINDOW', sillHeight: 1.5, height: 0.6 }), 'l0'); // its sill is above the plan's cut: solid
+  expect(el.querySelectorAll('[data-testid="home-plan-shared-wall"]')).toHaveLength(1);
+});
+
 it('P3-3f: a placement-flagged body (inner lines 0.07 m apart) is drawn lighter', async () => {
   await render(rooms({}, { x: 4.07 }), 'l0');
   const body = el.querySelector('[data-testid="home-plan-shared-wall"]')!;
@@ -359,7 +381,7 @@ it('P3-3f: rooms further apart than 0.30 m get no body', async () => {
 });
 
 it('P3-3f: a tall stair hall gets its inferred opening dashed on the stair\'s upper level only', async () => {
-  const tall = { ...home([stair()]), spaces: [{ ...space('a', 'l0'), room: { ...space('a', 'l0').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } }, space('b', 'l1')] } as unknown as HomeDetail;
+  const tall = { ...home([stair()]), spaces: [{ ...space('a', 'l0'), room: { ...space('a', 'l0').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } }, { ...space('b', 'l1'), room: { ...space('b', 'l1').room, floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] } }] } as unknown as HomeDetail;
   await render(tall, 'l1');
   const open = el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')!;
   expect(open).not.toBeNull();

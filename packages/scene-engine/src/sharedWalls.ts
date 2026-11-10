@@ -15,14 +15,15 @@ import { ensureCounterClockwise, signedArea, wallsOf, type WallSegment } from '.
  *   and whose `d` is within one band at both ends of the overlap, varying by at most 0.08 m. The body exists only over the
  *   height range both rooms share (at least 0.30 m).
  * - Bands of `d` (mean of the two ends): 0.10 to 0.30 m: one body, faces on the two inner faces; 0.05 to 0.10 m: the same body
- *   but flagged (placement issue, lighter in the plan); under 0.05 m (the faces cross): not merged, listed as a crossing; over
+ *   (drawn `d` wide, the inner faces never move) but flagged (placement issue, lighter in the plan); under 0.05 m (the faces cross): not merged, listed as a crossing; over
  *   0.30 m up to 0.50 m: not merged, listed with the hint "thick wall or void"; over 0.50 m: nothing. `d` >= 0.20 m carries
  *   `loadBearingNote`.
  * - Openings: a door, opening or window on either side cuts the whole body. Two openings that overlap by at least half of the
  *   narrower one are one opening (their common span, not the union).
  * - Stair hall (section 5): a STAIR_HALL whose top is above the next floor (0.5 m tolerance) gets an INFERRED opening on the wall
- *   its stair's top edge reaches, only when no body already covers that spot and the upper level has no wall edge there (or one
- *   with a door/opening): the stair width plus 0.30 m each side, from the upper floor to 2.10 m above it. Never the whole wall.
+ *   its stair's top edge reaches, only when no body already covers that spot, an upper-level room contains the stair's arrival
+ *   point (or lies within 0.5 m of it: an assumed hole is never punched into a facade) and the upper level has no wall edge there
+ *   (or one with a door/opening): the stair width plus 0.30 m each side, from the upper floor to 2.10 m above it. Never the whole wall.
  *
  * Frames: everything is derived in the home frame exactly like `homeShell`'s `roomInfo` (`ensureCounterClockwise`, then
  * `spaceToHome`), so wall `i` here is wall `i` of `extrudeRoom` and of `DollhouseRoomGeometry.walls`. Intervals are in the
@@ -259,6 +260,25 @@ function mergeOpenings(fromA: SharedOpening[], fromB: SharedOpening[]): SharedOp
   return [...out, ...rest].sort((x, y) => x.u0 - y.u0);
 }
 
+/** Distance from `p` to the segment `a`-`b`. */
+function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const ab = sub(b, a);
+  const len2 = dot(ab, ab);
+  const t = len2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / len2)) : 0;
+  return Math.hypot(p[0] - (a[0] + ab[0] * t), p[1] - (a[1] + ab[1] * t));
+}
+
+/** True when `p` is inside the polygon or within `reach` metres of its outline. */
+function insideOrNear(poly: readonly Vec2[], p: Vec2, reach: number): boolean {
+  let inside = false;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % n]!;
+    if (distToSegment(p, a, b) <= reach) return true;
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
 const boxesNear = (a: Frame, b: Frame, pad: number) =>
   a.box[0] - pad <= b.box[2] && b.box[0] - pad <= a.box[2] && a.box[1] - pad <= b.box[3] && b.box[1] - pad <= a.box[3];
 
@@ -305,8 +325,10 @@ function inferStairHalls(frames: Frame[], bodies: SharedWallBody[], stairs: read
       return iv !== null && centre >= iv[0] - EPS && centre <= iv[1] + EPS && b.yMax > upperY && b.yMin < upperY + SHARED_STAIR_OPENING_HEIGHT;
     });
     if (covered) continue;
-    // (b) What the upper level has there: no wall edge, or a wall edge with a door/opening. A solid wall keeps it closed.
+    // (b) What the upper level has there: a room that contains the arrival point (or lies within 0.5 m of it: otherwise it is a
+    // facade, never opened on an assumption), and no wall edge, or a wall edge with a door/opening. A solid wall keeps it closed.
     const arrival = at(w.start, w.dir, centre);
+    if (!frames.some((f) => f.space.id !== hall.space.id && f.space.levelId === st.upperLevelId && insideOrNear(f.poly, arrival, SHARED_TOP_EDGE_REACH))) continue;
     let wallEdge = false;
     let doorThere = false;
     for (const f of frames) {
@@ -362,6 +384,8 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
     const f = frameOf(s, elevationOf.get(s.levelId)!);
     if (f) frames.push(f);
   }
+  // A canonical order (by room id): the pair roles, the body ids and the tie-breaks never depend on the order of the input.
+  frames.sort((x, y) => (x.space.id < y.space.id ? -1 : x.space.id > y.space.id ? 1 : 0));
   const notes: SharedWallNote[] = [];
   const candidates: Candidate[] = [];
   for (let i = 0; i < frames.length; i++) {
@@ -378,7 +402,8 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
     }
   }
   // Longest overlaps first; a candidate that would overlap an accepted interval on either wall (in `u` and in `y`) is dropped.
-  candidates.sort((x, y) => y.hi - y.lo - (x.hi - x.lo) || x.a.space.id.localeCompare(y.a.space.id) || x.wa.index - y.wa.index);
+  const byId = (p: string, q: string) => (p < q ? -1 : p > q ? 1 : 0);
+  candidates.sort((x, y) => y.hi - y.lo - (x.hi - x.lo) || byId(x.a.space.id, y.a.space.id) || byId(x.b.space.id, y.b.space.id) || x.wa.index - y.wa.index || x.wb.index - y.wb.index);
   const taken = new Map<string, { u0: number; u1: number; y0: number; y1: number }[]>();
   const free = (key: string, u0: number, u1: number, y0: number, y1: number) =>
     !(taken.get(key) ?? []).some((t) => overlapLen(t.u0, t.u1, u0, u1) > 0.05 && overlapLen(t.y0, t.y1, y0, y1) > 0.05);
@@ -445,7 +470,7 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
     room(a.space.id).intervals.push({ wallIndex: wa.index, u0: lo, u1: hi, y0: ya[0], y1: ya[1], bodyId: id, openings: inA });
     room(b.space.id).intervals.push({ wallIndex: wb.index, u0: bLo, u1: bHi, y0: yb[0], y1: yb[1], bodyId: id, openings: inB });
   }
-  bodies.sort((x, y) => x.id.localeCompare(y.id));
+  bodies.sort((x, y) => byId(x.id, y.id));
   for (const r of byRoom.values()) r.intervals.sort((x, y) => x.wallIndex - y.wallIndex || x.u0 - y.u0);
 
   // Stair halls.

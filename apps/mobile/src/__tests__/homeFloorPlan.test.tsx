@@ -174,6 +174,28 @@ describe('HomeFloorPlan shared walls (P3-3f)', () => {
   });
 });
 
+describe('HomeFloorPlan shared walls with a door (P3-3f)', () => {
+  const withDoor = (opening: object) => ({ ...base, spaces: [space('s-a', 'l1', 0, 0, { openings: [{ ...door('d1', 1, 1), ...opening }] }), space('s-b', 'l1', 4.2, 0)] }) as unknown as HomeDetail;
+  /** The extent of a polygon's points along the wall (the plan's longer side), in pixels. */
+  const along = (path: string) => {
+    const n = path.match(/-?\d+(\.\d+)?/g)!.map(Number); // react-native-svg turns the points into a path "M x y x y ... z"
+    const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+    const horizontal = Math.max(...xs) - Math.min(...xs) > Math.max(...ys) - Math.min(...ys);
+    return horizontal ? [Math.min(...xs), Math.max(...xs)] as const : [Math.min(...ys), Math.max(...ys)] as const;
+  };
+  it('cuts the doorway out of the body: two solid spans (1 m, the 0.9 m door, 1.1 m) and a high window leaves it whole', async () => {
+    const screen = await render(<HomeFloorPlan home={withDoor({})} />);
+    const spans = screen.getAllByTestId('home-plan-shared-wall').map((s) => along(s.props.d)).sort((p, q) => p[0] - q[0]);
+    expect(spans).toHaveLength(2);
+    const scale = spans[0]![1] - spans[0]![0]; // pixels per metre (the first span is 1 m)
+    expect((spans[1]![0] - spans[0]![1]) / scale).toBeCloseTo(0.9, 1);
+    expect((spans[1]![1] - spans[1]![0]) / scale).toBeCloseTo(1.1, 1);
+    await cleanup();
+    const high = await render(<HomeFloorPlan home={withDoor({ type: 'WINDOW', sillHeight: 1.5, height: 0.6 })} />);
+    expect(high.getAllByTestId('home-plan-shared-wall')).toHaveLength(1);
+  });
+});
+
 describe('HomeFloorPlan onPlanPress and levelId', () => {
   it('reports the tapped plan point in metres instead of a room press, and not during a multi-touch', async () => {
     const onPlanPress = jest.fn(), onRoomPress = jest.fn();

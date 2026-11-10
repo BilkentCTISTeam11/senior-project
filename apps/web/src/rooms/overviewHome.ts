@@ -10,8 +10,9 @@ import { overviewHomeFrom, type OverviewHome } from './overviewStage';
 let cached: { home: HomeDetail; rooms: DollhouseRooms } | null = null;
 export function overviewRooms(home: HomeDetail): DollhouseRooms {
   // The same saved version: same id and `updatedAt`, and the spaces and levels are the very arrays (react-query keeps them across
-  // a refetch that changed nothing). Anything else is extruded again.
-  const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels;
+  // a refetch that changed nothing). Anything else is extruded again. The connections are part of the key: a stair draft moves the
+  // hall's inferred opening (P3-3f), which the rooms are cut with.
+  const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels && cached.home.connections === home.connections;
   if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }) };
   return cached.rooms;
 }

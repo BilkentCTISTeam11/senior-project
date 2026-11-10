@@ -135,3 +135,23 @@ it('a shared body\'s cap is open where an opening spans the cut, through the who
   const window = { u0: 1, u1: 1.9, y0: 0.9, y1: 2.1 };
   expect(multiArea(bodyCapShape(body([window]), 0.65))).toBeCloseTo(0.6, 6); // the sill is above the cut: the wall is solid there
 });
+
+it('P3-3f: the band is left out over an interval a shared body replaces at the cut height, only there and only at those heights', () => {
+  const whole = area(rectRoom, none);
+  const skip = (over: object) => ({ ...none, skips: [{ wallIndex: 1, u0: 0, u1: 3, y0: 0, y1: 2.6, ...over }] });
+  // east wall, full length: the 0.1 m x 3 m strip goes (the body's own cap is drawn there instead)
+  expect(area(rectRoom, skip({}))).toBeCloseTo(whole - 3 * T, 6);
+  // none of it enters the neighbour's side: nothing of the band is left east of x = 4 between the wall's ends
+  const mesh = wallCapFor(rectRoom, skip({}), 0.65)!;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const x = mesh.positions[i]!, z = mesh.positions[i + 2]!;
+    if (z > 0 && z < 3) expect(x).toBeLessThanOrEqual(4 + 1e-6);
+  }
+  // a part of the wall only
+  expect(area(rectRoom, skip({ u0: 1, u1: 2 }))).toBeCloseTo(whole - 1 * T, 6);
+  // the body ends below the cut (a lower neighbour) or starts above it: the room's own band stays
+  expect(area(rectRoom, skip({ y1: 0.5 }))).toBeCloseTo(whole, 6);
+  expect(area(rectRoom, skip({ y0: 1 }))).toBeCloseTo(whole, 6);
+  // a door in the same wall is no extra gap inside the skipped part
+  expect(area(rectRoom, { ...skip({}), openings: [opening(1, 1, 0.9, 0, 2.1)] })).toBeCloseTo(whole - 3 * T, 6);
+});

@@ -69,7 +69,8 @@ two rooms render 0.20 m of wall: d = 0.20 fits, d > 0.20 leaves a slot, d < 0.20
   overlap, varying by ≤ 0.08 m; the body exists only over the height range both rooms share.
 - **Bands of d:**
   - 0.10–0.30 m: merged into one body with faces at the two inner faces;
-  - 0.05–0.10 m: shown as one 0.10 m body (display only) and flagged as a placement issue;
+  - 0.05–0.10 m: shown as one body drawn d wide (the inner faces never move, so it is thinner than 0.10 m; display only),
+    flagged as a placement issue;
   - < 0.05 m (faces cross) and > 0.30 m: not merged. Over 0.30 m the scanned walls stay with a hint "thick wall or
     void (shaft, duct, double wall)"; crossing faces are a P3-3d placement issue.
   - d ≥ 0.20 m carries the note "possibly load-bearing — a structural engineer decides" wherever wall properties are

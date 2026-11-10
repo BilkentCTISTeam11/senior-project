@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry, Group, Plane, Vector3 } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as engine from '@keyif/scene-engine';
-import { homeDollhouseRooms } from '@keyif/scene-engine';
-import HomeOverview, { levelClipPlanes, look, roomCutPlane, setTranslucent } from './HomeOverview';
+import { bakeHomeLevels as bakeLevels, homeDollhouseRooms } from '@keyif/scene-engine';
+import HomeOverview, { bodyCutY, levelClipPlanes, look, roomCutPlane, setTranslucent } from './HomeOverview';
 import type { HomeDetail } from './homes.api';
 import { pageOverviewHome } from './overviewHome';
 import { overviewHomeFrom, stageTarget, type OverviewState } from './overviewStage';
@@ -19,13 +19,21 @@ const ctl = vi.hoisted(() => ({
 }));
 // A stair with a stairwell guard: `meshUpper` (the engine's split) is the stair mesh again, when a test asks for it.
 const stairs = vi.hoisted(() => ({ withUpper: false }));
+// What the view hands the engine: the rooms it draws (after the stairs) and every bake of the levels with its options and result.
+const seen = vi.hoisted(() => ({ rooms: [] as unknown[], baked: [] as { args: unknown[]; result: unknown }[] }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return {
     ...actual,
     homeDollhouseStairs: (...a: Parameters<typeof actual.homeDollhouseStairs>) => {
       const d = actual.homeDollhouseStairs(...a);
+      seen.rooms.push(d.rooms);
       return stairs.withUpper ? { ...d, stairs: d.stairs.map((x) => ({ ...x, meshUpper: x.mesh })) } : d;
+    },
+    bakeHomeLevels: (...a: Parameters<typeof actual.bakeHomeLevels>) => {
+      const result = actual.bakeHomeLevels(...a);
+      seen.baked.push({ args: a, result });
+      return result;
     },
   };
 });
@@ -91,6 +99,8 @@ beforeEach(() => {
   gl.size = { width: 800, height: 600 };
   gl.camera = new PerspectiveCamera();
   onStateChange.mockClear();
+  seen.rooms.length = 0;
+  seen.baked.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -663,6 +673,9 @@ it('P3-3f: a stair hall with an opening gets no note', async () => {
   expect(element.querySelector('[data-testid="overview-hall-note"]')).toBeNull();
 });
 
+type DrawnRoom = ReturnType<typeof homeDollhouseRooms>['rooms'][number];
+const lastDrawn = () => seen.rooms[seen.rooms.length - 1] as DrawnRoom[];
+
 it('P3-3f: two rooms 0.20 m apart draw one shared wall body with its own cap on the drawn level; the rooms skip their outer faces there', async () => {
   const h = home([space('s-a', 'l1'), space('s-b', 'l1', { x: 4.2 })]);
   await render(LEVEL1, h);
@@ -670,8 +683,53 @@ it('P3-3f: two rooms 0.20 m apart draw one shared wall body with its own cap on 
   expect(groups()).toEqual(['shared-wall-s-a:1|s-b:3']);
   expect(names('shared-cap-')).toEqual(['shared-cap-s-a:1|s-b:3']);
   expect((element.querySelector('mesh[name="shared-cap-s-a:1|s-b:3"]') as unknown as { visible: boolean }).visible).toBe(true);
-  act(() => root?.unmount());
-  element.remove();
-  await render(OUT, h); // baked: no separate body meshes (they are part of the level's walls)
+  // The rooms the view draws have no outer face and no cap over the shared interval (east wall of a, west wall of b), but their
+  // other walls keep theirs; the same home without the shared walls has all of them.
+  const [a, b] = lastDrawn();
+  expect(a!.spaceId).toBe('s-a');
+  expect(a!.parts.walls[1]!.outer.indices.length).toBe(0);
+  expect(a!.parts.walls[1]!.cap.indices.length).toBe(0);
+  expect(b!.parts.walls[3]!.outer.indices.length).toBe(0);
+  expect(a!.parts.walls[0]!.outer.indices.length).toBeGreaterThan(0);
+  expect(a!.parts.walls[0]!.cap.indices.length).toBeGreaterThan(0);
+  const legacy = homeDollhouseRooms(h).rooms;
+  expect(legacy[0]!.parts.walls[1]!.outer.indices.length).toBeGreaterThan(0);
+  expect(legacy[1]!.parts.walls[3]!.outer.indices.length).toBeGreaterThan(0);
+});
+
+it('P3-3f: outside, the bodies are baked into the level\'s walls (no separate body meshes, more wall geometry than without them)', async () => {
+  const h = home([space('s-a', 'l1'), space('s-b', 'l1', { x: 4.2 })]);
+  await render(OUT, h);
   expect(element.querySelectorAll('group[name^="shared-wall-"]')).toHaveLength(0);
+  const bake = seen.baked[seen.baked.length - 1]!;
+  const [rooms, options] = bake.args as [DrawnRoom[], { bodies?: { id: string; levelId: string }[] }];
+  expect(options.bodies!.map((b) => b.id)).toEqual(['s-a:1|s-b:3']);
+  const levelWalls = (levels: unknown) => (levels as { levelId: string; walls: { indices: ArrayLike<number> } }[]).find((l) => l.levelId === 'l1')!.walls.indices.length;
+  const without = levelWalls(bakeLevels(rooms));
+  expect(levelWalls(bake.result)).toBeGreaterThan(without);
+});
+
+it('P3-3f: a shared body is cut at the taller of its two rooms\' cuts (the taller inner face must not stand above it)', () => {
+  expect(bodyCutY(0.65, 1.2)).toBe(1.2);
+  expect(bodyCutY(1.2, 0.65)).toBe(1.2);
+  expect(bodyCutY(0.65, 2.6)).toBe(2.6); // the neighbour is uncut: so is the body
+  expect(bodyCutY(0.65, undefined)).toBe(0.65);
+  expect(bodyCutY(undefined, 1.2)).toBe(1.2);
+  expect(bodyCutY(undefined, undefined)).toBeUndefined();
+});
+
+it('P3-3f: a stair draft (new connections, same saved version) draws the hall with the new inferred opening, not the stale one', async () => {
+  const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 };
+  const connection = { id: 'c1', kind: 'STAIR', spaceAId: 's-hall', spaceBId: 's-up', openingAId: null, openingBId: null, stale: false, params };
+  const hall = { ...space('s-hall', 'l1', { kind: 'STAIR_HALL', roomType: null }), room: { ...space('s-hall', 'l1').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } };
+  const up = { ...space('s-up', 'l2'), room: { ...space('s-up', 'l2').room, floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] } };
+  const saved = { ...home([hall, up]), connections: [] as unknown[] } as unknown as HomeDetail;
+  const draft = { ...saved, connections: [connection] } as unknown as HomeDetail; // same id, updatedAt, spaces and levels
+  const inferredOf = (rooms: DrawnRoom[]) => rooms.find((r) => r.spaceId === 's-hall')!.shared?.inferred ?? [];
+  await render(LEVEL1, saved);
+  expect(inferredOf(lastDrawn())).toEqual([]);
+  await rerender(LEVEL1, draft);
+  expect(inferredOf(lastDrawn())).toHaveLength(1);
+  await rerender(LEVEL1, saved);
+  expect(inferredOf(lastDrawn())).toEqual([]);
 });

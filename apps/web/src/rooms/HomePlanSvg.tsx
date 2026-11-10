@@ -1,7 +1,7 @@
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { homePlan, rotatePlanPoint, viewBoundsOf, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
+import { homePlan, rotatePlanPoint, sharedBodySpans, viewBoundsOf, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
@@ -391,7 +391,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
 
   const rooms = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3);
   // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines (lighter when the
-  // placement is doubtful); a stair hall's inferred opening, on the plan of the stair's upper level, is dashed.
+  // placement is doubtful), solid along the wall with the doors, openings and low windows (open at the plan's cut height) cut out;
+  // a stair hall's inferred opening, on the plan of the stair's upper level, is dashed.
   const shared = sharedWallsOf(home);
   const sharedBodies = (shared?.bodies ?? []).filter((b) => b.levelId === levelId);
   const inferredOpenings = (shared?.inferred ?? []).filter((o) => {
@@ -445,17 +446,17 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         }}
       >
         <g data-testid="home-plan-camera" transform={cameraTransform(camera)}>
-          {sharedBodies.map((body) => (
+          {sharedBodies.flatMap((body) => sharedBodySpans(body).map((quad, i) => (
             <polygon
-              key={body.id}
+              key={`${body.id}#${i}`}
               data-testid="home-plan-shared-wall"
               data-low={body.confidence === 'low' || undefined}
-              points={points(body.polygon, project)}
+              points={points(quad, project)}
               strokeWidth={0}
               className={cn('pointer-events-none', body.confidence === 'low' ? 'fill-ink-950/35' : 'fill-ink-950')}
               aria-hidden
             />
-          ))}
+          )))}
           {rooms.map((room) => {
             const selected = room.spaceId === selectedSpaceId;
             const activate = () => onSelect?.(room.spaceId);

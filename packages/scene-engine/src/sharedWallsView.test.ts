@@ -4,7 +4,7 @@ import { extrudeRoom, type MeshData } from './extrude';
 import { bakeHomeLevels } from './homeShell';
 import { homeDollhouse, homeDollhouseRooms, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import { sharedWalls } from './sharedWalls';
-import { sharedBodyMesh, sharedRoomOpenings, sharedWallSkips } from './sharedWallsView';
+import { sharedBodyMesh, sharedBodySpans, sharedRoomOpenings, sharedWallSkips } from './sharedWallsView';
 
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 type Over = Partial<Omit<DollhouseSpace, 'room'>> & { room?: Partial<DollhouseSpace['room']> };
@@ -71,6 +71,36 @@ describe('extrudeRoom skipWallIntervals', () => {
   });
 });
 
+describe('extrudeRoom skipWallIntervals: robustness', () => {
+  it('clamps intervals to the wall and drops empty or inverted ones', () => {
+    const base = extrudeRoom(room43);
+    const skipped = extrudeRoom(room43, undefined, {
+      skipWallIntervals: [
+        { wallIndex: 1, u0: 5, u1: 6, y0: 0, y1: 2.6 }, // past the wall's end
+        { wallIndex: 1, u0: 2, u1: 1, y0: 0, y1: 2.6 }, // inverted
+        { wallIndex: 1, u0: 0, u1: 3, y0: 1, y1: 1 }, // no height
+        { wallIndex: 1, u0: -1, u1: 1.5, y0: -1, y1: 9 }, // sticks out on every side: clamped to 0..1.5 x 0..2.6
+      ],
+    });
+    const w = skipped.walls[1]!;
+    expect(area(w.outer)).toBeCloseTo((3 - 1.5) * 2.6, 6);
+    expect(area(w.cap)).toBeCloseTo(1.5 * 0.1, 6);
+    expect(w.outer.positions.every(Number.isFinite)).toBe(true);
+    expect(area(skipped.walls[0]!.outer)).toBeCloseTo(area(base.walls[0]!.outer), 6);
+  });
+
+  it('overlapping openings (an own one and a union one) cut the inner face once, like the outer face', () => {
+    const own = { ...door(1, 0.5, 1.0, 2.1), id: 'own' };
+    const union = { ...door(1, 0.9, 1.0, 2.3), id: 'union' }; // overlaps the own door over 0.6 m and is taller
+    const g = extrudeRoom({ ...room43, openings: [own, union] }, undefined, { skipWallIntervals: [{ wallIndex: 1, u0: 2.5, u1: 3, y0: 0, y1: 2.6 }] });
+    const w = g.walls[1]!;
+    // the hole is the union of the two: u 0.5..1.9, the part 0.5..0.9 at 2.1 high, the rest 2.3 high
+    const hole = 0.4 * 2.1 + 1.0 * 2.3;
+    expect(area(w)).toBeCloseTo(3 * 2.6 - hole, 6);
+    expect(area(w.outer)).toBeCloseTo((3 - 0.5) * 2.6 - hole, 6);
+  });
+});
+
 describe('homeDollhouse with shared walls', () => {
   const input = (aOpen: unknown[] = [], bOpen: unknown[] = []) =>
     home([space('a', { room: { openings: aOpen as never } }), space('b', { x: 4.2, room: { openings: bOpen as never } })]);
@@ -128,6 +158,32 @@ describe('homeDollhouse with shared walls', () => {
     expect(sw.bodies).toHaveLength(1);
   });
 
+  it('the part of a taller room\'s own opening above the body\'s top stays an opening of its own', () => {
+    const inp = home([space('a', { room: { ceilingHeight: 3.2, openings: [{ ...door(1, 1, 0.9, 2.9), type: 'WINDOW' }] as never } }), space('b', { x: 4.2 })]);
+    const sw = sharedWalls(inp);
+    expect(sw.bodies[0]!.yMax).toBeCloseTo(2.6, 9);
+    const out = sharedRoomOpenings(inp.spaces[0]!.room.openings, sw.byRoom.get('a')!);
+    const own = out.filter((o) => o.id.startsWith('o-1-1'));
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ sillHeight: expect.closeTo(2.6, 6), height: expect.closeTo(0.3, 6), offset: 1, width: 0.9 });
+    expect(out.some((o) => o.id.startsWith('shared:'))).toBe(true);
+  });
+
+  it('sharedBodySpans: the plan body is solid along the wall with the doorway cut out at 1.2 m, a high window left solid', () => {
+    const inp = input([door(1, 1, 0.9)], [{ ...door(3, 0.2, 0.8), id: 'w', type: 'WINDOW', sillHeight: 1.5, height: 0.6 }]);
+    const body = sharedWalls(inp).bodies[0]!;
+    expect(body.openings).toHaveLength(2);
+    const spans = sharedBodySpans(body);
+    // a's door u 1..1.9 is cut; b's window (sill 1.5) is above the plan's cut and stays solid
+    expect(spans).toHaveLength(2);
+    expect(spans[0]![0][1]).toBeCloseTo(0, 6);
+    expect(spans[0]![1][1]).toBeCloseTo(1, 6);
+    expect(spans[1]![0][1]).toBeCloseTo(1.9, 6);
+    expect(spans[1]![1][1]).toBeCloseTo(3, 6);
+    expect(spans.every((q) => q[0][0] === 4 && q[3][0] === 4.2)).toBe(true);
+    expect(sharedBodySpans({ ...body, openings: [] })).toEqual([body.polygon]);
+  });
+
   it('bakeHomeLevels adds the bodies to their level once', () => {
     const inp = input([door(1, 1, 0.9)]);
     const sw = sharedWalls(inp);
@@ -147,7 +203,7 @@ describe('stair hall opening in the dollhouse', () => {
       levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }],
       spaces: [
         space('hall', { kind: 'STAIR_HALL', room: { floorPolygon: rect(4.6, 3), ceilingHeight: 5 } }),
-        space('up', { levelId: 'L1' }),
+        space('up', { levelId: 'L1', room: { floorPolygon: rect(6, 3) } }), // contains the stair's arrival point
       ],
       connections: [{ id: 'c1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', openingAId: null, openingBId: null, stale: false, params } as DollhouseInput['connections'][number]],
     };

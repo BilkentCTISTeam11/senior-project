@@ -26,6 +26,11 @@ export interface WallCapDoc {
   openings: readonly Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'>[];
   structures: readonly RoomStructure[];
   structureOpenings: readonly Pick<StructureOpening, 'structureId' | 'offset' | 'width' | 'sillHeight' | 'height'>[];
+  /**
+   * P3-3f: the intervals of the room's own walls that a shared body replaces (`sharedWallSkips`; `u` along the wall, `y` above the
+   * room's floor). The body draws its own cap there, so the room's band is left out over them (no sliver of cap enters the neighbour).
+   */
+  skips?: readonly { wallIndex: number; u0: number; u1: number; y0: number; y1: number }[];
 }
 
 /** True when an opening is a hole through the wall at the height `cut` (its span contains the cut). */
@@ -54,6 +59,15 @@ export function wallCapShape(room: { walls: readonly WallSegment[]; height: numb
       if (!w || !opensAt(o, cut)) continue;
       const u0 = Math.max(0, Math.min(w.length, o.offset));
       const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
+      if (u1 - u0 < EPS) continue;
+      const outward: Vec2 = [-w.inwardNormal[0], -w.inwardNormal[1]];
+      gaps.push(rect(w.start, w.dir, outward, u0, u1, -GAP_INWARD, thickness * 2));
+    }
+    for (const k of doc.skips ?? []) {
+      const w = room.walls[k.wallIndex];
+      if (!w || !(cut > k.y0 + EPS) || !(cut < k.y1 - EPS)) continue;
+      const u0 = Math.max(0, Math.min(w.length, k.u0));
+      const u1 = Math.max(u0, Math.min(w.length, k.u1));
       if (u1 - u0 < EPS) continue;
       const outward: Vec2 = [-w.inwardNormal[0], -w.inwardNormal[1]];
       gaps.push(rect(w.start, w.dir, outward, u0, u1, -GAP_INWARD, thickness * 2));

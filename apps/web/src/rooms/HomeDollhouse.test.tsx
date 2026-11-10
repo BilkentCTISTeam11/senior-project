@@ -232,6 +232,36 @@ it('R1: a stair parameter change re-renders the stair only when draft.rev change
   expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1); // R3: the rooms stay memoised on updatedAt
 });
 
+it('P3-3f: a draft stair that moves the stair hall\'s inferred opening cuts the hall again on the next revision, one that does not leaves the rooms memoised', async () => {
+  const connection = (origin: number[], riserCount = 14) => ({ id: 'c1', kind: 'STAIR', spaceAId: 's-hall', spaceBId: 's-up', openingAId: null, openingBId: null, stale: false, params: { ...params, origin, riserCount } });
+  const hall = space('s-hall', 'l1', { kind: 'STAIR_HALL', roomType: null, room: { ...space('s-hall', 'l1').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } });
+  const up = space('s-up', 'l2', { room: { ...space('s-up', 'l2').room, floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] } });
+  const draft = (c: unknown) => ({ ...home([hall, up]), connections: [c] }) as unknown as HomeDetail;
+  const inferred = () => {
+    const results = vi.mocked(engine.homeDollhouseRooms).mock.results;
+    return (results[results.length - 1]!.value as ReturnType<typeof engine.homeDollhouseRooms>).rooms.find((r) => r.spaceId === 's-hall')!.shared?.inferred ?? [];
+  };
+  vi.mocked(engine.homeDollhouseRooms).mockClear();
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await draftRender(draft(connection([1, 1])), { draft: { rev: 0 } });
+  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1);
+  const first = inferred();
+  expect(first).toHaveLength(1);
+  // Same revision, other stair: nothing is re-read.
+  await draftRender(draft(connection([1, 2])), { draft: { rev: 0 } });
+  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1);
+  // The next revision with the stair moved along the wall: the opening moves, so the hall is cut again.
+  await draftRender(draft(connection([1, 2])), { draft: { rev: 1 } });
+  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(2);
+  expect(inferred()).toHaveLength(1);
+  expect(inferred()[0]!.u0).not.toBeCloseTo(first[0]!.u0, 3);
+  // A revision that leaves the opening where it is (a longer run: the top edge moves along x, the arrival on the wall stays) keeps the memoised rooms.
+  await draftRender(draft(connection([1, 2], 15)), { draft: { rev: 2 } });
+  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(2);
+});
+
 it('R2: parameter edits (rev bumps) leave the camera alone; a different focus or a level change re-frames', async () => {
   element = document.createElement('div');
   document.body.appendChild(element);

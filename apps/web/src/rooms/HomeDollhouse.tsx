@@ -500,9 +500,15 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
   const api = useRef<ZoomApi | null>(null);
-  // Rooms are extruded once per saved version of the home; stairs (and the floor cuts) again on each draft revision.
+  // Rooms are extruded once per saved version of the home; stairs (and the floor cuts) again on each draft revision. A draft stair can
+  // move the stair hall's inferred opening (P3-3f), which the hall is cut with: the shared walls are re-read on each revision (they
+  // are cached on the connections) and the rooms are extruded again only when that opening actually differs (`hallKey`), so a
+  // width change that leaves it alone keeps the memoised rooms (R3), while 3D follows a draft that moves it, like the plan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const roomsCtx = useMemo(() => homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }), [home.updatedAt]);
+  const shared = useMemo(() => sharedWallsOf(home), [home.updatedAt, draft?.rev]);
+  const hallKey = JSON.stringify(shared?.inferred.map((o) => [o.connectionId, o.spaceId, o.wallIndex, o.u0, o.u1, o.y0, o.y1]) ?? null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const roomsCtx = useMemo(() => homeDollhouseRooms(home, { sharedWalls: shared }), [home.updatedAt, hallKey]);
   const baseGeos = useMemo(() => new Map(roomsCtx.rooms.map((r) => [r.spaceId, buildGeos(r)])), [roomsCtx]);
   useEffect(() => () => { for (const g of baseGeos.values()) for (const geo of g.all) geo.dispose(); }, [baseGeos]);
   // eslint-disable-next-line react-hooks/exhaustive-deps

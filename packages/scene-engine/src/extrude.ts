@@ -491,7 +491,11 @@ export function extrudeRoom(
       .slice()
       .sort((a, b) => a.offset - b.offset);
     // P3-3f: the intervals a shared body replaces (empty on the legacy path).
-    const skips = (options.skipWallIntervals ?? []).filter((k) => k.wallIndex === w.index && k.u1 - k.u0 > 1e-6);
+    // Clamped to the wall's own length and height; empty or inverted ones are dropped.
+    const skips = (options.skipWallIntervals ?? [])
+      .filter((k) => k.wallIndex === w.index)
+      .map((k) => ({ ...k, u0: Math.max(0, k.u0), u1: Math.min(w.length, k.u1), y0: Math.max(0, k.y0), y1: Math.min(h, k.y1) }))
+      .filter((k) => k.u1 - k.u0 > 1e-6 && k.y1 - k.y0 > 1e-6);
     /** True when a body replaces this whole opening (its jambs are the body's, not the wall's). */
     const bodyHas = (u0: number, u1: number, y0: number, y1: number) =>
       skips.some((k) => u0 >= k.u0 - 1e-6 && u1 <= k.u1 + 1e-6 && y0 >= k.y0 - 1e-6 && y1 <= k.y1 + 1e-6);
@@ -539,7 +543,7 @@ export function extrudeRoom(
       outerParts.push(outerQuad(cursor, w.length, 0, h));
     }
     const noOpenings = wallOpenings.length === 0;
-    const { positions, normals, uvs, indices } = noOpenings
+    let inner: MeshData = noOpenings
       ? innerQuad(0, w.length, 0, h)
       : innerParts.length
         ? mergeMeshData(innerParts)
@@ -559,31 +563,38 @@ export function extrudeRoom(
     if (skips.length > 0) {
       // The outer face is rebuilt as a grid of free rectangles: the openings' holes and the body's rectangles are blocked, whatever
       // they overlap (a door inside a replaced interval is the normal case, which the opening loop above does not allow).
-      const blocked: { u0: number; u1: number; y0: number; y1: number }[] = skips.map((k) => ({ u0: Math.max(0, k.u0), u1: Math.min(w.length, k.u1), y0: Math.max(0, k.y0), y1: Math.min(h, k.y1) }));
+      const holes: { u0: number; u1: number; y0: number; y1: number }[] = [];
       for (const o of wallOpenings) {
         const u0 = Math.max(0, Math.min(w.length, o.offset));
         const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
         const y0 = Math.max(0, Math.min(h, o.sillHeight));
         const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
-        if (u1 > u0 && y1 > y0) blocked.push({ u0, u1, y0, y1 });
+        if (u1 - u0 > 1e-6 && y1 - y0 > 1e-6) holes.push({ u0, u1, y0, y1 });
       }
-      const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
-      const grid: MeshData[] = [];
-      for (let i = 0; i + 1 < cuts.length; i++) {
-        const ua = cuts[i]!, ub = cuts[i + 1]!;
-        if (ub - ua < 1e-6) continue;
-        const mid = (ua + ub) / 2;
-        const spans = blocked.filter((b) => b.u0 <= mid && mid <= b.u1).sort((a, b) => a.y0 - b.y0);
-        let from = 0;
-        for (const b of spans) {
-          if (b.y0 > from + 1e-6) grid.push(outerQuad(ua, ub, from, b.y0));
-          from = Math.max(from, b.y1);
+      /** The wall's face as a grid of the rectangles that are free of `blocked` (they may overlap each other). */
+      const freeGrid = (blocked: readonly { u0: number; u1: number; y0: number; y1: number }[], quad: (u0: number, u1: number, y0: number, y1: number) => MeshData): MeshData => {
+        const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
+        const grid: MeshData[] = [];
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          const ua = cuts[i]!, ub = cuts[i + 1]!;
+          if (ub - ua < 1e-6) continue;
+          const mid = (ua + ub) / 2;
+          const spans = blocked.filter((b) => b.u0 <= mid && mid <= b.u1).sort((a, b) => a.y0 - b.y0);
+          let from = 0;
+          for (const b of spans) {
+            if (b.y0 > from + 1e-6) grid.push(quad(ua, ub, from, b.y0));
+            from = Math.max(from, b.y1);
+          }
+          if (from < h - 1e-6) grid.push(quad(ua, ub, from, h));
         }
-        if (from < h - 1e-6) grid.push(outerQuad(ua, ub, from, h));
-      }
-      outer = grid.length ? mergeMeshData(grid) : EMPTY_MESH;
+        return grid.length ? mergeMeshData(grid) : EMPTY_MESH;
+      };
+      outer = freeGrid([...skips, ...holes], outerQuad);
+      // The inner face stays under the body, with the same grid logic: unioned openings (a body's, the hall's inferred one) may overlap
+      // the room's own, which the sequential loop above does not allow.
+      if (holes.length > 0) inner = freeGrid(holes, innerQuad);
       // The cap is left out where a replaced interval reaches the top.
-      const topSkips = skips.filter((k) => k.y1 >= h - 1e-6).map((k) => [Math.max(0, k.u0), Math.min(w.length, k.u1)] as const).sort((a, b) => a[0] - b[0]);
+      const topSkips = skips.filter((k) => k.y1 >= h - 1e-6).map((k) => [k.u0, k.u1] as const).sort((a, b) => a[0] - b[0]);
       if (topSkips.length > 0) {
         const pieces: MeshData[] = [];
         let from = 0;
@@ -607,6 +618,7 @@ export function extrudeRoom(
     }
     const startCap = crossSection([sx, sz], outerStart, h, [-w.dir[0], -w.dir[1]]);
     const endCap = crossSection([ex, ez], outerEnd, h, w.dir);
+    const { positions, normals, uvs, indices } = inner;
     return {
       wallIndex: w.index,
       length: w.length,

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, sharedBodyMesh, sharedRoomOpenings,
+  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, sharedBodyMesh, sharedRoomOpenings, sharedWallSkips,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
@@ -150,7 +150,9 @@ function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]
     if (!doc) continue;
     // P3-3f: the cap gaps follow the openings the room was cut with (a shared wall's union openings, the hall's inferred one).
     const openings = room.shared ? sharedRoomOpenings(doc.openings, room.shared) : doc.openings;
-    const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings }, lowWallHeight(room.height));
+    // The part of the band over a replaced interval is the body's cap (`bodyCapFor`), not this room's.
+    const skips = room.shared ? sharedWallSkips(room.shared) : undefined;
+    const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings, ...(skips ? { skips } : {}) }, lowWallHeight(room.height));
     const geo = mesh ? plain(mesh) : null;
     if (!geo) continue;
     const mat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
@@ -290,6 +292,18 @@ export function roomCutPlane(cache: Map<string, Plane>, id: string, cutY: number
   if (!plane) cache.set(id, (plane = new Plane(new Vector3(0, -1, 0), 0)));
   plane.constant = cutY + offsetY;
   return plane;
+}
+
+/**
+ * The cut height (home frame) of a shared body from the cuts of its two rooms: the TALLER one governs. The body's two big faces are
+ * the rooms' own inner faces, each as tall as that room's cut, so cutting the body at the lower cut would leave the taller room's
+ * inner face standing above it as a hollow sheet. (Clipping per room is not possible: the body is one mesh with one plane.) A room
+ * with no cut entry is not on this stage; the other one's cut stands.
+ */
+export function bodyCutY(cutA: number | undefined, cutB: number | undefined): number | undefined {
+  if (cutA === undefined) return cutB;
+  if (cutB === undefined) return cutA;
+  return Math.max(cutA, cutB);
 }
 
 /** The closing shell of a level: shown for the levels below the chosen one (and everywhere in the out stage), not for it or above. */
@@ -527,14 +541,14 @@ function Scene(props: SceneProps) {
           if (cut !== null && cap.position) cap.position.y = (tg.wallCut[room.spaceId] ?? 0) - room.transform.y;
         }
       }
-      // P3-3f: a shared body follows the lower of its two rooms' cuts and the lighter of their dims (it stands next to the focused room).
+      // P3-3f: a shared body follows the lighter of its two rooms' dims (it stands next to the focused room) and `bodyCutY` for its cut.
       for (const v of l.bodies.values()) {
         const b = v.body;
         if (b.levelId !== id) continue;
         const o = objects.current.get(`body:${b.id}`);
         if (!o) continue;
         const cutA = tg.wallCut[b.a.spaceId], cutB = tg.wallCut[b.b.spaceId];
-        const cutY = cutA === undefined && cutB === undefined ? undefined : Math.min(cutA ?? Infinity, cutB ?? Infinity);
+        const cutY = bodyCutY(cutA, cutB);
         const cut = roomCutPlane(cutPlanes.current, `body:${b.id}`, cutY, b.yMax, s.offsetY);
         look(o, { ...base, dim: combineDim(s.dim, Math.min(tg.roomDim[b.a.spaceId] ?? 0, tg.roomDim[b.b.spaceId] ?? 0)), cut });
         const cap = objects.current.get(`bodycap:${b.id}`);
