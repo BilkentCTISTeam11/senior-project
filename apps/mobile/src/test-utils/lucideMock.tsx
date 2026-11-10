@@ -31,3 +31,10 @@ export const RotateCcw = Icon;
 export const House = Icon;
 
 export const Sparkles = Icon;
+
+// P3-3d layout panel
+export const ArrowLeft = Icon;
+export const ArrowRight = Icon;
+export const ArrowUp = Icon;
+export const ArrowDown = Icon;
+export const ChevronDown = Icon;

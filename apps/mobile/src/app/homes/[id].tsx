@@ -1,14 +1,16 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Box, Pencil } from 'lucide-react-native';
 import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
 import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
 import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
+import { HomePlacementPanel } from '../../rooms/HomePlacementPanel';
+import { useHomePlacement } from '../../rooms/useHomePlacement';
 import { usePlanScrollLock } from '../../rooms/planScrollLock';
 import { NameDialog } from '../../rooms/RoomDialogs';
 import { colors, spacing, typography } from '../../theme';
@@ -32,6 +34,24 @@ export default function HomeScreen() {
   // The plan is drawn aligned to the walls: one angle per home.
   const viewAngle = useMemo(() => (data ? homeViewAngle(data as unknown as HomePlanInput) : 0), [data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const roomActions = useHomeRoomActions(data);
+  const placement = useHomePlacement(data, viewAngle);
+  // The level tab the plan shows, so the layout mode opens on it.
+  const [planLevel, setPlanLevel] = useState<string | null>(null);
+  // P3-3d: leaving the screen (AppBar back, swipe back) with unplaced changes asks first.
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  const { dirty, discard } = placement;
+  useEffect(() => {
+    if (!dirty) return;
+    return navigation.addListener('beforeRemove', (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      Alert.alert(t('homes.placement.confirm.discardTitle'), undefined, [
+        { text: t('homes.placement.confirm.keep'), style: 'cancel' },
+        { text: t('homes.placement.confirm.discard'), style: 'destructive', onPress: () => { leaving.current = true; discard(); navigation.dispatch(event.data.action); } },
+      ]);
+    });
+  }, [dirty, discard, navigation, t]);
   const guarded = useHomeWriteGuard(id);
   const planScroll = usePlanScrollLock();
   const autoOpened = useRef(false);
@@ -55,10 +75,17 @@ export default function HomeScreen() {
     <ScrollView testID="home-scroll" scrollEnabled={planScroll.scrollEnabled} contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
       <Text style={{ color: colors.ink[500] }}>{t('homes.summary', { rooms: data.spaces.length, floors: data.levels.length })}</Text>
       <Card testID="home-plan-card">
-        <HomeFloorPlan home={data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
-          onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />
+        {placement.view
+          // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.
+          ? <HomeFloorPlan home={placement.displayHome ?? data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} layout={placement.view}
+            levelId={placement.levelId ?? undefined} fitExtent={placement.fitExtent} onLevelChange={setPlanLevel} />
+          : <HomeFloorPlan home={data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
+            onLevelChange={setPlanLevel} onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />}
       </Card>
-      <HomeStairsCard home={data} />
+      {placement.panel
+        ? <Card testID="home-placement-card"><HomePlacementPanel model={placement.panel} /></Card>
+        : placement.canEnter && <Button testID="home-placement-enter" variant="secondary" onPress={() => placement.enter(planLevel)}>{t('homes.placement.enter')}</Button>}
+      {!placement.active && <HomeStairsCard home={data} />}
       {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>

@@ -4,7 +4,7 @@ import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedProps, useAnimatedReaction, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import { IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import type { HomeDetail } from '../capture/homeCapture.api';
 import { arrowHead, canvasMatrix, hitStair, panOffset, pinchScale, projectPlanPoint, screenToPlan, type PlanProjection } from './canvasTransform';
+import { bodyHit, HIT_MARGIN_PT, hitMarginPt, IDLE_TRANSFORM, layoutHit, MIN_TARGET_PT, poseMatrix, type PlacementLayoutView } from './placementLayout';
 
 /** P3-3a A2: the home plan of one level (read-only drawing; a tap on a room reports its space id). */
 const AnimatedGroup = Animated.createAnimatedComponent(G);
@@ -131,7 +132,7 @@ function StairMarks({ stair, project, t }: { stair: PlanStair; project: (p: Vec2
   </G>;
 }
 
-function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: boolean; t: (key: string, options?: Record<string, unknown>) => string }) {
+function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: string | null; t: (key: string, options?: Record<string, unknown>) => string }) {
   if (!room.labelPoint) return null;
   const size = boundsPx(room.polygon, project);
   const nameWidth = room.name.length * FONT * 0.6 + 6;
@@ -140,7 +141,7 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
   const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
   if (showName) lines.push({ key: 'label', text: room.name, size: FONT });
   if (showArea) lines.push({ key: 'area', text: t('homes.area', { area: room.area.toFixed(1) }), size: FONT - 1, muted: true });
-  if (tag) lines.push({ key: 'tag', text: t('homes.plan.notPlaced'), size: FONT - 2, muted: true });
+  if (tag) lines.push({ key: 'tag', text: tag, size: FONT - 2, muted: true });
   if (lines.length === 0) return null;
   const [cx, cy] = project(room.labelPoint);
   const lineHeight = FONT * 1.3;
@@ -149,7 +150,7 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
     textAnchor="middle" alignmentBaseline="central" fontSize={line.size} fill={line.muted ? colors.ink[700] : colors.ink[950]}>{line.text}</SvgText>)}</G>;
 }
 
-export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch, onScrollLock, levelId: controlledLevelId, onPlanPress, fitExtent, viewAngle = 0, onStairDrag, dragStairId }: {
+interface HomeFloorPlanCommon {
   home: HomeDetail; selectedSpaceId?: string | null; onRoomPress?: (spaceId: string) => void;
   /** P3-6c: a controlled level (the level tabs are then hidden; the caller shows its own toggle). */
   levelId?: string;
@@ -170,10 +171,30 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
    * `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
    */
   viewAngle?: number;
+  /** P3-3d: called with the level the plan shows whenever it changes (its own tabs, a controlled `levelId` or the default). */
+  onLevelChange?: (levelId: string) => void;
+}
+/** The stair drag and the layout mode never coexist: a plan has either `onStairDrag` or `layout`, never both. */
+interface HomeFloorPlanStairDrag {
   /** P3-6h3b: a one-finger drag that starts on the footprint of `dragStairId` (a connection id) reports the home point. */
   onStairDrag?: (point: Vec2, phase: StairDragPhase) => void;
   dragStairId?: string;
-}) {
+  layout?: undefined;
+}
+interface HomeFloorPlanLayout {
+  /**
+   * P3-3d: the layout mode (`useHomePlacement`). Tap selects a room (or a shared wall of the selected room); a one-finger drag that
+   * starts on the selected room moves it, drawn by transform from `layout.transform` while it moves; the unplaced strip is frozen from
+   * `layout.baseHome`; the level `layout.ghostLevelId` is drawn faint. `home` is the draft laid over the base.
+   */
+  layout: PlacementLayoutView;
+  onStairDrag?: undefined;
+  dragStairId?: undefined;
+}
+export type HomeFloorPlanProps = HomeFloorPlanCommon & (HomeFloorPlanStairDrag | HomeFloorPlanLayout);
+
+export function HomeFloorPlan(props: HomeFloorPlanProps) {
+  const { home, selectedSpaceId, onRoomPress, onMultiTouch, onScrollLock, levelId: controlledLevelId, onPlanPress, fitExtent, viewAngle = 0, onStairDrag, dragStairId, layout, onLevelChange } = props;
   const { t } = useTranslation();
   const window = useWindowDimensions();
   const [width, setWidth] = useState(340);
@@ -183,15 +204,29 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const levelId = controlledLevelId && home.levels.some((l) => l.id === controlledLevelId) ? controlledLevelId
     : picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
   const level = home.levels.find((l) => l.id === levelId);
-  const plan: HomePlan | null = useMemo(() => (levelId ? homePlan(input, levelId) : null), [input, levelId]);
+  useEffect(() => { if (levelId) onLevelChange?.(levelId); }, [levelId, onLevelChange]);
+  const layoutBase = layout?.baseHome;
+  const plan: HomePlan | null = useMemo(() => {
+    if (!levelId) return null;
+    const drawn = homePlan(input, levelId);
+    if (!layoutBase) return drawn;
+    // P3-3d: the unplaced strip is frozen from the home as it was when the mode opened, so it does not slide while rooms move.
+    const frozen = new Map(homePlan(planInput(layoutBase), levelId).rooms.filter((r) => !r.placed).map((r) => [r.spaceId, r]));
+    return { ...drawn, rooms: drawn.rooms.map((r) => (!r.placed && frozen.has(r.spaceId) ? frozen.get(r.spaceId)! : r)) };
+  }, [input, layoutBase, levelId]);
+  const ghostLevelId = layout?.ghostLevelId ?? null;
+  const ghost: HomePlan | null = useMemo(() => (ghostLevelId ? homePlan(input, ghostLevelId) : null), [input, ghostLevelId]);
+  const hasLayout = !!layout;
   // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines, solid along the wall with the doors, openings and low windows cut out; a failure draws none.
-  const shared: SharedWalls | null = useMemo(() => {
+  const computedShared: SharedWalls | null = useMemo(() => {
+    if (hasLayout) return null;
     try {
       return sharedWalls(home as unknown as DollhouseInput);
     } catch {
       return null;
     }
-  }, [home]);
+  }, [home, hasLayout]);
+  const shared: SharedWalls | null = layout ? layout.shared : computedShared;
   const levels = useMemo(() => [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder), [home.levels]);
   const reducedMotion = useReducedMotion();
   const zoom = useSharedValue(1);
@@ -225,6 +260,16 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
       if (!success || multiTouch.get() || pinching.get() || !plan) return;
       if (cameraChanged && event.x >= width - RESET_CORNER && event.y <= RESET_CORNER) return;
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
+      if (layout) {
+        // P3-3d: a room under the finger (the selected one first, else the smallest), else a shared wall of the selected room, else a room within the minimum target; empty = deselect.
+        const metres = (points: number) => points / (projection.pixelsPerMetre * zoom.get());
+        const inside = layoutHit(plan, point, layout.selectedId, 0);
+        if (inside) { layout.onSelect(inside, null); return; }
+        const body = bodyHit(layout.shared, levelId ?? null, layout.selectedId, point, metres(HIT_MARGIN_PT));
+        if (body) { layout.onSelect(layout.selectedId, body); return; }
+        layout.onSelect(layoutHit(plan, point, layout.selectedId, metres(MIN_TARGET_PT / 2)), null);
+        return;
+      }
       if (onPlanPress) { onPlanPress(point); return; }
       const spaceId = planHitTest(plan, point);
       if (spaceId) onRoomPress?.(spaceId);
@@ -272,19 +317,28 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   // the UI thread in `onTouchesDown`, which activates the pan (inside the footprint, one finger) or fails it at once, so
   // taps, double taps and scrolling are untouched elsewhere. State: 0 idle, 1 activated (waiting for onStart), 2 dragging.
   const dragStair = dragStairId ? plan?.stairs.find((s) => s.connectionId === dragStairId && s.role === 'up') ?? plan?.stairs.find((s) => s.connectionId === dragStairId) : undefined;
+  // P3-3d: in the layout mode the drag target is the selected room's polygon (one Pan for both: a second manual-activation pan would compete).
+  const selectedId = layout?.selectedId ?? null;
+  const selectedRoom = selectedId ? plan?.rooms.find((r) => r.spaceId === selectedId && !r.invalid && r.polygon.length >= 3) : undefined;
+  const dragTarget: readonly Vec2[] | undefined = layout ? selectedRoom?.polygon : dragStair?.footprint;
+  const dragMargin = layout && selectedRoom ? hitMarginPt(selectedRoom.polygon, projection.pixelsPerMetre) : STAIR_HIT_MARGIN;
   const dragFootprint = useSharedValue<Vec2[] | null>(null);
   const dragState = useSharedValue(0);
   const dragDown = useSharedValue<Vec2>([0, 0]);
   const dragLast = useSharedValue<Vec2>([0, 0]);
-  useEffect(() => { dragFootprint.set(dragStair ? dragStair.footprint.map((p) => [p[0], p[1]] as Vec2) : null); }, [dragStair, dragFootprint]);
-  const emitDrag = (point: Vec2, phase: StairDragPhase) => { onStairDrag?.(point, phase); };
+  useEffect(() => { dragFootprint.set(dragTarget ? dragTarget.map((p) => [p[0], p[1]] as Vec2) : null); }, [dragTarget, dragFootprint]);
+  const finger = useSharedValue<Vec2>([0, 0]);
+  const emitDrag = (point: Vec2, phase: StairDragPhase, pixelsPerMetre = 0) => {
+    if (layout) layout.onDrag(point, phase, pixelsPerMetre);
+    else onStairDrag?.(point, phase);
+  };
   const setDragLock = (value: boolean) => { dragLocked.set(value); syncLock(); };
-  const stairDrag = Gesture.Pan().enabled(!!onStairDrag).manualActivation(true).averageTouches(false)
+  const stairDrag = Gesture.Pan().enabled(!!onStairDrag || !!layout).manualActivation(true).averageTouches(false)
     .onTouchesDown((event, manager) => {
       if (dragState.get() !== 0) {
         // A later finger ends the drag: the caller keeps the last position.
         if (event.numberOfTouches > 1) {
-          if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel');
+          if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
           dragState.set(0);
           scheduleOnRN(setDragLock, false);
           manager.fail();
@@ -295,7 +349,8 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
       if (!footprint || !touch || event.numberOfTouches !== 1) { manager.fail(); return; }
       if (cameraChanged && touch.x >= width - RESET_CORNER && touch.y <= RESET_CORNER) { manager.fail(); return; }
       const camera = { scale: zoom.get(), offset: [tx.get(), ty.get()] as Vec2 };
-      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, STAIR_HIT_MARGIN)) { manager.fail(); return; }
+      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, dragMargin)) { manager.fail(); return; }
+      finger.set([touch.x, touch.y]);
       const point = screenToPlan([touch.x, touch.y], camera, viewport, projection);
       dragDown.set(point);
       dragLast.set(point);
@@ -307,29 +362,30 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     .onStart(() => {
       if (dragState.get() !== 1) return;
       dragState.set(2);
-      scheduleOnRN(emitDrag, dragDown.get(), 'start');
+      scheduleOnRN(emitDrag, dragDown.get(), 'start', projection.pixelsPerMetre * zoom.get());
     })
     .onUpdate((event) => {
       if (dragState.get() !== 2) return;
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
       if (point[0] === dragLast.get()[0] && point[1] === dragLast.get()[1]) return;
       dragLast.set(point);
-      scheduleOnRN(emitDrag, point, 'move');
+      finger.set([event.x, event.y]);
+      scheduleOnRN(emitDrag, point, 'move', projection.pixelsPerMetre * zoom.get());
     })
     .onEnd((event, success) => {
       if (dragState.get() !== 2) return;
       dragState.set(0);
-      if (!success) { scheduleOnRN(emitDrag, dragLast.get(), 'cancel'); return; }
+      if (!success) { scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get()); return; }
       const point = screenToPlan([event.x, event.y], { scale: zoom.get(), offset: [tx.get(), ty.get()] }, viewport, projection);
-      scheduleOnRN(emitDrag, Number.isFinite(point[0]) && Number.isFinite(point[1]) ? point : dragLast.get(), 'end');
+      scheduleOnRN(emitDrag, Number.isFinite(point[0]) && Number.isFinite(point[1]) ? point : dragLast.get(), 'end', projection.pixelsPerMetre * zoom.get());
     })
     .onFinalize(() => {
       // Whatever ended the touch (a system cancel included), the drag stops and the parent scroll is released.
-      if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel');
+      if (dragState.get() === 2) scheduleOnRN(emitDrag, dragLast.get(), 'cancel', projection.pixelsPerMetre * zoom.get());
       dragState.set(0);
       scheduleOnRN(setDragLock, false);
     });
-  const composed = onStairDrag
+  const composed = onStairDrag || layout
     ? Gesture.Simultaneous(Gesture.Exclusive(stairDrag, doubleTap, tap), pinch, pan, touchWatch)
     : Gesture.Simultaneous(Gesture.Exclusive(doubleTap, tap), pinch, pan, touchWatch);
   useAnimatedReaction(() => zoom.value !== 1 || tx.value !== 0 || ty.value !== 0, (changed, previous) => {
@@ -338,6 +394,16 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
   const transform = useAnimatedProps<{ transform?: string; matrix?: number[] }>(() => {
     const matrix = canvasMatrix({ scale: zoom.value, offset: [tx.value, ty.value] }, viewport);
     return web ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
+  });
+  // P3-3d: the room being moved is drawn from its geometry at the start pose, carried to the live pose by this matrix (no React state per frame).
+  const layoutTransform = layout?.transform;
+  const groupTransform = useAnimatedProps<{ transform?: string; matrix?: number[] }>(() => {
+    const matrix = poseMatrix(layoutTransform ? layoutTransform.get() : IDLE_TRANSFORM, projection);
+    return web ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
+  });
+  const readoutStyle = useAnimatedStyle(() => {
+    const [x, y] = finger.get();
+    return { transform: [{ translateX: Math.max(4, Math.min(width - 244, x - 120)) }, { translateY: Math.max(4, y - 76) }] };
   });
 
   if (!plan || !level) return null;
@@ -352,6 +418,40 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     return plan.rooms.find((r) => r.spaceId === connection?.spaceAId);
   };
 
+  // P3-3d: the selected room (its outline, walls, doors and the stair that rides on it) sits in its own group, which the layout
+  // transform moves while a finger drags it; everything else is drawn as before. The dragged room's shared bodies are hidden while it moves.
+  const grouped = layout && selectedRoom ? selectedRoom.spaceId : null;
+  const draggingId = layout?.draggingId ?? null;
+  const crossing = layout?.crossingIds;
+  const roomPolygon = (room: PlanRoom) => {
+    const selected = layout ? room.spaceId === layout.selectedId : room.spaceId === selectedSpaceId;
+    const red = !!crossing?.has(room.spaceId);
+    return <Polygon key={room.spaceId} testID={`home-plan-room-${room.spaceId}`} points={pointsOf(room.polygon, project)}
+      fill={selected ? colors.copper[100] : tint(room)}
+      stroke={red ? colors.danger : selected ? colors.copper[600] : room.overlaps ? colors.warning : colors.ink[700]}
+      strokeWidth={selected || room.overlaps || red ? 3 : 2} strokeDasharray={room.placed ? undefined : DASH} />;
+  };
+  const wallLine = (wall: HomePlan['walls'][number]) => {
+    const a = project(wall.a), b = project(wall.b);
+    return <Line key={`${wall.spaceId}-${wall.structureId}`} testID={`home-plan-wall-${wall.structureId}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
+      stroke={colors.ink[950]} strokeOpacity={wall.hanging ? 0.5 : 1} strokeWidth={Math.max(3, wall.thickness * projection.pixelsPerMetre)}
+      strokeDasharray={wall.hanging ? DASH : undefined} />;
+  };
+  const inferredOpening = (o: SharedWalls['inferred'][number]) => {
+    const a = project(o.line[0]), b = project(o.line[1]);
+    return <G key={o.connectionId} testID={`home-plan-inferred-opening-${o.connectionId}`}>
+      <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={5} />
+      <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.ink[950]} strokeWidth={1.5} strokeDasharray="4 3" />
+    </G>;
+  };
+  const inferredOnLevel = (shared?.inferred ?? []).filter((o) => {
+    const connection = home.connections.find((c) => c.id === o.connectionId);
+    return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
+  });
+  const doorMarks = (door: PlanDoor) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />;
+  const ridesOnGrouped = (stair: PlanStair) => !!grouped && stair.role === 'up' && home.connections.find((c) => c.id === stair.connectionId)?.spaceAId === grouped;
+  const handTag = (room: PlanRoom) => (!room.placed ? t('homes.plan.notPlaced') : layout?.handPlacedIds.has(room.spaceId) ? t('homes.placement.handPlaced') : null);
+
   return <View style={{ gap: spacing[3] }}>
     {levels.length >= 2 && !controlledLevelId && <View accessibilityRole="tablist" accessibilityLabel={t('homes.plan.levels')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
       {levels.map((l) => {
@@ -365,40 +465,31 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     </View>}
     <View>
       <GestureDetector gesture={composed}>
-        <View testID="home-floor-plan" accessible accessibilityRole="image" accessibilityLabel={label} accessibilityHint={t('homes.plan.hint')}
+        <View testID="home-floor-plan" accessible accessibilityRole="image" accessibilityLabel={label} accessibilityHint={layout ? t('homes.placement.hint') : t('homes.plan.hint')}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           style={{ width: '100%', height, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
           <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
             <AnimatedGroup animatedProps={transform}>
-              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId).flatMap((body) => sharedBodySpans(body).map((quad, i) => (
+              {(ghost?.rooms ?? []).filter((r) => r.placed && !r.invalid && r.polygon.length >= 3).map((r) => (
+                <Polygon key={`ghost-${r.spaceId}`} testID={`home-plan-ghost-${r.spaceId}`} points={pointsOf(r.polygon, project)} fill="none"
+                  stroke={colors.ink[300]} strokeOpacity={0.6} strokeWidth={1.5} strokeDasharray="3 3" />
+              ))}
+              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId && !(draggingId && (b.a.spaceId === draggingId || b.b.spaceId === draggingId))).flatMap((body) => sharedBodySpans(body).map((quad, i) => (
                 <Polygon key={`${body.id}#${i}`} testID="home-plan-shared-wall" points={pointsOf(quad, project)} fill={colors.ink[950]}
                   fillOpacity={body.confidence === 'low' ? 0.35 : 1} strokeWidth={0} />
               )))}
-              {drawn.map((room) => {
-                const selected = room.spaceId === selectedSpaceId;
-                return <Polygon key={room.spaceId} testID={`home-plan-room-${room.spaceId}`} points={pointsOf(room.polygon, project)}
-                  fill={selected ? colors.copper[100] : tint(room)}
-                  stroke={selected ? colors.copper[600] : room.overlaps ? colors.warning : colors.ink[700]}
-                  strokeWidth={selected || room.overlaps ? 3 : 2} strokeDasharray={room.placed ? undefined : DASH} />;
-              })}
-              {plan.walls.map((wall) => {
-                const a = project(wall.a), b = project(wall.b);
-                return <Line key={`${wall.spaceId}-${wall.structureId}`} testID={`home-plan-wall-${wall.structureId}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
-                  stroke={colors.ink[950]} strokeOpacity={wall.hanging ? 0.5 : 1} strokeWidth={Math.max(3, wall.thickness * projection.pixelsPerMetre)}
-                  strokeDasharray={wall.hanging ? DASH : undefined} />;
-              })}
-              {(shared?.inferred ?? []).filter((o) => {
-                const connection = home.connections.find((c) => c.id === o.connectionId);
-                return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
-              }).map((o) => {
-                const a = project(o.line[0]), b = project(o.line[1]);
-                return <G key={o.connectionId} testID={`home-plan-inferred-opening-${o.connectionId}`}>
-                  <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={5} />
-                  <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.ink[950]} strokeWidth={1.5} strokeDasharray="4 3" />
-                </G>;
-              })}
-              {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
-              {plan.links.map((link) => {
+              {layout?.selectedBodyId && (shared?.bodies ?? []).filter((b) => b.id === layout.selectedBodyId && !draggingId).map((body) => (
+                <Polygon key={`sel-${body.id}`} testID="home-plan-shared-wall-selected" points={pointsOf(body.polygon, project)} fill="none" stroke={colors.copper[600]} strokeWidth={3} />
+              ))}
+              {drawn.filter((r) => r.spaceId !== grouped).map(roomPolygon)}
+              {plan.walls.filter((w) => w.spaceId !== grouped).map(wallLine)}
+              {inferredOnLevel.filter((o) => o.spaceId !== grouped).map(inferredOpening)}
+              {plan.doors.filter((d) => d.spaceId !== grouped).map(doorMarks)}
+              {plan.links.filter((link) => {
+                if (!draggingId) return true;
+                const connection = home.connections.find((c) => c.id === link.id);
+                return connection?.spaceAId !== draggingId && connection?.spaceBId !== draggingId;
+              }).map((link) => {
                 if (link.kind === 'link') {
                   const a = project(link.a), b = project(link.b);
                   return <Circle key={link.id} testID={`home-plan-link-${link.id}`} cx={(a[0] + b[0]) / 2} cy={(a[1] + b[1]) / 2} r={3.5} fill={colors.emerald[600]} stroke={colors.white} strokeWidth={1} />;
@@ -414,13 +505,34 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
                   <Polygon points={head.map((p) => p.join(',')).join(' ')} fill={colors.emerald[700]} />
                 </G>;
               })}
-              {plan.stairs.map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
-              {drawn.map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={!room.placed} t={t} />)}
+              {plan.stairs.filter((stair) => !ridesOnGrouped(stair)).map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
+              {grouped && selectedRoom && <AnimatedGroup testID="home-plan-selected-group" animatedProps={groupTransform}>
+                {roomPolygon(selectedRoom)}
+                {plan.walls.filter((w) => w.spaceId === grouped).map(wallLine)}
+                {inferredOnLevel.filter((o) => o.spaceId === grouped).map(inferredOpening)}
+                {plan.doors.filter((d) => d.spaceId === grouped).map(doorMarks)}
+                {plan.stairs.filter(ridesOnGrouped).map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
+              </AnimatedGroup>}
+              {drawn.filter((r) => r.spaceId !== draggingId).map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={handTag(room)} t={t} />)}
+              {(layout?.snapLines ?? []).map((line, i) => {
+                const a = project(line.a), b = project(line.b);
+                return line.kind === 'door'
+                  ? <G key={`snap${i}`} testID="home-plan-snap-line" accessible={false}>
+                    <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={2} strokeDasharray="4 3" />
+                    <Circle cx={a[0]} cy={a[1]} r={4} fill={colors.copper[600]} />
+                    <Circle cx={b[0]} cy={b[1]} r={4} fill={colors.copper[600]} />
+                  </G>
+                  : <Line key={`snap${i}`} testID="home-plan-snap-line" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.emerald[600]} strokeWidth={3} strokeLinecap="round" />;
+              })}
             </AnimatedGroup>
           </Svg>
           {!plan.extent && <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', padding: spacing[4] }}>
             <Text style={{ color: colors.ink[500] }}>{t('homes.plan.empty')}</Text>
           </View>}
+          {draggingId && layout?.readout && <Animated.View testID="home-plan-readout" pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: 240, alignItems: 'center' }, readoutStyle]}>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ overflow: 'hidden', textAlign: 'center', paddingHorizontal: spacing[2], paddingVertical: spacing[1], borderRadius: radii.md,
+              backgroundColor: colors.ink[950], color: colors.white, fontSize: typography.sizes[12] }}>{layout.readout}</Text>
+          </Animated.View>}
         </View>
       </GestureDetector>
       {cameraChanged && <View testID="home-plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>

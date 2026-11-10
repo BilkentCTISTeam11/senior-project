@@ -91,6 +91,33 @@ export async function saveRoomOpenings(
   return room;
 }
 
+// ---- P3-3d: place rooms by hand (PUT /homes/:id/placements) ------------------------------------------------------
+export type PlacementsBody = JsonBody<ApiPaths['/api/v1/homes/{id}/placements']['put']>;
+
+/**
+ * One atomic write of the poses of the rooms the user placed by hand. The server compares each pose with the stored one and
+ * answers the home detail, which goes straight into the query cache (no refetch). 409 HOME_CHANGED = stale `baseUpdatedAt`.
+ */
+export async function putHomePlacements(homeId: string, body: PlacementsBody): Promise<HomeDetail> {
+  const home = await unwrap<HomeDetail>(client.PUT('/api/v1/homes/{id}/placements', { params: { path: { id: homeId } }, body }));
+  queryClient.setQueryData(homeKey(homeId), home);
+  void refreshRooms().catch(() => undefined);
+  return home;
+}
+
+export type PlacementsWriteError = 'changed' | 'stairOverlap' | 'stairParams' | 'gone' | 'invalid' | 'other';
+/** `error.code` first: STAIR_OVERLAP and HOME_CHANGED are both 409. 422 STAIR_PARAMS, 404 (home or space gone), 400. */
+export function placementsWriteError(error: unknown): PlacementsWriteError {
+  if (!(error instanceof ApiError)) return 'other';
+  if (error.code === 'STAIR_OVERLAP') return 'stairOverlap';
+  if (error.code === 'HOME_CHANGED') return 'changed';
+  if (error.code === 'STAIR_PARAMS') return 'stairParams';
+  if (error.statusCode === 404) return 'gone';
+  if (error.statusCode === 400) return 'invalid';
+  if (error.statusCode === 409) return 'changed';
+  return 'other';
+}
+
 // ---- P3-6c c2a: stairs (STAIR connections) ------------------------------------------------------------------------
 export type AddStairBody = Omit<JsonBody<ApiPaths['/api/v1/homes/{id}/connections']['post']>, 'kind' | 'openingAId' | 'openingBId'>;
 export type UpdateStairBody = JsonBody<ApiPaths['/api/v1/homes/{id}/connections/{connectionId}']['patch']>;

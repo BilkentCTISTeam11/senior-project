@@ -25,6 +25,7 @@ jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) }, useLocalSearchParams: jest.fn(),
+  useNavigation: jest.fn(() => ({ addListener: jest.fn(() => jest.fn()), dispatch: jest.fn() })),
   useFocusEffect: jest.fn((callback: () => void) => jest.requireActual<typeof ReactModule>('react').useEffect(callback, [callback])),
 }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: jest.fn().mockResolvedValue('tok'), refresh: jest.fn() }) } }));
