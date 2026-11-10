@@ -74,6 +74,7 @@ import {
   worldPerPixel,
 } from './dropHandle';
 import { editorMetalness } from './editorMaterial';
+import { applyCurtainLayer, cameraOnRoomSide, curtainLayerPlans, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
@@ -153,6 +154,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
+  // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
+  const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
   const url = modelUrlOf(props.item, props.product, recess.participant);
   // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
@@ -197,6 +200,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
               touch={touch}
               cutouts={cutouts}
               onUnsupported={refuse}
+              {...(layerPlan ? { layerRender: { renderOrder: layerPlan.renderOrder, foldScale: layerPlan.foldScale } } : {})}
             />
           </Suspense>
         </ModelErrorBoundary>
@@ -824,6 +828,7 @@ export function Model({
   castShadows = true,
   onGlass,
   slide,
+  layerRender,
 }: {
   url: string;
   variantValue: string | null;
@@ -852,6 +857,11 @@ export function Model({
    * which then renders exactly as before.
    */
   slide?: { mode: SlideMode; travel: number; open: boolean };
+  /**
+   * CV2-21b: a curtain on a layered rail: the render order of every child mesh (the back layer first) and the render-only fold scale on the
+   * model's local z. Absent for every other model, which renders exactly as before.
+   */
+  layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale'>;
 }) {
   const gltf = useGLTF(url);
   const slideMode = slide?.mode;
@@ -973,6 +983,21 @@ export function Model({
     const { shadowChanged } = applyFixtureEmission(model.parts, emission);
     if (shadowChanged) requestLampShadowRefresh();
   }, [model, emission]);
+
+  // CV2-21b: applied to this instance's own clone only (never the cached GLTF); undone when the curtain leaves a layered rail.
+  const layerOrder = layerRender?.renderOrder;
+  const layerScale = layerRender?.foldScale;
+  const layered = useRef(false);
+  useLayoutEffect(() => {
+    if (layerOrder === undefined || layerScale === undefined) {
+      if (!layered.current) return;
+      layered.current = false;
+      applyCurtainLayer(model.scene, 0, 1);
+      return;
+    }
+    layered.current = true;
+    applyCurtainLayer(model.scene, layerOrder, layerScale);
+  }, [model, layerOrder, layerScale]);
 
   useFrame(() => {
     const active = transition.current;
@@ -1428,6 +1453,17 @@ export function Draggable({
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);
+  });
+  // CV2-21b §4.3 (touch only): a back-layer curtain a closed DRAPE/BLACKOUT in front fully covers is not drawn while the camera is on the
+  // room side of its wall; shown again while it is selected. Deterministic, and no work for an item without a plan.
+  const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(item.id) ?? null);
+  const occlusion = layerPlan?.occlusion ?? null;
+  useFrame(({ camera }) => {
+    const g = group.current;
+    if (!g) return;
+    const hide = touch && occlusion !== null && !selected && cameraOnRoomSide(occlusion, camera.position);
+    if (g.visible === !hide) return;
+    g.visible = !hide;
   });
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
