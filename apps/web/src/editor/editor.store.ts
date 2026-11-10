@@ -159,6 +159,7 @@ import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposa
 import { buildPlacedItem } from './buildPlacedItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
+import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
   removalPlan,
@@ -239,6 +240,8 @@ export type Sheet =
   | 'cost'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
+  /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
+  | 'guests'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -414,6 +417,24 @@ export interface EditorState {
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
   replaceTarget: { kind: 'item' | 'captured'; id: string } | null;
+  /**
+   * Task 66-A: set when the catalogue was opened from the "Üzerindekiler" list (replace a row, or "Üstüne ekle"): closing that
+   * catalogue by any route (a finished replace or add, the X, Escape) selects the host and reopens the list. Honoured only
+   * while the catalogue still shows that replacement or add, and cleared by every other sheet or catalogue opening.
+   */
+  guestListReturn: { hostId: string } | null;
+  /** Task 66-A: the host an "Üstüne ekle" catalogue adds to (catalogue add mode with a host filter), else null. */
+  addOnTopHostId: string | null;
+  /** Task 66-A: the guest the list marks as just added (cleared when the list closes). */
+  guestMarkId: string | null;
+  /** Task 66-A: selects `hostId` and opens its "Üzerindekiler" list. */
+  openGuestList: (hostId: string) => void;
+  /** Task 66-A: replaces one row's product through the catalogue; the list reopens on the same host afterwards. */
+  startGuestReplace: (guestId: string) => void;
+  /** Task 66-A: opens the catalogue filtered to what `hostId` accepts; the pick goes through `addOnTop`. */
+  startAddOnTop: (hostId: string) => void;
+  /** Task 66-A: places `product` on `hostId` at the first free spot; refused (nothing added) without room, quota or acceptance. */
+  addOnTop: (hostId: string, product: EditorProduct) => PlacementResult<string>;
   /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
    * draggable), but only PATCHed to the room once the user confirms its position. */
   draftOpeningId: string | null;
@@ -1670,6 +1691,25 @@ function sheetPatch(
 const isWideViewport = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches === true;
 
+/**
+ * Task 66-A: where closing the catalogue goes back to, or null. The marker counts only while the catalogue still shows
+ * the replacement or add it was set for (a replaced guest that still sits on the host, or an add on that host).
+ */
+function guestListReturnOf(
+  s: Pick<EditorState, 'guestListReturn' | 'replaceTarget' | 'addOnTopHostId' | 'scene' | 'readOnly' | 'selectedId'>,
+): { hostId: string } | null {
+  const marker = s.guestListReturn;
+  if (!marker || s.readOnly || !s.scene || !s.scene.items.some((i) => i.id === marker.hostId)) return null;
+  const target = s.replaceTarget;
+  // Tapping another item while the catalogue is open drops the return: closing it must not pull the selection back.
+  if (s.selectedId !== marker.hostId && s.selectedId !== target?.id) return null;
+  const live =
+    target === null
+      ? s.addOnTopHostId === marker.hostId
+      : target.kind === 'item' && s.scene.items.some((i) => i.id === target.id && i.parentItemId === marker.hostId);
+  return live ? marker : null;
+}
+
 /** The signature of an issue for the before/after comparison of a swap. */
 const issueKey = (issue: { code: string; itemIds: string[] }) =>
   `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
@@ -2775,6 +2815,22 @@ export function computeReplacement(
   // The whole replacement is proposed first and refused as a whole: a recess refusal carries its own reason,
   // and nothing is committed (scene, products and history stay as they were).
   if (item.anchor === 'SURFACE') {
+    // Task 66-A: the host decides what it may carry (a vase on a sofa would commit and then raise a BLOCK), the same rule
+    // the host-replace loop below applies to its guests.
+    const hostItem = item.parentItemId ? scene.items.find((i) => i.id === item.parentItemId) : undefined;
+    // A swap within the guest's own category (a colour or size sibling) is never refused for what the host accepts: a
+    // legacy guest whose host no longer allows its category stays swappable (the geometry check below still applies).
+    const sameCategory = current?.categorySlug !== undefined && current.categorySlug === product.categorySlug;
+    if (hostItem && !sameCategory) {
+      const replacementDims = dimsOf(updatedProducts);
+      const guestDims = itemDims(next, replacementDims);
+      const hostDims = itemDims(hostItem, replacementDims);
+      if (!hostAcceptsGuest(hostDims, hostItem.anchor, guestDims))
+        return {
+          ok: false,
+          reason: (isRecessGuest(guestDims) ? recessNoticeKey('recess-host-disabled') : null) ?? 'editor.surface.replaceRefused',
+        };
+    }
     const supported = supportGuestDetailed(room, scene.items, updatedProducts, next);
     if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
     next = supported.item;
@@ -3095,6 +3151,9 @@ const state: EditorState = {
   openingPickFailed: false,
   hoveredWall: null,
   replaceTarget: null,
+  guestListReturn: null,
+  addOnTopHostId: null,
+  guestMarkId: null,
   toolbarPosition: null,
   dirty: false,
   dragging: false,
@@ -3273,6 +3332,9 @@ const state: EditorState = {
       lastChangeAt: null,
       draftOpeningId: null,
       replaceTarget: null,
+      guestListReturn: null,
+      addOnTopHostId: null,
+      guestMarkId: null,
       catalogBranch: null,
       aiPhase: 'idle',
       aiPreview: null,
@@ -3393,7 +3455,7 @@ const state: EditorState = {
     const object =
       room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
     if (object && capturedPermissions(object).replace)
-      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id } }));
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id }, guestListReturn: null, addOnTopHostId: null }));
   },
   replaceCaptured: (id, product, limit = null) => {
     const { room, scene } = get();
@@ -3454,10 +3516,15 @@ const state: EditorState = {
           }
         : s,
     ),
-  openSheet: (sheet, options) =>
+  openSheet: (requested, options) =>
     set((s) => {
+      // Task 66-A: closing a catalogue that was opened from the "Üzerindekiler" list (a finished replace or add, the X,
+      // Escape) goes back to that list on the same host instead of to nothing.
+      // (Not while an AI proposal is pending or under review: only the AI panel and the cost summary may open then.)
+      const back = requested === null && s.sheet === 'catalog' && s.aiPhase === 'idle' ? guestListReturnOf(s) : null;
+      const sheet: Sheet = back ? 'guests' : requested;
       // While a proposal is pending or under review only the AI panel and the cost summary may open.
-      if (s.aiPhase !== 'idle' && sheet !== null && sheet !== 'ai' && sheet !== 'cost') return s;
+      if (s.aiPhase !== 'idle' && requested !== null && requested !== 'ai' && requested !== 'cost') return s;
       // 61-G: opening the floor sheet selects the floor, as a canvas click on it would.
       const target = !s.readOnly && options?.target
         ? options.target
@@ -3474,6 +3541,10 @@ const state: EditorState = {
         wallPick: false,
         hoveredWall: null,
         replaceTarget: null,
+        guestListReturn: null,
+        addOnTopHostId: null,
+        ...(back ? selectionPatch({ item: back.hostId }) : {}),
+        ...(sheet !== 'guests' ? { guestMarkId: null } : {}),
         ...(target ? selectionPatch({ shell: target }) : {}),
         ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
         ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
@@ -3511,7 +3582,7 @@ const state: EditorState = {
   collapseSheetAfterPick: (expected) => {
     if (!isWideViewport() && expected !== null && get().sheet === expected) set({ sheetSnap: 'small' });
   },
-  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
+  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, guestListReturn: null, addOnTopHostId: null, wallPick: false, hoveredWall: null })),
   // B3: "Tüm duvarlar" lets go of a selected wall. 61-G (owner, reverses 58): a wall, Tavan or structure chip always
   // selects that element in 3D, like a canvas click (clearing an item selection). 60-F B1: the ceiling branch comes
   // before the numeric wall index.
@@ -3599,7 +3670,110 @@ const state: EditorState = {
       notifyGroup(CONFIGURE_GROUP);
       return;
     }
-    set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId } }));
+    set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId }, guestListReturn: null, addOnTopHostId: null }));
+  },
+  openGuestList: (hostId) =>
+    set((s) =>
+      s.scene?.items.some((i) => i.id === hostId)
+        ? {
+            placementNotice: null,
+            surfacePick: null,
+            ...sheetPatch(s, 'guests'),
+            replaceTarget: null,
+            catalogBranch: null,
+            wallPick: false,
+            hoveredWall: null,
+            hoveredItemId: null,
+            guestListReturn: null,
+            addOnTopHostId: null,
+            guestMarkId: null,
+            ...selectionPatch({ item: hostId }),
+          }
+        : s,
+    ),
+  startGuestReplace: (guestId) => {
+    const hostId = get().scene?.items.find((i) => i.id === guestId)?.parentItemId;
+    if (!hostId) return;
+    get().startReplace(guestId);
+    if (get().sheet === 'catalog' && get().replaceTarget?.id === guestId) set({ guestListReturn: { hostId } });
+  },
+  startAddOnTop: (hostId) => {
+    if (!get().scene?.items.some((i) => i.id === hostId)) return;
+    set((s) => ({
+      placementNotice: null,
+      surfacePick: null,
+      ...sheetPatch(s, 'catalog', true),
+      catalogBranch: null,
+      catalogSession: s.catalogSession + 1,
+      replaceTarget: null,
+      wallPick: false,
+      hoveredWall: null,
+      hoveredItemId: null,
+      addOnTopHostId: hostId,
+      guestListReturn: { hostId },
+      ...selectionPatch({ item: hostId }),
+    }));
+  },
+  addOnTop: (hostId, product) => {
+    const { room, scene, products, placementLimit: limit } = get();
+    const host = scene?.items.find((i) => i.id === hostId);
+    if (!room || !scene || !host) return { ok: false, reason: 'editor.guests.notFound' };
+    if (!isHostItem(host) || isRunLocked(scene, hostId)) return { ok: false, reason: 'editor.surface.noHost' };
+    // The plan has not loaded yet: refuse quietly rather than guess (as a duplicate does).
+    if (limit === undefined) return { ok: false, reason: 'editor.guests.limitUnknown' };
+    const decision = placeDecision(product, countedPlacements(scene, room), limit);
+    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    if (product.isBundle) return { ok: false, reason: 'editor.surface.bundleRefused' };
+    if (!allowedAnchorsOf(product).includes('SURFACE')) return { ok: false, reason: 'editor.guests.notAccepted' };
+    const flagOff = ceilingRecessProductRefusal(product);
+    if (flagOff) return { ok: false, reason: flagOff };
+    if (product.recessPlacementReason)
+      return { ok: false, reason: recessNoticeKey(product.recessPlacementReason) ?? 'editor.recess.reasons.depth' };
+    // The cache changes only once the add is accepted; every check below reads this local map (authoritative after hydration).
+    const updatedProducts = { ...products, [product.id]: product };
+    const dims = dimsOf(updatedProducts);
+    const guest: PlacedItem = {
+      id: newId(),
+      productId: product.id,
+      variantId: null,
+      assetVersion: product.asset?.version ?? 1,
+      anchor: 'SURFACE',
+      parentItemId: hostId,
+      rotationY: 0,
+      position: { x: 0, y: 0, z: 0 },
+      origin: 'MANUAL',
+    };
+    const hostDims = itemDims(host, dims);
+    const guestDims = itemDims(guest, dims);
+    if (!hostDims || !guestDims || !hostAcceptsGuest(hostDims, host.anchor, guestDims)) {
+      return {
+        ok: false,
+        reason: (isRecessGuest(guestDims) ? recessNoticeKey('recess-host-disabled') : null) ?? 'editor.guests.notAccepted',
+      };
+    }
+    const recessed = isRecessGuest(guestDims);
+    // A sibling whose product is not in the cache has unknown dims: refuse rather than place over it.
+    const siblings = recessed ? [] : siblingDims(scene, hostId, guest.id, dims);
+    const spot = recessed
+      ? recessSpot(scene, updatedProducts, host, guest, room.floorPolygon)
+      : siblings
+        ? onTopSpot(host, hostDims, guest, guestDims, siblings, room.floorPolygon)
+        : null;
+    if (!spot) return { ok: false, reason: recessed ? 'editor.recess.noSpot' : 'editor.guests.noSpot' };
+    const supported = supportGuestDetailed(room, scene.items, updatedProducts, {
+      ...guest,
+      position: spot.position,
+      rotationY: spot.rotationY,
+    });
+    if (!supported.ok) return { ok: false, reason: supported.reason ?? (recessed ? 'editor.recess.noSpot' : 'editor.guests.noSpot') };
+    if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason) get().addProducts([product]);
+    const before = get().scene;
+    get().commit((s) => ({ ...s, items: [...s.items, supported.item] }));
+    // A refused commit (a run lock) adds nothing.
+    if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.guests.noSpot' };
+    set({ guestMarkId: guest.id, hoveredItemId: null });
+    return { ok: true, value: guest.id };
   },
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
@@ -5578,6 +5752,18 @@ const state: EditorState = {
     });
   }
   return state;
+});
+
+// Task 66-A: the "Üzerindekiler" list follows the selection (it is the host). When the selection stops being a host that
+// has guests or can carry (a canvas tap, undo, a delete, a load) the list closes; `sheet === 'guests'` stays truthful.
+useEditorStore.subscribe((s) => {
+  // The return marker lives only while the catalogue it was set for is open on the host or the replaced guest.
+  if (s.guestListReturn && (s.sheet !== 'catalog' || guestListReturnOf(s) === null))
+    useEditorStore.setState({ guestListReturn: null });
+  if (s.sheet !== 'guests') return;
+  const host = s.scene?.items.find((i) => i.id === s.selectedId);
+  if (s.scene && showsGuestList(s.scene, host, host && s.products[host.productId])) return;
+  useEditorStore.setState({ sheet: null, guestMarkId: null });
 });
 
 /**

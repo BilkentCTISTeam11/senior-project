@@ -20,6 +20,7 @@ import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
+import { GuestListSheet } from './sheets/GuestListSheet';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -324,6 +325,13 @@ export function EditorShell({
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
           reference={replaceReference}
+          hostFilter={
+            store.replaceTarget
+              ? replacingItem?.anchor === 'SURFACE'
+                ? replacingItem.parentItemId
+                : undefined
+              : (store.addOnTopHostId ?? undefined)
+          }
         />
       )}
       {!readOnly &&
@@ -337,6 +345,7 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}

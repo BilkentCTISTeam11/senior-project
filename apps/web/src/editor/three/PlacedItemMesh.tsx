@@ -57,6 +57,7 @@ import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
+import { GuestToolbarButtons } from '../GuestToolbarButtons';
 import { ToolbarButton } from './ToolbarButton';
 import { createSlideRig, type SlideRig } from './slidingProduct';
 import { useOpenProgress } from './useOpenProgress';
@@ -452,6 +453,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>
+      {/* Task 66-A: "Üzerindekiler" on a host, "Taşıyıcı" on a guest. */}
+      <GuestToolbarButtons item={item} product={product} locked={locked} />
       {/* Owner (test 58.2): the same X ("Seçimi bırak") as on the door/wall/floor toolbar. */}
       <ToolbarButton
         cornerOnPhone

@@ -4438,6 +4438,25 @@
       "announce_other": "{{count}} new issues: {{list}}",
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
+    },
+    "guests": {
+      "title": "On top",
+      "button": "On top",
+      "buttonCount_one": "On top, {{count}} product",
+      "buttonCount_other": "On top, {{count}} products",
+      "onHost": "On {{name}}",
+      "empty": "Nothing is on this product yet.",
+      "add": "Add on top",
+      "select": "Select {{name}}",
+      "replaceRow": "Replace {{name}}",
+      "removeRow": "Remove {{name}}",
+      "carrier": "Carrier",
+      "carrierOf": "Carrier: {{name}}",
+      "justAdded": "Just added",
+      "noSpot": "There is no free spot for a new product on top of this one. Make some room first.",
+      "notAccepted": "This product cannot be placed on the selected product.",
+      "notFound": "The selected product is no longer in the design.",
+      "limitUnknown": "Your plan has not loaded yet, try again in a moment."
     }
   },
   "messages": {
