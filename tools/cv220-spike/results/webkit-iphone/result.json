@@ -1,0 +1,1082 @@
+{
+ "three": "186",
+ "env": {
+  "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6 Mobile/15E148 Safari/604.1",
+  "dpr": 3,
+  "screen": [
+   393,
+   659
+  ],
+  "glRenderer": "Apple GPU",
+  "glVendor": "Apple Inc.",
+  "webgl2": true,
+  "rtMode": "float",
+  "limits": {
+   "maxTextureImageUnits": 16,
+   "maxCombinedTextureImageUnits": 32,
+   "maxVertexTextureImageUnits": 16,
+   "maxVaryingVectors": 30,
+   "maxFragmentUniformVectors": 1024,
+   "maxVertexUniformVectors": 1024,
+   "maxTextureSize": 16384
+  },
+  "maxTextures": 16
+ },
+ "oval": [
+  {
+   "yawDeg": 0,
+   "beamDeg": 59.99999999999999,
+   "eps": 0.001,
+   "ok": true,
+   "mask": 12626,
+   "foot": 28538,
+   "cx": 0,
+   "cz": -0.0009368069855853002,
+   "semiLong": 1.399754723563463,
+   "semiShort": 0.7009847619684884,
+   "axisRatio": 1.996840444338199,
+   "longAxisDeg": 0,
+   "expectedSemiLong": 1.489563694509234,
+   "expectedSemiShort": 0.744781847254617,
+   "expectedAxisRatio": 2,
+   "expectedLongAxisDeg": 0,
+   "axisErrDeg": 0,
+   "ratioErrPct": 0.1579777830900464,
+   "pass": true
+  },
+  {
+   "yawDeg": 45,
+   "beamDeg": 59.99999999999999,
+   "eps": 0.001,
+   "ok": true,
+   "mask": 12616,
+   "foot": 28532,
+   "cx": -0.0007133798351299937,
+   "cz": -0.0007133798351299937,
+   "semiLong": 1.3998456027848278,
+   "semiShort": 0.7003784850528847,
+   "axisRatio": 1.9986987502609068,
+   "longAxisDeg": 135,
+   "expectedSemiLong": 1.489563694509234,
+   "expectedSemiShort": 0.744781847254617,
+   "expectedAxisRatio": 2,
+   "expectedLongAxisDeg": 135,
+   "axisErrDeg": 0,
+   "ratioErrPct": 0.065062486954659,
+   "pass": true
+  },
+  {
+   "yawDeg": 90,
+   "beamDeg": 59.99999999999999,
+   "eps": 0.001,
+   "ok": true,
+   "mask": 12626,
+   "foot": 28538,
+   "cx": -0.0009368069855853002,
+   "cz": 0,
+   "semiLong": 1.399754723563463,
+   "semiShort": 0.7009847619684884,
+   "axisRatio": 1.996840444338199,
+   "longAxisDeg": 90,
+   "expectedSemiLong": 1.489563694509234,
+   "expectedSemiShort": 0.744781847254617,
+   "expectedAxisRatio": 2,
+   "expectedLongAxisDeg": 90,
+   "axisErrDeg": 0,
+   "ratioErrPct": 0.1579777830900464,
+   "pass": true
+  },
+  {
+   "yawDeg": 135,
+   "beamDeg": 59.99999999999999,
+   "eps": 0.001,
+   "ok": true,
+   "mask": 12616,
+   "foot": 28532,
+   "cx": -0.0007133798351299937,
+   "cz": 0.0007133798351299937,
+   "semiLong": 1.3998456027848278,
+   "semiShort": 0.7003784850528847,
+   "axisRatio": 1.9986987502609068,
+   "longAxisDeg": 45,
+   "expectedSemiLong": 1.489563694509234,
+   "expectedSemiShort": 0.744781847254617,
+   "expectedAxisRatio": 2,
+   "expectedLongAxisDeg": 45,
+   "axisErrDeg": 0,
+   "ratioErrPct": 0.065062486954659,
+   "pass": true
+  }
+ ],
+ "ovalNoOffsetInfo": {
+  "yawDeg": 0,
+  "beamDeg": 59.99999999999999,
+  "eps": 0,
+  "ok": true,
+  "mask": 12632,
+  "foot": 28540,
+  "cx": 0,
+  "cz": -0.00028449572514249526,
+  "semiLong": 1.399998694588106,
+  "semiShort": 0.7011929319002785,
+  "axisRatio": 1.996595560075054,
+  "longAxisDeg": 0,
+  "expectedSemiLong": 1.489563694509234,
+  "expectedSemiShort": 0.744781847254617,
+  "expectedAxisRatio": 2,
+  "expectedLongAxisDeg": 0,
+  "axisErrDeg": 0,
+  "ratioErrPct": 0.1702219962472995,
+  "pass": true
+ },
+ "ovalMixed": {
+  "oval_A": {
+   "ok": true,
+   "mask": 12609,
+   "foot": 28556,
+   "cx": -3.6008982918946786,
+   "cz": -2.0007713984059006,
+   "semiLong": 1.3998414898177156,
+   "semiShort": 0.6999908028711754,
+   "axisRatio": 1.9997998317634167,
+   "longAxisDeg": 134.9521446125699
+  },
+  "plain_B_noMap": {
+   "ok": true,
+   "mask": 28550,
+   "foot": 28550,
+   "cx": 3.6002150831873907,
+   "cz": -2,
+   "semiLong": 1.490098367759464,
+   "semiShort": 1.488954074092978,
+   "axisRatio": 1.0007685218009046,
+   "longAxisDeg": 0
+  },
+  "white_pad_C": {
+   "ok": true,
+   "mask": 28559,
+   "foot": 28559,
+   "cx": -0.0014074481774571939,
+   "cz": 3.3998446746209603,
+   "semiLong": 1.4902477443340307,
+   "semiShort": 1.4892740052827307,
+   "axisRatio": 1.0006538347193639,
+   "longAxisDeg": 84.82643022126189
+  },
+  "programsAfter": 2,
+  "pass": true
+ },
+ "ovalBeam90": {
+  "yawDeg": 45,
+  "beamDeg": 90,
+  "eps": 0.001,
+  "ok": true,
+  "mask": 37850,
+  "foot": 85654,
+  "cx": -0.0008404887714663144,
+  "cz": -0.0008404887714663144,
+  "semiLong": 2.4248589370171554,
+  "semiShort": 1.2130293283121043,
+  "axisRatio": 1.9990109722996372,
+  "longAxisDeg": 135,
+  "expectedSemiLong": 2.5799999999999996,
+  "expectedSemiShort": 1.2899999999999998,
+  "expectedAxisRatio": 2,
+  "expectedLongAxisDeg": 135,
+  "axisErrDeg": 0,
+  "ratioErrPct": 0.04945138501813995,
+  "pass": true
+ },
+ "wash": [
+  {
+   "yawDeg": 0,
+   "wallDist": 0.5,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 45.24877238252288,
+   "aimTiltDeg": 21.186176440399127,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.09729586839675904,
+     "cookie": 0.0041970769874751564,
+     "measuredWeight": 0.043137258103911044,
+     "expectedWeight": 0.0442063883303794,
+     "err": 0.0010691302264683525,
+     "v": 0.9004435287563105
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.9072793483734131,
+     "cookie": 0.08049881011247635,
+     "measuredWeight": 0.08872549590905611,
+     "expectedWeight": 0.08958021001754571,
+     "err": 0.0008547141084895987,
+     "v": 0.4375248141042762
+    },
+    {
+     "drop": 1,
+     "plain": 0.23045511543750763,
+     "cookie": 0.08099819272756577,
+     "measuredWeight": 0.3514705784412496,
+     "expectedWeight": 0.3558008030670762,
+     "err": 0.004330224625826551,
+     "v": 0.09334174379480921
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.08124469816684723,
+     "cookie": 0.08046809583902359,
+     "measuredWeight": 0.9904411937597604,
+     "expectedWeight": 0.9932772224878812,
+     "err": 0.002836028728120832,
+     "v": -0.04763942230449196
+    },
+    {
+     "drop": 2,
+     "plain": 0.03658483922481537,
+     "cookie": 0.03658483922481537,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.1243570886624155
+    }
+   ],
+   "lateralSymmetryPct": 0.8564726467876853,
+   "gradientRatioPlain_2m_over_0p5m": 0.04032367681509045,
+   "gradientRatioCookie_2m_over_0p5m": 0.4544767701994288,
+   "maxWeightErr": 0.004330224625826551,
+   "pass": true
+  },
+  {
+   "yawDeg": 90,
+   "wallDist": 0.5,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 45.24877238252288,
+   "aimTiltDeg": 21.186176440399127,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.09729586839675904,
+     "cookie": 0.0041970769874751564,
+     "measuredWeight": 0.043137258103911044,
+     "expectedWeight": 0.0442063883303794,
+     "err": 0.0010691302264683525,
+     "v": 0.9004435287563105
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.9072793483734131,
+     "cookie": 0.08049881011247635,
+     "measuredWeight": 0.08872549590905611,
+     "expectedWeight": 0.08958021001754571,
+     "err": 0.0008547141084895987,
+     "v": 0.4375248141042762
+    },
+    {
+     "drop": 1,
+     "plain": 0.23045511543750763,
+     "cookie": 0.08099819272756577,
+     "measuredWeight": 0.3514705784412496,
+     "expectedWeight": 0.3558008030670762,
+     "err": 0.004330224625826551,
+     "v": 0.09334174379480921
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.08124469816684723,
+     "cookie": 0.08046809583902359,
+     "measuredWeight": 0.9904411937597604,
+     "expectedWeight": 0.9932772224878812,
+     "err": 0.002836028728120832,
+     "v": -0.04763942230449196
+    },
+    {
+     "drop": 2,
+     "plain": 0.03658483922481537,
+     "cookie": 0.03658483922481537,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.1243570886624155
+    }
+   ],
+   "lateralSymmetryPct": 0.8564726467876853,
+   "gradientRatioPlain_2m_over_0p5m": 0.04032367681509045,
+   "gradientRatioCookie_2m_over_0p5m": 0.4544767701994288,
+   "maxWeightErr": 0.004330224625826551,
+   "pass": true
+  },
+  {
+   "yawDeg": 180,
+   "wallDist": 0.5,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 45.24877238252288,
+   "aimTiltDeg": 21.186176440399127,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.09729586839675904,
+     "cookie": 0.0041970769874751564,
+     "measuredWeight": 0.043137258103911044,
+     "expectedWeight": 0.0442063883303794,
+     "err": 0.0010691302264683525,
+     "v": 0.9004435287563105
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.9072793483734131,
+     "cookie": 0.08049881011247635,
+     "measuredWeight": 0.08872549590905611,
+     "expectedWeight": 0.08958021001754571,
+     "err": 0.0008547141084895987,
+     "v": 0.4375248141042762
+    },
+    {
+     "drop": 1,
+     "plain": 0.23045511543750763,
+     "cookie": 0.08099819272756577,
+     "measuredWeight": 0.3514705784412496,
+     "expectedWeight": 0.3558008030670762,
+     "err": 0.004330224625826551,
+     "v": 0.09334174379480921
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.08124469816684723,
+     "cookie": 0.08046809583902359,
+     "measuredWeight": 0.9904411937597604,
+     "expectedWeight": 0.9932772224878812,
+     "err": 0.002836028728120832,
+     "v": -0.04763942230449196
+    },
+    {
+     "drop": 2,
+     "plain": 0.03658483922481537,
+     "cookie": 0.03658483922481537,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.1243570886624155
+    }
+   ],
+   "lateralSymmetryPct": 0.8564726467876853,
+   "gradientRatioPlain_2m_over_0p5m": 0.04032367681509045,
+   "gradientRatioCookie_2m_over_0p5m": 0.4544767701994288,
+   "maxWeightErr": 0.004330224625826551,
+   "pass": true
+  },
+  {
+   "yawDeg": 0,
+   "wallDist": 0.9,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 42.57339338732104,
+   "aimTiltDeg": 34.90249561592471,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.047665157914161684,
+     "cookie": 0.007184821367263794,
+     "measuredWeight": 0.1507352892904007,
+     "expectedWeight": 0.1522768274230295,
+     "err": 0.0015415381326288058,
+     "v": 0.8996393140326149
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.48306441903114317,
+     "cookie": 0.09767846912145614,
+     "measuredWeight": 0.20220588657174274,
+     "expectedWeight": 0.2039950655723246,
+     "err": 0.0017891790005818697,
+     "v": 0.5319090690471384
+    },
+    {
+     "drop": 1,
+     "plain": 0.23720477223396302,
+     "cookie": 0.10697470009326934,
+     "measuredWeight": 0.4509803874761702,
+     "expectedWeight": 0.45542206715816375,
+     "err": 0.004441679681993549,
+     "v": 0.13528573338423153
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.107817243039608,
+     "cookie": 0.10588815957307815,
+     "measuredWeight": 0.9821078390418387,
+     "expectedWeight": 0.9880573941453799,
+     "err": 0.005949555103541115,
+     "v": -0.07494630792342949
+    },
+    {
+     "drop": 2,
+     "plain": 0.054649407416582106,
+     "cookie": 0.054649407416582106,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.20517854590162657
+    }
+   ],
+   "lateralSymmetryPct": 0.6118723396463444,
+   "gradientRatioPlain_2m_over_0p5m": 0.1131306825002544,
+   "gradientRatioCookie_2m_over_0p5m": 0.5594826363282732,
+   "maxWeightErr": 0.005949555103541115,
+   "pass": true
+  },
+  {
+   "yawDeg": 90,
+   "wallDist": 0.9,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 42.57339338732104,
+   "aimTiltDeg": 34.90249561592471,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.047665157914161684,
+     "cookie": 0.007184821367263794,
+     "measuredWeight": 0.1507352892904007,
+     "expectedWeight": 0.1522768274230295,
+     "err": 0.0015415381326288058,
+     "v": 0.8996393140326149
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.48306441903114317,
+     "cookie": 0.09767846912145614,
+     "measuredWeight": 0.20220588657174274,
+     "expectedWeight": 0.2039950655723246,
+     "err": 0.0017891790005818697,
+     "v": 0.5319090690471384
+    },
+    {
+     "drop": 1,
+     "plain": 0.23720477223396302,
+     "cookie": 0.10697470009326934,
+     "measuredWeight": 0.4509803874761702,
+     "expectedWeight": 0.45542206715816375,
+     "err": 0.004441679681993549,
+     "v": 0.13528573338423153
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.107817243039608,
+     "cookie": 0.10588815957307815,
+     "measuredWeight": 0.9821078390418387,
+     "expectedWeight": 0.9880573941453799,
+     "err": 0.005949555103541115,
+     "v": -0.07494630792342949
+    },
+    {
+     "drop": 2,
+     "plain": 0.054649407416582106,
+     "cookie": 0.054649407416582106,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.20517854590162657
+    }
+   ],
+   "lateralSymmetryPct": 0.6118723396463444,
+   "gradientRatioPlain_2m_over_0p5m": 0.1131306825002544,
+   "gradientRatioCookie_2m_over_0p5m": 0.5594826363282732,
+   "maxWeightErr": 0.005949555103541115,
+   "pass": true
+  },
+  {
+   "yawDeg": 180,
+   "wallDist": 0.9,
+   "shadowCameraNear": 0.05,
+   "halfAngleDeg": 42.57339338732104,
+   "aimTiltDeg": 34.90249561592471,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.047665157914161684,
+     "cookie": 0.007184821367263794,
+     "measuredWeight": 0.1507352892904007,
+     "expectedWeight": 0.1522768274230295,
+     "err": 0.0015415381326288058,
+     "v": 0.8996393140326149
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.48306441903114317,
+     "cookie": 0.09767846912145614,
+     "measuredWeight": 0.20220588657174274,
+     "expectedWeight": 0.2039950655723246,
+     "err": 0.0017891790005818697,
+     "v": 0.5319090690471384
+    },
+    {
+     "drop": 1,
+     "plain": 0.23720477223396302,
+     "cookie": 0.10697470009326934,
+     "measuredWeight": 0.4509803874761702,
+     "expectedWeight": 0.45542206715816375,
+     "err": 0.004441679681993549,
+     "v": 0.13528573338423153
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.107817243039608,
+     "cookie": 0.10588815957307815,
+     "measuredWeight": 0.9821078390418387,
+     "expectedWeight": 0.9880573941453799,
+     "err": 0.005949555103541115,
+     "v": -0.07494630792342949
+    },
+    {
+     "drop": 2,
+     "plain": 0.054649407416582106,
+     "cookie": 0.054649407416582106,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.20517854590162657
+    }
+   ],
+   "lateralSymmetryPct": 0.6118723396463444,
+   "gradientRatioPlain_2m_over_0p5m": 0.1131306825002544,
+   "gradientRatioCookie_2m_over_0p5m": 0.5594826363282732,
+   "maxWeightErr": 0.005949555103541115,
+   "pass": true
+  }
+ ],
+ "washDefaultNear": [
+  {
+   "yawDeg": 0,
+   "wallDist": 0.5,
+   "shadowCameraNear": 0.5,
+   "halfAngleDeg": 45.24877238252288,
+   "aimTiltDeg": 21.186176440399127,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.09729586839675904,
+     "cookie": 0.09729586839675904,
+     "measuredWeight": 1,
+     "expectedWeight": 0.0442063883303794,
+     "err": 0.9557936116696206,
+     "v": 0.9004435287563105
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.9072793483734131,
+     "cookie": 0.08049881011247635,
+     "measuredWeight": 0.08872549590905611,
+     "expectedWeight": 0.08958021001754571,
+     "err": 0.0008547141084895987,
+     "v": 0.4375248141042762
+    },
+    {
+     "drop": 1,
+     "plain": 0.23045511543750763,
+     "cookie": 0.08099819272756577,
+     "measuredWeight": 0.3514705784412496,
+     "expectedWeight": 0.3558008030670762,
+     "err": 0.004330224625826551,
+     "v": 0.09334174379480921
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.08124469816684723,
+     "cookie": 0.08046809583902359,
+     "measuredWeight": 0.9904411937597604,
+     "expectedWeight": 0.9932772224878812,
+     "err": 0.002836028728120832,
+     "v": -0.04763942230449196
+    },
+    {
+     "drop": 2,
+     "plain": 0.03658483922481537,
+     "cookie": 0.03658483922481537,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.1243570886624155
+    }
+   ],
+   "lateralSymmetryPct": 0.8564726467876853,
+   "gradientRatioPlain_2m_over_0p5m": 0.04032367681509045,
+   "gradientRatioCookie_2m_over_0p5m": 0.4544767701994288,
+   "maxWeightErr": 0.9557936116696206,
+   "pass": false
+  },
+  {
+   "yawDeg": 0,
+   "wallDist": 0.9,
+   "shadowCameraNear": 0.5,
+   "halfAngleDeg": 42.57339338732104,
+   "aimTiltDeg": 34.90249561592471,
+   "drops": [
+    {
+     "drop": 0.25,
+     "plain": 0.047665157914161684,
+     "cookie": 0.007184821367263794,
+     "measuredWeight": 0.1507352892904007,
+     "expectedWeight": 0.1522768274230295,
+     "err": 0.0015415381326288058,
+     "v": 0.8996393140326149
+    },
+    {
+     "drop": 0.5,
+     "plain": 0.48306441903114317,
+     "cookie": 0.09767846912145614,
+     "measuredWeight": 0.20220588657174274,
+     "expectedWeight": 0.2039950655723246,
+     "err": 0.0017891790005818697,
+     "v": 0.5319090690471384
+    },
+    {
+     "drop": 1,
+     "plain": 0.23720477223396302,
+     "cookie": 0.10697470009326934,
+     "measuredWeight": 0.4509803874761702,
+     "expectedWeight": 0.45542206715816375,
+     "err": 0.004441679681993549,
+     "v": 0.13528573338423153
+    },
+    {
+     "drop": 1.5,
+     "plain": 0.107817243039608,
+     "cookie": 0.10588815957307815,
+     "measuredWeight": 0.9821078390418387,
+     "expectedWeight": 0.9880573941453799,
+     "err": 0.005949555103541115,
+     "v": -0.07494630792342949
+    },
+    {
+     "drop": 2,
+     "plain": 0.054649407416582106,
+     "cookie": 0.054649407416582106,
+     "measuredWeight": 1,
+     "expectedWeight": 1,
+     "err": 0,
+     "v": -0.20517854590162657
+    }
+   ],
+   "lateralSymmetryPct": 0.6118723396463444,
+   "gradientRatioPlain_2m_over_0p5m": 0.1131306825002544,
+   "gradientRatioCookie_2m_over_0p5m": 0.5594826363282732,
+   "maxWeightErr": 0.005949555103541115,
+   "pass": true
+  }
+ ],
+ "recompile": {
+  "K": 2,
+  "linkFailuresAfterFirstFrame": 0,
+  "firstFrameMs": 51,
+  "programsCreatedByFirstFrame": 3,
+  "steps": [
+   {
+    "name": "second frame",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot0 white -> oval texture",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot1 white -> oval texture",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot0 yaw/target offset 1e-3",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot0 angle + penumbra",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot0 intensity + colour",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "slot3 (no map) angle, intensity 0",
+    "programCount": 11,
+    "same": true
+   },
+   {
+    "name": "back to white pad",
+    "programCount": 11,
+    "same": true
+   }
+  ],
+  "noRecompileAfterFirstFrame": true,
+  "addingMapToUnmappedLight": {
+   "programsBefore": 11,
+   "programsAfter": 14,
+   "recompiled": true,
+   "frameMs": 36
+  }
+ },
+ "warmup": {
+  "hasCompileAsync": true,
+  "compileAsyncMs": 23,
+  "programsBefore": 17,
+  "programsAfterWarmup": 20,
+  "programsAfterPickingOval": 20,
+  "pickCompiledNothing": true,
+  "frameAfterWarmMs": 3
+ },
+ "budget": {
+  "limits": {
+   "maxTextureImageUnits": 16,
+   "maxCombinedTextureImageUnits": 32,
+   "maxVertexTextureImageUnits": 16,
+   "maxVaryingVectors": 30,
+   "maxFragmentUniformVectors": 1024,
+   "maxVertexUniformVectors": 1024,
+   "maxTextureSize": 16384
+  },
+  "dpr": 2,
+  "rows": [
+   {
+    "K": 0,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 48,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 11,
+    "samplersSpare": 5,
+    "numSpotLightCoords": 0,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.6,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     11,
+     7,
+     6
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 1,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 52,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 12,
+    "samplersSpare": 4,
+    "numSpotLightCoords": 1,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.1,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     12,
+     8,
+     7
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 2,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 39,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 13,
+    "samplersSpare": 3,
+    "numSpotLightCoords": 2,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.1,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     13,
+     9,
+     8
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 3,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 51,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 14,
+    "samplersSpare": 2,
+    "numSpotLightCoords": 3,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.2,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     14,
+     10,
+     9
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 4,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 56,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 15,
+    "samplersSpare": 1,
+    "numSpotLightCoords": 4,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.6,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     15,
+     11,
+     10
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 5,
+    "ok": true,
+    "err": null,
+    "linkFailures": 0,
+    "compileMs": 62,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 16,
+    "samplersSpare": 0,
+    "numSpotLightCoords": 5,
+    "frameMsMedian": 1.1,
+    "frameMsMax": 1.2,
+    "fps": 909.090909090909,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "aoMap",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]",
+     "normalMap",
+     "roughnessMap",
+     "metalnessMap"
+    ],
+    "perProgramSamplers": [
+     16,
+     12,
+     11
+    ],
+    "lampShadowActive": true
+   },
+   {
+    "K": 6,
+    "ok": false,
+    "err": "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)\n",
+    "linkFailures": 1,
+    "compileMs": 110,
+    "programsCreated": 3,
+    "maxSamplersInProgram": 13,
+    "samplersSpare": 3,
+    "numSpotLightCoords": 6,
+    "frameMsMedian": 0.8,
+    "frameMsMax": 1,
+    "fps": 1250,
+    "canvasPx": [
+     780,
+     1400
+    ],
+    "samplerNames": [
+     "map",
+     "envMap",
+     "ltc_1",
+     "ltc_2",
+     "dfgLUT",
+     "spotLightMap[0]",
+     "directionalShadowMap[0]",
+     "pointShadowMap[0]"
+    ],
+    "perProgramSamplers": [
+     0,
+     13,
+     12
+    ],
+    "lampShadowActive": true
+   }
+  ]
+ },
+ "stress": {
+  "canvasPx": [
+   1170,
+   2532
+  ],
+  "rows": [
+   {
+    "K": 0,
+    "frameMsMedian": 2.6666666666666665,
+    "frameMsMax": 2.6666666666666665,
+    "fps": 375
+   },
+   {
+    "K": 2,
+    "frameMsMedian": 2.8333333333333335,
+    "frameMsMax": 2.8333333333333335,
+    "fps": 352.94117647058823
+   },
+   {
+    "K": 3,
+    "frameMsMedian": 2.8333333333333335,
+    "frameMsMax": 3,
+    "fps": 352.94117647058823
+   }
+  ]
+ },
+ "verdict": {
+  "oval_axisRatio_and_yaw": true,
+  "oval_mixedScene": true,
+  "wash_gradient_follows_world_up": true,
+  "no_recompile_after_first_frame": true,
+  "warmup_no_recompile_on_pick": true,
+  "budgetAllLinked": false,
+  "maxKThatLinks": 5
+ },
+ "consoleMessages": [
+  "error: THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false\n\nMaterial Name: \nMaterial Type: MeshPhysicalMaterial\n\nProgram Info Log: FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)\n\n",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid",
+  "error: WebGL: INVALID_OPERATION: useProgram: program not valid"
+ ]
+}
