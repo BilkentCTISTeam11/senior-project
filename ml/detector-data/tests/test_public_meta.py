@@ -386,11 +386,12 @@ def test_invalid_config_fails_closed(pool, change):
 
 def test_committed_configs_class_counts_and_caps():
     directory = Path(__file__).parents[1] / 'configs'
-    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 65, 40000)]:
+    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 85, 40000), ('final-2026-11-era7-all60', 85, 10000)]:
         config = pm.load_export_config(directory / f'{name}.yaml')
         assert len(config['classes']) == count
         assert config['public']['train_total_cap'] == cap
         assert config['owner']['val_codes'] == []
+        assert config['strict_scope'] is name.startswith('final-2026-11-era7')
 
 
 def test_unknown_class_map_schema_refused(pool):

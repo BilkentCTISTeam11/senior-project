@@ -117,3 +117,28 @@ def test_lighting_appended_without_changing_62_class_ids_or_prompts():
                        ('troffer_light', 'petekli armatür floresan armatür troffer'),
                        ('ceiling_light', 'plafonyer tavan lambası')]:
         assert f"{key}:'{alias}'" in source
+
+
+def test_era7_appended_without_changing_65_class_ids_or_prompts_and_aliases_exist():
+    config = json.loads((SOURCE / 'classes.json').read_text())
+    prefix = {key: config[key][:65] for key in ('classes', 'prompts')}
+    assert hashlib.sha256((json.dumps(dict(config, **prefix), indent=2, ensure_ascii=False) + '\n').encode()
+                          ).hexdigest() == 'd31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930'
+    assert config['prompts'][65:] == [
+        'window', 'roller blind window shade', 'desk', 'office swivel chair', 'computer monitor',
+        'desktop computer tower', 'printer', 'whiteboard', 'filing cabinet', 'nightstand', 'side table',
+        'sideboard', 'kitchen countertop', 'faucet', 'towel radiator', 'wall socket or light switch',
+        'vase', 'piano', 'musical instrument', 'loudspeaker']
+    source = (SOURCE / 'review.html').read_text()
+    for key in config['classes'][65:]:
+        assert re.search(r"[,{]" + key + r":'[^']+'", source), key
+    for key, word in [('window', 'pencere'), ('roller_blind', 'stor'), ('roller_blind', 'jaluzi'),
+                      ('desk', 'çalışma masası'), ('office_chair', 'ofis koltuğu'), ('monitor', 'monitör'),
+                      ('computer_case', 'bilgisayar kasası'), ('printer', 'yazıcı'),
+                      ('whiteboard', 'yazı tahtası'), ('filing_cabinet', 'dosya dolabı'),
+                      ('nightstand', 'komodin'), ('side_table', 'yan sehpa'), ('sideboard', 'konsol'),
+                      ('sideboard', 'şifonyer'), ('worktop', 'tezgah'), ('faucet', 'batarya'),
+                      ('faucet', 'musluk'), ('towel_radiator', 'havlupan'), ('socket_switch', 'priz'),
+                      ('socket_switch', 'anahtar'), ('vase', 'vazo'), ('piano', 'piyano'),
+                      ('musical_instrument', 'müzik aleti'), ('speaker', 'hoparlör')]:
+        assert word in re.search(r"[,{]" + key + r":'([^']+)'", source)[1], (key, word)

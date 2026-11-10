@@ -64,6 +64,26 @@ classes:
   - linear_light
   - troffer_light
   - ceiling_light
+  - window
+  - roller_blind
+  - desk
+  - office_chair
+  - monitor
+  - computer_case
+  - printer
+  - whiteboard
+  - filing_cabinet
+  - nightstand
+  - side_table
+  - sideboard
+  - worktop
+  - faucet
+  - towel_radiator
+  - socket_switch
+  - vase
+  - piano
+  - musical_instrument
+  - speaker
 owner:
   codes: all-finished
   val_codes: []
