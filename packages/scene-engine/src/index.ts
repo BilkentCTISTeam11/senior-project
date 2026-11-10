@@ -79,6 +79,8 @@ export * from './levelFloor';
 export * from './homeView';
 export * from './sharedWalls';
 export * from './sharedWallsView';
+export * from './placementDraft';
+export * from './placementSnap';
 export * from './ceilingSurface';
 
 export * from './layout';
