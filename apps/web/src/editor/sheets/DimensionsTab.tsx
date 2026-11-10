@@ -35,6 +35,8 @@ import { roomChangeImpact, type RoomChangeImpact } from '../roomChangeImpact';
 import { capturedLabel } from '../capturedEdits';
 import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepPicker';
 import { CeilingTransitionSection } from './CeilingTransitionField';
+import { RaisedSideSection } from './RaisedSideSection';
+import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
 import {
   applyDropTransition,
   draftFromTransition,
@@ -318,7 +320,7 @@ function draftRoomOf(
     depthCm: string;
     ceilingCm: string;
     polygon: Vec2[];
-    areaDraft: AreaDraft | null;
+    raisedDraft: RaisedDraft | null;
     ceilingDropDraft: CeilingDropDraft | null;
     /** The unconfirmed draft opening: not part of the saved room, so a rectangle resize leaves it where it is. */
     draftOpeningId: string | null;
@@ -332,8 +334,8 @@ function draftRoomOf(
   const sameOutline =
     outline.length === room.floorPolygon.length &&
     outline.every((p) => room.floorPolygon.some((q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9));
-  const raised = d.areaDraft ? parseArea(d.areaDraft) : null;
-  if (d.areaDraft && !raised) return null;
+  const raised = d.raisedDraft ? parseRaised(d.raisedDraft, outline) : null;
+  if (d.raisedDraft && !raised) return null;
   const step = d.ceilingDropDraft?.mode === 'step' ? parseStep(d.ceilingDropDraft.step, outline) : null;
   if (d.ceilingDropDraft?.mode === 'step' && (!step || step === 'split')) return null;
   const dropped0 =
@@ -446,9 +448,11 @@ export function DimensionsTab() {
   const [polygon, setPolygon] = useState<Vec2[]>(initial);
   const [wallCm, setWallCm] = useState<string[]>(() => wallsOf(initial).map((w) => cm(w.length)));
   const [fieldError, setFieldError] = useState('');
-  const [areaDraft, setAreaDraft] = useState<AreaDraft | null>(() =>
-    room?.raisedAreas[0] ? toDraft(room.raisedAreas[0]) : null,
+  const [raisedDraft, setRaisedDraft] = useState<RaisedDraft | null>(() =>
+    room?.raisedAreas[0] ? toRaisedDraft(room.raisedAreas[0]) : null,
   );
+  // LV-4m-3: "move the openings onto the raised floor" goes into the next save.
+  const [liftDoors, setLiftDoors] = useState(false);
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
   const [ceilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
@@ -491,7 +495,7 @@ export function DimensionsTab() {
     depthCm,
     ceilingCm,
     polygon,
-    areaDraft,
+    raisedDraft,
     ceilingDropDraft,
     draftOpeningId,
   });
@@ -570,9 +574,12 @@ export function DimensionsTab() {
       setFieldError(t('rooms.validation.dimensions'));
       return;
     }
-    const raised = areaDraft ? parseArea(areaDraft) : null;
-    if (areaDraft && !raised) {
-      setFieldError(t('editor.raisedArea.invalidNumbers'));
+    const raised = raisedDraft ? parseRaised(raisedDraft, floorPolygon) : null;
+    if (raisedDraft && !raised) {
+      // A line that does not fit is shown by the section itself (gone alert / error text), not twice.
+      if (raisedDraft.mode === 'rect' || (raisedDraft.step.a && raisedDraft.step.b && raisedDraft.step.side && !raisedState.gone && !raisedState.noFit)) {
+        setFieldError(t('editor.raisedArea.invalidNumbers'));
+      }
       return;
     }
     const step = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, floorPolygon) : null;
@@ -610,6 +617,11 @@ export function DimensionsTab() {
     if (ceilingAreaIssues.length > 0) return;
     const resized = resizedOpenings(floorPolygon);
     if (resized && (resized.tooWide > 0 || resized.overlapping > 0)) return;
+    // LV-4m-3: the openings of this save (the saved ones, resized if the walls moved), lifted onto the raised floor when asked.
+    const lifted = liftDoors
+      ? liftOpeningsToRaisedFloor({ floorPolygon, raisedAreas, ceilingHeight: ceiling, openings: resized?.changed ? resized.openings : savedOpenings })
+      : null;
+    const sentOpenings = lifted?.changed ? lifted.openings : resized?.changed ? resized.openings : null;
     const fromPolygon = room.floorPolygon;
     const draft = room.openings.find((o) => o.id === draftOpeningId);
     // 61-C (B3): an interior-wall door/window taller than the new ceiling is rejected by the server; no override.
@@ -656,12 +668,13 @@ export function DimensionsTab() {
             ...(room.walls?.length === floorPolygon.length
               ? { wallIds: room.walls.map((wall) => wall.id) }
               : {}),
-            raisedAreas,
+            // LV-4m: `split: null` turns a former raised side into a plain rectangle; a side carries its line.
+            raisedAreas: raisedAreas.map((r) => ({ ...r, split: r.split ?? null })),
             // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
             ceilingAreas: ceilingAreas.map(withTransitionKey),
             ceilingFrame: sendable.frame && withTransitionKey(sendable.frame),
             // Without `openings` the API keeps the stored offsets, so a remap is sent in full, with every id (§5.5 point 3).
-            ...(resized?.changed ? { openings: resized.openings.map(toOpeningInput) } : {}),
+            ...(sentOpenings ? { openings: sentOpenings.map(toOpeningInput) } : {}),
           },
         });
         qc.setQueryData(['room', roomId], result);
@@ -679,7 +692,8 @@ export function DimensionsTab() {
         setRoom(kept ?? result.document, remap);
         setPolygon(result.document.floorPolygon);
         setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
-        setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
+        setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
+        setLiftDoors(false);
         setCeilingDropDraft(initialDropDraft(result.document));
         setSaved(true);
         setMovedOpenings(resized?.moved ?? 0);
@@ -697,6 +711,7 @@ export function DimensionsTab() {
             return;
           }
           const refreshed = useEditorStore.getState().room!;
+          setLiftDoors(false);
           const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
           if (reset) {
             const next = refreshed.floorPolygon;
@@ -706,7 +721,7 @@ export function DimensionsTab() {
             setCeilingCm(cm(refreshed.ceilingHeight));
             setPolygon(next);
             setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
-            setAreaDraft(refreshed.raisedAreas[0] ? toDraft(refreshed.raisedAreas[0]) : null);
+            setRaisedDraft(refreshed.raisedAreas[0] ? toRaisedDraft(refreshed.raisedAreas[0]) : null);
             setCeilingDropDraft(initialDropDraft(refreshed));
           }
           setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
@@ -768,17 +783,18 @@ export function DimensionsTab() {
 
   const area = polygonArea(nextPolygon() ?? room.floorPolygon);
   const openingPlan = resizedOpenings(nextPolygon());
-  const parsedArea = areaDraft ? parseArea(areaDraft) : null;
   const draftCeiling = Number(ceilingCm) / 100;
-  const raisedIssues =
-    parsedArea && Number.isFinite(draftCeiling)
-      ? validateRaisedAreas({
-          floorPolygon: nextPolygon() ?? room.floorPolygon,
-          ceilingHeight: draftCeiling,
-          raisedAreas: [parsedArea],
-        })
-      : [];
-  const displayAreaIssues = [...raisedIssues, ...serverAreaIssues];
+  const raisedState = deriveRaisedState({
+    room,
+    draft: raisedDraft,
+    polygon: nextPolygon() ?? room.floorPolygon,
+    ceilingHeight: draftCeiling,
+    openings: openingPlan?.changed && openingPlan.tooWide === 0 && openingPlan.overlapping === 0 ? openingPlan.openings : savedOpenings,
+    serverIssues: serverAreaIssues,
+  });
+  const { parsed: parsedArea, precheck: raisedIssues, gone: raisedGone } = raisedState;
+  // The pending lift is cleared once no opening is below the raised floor any more.
+  if (liftDoors && raisedState.doorsBelow.length === 0) setLiftDoors(false);
   const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
   const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
@@ -829,7 +845,7 @@ export function DimensionsTab() {
   const describedBy =
     [impactText ? impactId : null, errorsShown ? errorsId : null].filter(Boolean).join(' ') || undefined;
   const blocked = Boolean(
-    (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
+    (raisedDraft && (!parsedArea || raisedIssues.length > 0 || raisedGone)) ||
       (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
       (ceilingDropDraft?.mode === 'step' && (!parsedCeilingArea || stepGone)) ||
       (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
@@ -927,65 +943,19 @@ export function DimensionsTab() {
         onChange={(e) => setCeilingCm(e.target.value)}
         aria-describedby={describedBy}
       />
-      <section
-        className="min-w-0 space-y-3 border-t border-ink-200 pt-4"
-        aria-label={t('editor.raisedArea.title')}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink-900">{t('editor.raisedArea.title')}</h3>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              setServerAreaIssues([]);
-              setAreaDraft(
-                areaDraft
-                  ? null
-                  : {
-                      id: crypto.randomUUID(),
-                      x: '0',
-                      z: '0',
-                      width: cm(Math.min(1, (Math.max(...xs) - Math.min(...xs)) / 2)),
-                      depth: cm(Math.min(1, (Math.max(...zs) - Math.min(...zs)) / 2)),
-                      elevation: '15',
-                    },
-              );
-            }}
-          >
-            {t(areaDraft ? 'editor.raisedArea.remove' : 'editor.raisedArea.add')}
-          </Button>
-        </div>
-        {areaDraft && (
-          <div className="grid min-w-0 grid-cols-2 gap-3">
-            {areaKeys.map((key) => (
-              <Field
-                key={key}
-                className="min-w-0"
-                label={t(`editor.raisedArea.${key}`)}
-                type="number"
-                inputMode="decimal"
-                step="1"
-                min={key === 'elevation' ? '2' : key === 'width' || key === 'depth' ? '1' : '0'}
-                value={areaDraft[key]}
-                onChange={(e) => {
-                  setServerAreaIssues([]);
-                  setAreaDraft((current) =>
-                    current ? { ...current, [key]: e.target.value } : current,
-                  );
-                }}
-              />
-            ))}
-          </div>
-        )}
-        {areaDraft && !parsedArea && (
-          <Alert tone="danger">{t('editor.raisedArea.invalidNumbers')}</Alert>
-        )}
-        {displayAreaIssues.map((issue, index) => (
-          <Alert key={`${issue.code}-${index}`} tone="danger">
-            {t(`editor.raisedArea.errors.${issue.code}`, { defaultValue: t('common.error') })}
-          </Alert>
-        ))}
-      </section>
+      <RaisedSideSection
+        draft={raisedDraft}
+        onChange={(next) => {
+          setServerAreaIssues([]);
+          if (!next) setLiftDoors(false);
+          setRaisedDraft(next);
+        }}
+        floorPolygon={nextPolygon() ?? room.floorPolygon}
+        replacesRect={Boolean(room.raisedAreas[0] && !room.raisedAreas[0].split)}
+        state={raisedState}
+        liftDoors={liftDoors}
+        onLiftDoors={setLiftDoors}
+      />
       <section
         className="min-w-0 space-y-3 border-t border-ink-200 pt-4"
         aria-label={t('editor.ceilingArea.title')}

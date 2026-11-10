@@ -1,4 +1,4 @@
-import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf, type WallSegment } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, areaOutline, pointInPolygon, polygonArea, ceilingAreaOutline, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -122,6 +122,32 @@ type DrawingProps = Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed'
 
 function planWalls(points: Vec2[], closed: boolean) {
   return points.length >= 2 ? wallsOf(points).filter((wall) => closed || wall.index < points.length - 1) : [];
+}
+
+/** LV-4m: a point inside `polygon` for a plan label (centroid when inside, else the middle of the widest stretch on its row). */
+export function polygonLabelPoint(polygon: readonly Vec2[]): Vec2 {
+  const n = polygon.length;
+  const mean: Vec2 = [polygon.reduce((a, [x]) => a + x, 0) / n, polygon.reduce((a, [, z]) => a + z, 0) / n];
+  let a2 = 0, cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = polygon[i]!, [x1, z1] = polygon[(i + 1) % n]!;
+    const cross = x0 * z1 - x1 * z0;
+    a2 += cross; cx += (x0 + x1) * cross; cz += (z0 + z1) * cross;
+  }
+  if (Math.abs(a2) < 1e-9 || polygonArea(polygon) <= 0) return mean;
+  const centroid: Vec2 = [cx / (3 * a2), cz / (3 * a2)];
+  if (pointInPolygon(centroid, polygon)) return centroid;
+  const xs: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = polygon[i]!, [x1, z1] = polygon[(i + 1) % n]!;
+    if (z0 > centroid[1] !== z1 > centroid[1]) xs.push(x0 + ((centroid[1] - z0) / (z1 - z0)) * (x1 - x0));
+  }
+  xs.sort((p, q) => p - q);
+  let best: Vec2 | null = null, widest = 0;
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    if (xs[i + 1]! - xs[i]! > widest) { widest = xs[i + 1]! - xs[i]!; best = [(xs[i]! + xs[i + 1]!) / 2, centroid[1]]; }
+  }
+  return best ?? (pointInPolygon(mean, polygon) ? mean : polygon[0]!);
 }
 
 /**
@@ -522,14 +548,18 @@ const PlanDrawing = memo(function PlanDrawing({
   })() : null;
   return <>
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
-            {raisedAreas.map((area) => <G key={area.id}>
-              <Polygon testID={`raised-footprint-${area.id}`} points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')}
-                fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2 * k} />
-              <SvgText testID={`raised-label-${area.id}`} x={project([area.x + area.width / 2, area.z + area.depth / 2])[0]}
-                y={project([area.x + area.width / 2, area.z + area.depth / 2])[1]} textAnchor="middle" fill={colors.ink[950]} fontSize={labelFontSize * k}>
-                {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
-              </SvgText>
-            </G>)}
+            {raisedAreas.map((area) => {
+              // LV-4m: a raised side is drawn along its polygon and labelled at a point inside it.
+              const [lx, lz] = area.polygon ? polygonLabelPoint(areaOutline(area)) : [area.x + area.width / 2, area.z + area.depth / 2];
+              return <G key={area.id}>
+                <Polygon testID={`raised-footprint-${area.id}`} points={(area.polygon ? areaOutline(area) : raisedAreaCorners(area)).map((p) => project(p).join(',')).join(' ')}
+                  fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2 * k} />
+                <SvgText testID={`raised-label-${area.id}`} x={project([lx, lz])[0]}
+                  y={project([lx, lz])[1]} textAnchor="middle" fill={colors.ink[950]} fontSize={labelFontSize * k}>
+                  {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
+                </SvgText>
+              </G>;
+            })}
             {objects.filter((o) => o.visible || highlighted(o.id)).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
               fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
               stroke={highlighted(o.id) ? colors.copper[600] : colors.ink[700]}

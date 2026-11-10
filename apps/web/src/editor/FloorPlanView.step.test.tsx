@@ -68,3 +68,21 @@ it('P3-2g-i: the drop label of a wall rotated 90 degrees sits above its footprin
     .split(' ').map((p) => Number(p.split(',')[1]));
   expect(Number(label.getAttribute('y'))).toBeLessThan(Math.min(...pts));
 });
+
+it('LV-4m: draws a raised area with a polygon along its outline, labelled inside it, and a rectangle as before', () => {
+  const triangle: [number, number][] = [[0, 0], [6, 0], [0, 6]];
+  const container = render({
+    ...baseRoom,
+    raisedAreas: [
+      { id: 'side', x: 0, z: 0, width: 6, depth: 6, elevation: 0.15, polygon: triangle, split: { a: [6, 0], b: [0, 6], side: 1 } },
+      { id: 'rect', x: 3, z: 3, width: 1, depth: 1, elevation: 0.1 },
+    ],
+  });
+  const groups = container.querySelectorAll('[data-testid="raised-area-plan"]');
+  expect(groups).toHaveLength(2);
+  expect(groups[0]!.querySelector('polygon')!.getAttribute('points')).toBe('0,0 6,0 0,6');
+  const text = groups[0]!.querySelector('text')!;
+  const [x, z] = [Number(text.getAttribute('x')), Number(text.getAttribute('y'))];
+  expect(x + z).toBeLessThan(6);
+  expect(groups[1]!.querySelector('rect')).not.toBeNull();
+});

@@ -13,6 +13,7 @@ const CORNER_SNAP = 0.15;
 const WALL_SNAP = 0.2;
 /** A saved point counts as lying on a wall when it is within this distance (metres) of it. */
 const ON_WALL = 0.02;
+const CEILING_PREFIX = 'editor.ceilingStep';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** One end of the step line, in room coordinates. Which wall it lies on is worked out against the current walls. */
@@ -135,10 +136,12 @@ function PlacePoint({
   n,
   polygon,
   onPlace,
+  prefix,
 }: {
   n: number;
   polygon: readonly Vec2[];
   onPlace: (point: StepPoint) => void;
+  prefix: string;
 }) {
   const { t } = useTranslation();
   const walls = wallsOf(polygon);
@@ -150,11 +153,11 @@ function PlacePoint({
   const selectId = useId();
   return (
     <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium text-ink-700">{t('editor.ceilingStep.placePoint', { n })}</legend>
+      <legend className="text-sm font-medium text-ink-700">{t(`${prefix}.placePoint`, { n })}</legend>
       <div className="grid min-w-0 grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <label htmlFor={selectId} className="block text-sm font-medium text-ink-700">
-            {t('editor.ceilingStep.wall')}
+            {t(`${prefix}.wall`)}
           </label>
           <select
             id={selectId}
@@ -164,14 +167,14 @@ function PlacePoint({
           >
             {walls.map((w) => (
               <option key={w.index} value={w.index}>
-                {t('editor.ceilingStep.wallOption', { n: w.index + 1 })}
+                {t(`${prefix}.wallOption`, { n: w.index + 1 })}
               </option>
             ))}
           </select>
         </div>
         <Field
           className="min-w-0"
-          label={t('editor.ceilingStep.distanceFromStart')}
+          label={t(`${prefix}.distanceFromStart`)}
           type="number"
           inputMode="decimal"
           step="1"
@@ -191,26 +194,38 @@ function PlacePoint({
           setDistance('');
         }}
       >
-        {t('editor.ceilingStep.place')}
+        {t(`${prefix}.place`)}
       </Button>
     </fieldset>
   );
 }
 
 /** The "no longer fits" alert: announced, and focus moves to Move so the options are one key away. */
-export function StepGoneAlert({ onMove, onRemove }: { onMove: () => void; onRemove: () => void }) {
+export function StepGoneAlert({
+  onMove,
+  onRemove,
+  i18nPrefix = CEILING_PREFIX,
+  goneKey = 'errors.CEILING_SPLIT_INVALID',
+}: {
+  onMove: () => void;
+  onRemove: () => void;
+  /** Where the texts live; the floor (LV-4m) uses `editor.raisedSide` with its own `goneKey`. */
+  i18nPrefix?: string;
+  goneKey?: string;
+}) {
   const { t } = useTranslation();
+  const prefix = i18nPrefix;
   const moveRef = useRef<HTMLButtonElement>(null);
   useEffect(() => moveRef.current?.focus(), []);
   return (
     <Alert tone="danger">
-      <p>{t('editor.ceilingStep.errors.CEILING_SPLIT_INVALID')}</p>
+      <p>{t(`${prefix}.${goneKey}`)}</p>
       <div className="mt-2 flex gap-2">
         <Button ref={moveRef} type="button" size="sm" variant="secondary" onClick={onMove}>
-          {t('editor.ceilingStep.move')}
+          {t(`${prefix}.move`)}
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={onRemove}>
-          {t('editor.ceilingStep.remove')}
+          {t(`${prefix}.remove`)}
         </Button>
       </div>
     </Alert>
@@ -228,18 +243,25 @@ export function CeilingStepPicker({
   onChange,
   autoFocus = false,
   showFitError = true,
+  i18nPrefix = CEILING_PREFIX,
+  showSlopeHint = true,
 }: {
   floorPolygon: Vec2[];
   draft: StepDraft;
   onChange: (draft: StepDraft) => void;
   autoFocus?: boolean;
   showFitError?: boolean;
+  /** Where the texts live: `editor.ceilingStep` (default) or `editor.raisedSide` (LV-4m, the high side of a floor). */
+  i18nPrefix?: string;
+  /** The slope hint belongs to the ceiling's "Geçiş" choice only. */
+  showSlopeHint?: boolean;
 }) {
   const { t } = useTranslation();
+  const prefix = i18nPrefix;
   const rootRef = useRef<HTMLDivElement>(null);
   const hintId = useId();
   // The line is where the ceiling starts to drop only for a slope, so the extra hint is shown only then.
-  const sloped = Boolean(draft.transition && draft.transition.kind !== 'NONE');
+  const sloped = showSlopeHint && Boolean(draft.transition && draft.transition.kind !== 'NONE');
   const groupName = useId();
   useEffect(() => {
     if (autoFocus) rootRef.current?.focus();
@@ -290,14 +312,14 @@ export function CeilingStepPicker({
   return (
     <div ref={rootRef} tabIndex={-1} className="min-w-0 space-y-3 outline-none" data-testid="ceiling-step-picker">
       <p id={hintId} className="text-xs text-ink-500">
-        {ready ? t('editor.ceilingStep.pickSide') : sloped ? `${t('editor.ceilingStep.tapHint')} ${t('editor.ceilingStep.slopeHint')}` : t('editor.ceilingStep.tapHint')}
+        {ready ? t(`${prefix}.pickSide`) : sloped ? `${t(`${prefix}.tapHint`)} ${t(`${prefix}.slopeHint`)}` : t(`${prefix}.tapHint`)}
       </p>
       <svg
         data-testid="ceiling-step-plan"
         viewBox={`${minX} ${minZ} ${viewW} ${viewH}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={t('editor.ceilingStep.planLabel')}
+        aria-label={t(`${prefix}.planLabel`)}
         aria-describedby={hintId}
         className="max-h-64 w-full touch-manipulation rounded-lg bg-ink-100"
         style={{ aspectRatio: `${viewW} / ${viewH}` }}
@@ -365,7 +387,7 @@ export function CeilingStepPicker({
             ),
         )}
       </svg>
-      {nextPointNumber > 0 && <PlacePoint key={nextPointNumber} n={nextPointNumber} polygon={floorPolygon} onPlace={place} />}
+      {nextPointNumber > 0 && <PlacePoint key={nextPointNumber} n={nextPointNumber} polygon={floorPolygon} onPlace={place} prefix={prefix} />}
       {(a || b) && (
         <div className="grid min-w-0 grid-cols-2 gap-3">
           {[a, b].map((point, index) => {
@@ -374,14 +396,14 @@ export function CeilingStepPicker({
             if (!info) {
               return (
                 <p key={index} className="text-xs text-ink-500">
-                  {t('editor.ceilingStep.pointOpen', { n: index + 1 })}
+                  {t(`${prefix}.pointOpen`, { n: index + 1 })}
                 </p>
               );
             }
             return (
               <CornerDistanceField
                 key={index}
-                label={t('editor.ceilingStep.fromCorner', { n: index + 1, corner: info.corner + 1 })}
+                label={t(`${prefix}.fromCorner`, { n: index + 1, corner: info.corner + 1 })}
                 point={point}
                 polygon={floorPolygon}
                 onMove={(moved) => onChange(moveStepPoint(draft, index === 0 ? 'a' : 'b', moved))}
@@ -390,10 +412,10 @@ export function CeilingStepPicker({
           })}
         </div>
       )}
-      {ready && !fits && showFitError && <Alert tone="danger">{t('editor.ceilingStep.errors.NO_SPLIT')}</Alert>}
+      {ready && !fits && showFitError && <Alert tone="danger">{t(`${prefix}.errors.NO_SPLIT`)}</Alert>}
       {ready && fits && (
         <fieldset className="min-w-0 space-y-1.5">
-          <legend className="text-sm font-medium text-ink-700">{t('editor.ceilingStep.side')}</legend>
+          <legend className="text-sm font-medium text-ink-700">{t(`${prefix}.side`)}</legend>
           <div className="flex min-w-0 flex-wrap gap-2">
             {([1, -1] as const).map((s, index) => {
               const result = pieceOf(s);
@@ -410,7 +432,7 @@ export function CeilingStepPicker({
                     aria-describedby={hintId}
                     onChange={() => onChange({ ...draft, side: s })}
                   />
-                  {t('editor.ceilingStep.sideOption', { n: index + 1, area: area.toFixed(2) })}
+                  {t(`${prefix}.sideOption`, { n: index + 1, area: area.toFixed(2) })}
                 </label>
               );
             })}
@@ -419,12 +441,12 @@ export function CeilingStepPicker({
       )}
       {(a || b) && (
         <Button type="button" size="sm" variant="secondary" onClick={() => onChange({ ...draft, a: null, b: null, side: null })}>
-          {t('editor.ceilingStep.redraw')}
+          {t(`${prefix}.redraw`)}
         </Button>
       )}
       <Field
         className="min-w-0"
-        label={t('editor.ceilingStep.drop')}
+        label={t(`${prefix}.drop`)}
         type="number"
         inputMode="decimal"
         step="1"

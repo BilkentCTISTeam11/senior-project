@@ -191,7 +191,8 @@ export const useUpdateRoom = () =>
         /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
         wallIds?: string[];
         openings?: OpeningInput[];
-        raisedAreas?: RaisedArea[];
+        // LV-4m: `split: null` turns a raised side back into a plain rectangle; a missing key keeps a stored split.
+        raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
         ceilingAreas?: WireTransition<CeilingArea>[];
         ceilingFrame?: WireTransition<CeilingFrame> | null;

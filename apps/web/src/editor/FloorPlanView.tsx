@@ -2,6 +2,7 @@ import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  areaOutline,
   ceilingAreaOutline,
   ceilingFaces,
   ceilingFrameOpenPolygon,
@@ -114,30 +115,45 @@ export function FloorPlanView() {
           stroke="#1f1b16"
           strokeWidth={0.06}
         />
-        {room.raisedAreas.map((raised) => (
-          <g key={raised.id} data-testid="raised-area-plan">
-            <rect
-              x={raised.x}
-              y={raised.z}
-              width={raised.width}
-              height={raised.depth}
-              fill="#e8d5b5"
-              fillOpacity={0.7}
-              stroke="#986b37"
-              strokeWidth={0.045}
-            />
-            <text
-              x={raised.x + raised.width / 2}
-              y={raised.z + raised.depth / 2}
-              fontSize={0.2}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fill="#60431e"
-            >
-              {t('editor.raisedArea.planLabel', { height: Math.round(raised.elevation * 100) })}
-            </text>
-          </g>
-        ))}
+        {room.raisedAreas.map((raised) => {
+          // LV-4m: a raised side has a polygon (the region of its step line): drawn along it, labelled at a point inside it.
+          const outline = raised.polygon ? areaOutline(raised) : null;
+          const [labelX, labelZ] = outline ? labelPoint(outline) : [raised.x + raised.width / 2, raised.z + raised.depth / 2];
+          return (
+            <g key={raised.id} data-testid="raised-area-plan">
+              {outline ? (
+                <polygon
+                  points={outline.map((p) => p.join(',')).join(' ')}
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={0.045}
+                />
+              ) : (
+                <rect
+                  x={raised.x}
+                  y={raised.z}
+                  width={raised.width}
+                  height={raised.depth}
+                  fill="#e8d5b5"
+                  fillOpacity={0.7}
+                  stroke="#986b37"
+                  strokeWidth={0.045}
+                />
+              )}
+              <text
+                x={labelX}
+                y={labelZ}
+                fontSize={0.2}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#60431e"
+              >
+                {t('editor.raisedArea.planLabel', { height: Math.round(raised.elevation * 100) })}
+              </text>
+            </g>
+          );
+        })}
         {room.ceilingAreas.map((dropped) => {
           const outline = ceilingAreaOutline(dropped);
           // A polygon's label sits at a point inside it, a rectangle's at its centre.
