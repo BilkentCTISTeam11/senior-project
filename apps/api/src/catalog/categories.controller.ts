@@ -1,7 +1,7 @@
 import { RoomType } from '../generated/prisma/client';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CV216_GATED_SLUGS, CV216_MIN_VISIBLE } from '@keyif/catalog-manifest/cv216-overlays';
+import { CATALOG_GATED_SLUGS, CATALOG_MIN_VISIBLE } from '@keyif/catalog-manifest/catalog-gated';
 import { Public } from '../common/decorators/public.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { CategoryResponse } from './dto/category.response';
@@ -35,7 +35,7 @@ export class CategoriesController {
     required: false,
     enum: ['1'],
     description:
-      'CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.',
+      'CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.',
   })
   @ApiOkResponse({ type: CategoryResponse, isArray: true })
   async tree(@Query('sparse') sparse?: string): Promise<CategoryNode[]> {
@@ -108,8 +108,8 @@ export class CategoriesController {
 }
 
 /**
- * CV2-16a (owner 2026-11-02): the 15 CV2-16a categories stay out of the public tree until they hold `CV216_MIN_VISIBLE` cards
- * (the rolled-up `productCount`: standalone products plus distinct families). A gated parent with no visible child left is
+ * CV2-16a (owner 2026-11-02) and CV2-22: the 15 CV2-16a and 28 CV2-22 categories (`CATALOG_GATED_SLUGS`, 43) stay out of the public
+ * tree until they hold `CATALOG_MIN_VISIBLE` cards (the rolled-up `productCount`: standalone products plus distinct families). A gated parent with no visible child left is
  * dropped too. Counts are not recomputed (the ancestors keep the cards of a hidden leaf, like a product reached by search or URL).
  * Other categories are unchanged; HIDDEN (A12) is applied before and always wins.
  */
@@ -118,8 +118,8 @@ export function withoutThinGated(nodes: CategoryNode[]): CategoryNode[] {
   for (const node of nodes) {
     const hadChildren = node.children.length > 0;
     node.children = withoutThinGated(node.children);
-    if (CV216_GATED_SLUGS.has(node.slug)) {
-      if (node.productCount < CV216_MIN_VISIBLE) continue;
+    if (CATALOG_GATED_SLUGS.has(node.slug)) {
+      if (node.productCount < CATALOG_MIN_VISIBLE) continue;
       if (hadChildren && node.children.length === 0) continue;
     }
     out.push(node);

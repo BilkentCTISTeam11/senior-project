@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo } from 'react';
+import { QueryClientContext, useQuery } from '@tanstack/react-query';
+import { useCallback, useContext, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 
@@ -46,6 +46,25 @@ export function useCategoryTree(options: { sparse?: boolean } = {}) {
     staleTime: 5 * 60_000,
     select,
   });
+}
+
+/**
+ * CV2-22: warms both category trees (public and sparse) when the editor opens, so the catalogue sheet can resolve a thin new category
+ * to its nearest public ancestor without waiting for two requests. Same keys and staleTime as `useCategoryTree` (raw data is cached; the
+ * language `select` runs on read), so an already fresh entry is not fetched again.
+ */
+export function usePrefetchCategoryTrees(): void {
+  // The context is read directly so a host without a QueryClient (a test shell) simply skips the warm-up.
+  const queryClient = useContext(QueryClientContext);
+  useEffect(() => {
+    if (!queryClient) return;
+    for (const sparse of [false, true])
+      void queryClient.prefetchQuery({
+        queryKey: sparse ? sparseCategoryTreeKey : categoryTreeKey,
+        queryFn: fetchTree(sparse),
+        staleTime: 5 * 60_000,
+      });
+  }, [queryClient]);
 }
 
 /**

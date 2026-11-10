@@ -78,6 +78,26 @@ function collectSlugs(nodes: CategoryNode[], into = new Set<string>()): Set<stri
   return into;
 }
 
+/**
+ * CV2-22: the category a branch really lists. A new category that is still thin (fewer than 2 cards) is not in the public tree, so a
+ * replace sheet opened on it would be an empty state: it falls back to the nearest ancestor that is in the public tree (found through
+ * the sparse tree's parent links, which hold every node). A leaf that has appeared in the public tree (>= 2 cards) is used directly.
+ * An unknown slug keeps its own scope (a removed branch), and a whole chain of thin ancestors falls back to the full catalogue.
+ */
+export function nearestPublicSlug(
+  slug: string | undefined,
+  publicTree: CategoryNode[] | undefined,
+  sparseTree: CategoryNode[] | undefined,
+): string | undefined {
+  if (!slug || !publicTree || !sparseTree) return slug;
+  if (collectSlugs(publicTree).has(slug)) return slug;
+  const path = findPath(sparseTree, slug);
+  if (!path) return slug;
+  const visible = collectSlugs(publicTree);
+  for (let i = path.length - 2; i >= 0; i--) if (visible.has(path[i]!.slug)) return path[i]!.slug;
+  return undefined;
+}
+
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
  * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
 export function CatalogSheet({
@@ -119,7 +139,7 @@ export function CatalogSheet({
     navigation = navigationFor(entryKey, branch);
     setNavigation(navigation);
   }
-  const category = navigation.slug;
+  const rawCategory = navigation.slug;
   const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
   const mountableOnly = navigation.mountableOnly;
@@ -132,11 +152,17 @@ export function CatalogSheet({
   // A soft host (a sofa) takes a few guest categories: the server pages only those, the client filter is the backstop.
   const hostScope = hostFilter !== undefined ? hostCategoryScope(hostProduct, ownCategory) : null;
   useEffect(() => {
-    writeCatalogNav(entryKey, { slug: category, q, mountableOnly });
-  }, [entryKey, category, q, mountableOnly]);
+    writeCatalogNav(entryKey, { slug: rawCategory, q, mountableOnly });
+  }, [entryKey, rawCategory, q, mountableOnly]);
   const categories = useCategoryTree();
   // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
   const sparseCategories = useCategoryTree({ sparse: true });
+  // CV2-22: a thin new category falls back to its nearest public ancestor; the list waits for the trees that decide it.
+  const category = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
+  const branchPending =
+    Boolean(rawCategory) &&
+    (categories.isPending ||
+      (sparseCategories.isPending && !collectSlugs(categories.data ?? []).has(rawCategory!)));
   const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
@@ -156,7 +182,7 @@ export function CatalogSheet({
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
+  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);

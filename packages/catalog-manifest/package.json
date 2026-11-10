@@ -43,6 +43,18 @@
       "require": "./dist/cv216-overlays.cjs",
       "default": "./dist/cv216-overlays.js"
     },
+    "./cv222-overlays": {
+      "types": "./dist/cv222-overlays.d.ts",
+      "import": "./dist/cv222-overlays.js",
+      "require": "./dist/cv222-overlays.cjs",
+      "default": "./dist/cv222-overlays.js"
+    },
+    "./catalog-gated": {
+      "types": "./dist/catalog-gated.d.ts",
+      "import": "./dist/catalog-gated.js",
+      "require": "./dist/catalog-gated.cjs",
+      "default": "./dist/catalog-gated.js"
+    },
     "./r4-freeze": {
       "types": "./dist/r4-freeze.d.ts",
       "import": "./dist/r4-freeze.js",
@@ -127,6 +139,12 @@
     "*": {
       "cv216-overlays": [
         "./dist/cv216-overlays.d.ts"
+      ],
+      "cv222-overlays": [
+        "./dist/cv222-overlays.d.ts"
+      ],
+      "catalog-gated": [
+        "./dist/catalog-gated.d.ts"
       ],
       "new-room-defaults": [
         "./dist/new-room-defaults.d.ts"
