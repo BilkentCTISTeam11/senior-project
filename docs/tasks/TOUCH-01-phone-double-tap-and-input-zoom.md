@@ -45,7 +45,7 @@ Compact fields (h-9/h-10 admin and vendor inputs, `ChipsInput` inline input, `Ve
 
 ## Tests
 
-- Playwright `apps/web/e2e/touch-zoom.spec.ts`: projects `mobile` (Chromium, Pixel 7 emulation) and, where the WebKit browser is installed, an iPhone WebKit project via `apps/web/playwright.touch.config.ts`. API calls are answered by `page.route` mocks (no database, no real API), so no scratch DB is needed. Routes: home, search, a product page, login, register/user, one vendor page and one admin page with a mocked session.
+- Playwright `apps/web/e2e/touch-zoom.spec.ts` with `apps/web/playwright.touch.config.ts` (own Vite dev server on port 5374, override with `TOUCH_WEB_PORT`; ports 5274/3101 were in use by another worktree's stack): projects `mobile-chromium` (Pixel 7), `iphone-webkit` (iPhone 15 profile, WebKit is installed) and `desktop` (fine pointer, proves compact fields keep their size). API calls are answered by `page.route` mocks, so no database, API or scratch DB is needed. Routes: home, search, a product page, login, register/user, forgot-password, vendor stock/inbox/settings and admin products/modular-systems/new with a mocked session. Each asserts `touch-action: manipulation` on html/body/#root, the unchanged viewport meta, the `-webkit-touch-callout` rule, no crashed page, no horizontal overflow, and computed font size >= 16px for every visible text field on touch projects; one more test injects 10px/12px/13px fields. `TOUCH_SHOTS=<dir>` writes a full-page screenshot per route (taken last: a Chromium full-page capture drops the touch emulation).
 - Existing web unit tests, lint and typecheck.
 
 ## Later PRs (not in this change)

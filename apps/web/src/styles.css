@@ -58,6 +58,42 @@ body {
   @apply bg-ink-50 text-ink-950 antialiased;
 }
 
+/*
+ * Phone touch (TOUCH-01). `manipulation` keeps pan and two-finger pinch but removes double-tap zoom on every screen; the
+ * viewport meta stays zoomable so catalogue and product pages keep pinch zoom (owner decision 2026-10-28). Kept in the base
+ * layer and generic so the editor's own lock (`html[data-editor-lock]`) overrides it.
+ */
+@layer base {
+  html,
+  body,
+  #root {
+    touch-action: manipulation;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Controls only: long-press on content links and images keeps the system menu. */
+  button,
+  [role='button'] {
+    -webkit-touch-callout: none;
+  }
+}
+
+/*
+ * iOS Safari zooms the page when a text field below 16px gets focus. Unlayered on purpose: it must beat Tailwind's
+ * layered `text-sm`/`text-[13px]` utilities without `!important`; `max()` only raises small fields. Specificity stays
+ * below `html[data-editor-lock] *` (PR #104) so the editor lock still wins there.
+ */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
