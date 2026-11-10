@@ -1,7 +1,7 @@
 import { MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { useAllMapLocations, useInfiniteProducts } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
@@ -53,7 +53,11 @@ export function DiscoverPage() {
     (allMapLocations.data ?? []).map((location) => location.city.trim().toLocaleLowerCase('tr')),
   ).size;
   const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
-  const [category, setCategory] = useState<string | undefined>();
+  // The category lives in the URL (?category=slug): the logo / Keşfet link to "/" clears it, and Back returns to it.
+  const [params, setParams] = useSearchParams();
+  const category = params.get('category') ?? undefined;
+  const setCategory = (slug: string | undefined) =>
+    setParams(slug ? { category: slug } : {}, { preventScrollReset: true });
   const section = useRef<HTMLElement>(null);
   const chipBar = useRef<HTMLDivElement>(null);
   const chipBarReveal = useScrollReveal(chipBar);

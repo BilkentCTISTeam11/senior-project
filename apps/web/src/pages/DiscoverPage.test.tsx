@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProductQuery } from '../catalog/catalog.api';
 import { useLocationStore } from '../geo/location.store';
@@ -279,4 +279,22 @@ it('filters by the chosen city while the city list is still loading', () => {
   act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara' });
   expect(host.textContent).not.toContain('discover.noStoresInCity');
+});
+
+it('keeps the category in the URL, so a link to "/" (the logo) returns to the unfiltered feed', () => {
+  act(() => root.unmount());
+  root = createRoot(host);
+  const router = createMemoryRouter([{ path: '/', element: <DiscoverPage /> }], {
+    initialEntries: ['/?category=oturma'],
+  });
+  act(() => root.render(<RouterProvider router={router} />));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ category: 'oturma' });
+  expect(host.textContent).not.toContain('home-modules');
+
+  act(() => void router.navigate('/'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ category: undefined });
+  expect(host.textContent).toContain('home-modules');
+
+  click('Oturma');
+  expect(router.state.location.search).toBe('?category=oturma');
 });
