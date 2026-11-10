@@ -277,7 +277,8 @@ it('keeps the level materials across stage changes (no rebuild per target)', asy
   await rerender(LEVEL1);
   await rerender({ stage: 'level', levelId: 'l2', spaceId: null });
   await rerender({ stage: 'room', levelId: 'l2', spaceId: 's-c' });
-  expect(dispose).not.toHaveBeenCalled();
+  // Only the wall caps (one material per drawn room, freed when the drawn level changes) go; no level material is ever disposed.
+  for (const m of dispose.mock.contexts as MeshStandardMaterial[]) expect(m.userData.wallCap).toBe(true);
 });
 
 it('places the labels again when the canvas is resized', async () => {
@@ -409,6 +410,30 @@ it('the stage target cuts the chosen level low and leaves the other levels at fu
   expect(t.wallCut['s-a']).toBeCloseTo(a.transform.y + 0.65); // 2.6 m ceiling: a quarter
   expect(t.wallCut['s-c']).toBeCloseTo(c.transform.y + c.height);
   expect(targetOf(OUT).wallCut['s-a']).toBeCloseTo(a.transform.y + a.height);
+});
+
+it('lays a solid cap on the cut walls of the chosen level\'s rooms only (level and room stages), none outside', async () => {
+  await render(OUT);
+  expect(names('wall-cap-')).toEqual([]);
+  act(() => root?.unmount());
+  element.remove();
+  await render(LEVEL1); // mounted on the stage: no move, the cut is applied at once
+  expect(names('wall-cap-')).toEqual(['wall-cap-s-a', 'wall-cap-s-b']); // not the other level's s-c, not the unplaced room
+  const cap = element.querySelector('mesh[name="wall-cap-s-a"]') as unknown as { visible: boolean };
+  expect(cap.visible).toBe(true); // the walls are cut: the cap shows
+  await rerender({ stage: 'room', levelId: 'l1', spaceId: 's-a' });
+  expect(names('wall-cap-')).toEqual(['wall-cap-s-a', 'wall-cap-s-b']);
+  expect((element.querySelector('mesh[name="wall-cap-s-b"]') as unknown as { visible: boolean }).visible).toBe(true);
+  act(() => root?.unmount());
+  element.remove();
+  await render({ stage: 'level', levelId: 'l2', spaceId: null });
+  expect(names('wall-cap-')).toEqual(['wall-cap-s-c']);
+});
+
+it('the cap is lifted to the cut: its y follows the stage\'s wall cut in the room\'s frame (none where the cut is not applied)', () => {
+  const t = targetOf(LEVEL1);
+  const a = homeDollhouseRooms(home()).rooms.find((r) => r.spaceId === 's-a')!;
+  expect(t.wallCut['s-a']! - a.transform.y).toBeCloseTo(0.65);
 });
 
 it('draws no ghost hall: a stair shows only its own mesh, at the level stage too', async () => {

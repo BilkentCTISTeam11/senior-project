@@ -1,0 +1,114 @@
+import { expect, it } from 'vitest';
+import { ensureCounterClockwise, multiArea, wallsOf, WALL_THICKNESS, type MeshData } from '@keyif/scene-engine';
+import type { Vec2 } from '@keyif/scene-schema';
+import { opensAt, wallCapFor, wallCapMesh, wallCapShape, type WallCapDoc } from './wallCap';
+
+const T = WALL_THICKNESS;
+const room = (polygon: Vec2[], height = 2.6) => ({ walls: wallsOf(ensureCounterClockwise(polygon)), height });
+const rectRoom = room([[0, 0], [4, 0], [4, 3], [0, 3]]);
+const lRoom = room([[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]);
+const none: WallCapDoc = { openings: [], structures: [], structureOpenings: [] };
+const opening = (wallIndex: number, offset: number, width: number, sillHeight: number, height: number) => ({ wallIndex, offset, width, sillHeight, height });
+const wall = (id: string, over: Record<string, unknown> = {}) => ({ id, kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0, ...over }) as unknown as WallCapDoc['structures'][number];
+
+function meshArea(m: MeshData): number {
+  let area = 0;
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const a = m.indices[i]! * 3, b = m.indices[i + 1]! * 3, c = m.indices[i + 2]! * 3;
+    const ux = m.positions[b]! - m.positions[a]!, uz = m.positions[b + 2]! - m.positions[a + 2]!;
+    const vx = m.positions[c]! - m.positions[a]!, vz = m.positions[c + 2]! - m.positions[a + 2]!;
+    area += Math.abs(ux * vz - uz * vx) / 2;
+  }
+  return area;
+}
+const area = (r: typeof rectRoom, doc: WallCapDoc, cut = 0.65) => multiArea(wallCapShape(r, doc, cut));
+
+it('a rectangle room: the band is the grown polygon minus the room, perimeter x thickness plus the four corner squares', () => {
+  const band = area(rectRoom, none);
+  expect(band).toBeCloseTo(14 * T + 4 * T * T, 6); // (4 + 2T)(3 + 2T) - 12
+  expect(band).toBeGreaterThan(14 * T * 0.99);
+  const mesh = wallCapFor(rectRoom, none, 0.65)!;
+  expect(meshArea(mesh)).toBeCloseTo(band, 4); // the triangulated mesh covers exactly the band (the hole stays open)
+  // Flat at y = 0 (the scene lifts it to the cut), normals up.
+  for (let i = 1; i < mesh.positions.length; i += 3) expect(mesh.positions[i]).toBe(0);
+  for (let i = 1; i < mesh.normals.length; i += 3) expect(mesh.normals[i]).toBe(1);
+});
+
+it('the band lies outside the room polygon (the wall grows outward from the authored inner face)', () => {
+  const mesh = wallCapFor(rectRoom, none, 0.65)!;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const x = mesh.positions[i]!, z = mesh.positions[i + 2]!;
+    expect(x < -1e-6 || x > 4 + 1e-6 || z < -1e-6 || z > 3 + 1e-6 || Math.abs(x) < 1e-6 || Math.abs(x - 4) < 1e-6 || Math.abs(z) < 1e-6 || Math.abs(z - 3) < 1e-6).toBe(true);
+    expect(x).toBeGreaterThanOrEqual(-T - 1e-6);
+    expect(x).toBeLessThanOrEqual(4 + T + 1e-6);
+  }
+});
+
+it('a door gap is removed from the band: its width x the wall thickness', () => {
+  const full = area(rectRoom, none);
+  const door = area(rectRoom, { ...none, openings: [opening(0, 1, 0.9, 0, 2.1)] });
+  expect(full - door).toBeCloseTo(0.9 * T, 6);
+  // The same on a wall of another direction (wall 1 runs along +z).
+  expect(full - area(rectRoom, { ...none, openings: [opening(1, 0.5, 0.8, 0, 2.1)] })).toBeCloseTo(0.8 * T, 6);
+  // The gap makes two pieces of band along that wall: the mesh still covers exactly the shape.
+  expect(meshArea(wallCapFor(rectRoom, { ...none, openings: [opening(0, 1, 0.9, 0, 2.1)] }, 0.65)!)).toBeCloseTo(door, 4);
+});
+
+it('a window with its sill below the cut is a gap; one with the sill above the cut leaves the wall solid', () => {
+  const full = area(rectRoom, none);
+  expect(full - area(rectRoom, { ...none, openings: [opening(0, 1, 1.2, 0.4, 1.2)] })).toBeCloseTo(1.2 * T, 6); // sill 0.4 < cut 0.65
+  expect(area(rectRoom, { ...none, openings: [opening(0, 1, 1.2, 0.9, 1.2)] })).toBeCloseTo(full, 6); // sill 0.9 > cut 0.65
+  expect(opensAt({ sillHeight: 0.9, height: 1.2 }, 0.65)).toBe(false);
+  expect(opensAt({ sillHeight: 0, height: 0.4 }, 0.65)).toBe(false); // a low slot that ends under the cut
+  expect(opensAt({ sillHeight: 0, height: 2.1 }, 0.65)).toBe(true);
+});
+
+it('an opening that runs past the wall is clamped to it', () => {
+  const full = area(rectRoom, none);
+  expect(full - area(rectRoom, { ...none, openings: [opening(0, 3.5, 2, 0, 2.1)] })).toBeCloseTo(0.5 * T, 6);
+});
+
+it('an L-shaped room: the band follows the notch (perimeter x thickness, five convex corners, one concave)', () => {
+  const band = area(lRoom, none);
+  const perimeter = 4 + 2 + 2 + 2 + 2 + 4; // 16
+  // Five convex corners add a T x T square each, the concave one removes one.
+  expect(band).toBeCloseTo(perimeter * T + (5 - 1) * T * T, 6);
+  const mesh = wallCapFor(lRoom, none, 0.65)!;
+  expect(meshArea(mesh)).toBeCloseTo(band, 4);
+  // No band inside the notch's room: a point of the room's interior is not covered.
+  expect(coversPoint(mesh, 1, 1)).toBe(false);
+  expect(coversPoint(mesh, 4 + T / 2, 1)).toBe(true);
+});
+
+it('an interior wall the cut passes through is capped; a hanging wall above the cut is not; a door in it is a gap', () => {
+  const base = area(rectRoom, none);
+  const wallDoc: WallCapDoc = { ...none, structures: [wall('w1')] };
+  expect(area(rectRoom, wallDoc)).toBeCloseTo(base + 2 * 0.1, 6);
+  expect(area(rectRoom, { ...none, structures: [wall('w1', { drop: 0.5 })] })).toBeCloseTo(base, 6); // underside at 2.1 m
+  const door = { structureId: 'w1', offset: 0.5, width: 0.8, sillHeight: 0, height: 2.1 };
+  expect(area(rectRoom, { ...wallDoc, structureOpenings: [door] })).toBeCloseTo(base + (2 - 0.8) * 0.1, 6);
+  // A window of the interior wall above the cut leaves it solid.
+  expect(area(rectRoom, { ...wallDoc, structureOpenings: [{ ...door, sillHeight: 0.9, height: 1 }] })).toBeCloseTo(base + 2 * 0.1, 6);
+  // A column.
+  const column = { id: 'c1', kind: 'COLUMN', shape: 'RECT', x: 2, z: 1.5, width: 0.4, depth: 0.4, rotationY: 0 } as unknown as WallCapDoc['structures'][number];
+  expect(area(rectRoom, { ...none, structures: [column] })).toBeCloseTo(base + 0.16, 6);
+});
+
+it('nothing to cap: a cut at or above the top, no cut, too few walls', () => {
+  expect(wallCapShape(rectRoom, none, 2.6)).toEqual([]);
+  expect(wallCapShape(rectRoom, none, 0)).toEqual([]);
+  expect(wallCapShape({ walls: [], height: 2.6 }, none, 0.65)).toEqual([]);
+  expect(wallCapMesh([])).toBeNull();
+});
+
+/** True when a triangle of the mesh covers the point (x, z). */
+function coversPoint(m: MeshData, x: number, z: number): boolean {
+  const p = (i: number): [number, number] => [m.positions[i * 3]!, m.positions[i * 3 + 2]!];
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const [a, b, c] = [p(m.indices[i]!), p(m.indices[i + 1]!), p(m.indices[i + 2]!)];
+    const s = (u: [number, number], v: [number, number]) => (u[0] - x) * (v[1] - z) - (v[0] - x) * (u[1] - z);
+    const d = [s(a, b), s(b, c), s(c, a)];
+    if (d.every((v) => v >= -1e-9) || d.every((v) => v <= 1e-9)) return true;
+  }
+  return false;
+}

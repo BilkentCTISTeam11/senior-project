@@ -17,9 +17,10 @@ import type { HomeDetail } from './homes.api';
 import { overviewRooms } from './overviewHome';
 import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
-  initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
+  initialStage, lerpStageTarget, levelsByElevation, lowWallHeight, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
 } from './overviewStage';
+import { wallCapFor } from './wallCap';
 
 /**
  * P3-3e C6: the home overview (outside -> level -> room) as one three.js view. Controlled: `state` says where it is, a tap on a
@@ -34,6 +35,9 @@ const FACADE = '#dcdad5';
 const WINDOW = '#4b5a66';
 const DOOR = '#2b3640';
 const GROUND = '#e4e1d9';
+/** The wall tone (as `HOME_BAKE_COLORS.wall`) and how much darker the cap on a cut wall is, so the cut reads as a wall top. */
+const WALL_TONE = '#dcdad5';
+const CAP_DARKEN = 0.85;
 /** A press that moved less than this many pixels is a tap (the dollhouse's floor pick uses the same). */
 const TAP_DELTA = 4;
 /** The click of a press that stopped a move is ignored when it comes within this many ms. */
@@ -120,6 +124,39 @@ function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[])
     v.outdoor = keep(plain(l.outdoor));
   }
   return { levels, ground: keep(shell.ground ? plain(shell.ground) : null), unplaced: shell.unplaced, all };
+}
+
+/** The solid top laid on the cut walls of one room: its geometry (built once) and its own material (a room can be dimmed alone). */
+interface WallCapVisual {
+  geo: BufferGeometry;
+  mat: MeshStandardMaterial;
+}
+
+/** The wall tone darkened in sRGB (a darkening of the linear value would barely show). */
+function capColor(): Color {
+  const rgb = { r: 0, g: 0, b: 0 };
+  new Color(WALL_TONE).getRGB(rgb, SRGBColorSpace);
+  return new Color().setRGB(rgb.r * CAP_DARKEN, rgb.g * CAP_DARKEN, rgb.b * CAP_DARKEN, SRGBColorSpace);
+}
+
+/**
+ * The wall caps of the drawn rooms (P3-3e §9): per room one flat mesh of the wall cross-section at the low cut, built once per room
+ * geometry. Rooms with nothing to cap (no band, a full-height room) are left out. The scene moves each mesh to the animated cut.
+ */
+function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]): Map<string, WallCapVisual> {
+  const caps = new Map<string, WallCapVisual>();
+  for (const room of rooms) {
+    const doc = home.spaces.find((s) => s.id === room.spaceId)?.room;
+    if (!doc) continue;
+    const mesh = wallCapFor(room, { openings: doc.openings, structures: doc.structures, structureOpenings: doc.structureOpenings }, lowWallHeight(room.height));
+    const geo = mesh ? plain(mesh) : null;
+    if (!geo) continue;
+    const mat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
+    mat.userData.noClip = true; // it sits on the plane that clips the walls
+    mat.userData.wallCap = true;
+    caps.set(room.spaceId, { geo, mat });
+  }
+  return caps;
 }
 
 function levelMaterials(): LevelMaterials {
@@ -264,6 +301,8 @@ interface SceneProps {
   renderLevel: string | null;
   renderRooms: DollhouseRoomGeometry[];
   geos: Map<string, RoomGeos>;
+  /** The wall caps of the drawn rooms, by space id. */
+  caps: Map<string, WallCapVisual>;
   labels: LabelData[];
   labelEls: MutableRefObject<Map<string, HTMLElement>>;
   overlayRef: RefObject<HTMLDivElement | null>;
@@ -438,6 +477,12 @@ function Scene(props: SceneProps) {
         // the stairs have their own materials and never get this plane.
         const cut = roomCutPlane(cutPlanes.current, room.spaceId, tg.wallCut[room.spaceId], room.transform.y + room.height, s.offsetY);
         if (o) look(o, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0), cut });
+        // The cap sits on the cut: shown only while the walls are cut, and at the (animated) cut height in the room's frame.
+        const cap = objects.current.get(`cap:${room.spaceId}`);
+        if (cap) {
+          cap.visible = cut !== null;
+          if (cut !== null && cap.position) cap.position.y = (tg.wallCut[room.spaceId] ?? 0) - room.transform.y;
+        }
       }
     });
     const levelShown = (id: string) => {
@@ -516,7 +561,7 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevel, props.renderRooms, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevel, props.renderRooms, props.caps, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
 
   // The canvas was resized or rotated: the labels and the scale bar are placed from the size, so redo them.
   useLayoutEffect(() => {
@@ -640,9 +685,15 @@ function Scene(props: SceneProps) {
             )}
             {drawn && p.renderRooms.map((room) => {
               const g = p.geos.get(room.spaceId);
+              const cap = p.caps.get(room.spaceId);
               return g ? (
                 <group key={room.spaceId} name={`room-${room.spaceId}`} ref={reg(`room:${room.spaceId}`)}>
                   <RoomMesh room={room} geos={g} selected={false} highlight={null} onSelect={roomPick} registry={registry} />
+                  {cap && (
+                    <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
+                      <mesh name={`wall-cap-${room.spaceId}`} ref={reg(`cap:${room.spaceId}`)} geometry={cap.geo} material={cap.mat} visible={false} />
+                    </group>
+                  )}
                 </group>
               ) : null;
             })}
@@ -865,6 +916,9 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const renderRooms = useMemo(() => (renderLevel ? dollhouse.rooms.filter((r) => r.levelId === renderLevel) : []), [dollhouse, renderLevel]);
   const geos = useMemo(() => new Map(renderRooms.map((r) => [r.spaceId, buildGeos(r)])), [renderRooms]);
   useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
+  // The solid tops of the cut walls, one per drawn room (built with the room geometry, freed with it).
+  const caps = useMemo(() => buildWallCaps(home, renderRooms), [home, renderRooms]);
+  useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
 
   // Labels (level and room stages): the room's name (else its type) and net floor area at the room's label point.
   const fmtArea = useCallback((n: number) => new Intl.NumberFormat(i18n?.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n), [i18n?.resolvedLanguage]);
@@ -939,6 +993,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               renderLevel={renderLevel}
               renderRooms={renderRooms}
               geos={geos}
+              caps={caps}
               labels={labels}
               labelEls={labelEls}
               overlayRef={overlayRef}
