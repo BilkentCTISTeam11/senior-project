@@ -89,7 +89,6 @@ const isBare = ([r, g, b]: number[]) => Math.abs(r! - g!) < 6 && Math.abs(g! - b
 
 test('20b flake: the evidence phase on its own', async ({ page }, info) => {
   test.setTimeout(240_000);
-  const events: string[] = [];
   const headers = await freshUser(page);
   const room = (await (await page.request.post('/api/v1/rooms/rect', { headers, data: { name: 'CV220 flake', width: 6, depth: 5, ceilingHeight: 2.7 } })).json()) as { id: string };
   const design = (await (await page.request.post('/api/v1/designs', { headers, data: { roomId: room.id, name: 'CV220 flake' } })).json()) as { id: string };
