@@ -41,6 +41,33 @@ describe('slideSpecOf', () => {
   });
 });
 
+describe('slidePose: face 0 and face 1 of an interior wall (CV2-16g1b-1c mirror matrix)', () => {
+  it('face 1 mirrors once more in its own frame: mirror = (side != authored) XOR face 1; the along-wall mirror and every other number are unchanged', () => {
+    const table: Record<string, [boolean, boolean]> = {};
+    for (const face of [0, 1] as const)
+      for (const side of ['LEFT', 'RIGHT'] as const) {
+        const pose = slidePose(`${face === 0 ? 'INWARD' : 'OUTWARD'}_${side}`, true, spec('SURFACE'), face);
+        table[`${face}/${side}`] = [pose.mirror, pose.alongMirror];
+        expect(pose.face).toBe(face);
+        expect(pose.travel).toBeCloseTo(0.95);
+        expect(pose.open).toBe(true);
+        expect(pose.anchorZ).toBeCloseTo(-0.05);
+      }
+    // authored stack-left: LEFT is unmirrored on face 0 and mirrored on face 1 (its +x is -along); RIGHT the other way round
+    expect(table).toEqual({ '0/LEFT': [false, false], '0/RIGHT': [true, true], '1/LEFT': [true, false], '1/RIGHT': [false, true] });
+  });
+  it('follows the stack hint like face 0 (an authored stack-right model flips both)', () => {
+    expect(slidePose('OUTWARD_RIGHT', false, spec('SURFACE', { stackHint: 'RIGHT' }), 1)).toMatchObject({ mirror: true, alongMirror: false });
+    expect(slidePose('OUTWARD_LEFT', false, spec('SURFACE', { stackHint: 'RIGHT' }), 1)).toMatchObject({ mirror: false, alongMirror: true });
+  });
+  it('the face defaults to 0 and openingProductPose passes it on; hinged poses have no face', () => {
+    expect(slidePose('INWARD_RIGHT', false, spec('SURFACE'))).toMatchObject({ face: 0, mirror: true, alongMirror: true });
+    expect(openingProductPose('OUTWARD_LEFT', false, 0.9, 'DOOR', spec('SURFACE'), 1)).toMatchObject({ face: 1, mirror: true });
+    expect(openingProductPose('OUTWARD_LEFT', false, 0.9, 'DOOR', spec('SURFACE'))).toMatchObject({ face: 0, mirror: false });
+    expect(openingProductPose('OUTWARD_LEFT', true, 0.9)).not.toHaveProperty('face');
+  });
+});
+
 describe('slidePose (the three modes)', () => {
   it('never pivots or rotates: a slide product returns a slide pose with no hinge and no angle', () => {
     for (const kind of ['SURFACE', 'POCKET', 'IN_FRAME'] as const)

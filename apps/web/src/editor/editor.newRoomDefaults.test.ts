@@ -10,6 +10,7 @@ import {
   DEFAULT_WALL_SURFACE_PRODUCT_ID,
   defaultSpotLayout,
 } from '@keyif/scene-engine';
+import { effectiveFit } from '@keyif/scene-engine';
 import { emptyScene, type RoomDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { chooseDefaultDoor, NEW_ROOM_DEFAULT_SOURCES, newRoomDefaultsEligible, openingFitContext, usableDefaultDoor, usableSurfaceDefault } from './newRoomDefaults';
@@ -205,5 +206,25 @@ describe('openingFitContext', () => {
     };
     const ctx = openingFitContext(interior as never, interior.structureOpenings[0]!);
     expect(ctx).toMatchObject({ wallLength: 3, wallDepth: 0.2, ceilingHeight: base.ceilingHeight });
+    // CV2-16g1b-1c: only an interior wall (two faces) says so; an outer-wall context has no such key (its shape is unchanged)
+    expect(ctx.interiorWall).toBe(true);
+    expect(openingFitContext(base as never, base.openings[0]!)).not.toHaveProperty('interiorWall');
+  });
+  it('with it, the fit of a barn keeps OUTWARD on an interior wall and normalises it to INWARD on an outer wall (CV2-16g1b-1c)', () => {
+    const barn = { openingType: 'DOOR' as const, operation: 'SLIDING' as const, slideMode: 'SURFACE' as const, clearWidth: 0.9, clearHeight: 2.1, stackHint: 'LEFT' as const };
+    const leaf = { width: 1, height: 2.2 };
+    const hole = { type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1.03 };
+    const outerOpening = { id: 'o', wallIndex: 0, ...hole, swing: 'OUTWARD_RIGHT' as const };
+    const base = { ...room, openings: [outerOpening] };
+    expect(effectiveFit(barn, leaf, outerOpening, openingFitContext(base as never, outerOpening)).patch).toMatchObject({ swing: 'INWARD_RIGHT' });
+    const inner = { id: 'sd', structureId: 'iw', ...hole, swing: 'OUTWARD_RIGHT' as const };
+    const interior = {
+      ...base,
+      structures: [{ id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 2, width: 3, depth: 0.2, rotationY: 0 }],
+      structureOpenings: [inner],
+    };
+    // the hole is exact and the face is kept: nothing to change
+    expect(effectiveFit(barn, leaf, inner, openingFitContext(interior as never, inner)).patch).toBeNull();
+    expect(effectiveFit(barn, leaf, { ...inner, swing: 'NONE' }, openingFitContext(interior as never, inner)).patch).toMatchObject({ swing: 'INWARD_LEFT' });
   });
 });

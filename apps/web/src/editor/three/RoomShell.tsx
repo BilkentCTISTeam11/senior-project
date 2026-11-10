@@ -19,6 +19,7 @@ import {
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
+  slideFaceOf,
   swingArc,
   structureBaseboards,
   CURTAIN_RAIL_STANDOFF,
@@ -206,6 +207,7 @@ export function openingProductPose(
   width: number,
   type: string | undefined,
   slide: SlideProductSpec,
+  face?: 0 | 1,
 ): SlidePose;
 export function openingProductPose(
   swingIn: string | undefined,
@@ -213,8 +215,9 @@ export function openingProductPose(
   width: number,
   type: string = 'DOOR',
   slide?: SlideProductSpec | null,
+  face: 0 | 1 = 0,
 ): { hingeX: number; angle: number; mirror: boolean } | SlidePose {
-  if (slide) return slidePose(swingIn, open, slide);
+  if (slide) return slidePose(swingIn, open, slide, face);
   const swing = swingIn ?? 'NONE';
   const rightHinged = swing.endsWith('RIGHT');
   // Only door models are modelled hinge-left and mirrored for a right swing; a window product is never mirrored.
@@ -244,12 +247,18 @@ export function OpeningProduct({
   wallThickness = WALL_THICKNESS,
   leaf = {},
   slide = null,
+  face = 0,
 }: {
   opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
   /** CV2-16g1b-1b-render: set for a SLIDING product with a `slideMode` (`slideSpecOf`): it slides instead of pivoting. */
   slide?: SlideProductSpec | null;
+  /**
+   * CV2-16g1b-1c: the interior-wall face this product is drawn in (`slideFaceOf`; the caller puts the group in that face's frame). Only a slide
+   * product reads it: the frame of face 1 runs against the wall's along axis, so the model mirrors once more (`slidePose`).
+   */
+  face?: 0 | 1;
   /** The product's outer depth; kept for callers, no longer used for placement (the model is z-centred). */
   depth?: number;
   wallThickness?: number;
@@ -260,9 +269,10 @@ export function OpeningProduct({
   // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
-  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide) : null;
+  const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide, face) : null;
   const swingPosed = slidePosed ? null : openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
-  const mirror = (slidePosed ?? swingPosed!).mirror;
+  // The glass bounds are reported in the wall's along frame (face 0's x), so a face-1 slide product uses its along mirror, not the face-frame one.
+  const mirror = slidePosed ? slidePosed.alongMirror : swingPosed!.mirror;
   const designId = useEditorStore((s) => s.designId);
   const unregisterGlass = useRef<(() => void) | null>(null);
   const onGlass = useCallback(
@@ -1627,13 +1637,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               position={[0, 0, -host.depth / 2]}
             />
           );
-          if (fitted?.glbUrl && o.id !== draftOpeningId)
-            return side === 0 ? (
-              <group key={`${o.id}-product`} position={position} rotation={rotation}>
-                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slideSpecOf(fitted.product)} />
+          if (fitted?.glbUrl && o.id !== draftOpeningId) {
+            // CV2-16g1b-1c: a SURFACE door hangs on face 1 for OUTWARD_* (`slideFaceOf`); every other product, as before, on face 0. LEFT/RIGHT is
+            // seen from face 0 on both (the model mirrors once more in face 1's frame, `slidePose`). The selection outline stays on face 0.
+            const slide = slideSpecOf(fitted.product);
+            const productFace = slide ? slideFaceOf(o.swing, slide.mode, true) : 0;
+            if (side === productFace)
+              return (
+                <group key={`${o.id}-product`} position={position} rotation={rotation}>
+                  <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} slide={slide} face={productFace} />
+                  {outline}
+                </group>
+              );
+            return outline ? (
+              <group key={`${o.id}-outline`} position={position} rotation={rotation}>
                 {outline}
               </group>
             ) : null;
+          }
           return (
             <group key={`${o.id}-${side}`} position={position} rotation={rotation}>
               {/* 55-B: the first face's leaf turns (INWARD toward it, OUTWARD through the wall to the

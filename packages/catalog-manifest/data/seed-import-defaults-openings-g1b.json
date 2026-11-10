@@ -1,0 +1,56 @@
+{
+  "leaves": {
+    "kapi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 35000,
+        "min": 9000
+      },
+      "priceUnit": "PIECE"
+    },
+    "pencere": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 9000,
+        "min": 3000
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative piece prices (TRY, incl. rail and fittings for the barn, incl. kaset for the pocket door, incl. frame for the PVC sürme) for the CV2-16g1b sliding door delta (21 assets: 9 barn, 3 pocket, 9 sürme), decided by the owner on 2026-11-09 (docs/tasks/catalog/CV2-16g1b-sliding-doors.md sections 3 and 11; the sürme is about 6,000 TRY/m2 with the g2a colour premiums, rounded to 50). The kapi band is widened to 9000-35000 here (the g1a overlay keeps 4000-12000); the pencere leaf is carried unchanged from the g1a overlay because every overlay names both leaves (no window is in this set). Own file and pin per registered set (OPENING_SETS.g1b.defaultsFile / defaultsSha256); the g1a, g2a and g3a overlays and the shared seed-import-defaults*.json files are untouched. productPrices is keyed by modelId (the sources file `name`); each price is a multiple of 50 inside the band and strictly increases with the width inside a type x look family; the delta verifier refuses a missing or extra key.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "kapi-barn-camli-100": 13500,
+    "kapi-barn-camli-80": 11500,
+    "kapi-barn-camli-90": 12500,
+    "kapi-barn-citali-100": 11500,
+    "kapi-barn-citali-80": 9500,
+    "kapi-barn-citali-90": 10500,
+    "kapi-barn-lake-100": 12000,
+    "kapi-barn-lake-80": 10000,
+    "kapi-barn-lake-90": 11000,
+    "kapi-cep-lake-100": 16500,
+    "kapi-cep-lake-80": 14500,
+    "kapi-cep-lake-90": 15500,
+    "kapi-surme-altin-mese-150x220": 24000,
+    "kapi-surme-altin-mese-180x220": 28800,
+    "kapi-surme-altin-mese-210x220": 33600,
+    "kapi-surme-antrasit-150x220": 23000,
+    "kapi-surme-antrasit-180x220": 27600,
+    "kapi-surme-antrasit-210x220": 32200,
+    "kapi-surme-beyaz-150x220": 20000,
+    "kapi-surme-beyaz-180x220": 24000,
+    "kapi-surme-beyaz-210x220": 28000
+  },
+  "revision": "cv2-16g1b-sliding-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": ["renoda-fixture"]
+    }
+  ]
+}

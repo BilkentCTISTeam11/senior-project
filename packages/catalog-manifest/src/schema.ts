@@ -138,6 +138,23 @@ export const AssetFactsSchema = z.strictObject({
   materialNames: z.array(z.string().max(256)).max(256).optional(),
   primitiveMaterialNames: z.array(z.string().max(256)).max(256).optional(),
   glassPrimitiveCount: z.number().int().nonnegative().safe().optional(),
+  /**
+   * CV2-16g1b: the glTF NODES of the file (real node names in file order, not de-duplicated mesh names), measured only when the loader asks for it (a set with a
+   * node contract, g1b): `mesh` is the node's mesh name (`null` without one), `identity` is true when the node is a scene root with no translation, rotation
+   * or scale, and `min`/`max` are the node's WORLD bounds. Optional, absent for every other set, so no pinned manifest changes.
+   */
+  nodeFacts: z
+    .array(
+      z.strictObject({
+        name: z.string().max(256),
+        mesh: z.string().max(256).nullable(),
+        identity: z.boolean(),
+        min: VectorSchema,
+        max: VectorSchema,
+      }),
+    )
+    .max(64)
+    .optional(),
 });
 export type AssetFacts = z.infer<typeof AssetFactsSchema>;
 /** CV2-05a5 C4: the only missing-mobile reasons that may defer the mobile role to the worker. */
