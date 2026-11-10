@@ -5356,6 +5356,10 @@
       },
       "HomeSpaceResponse": {
         "properties": {
+          "captureManaged": {
+            "description": "true while scans place this space; false once the user placed it by hand",
+            "type": "boolean"
+          },
           "elevation": {
             "description": "Floor offset relative to the level, metres",
             "type": "number"
@@ -5423,6 +5427,7 @@
           "rotationY",
           "elevation",
           "placed",
+          "captureManaged",
           "scanPose",
           "room"
         ],

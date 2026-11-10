@@ -6457,6 +6457,8 @@ export interface components {
             sortOrder: number;
         };
         HomeSpaceResponse: {
+            /** @description true while scans place this space; false once the user placed it by hand */
+            captureManaged: boolean;
             /** @description Floor offset relative to the level, metres */
             elevation: number;
             id: string;
