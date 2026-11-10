@@ -5,8 +5,7 @@ import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { pointInPolygon } from '../polygon';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
-import { solveLayout } from './coffeeFront';
-import { seatingArchetypes, withSeatingArchetype } from './seatingArchetypes';
+import { seatingArchetypes, type SeatingCandidate } from './seatingArchetypes';
 import { layoutUnreachableOpenings } from './solve';
 import type { LayoutInput } from './types';
 
@@ -23,14 +22,29 @@ function inputOf(ids?: string[]): LayoutInput {
   };
 }
 
+const sceneOf = (input: LayoutInput, candidate: SeatingCandidate) => ({
+  ...input.scene, items: [...input.scene.items.filter((i) => !input.requests.some((r) => r.itemId === i.id)), ...candidate.items],
+});
+
 describe('AI-27b deterministic seating archetypes', () => {
   it('golden: a U around the table, on the TV axis, front legs on the actual rug, a clear door/window path', () => {
     const input = inputOf(), before = JSON.stringify(input.scene);
-    const candidate = seatingArchetypes(input)[0];
+    const candidates = seatingArchetypes(input);
+    const candidate = candidates[0];
+    expect(candidates.length).toBeGreaterThanOrEqual(5);
+    expect(candidates.length).toBeLessThanOrEqual(16);
+    for (const c of candidates.slice(0, 5)) {
+      expect(validateScene(input.room, sceneOf(input, c), input.products).ok).toBe(true);
+      expect(c.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
+    }
     expect(candidate).toBeDefined();
-    expect(['U', 'U-open']).toContain(candidate!.archetype);
+    expect(candidate!.archetype).toBe('U-open');
+    expect(candidate!.wallIndex).toBe(0);
     const items = new Map(candidate!.items.map((i) => [i.id, i]));
     const tv = items.get('tvstand')!, coffee = items.get('coffee')!, rug = items.get('rug')!;
+    expect(items.get('sofa')!.rotationY).toBeCloseTo(Math.PI / 2);
+    expect(items.get('wing')!.rotationY).toBeCloseTo(-Math.PI / 2);
+    expect(items.get('loveseat')!.rotationY).toBeCloseTo(Math.PI);
     const wall = input.room.floorPolygon[candidate!.wallIndex]!;
     const normal = [Math.sin(tv.rotationY), Math.cos(tv.rotationY)];
     const tangent = [normal[1]!, -normal[0]!];
@@ -41,8 +55,8 @@ describe('AI-27b deterministic seating archetypes', () => {
       const seat = items.get(id)!, angle = placedItemRotationY(seat, input.room.floorPolygon);
       const dx = coffee.position.x - seat.position.x, dz = coffee.position.z - seat.position.z;
       expect((dx * Math.sin(angle) + dz * Math.cos(angle)) / Math.hypot(dx, dz)).toBeGreaterThan(0.99);
-      expect(polygonDistance(shape(id), shape('coffee'))).toBeGreaterThanOrEqual(0.35 - 1e-6);
-      expect(polygonDistance(shape(id), shape('coffee'))).toBeLessThanOrEqual(0.5 + 1e-6);
+      expect(polygonDistance(shape(id), shape('coffee'))).toBeGreaterThanOrEqual(0.4 - 1e-6);
+      expect(polygonDistance(shape(id), shape('coffee'))).toBeLessThanOrEqual(0.45 + 1e-6);
       const dims = input.products.get(id)!;
       for (const arm of [-0.35, 0.35]) expect(pointInPolygon([
         seat.position.x + Math.sin(angle) * (dims.depth / 2 - 0.1) + Math.cos(angle) * dims.width * arm,
@@ -50,11 +64,10 @@ describe('AI-27b deterministic seating archetypes', () => {
       ], shape('rug'))).toBe(true);
     }
     for (const item of candidate!.items) expect(Math.sin(item.rotationY * 2)).toBeCloseTo(0, 7);
-    const seeded = withSeatingArchetype(input, candidate!);
-    expect(validateScene(input.room, seeded.scene, input.products).ok).toBe(true);
-    expect(layoutUnreachableOpenings(input, seeded.scene)).toEqual([]);
+    const scene = sceneOf(input, candidate!);
+    expect(validateScene(input.room, scene, input.products).ok).toBe(true);
+    expect(layoutUnreachableOpenings(input, scene)).toEqual([]);
     expect(candidate!.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
-    expect(seeded.requests).toHaveLength(0);
     expect(JSON.stringify(input.scene)).toBe(before);
     expect(seatingArchetypes(input)[0]).toEqual(candidate);
     // Enumeration order cannot depend on catalogue or request insertion order.
@@ -77,17 +90,17 @@ describe('AI-27b deterministic seating archetypes', () => {
     const candidate = seatingArchetypes(input)[0];
     expect(candidate?.archetype).toBe('single');
     expect(candidate!.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
-    expect(validateScene(input.room, withSeatingArchetype(input, candidate!).scene, input.products).ok).toBe(true);
+    expect(validateScene(input.room, sceneOf(input, candidate!), input.products).ok).toBe(true);
   });
 
-  it('a fixed focal is preserved; only remaining requests go through the general solver', () => {
+  it('a fixed focal is preserved by the pure generator', () => {
     const input = inputOf(['sofa', 'coffee', 'tvstand']);
     input.requests = input.requests.filter((r) => r.itemId !== 'tvstand');
     input.relations = { items: [{ item: 'sofa' }, { item: 'coffee' }] };
     const candidate = seatingArchetypes(input)[0]!;
-    const seeded = withSeatingArchetype(input, candidate);
-    expect(seeded.scene.items.find((i) => i.id === 'tvstand')).toEqual(input.scene.items.find((i) => i.id === 'tvstand'));
-    expect(solveLayout(seeded).validation.ok).toBe(true);
+    const scene = sceneOf(input, candidate);
+    expect(scene.items.find((i) => i.id === 'tvstand')).toEqual(input.scene.items.find((i) => i.id === 'tvstand'));
+    expect(validateScene(input.room, scene, input.products).ok).toBe(true);
   });
 
   it('no focal: pure generator can use a wall/view; the proposal gate requires a real focal', () => {

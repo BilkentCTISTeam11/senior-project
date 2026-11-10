@@ -1,13 +1,13 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from '../capturedEdits';
 import { defaultWallMountHeight } from '../mountRules';
-import { aabbOf, convexPolygonsOverlap, doorSwingPolygon, footprintCorners, placedItemRotationY } from '../geometry';
+import { aabbOf, convexPolygonsOverlap, doorSwingPolygon, footprintCorners, footprintInsidePolygon, placedItemRotationY } from '../geometry';
 import { pointInPolygon, signedArea, validatePolygon, wallsOf, type WallSegment } from '../polygon';
-import { footprintOf, slidingDoorIds, validateScene, type ProductDims } from '../validation';
+import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { detectGroups } from './groups';
 import { LayoutRelationsSchema } from './relations';
-import { layoutFloorObstacles } from './solve';
+import { structureCorners } from '../structures';
 import type { LayoutInput } from './types';
 
 export type SeatingArchetype = 'U' | 'U-open' | 'L' | 'facing' | 'single';
@@ -22,7 +22,7 @@ export interface SeatingCandidate {
 }
 export interface SeatingOptions {
   hint?: SeatingArchetype;
-  /** The proposal pipeline requires a real focal; the pure generator also supports a wall/window view. */
+  /** Require a real focal instead of falling back to a free wall or window view. */
   requireFocal?: boolean;
 }
 interface Member { id: string; dims: ProductDims; item: PlacedItem }
@@ -106,7 +106,7 @@ function focalCandidates(input: LayoutInput, members: Member[], options: Seating
         }, rotationY: placedItemRotationY(child.item, input.room.floorPolygon) + delta });
       }
       result.push({ wall, point, angle, items, screen: screen === undefined ? undefined : screen / 0.87,
-        preference: Math.abs(depth - m.dims.depth / 2) < 0.15 && along >= 0 && along <= wall.length ? 0 : 0.5 });
+        preference: Math.abs(depth - m.dims.depth / 2) < 0.15 && along >= 0 && along <= wall.length ? 0 : 8 });
     }
   }
   // Captured fireplaces remain obstacles, and their centre supplies the axis. No fabricated catalogue category.
@@ -146,7 +146,7 @@ function formations(seats: Member[]): Formation[] {
   return [];
 }
 
-/** Pure, bounded enumeration. It never edits the input, changes a SKU's dimensions or calls the general solver. */
+/** Pure, bounded enumeration of the best 16 candidates. Never edits input, resizes SKUs or calls the general solver. */
 export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = {}): SeatingCandidate[] {
   if (input.room.floorPolygon.length > 64 || validatePolygon(input.room.floorPolygon).length || signedArea(input.room.floorPolygon) <= 0) return [];
   if (input.requests.length > 64 || new Set(input.requests.map((r) => r.itemId)).size !== input.requests.length) return [];
@@ -174,7 +174,7 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
   const widths = [0.9, 0.8, 0.7, 0.6];
   // The main path must reach beyond the door swing into the room, not just connect nearby openings.
   const grids = widths.map((width) => createWalkwayGrid(input.room.floorPolygon, input.room.openings, width, 1.2));
-  const accepted: SeatingCandidate[] = [];
+  const proposed: SeatingCandidate[] = [];
   const roomBox = aabbOf(input.room.floorPolygon);
   if (Math.ceil((roomBox.maxX - roomBox.minX) / 0.1) * Math.ceil((roomBox.maxZ - roomBox.minZ) / 0.1) > 250_000) return [];
   const walls = wallsOf(input.room.floorPolygon);
@@ -185,6 +185,30 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
     const hinge = arc[0]!, factor = (opening.width + 0.05) / opening.width;
     return [arc.map((p): Vec2 => [hinge[0] + (p[0] - hinge[0]) * factor, hinge[1] + (p[1] - hinge[1]) * factor])];
   });
+  // Share geometry across mirrored formations and slides. Full scene validation and raster work
+  // happen only after cheap geometric rejection and score ordering, never in the enumeration loop.
+  const shapes = new Map<string, Vec2[]>();
+  const shapeOf = (item: PlacedItem): Vec2[] => {
+    const key = `${item.id}:${item.position.x}:${item.position.z}:${item.rotationY}`;
+    let shape = shapes.get(key);
+    if (!shape) { shape = corners(input, item); shapes.set(key, shape); }
+    return shape;
+  };
+  const isSolid = (item: PlacedItem) => item.anchor === 'FLOOR' && input.products.get(item.productId)?.categorySlug !== 'hali';
+  if (fixed.some((item) => !input.products.has(item.productId))) return [];
+  const stationary = [
+    ...fixed.filter(isSolid).map(shapeOf),
+    ...effectiveCapturedObjects(input.room, input.scene).filter(isCapturedFloorObstacle).map((c) => footprintCorners({
+      cx: c.position.x, cz: c.position.z, width: c.width, depth: c.depth, rotationY: c.rotationY,
+    })),
+    ...(input.room.structures ?? []).map(structureCorners),
+  ];
+  const fits = (items: PlacedItem[]) => {
+    if (items.some((item) => !footprintInsidePolygon(shapeOf(item), input.room.floorPolygon))) return false;
+    const solid = items.filter(isSolid).map(shapeOf);
+    return solid.every((shape, i) => !stationary.some((other) => convexPolygonsOverlap(shape, other))
+      && !solid.slice(i + 1).some((other) => convexPolygonsOverlap(shape, other)));
+  };
   const maxSlide = Math.min(8, Math.hypot(roomBox.maxX - roomBox.minX, roomBox.maxZ - roomBox.minZ));
   for (const focal of focalCandidates(input, members, options)) for (const formation of formations(seats)) {
     // Rotate the catalogue table/rug independently by quarter turns: the owner's narrow rug needs its long side along the axis.
@@ -197,15 +221,19 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
           origin[0] + focal.wall.dir[0] * x + focal.wall.inwardNormal[0] * z,
           origin[1] + focal.wall.dir[1] * x + focal.wall.inwardNormal[1] * z,
         ];
+        // Keep both side seats on one conversation line. Long sofas would clip the
+        // far sofa's corners if all three centres were aligned exactly with the table.
+        const sideWidth = Math.max(formation.left?.dims.width ?? 0, formation.right?.dims.width ?? 0);
+        const sideZ = formation.far ? Math.min(0, hz + gap - sideWidth / 2 - 0.05) : 0;
         const placedSeats: PlacedItem[] = [];
         if (formation.far) placedSeats.push(pose(formation.far, local(0, hz + gap + formation.far.dims.depth / 2), focal.angle + Math.PI));
-        if (formation.left) placedSeats.push(pose(formation.left, local(-hx - gap - formation.left.dims.depth / 2, 0), angleOf(focal.wall.dir)));
-        if (formation.right) placedSeats.push(pose(formation.right, local(hx + gap + formation.right.dims.depth / 2, 0), angleOf([-focal.wall.dir[0], -focal.wall.dir[1]])));
+        if (formation.left) placedSeats.push(pose(formation.left, local(-hx - gap - formation.left.dims.depth / 2, sideZ), angleOf(focal.wall.dir)));
+        if (formation.right) placedSeats.push(pose(formation.right, local(hx + gap + formation.right.dims.depth / 2, sideZ), angleOf([-focal.wall.dir[0], -focal.wall.dir[1]])));
         const items = [...focal.items, ...placedSeats];
         if (table) items.push(pose(table, origin, focal.angle + tableTurn));
         if (rug) {
           const rugItem = pose(rug, origin, focal.angle + rugTurn);
-          const rugShape = corners(input, rugItem);
+          const rugShape = shapeOf(rugItem);
           // Front leg points, inset 10 cm from the seat front and 15% from each arm. No catalogue resizing.
           if (!placedSeats.every((seat) => {
             const d = input.products.get(seat.productId)!, angle = seat.rotationY;
@@ -214,7 +242,7 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
               seat.position.z + Math.cos(angle) * (d.depth / 2 - 0.1) - Math.sin(angle) * d.width * arm,
             ], rugShape));
           })) continue;
-          const footprint = aabbOf([...placedSeats.flatMap((s) => corners(input, s)), ...(table ? corners(input, items.find((i) => i.id === table.id)!) : [])]);
+          const footprint = aabbOf([...placedSeats.flatMap((s) => shapeOf(s)), ...(table ? shapeOf(items.find((i) => i.id === table.id)!) : [])]);
           const rb = aabbOf(rugShape);
           if (rb.maxX - rb.minX > footprint.maxX - footprint.minX + 0.3 || rb.maxZ - rb.minZ > footprint.maxZ - footprint.minZ + 0.3) continue;
           items.push(rugItem);
@@ -228,8 +256,7 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
             const d = input.products.get(seat.productId)!, angle = seat.rotationY;
             const offset = (d.width + side.dims.width) / 2 + 0.05;
             const candidate = pose(side, [seat.position.x + sign * Math.cos(angle) * offset, seat.position.z - sign * Math.sin(angle) * offset], angle);
-            const trial = { ...input.scene, items: [...fixed, ...items, candidate] };
-            if (validateScene(input.room, trial, input.products, { skipWalkway: true }).ok) chosen = candidate;
+            if (fits([...items, candidate])) chosen = candidate;
           }
           if (!chosen) { sideFailed = true; break; }
           items.push(chosen);
@@ -237,9 +264,9 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
         if (sideFailed) continue;
         const scene: SceneDocument = { ...input.scene, items: [...fixed, ...items] };
         if (items.some((item) => Math.abs(Math.sin(placedItemRotationY(item, input.room.floorPolygon) * 2)) > 1e-6)) continue;
-        if (!validateScene(input.room, scene, input.products, { skipWalkway: true }).ok) continue;
+        if (!fits(items)) continue;
         if (scene.items.some((item) => item.anchor === 'FLOOR' && input.products.get(item.productId)?.categorySlug !== 'hali'
-          && doorArcs.some((arc) => convexPolygonsOverlap(corners(input, item), arc)))) continue;
+          && doorArcs.some((arc) => convexPolygonsOverlap(shapeOf(item), arc)))) continue;
         let windowPenalty = 0, windowBlocked = false;
         for (const opening of input.room.openings.filter((o) => o.type === 'WINDOW')) {
           const wall = walls[opening.wallIndex];
@@ -250,7 +277,7 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
           };
           const access = windowZone(0.3, 0.2), light = windowZone(0.9, 0.3);
           for (const item of scene.items.filter((i) => i.anchor === 'FLOOR' && input.products.get(i.productId)?.categorySlug !== 'hali')) {
-            const shape = corners(input, item);
+            const shape = shapeOf(item);
             const dims = input.products.get(item.productId)!;
             if (convexPolygonsOverlap(shape, access)) windowBlocked = true;
             if (!convexPolygonsOverlap(shape, light)) continue;
@@ -259,13 +286,6 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
           }
         }
         if (windowBlocked) continue;
-        const obstacles = layoutFloorObstacles(input, scene);
-        const width = widths.find((_, i) => {
-          const grid = grids[i]!, mask = grid.freeMask();
-          for (const obstacle of obstacles) for (const cell of grid.obstacleCells(obstacle)) mask[cell] = 0;
-          return grid.unreachable(mask).length === 0;
-        });
-        if (width === undefined) continue;
         const far = formation.far && placedSeats.find((i) => i.id === formation.far!.id);
         const distance = far ? Math.hypot(far.position.x - focal.point[0], far.position.z - focal.point[1]) : slide;
         if (focal.screen && (distance < 1.2 * focal.screen || distance > 3.5 * focal.screen)) continue;
@@ -275,21 +295,45 @@ export function seatingArchetypes(input: LayoutInput, options: SeatingOptions = 
           const d = input.products.get(item.productId)!;
           return sum + dot([item.position.x - origin[0], item.position.z - origin[1]], focal.wall.dir) * d.width * d.depth;
         }, 0);
-        accepted.push({ archetype: formation.archetype, items, focal: focal.point, wallIndex: focal.wall.index, walkwayWidthM: width,
-          score: (0.9 - width) * 10 + distancePenalty + Math.abs(symmetry) * 0.1 + windowPenalty + focal.preference
-            + (formation.far === seats[0] ? 0 : 0.1)
+        // Two sofas plus a chair: keep the main sofa and chair opposite each other,
+        // with the smaller sofa at the far end (the owner's U-open composition).
+        const sofas = seats.filter((seat) => ['kanepe', 'moduler-kanepe'].includes(seat.dims.categorySlug ?? ''));
+        const preferredFar = seats.length === 3 && sofas.length === 2 ? sofas[1] : seats[0];
+        const centre: Vec2 = [(roomBox.minX + roomBox.maxX) / 2, (roomBox.minZ + roomBox.maxZ) / 2];
+        const centreDistance = Math.hypot(origin[0] - centre[0], origin[1] - centre[1]);
+        proposed.push({ archetype: formation.archetype, items, focal: focal.point, wallIndex: focal.wall.index, walkwayWidthM: 0,
+          score: centreDistance * 2 + distancePenalty + Math.abs(symmetry) * 0.1 + windowPenalty + focal.preference
+            + (formation.far === preferredFar ? 0 : 3)
+            + (seats.length === 3 && formation.right === seats[0] ? 1.5 : 0)
             + (formation.archetype === 'facing' ? 0.1 : 0) + (options.hint && options.hint !== formation.archetype ? 0.05 : 0) });
       }
     }
   }
-  return accepted.sort((a, b) => a.score - b.score);
+  // A score without the nonnegative path penalty is a lower bound. Once it exceeds
+  // the retained worst score, no later proposal can enter the top 16.
+  const accepted: SeatingCandidate[] = [];
+  const cellCaches = grids.map(() => new Map<Vec2[], Int32Array>());
+  for (const candidate of proposed.sort((a, b) => a.score - b.score)) {
+    if (accepted.length === 16 && candidate.score > accepted[15]!.score) break;
+    const obstacles = [...stationary, ...candidate.items.filter(isSolid).map(shapeOf)];
+    const width = widths.find((_, i) => {
+      const grid = grids[i]!, mask = grid.freeMask(), cache = cellCaches[i]!;
+      for (const obstacle of obstacles) {
+        let cells = cache.get(obstacle);
+        if (!cells) { cells = grid.obstacleCells(obstacle); cache.set(obstacle, cells); }
+        for (const cell of cells) mask[cell] = 0;
+      }
+      return grid.unreachable(mask).length === 0;
+    });
+    if (width === undefined) continue;
+    const scored = { ...candidate, walkwayWidthM: width, score: candidate.score + (0.9 - width) * 10 };
+    if (accepted.length === 16 && scored.score >= accepted[15]!.score) continue;
+    const scene = { ...input.scene, items: [...fixed, ...candidate.items] };
+    if (!validateScene(input.room, scene, input.products, { skipWalkway: true }).ok) continue;
+    accepted.push(scored);
+    accepted.sort((a, b) => a.score - b.score);
+    if (accepted.length > 16) accepted.pop();
+  }
+  return accepted;
 }
 
-/** Convert a rigid candidate into fixed scene items for one ordinary solve; relations may still reference those items. */
-export function withSeatingArchetype(input: LayoutInput, candidate: SeatingCandidate): LayoutInput {
-  const ids = new Set(candidate.items.map((i) => i.id));
-  const relations = LayoutRelationsSchema.parse(input.relations);
-  return { ...input, scene: { ...input.scene, items: [...input.scene.items.filter((i) => !ids.has(i.id)), ...candidate.items] },
-    requests: input.requests.filter((r) => !ids.has(r.itemId)),
-    relations: { ...relations, items: relations.items.filter((r) => !ids.has(r.item)) } };
-}
