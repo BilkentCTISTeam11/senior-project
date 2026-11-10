@@ -149,15 +149,3 @@ body {
     user-select: text;
   }
 }
-
-/*
- * iOS zooms the page when a field under 16 px gets focus. Unlayered, so it beats the `text-xs` / `text-[15px]`
- * utilities; coarse pointers only, so desktop density does not change. No field in the editor is larger than 16 px.
- */
-@media (pointer: coarse) {
-  html[data-editor-lock] input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
-  html[data-editor-lock] textarea,
-  html[data-editor-lock] select {
-    font-size: max(16px, 1em);
-  }
-}
