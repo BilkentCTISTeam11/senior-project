@@ -154,9 +154,20 @@ describe('capture key / leaf anchor parity (CV2-22 6.4)', () => {
     });
     expect(rule('cam-bolme')).toEqual({ defaultAnchor: 'FLOOR', allowed: ['FLOOR'] });
     expect(rule('duvar-kagidi')).toEqual({ defaultAnchor: 'WALL', allowed: ['WALL'] });
-    // Until M3 (CV2-22 step 2/3) lands these two stay SURFACE-only.
-    expect(rule('lavabo')).toEqual({ defaultAnchor: 'SURFACE', allowed: ['SURFACE'] });
-    expect(rule('bilgisayar-yazici')).toEqual({ defaultAnchor: 'SURFACE', allowed: ['SURFACE'] });
+    // CV2-22 M3 (frozen catalog-cv222-widening-v1.json): a wall-hung basin and a PC tower on the floor; defaults unchanged.
+    expect(rule('lavabo')).toEqual({ defaultAnchor: 'SURFACE', allowed: ['SURFACE', 'WALL'] });
+    expect(rule('bilgisayar-yazici')).toEqual({
+      defaultAnchor: 'SURFACE',
+      allowed: ['SURFACE', 'FLOOR'],
+    });
+    // CV2-22 M2 (frozen catalog-cv222-tree-v1.json): 20 new leaf rules, default anchor = first allowed.
+    expect(rule('yastik')).toEqual({ defaultAnchor: 'SURFACE', allowed: ['SURFACE'] });
+    expect(rule('magaza-rafi')).toEqual({ defaultAnchor: 'FLOOR', allowed: ['FLOOR', 'WALL'] });
+    expect(rule('yuksek-tavan-armaturu')).toEqual({
+      defaultAnchor: 'CEILING',
+      allowed: ['CEILING'],
+    });
+    expect(rule('ticari-mekan')).toBeUndefined();
     expect(rule('mutfak-modulu')).toBeUndefined();
     for (const r of chain.values()) expect(r.allowed).toContain(r.defaultAnchor);
   });

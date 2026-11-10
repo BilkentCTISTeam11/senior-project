@@ -5725,7 +5725,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "reviews": {
     "title": {

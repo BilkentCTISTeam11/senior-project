@@ -35,6 +35,30 @@ interface NarrowingFile {
   }[];
 }
 
+interface Cv222WideningFile {
+  rows: { slug: string; pre: { allowed: Anchor[]; default: Anchor }; append: Anchor }[];
+}
+
+/** M3: append-anchor widening, state-guarded exactly like the SQL (allowed SET and default must still equal the frozen pre state). */
+function applyCv222Widening(chain: RuleChain, file: Cv222WideningFile) {
+  const name = RULE_CHAIN_FILES.cv222Widening;
+  if (!Array.isArray(file.rows))
+    throw new Error(`placement-rule-chain: ${name} does not have the expected shape (rows)`);
+  for (const row of file.rows) {
+    if (
+      typeof row.slug !== 'string' ||
+      !Array.isArray(row.pre?.allowed) ||
+      !ANCHORS.includes(row.append)
+    )
+      throw new Error(
+        `placement-rule-chain: ${name} does not have the expected shape (${row.slug})`,
+      );
+    const rule = chain.get(row.slug);
+    if (rule && rule.defaultAnchor === row.pre.default && sameSet(rule.allowed, row.pre.allowed))
+      rule.allowed.push(row.append);
+  }
+}
+
 export const RULE_CHAIN_FILES = {
   placement: 'category-placement-v1.json', // 20261024100000
   wideningV1: 'category-mount-widening-v1.json', // 20261027200000
@@ -130,10 +154,7 @@ export function replayRuleChain(): RuleChain {
   if (existsSync(resolve(seed, RULE_CHAIN_FILES.cv222Tree)))
     applyTree(chain, RULE_CHAIN_FILES.cv222Tree, readJson<TreeFile>(RULE_CHAIN_FILES.cv222Tree));
   if (existsSync(resolve(seed, RULE_CHAIN_FILES.cv222Widening)))
-    // The widening file shape is defined by step 2; fail loudly instead of silently ignoring it.
-    throw new Error(
-      'replayRuleChain: replay for catalog-cv222-widening-v1.json is not implemented yet',
-    );
+    applyCv222Widening(chain, readJson<Cv222WideningFile>(RULE_CHAIN_FILES.cv222Widening));
   return chain;
 }
 
