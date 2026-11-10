@@ -5750,7 +5750,12 @@
     "LAUNDRY": "Laundry room",
     "OUTDOOR": "Balcony/garden",
     "OFFICE": "Office",
-    "RETAIL": "Retail"
+    "RETAIL": "Retail",
+    "HOSPITALITY": "Café/Restaurant",
+    "GYM": "Gym",
+    "CLINIC": "Clinic/Care",
+    "SCHOOL": "School",
+    "WAREHOUSE": "Warehouse"
   },
   "reviews": {
     "title": {

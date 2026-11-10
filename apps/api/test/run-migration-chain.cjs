@@ -132,6 +132,18 @@ function resolveBase() {
   try { return git(['rev-parse', '--verify', '--quiet', `${wanted}^{commit}`]).trim(); } catch { return null; }
 }
 
+/** The enum labels of RoomType in storage order (appended values sort last; CV2-22 M1 adds five after RETAIL). */
+async function roomTypeLabels(client) {
+  const { rows } = await client.query(`SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'RoomType' ORDER BY e.enumsortorder`);
+  return rows.map((r) => r.label);
+}
+/** The labels `schema.prisma` declares for RoomType, in order (S4 compares the migrated enum with it too; this names the order). */
+function schemaRoomTypeLabels() {
+  const body = /enum RoomType \{([^}]*)\}/.exec(readFileSync(headSchema, 'utf8'));
+  if (!body) throw new Error('enum RoomType not found in schema.prisma');
+  return body[1].split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
 // ───────────────────────────────────────── S1
 async function s1() {
   const name = await createScratch();
@@ -141,9 +153,12 @@ async function s1() {
     const { rows } = await client.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL');
     const dirs = directoriesOf(headMigrations);
     if (rows[0].n !== dirs.length) throw new Error(`${rows[0].n} migrations applied, ${dirs.length} directories`);
+    // CV2-22 M1: RoomType holds the schema labels in order (13 base labels, then the five appended after RETAIL).
+    const labels = await roomTypeLabels(client);
+    if (JSON.stringify(labels) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma: ${labels.join(',')}`);
   } finally { await client.end(); }
   assertStatusClean(name, headMigrations);
-  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations`);
+  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations, RoomType ${schemaRoomTypeLabels().length} labels in schema order`);
   return name;
 }
 
@@ -172,8 +187,10 @@ async function s2(base) {
   deploy(name, baseMigrations);
   const client = await connect(name);
   let before;
+  let baseRoomTypes;
   const baseCols = {};
   try {
+    baseRoomTypes = await roomTypeLabels(client);
     await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
     before = {};
     for (const [table, key] of FINGERPRINT_TABLES) {
@@ -192,11 +209,15 @@ async function s2(base) {
     const kinds = (await after.query(`SELECT id, kind::text AS kind FROM products WHERE id LIKE 'chain-%' ORDER BY id`)).rows;
     if (!kinds.find((r) => r.id === 'chain-obj' && r.kind === 'OBJECT')) throw new Error('chain-obj lost its kind');
     if (baseCols.product_surface_specs && !kinds.find((r) => r.id === 'chain-surf' && r.kind === 'SURFACE')) throw new Error('chain-surf lost its kind');
+    // The base labels keep their order and position; head only appends (CV2-22 M1: 13 -> 18).
+    const headRoomTypes = await roomTypeLabels(after);
+    if (JSON.stringify(headRoomTypes.slice(0, baseRoomTypes.length)) !== JSON.stringify(baseRoomTypes)) throw new Error(`RoomType base labels moved: ${baseRoomTypes.join(',')} -> ${headRoomTypes.join(',')}`);
+    if (JSON.stringify(headRoomTypes) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma after the head deploy: ${headRoomTypes.join(',')}`);
     const history = (await after.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')).rows[0].n;
     if (history !== directoriesOf(headMigrations).length) throw new Error(`${history} applied migrations after the head deploy`);
   } finally { await after.end(); }
   assertStatusClean(name, headMigrations);
-  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged`);
+  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged, RoomType ${baseRoomTypes.length} -> ${schemaRoomTypeLabels().length} labels`);
   return name;
 }
 

@@ -146,3 +146,88 @@ describe('CV2-16a gated categories (hidden until 2 cards)', () => {
     expect(out).toContain('parke');
   });
 });
+
+describe('CV2-22 gated categories (root > sector group > leaf, hidden until 2 cards)', () => {
+  const slugRow = (slug: string, parentId: string | null, depth: number, roomTypes: RoomType[] = [], status = 'ACTIVE') => ({
+    id: slug, name: slug, nameEn: null, slug, parentId, depth, roomTypes, status,
+  });
+  const rows = [
+    slugRow('dekorasyon', null, 0, ['LIVING']),
+    slugRow('kirlent', 'dekorasyon', 1, ['LIVING']),
+    slugRow('yastik', 'dekorasyon', 1, ['BEDROOM', 'HOSPITALITY']),
+    slugRow('yapi-elemanlari', null, 0),
+    slugRow('priz-anahtar', 'yapi-elemanlari', 1, ['GYM', 'WAREHOUSE']),
+    slugRow('ticari-mekan', null, 0),
+    slugRow('kafe-restoran', 'ticari-mekan', 1),
+    slugRow('banket', 'kafe-restoran', 2, ['HOSPITALITY', 'DINING']),
+    slugRow('spor-salonu', 'ticari-mekan', 1),
+    slugRow('kardiyo-aleti', 'spor-salonu', 2, ['GYM']),
+    slugRow('muzik', null, 0),
+    slugRow('piyano', 'muzik', 1, ['LIVING']),
+  ];
+  const tree = async (
+    singles: { categoryId: string; count: bigint }[],
+    families: { categoryId: string; familyId: string }[] = [],
+    sparse?: string,
+    statusOf: Record<string, string> = {},
+  ) => {
+    const prisma = {
+      category: { findMany: vi.fn().mockResolvedValue(rows.map((r) => ({ ...r, status: statusOf[r.slug] ?? r.status }))) },
+      $queryRaw: counts(singles, families),
+    };
+    return new CategoriesController(prisma as unknown as PrismaService).tree(sparse);
+  };
+  const slugs = (nodes: Awaited<ReturnType<typeof tree>>): string[] => nodes.flatMap((n) => [n.slug, ...slugs(n.children)]);
+  const cards = (categoryId: string, count: bigint) => ({ categoryId, count });
+
+  it('the public tree hides every new node while thin: leaves, groups and both roots vanish; non-gated parents stay', async () => {
+    const out = slugs(await tree([]));
+    expect(out).toEqual(['dekorasyon', 'kirlent', 'yapi-elemanlari']);
+    for (const gone of ['yastik', 'priz-anahtar', 'ticari-mekan', 'kafe-restoran', 'banket', 'spor-salonu', 'kardiyo-aleti', 'muzik', 'piyano'])
+      expect(out).not.toContain(gone);
+  });
+
+  it('a depth-2 leaf with 0 or 1 card stays hidden; with 2 cards its group and root reappear, an empty sibling group does not', async () => {
+    expect(slugs(await tree([cards('banket', 1n)]))).not.toContain('ticari-mekan');
+    const out = slugs(await tree([cards('banket', 2n)]));
+    expect(out).toEqual(['dekorasyon', 'kirlent', 'yapi-elemanlari', 'ticari-mekan', 'kafe-restoran', 'banket']);
+    expect(out).not.toContain('spor-salonu');
+  });
+
+  it('cards are products plus distinct families, and one thin leaf next to a full one is dropped alone', async () => {
+    expect(slugs(await tree([], [{ categoryId: 'kardiyo-aleti', familyId: 'f1' }]))).not.toContain('kardiyo-aleti');
+    const out = slugs(await tree([cards('kardiyo-aleti', 1n)], [{ categoryId: 'kardiyo-aleti', familyId: 'f1' }]));
+    expect(out).toContain('kardiyo-aleti');
+    expect(out).toContain('spor-salonu');
+    expect(out).toContain('ticari-mekan');
+    const two = slugs(await tree([cards('piyano', 2n), cards('banket', 1n)]));
+    expect(two).toContain('muzik');
+    expect(two).toContain('piyano');
+    expect(two).not.toContain('banket');
+  });
+
+  it('a bedding leaf under the ungated dekorasyon hides below 2 cards and shows from 2, while dekorasyon always stays', async () => {
+    expect(slugs(await tree([cards('yastik', 1n)]))).not.toContain('yastik');
+    const out = slugs(await tree([cards('yastik', 2n)]));
+    expect(out).toContain('yastik');
+    expect(out).toContain('dekorasyon');
+    expect(out).toContain('kirlent');
+  });
+
+  it('sparse=1 returns all of them; HIDDEN wins over the threshold and over sparse', async () => {
+    const sparse = slugs(await tree([], [], '1'));
+    for (const r of rows) expect(sparse).toContain(r.slug);
+    const hidden = slugs(await tree([cards('banket', 5n)], [], '1', { 'kafe-restoran': 'HIDDEN' }));
+    expect(hidden).not.toContain('kafe-restoran');
+    expect(hidden).not.toContain('banket');
+    expect(slugs(await tree([cards('banket', 5n)], [], undefined, { banket: 'HIDDEN' }))).not.toContain('banket');
+  });
+
+  it('accepted behaviour: a visible ancestor shows the room-type tags of its thin new leaves (roll-up runs before the gate)', async () => {
+    const yapi = (await tree([])).find((n) => n.slug === 'yapi-elemanlari')!;
+    expect(yapi.children).toEqual([]);
+    expect(yapi.roomTypes).toEqual(['WAREHOUSE', 'GYM'].sort((a, b) => Object.values(RoomType).indexOf(a as RoomType) - Object.values(RoomType).indexOf(b as RoomType)));
+    const deko = (await tree([])).find((n) => n.slug === 'dekorasyon')!;
+    expect(deko.roomTypes).toEqual(['LIVING', 'BEDROOM', 'HOSPITALITY']);
+  });
+});

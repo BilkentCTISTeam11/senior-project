@@ -17,6 +17,7 @@ import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
+import { usePrefetchCategoryTrees } from '../catalog/categories.api';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
 
@@ -36,6 +37,7 @@ export function EditorPage() {
   // Task 65: the page does not zoom, scroll or rubber-band while the editor is open (restored on leaving).
   useEditorGestureLock();
   const design = useDesign(designId);
+  usePrefetchCategoryTrees(); // CV2-22: both category trees are warm before the catalogue sheet needs them
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const applyOpeningProduct = useApplyOpeningProduct();
