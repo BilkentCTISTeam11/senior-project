@@ -60,8 +60,9 @@ export function fitStairBest(
       for (let z = z0; z <= z1 + 1e-9; z += step) candidates.push({ pose, x, z, distance: Math.hypot(x - from[0], z - from[1]) });
     }
   }
+  // The fitted pose itself is always a candidate (the grid may not contain its centre): distance 0, so it is tried first.
+  candidates.unshift({ pose: primaryParams, x: from[0], z: from[1], distance: 0 });
   candidates.sort((a, b) => a.distance - b.distance);
-  // The fitted pose itself is always a candidate (the grid may not contain its centre).
   const moved = (c: { pose: StairParams; x: number; z: number }) => stairWithCentre(c.pose, [c.x, c.z], lowerY, upperY);
 
   let fitting: StairParams | null = null;

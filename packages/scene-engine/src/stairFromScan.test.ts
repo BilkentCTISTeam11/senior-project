@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { StairParamsSchema, spaceToHome, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { stairLayout } from './stairs';
-import { stairFits } from './stairDefaults';
+import { defaultStairParams, stairFits } from './stairDefaults';
+import { STAIR_SHRINK_SPLIT_SPAN, STAIR_SHRINK_TREAD_FLOOR, shrinkStairToFit } from './stairShrinkToFit';
 import {
   STAIR_SCAN_MAX_SKEW_DEG,
   STAIR_SCAN_MIN_COVERAGE,
@@ -87,10 +88,12 @@ describe('stairFromScanObjects: layouts', () => {
   it('three boxes, first and last antiparallel, a turning middle box: a U with winders', () => {
     const r = stairFromScanObjects({
       objects: [box(0.9, 2, 1.2, 0.45, 0, 1), box(2.3, 0.9, 0.7, 1.15, 1.2, 2.45), box(0.9, 2, 1.2, 1.85, 1.9, 1.0)],
-      hallPolygon: rect(2.3, 3),
+      hallPolygon: rect(2.6, 3.4),
       rise: 3.1,
     });
     expect(r.flights).toBe(3);
+    expect(codes(r)).not.toContain('OUTSIDE_HALL'); // it fits as read: nothing is shrunk or moved
+    expect(codes(r)).not.toContain('LAYOUT_ADJUSTED');
     expect(r.params).toMatchObject({ type: 'U', turn: 'LEFT', version: 2, landing: { kind: 'WINDERS', winderCount: 2 } });
     expect(r.params!.flightGap!).toBeGreaterThanOrEqual(0.2);
     expect(StairParamsSchema.safeParse(r.params).success).toBe(true);
@@ -376,7 +379,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     });
   });
 
-  it('owner-like hall (rounded copy): a 2.99 x 1.64 m hall cannot take the 18-riser stair its three boxes describe; the result says so (not high)', () => {
+  it('owner-like hall (rounded copy), no base: the 18-riser stair its three boxes describe does not fit as read; it is shrunk to fit, not high, and says so', () => {
     const r = stairFromScanObjects({
       objects: [box(1.1, 1.6, 1.3, 0.55, 0, 0.8, Math.PI), box(1, 1.7, 1.3, 1.8, 1.3, 1.15, -HALF_PI), box(1.1, 0.6, 0.7, 2.1, 2.2, 0.8, 0)],
       hallPolygon: [[0, 0], [3, 0], [3, 1.6], [0, 1.6]],
@@ -386,9 +389,113 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     expect(r.params).not.toBeNull();
     expect(r.params!.riserCount).toBe(18);
     expect(r.params!.treadDepth).toBe(0.15);
-    expect(codes(r)).toEqual(expect.arrayContaining(['TREAD_CLAMPED', 'OUTSIDE_HALL']));
+    expect(codes(r)).toEqual(expect.arrayContaining(['TREAD_CLAMPED', 'WIDTH_REDUCED']));
+    expect(codes(r)).not.toContain('OUTSIDE_HALL');
+    expect(stairFits(r.params!, [[0, 0], [3, 0], [3, 1.6], [0, 1.6]], 0, 3.2)).toBe(true);
     expect(r.confidence).not.toBe('high');
     expect(r.riseMismatch).toBeGreaterThanOrEqual(0.1);
+  });
+
+  describe('shrink to fit (the owner-like stair hall: 2.99 x 1.64 m with a notch, three boxes, 15 risers)', () => {
+    const HALL: Vec2[] = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+    const OBJECTS = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
+    const base = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15 };
+
+    it('is an L with winders that fits, with the width reduced, at most medium confidence', () => {
+      const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: HALL, rise: 3.2, base });
+      expect(r.params).toMatchObject({ type: 'L', riserCount: 15, landing: { kind: 'WINDERS' } });
+      expect(r.params!.landing!.winderCount).toBeGreaterThanOrEqual(3);
+      expect(stairFits(r.params!, HALL, 0, 3.2)).toBe(true);
+      expect(codes(r)).not.toContain('OUTSIDE_HALL');
+      const w = r.reasons.find((x) => x.code === 'WIDTH_REDUCED');
+      expect(w).toBeDefined();
+      expect(w!.value).toBe(r.params!.width);
+      expect(r.confidence).not.toBe('high');
+      expect(stairScanNotes(r).map((x) => x.code)).toContain('WIDTH_REDUCED');
+      const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
+      expect(s.fits).toBe(true);
+      expect(s.homeParams).not.toBeNull();
+    });
+
+    it('a hall that is far too small is not shrunk (best placement under 85 % inside): OUTSIDE_HALL stays', () => {
+      const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: rect(1.5, 1.64), rise: 3.2, base });
+      expect(codes(r)).toContain('OUTSIDE_HALL');
+      expect(codes(r)).not.toContain('WIDTH_REDUCED');
+      expect(codes(r)).not.toContain('TREAD_REDUCED');
+    });
+
+    it('a straight stair a few cm too long gets shorter treads (TREAD_REDUCED), the width is kept', () => {
+      // One box 1 x 3.2 m, 2 m rise: the boxes give a tread of 0.32 m; the hall is 0.3 m shorter than that stair.
+      const r = stairFromScanObjects({ objects: [box(1, 3.2, 2, 0.6, 0, 1.6)], hallPolygon: rect(1.2, 2.9), rise: 2 });
+      expect(r.params!.type).toBe('STRAIGHT');
+      expect(codes(r)).toContain('TREAD_REDUCED');
+      expect(codes(r)).not.toContain('WIDTH_REDUCED');
+      expect(r.params!.width).toBe(1);
+      expect(r.params!.treadDepth).toBeLessThan(0.32);
+      expect(r.params!.treadDepth).toBeGreaterThanOrEqual(STAIR_SHRINK_TREAD_FLOOR - 1e-9);
+      expect(stairFits(r.params!, rect(1.2, 2.9), 0, 2)).toBe(true);
+      expect(r.confidence).not.toBe('high');
+    });
+  });
+});
+
+describe('shrinkStairToFit', () => {
+  const straight = (width: number, riserCount: number, treadDepth: number): StairParams => ({ ...defaultStairParams('STRAIGHT', riserCount * 0.175), width, riserCount, treadDepth, origin: [0, 0], direction: 0 });
+  const rise = (p: StairParams) => p.riserCount * 0.175;
+  const run = (p: StairParams, hall: Vec2[]) => shrinkStairToFit(p, hall, 0, rise(p));
+
+  it('null when the stair already fits somewhere', () => {
+    expect(run(straight(0.9, 12, 0.25), rect(4, 2))).toBeNull();
+  });
+
+  it('null when the best placement is under 85 % inside', () => {
+    const p = straight(1, 12, 0.27);
+    expect(run(p, rect(3.5, 0.8))).toBeNull(); // 0.8 / 1.0 = 80 % of the width
+  });
+
+  it('keeps the width and cuts the tread first, never below 0.22 m', () => {
+    const p = straight(0.9, 12, 0.27);
+    const r = run(p, rect(2.75, 1))!;
+    expect(r).not.toBeNull();
+    expect(r.widthReduced).toBe(false);
+    expect(r.treadReduced).toBe(true);
+    expect(r.params.width).toBe(0.9);
+    expect(r.params.treadDepth).toBeGreaterThanOrEqual(STAIR_SHRINK_TREAD_FLOOR - 1e-9);
+    expect(r.params.treadDepth).toBeLessThan(0.27);
+    expect(stairFits(r.params, rect(2.75, 1), 0, rise(p))).toBe(true);
+  });
+
+  it('cuts the width in 5 cm steps (the smallest cut that fits) and never raises the tread', () => {
+    const p = straight(1, 12, 0.18);
+    const r = run(p, rect(4, 0.93))!;
+    expect(r.widthReduced).toBe(true);
+    expect(r.treadReduced).toBe(false);
+    expect(r.params.width).toBe(0.95);
+    expect(r.params.treadDepth).toBe(0.18); // already under the floor: left alone
+  });
+
+  it('never cuts the width by more than 0.15 m or below 0.80 m', () => {
+    expect(run(straight(0.88, 12, 0.25), rect(4, 0.76))).toBeNull(); // would need 0.76 m, the floor is 0.80
+    const r = run(straight(1.2, 12, 0.25), rect(4, 1.05))!; // 1.05 m is 0.15 below: allowed
+    expect(r.params.width).toBe(1.05);
+    expect(run(straight(1.2, 12, 0.25), rect(4, 1.0))).toBeNull(); // 1.0 m is 0.20 below: share 83 % anyway
+  });
+
+  it('an L with winders in the notched hall: 1.00 m is about 8 cm too wide whatever the split, so 0.95 m with the split moved fits', () => {
+    const l: StairParams = { ...defaultStairParams('L', 3.2, { riserCount: 15, width: 1 }), treadDepth: 0.22, flightSplit: 9, landing: { kind: 'WINDERS', winderCount: 4 }, version: 2 };
+    const hall: Vec2[] = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+    const r = shrinkStairToFit(l, hall, 0, 3.2)!;
+    expect(r).not.toBeNull();
+    expect(r.widthReduced).toBe(true);
+    expect(r.treadReduced).toBe(false);
+    expect(r.params.width).toBe(0.95);
+    expect(r.params.treadDepth).toBe(0.22);
+    expect(r.params.landing).toMatchObject({ kind: 'WINDERS' });
+    expect(r.params.landing!.winderCount).toBeGreaterThanOrEqual(2);
+    expect(r.params.landing!.winderCount).toBeLessThanOrEqual(4);
+    expect(Math.abs(r.params.flightSplit! - 9)).toBeLessThanOrEqual(STAIR_SHRINK_SPLIT_SPAN);
+    expect(StairParamsSchema.safeParse(r.params).success).toBe(true);
+    expect(stairFits(r.params, hall, 0, 3.2)).toBe(true);
   });
 });
 

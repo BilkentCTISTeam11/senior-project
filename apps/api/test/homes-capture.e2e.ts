@@ -444,8 +444,10 @@ describe('homes capture', () => {
   it('P3-6 R5: a CAPTURE stair edited by PATCH becomes USER and survives the same layout again', async () => {
     const u = await user();
     const { homeId, ka, a } = await twoRooms(u);
-    // P3-6k: the PATCH below only passes when the lower room is a stair room.
-    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { kind: 'STAIR_HALL' } });
+    // P3-6k: the PATCH below only passes when the lower room is a stair room ("Merdiven odası yap" is a kind-only space PATCH).
+    // It keeps the space capture-managed: later scans still move it, so the layout below skips only the edited connection.
+    await t.http().patch(`${api}/homes/${homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ kind: 'STAIR_HALL' }).expect(200);
+    expect(await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: a.spaceId } })).toMatchObject({ kind: 'STAIR_HALL', captureManaged: true });
     const k3 = randomUUID();
     await save(u, body({ captureKey: k3, homeId, levelElevation: 2.8, levelName: '1. kat', kind: 'STAIR_HALL', roomType: null, name: 'Merdiven' }));
     const desired = {
@@ -565,10 +567,11 @@ describe('homes capture', () => {
 
   it('P3-6l: a hall with flight boxes seeds the stair they describe instead of the hall-shape stair', async () => {
     const u = await user();
-    const { homeId, desired, hall } = await seededStairHome(u);
+    // 2.4 x 5.4 m: the scan seed keeps the 0.6 m clearances at both ends of a 4.05 m flight and the comfort checks (tread 0.27 m).
+    const { homeId, desired, hall } = await seededStairHome(u, { lowerPolygon: [[0, 0], [2.4, 0], [2.4, 5.4], [0, 5.4]] });
     expect(stairOf((await layout(u, homeId, desired()).expect(200)).body).params!.type).toBe('U'); // the shape seed
-    // One flight along the hall: 1.0 m wide, 3.2 m long, rising the 2.8 m of the level above.
-    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects}', '[{"id":"s1","category":"structure.stairs","rawCategory":"stairs","width":1,"depth":3.2,"height":2.8,"position":{"x":1.2,"y":0,"z":2},"rotationY":0,"visible":true,"userCorrected":false}]'::jsonb) WHERE id = ${hall.room.id}`;
+    // One flight along the hall: 1.0 m wide, 4.05 m long (z 0.65 to 4.7), rising the 2.8 m of the level above.
+    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects}', '[{"id":"s1","category":"structure.stairs","rawCategory":"stairs","width":1,"depth":4.05,"height":2.8,"position":{"x":1.2,"y":0,"z":2.675},"rotationY":0,"visible":true,"userCorrected":false}]'::jsonb) WHERE id = ${hall.room.id}`;
     const seeded = stairOf((await layout(u, homeId, desired()).expect(200)).body);
     expect(seeded.source).toBe('CAPTURE');
     expect(seeded.params).toMatchObject({ type: 'STRAIGHT', width: 1, riserCount: 16 });

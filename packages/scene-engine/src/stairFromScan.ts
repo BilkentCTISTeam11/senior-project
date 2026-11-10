@@ -6,6 +6,7 @@ import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
 import { stairLayout } from './stairs';
+import { shrinkStairToFit } from './stairShrinkToFit';
 
 /**
  * P3-6l: a stair suggested from the RoomPlan `structure.stairs` boxes of the lower room (pure, room frame, metres).
@@ -76,6 +77,12 @@ export type StairScanReasonCode =
   | 'TREAD_CLAMPED'
   /** Winders did not fit the riser count: a flat landing was used instead. */
   | 'WINDERS_DROPPED'
+  /** The suggestion did not fit the hall by a few cm and was shrunk to fit: the width was cut (value = the new width, m). */
+  | 'WIDTH_REDUCED'
+  /** ... the tread depth was cut (value = the new tread depth, m). */
+  | 'TREAD_REDUCED'
+  /** ... only the winder count / flight split was moved to make it fit. */
+  | 'LAYOUT_ADJUSTED'
   | 'RISERS_ESTIMATED'
   /** The current draft's per-step list (STRAIGHT) could not be kept: the suggestion is not STRAIGHT, or observed risers replaced it. */
   | 'STEPS_DROPPED'
@@ -566,37 +573,78 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   }
   if (params.landing !== undefined || params.well !== undefined || params.railings !== undefined) params = { ...params, version: 2 };
 
-  // 8. Placement checks: the boxes' union covered by the footprint, the footprint inside the hall.
+  // 8. Placement checks: the boxes' union covered by the footprint, the footprint inside the hall. A stair that does not fit but is
+  // nearly inside at its best placement is shrunk (a little narrower, shorter treads, split / winders moved) and judged again.
   const parsed = StairParamsSchema.safeParse(params);
   if (!parsed.success) return fail(n, { code: 'LAYOUT_UNRECOGNISED', value: n });
   params = parsed.data;
-  const layout = stairLayout(params, 0, rise);
-  const footprint = layout.footprint;
-  if (footprint.length >= 3) {
+  const union = (() => {
     try {
       const [firstBox, ...otherBoxes] = boxes.map((o) => [toRing(boxRing(o))] as [Ring]);
-      const union = pc.union(firstBox!, ...otherBoxes);
-      const unionArea = mpArea(union);
-      const covered = mpArea(pc.intersection([toRing(footprint)], union));
-      const share = unionArea > 1e-9 ? covered / unionArea : 0;
-      coverage = share;
-      if (share < STAIR_SCAN_MIN_COVERAGE) {
-        reasons.push({ code: 'LOW_COVERAGE', value: Math.round(share * 100) / 100 });
-        lower(share < 0.4 ? 'low' : 'medium');
-      }
+      return pc.union(firstBox!, ...otherBoxes);
     } catch {
-      reasons.push({ code: 'LOW_COVERAGE', value: 0 });
-      lower('low');
+      return null;
     }
-    if (!stairFits(params, input.hallPolygon, 0, rise)) {
+  })();
+  const unionArea = union ? mpArea(union) : 0;
+  interface Assessment {
+    degenerate: boolean;
+    /** null: the union could not be computed. */
+    coverage: number | null;
+    /** Share of the footprint inside the hall; null when it fits. */
+    outside: number | null;
+  }
+  const assess = (p: StairParams): Assessment => {
+    const footprint = stairLayout(p, 0, rise).footprint;
+    if (footprint.length < 3) return { degenerate: true, coverage: null, outside: null };
+    let share: number | null = null;
+    if (union) {
+      try {
+        share = unionArea > 1e-9 ? mpArea(pc.intersection([toRing(footprint)], union)) / unionArea : 0;
+      } catch {
+        share = null;
+      }
+    }
+    let outside: number | null = null;
+    if (!stairFits(p, input.hallPolygon, 0, rise)) {
       const fpArea = polygonArea(footprint);
-      const inside = fpArea > 1e-9 ? polygonIntersectionArea(footprint, input.hallPolygon) / fpArea : 0;
-      reasons.push({ code: 'OUTSIDE_HALL', value: Math.round(inside * 100) / 100 });
-      lower(inside >= STAIR_SCAN_MIN_INSIDE ? 'medium' : 'low');
+      outside = fpArea > 1e-9 ? polygonIntersectionArea(footprint, input.hallPolygon) / fpArea : 0;
     }
-  } else {
+    return { degenerate: false, coverage: share, outside };
+  };
+  let a = assess(params);
+  if (!a.degenerate && a.outside !== null) {
+    const shrunk = shrinkStairToFit(params, input.hallPolygon, 0, rise);
+    if (shrunk) {
+      const after = assess(shrunk.params);
+      if (!after.degenerate && after.outside === null) {
+        params = shrunk.params;
+        a = after;
+        if (shrunk.widthReduced) reasons.push({ code: 'WIDTH_REDUCED', value: mm(params.width) });
+        if (shrunk.treadReduced) reasons.push({ code: 'TREAD_REDUCED', value: mm(params.treadDepth) });
+        if (!shrunk.widthReduced && !shrunk.treadReduced) reasons.push({ code: 'LAYOUT_ADJUSTED' });
+        lower('medium');
+      }
+    }
+  }
+  if (a.degenerate) {
     reasons.push({ code: 'LAYOUT_UNRECOGNISED', value: n });
     lower('low');
+  } else {
+    if (a.coverage === null) {
+      reasons.push({ code: 'LOW_COVERAGE', value: 0 });
+      lower('low');
+    } else {
+      coverage = a.coverage;
+      if (a.coverage < STAIR_SCAN_MIN_COVERAGE) {
+        reasons.push({ code: 'LOW_COVERAGE', value: Math.round(a.coverage * 100) / 100 });
+        lower(a.coverage < 0.4 ? 'low' : 'medium');
+      }
+    }
+    if (a.outside !== null) {
+      reasons.push({ code: 'OUTSIDE_HALL', value: Math.round(a.outside * 100) / 100 });
+      lower(a.outside >= STAIR_SCAN_MIN_INSIDE ? 'medium' : 'low');
+    }
   }
   return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError };
   };

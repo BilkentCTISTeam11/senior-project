@@ -714,6 +714,9 @@
             "LAYOUT_UNRECOGNISED": "this layout of {{value}} flights is not a straight, L or U stair",
             "TREAD_CLAMPED": "the tread depth would be {{cm}} cm, pulled to the limit",
             "WINDERS_DROPPED": "winders did not fit, a flat landing was used",
+            "WIDTH_REDUCED": "width reduced to {{cm}} cm",
+            "TREAD_REDUCED": "tread depth shortened",
+            "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
             "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
             "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
@@ -723,7 +726,7 @@
           }
         },
         "hallTitle": "Mark \"{{name}}\" as a stair room?",
-        "hallBody": "The room will no longer be updated by scanning. A staircase can only start in a stair room.",
+        "hallBody": "A staircase can only start in a stair room.",
         "hallConfirm": "Mark",
         "hallMade": "The room is now a stair room",
         "noStairRoom": "This home has no stair room. Mark the room the staircase starts in with \"Make stair room\".",

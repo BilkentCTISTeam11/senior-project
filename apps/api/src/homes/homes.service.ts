@@ -526,8 +526,11 @@ export class HomesService {
           // P3-3: an explicit position is a placement. An edit of levelId/elevation/kind alone keeps placed:false on
           // purpose; P3-3d places such a space manually.
           ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true } : {}),
-          // P3-2 R4: a user edit takes the space out of the capture layout's hands.
-          captureManaged: false,
+          // P3-2 R4: a user placement edit takes the space out of the capture layout's hands. A change of kind / roomType alone
+          // ("Merdiven odası yap") is not one: layouts never set the kind, so the later scans keep moving the room.
+          ...(input.levelId !== undefined || input.x !== undefined || input.z !== undefined || input.rotationY !== undefined || input.elevation !== undefined
+            ? { captureManaged: false }
+            : {}),
         },
       });
       return this.get(userId, id, tx);

@@ -363,6 +363,8 @@ function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): 
       floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],
       // P3-2g: `structures` is required in the home response now; 2g-d reads both from the stored document.
       structureOpenings: [], structures: [], raisedAreas: [], invalid: false,
+      // P3-6k/6l: a freshly posted room is read for the door match only: no scanned stairs yet.
+      hasCapturedStairs: false, stairObjects: [],
     },
   };
 }
