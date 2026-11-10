@@ -18,7 +18,10 @@ import {
   curtainLayerRole,
   layerFoldScale,
   pruneCurtainLayers,
+  shrinkCurtainLayers,
   splitLegacyStack,
+  swapCurtainLayerSlots,
+  pickCurtainFamilyMember,
   withCurtainInLayer,
   type CurtainLayerRole,
 } from './curtainLayers';
@@ -436,5 +439,36 @@ describe('daylight over layers (R4)', () => {
 
   it('an uncovered window and a layered rail with no curtain are unchanged', () => {
     expect(ratio(sceneOf([layered(2)], []))).toBe(1);
+  });
+});
+
+describe('CV2-21c layer helpers', () => {
+  it('shrinkCurtainLayers compacts into free lower layers first and reports what cannot move', () => {
+    const l = (...ids: (string | undefined)[]) => ids.map((itemId) => (itemId ? { itemId } : {}));
+    expect(shrinkCurtainLayers(l('a', undefined, 'b'), 2)).toEqual({ layers: l('a', 'b'), removed: [] });
+    expect(shrinkCurtainLayers(l('a', 'b', 'c'), 2)).toEqual({ layers: l('a', 'b'), removed: ['c'] });
+    expect(shrinkCurtainLayers(l('a', 'b', 'c'), 1)).toEqual({ layers: l('a'), removed: ['b', 'c'] });
+    expect(shrinkCurtainLayers(l(undefined, undefined, 'c'), 1)).toEqual({ layers: l('c'), removed: [] });
+    expect(shrinkCurtainLayers(l('a', 'b'), 3).layers).toEqual(l('a', 'b'));
+    expect(shrinkCurtainLayers([{ itemId: 'a' }, {}, { itemId: 'b', open: 0.5 }], 2).layers).toEqual([{ itemId: 'a' }, { itemId: 'b', open: 0.5 }]);
+  });
+
+  it('swapCurtainLayerSlots exchanges two slots, an empty one included, on a copy', () => {
+    const src = [{ itemId: 'a' }, {}, { itemId: 'c' }];
+    expect(swapCurtainLayerSlots(src, 0, 1)).toEqual([{}, { itemId: 'a' }, { itemId: 'c' }]);
+    expect(swapCurtainLayerSlots(src, 0, 2)).toEqual([{ itemId: 'c' }, {}, { itemId: 'a' }]);
+    expect(swapCurtainLayerSlots(src, 1, 1)).toEqual(src);
+    expect(swapCurtainLayerSlots(src, 0, 5)).toEqual(src);
+    expect(src[0]).toEqual({ itemId: 'a' });
+  });
+
+  it('pickCurtainFamilyMember: largest width up to span + 0.05, else the smallest (1.5 m -> 140, 2.1 m -> 200)', () => {
+    const family = [{ id: '280', width: 2.8 }, { id: '140', width: 1.4 }, { id: '200', width: 2.0 }];
+    expect(pickCurtainFamilyMember(family, 1.5)!.id).toBe('140');
+    expect(pickCurtainFamilyMember(family, 2.1)!.id).toBe('200');
+    expect(pickCurtainFamilyMember(family, 2.0)!.id).toBe('200');
+    expect(pickCurtainFamilyMember(family, 3.5)!.id).toBe('280');
+    expect(pickCurtainFamilyMember(family, 0.8)!.id).toBe('140');
+    expect(pickCurtainFamilyMember([], 1)).toBeUndefined();
   });
 });

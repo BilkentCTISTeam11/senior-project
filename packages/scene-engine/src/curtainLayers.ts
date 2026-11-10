@@ -344,3 +344,45 @@ export function curtainLayerIssues(
   }
   return issues;
 }
+
+/**
+ * CV2-21c §3.4: shrinking a rail to `n` layers. Layers at or above `n` that hold a curtain are compacted into the free lower layers first
+ * (lowest free layer first, keeping their order and open fraction); the curtains that still do not fit are returned in `removed` (the
+ * caller asks before deleting them). The rest of the layers are kept as they are. `n` is clamped to 1..layers.length.
+ */
+export function shrinkCurtainLayers(
+  layers: readonly CurtainRailLayer[],
+  n: number,
+): { layers: CurtainRailLayer[]; removed: string[] } {
+  const keep = Math.max(1, Math.min(layers.length, Math.round(n)));
+  const kept = layers.slice(0, keep).map((layer) => ({ ...layer }));
+  const removed: string[] = [];
+  for (const layer of layers.slice(keep)) {
+    if (layer.itemId === undefined) continue;
+    const free = kept.findIndex((l) => l.itemId === undefined);
+    if (free < 0) removed.push(layer.itemId);
+    else kept[free] = { ...layer };
+  }
+  return { layers: kept, removed };
+}
+
+/** `layers` with slots `a` and `b` exchanged (an empty slot included); the same array when nothing moves. */
+export function swapCurtainLayerSlots(layers: readonly CurtainRailLayer[], a: number, b: number): CurtainRailLayer[] {
+  const next = layers.map((layer) => ({ ...layer }));
+  if (a === b || !next[a] || !next[b]) return next;
+  [next[a], next[b]] = [next[b]!, next[a]!];
+  return next;
+}
+
+/** Tolerance (metres) a curtain family member may be wider than the layer span and still count as fitting (§3.3 width). */
+export const CURTAIN_WIDTH_FIT_TOLERANCE = 0.05;
+
+/**
+ * CV2-21c §3.3: the SIZE-family member to hang on a layer: the one with the largest hung width not above `span + 0.05`, or the
+ * smallest member when none fits. Products are never scaled. `members` is the picked product and its family.
+ */
+export function pickCurtainFamilyMember<M extends { width: number }>(members: readonly M[], span: number): M | undefined {
+  const sorted = [...members].sort((a, b) => a.width - b.width);
+  const fitting = sorted.filter((m) => m.width <= span + CURTAIN_WIDTH_FIT_TOLERANCE);
+  return fitting.length ? fitting[fitting.length - 1] : sorted[0];
+}
