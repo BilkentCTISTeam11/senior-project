@@ -34,6 +34,8 @@ interface Props {
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
   reference?: EquivalentReference;
+  /** CV2-21c: add mode scoped to one layer of a curtain rail: the pick hangs on that layer (`addCurtainToLayer`), with the family member that fits. */
+  layer?: { railId: string; layer: number };
 }
 
 /** 60-D: the editor catalogue keeps its pages for a while, so a reopen restores them without a refetch burst. */
@@ -82,6 +84,7 @@ export function CatalogSheet({
   replaceTarget,
   allowsAnchor,
   reference,
+  layer,
 }: Props) {
   const { t } = useTranslation();
   const tabsId = useId();
@@ -134,6 +137,8 @@ export function CatalogSheet({
   };
   const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
   const addItem = useEditorStore((s) => s.addItem);
+  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
+  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
@@ -223,6 +228,19 @@ export function CatalogSheet({
       return [];
     }
   };
+  /** CV2-21c: the other available, 3D SIZE-family members of a curtain (empty without a family or when the read fails). */
+  const curtainFamilyOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (!product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && isPickerMember(m.axis))
+        .map((m) => m.productId);
+      return ids.length ? await fetchProductsBatch(ids) : [];
+    } catch {
+      return [];
+    }
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
   const modularEnabled = useEditorStore((s) => s.modularEnabled);
@@ -274,6 +292,12 @@ export function CatalogSheet({
           if (result.ok) onClose();
           else setNotice(t(result.reason));
         }
+      } else if (full && layer) {
+        // CV2-21c: hung on the chosen layer, as the SIZE-family member that fits the layer span best (products are never scaled).
+        const members = await curtainFamilyOf(full);
+        const result = addCurtainToLayer(layer.railId, layer.layer, full, { familyMembers: members });
+        if (result.ok) afterAdd();
+        else setNotice(t(result.reason));
       } else if (full) {
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
@@ -382,7 +406,14 @@ export function CatalogSheet({
     <>
     {choice}
     <Sheet
-      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      title={
+        title ??
+        (layer
+          ? t('editor.curtainRail.layers.pickTitle', { layer: t(`editor.curtainRail.layers.${layerNameKey(layerCount, layer.layer)}`) })
+          : mode === 'replace'
+            ? t('editor.replaceProduct')
+            : t('editor.catalog'))
+      }
       onClose={onClose}
       scrollRef={scrollRef}
     >
@@ -503,6 +534,7 @@ export function CatalogSheet({
       {replaceTarget?.kind === 'captured' && (
         <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
       )}
+      {layer && <p className="mb-3 text-xs text-ink-500" data-testid="curtain-layer-hint">{t('editor.curtainRail.layers.orderHint')}</p>}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}
@@ -780,4 +812,10 @@ function CatalogSwatches({
       {more > 0 && <li className="px-1 text-xs font-medium text-ink-500">{t('catalog.family.more', { count: more })}</li>}
     </ul>
   );
+}
+
+/** The translation key (under `editor.curtainRail.layers`) of layer `k` of a rail of `n` layers, for the picker title. */
+function layerNameKey(n: number, k: number): string {
+  if (n >= 3) return ['back', 'middle', 'front'][k] ?? 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'back';
 }

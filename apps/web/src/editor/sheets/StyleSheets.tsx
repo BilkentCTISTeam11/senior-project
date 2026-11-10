@@ -39,6 +39,7 @@ import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, sli
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
+import { CurtainLayerControls } from './CurtainLayerControls';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
@@ -639,6 +640,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
   const setCurtainRailHeight = useEditorStore((s) => s.setCurtainRailHeight);
   const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
   const siblings = useEditorStore((s) => s.room?.openings);
+  const layersEnabled = useEditorStore((s) => s.curtainLayersEnabled);
+  const room = useEditorStore((s) => s.room);
   const rail = railOverOpening(rails, o, siblings);
   const hanging = useEditorStore((s) =>
     rail && s.scene && s.room ? curtainsOnRail(s.scene, s.room, s.products, rail.id).length : 0,
@@ -742,6 +745,8 @@ function CurtainRailControls({ opening: o }: { opening: RoomOpening }) {
           {t(`editor.curtainRail.remove${kind}`)}
         </Button>
       )}
+      {/* CV2-21c: the layers block, only with the layered-rail flag on (flag off: the card is exactly as before). */}
+      {layersEnabled && room && <CurtainLayerControls rail={rail} room={room} />}
     </div>
   );
 }

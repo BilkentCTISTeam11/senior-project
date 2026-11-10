@@ -24,6 +24,7 @@ import {
   isHangingItem,
   localCeilingOver,
   isHeightAdjustable,
+  isCurtain,
   isCeilingRecessGuest,
   isRecessGuest,
   maxRecess,
@@ -58,6 +59,7 @@ import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
 import { ToolbarButton } from './ToolbarButton';
+import { CurtainLayerChips } from './CurtainLayerChips';
 import { createSlideRig, type SlideRig } from './slidingProduct';
 import { useOpenProgress } from './useOpenProgress';
 import { type SlideMode } from '@keyif/scene-engine';
@@ -74,7 +76,7 @@ import {
   worldPerPixel,
 } from './dropHandle';
 import { editorMetalness } from './editorMaterial';
-import { applyCurtainLayer, cameraOnRoomSide, curtainLayerPlans, type CurtainLayerPlan } from '../curtainLayerRender';
+import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, tapBelongsToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
@@ -398,6 +400,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           </span>
         </ToolbarButton>
       )}
+      {/* CV2-21c: the layer chips of a curtain on a layered rail (flag on). */}
+      {isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }) && <CurtainLayerChips item={item} />}
       {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
       {/* CV2-04g §4: a recessed ceiling spot's depth is a product property, so its per-item field is hidden. */}
       {product.fixtureType === 'SPOT' &&
@@ -1445,11 +1449,14 @@ export function Draggable({
     const root = runFade(s.room, s.scene, s.templates).roots.get(item.id);
     return root !== undefined && s.selectedId === root;
   });
+  const ghosted = useEditorStore((s) => layerGhosted(s.scene, s.selectedId, item.id));
   useFrame(() => {
     const g = group.current;
     if (!g) return;
     const base = itemFadeAlpha(item, shellFade, fadeWall);
-    const alpha = selected || hostSelected ? Math.max(0.5, base) : base;
+    const shown = selected || hostSelected ? Math.max(0.5, base) : base;
+    // CV2-21c: the curtains in front of a selected back curtain fade to a ghost so its outline is visible (render only).
+    const alpha = ghosted ? Math.min(shown, CURTAIN_GHOST_ALPHA) : shown;
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);
@@ -1518,6 +1525,9 @@ export function Draggable({
   }), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    // CV2-21c: on touch, a tap that lands on a closed curtain in front of this one belongs to that front curtain (the boxes of stacked
+    // curtains nearly coincide): this one lets the event pass instead of taking it. The layer chips reach the others.
+    if (touch && e.pointerType === 'touch' && layerPlan && tapBelongsToFront(layerPlan, e.point)) return;
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection

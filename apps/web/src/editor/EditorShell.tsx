@@ -324,6 +324,7 @@ export function EditorShell({
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
           reference={replaceReference}
+          {...(store.layerTarget && store.layerTarget.session === store.catalogSession ? { layer: { railId: store.layerTarget.railId, layer: store.layerTarget.layer } } : {})}
         />
       )}
       {!readOnly &&

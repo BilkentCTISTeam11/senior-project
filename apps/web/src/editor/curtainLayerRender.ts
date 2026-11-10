@@ -18,6 +18,7 @@ import { type CurtainRail, type RoomDocument, type SceneDocument } from '@keyif/
 import {
   curtainLayerRole,
   effectiveLayers,
+  effectiveProduct,
   geometricSize,
   isCurtain,
   layerFoldScale,
@@ -52,6 +53,13 @@ export interface CurtainLayerPlan {
    * test, and `offset`, the distance from the wall of the nearest covering curtain's front face (the camera must be beyond it).
    */
   occlusion: { wall: { x: number; z: number }; normal: { x: number; z: number }; offset: number } | null;
+  /**
+   * Touch picking (21c): the spans (metres along the wall) of the closed curtains in front of this one. A tap whose point falls inside one
+   * of them belongs to that front curtain, so this one lets the event pass (the boxes of stacked curtains nearly coincide).
+   */
+  frontSpans: readonly (readonly [number, number])[];
+  wallDir: { x: number; z: number };
+  wallStart: { x: number; z: number };
 }
 
 const EMPTY: ReadonlyMap<string, CurtainLayerPlan> = new Map();
@@ -94,7 +102,7 @@ function computePlans(
   const walls = wallsOf(room.floorPolygon);
   const byRail = new Map<string, OnRail[]>();
   for (const item of scene.items) {
-    const product = products[item.productId];
+    const product = effectiveProduct(item, products[item.productId]);
     const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
     if (!product || !wall || !isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) continue;
     const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
@@ -126,6 +134,11 @@ function computePlans(
           layer: c.layer,
           renderOrder: CURTAIN_RENDER_ORDER_BASE + c.layer,
           foldScale: scale,
+          frontSpans: curtains
+            .filter((f) => f.layer > c.layer && (effectiveLayers(rail)[f.layer]?.open ?? 0) <= OCCLUSION_MAX_OPEN)
+            .map((f) => [f.along - f.width / 2, f.along + f.width / 2] as const),
+          wallDir: { x: wall.dir[0], z: wall.dir[1] },
+          wallStart: { x: wall.start[0], z: wall.start[1] },
           occlusion: fronts.length
             ? {
                 wall: { x: wall.start[0], z: wall.start[1] },
@@ -179,4 +192,23 @@ export function applyCurtainLayer(root: Object3D, order: number, scale: number):
   root.traverse((o) => {
     o.renderOrder = order;
   });
+}
+
+/** The alpha the curtains in front of a selected back curtain fade to, so its outline shows (render only, never saved). */
+export const CURTAIN_GHOST_ALPHA = 0.35;
+
+/** Whether `itemId` hangs on a layer in front of the selected curtain's layer on the same rail (a front layer of the selection). */
+export function layerGhosted(scene: Pick<SceneDocument, 'curtainRails'> | null, selectedId: string | null, itemId: string): boolean {
+  if (!scene?.curtainRails || selectedId === null || selectedId === itemId) return false;
+  return scene.curtainRails.some((rail) => {
+    const at = rail.layers?.findIndex((l) => l.itemId === selectedId) ?? -1;
+    return at >= 0 && (rail.layers?.findIndex((l) => l.itemId === itemId) ?? -1) > at;
+  });
+}
+
+/** Whether a tap at world (`x`, `z`) lands on a closed curtain in front of the one this plan belongs to (so the tap is that curtain's). */
+export function tapBelongsToFront(plan: CurtainLayerPlan, point: { x: number; z: number }): boolean {
+  if (plan.frontSpans.length === 0) return false;
+  const along = (point.x - plan.wallStart.x) * plan.wallDir.x + (point.z - plan.wallStart.z) * plan.wallDir.z;
+  return plan.frontSpans.some(([from, to]) => along >= from && along <= to);
 }

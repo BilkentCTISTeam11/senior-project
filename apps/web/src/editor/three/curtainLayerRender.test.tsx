@@ -13,7 +13,7 @@ import { curtainOnRail, layerFoldScale, railHeight, railLayerStandoff, wallsOf }
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product } from '../recessTestKit';
-import { cameraOnRoomSide, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans } from '../curtainLayerRender';
+import { cameraOnRoomSide, CURTAIN_GHOST_ALPHA, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans, layerGhosted, tapBelongsToFront } from '../curtainLayerRender';
 import { CeilingKornis } from './CeilingKornis';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { onLampShadowRefresh } from './lampShadows';
@@ -241,6 +241,33 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
     expect(b).toBe(a);
   });
 
+  it('layerGhosted: the curtains in front of the selected one on its rail, never the selection itself or a curtain behind it', () => {
+    const rail = base('WALL', [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }]);
+    const sc = sceneOf(rail, []);
+    expect(layerGhosted(sc, 'a', 'b')).toBe(true);
+    expect(layerGhosted(sc, 'a', 'c')).toBe(true);
+    expect(layerGhosted(sc, 'b', 'c')).toBe(true);
+    expect(layerGhosted(sc, 'b', 'a')).toBe(false);
+    expect(layerGhosted(sc, 'c', 'a')).toBe(false);
+    expect(layerGhosted(sc, 'a', 'a')).toBe(false);
+    expect(layerGhosted(sc, null, 'b')).toBe(false);
+    expect(layerGhosted(sc, 'zz', 'b')).toBe(false);
+    expect(layerGhosted(sceneOf(base('WALL', undefined), []), 'a', 'b')).toBe(false);
+  });
+
+  it('touch pick preference: a tap inside the span of a closed front curtain belongs to it; outside, or behind an open one, to this curtain', () => {
+    const rail = base('WALL', [{ itemId: 'back' }, { itemId: 'front' }]);
+    const items = [hung('back', 'tul', rail, 0, 1.8), hung('front', 'fon', rail, 1, 2.3)];
+    const plan = curtainLayerPlans(sceneOf(rail, items), room, products).get('back')!;
+    // Front spans 1.6 .. 3.0 along the wall (wall 0 starts at x = 0, runs +x).
+    expect(tapBelongsToFront(plan, { x: 2.5, z: 0.3 })).toBe(true);
+    expect(tapBelongsToFront(plan, { x: 1.3, z: 0.3 })).toBe(false);
+    const open = base('WALL', [{ itemId: 'back' }, { itemId: 'front', open: 0.6 }]);
+    const openPlan = curtainLayerPlans(sceneOf(open, [hung('back', 'tul', open, 0, 1.8), hung('front', 'fon', open, 1, 2.3)]), room, products).get('back')!;
+    expect(tapBelongsToFront(openPlan, { x: 2.5, z: 0.3 })).toBe(false);
+    expect(curtainLayerPlans(sceneOf(rail, items), room, products).get('front')!.frontSpans).toEqual([]);
+  });
+
   it('cameraOnRoomSide: in front of the covering curtain yes, between the curtains or behind the wall no', () => {
     const occ = { wall: { x: 0, z: 0 }, normal: { x: 0, z: 1 }, offset: 0.385 };
     expect(cameraOnRoomSide(occ, { x: 2, z: 3 })).toBe(true);
@@ -290,6 +317,7 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
   /** The item's outer group (the shell fade owns its `visible`) and its inner model group (the occlusion skip owns that one). */
   const groupOf = (id: string): Group => scene().getObjectByName(`placed-item-${id}`) as Group;
   const modelGroupOf = (id: string): Group => groupOf(id).getObjectByName('item-model') as Group;
+  const state = () => useEditorStore.getState();
   const frame = async () => act(async () => advance(performance.now()));
 
   beforeEach(() => {
@@ -414,6 +442,26 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
     expect(faded - settled).toBeLessThanOrEqual(2);
     shellFade.walls = [];
     off();
+  });
+
+  it('selecting a back curtain fades the curtains in front of it to the ghost alpha; deselecting restores them (render only, nothing saved)', async () => {
+    load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
+    await mount('back');
+    const backBefore = curtainMeshes('back').map((m) => (m.material as MeshStandardMaterial).opacity);
+    useEditorStore.getState().select('back');
+    await act(async () => {});
+    const saved = JSON.stringify(state().scene);
+    const opacityOf = (id: string) => curtainMeshes(id).map((m) => (m.material as MeshStandardMaterial).opacity);
+    await frame();
+    await frame();
+    expect(opacityOf('front').every((o) => Math.abs(o - CURTAIN_GHOST_ALPHA) < 1e-9)).toBe(true);
+    expect(opacityOf('back')).toEqual(backBefore);
+    expect(JSON.stringify(state().scene)).toBe(saved);
+    // Selecting the front one (or nothing) restores them.
+    await act(async () => useEditorStore.getState().select('front'));
+    await frame();
+    await frame();
+    expect(opacityOf('front').every((o) => o === 1)).toBe(true);
   });
 
   it('desktop: nothing is ever hidden', async () => {
