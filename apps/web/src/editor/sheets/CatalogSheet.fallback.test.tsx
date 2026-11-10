@@ -55,6 +55,18 @@ describe('nearestPublicSlug', () => {
     expect(nearestPublicSlug(undefined, publicTree, sparse)).toBeUndefined();
   });
 
+  it('applies to thin CV2-16a gated leaves too, not only the CV2-22 ones', () => {
+    const sparse16 = [
+      node('aydinlatma', [node('spot'), node('lineer-armatur', [], 1)]),
+      node('tasarim-uygulamalari', [node('led-profil', [], 0)], 0),
+    ];
+    const public16 = [node('aydinlatma', [node('spot')])];
+    // A thin leaf under a public parent falls back to that parent; a thin root chain falls back to the full catalogue.
+    expect(nearestPublicSlug('lineer-armatur', public16, sparse16)).toBe('aydinlatma');
+    expect(nearestPublicSlug('led-profil', public16, sparse16)).toBeUndefined();
+    expect(nearestPublicSlug('tasarim-uygulamalari', public16, sparse16)).toBeUndefined();
+  });
+
   it('uses the leaf directly once it appears in the public tree (2 cards)', () => {
     const later = [node('dekorasyon', [node('kirlent'), node('yastik', [], 2)])];
     expect(nearestPublicSlug('yastik', later, sparse)).toBe('yastik');
