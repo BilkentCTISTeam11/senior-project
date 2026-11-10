@@ -63,6 +63,8 @@ describe('isMountable (C4: WALL and FLOOR or SURFACE)', () => {
       mountable: true,
       carriesItems: false,
       acceptsRecessed: false,
+      softHostGuests: [],
+      softHostSeatFraction: null,
     });
   });
 });
@@ -122,7 +124,7 @@ describe('previousAnchorsOf', () => {
 describe('CV3-01b mutfak-modulu rule: no category anchors, the module type decides (review C4)', () => {
   const leafRule = { allowedAnchors: [] as AnchorType[], carriesItems: true, acceptsRecessed: true };
   it('a WALL module stays on the wall only and is not mountable; a FLOOR module stays on the floor', () => {
-    expect(productPlacement(object('WALL'), leafRule)).toEqual({ allowedAnchors: ['WALL'], mountable: false, carriesItems: true, acceptsRecessed: true });
-    expect(productPlacement(object('FLOOR'), leafRule)).toEqual({ allowedAnchors: ['FLOOR'], mountable: false, carriesItems: true, acceptsRecessed: true });
+    expect(productPlacement(object('WALL'), leafRule)).toEqual({ allowedAnchors: ['WALL'], mountable: false, carriesItems: true, acceptsRecessed: true, softHostGuests: [], softHostSeatFraction: null });
+    expect(productPlacement(object('FLOOR'), leafRule)).toEqual({ allowedAnchors: ['FLOOR'], mountable: false, carriesItems: true, acceptsRecessed: true, softHostGuests: [], softHostSeatFraction: null });
   });
 });

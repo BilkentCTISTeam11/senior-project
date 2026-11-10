@@ -196,7 +196,7 @@ it('keeps one notice live region, dismisses it, expires it and clears it on edit
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="common.close"]')!.click());
   expect(region.textContent).toBe('');
   act(() => useEditorStore.setState({ placementNotice: 'editor.surface.rotationRefused' }));
-  act(() => vi.advanceTimersByTime(4000));
+  act(() => vi.advanceTimersByTime(6000));
   expect(region.textContent).toBe('');
   for (const change of [
     () => useEditorStore.getState().select('a'),

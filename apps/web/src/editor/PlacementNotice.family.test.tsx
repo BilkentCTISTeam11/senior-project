@@ -64,7 +64,7 @@ it('a family swap notice offers a one-tap undo that reverts the swap and withdra
 
 it('keeps family notices long enough to act on, and other notices short; no undo on other notices', async () => {
   expect(noticeDuration('editor.family.sizeChanged', 'x')).toBe(10000);
-  expect(noticeDuration('editor.family.swapFailed', 'x')).toBe(4000);
+  expect(noticeDuration('editor.family.swapFailed', 'x')).toBe(6000);
   useEditorStore.setState({ placementNotice: 'editor.surface.noHost' });
   await render();
   expect(host.querySelector('[data-testid="placement-notice-undo"]')).toBeNull();

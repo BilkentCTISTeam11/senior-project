@@ -6,6 +6,7 @@ import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
+import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -412,6 +413,7 @@ export async function seedPlacementRules(
   ids: ReadonlyMap<string, string>,
   roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
   recessHosts: ReadonlySet<string> = new Set(recessHostSlugs()),
+  softHosts: SoftHostRules = softHostRules(),
 ): Promise<void> {
   const roles = CategoryRolesSchema.parse(roleTable);
   const parents = new Set(categories.map((c) => c.parentSlug));
@@ -430,6 +432,7 @@ export async function seedPlacementRules(
           allowedAnchors: role.mounts.map(anchor),
           carriesItems: role.carriesItems ?? false,
           ...(recessHosts.has(c.slug) ? { acceptsRecessed: true } : {}),
+          ...(softHosts[c.slug] ? { softHostGuests: softHosts[c.slug]!.guests, softHostSeatFraction: softHosts[c.slug]!.seatFraction } : {}),
         },
       ];
     });

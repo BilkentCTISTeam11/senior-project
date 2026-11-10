@@ -39,6 +39,8 @@ export * from './ceilingFit';
 export * from './ceilingCheck';
 
 export * from './surfaceSupport';
+export * from './softHost';
+export * from './wallItemChecks';
 export * from './surfaceBindings';
 
 export * from './surfacePlacement';

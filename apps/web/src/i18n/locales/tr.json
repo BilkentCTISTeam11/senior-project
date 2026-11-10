@@ -1292,6 +1292,10 @@
       "defaultRecessDepth": "Varsayılan gömme derinliği (m)",
       "defaultRecessDepthHint": "Boş = yok. Yalnızca dikdörtgen kenarı doğrulanmış modellere uygulanır; 0,005 – 1,5 m arası.",
       "defaultRecessInvalid": "Derinlik 0,005 ile 1,5 m arasında olmalı (ondalık için nokta veya virgül).",
+      "softHostGuests": "Yumuşak taşıyıcı: kabul ettiği kategoriler (virgülle, ör. kirlent)",
+      "softHostSeatFraction": "Oturma yüksekliği oranı (0,05 – 0,95)",
+      "softHostHint": "Koltuk, kanepe ve yatak eşya taşımaz; yalnızca burada yazan kategoriler (kırlent) oturma düzlemine konabilir. Boş = yok.",
+      "softHostInvalid": "En fazla 8 kategori (küçük harf, tire) ve 0,05 – 0,95 arası bir oran.",
       "rulesHint": "Kurala uymayan ürünler ürün incelemesinde işaretlenir.",
       "noRules": "Henüz kategori kuralı yok",
       "ruleEditor": "Kategori kuralı",
@@ -3651,6 +3655,8 @@
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
       "WALKWAY_CLEARANCE": "Girişten {{count}} açıklığa giden yol {{width}} m'den dar.",
       "ITEM_OVERLAP": "İki eşya çakışıyor.",
+      "ITEM_OVERLAP_WALL": "«{{a}}» ile «{{b}}» duvarda üst üste biniyor; birini kaydırın.",
+      "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
@@ -4411,6 +4417,21 @@
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
+    },
+    "grandTotalValue": "Genel toplam: {{price}}",
+    "issuesPanel": {
+      "title": "Sorunlar",
+      "errors_one": "{{count}} hata",
+      "errors_other": "{{count}} hata",
+      "warnings_one": "{{count}} uyarı",
+      "warnings_other": "{{count}} uyarı",
+      "errorsHeading": "Hatalar ({{count}})",
+      "warningsHeading": "Uyarılar ({{count}})",
+      "empty": "Tasarımda sorun yok",
+      "announce_one": "Yeni sorun: {{list}}",
+      "announce_other": "{{count}} yeni sorun: {{list}}",
+      "openingLabel": "{{type}}, duvar {{n}}",
+      "designLabel": "Tasarım geneli"
     }
   },
   "messages": {
