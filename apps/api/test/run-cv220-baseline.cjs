@@ -254,6 +254,7 @@ async function main(admin) {
           CV220_REVIEWED: '1',
           CV220_EVIDENCE_DIR: out,
           ...(input.CV220_SPEC ? { CV220_SPEC: input.CV220_SPEC } : {}),
+          ...(input.CV220_DATA_DIR ? { CV220_DATA_DIR: input.CV220_DATA_DIR } : {}),
         },
       },
     );

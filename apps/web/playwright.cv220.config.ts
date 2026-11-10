@@ -27,6 +27,15 @@ export default defineConfig({
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
+    // 20b: the same Chromium on the Mac's GPU (Metal) instead of the headless software renderer, for the frame-time acceptance.
+    {
+      name: 'desktop-gpu',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 800 },
+        launchOptions: { args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu'] },
+      },
+    },
     // The touch run (14.15.2): WebKit with an iPhone profile (touch tier: `(hover: none), (pointer: coarse)`).
     { name: 'iphone-webkit', use: { ...iphone, browserName: 'webkit' } },
   ],

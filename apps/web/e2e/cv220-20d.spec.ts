@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- evidence probe: loose store access inside page.evaluate */
 /**
  * CV2-20 20d evidence: the beam control in the selection toolbar and the beam / optic / colour chips in the Lighting sheet of a default
- * spot (a product with a light spec), desktop and iPhone-profile WebKit, plus the legacy rules (nothing is written before an edit; the
- * oval lens and wall washer are not offered while the render cannot draw them). Runs only through `apps/api/test/run-cv220-baseline.cjs`
+ * spot (a product with a light spec), desktop and iPhone-profile WebKit, plus the legacy rule (nothing is written before an edit). Runs only through `apps/api/test/run-cv220-baseline.cjs`
  * with `CV220_SPEC=cv220-20d.spec.ts` (scratch database, API 3101, web 5274). Screenshots go to CV220_EVIDENCE_DIR.
  */
 import { join } from 'node:path';
@@ -93,9 +92,8 @@ test('20d: toolbar beam control and Lighting sheet chips on a default spot', asy
   const section = panel.locator('section').filter({ has: page.getByRole('group', { name: /Işın açısı/ }) }).first();
   await section.scrollIntoViewIfNeeded();
   await expect(section.getByRole('group', { name: /Işın açısı/ }).getByRole('button')).toHaveCount(4);
-  await expect(section.getByRole('group', { name: /Optik/ }).getByRole('button')).toHaveText(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek']);
+  await expect(section.getByRole('group', { name: /Optik/ }).getByRole('button')).toHaveText(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek', 'Oval lens', 'Duvar yıkayıcı']); // CV2-20 20b: the cookie optics are offered once the render draws them
   await expect(section.getByRole('group', { name: /Renk sıcaklığı/ }).getByRole('button')).toHaveText(['Sahneye göre', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 6500 K']);
-  await expect(panel.getByRole('button', { name: /Oval lens|Duvar yıkayıcı/ })).toHaveCount(0);
   await section.getByRole('button', { name: 'Petek' }).click();
   await expect.poll(async () => (await fixtures()).filter((f) => f.optic === 'HONEYCOMB').length).toBe(1);
   await section.scrollIntoViewIfNeeded();

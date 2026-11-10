@@ -32,9 +32,10 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 const model = (name: string) =>
   fileURLToPath(new URL(`../../../seed/assets/models/${name}`, import.meta.url));
-const DATA_DIR = fileURLToPath(
-  new URL('../../../docs/tasks/catalog/CV2-20-baseline-data/', import.meta.url),
-);
+// CV220_DATA_DIR sends a re-run (the 20b pixel-identity check) elsewhere, so the committed P0 numbers are never overwritten.
+const DATA_DIR =
+  process.env.CV220_DATA_DIR ??
+  fileURLToPath(new URL('../../../docs/tasks/catalog/CV2-20-baseline-data/', import.meta.url));
 const EVIDENCE_DIR = process.env.CV220_EVIDENCE_DIR;
 
 /** The pinned colour factor of the default spot (spec 11.1 item 11): 3000 K shown through `kelvinToHex` (#ffb16e), no luminance factor yet. */
