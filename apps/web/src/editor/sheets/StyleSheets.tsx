@@ -43,7 +43,7 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { cctLabelKey } from '../lightOptics';
-import { SpotLightControls } from './SpotLightControls';
+import { RowCaption, SpotLightControls } from './SpotLightControls';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
@@ -1649,11 +1649,8 @@ function LightingTab() {
                     onChange={(patch) => setFixtureLight(fixture.id, patch)}
                   />
                 )}
-                <div
-                  className="mt-2 flex flex-wrap gap-1.5"
-                  role="group"
-                  aria-label={t('editor.colorTemperature')}
-                >
+                <RowCaption id={`cct-${fixture.id}`} name={product.name} text={t('editor.colorTemperature')} />
+                <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={`cct-${fixture.id}`}>
                   {[
                     { label: t('editor.presetColor'), value: null },
                     ...(product.fixtureType === 'SPOT' && lightSpecOf(fixture.productId)

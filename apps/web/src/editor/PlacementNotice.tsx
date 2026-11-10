@@ -14,7 +14,9 @@ const UNDO_MS = 10000;
 export const isFamilySwapNotice = (key: string | null): boolean =>
   key === 'editor.family.sizeBlocked' ||
   key === 'editor.family.sizeChanged' ||
-  key === 'editor.family.variantReset';
+  key === 'editor.family.variantReset' ||
+  // CV2-20: a swap or replace that dropped the previous beam/optic offers the same one-tap undo.
+  key === 'editor.opticNotAccepted';
 
 /**
  * How long a notice stays: the old 4 s for short messages, longer for the corrective recess copy (about 60 ms per

@@ -90,11 +90,11 @@ test('20d: toolbar beam control and Lighting sheet chips on a default spot', asy
   await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
   await expect(panel).toBeVisible();
-  const section = panel.locator('section').filter({ has: page.getByRole('group', { name: /ışın açısı/ }) }).first();
+  const section = panel.locator('section').filter({ has: page.getByRole('group', { name: /Işın açısı/ }) }).first();
   await section.scrollIntoViewIfNeeded();
-  await expect(section.getByRole('group', { name: /ışın açısı/ }).getByRole('button')).toHaveCount(4);
-  await expect(section.getByRole('group', { name: 'Optik' }).getByRole('button')).toHaveText(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek']);
-  await expect(section.getByRole('group', { name: 'Renk sıcaklığı' }).getByRole('button')).toHaveText(['Ön ayar', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 6500 K']);
+  await expect(section.getByRole('group', { name: /Işın açısı/ }).getByRole('button')).toHaveCount(4);
+  await expect(section.getByRole('group', { name: /Optik/ }).getByRole('button')).toHaveText(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek']);
+  await expect(section.getByRole('group', { name: /Renk sıcaklığı/ }).getByRole('button')).toHaveText(['Sahneye göre', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 6500 K']);
   await expect(panel.getByRole('button', { name: /Oval lens|Duvar yıkayıcı/ })).toHaveCount(0);
   await section.getByRole('button', { name: 'Petek' }).click();
   await expect.poll(async () => (await fixtures()).filter((f) => f.optic === 'HONEYCOMB').length).toBe(1);

@@ -122,16 +122,29 @@ describe('replaceItem and swapFamilyMember keep or drop the previous look (never
     expect(state().placementNotice).toBe('editor.opticNotAccepted');
   });
 
-  it('a legacy item with no entry swapped to a cylinder gets the cylinder beam, to a slim spot nothing', () => {
+  it('a legacy item with no entry swapped to a cylinder gets the cylinder beam, to an unmapped spot nothing', () => {
     place(slim);
     state().replaceItem('spot', cylinder);
     expect(entryOf('spot')).toMatchObject({ beam: 60 });
-    place(cylinder, [{ itemId: 'spot', on: true, intensity: 1, beam: 60 }]);
-    state().replaceItem('spot', slim);
-    expect(entryOf('spot')).toMatchObject({ beam: 60 }); // the user's (stamped) beam stays; 60 is one of the slim spot's options
     place(slim);
     state().replaceItem('spot', unmapped);
     expect(state().scene!.lighting.fixtures).toBeUndefined();
+  });
+
+  it('a beam equal to the OLD product\'s own beam counts as stamped: cylinder 60 swapped to slim keeps nothing', () => {
+    place(cylinder, [{ itemId: 'spot', on: true, intensity: 1, beam: 60 }]);
+    state().replaceItem('spot', slim);
+    expect(entryOf('spot')).toEqual({ itemId: 'spot', on: true, intensity: 1 });
+    expect(state().placementNotice).toBeNull(); // the user chose nothing, so nothing was dropped
+  });
+
+  it('...and is restamped from the new product: slim 100 swapped to a cylinder gets 60; a chosen beam still stays', () => {
+    place(slim, [{ itemId: 'spot', on: true, intensity: 1, beam: 100 }]);
+    state().replaceItem('spot', cylinder);
+    expect(entryOf('spot')).toMatchObject({ beam: 60 });
+    place(cylinder, [{ itemId: 'spot', on: true, intensity: 1, beam: 36 }]);
+    state().replaceItem('spot', slim);
+    expect(entryOf('spot')).toMatchObject({ beam: 36 });
   });
 
   it('a cone the user set by hand (legacy angle) is not replaced by the new product\'s beam', () => {
@@ -145,6 +158,38 @@ describe('replaceItem and swapFamilyMember keep or drop the previous look (never
     state().replaceItem('spot', chandelier);
     expect(entryOf('spot')).toEqual({ itemId: 'spot', on: true, intensity: 1 });
     expect(state().placementNotice).toBeNull();
+  });
+});
+
+describe('swapFamilyMember notices (CV2-20)', () => {
+  const family = { familyId: 'fam', familyAxis: 'SIZE' } as const;
+  const famSlim = { ...slim, ...family };
+  const famCyl = { ...cylinder, ...family };
+  const famDeep = { ...deep, ...family };
+  const placeSpot = (p: EditorProduct, fixtures: FixtureLight[]) => {
+    const scene: SceneDocument = {
+      ...emptyScene('r'),
+      items: [{ id: 'spot', productId: p.id, variantId: null, assetVersion: 1, position: { x: 3, y: 2.9, z: 3 }, rotationY: 0, anchor: 'CEILING', origin: 'MANUAL' }],
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures },
+    };
+    loadScene(scene, [famSlim, famCyl, famDeep]);
+  };
+
+  it('a swap that drops an optic keeps that notice (a size notice does not overwrite it) and one undo restores the optic', () => {
+    placeSpot(famSlim, [{ itemId: 'spot', on: true, intensity: 1, beam: 36, optic: 'OPAL' }]);
+    const result = state().swapFamilyMember('spot', famDeep);
+    expect(result.ok).toBe(true);
+    expect(entryOf('spot')).toEqual({ itemId: 'spot', on: true, intensity: 1, beam: 36 });
+    expect(state().placementNotice).toBe('editor.opticNotAccepted');
+    state().undo();
+    expect(entryOf('spot')).toMatchObject({ beam: 36, optic: 'OPAL' });
+    expect(state().scene!.items[0]!.productId).toBe(famSlim.id);
+  });
+
+  it('a swap that drops nothing raises no optic notice', () => {
+    placeSpot(famSlim, [{ itemId: 'spot', on: true, intensity: 1, beam: 36, optic: 'OPAL' }]);
+    state().swapFamilyMember('spot', famCyl);
+    expect(state().placementNotice).not.toBe('editor.opticNotAccepted');
   });
 });
 

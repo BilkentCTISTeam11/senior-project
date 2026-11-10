@@ -6,7 +6,10 @@ import { cn } from '../../lib/cn';
 import { beamLabelKey, displayBeam, offeredOptics, washAvailable } from '../lightOptics';
 
 const chip = (active: boolean) =>
-  cn('min-h-11 rounded-full px-3 text-xs ring-1', active ? 'bg-amber-100 ring-amber-500' : 'bg-white ring-ink-200');
+  cn(
+    'min-h-11 rounded-full px-3 text-xs ring-1',
+    active ? 'bg-amber-100 ring-amber-500' : 'bg-white ring-ink-200',
+  );
 
 /**
  * CV2-20 20d (spec 8): the beam and optic choices of one spot in the Lighting sheet, only for a product with a light spec and only for what
@@ -24,10 +27,15 @@ export function SpotLightControls({
   light: FixtureLight | undefined;
   name: string;
   room: RoomDocument | null;
-  onChange: (patch: { beam?: number | null; optic?: FixtureLight['optic'] | 'CLEAR' | null }) => void;
+  onChange: (patch: {
+    beam?: number | null;
+    optic?: FixtureLight['optic'] | 'CLEAR' | null;
+  }) => void;
 }) {
   const { t } = useTranslation();
   const hintId = useId();
+  const beamCaption = useId();
+  const opticCaption = useId();
   const spec = lightSpecOf(item.productId);
   if (!spec) return null;
   const beam = displayBeam(light);
@@ -36,24 +44,33 @@ export function SpotLightControls({
   return (
     <>
       {spec.beamOptions.length > 1 && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('editor.beamAngleFor', { name })}>
-          {spec.beamOptions.map((deg) => (
-            <button
-              key={deg}
-              type="button"
-              aria-pressed={beam === deg}
-              onClick={() => onChange({ beam: deg })}
-              className={chip(beam === deg)}
-            >
-              {t(beamLabelKey(deg), { deg })}
-            </button>
-          ))}
-        </div>
+        <>
+          <RowCaption id={beamCaption} name={name} text={t('editor.beamCaption')} />
+          <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={beamCaption}>
+            {spec.beamOptions.map((deg) => (
+              <button
+                key={deg}
+                type="button"
+                aria-pressed={beam === deg}
+                onClick={() => onChange({ beam: deg })}
+                className={chip(beam === deg)}
+              >
+                {t(beamLabelKey(deg), { deg })}
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {optics.length > 0 && (
         <>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('editor.opticLabel')}>
-            <button type="button" aria-pressed={light?.optic === undefined} onClick={() => onChange({ optic: null })} className={chip(light?.optic === undefined)}>
+          <RowCaption id={opticCaption} name={name} text={t('editor.opticLabel')} />
+          <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={opticCaption}>
+            <button
+              type="button"
+              aria-pressed={light?.optic === undefined}
+              onClick={() => onChange({ optic: null })}
+              className={chip(light?.optic === undefined)}
+            >
               {t('editor.optic.none')}
             </button>
             {optics.map((optic) => {
@@ -66,7 +83,10 @@ export function SpotLightControls({
                   aria-disabled={blocked || undefined}
                   aria-describedby={blocked ? hintId : undefined}
                   onClick={() => !blocked && onChange({ optic })}
-                  className={cn(chip(light?.optic === optic), blocked && 'cursor-not-allowed opacity-50')}
+                  className={cn(
+                    chip(light?.optic === optic),
+                    blocked && 'cursor-not-allowed opacity-50',
+                  )}
                 >
                   {t(`editor.optic.${optic}`)}
                 </button>
@@ -81,5 +101,18 @@ export function SpotLightControls({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * The visible caption above a chip row ("Işın açısı", "Optik", "Renk sıcaklığı"). The row's accessible name is "<spot name> – <caption>"
+ * (the name part is screen-reader only), so several spots in one sheet have unique groups.
+ */
+export function RowCaption({ id, name, text }: { id: string; name: string; text: string }) {
+  return (
+    <p id={id} className="mt-2 text-xs font-medium text-ink-500">
+      <span className="sr-only">{name} – </span>
+      {text}
+    </p>
   );
 }

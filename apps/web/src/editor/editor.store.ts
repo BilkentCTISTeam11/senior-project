@@ -4017,6 +4017,7 @@ const state: EditorState = {
       itemId,
       products[product.id] ?? product,
       scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
+      target ? { id: target.productId } : undefined,
     );
     get().commit(() => stamped.scene);
     if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -4061,10 +4062,14 @@ const state: EditorState = {
     // The variant sheet that started the swap closes with it on a phone (kept from before 60-A, when the phone sheet
     // covered the viewport; §7 Q1 keeps the close) and whenever a notice is raised (its undo must be visible). On md+ widths a silent swap keeps the sheet open so several options can be tried.
     // It is closed here and not through `openSheet(null)`, which would clear the notice.
-    const closeSheet = get().sheet === 'variant' && (notice !== null || !isWideViewport());
+    // CV2-20: when the swap also dropped a beam/optic the new product lacks, that notice stays; only a BLOCKING size notice replaces it
+    // (the collision is the more urgent news, and both carry the same one-tap undo).
+    const opticDropped = get().placementNotice === 'editor.opticNotAccepted';
+    const shown = notice === 'editor.family.sizeBlocked' ? notice : opticDropped ? 'editor.opticNotAccepted' : notice;
+    const closeSheet = get().sheet === 'variant' && (shown !== null || !isWideViewport());
     set({
       ...(closeSheet ? { sheet: null } : {}),
-      ...(notice ? { placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
+      ...(shown ? { placementNotice: shown, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
     });
     return result;
   },
@@ -4815,7 +4820,9 @@ const state: EditorState = {
       else if (patch.beam !== undefined && Number.isFinite(patch.beam)) {
         const beam = Math.max(10, Math.min(150, patch.beam));
         const beamSpec = lightSpecOf(scene.items.find((candidate) => candidate.id === itemId)?.productId ?? '');
-        if (beamSpec === undefined || beamSpec.beamOptions.includes(beam)) {
+        // The beam the toolbar and chips already SHOW for a legacy spot (twice its half-angle) is not an edit: nothing is written.
+        const shownLegacy = current?.beam === undefined && beam === Math.min(150, 2 * (current?.angle ?? 50));
+        if (!shownLegacy && (beamSpec === undefined || beamSpec.beamOptions.includes(beam))) {
           next.beam = beam;
           delete next.angle;
         }

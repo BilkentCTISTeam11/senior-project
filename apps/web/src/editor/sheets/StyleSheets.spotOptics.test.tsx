@@ -72,22 +72,26 @@ afterEach(() => {
 });
 
 const section = (name: string) => [...host.querySelectorAll('section')].find((s) => s.textContent?.includes(name))!;
-const chips = (el: Element, group: string) => [...el.querySelectorAll(`[role="group"][aria-label="${group}"] button`)].map((b) => b.textContent);
+/** The chips of the group whose accessible name (its caption, with the spot name for screen readers) is `<name> – <caption>`. */
+const chips = (el: Element, group: string) =>
+  [...el.querySelectorAll('[role="group"]')]
+    .filter((g) => host.querySelector(`[id="${g.getAttribute('aria-labelledby')}"]`)?.textContent === group)
+    .flatMap((g) => [...g.querySelectorAll('button')].map((b) => b.textContent));
 const press = (el: Element, text: string) => act(() => ([...el.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement).click());
 
 describe('Lighting sheet, a spot product with a light spec', () => {
   it('offers its own beams, the optics it accepts (no oval or wall washer yet) and its colour temperatures, in Turkish', () => {
     const s = section('Spec Spot');
-    expect(chips(s, 'Spec Spot ışın açısı')).toEqual(['Dar 24°', '36°', 'Orta 60°', 'Geniş 100°']);
-    expect(chips(s, 'Optik')).toEqual(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek']);
-    expect(chips(s, 'Renk sıcaklığı')).toEqual(['Ön ayar', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 6500 K']);
+    expect(chips(s, 'Spec Spot – Işın açısı')).toEqual(['Dar 24°', '36°', 'Orta 60°', 'Geniş 100°']);
+    expect(chips(s, 'Spec Spot – Optik')).toEqual(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek']);
+    expect(chips(s, 'Spec Spot – Renk sıcaklığı')).toEqual(['Sahneye göre', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 6500 K']);
   });
 
   it('with the render capability on, the oval lens and the wall washer join; the wall washer is enabled next to a wall', () => {
     renderCapabilities.cookieOptics = true;
     act(() => useEditorStore.setState({ scene: { ...useEditorStore.getState().scene! } }));
     const s = section('Spec Spot');
-    expect(chips(s, 'Optik')).toEqual(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek', 'Oval lens', 'Duvar yıkayıcı']);
+    expect(chips(s, 'Spec Spot – Optik')).toEqual(['Yok', 'Opal / yumuşak', 'Yayıcı lens', 'Petek', 'Oval lens', 'Duvar yıkayıcı']);
     expect([...s.querySelectorAll('button')].find((b) => b.textContent === 'Duvar yıkayıcı')!.getAttribute('aria-disabled')).toBeNull();
   });
 
@@ -102,11 +106,21 @@ describe('Lighting sheet, a spot product with a light spec', () => {
   });
 });
 
+describe('Lighting sheet captions', () => {
+  it('each row has a visible muted caption in Turkish, and the wall-washer hint reads as a rule', () => {
+    const s = section('Spec Spot');
+    const captions = [...s.querySelectorAll('p.text-xs.font-medium')].map((p) => p.textContent);
+    expect(captions).toEqual(['Spec Spot – Işın açısı', 'Spec Spot – Optik', 'Spec Spot – Renk sıcaklığı']);
+    expect(i18n.t('editor.opticWashFar')).toBe('Duvar yıkayıcı için duvara en fazla 90 cm olmalı');
+    expect(i18n.t('editor.opticNotAccepted')).toBe('Önceki ışın açısı/optik bu üründe kullanılamıyor; kaldırıldı.');
+  });
+});
+
 describe('Lighting sheet, a spot product without a spec keeps today\'s controls', () => {
   it('no beam or optic chips and the three legacy colour chips', () => {
     const s = section('Plain Spot');
-    expect(chips(s, 'Plain Spot ışın açısı')).toEqual([]);
-    expect(chips(s, 'Optik')).toEqual([]);
-    expect(chips(s, 'Renk sıcaklığı')).toEqual(['Ön ayar', 'Sıcak 2700 K', 'Nötr 4000 K', 'Soğuk 5500 K']);
+    expect(chips(s, 'Plain Spot – Işın açısı')).toEqual([]);
+    expect(chips(s, 'Plain Spot – Optik')).toEqual([]);
+    expect(chips(s, 'Plain Spot – Renk sıcaklığı')).toEqual(['Sahneye göre', 'Sıcak 2700 K', 'Nötr 4000 K', 'Soğuk 5500 K']);
   });
 });

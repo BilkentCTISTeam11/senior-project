@@ -678,6 +678,7 @@ The flux law alone keeps total flux but does not light a wall that members lit b
 #### 14.16.8 Notes from the 20a1 review, carried forward
 - 20a2 (decided): the WASH gain is `2 × fluxBoost(drawn half-angle)`, i.e. the 6.2 formula with T = 2; the "1.0 × 2.0" of 6.1 reads as that factor 2. Reason: the P2 numbers (11.3, `numbers.mjs` wash) already carry the boost, and only with the ×2 does the raw wall reach E 0.66 at 2.0 m below and 1.5 at 1.5 m below (the cookie then holds the target 1.0). Pinned in `washOptics.test.ts`; 20b keeps it. Also in 20a2: a spot closer than 0.05 m to a wall is not wash-eligible (`WASH_MIN_WALL_DISTANCE`; the aim degenerates there), and non-finite positions never are.
 - 20d (editor UI): `SpotAngleInput` (`PlacedItemMesh.tsx:609-628`) must be hidden or replaced by the beam control when the entry carries a `beam`, since `beam` wins over the legacy `angle` it edits.
+- 20d (decided): on replace or swap a previous `beam` equal to the OLD product's own beam counts as stamped (not user-chosen) and is restamped from the new product (cylinder 60 swapped to slim keeps nothing; slim 100 swapped to a cylinder gets 60); a different beam the user chose stays while the new product offers it. A swap that drops a beam or optic keeps the "removed" notice (with Geri al) unless a blocking size notice replaces it; closing the catalogue sheet re-raises it. Tapping the beam a legacy spot already shows (twice its half-angle) is not an edit.
 
 ## 15. Questions (rev 4)
 

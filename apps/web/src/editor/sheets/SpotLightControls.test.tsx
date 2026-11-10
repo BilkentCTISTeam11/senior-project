@@ -41,8 +41,10 @@ function show(productId: string, x = 3, light?: FixtureLight) {
   patches.length = 0;
   act(() => root.render(<SpotLightControls item={itemAt(productId, x)} light={light} name="Spot" room={room} onChange={(p) => patches.push(p)} />));
 }
-const labels = (group: string) =>
-  [...host.querySelectorAll(`[role="group"][aria-label="${group}"] button`)].map((b) => b.textContent);
+/** The chips of the group whose accessible name (aria-labelledby caption) is `Spot – <caption key>`. */
+const groupOf = (caption: string) =>
+  [...host.querySelectorAll('[role="group"]')].find((g) => host.querySelector(`#${g.getAttribute('aria-labelledby')}`)?.textContent === `Spot – ${caption}`);
+const labels = (caption: string) => [...(groupOf(caption)?.querySelectorAll('button') ?? [])].map((b) => b.textContent);
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement;
 
 describe('SpotLightControls (Lighting sheet)', () => {
@@ -53,7 +55,7 @@ describe('SpotLightControls (Lighting sheet)', () => {
 
   it('beam chips are the product options, the current one pressed; a click writes the beam', () => {
     show(DEFAULT_SPOT_PRODUCT_ID);
-    expect(labels('editor.beamAngleFor')).toEqual(['editor.beamNarrow:24', 'editor.beamPlain:36', 'editor.beamMedium:60', 'editor.beamWide:100']);
+    expect(labels('editor.beamCaption')).toEqual(['editor.beamNarrow:24', 'editor.beamPlain:36', 'editor.beamMedium:60', 'editor.beamWide:100']);
     expect(button('editor.beamWide:100').getAttribute('aria-pressed')).toBe('true');
     expect(button('editor.beamPlain:36').getAttribute('aria-pressed')).toBe('false');
     act(() => button('editor.beamPlain:36').click());
@@ -102,6 +104,17 @@ describe('SpotLightControls (Lighting sheet)', () => {
     expect(host.textContent).not.toContain('editor.opticWashFar');
     act(() => button('editor.optic.WASH').click());
     expect(patches).toEqual([{ optic: 'WASH' }]);
+  });
+
+  it('every chip row has a visible caption; its group is named "<spot> – <caption>" so several spots stay distinguishable', () => {
+    show(DEFAULT_SPOT_PRODUCT_ID);
+    for (const caption of ['editor.beamCaption', 'editor.opticLabel']) {
+      const group = groupOf(caption)!;
+      const label = host.querySelector(`#${group.getAttribute('aria-labelledby')}`)!;
+      expect(label.textContent).toBe(`Spot – ${caption}`);
+      expect(label.querySelector('.sr-only')?.textContent).toBe('Spot – '); // the spot name is for screen readers only
+      expect(label.className).toContain('text-xs');
+    }
   });
 
   it('chips keep the 44 px touch target class', () => {
