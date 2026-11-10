@@ -1,6 +1,7 @@
 # M9-3: detector consent, privacy notice, account deletion, and the Release gate
 
-Status: **draft rev 2** (2026-11-10). Rev 2 applies the independent privacy review (APPROVE WITH CHANGES: BLOCK 1–3,
+Status: **draft rev 3** (2026-11-10). Rev 3 adds a fourth, separate, optional `TRAINING` consent (owner decision
+2026-11-10, Q7): §0 G-7, §1 D14, §2 T8/L13, §3, §4, §7, §8, §9, §10, §13. Rev 2: Rev 2 applies the independent privacy review (APPROVE WITH CHANGES: BLOCK 1–3,
 SHOULD 4–14, NIT 15–17). It also applies the owner's decision "bunları da ekleyelim": the privacy page, account deletion
 and server purge on withdrawal are now phases of M9-3 (§6–§8). No code is changed by this document.
 
@@ -11,7 +12,7 @@ Owner instruction (2026-11-10, `M9-2-home-capture-detector-spec.md:37-40`): "pre
 needs, have them accepted in the app, then move the home/room object detector to the Release build."
 
 Order enforced:
-1. documents;
+1. documents (T1–T8);
 2. lawyer;
 3. **T1 published at `/privacy`**;
 4. consent screens;
@@ -63,6 +64,8 @@ Consent does not settle the weights question (§5.3).
     - Room delete is a soft delete, plus a crop purge only (`rooms.service.ts:675-688`).
     - `gen/…glb` objects and `generatedModel` fields survive every trigger.
   - **G-6.** There is no age gate at registration (`auth.dto.ts`, `PrivacyConsent.tsx`).
+  - **G-7 (new).** There is no training consent and **no training store yet**. Nothing in the app, API or `tools/` may
+    feed user data into a training set until §3.5 and the §7 hook exist.
 
 ## 1. Data inventory
 | # | Data | Kept where | Leaves phone? | Retention | Deleted by | Source |
@@ -79,6 +82,7 @@ Consent does not settle the weights question (§5.3).
 | D10 | Home trajectory, derivable from placements + D7 | server | derived | as D6 | as D6 | `M9-2…:637-640` |
 | **D11** | **Generated GLB** and `generatedModel` field | public asset bucket `gen/<uuid>/<uuid>.glb` (unguessable but public URL) + room document | yes | **undefined today** | **none today (G-5)** | `scene-schema/src/index.ts:112-121`; `rooms.service.ts:1022-1035` |
 | D12 | **Operator-local copies**: crops downloaded for MATCH/GEN, MATCH scores and reports, fal outputs, ledgers | the operator's Mac (`tools/m9-match` data dir) and the ai-server | n/a | **undefined today** | manual | `tools/m9-match/README.md:5,85-89` |
+| **D14** | **Training sets** (future): per item, a raw item (photo, scan, crop, pose) copied from D2/D3/D6/D7 plus `user_hash` and consent version; trained models (not personal data in themselves, but see L13) | the ai-server, the owner's own GPU machine in Turkey | no (no third-party provider is used for training) | while `TRAINING` is active; raw items removed on withdrawal or account deletion; **models kept** | the §7 training-set hook (**does not exist yet**) | §3.5 |
 | D13 | **Backups and logs**: DB backups (manual, before live data changes), any R2 versioning, Cloudflare edge/request logs, API request logs, signed-URL access logs | ai-server, backup media, Cloudflare | yes (Cloudflare) | **[to set]** | expiry | `AGENTS.md` (manual backup rule); `infra/Caddyfile.tunnel:1-11` |
 
 **Who sees crops (fixes BLOCK 1):**
@@ -115,6 +119,8 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **T5.** Withdrawal texts.
 - **T6.** CAPTURE v4.
 - **T7.** Account deletion texts.
+- **T8 (new).** **TRAINING consent** (fourth, separate, optional; use of scans and object photos to train Renoda's own
+  models; plain statement that already trained models are kept).
 
 **English (NIT 17):**
 - Each text has an English rendering in `en.json`, with its own sha256 entry `(type, version, 'en')`.
@@ -125,6 +131,8 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - D4 manual boxes and D5 colours: contract (5/2-c).
 - D2–D4 detector: proposed açık rıza (T2); 5/2-c or 5/2-f could fit (L2).
 - D6, D7, D10 and operator review: açık rıza (T3).
+- D14 training sets: açık rıza (T8), separate and optional. Whether explicit consent is required, or another basis could
+  fit, is open (L13).
 - D8 and D11 generation via fal.ai: açık rıza (T3b) plus an Art. 9 transfer basis.
   - Law 7499 (in force 1 June 2024, as I understand it) allows: adequacy; safeguards such as standard contracts notified
     to the Board; or narrow exceptions, with explicit consent for occasional transfers only.
@@ -144,17 +152,26 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **L9.** What is the deletion deadline, and how long may consent evidence be kept after deletion (§8.3)?
 - **L10.** Is a DPA needed per processor?
 - **L11 (new).** There is no age gate. Is a minimum age or age declaration needed? How should minors' data be handled?
+- **L13 (new).** Training consent (T8):
+  - What is the legal basis, and is explicit consent (açık rıza) required, or could another basis fit?
+  - May Renoda keep **already trained models** after a TRAINING withdrawal or account deletion, given they cannot be
+    "untrained"? Is the T8/T1 wording ("silinmez ve yeniden eğitilmez") acceptable?
+  - What anonymisation standard would let items be kept instead of deleted? Home interiors are hard to anonymise
+    (faces, family photos, documents, floor plans). Until the lawyer confirms a method, nothing is kept.
+  - Minors: how are minors' data handled in training (L11)?
 - **L12 (new).** T1 rights list: is the Art. 11 duty to notify third parties of corrections and deletions correctly
   described? Does the right to object to an adverse result of automated analysis apply to detection and matching?
 
 ## 3. Consent model
 ### 3.1 Types and versions
-- **New types**, each a separate row and separately withdrawable:
+- **New types** (four), each a separate row and separately withdrawable:
   - `DETECTOR`;
   - `OBJECT_PHOTOS`, which requires DETECTOR;
-  - `OBJECT_PHOTOS_GEN`, which requires OBJECT_PHOTOS.
+  - `OBJECT_PHOTOS_GEN`, which requires OBJECT_PHOTOS;
+  - `TRAINING` (new, fourth): **optional, never a condition of using the app, and independent** of the other three (no
+    prerequisite; declining changes nothing else). See §3.5.
 - **`consent.ts`** becomes per-type tables:
-  - `CONSENT_REQUIRED = {CAPTURE:2, DETECTOR:1, OBJECT_PHOTOS:1, OBJECT_PHOTOS_GEN:1}`;
+  - `CONSENT_REQUIRED = {CAPTURE:2, DETECTOR:1, OBJECT_PHOTOS:1, OBJECT_PHOTOS_GEN:1, TRAINING:1}`;
   - `CONSENT_LATEST`, with CAPTURE at 4;
   - both behind one DI token. `CAPTURE_CONSENT_REQUIRED_VERSION` stays as an alias.
 - **Re-consent rule (SHOULD 7):**
@@ -168,9 +185,9 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
   - The API checks it against a server table `(type, version, locale) → sha256`. An unknown hash is a 400.
 
 ### 3.2 API outline
-- **Migration:** `ALTER TYPE "ConsentType" ADD VALUE` ×3, plus the evidence columns, plus `consent_evidence` (§8.3).
+- **Migration:** `ALTER TYPE "ConsentType" ADD VALUE` ×4, plus the evidence columns, plus `consent_evidence` (§8.3).
   Dev and e2e first; live only on the owner's go.
-- **`POST /users/me/consents/:type`** for `DETECTOR | OBJECT_PHOTOS | OBJECT_PHOTOS_GEN`.
+- **`POST /users/me/consents/:type`** for `DETECTOR | OBJECT_PHOTOS | OBJECT_PHOTOS_GEN | TRAINING`.
   - Body: `{textVersion, textSha256, locale}`.
   - Guards: `@CustomerOnly`, throttled per user.
   - Errors (NIT 15):
@@ -188,7 +205,9 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
   - `DetectorAccountGate` (`detector-account-gate.ts:20-34`) gains a consent requirement:
     - the model endpoint needs DETECTOR;
     - crop PUT, list and delete need OBJECT_PHOTOS. Delete is always allowed for the owner (`object-crops.service.ts:65`);
-    - a GEN-kind crop PUT needs OBJECT_PHOTOS_GEN.
+    - a GEN-kind crop PUT needs OBJECT_PHOTOS_GEN;
+    - **TRAINING gates nothing in the app**: no endpoint is refused without it. It gates only the training pipeline
+      (§3.5).
   - Missing consent returns **403** `DETECTOR_CONSENT_REQUIRED` / `CROPS_CONSENT_REQUIRED`.
   - These are re-read on every call.
   - **Only these two are real server guarantees.**
@@ -197,11 +216,13 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
     (`rooms.service.ts:228-231`).
   - A modified client can still send the same boxes as `MANUAL`.
   - This catches our own client's bugs and nothing more. The M9-2 B2 retry handles it on the phone.
-- **`/me`:** `consentRequirements` gains the three types (additive).
+- **`/me`:** `consentRequirements` gains the four types (additive).
 
 ### 3.3 Phone flow
 - **Single-room capture (M9, `app/rooms/capture.tsx`)**, for `ROOM_DETECTOR` accounts:
-  - three optional cards below the CAPTURE block: T2, then T3 once DETECTOR is current, then T3b once T3 is current;
+  - optional cards below the CAPTURE block: T2, then T3 once DETECTOR is current, then T3b once T3 is current;
+  - a **separate fourth card (T8, TRAINING)**, shown on its own and never as a step or condition of the other cards; a
+    user may grant it without or with any of the others;
   - each card has its own "İzin ver" / "Şimdi değil";
   - **declining means scanning without the detector, crops or GEN** (`capture.ts:51-53`);
   - accepting calls the grant endpoint, then `syncDetectorModel` (`detectorModel.ts:92`);
@@ -215,7 +236,7 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
   - `syncDetectorModel` clears the model without DETECTOR (`detectorModel.ts:96`);
   - `objectCropUpload` (`:74`) needs OBJECT_PHOTOS, and GEN needs OBJECT_PHOTOS_GEN;
   - native gets `crops:false` otherwise.
-- **Settings:** a row per type, showing the date and "İzni geri çek" (T5).
+- **Settings:** a row per type (four, TRAINING included), showing the date and "İzni geri çek" (T5).
   - The **phone purge is client-driven** (SHOULD 9), like `usePurgeWithdrawnRoomScans` (`rawScans.ts:89-114`, 5-minute
     skew).
   - It runs on the next signed-in launch on that phone. A phone that is never opened again keeps local files until the
@@ -227,16 +248,40 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **Required stays at 2.** v3 users never get crops without OBJECT_PHOTOS, so v3 stays true for them. Non-material
   under §3.1, pending the lawyer.
 
+### 3.5 TRAINING consent (new, owner decision 2026-11-10)
+- **Type and evidence:** `TRAINING` is versioned (`TRAINING:v1:tr`, plus `en`) with a text sha256, and is granted and
+  withdrawn like the others in §3.2 (same endpoints, evidence columns and `consent_evidence` events).
+- **Optional by construction:** it is never required to use the app. No screen, endpoint or feature is blocked, reduced
+  or slowed when it is missing or declined. A decline is not stored as a negative record; the card just stays closed.
+- **Only data collected while TRAINING was active** may enter a training set. The pipeline compares the item's
+  collection time with the consent interval `[grantedAt, withdrawnAt)` for the current version, and skips anything
+  collected earlier or later. A new material version (§3.1) needs a fresh grant before new items count.
+- **Per item, the set records** the `user_hash` (the same HMAC as §8.3, so it can be purged by user without storing an
+  id) and the **consent version** (and text sha256) under which it was collected. No name, email, IP or device id.
+- **Where training happens:** only on the ai-server, the owner's own GPU machine in Turkey. **No third-party provider
+  (fal.ai or other) receives user data for training.** A later version of T8 and T1 would have to say so and ask again.
+  This is separate from GEN (§1 D8), which uses fal.ai for generation only, with its own consent.
+- **On TRAINING withdrawal or account deletion:**
+  - raw items (photos, scans, crops, poses) are removed from the training sets and from storage (§7 hook);
+  - **models already trained are kept.** T1, T8, T5 and T7 say this plainly. Nothing promises removal from a trained
+    model (L13);
+  - an item may be kept only if it is truly anonymised, and **only after the lawyer confirms the method** (L13). Home
+    interiors are hard to anonymise: faces, family photos, documents and floor plans. Default: delete, keep nothing.
+- **The training store does not exist yet.** It is a **future hook** the training pipeline must implement before it
+  uses any user data (§7). Until then, TRAINING can be collected as a consent record only and nothing reads user data
+  for training.
+
 ## 4. Withdrawal and purge cascade (summary; implementation in §7, §8)
 | Trigger | Phone (client-driven) | Server |
 |---|---|---|
 | OBJECT_PHOTOS_GEN withdrawn | stop GEN | D11 GLBs + `generatedModel` removed; operator D12 GEN files deleted; fal outputs purged; fal inputs expire in ≤ 7 days |
 | OBJECT_PHOTOS withdrawn | crop folders | the GEN row above + all D6/D7 crops; operator D12 MATCH files |
 | DETECTOR withdrawn | the above + model + detector blocks/sidecars | the above; detector boxes stay (Q4) |
+| TRAINING withdrawn | none (consent only) | raw items of that user removed from training sets and their storage (**future hook**, §7); **trained models kept**; nothing else changes |
 | CAPTURE withdrawn | raw scans + crop sidecars (today) | **new:** as OBJECT_PHOTOS |
 | Flag removed | model at next `/me` | as OBJECT_PHOTOS (today: crops only) |
 | Room delete | — | crops (today) **+ D11 of that room** |
-| Account deletion | sign-out wipe (§8) | everything (§8) |
+| Account deletion | sign-out wipe (§8) | everything (§8), **including training-set removal (future hook); trained models kept** |
 
 ## 5. Release gate and model weights
 ### 5.1 Today
@@ -329,6 +374,19 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **Withdraw endpoints** (§3.2) call the purge in the request and return `202 {purge}`.
   - The DETECTOR → OBJECT_PHOTOS → GEN cascade is the dependency order.
   - CAPTURE withdrawal (`users.controller.ts:146-156`) now calls the OBJECT_PHOTOS purge.
+- **Training-set removal (new; future hook, D14):**
+  - **The training store does not exist yet.** Define the interface now: `purgeTrainingItems(userHash, {reason})`, to be
+    implemented by the training pipeline **before it uses any user data**. It deletes the user's raw items (photos,
+    scans, crops, poses) from the training sets and their storage on the ai-server, returns `done | pending`, and writes
+    a `training_purge_*` event.
+  - Triggers: TRAINING withdrawal, account deletion (§8.1), and, proposed, any §7 purge of the source item (crop,
+    room, GEN withdrawal), so a training copy never outlives its source (L13).
+  - **Trained models are kept**; no retraining is promised. Anonymised items may be kept only after the lawyer confirms
+    the method (L13).
+  - Until the hook exists, the pipeline must not ingest user data. A test or CI check on the training entry point
+    asserts that ingestion fails closed without the hook and without an active TRAINING row.
+  - Like the operator purge below, the API records a request event and the ai-server runbook requires the purge within
+    **[7] days**.
 - **Operator side (D8, D12):**
   - `tools/m9-match` gains `purge-user --user <id> --yes`:
     - deletes local MATCH/GEN data for the user's rooms;
@@ -350,7 +408,8 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **Order:**
   1. Revoke refresh tokens and sessions.
   2. Write a `consent_evidence` `account_deleted` event.
-  3. Run the §7 purges: crops (all kinds), D11, and the operator purge request.
+  3. Run the §7 purges: crops (all kinds), D11, **the training-set removal hook (D14, future; trained models kept)**,
+     and the operator purge request.
   4. Soft-delete rooms, designs, homes and favourites, with the room-delete side effects.
   5. Anonymise the user (email → `deleted-<uuid>@invalid`, name cleared, `deletedAt` set).
   6. A job hard-deletes after **[30] days** (`mobile tr.json:721` promises 30). The cascade then removes
@@ -370,7 +429,7 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - Columns:
   - `user_hash` (HMAC-SHA256 of the user id with a server secret);
   - `type`, `version`, `text_sha256`, `locale`;
-  - `event` (`grant | withdraw | purge_done | purge_pending | purge_request | account_deleted`);
+  - `event` (`grant | withdraw | purge_done | purge_pending | purge_request | training_purge_request | training_purge_done | training_purge_pending | account_deleted`);
   - `at`.
 - No email, name, IP or device id.
 - Retention **[10 years?]** (L9). It proves consent after the row cascade-deletes.
@@ -392,13 +451,16 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **3b.** Consent API (§3.2), which depends on the 3W purge functions.
 - **3c.** Mobile single-room consent flow, settings, T4, client gates, Jest guard (§3.3, §5.2).
 - **3h.** P3 home placement and gate flip.
+- **3t.** Training consent and training-set purge (§3.5, §7): the `TRAINING` type, T8 card and settings row, and the
+  `purgeTrainingItems` interface. The training store itself is built with the training pipeline, which may not use
+  user data before the hook is implemented.
 - **3e.** Release/TestFlight for flagged testers, via `main` + `infra/deploy.sh origin/main` with a backup and the
   owner's go.
 - **3P, 3W, 3D and 3b** can be built during 3a, but texts and hashes go in only after the lawyer approves.
 - **Later:** non-flagged users. This needs the weights `CLEARED`, a blur/review step, the minimisation decision
   (pose upload), the age rule (L11), and a production GEN service.
 
-## 10. Owner questions (max 6)
+## 10. Owner questions (max 7)
 - **Q1. Release first for:** (a) flagged test accounts with consent *(rec.)*; (b) all users, opt-in.
 - **Q2. Consents:** (a) three separate ones, detector / photos / fal transfer *(rec.)*; (b) one combined; (c) inside
   CAPTURE v4.
@@ -408,11 +470,17 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
   lawyer?
 - **Q6. fal.ai during the test phase:** (a) continue for the team with T3b + the lawyer's basis *(rec.)*; (b) pause GEN
   until the lawyer answers; (c) MATCH only.
+- **Q7. Training consent:** (a) a separate optional consent *(chosen)*; (b) inside the other consents; (c) none.
 
 **Owner answers (2026-11-10, M9 window):** Q1 (a) flagged test accounts with consent. Q2 (a) three separate consents.
 Q5 (b) the owner as a sole trader is the data controller (name, address and contact are placeholders in the texts until he
 fills them in; the lawyer is still to be named). Q6 (a) fal.ai continues for team test accounts only, with T3b. Q3 and Q4
 not asked yet; working defaults are the recommendations (runtime download; boxes stay after withdrawal, pending L7).
+**Q7 training consent: (a) separate optional consent** (2026-11-10).
+This is a fourth, separate,
+optional consent (`TRAINING`, T8): never a condition of using the app, only data collected while it was active enters
+a training set, raw items are removed on withdrawal or account deletion, trained models are kept, training only on the
+owner's own GPU machine in Turkey.
 
 ## 11. Acceptance tests (summary; per-phase tests in §6.4, §7, §8.4)
 1. **Migrations** apply on empty and dev-copy DBs, and old rows read the same.
@@ -432,7 +500,13 @@ not asked yet; working defaults are the recommendations (runtime download; boxes
    - the cards are hidden while `/privacy` is a placeholder.
 6. **Guards:** `DetectorReleaseGuardTests.py` is unchanged and green; the Jest consent tests are green.
 7. **Device:** a Release build, local then TestFlight, on the owner's phone, with evidence.
-8. **Texts:** every shipped string's sha256 equals the `packages/legal` index, which equals the lawyer-approved text.
+8. **Training consent:**
+   - TRAINING grants and withdrawals store version, hash and locale, are independent of the other three types, and
+     block nothing when missing;
+   - training ingestion fails closed without an active TRAINING row and without the §7 hook;
+   - a test item records `user_hash` and consent version, and an item collected before the grant is rejected;
+   - the §7 hook interface is called on TRAINING withdrawal and account deletion (fake store in tests).
+9. **Texts:** every shipped string's sha256 equals the `packages/legal` index, which equals the lawyer-approved text.
 
 ## 12. Reviewers
 - Architect: the spec, plus the minimisation call.
@@ -442,10 +516,10 @@ not asked yet; working defaults are the recommendations (runtime download; boxes
 - Mobile/a11y: flow, settings, deletion.
 - Web: the privacy page and deletion.
 - P3: the home flip.
-- **External lawyer:** T1–T7 and L1–L12. **Nothing ships before the lawyer's written approval.**
+- **External lawyer:** T1–T8 and L1–L13. **Nothing ships before the lawyer's written approval.**
 
 ## 13. ClickUp tasks (one per phase)
-1. **M9-3a Legal document pack and lawyer review**: hand T1–T7 and L1–L12 to the lawyer, collect written approval,
+1. **M9-3a Legal document pack and lawyer review**: hand T1–T8 and L1–L13 to the lawyer, collect written approval,
    freeze the texts in `packages/legal`. It blocks every text going live.
 2. **M9-3P Privacy policy page (/privacy)**: a versioned T1 on the web, public and linked from phone and registration.
    Records the PRIVACY version and hash, plus the one-time notice for old rows.
@@ -455,11 +529,15 @@ not asked yet; working defaults are the recommendations (runtime download; boxes
    a 30-day hard delete, and PII-free consent evidence.
 5. **M9-3b Detector consent API**: DETECTOR / OBJECT_PHOTOS / OBJECT_PHOTOS_GEN types, grant and withdraw endpoints,
    hash checks. Gates the model download and crop PUT; adds the detector-box tripwire.
-6. **M9-3c Phone consent flow (single room)**: the three optional cards, the T4 notice, settings withdrawal and client
+6. **M9-3c Phone consent flow (single room)**: the three optional cards (the fourth, TRAINING card is M9-3t), the T4 notice, settings withdrawal and client
    gates. Jest guard on `startCapture`; scanning continues on decline.
 7. **M9-3h Home capture consent and gate flip (P3)**: the P3 window places the cards in home capture. Replaces the
    `__DEV__` detector gate with readiness + consent.
-8. **M9-3e Detector in Release/TestFlight**: deploy migrations and API with the owner's go and a backup; build a Release/
+8. **M9-3t Training consent and training-set purge**: the `TRAINING` consent type (versioned, hashed, grant/withdraw),
+   T8 card and settings row, optional and independent of the other consents, and the `purgeTrainingItems` hook
+   called on TRAINING withdrawal and account deletion (trained models kept). The training store and pipeline must
+   implement the hook before using any user data. Depends on 3b and 3W; lawyer question L13.
+9. **M9-3e Detector in Release/TestFlight**: deploy migrations and API with the owner's go and a backup; build a Release/
    TestFlight for flagged testers. Device evidence on the owner's phone.
 
 ## 14. Not verified
@@ -468,4 +546,6 @@ not asked yet; working defaults are the recommendations (runtime download; boxes
 - Whether production writes any `gen/` GLB yet (the trial is local).
 - Whether the web has a Markdown renderer.
 - Anthropic's scope and the mail provider.
+- Whether any training store or pipeline code exists (none was found); where training data would live on the
+  ai-server; the training-set format and how items are linked to their sources.
 - The 2024 Art. 9 secondary rules, VERBİS thresholds, App Review 2.5.2, and the evidence retention period.

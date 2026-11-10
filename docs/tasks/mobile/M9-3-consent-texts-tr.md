@@ -1,11 +1,12 @@
-# M9-3 kullanıcı metinleri (Türkçe taslaklar, rev 2)
+# M9-3 kullanıcı metinleri (Türkçe taslaklar, rev 3)
 
 > **TASLAK — avukat onayı gerekir.** Bu dosyadaki hiçbir metin hukuki görüş değildir. Avukatın yazılı onayı olmadan
 > uygulamaya konmaz.
 >
 > - Köşeli parantezli yerler (`[...]`) sahibin ve avukatın dolduracağı yerlerdir.
 > - Teknik dayanaklar ve avukata sorular: `M9-3-detector-consent-and-release.md` §1–§2.
-> - Rev 2, bağımsız gizlilik incelemesini uygular.
+> - Rev 2, bağımsız gizlilik incelemesini uygular. Rev 3 (2026-11-10), sahibin kararıyla dördüncü, ayrı ve isteğe bağlı
+>   model eğitimi iznini (T8) ekler; T1, T5 ve T7 buna göre güncellendi.
 
 Metinler "sen" diliyle yazıldı. Her metnin bir kimliği var: `<TÜR>:v<n>:tr`. Gösterilen metnin sürümü ve sha256 özeti
 izin kaydına yazılır. İngilizce karşılıkları aynı sürümle `en.json`'a eklenir.
@@ -24,6 +25,8 @@ Nesne tanıma, nesne fotoğrafları ve 3B model üretimi isteğe bağlıdır ve 
 şimdilik yalnızca Renoda'nın belirlediği test hesaplarında ve yalnızca izin verdiysen çalışır. 3B model üretimi için
 yurt dışındaki hizmet (fal.ai) şimdilik yalnızca Renoda ekibinin test hesaplarında kullanılır.
 
+Bunlardan ayrı olarak, tarama ve nesne fotoğraflarının Renoda'nın kendi yapay zekâ modellerini (nesne tanıma, ürün eşleştirme, 3B model üretimi) eğitmek için kullanılması **dördüncü, ayrı ve isteğe bağlı bir izindir**. Bu izin hiçbir zaman uygulamayı kullanmanın şartı değildir; vermezsen başka hiçbir şey değişmez.
+
 **1. Hangi verileri işliyoruz?**
 - **Hesap:** ad, e-posta, şifrenin özeti, dil, hesap türü, plan.
 - **Oda ve ev:** duvarlar, kapılar, pencereler, eşya kutuları, eşya türleri, kendi işaretlediğin eşyalar, ortalama renk
@@ -36,6 +39,10 @@ yurt dışındaki hizmet (fal.ai) şimdilik yalnızca Renoda ekibinin test hesap
   - Tam kamera görüntüsü hiçbir zaman saklanmaz ve gönderilmez.
 - **3B eşya modeli (isteğe bağlı, izinle):** bu fotoğraflardan üretilen 3B model dosyası (GLB). Modelin bağlantısı tahmin
   edilemez, ancak bağlantıya sahip olan herkes açabilir.
+- **Model eğitimi (isteğe bağlı, ayrı izinle):**
+  - Bu izin açıkken toplanan taramaların, nesne fotoğraflarının, kırpılmış görüntülerin ve kamera konumlarının Renoda'nın kendi modellerini eğitmek için kullanılan eğitim kümelerine alınması.
+  - Eğitim kümesinde her kayıt için, hesabına geri döndürülemeyen bir özet (kullanıcı özeti) ve izin metninin sürümü tutulur. Adın ve e-postan tutulmaz.
+  - İzin vermeden önce toplanan veriler eğitim kümesine alınmaz.
 - **Teknik kayıtlar:** IP adresi, istek kayıtları, hata kayıtları, ağ sağlayıcısının (Cloudflare) kayıtları. [süre]
 - **İletişim:** mesajlar ve destek talepleri. [kapsam]
 - **Yedekler:** veritabanı ve depolama yedekleri. Yedeklerde veriler [süre] boyunca kalabilir. Yedekten geri dönülürse,
@@ -48,6 +55,7 @@ yurt dışındaki hizmet (fal.ai) şimdilik yalnızca Renoda ekibinin test hesap
 - **Nesne tanıma:** açık rıza. [avukat: L2]
 - **Nesne fotoğrafları, eşleştirme ve Renoda ekibinin kalite kontrolü:** açık rıza.
 - **3B üretim ve bunun için yurt dışına aktarım:** ayrı açık rıza ve m. 9'daki aktarım dayanağı.
+- **Model eğitimi:** açık rıza (ayrı, isteğe bağlı izin). Vermezsen verilerin eğitimde kullanılmaz. [avukat: L13]
 - **Pazarlama:** yalnızca ayrıca izin verirsen.
 
 **3. Verilerini kimler görür, kimlere aktarılır?**
@@ -55,6 +63,7 @@ yurt dışındaki hizmet (fal.ai) şimdilik yalnızca Renoda ekibinin test hesap
 - **Renoda ekibi** (yetkili operatörler): yalnızca nesne fotoğraflarına izin verdiysen. Fotoğrafları eşleştirmenin ve 3B
   üretimin kalitesini kontrol etmek için görür. Bu iş için operatör bilgisayarına geçici kopya alınabilir; kopya en fazla
   [30] gün tutulur.
+- **Model eğitimi:** yalnızca model eğitimi iznini verdiysen. Eğitim, Renoda'nın Türkiye'deki kendi bilgisayarında (kendi GPU sunucusunda) yapılır. Eğitim için üçüncü taraf hizmet sağlayıcılar kullanılmaz; bu ileride değişirse yeni bir sürümde açıkça yazılır ve yeniden izin istenir.
 - **Cloudflare, Inc.:** ağ geçişi ve özel dosya deposu (R2). [veri yeri: ...]
 - **fal.ai (ABD):** 3B üretim, yalnızca izin verirsen. Şimdilik yalnızca Renoda ekibinin test hesapları için.
 - [Anthropic (ABD), yapay zekâ asistanı: kapsam ayrıca yazılacak.]
@@ -74,6 +83,10 @@ standart sözleşme / diğer — avukat, L5].
 - **Ekip kopyaları:** en fazla [30] gün. İzni geri çekersen en geç [7] gün içinde silinir.
 - **3B modeller:** odayla birlikte durur. İzni geri çekersen ya da odayı silersen silinir.
 - **fal.ai'ye gönderilen fotoğraflar:** orada en fazla 7 gün sonra kendiliğinden silinir. Bunu öne çekemiyoruz.
+- **Model eğitimi kümeleri:** yalnızca izin açıkken toplanan veriler, izin süresince.
+  - İzni geri çekersen ya da hesabını silersen, ham veriler (fotoğraflar, taramalar, kırpılmış görüntüler, kamera konumları) eğitim kümelerinden ve depolamadan silinir.
+  - **Bu veriyle daha önce eğitilmiş modeller silinmez ve yeniden eğitilmez.** Bir model, eğitim verisini içinde tutan bir dosya değildir; ancak eğitilmiş bir modelden belirli bir verinin geri alınması teknik olarak mümkün değildir. [avukat: L13]
+  - Bir veri, ancak gerçekten anonim hâle getirilebiliyorsa ve bu yöntem doğrulanmışsa silinmek yerine tutulabilir. Ev içlerinde yüzler, aile fotoğrafları, belgeler ve kat planları görünebildiği için bunu şimdilik varsaymıyoruz. [avukat: L13]
 - **İzin kayıtları:** hangi metni ne zaman kabul ettiğinin ya da geri çektiğinin kaydı. Hesabın silindikten sonra da,
   adın ve e-postan olmadan, [süre] saklanır. Amacı, izinleri doğru aldığımızı kanıtlamaktır.
 - **Teknik kayıtlar ve yedekler:** [süre].
@@ -95,6 +108,7 @@ sensörüyle yapılır. Görüntü telefonunda işlenir.
 - kanuna aykırı işleme nedeniyle zarara uğrarsan zararının giderilmesini istemek.
 
 Başvuru: [e-posta / KEP / adres]. En geç 30 gün içinde yanıtlarız.
+Model eğitimi iznini istediğin zaman geri çekebilirsin; yukarıda yazıldığı gibi, daha önce eğitilmiş modeller bundan etkilenmez.
 İzinlerini Ayarlar'dan geri çekebilir, hesabını Ayarlar → Hesabı sil ile silebilirsin.
 [Yaş sınırı: avukat, L11.]
 
@@ -166,6 +180,41 @@ Düğmeler: **İzin ver** · **Şimdi değil**
 
 ---
 
+## T8 — Açık rıza: Renoda'nın kendi modellerini eğitmek (`TRAINING:v1:tr`)
+**TASLAK — avukat onayı gerekir.** Dört izin içinde ayrı ve en sonuncusudur. Diğer izinlere bağlı değildir ve
+tek başına gösterilir. Ancak eğitim kümesine yalnızca bu izin açıkken toplanan ve zaten alınmış olan veri girer
+(örneğin nesne fotoğrafı iznin yoksa fotoğraf toplanmadığı için eğitime de girmez). [avukat: L13]
+
+**Renoda'nın yapay zekâ modellerini geliştirmeye yardım et (isteğe bağlı)**
+Taramaların ve nesne fotoğraflarının, Renoda'nın kendi modellerini (nesne tanıma, ürün eşleştirme, 3B model üretimi)
+eğitmek için kullanılmasına izin verebilirsin.
+
+- **Bu izin tamamen isteğe bağlıdır.** Vermezsen uygulamayı aynı şekilde kullanırsın; hiçbir özellik kapanmaz ya da
+  yavaşlamaz.
+- **Hangi veriler:** yalnızca bu izin açıkken toplanan taramalar, nesne fotoğrafları, kırpılmış görüntüler ve kamera
+  konumları. İzni vermeden önce toplanan veriler kullanılmaz.
+- **Kayıt:** eğitim kümesinde her kayıt için, hesabına geri döndürülemeyen bir özet (kullanıcı özeti) ve bu metnin
+  sürümü tutulur. Adın ve e-postan tutulmaz.
+- **Nerede eğitiliyor:** Renoda'nın Türkiye'deki kendi bilgisayarında. Eğitim için üçüncü taraf hizmet
+  sağlayıcılar kullanılmaz. Bu ileride değişirse yeni bir metin sürümü yazılır ve yeniden izin istenir.
+- **Fotoğrafa başka şeyler girebilir:** yüzler, aile fotoğrafları, belgeler, ekranlar, kat planları. Taramadan önce
+  bunları kapat ya da kaldır. Bu veriler eğitime girebilir.
+- **Geri çekersen ya da hesabını silersen:**
+  - ham veriler (fotoğraflar, taramalar, kırpılmış görüntüler, kamera konumları) eğitim kümelerinden ve depolamadan
+    silinir;
+  - **bu veriyle daha önce eğitilmiş modeller silinmez ve yeniden eğitilmez.** Eğitilmiş bir modelden belirli bir verini
+    geri almak ya da çıkarmak teknik olarak mümkün değildir. Bunu bilerek izin ver.
+  - Bir veri, ancak gerçekten anonim hâle getirilebiliyorsa ve bu yöntem doğrulanmışsa silinmek yerine tutulabilir.
+    Ev içlerini anonim yapmak zor olduğu için bunu şimdilik yapmıyoruz.
+- **Geri çekme:** izni Ayarlar'dan istediğin zaman geri çekebilirsin. Geri çekmek diğer izinlerini etkilemez.
+
+[KVKK aydınlatma metni](/privacy)
+Düğmeler: **İzin ver** · **Şimdi değil**
+[Avukat: L13 — hukuki dayanak ve açık rıza gerekliliği; geri çekmeden sonra eğitilmiş modellerin tutulması; ev
+içleri için anonimleştirme ölçütü; reşit olmayanlar.]
+
+---
+
 ## T4 — Tarama başında kısa uyarı (izin değildir, kaydedilmez)
 **TASLAK — avukat onayı gerekir.**
 
@@ -207,6 +256,15 @@ Düğmeler: **Geri çek** · **Vazgeç**
 
 Düğmeler: **Geri çek** · **Vazgeç**
 
+**Model eğitimi iznini geri çek?**
+- Bundan sonra yeni verilerin eğitimde kullanılmaz.
+- Eğitim kümelerindeki ham verilerin (fotoğraflar, taramalar, kırpılmış görüntüler, kamera konumları) ve depolamadaki
+  kopyaları silinir.
+- **Bu veriyle daha önce eğitilmiş modeller silinmez.** Eğitilmiş bir modelden verini geri alamıyoruz.
+- Diğer izinlerin ve uygulamayı kullanman değişmez.
+
+Düğmeler: **Geri çek** · **Vazgeç**
+
 **Sonrasında gösterilen kısa bilgi:**
 - Sunucu `done` dönerse: "İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi."
 - `pending` dönerse: "İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek."
@@ -235,6 +293,8 @@ Değişiklik listesi (`capture.consentChanges.v4`):
 - Hesabın 30 gün içinde tamamen silinir. Bu süre içinde aynı e-postayla yeniden kayıt olabilirsin, ama eski verilerin
   geri gelmez.
 - fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.
+- Model eğitimi iznini verdiysen, ham verilerin (fotoğraflar, taramalar, kırpılmış görüntüler, kamera konumları)
+  eğitim kümelerinden de silinir. **Bu veriyle daha önce eğitilmiş modeller silinmez.**
 - Yedeklerdeki kopyalar [süre] içinde silinir.
 - **İzin kayıtların** (hangi metni ne zaman onayladığın), adın ve e-postan olmadan, [süre] saklanır. Amacı, izinleri doğru
   aldığımızı kanıtlamaktır.
