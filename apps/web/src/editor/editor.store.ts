@@ -166,6 +166,7 @@ import {
 } from './runs';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
+import { withSpotStamp } from './spotStamp';
 import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
 import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
@@ -3826,7 +3827,9 @@ const state: EditorState = {
         }
       }
     }
-    get().commit((s) => ({ ...s, items: [...s.items, item] }));
+    // CV2-20 (14.7): the placement snapshot (a beam only, and only when the product's own beam is not the legacy look).
+    const placedProduct = get().products[item.productId] ?? product;
+    get().commit((s) => withSpotStamp({ ...s, items: [...s.items, item] }, id, placedProduct).scene);
     set({
       ...selectionPatch({ item: id }),
       capturedNotice: null,
@@ -3987,7 +3990,12 @@ const state: EditorState = {
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);
     const before = get().scene;
-    get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
+    get().commit((s) =>
+      items.reduce(
+        (next, item) => withSpotStamp(next, item.id, bundleProducts[item.productId] ?? { id: item.productId, fixtureType: 'NONE' }).scene,
+        { ...s, items: [...s.items, ...items] },
+      ),
+    );
     // Review m3: nothing was added when the commit was refused.
     if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.surface.bundleRefused' };
     set(selectionPatch({ item: items[0]?.id ?? null }));
@@ -4003,7 +4011,15 @@ const state: EditorState = {
     // The product cache changes only now that the replacement is accepted (a refusal leaves it untouched).
     if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason)
       get().addProducts([product]);
-    get().commit(() => result.value);
+    // CV2-20 (14.7): the previous beam / optic stay while the new product takes them, otherwise they are dropped with a notice.
+    const stamped = withSpotStamp(
+      result.value,
+      itemId,
+      products[product.id] ?? product,
+      scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
+    );
+    get().commit(() => stamped.scene);
+    if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },
   swapFamilyMember: (itemId, product, freshCurrent) => {
