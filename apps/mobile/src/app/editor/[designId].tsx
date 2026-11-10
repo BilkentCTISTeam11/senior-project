@@ -129,6 +129,12 @@ function EditorWebView({ designId, booting, place, compose, newRoom, panel, focu
       overScrollMode="never"
       contentInsetAdjustmentBehavior="never"
       setBuiltInZoomControls={false}
+      // Task 65: no native text selection loupe, link preview or phone/address detection on the editor surface.
+      // Page zoom itself is locked by the web page (useEditorGestureLock); `textInteractionEnabled` must be
+      // confirmed on a device to still allow typing in the catalogue search and number fields.
+      textInteractionEnabled={false}
+      allowsLinkPreview={false}
+      dataDetectorTypes="none"
       webviewDebuggingEnabled={__DEV__}
       onLoadStart={() => { trust.current.reset(); resetReady(); setLoadedAt(null); }}
       onLoadEnd={(event) => {

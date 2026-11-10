@@ -26,6 +26,10 @@ import {
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
 import { lightingVisibleWindow } from '../sheets/sheetSnap';
+import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
+import { touchCount, watchTouchPositions } from './touchPositions';
+import { onSecondFinger } from './touchGesture';
+import { handOverToCamera } from './SecondFingerCancel';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -44,7 +48,7 @@ function prefersReducedMotion(): boolean {
  */
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
   const request = useEditorStore((s) => s.cameraRequest);
@@ -135,7 +139,24 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The target of the rig's last pose write; the pan clamp keeps it reachable (see clampOrbitTarget).
   const rigTarget = useRef(new Vector3());
   const rigPlacedTarget = useRef(false);
+  // Task 65 (B-zoom): the camera's distance / zoom before the controls' last dolly step, while two fingers are down, so the
+  // pinch can zoom about its centre (see pinchZoom.ts). Taken when the second finger lands and after every change.
+  const pinchPrevious = useRef<PinchState>({ radius: 0, zoom: 1 });
   const [transitioning, setTransitioning] = useState(false);
+  const transitioningRef = useRef(false);
+  useEffect(() => {
+    transitioningRef.current = transitioning;
+  }, [transitioning]);
+  useEffect(() => {
+    watchTouchPositions();
+    return onSecondFinger(() => {
+      const c = controls.current;
+      if (!c) return;
+      // B3: before OrbitControls sees this finger, cancel a touch drag and give the controls back (they are owned here).
+      handOverToCamera(c, transitioningRef.current || transition.current !== null);
+      pinchStateOf(c.object, c.target, pinchPrevious.current);
+    });
+  }, []);
   // A mode change relaxes the limits in the very render that carries it, so the outgoing pose is
   // never clamped to the new mode's bounds for a frame before the flight starts.
   const [seenMode, setSeenMode] = useState(mode);
@@ -483,6 +504,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         if (!c) return;
         // A change outside the rig's own pose writes and flights is the user's (orbit, pan, pinch, wheel, damping).
         if (!applyingPose.current && !transition.current) userMovedSinceFrame.current = true;
+        // Two touch fingers: the dolly step the controls just made is redone about the point between the fingers.
+        if (touchCount() === 2) {
+          const centre = pinchCentreNdc(gl.domElement.getBoundingClientRect());
+          if (centre && !applyingPose.current && !transition.current)
+            applyPinchZoom(c.object as PerspectiveCamera | OrthographicCamera, c.target, pinchPrevious.current, centre);
+          pinchStateOf(c.object, c.target, pinchPrevious.current);
+        }
         clampOrbitTarget(
           c.target,
           targetBox,
