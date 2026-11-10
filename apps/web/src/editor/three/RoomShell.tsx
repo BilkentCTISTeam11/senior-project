@@ -22,8 +22,6 @@ import {
   slideFaceOf,
   swingArc,
   structureBaseboards,
-  CURTAIN_RAIL_STANDOFF,
-  railHeight,
   railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
@@ -53,6 +51,7 @@ import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { CeilingKornis } from './CeilingKornis';
+import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
@@ -1450,43 +1449,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                     />
                   </mesh>
                 ))}
-            {/* 54-C / 57-D: wall rails on this wall, a rod with round ends on two wall brackets at
-                its effective height (`railHeight`), fading with the wall. A ceiling korniş is
-                drawn by CeilingKornis and fades with the ceiling. */}
+            {/* 54-C / 57-D: wall rails on this wall (`WallRail`); a ceiling korniş is drawn by CeilingKornis. */}
             {wall &&
               (scene.curtainRails ?? [])
                 .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
-                .map((r) => {
-                  const along = r.offset + r.length / 2;
-                  const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const rod = railHeight(r, room);
-                  const at = (a: number, out = CURTAIN_RAIL_STANDOFF): [number, number, number] => [
-                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * out,
-                    rod,
-                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * out,
-                  ];
-                  const inset = Math.min(0.1, r.length / 4);
-                  return (
-                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`} userData={{ railMount: 'WALL' }}>
-                      <mesh position={at(along)} rotation={[0, angle, Math.PI / 2]} castShadow raycast={() => null}>
-                        <cylinderGeometry args={[0.012, 0.012, r.length, 12]} />
-                        <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                      </mesh>
-                      {[r.offset, r.offset + r.length].map((a) => (
-                        <mesh key={a} position={at(a)} raycast={() => null}>
-                          <sphereGeometry args={[0.022, 12, 8]} />
-                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                        </mesh>
-                      ))}
-                      {[r.offset + inset, r.offset + r.length - inset].map((a) => (
-                        <mesh key={`bracket-${a}`} name="rail-bracket" position={at(a, CURTAIN_RAIL_STANDOFF / 2)} rotation={[0, angle, 0]} raycast={() => null}>
-                          <boxGeometry args={[0.018, 0.03, CURTAIN_RAIL_STANDOFF]} />
-                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
-                        </mesh>
-                      ))}
-                    </group>
-                  );
-                })}
+                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={room} />)}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings
