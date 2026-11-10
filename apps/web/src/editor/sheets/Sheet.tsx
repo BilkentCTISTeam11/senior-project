@@ -25,6 +25,10 @@ interface Props {
   tabs?: ReactNode;
   /** Callback ref to the scrolling content box (60-D keeps the catalogue's scroll position through it). */
   scrollRef?: RefCallback<HTMLDivElement>;
+  /** Id of the dialog element (task 59: the status button's `aria-controls`). */
+  id?: string;
+  /** Task 59: focus moves to the title heading instead of the dialog box when the panel opens. */
+  focusTitle?: boolean;
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -53,7 +57,7 @@ const layoutHeightOf = (root: HTMLElement | null) =>
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitle = false }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const snap = useEditorStore((s) => s.sheetSnap);
@@ -66,6 +70,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef }: Props) {
   const dragSurface = useRef<HTMLDivElement>(null);
   const safeProbe = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 0));
   const [natural, setNatural] = useState(0);
   // Small ends at the bottom of the title row (no tabs or content peek), plus the bottom safe area.
@@ -76,11 +81,12 @@ export function Sheet({ title, onClose, children, tabs, scrollRef }: Props) {
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    dialog.current?.focus();
+    (focusTitle ? heading.current : dialog.current)?.focus();
     return () => {
       if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
-  }, []);
+    // Only on open: the panel keeps its focus target for its whole life.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setContentRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -302,6 +308,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef }: Props) {
   return (
     <div
       ref={dialog}
+      id={id}
       tabIndex={-1}
       role="dialog"
       aria-modal="false"
@@ -361,7 +368,13 @@ export function Sheet({ title, onClose, children, tabs, scrollRef }: Props) {
               </div>
             )}
             <div className="flex items-center gap-2 px-5 pb-2 pt-3 md:pt-5">
-              <h2 className="flex-1 text-[17px] font-semibold">{title}</h2>
+              <h2
+                ref={heading}
+                tabIndex={focusTitle ? -1 : undefined}
+                className="flex-1 text-[17px] font-semibold outline-none"
+              >
+                {title}
+              </h2>
               <button
                 type="button"
                 onClick={onClose}

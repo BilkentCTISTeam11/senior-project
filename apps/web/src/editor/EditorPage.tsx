@@ -25,6 +25,9 @@ const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
  * bottom-left Kamera menu (views and the tour) · reset view · bottom-right undo/redo.
  */
+/** How long a save-failed banner stays (task 59: the same 8 s as the issue pills). */
+const SAVE_ERROR_MS = 8000;
+
 export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
@@ -101,22 +104,34 @@ export function EditorPage() {
     };
   }, [design.data, room.data, loaded, outdatedScene, t]);
 
-  /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
-  const doSave = async (autosave = false): Promise<string | null> => {
+  // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
+  // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
+  useEffect(() => {
+    if (!saveError) return;
+    if (saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) return;
+    const timer = window.setTimeout(() => setSaveError(null), SAVE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [saveError, t]);
+
+  /**
+   * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
+   * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
+   */
+  const runSave = async (autosave = false): Promise<{ message: string | null; blocked: boolean }> => {
     const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId) return t('common.error');
+    if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
-    if (s.aiPhase === 'pending') return null;
-    if (save.isPending) return t('editor.roomHeight.designSaveBusy');
+    if (s.aiPhase === 'pending') return { message: null, blocked: false };
+    if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return null;
+    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
-    if (autosave && autosaveOff.current) return null;
+    if (autosave && autosaveOff.current) return { message: null, blocked: false };
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
-      return message;
+      return { message, blocked: false };
     }
     setSaveError(null);
     let message: string;
@@ -138,8 +153,9 @@ export function EditorPage() {
           if (modular) useEditorStore.getState().setModularCatalogue(modular);
         });
         autosaveOff.current = false;
-        return null;
+        return { message: null, blocked: false };
       } catch (e) {
+        let blocked = false;
         // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
         if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
           && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
@@ -155,19 +171,24 @@ export function EditorPage() {
           autosaveOff.current = true;
           message = t('apiErrors.PAYLOAD_TOO_LARGE');
         }
-        else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
+        else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
+          blocked = true;
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
-        else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+        } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
           navigate('/plans', { state: { reason: 'quota' } });
-          return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+          return { message: t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) }), blocked: false };
         } else message = toErrorText(t, e);
         setSaveError(message);
-        return message;
+        return { message, blocked };
       }
     }
   };
+  /** Autosave and the 61-H room form's flush: never opens a panel (the room form keeps `sheet === 'room'`). */
+  const doSave = async (autosave = false): Promise<string | null> => (await runSave(autosave)).message;
+  /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
-    await doSave();
+    const { blocked } = await runSave();
+    if (blocked && !useEditorStore.getState().readOnly) useEditorStore.getState().openSheet('issues');
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
@@ -207,7 +228,7 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNow());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
