@@ -290,7 +290,26 @@ export function solveLayoutWith(
   limits: { cost: number; total: number } = LAYOUT_LIMITS,
   trace?: (displacement: DisplacementTrace) => void,
 ): LayoutResult {
-  return solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
+  const first = solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
+  if (!movedItemUnplaced(input, first)) return first;
+  // Rearrange fallback: the solve above does not treat a moved item that is still to be placed as an obstacle at its old
+  // position. One of them is left unplaced (and so stays at its old position, where the other placements may overlap it), so
+  // solve the old way, every moved item an obstacle at its old position until it is placed, with what the budget has left.
+  const left = { cost: limits.cost - first.search.cost, total: limits.total - first.search.total };
+  if (left.cost <= 0 || left.total <= 0) return first;
+  const kept = solveRetries(input, zones, comfort, left, undefined, true);
+  return { ...kept, search: { ...kept.search, ...sumSearch(first.search, kept.search) } };
+}
+
+/**
+ * Whether `result` leaves a request unplaced for a search reason that is also an item of the input scene (a moved item in a
+ * rearrange): the trigger of the old-way fallback in `solveLayoutWith`. Pre-failures (`FIXED_ITEM`, `INVALID_RELATION`, ...)
+ * are the same in both solves and trigger nothing.
+ */
+function movedItemUnplaced(input: LayoutInput, result: LayoutResult): boolean {
+  if (!result.unplaced.length) return false;
+  const existing = new Set(input.scene.items.map((i) => i.id));
+  return result.unplaced.some((u) => SEARCH_REASONS.has(u.reason) && existing.has(u.itemId));
 }
 
 /** What a test sees of the displacement solve (`solveLayoutWith` `trace`): its inputs, the winner it competes with, its result. */
@@ -330,8 +349,9 @@ function solveRetries(
   comfort: ComfortOptions,
   full: { cost: number; total: number },
   trace?: (displacement: DisplacementTrace) => void,
+  keepGhosts = false,
 ): LayoutResult {
-  const { result, keys } = preferenceSolve(input, zones, comfort, full);
+  const { result, keys } = preferenceSolve(input, zones, comfort, full, keepGhosts);
   const promote = new Set(
     result.unplaced.filter((u) => PROMOTED_REASONS.has(u.reason)).map((u) => u.itemId),
   );
@@ -796,14 +816,22 @@ function preferenceSolve(
   zones: UseZoneOptions,
   comfort: ComfortOptions,
   full: { cost: number; total: number },
+  keepGhosts = false,
 ): { result: LayoutResult; keys: SoftKeys } {
   const preferenceKeys: SoftKeys = {
     intrusion: true,
     comfort: true,
     zones,
     comfortOptions: comfort,
+    keepGhosts,
   };
-  const plainKeys: SoftKeys = { intrusion: false, comfort: false, zones, comfortOptions: comfort };
+  const plainKeys: SoftKeys = {
+    intrusion: false,
+    comfort: false,
+    zones,
+    comfortOptions: comfort,
+    keepGhosts,
+  };
   const preferred = solveCore(input, preferenceKeys, {
     ...full,
     ranked: { cost: full.cost / 2, total: full.total / 2 },
@@ -844,6 +872,11 @@ interface SoftKeys {
   comfort: boolean;
   zones: UseZoneOptions;
   comfortOptions: ComfortOptions;
+  /**
+   * Rearrange: a moved item (a request that is also a scene item) still to be placed stays an obstacle at its old position for
+   * the other placements (the old way, `solveLayoutWith` fallback). Off, it is no obstacle until placed or failed.
+   */
+  keepGhosts?: boolean;
 }
 
 /** The search budget of one solve; `ranked`: the lower cap that applies once an E9d key has ranked a candidate. */
@@ -1563,7 +1596,18 @@ function solveWith(
         members.forEach((r) => fail(r.itemId, 'DEPENDENCY_CYCLE'));
         continue;
       }
-      const retained = { ...scene, items: scene.items.filter((i) => !ids.has(i.id)) };
+      // A moved item still to be placed (not placed, not failed) is no obstacle at its old position, unless `keepGhosts`.
+      const retained = {
+        ...scene,
+        items: scene.items.filter(
+          (i) =>
+            !ids.has(i.id) &&
+            (useZones.keepGhosts === true ||
+              !requests.has(i.id) ||
+              placed.has(i.id) ||
+              failures.has(i.id)),
+        ),
+      };
       let codes = new Set<string>();
       let searchLimited = false;
       /** Score of the pose the last `select`/`poseLoop` returned (E9c: an envelope pose must not break explicit intent). */
