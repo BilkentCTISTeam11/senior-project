@@ -85,3 +85,6 @@ classes against the current 61-label model) are never visited, and nothing in JS
   abstain until content arrives.
 - **Ceiling type (C1):** vocabulary from CV2-23 (scene.ceilingSystem FLAT | GRID | SLAT | COFFERED | EXPOSED; the scan
   only proposes, the user confirms). Blocked on data; no M9 work until keyif-41 sends the output contract.
+- **catalog-v2 (2026-11-10, owner decision relayed):** kitchen.* and small decor (sculpture, candle) get slugs for M9
+  suggestions only; editor replace stays off for them. kitchen.bar_counter → tezgah for matching. CV2-22 ships in two
+  waves (W0a room types + code, W0b categories); remap after W0b.
