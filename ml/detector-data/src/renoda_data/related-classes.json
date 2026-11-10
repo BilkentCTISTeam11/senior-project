@@ -1,29 +1,102 @@
 {
   "status": "to be reviewed",
   "classes": {
-    "sofa": ["loveseat", "sofa_bed", "futon"],
-    "armchair": ["recliner", "rocking_chair", "swivel_chair"],
-    "chair": ["recliner", "rocking_chair", "folding_chair", "highchair", "swivel_chair"],
-    "wardrobe": ["armoire"],
-    "bed": ["bunk_bed", "futon", "sofa_bed"],
-    "table": ["desk", "coffee_table"],
-    "cabinet": ["armoire", "cupboard", "dresser", "file_cabinet"],
-    "television": ["monitor_(computer_equipment)"],
-    "radiator": ["towel_rack"],
-    "decoration": ["vase", "ornament", "figurine"],
-    "curtain": ["blind", "window_shade"],
-    "small_appliance": ["printer", "speaker_(stero_equipment)"],
-    "desk": ["table"],
-    "side_table": ["table", "coffee_table"],
-    "nightstand": ["table", "cabinet"],
-    "filing_cabinet": ["cabinet", "cupboard"],
-    "sideboard": ["cabinet", "cupboard", "armoire", "dresser"],
-    "office_chair": ["chair", "armchair"],
-    "monitor": ["television_set"],
-    "towel_radiator": ["radiator"],
-    "vase": ["ornament", "figurine", "decoration"],
-    "roller_blind": ["curtain", "shower_curtain"],
-    "printer": ["blender", "toaster", "kettle", "coffee_maker"],
-    "speaker": ["blender", "toaster", "kettle", "coffee_maker"]
+    "sofa": [
+      "loveseat",
+      "sofa_bed",
+      "futon"
+    ],
+    "armchair": [
+      "recliner",
+      "rocking_chair"
+    ],
+    "chair": [
+      "recliner",
+      "rocking_chair",
+      "folding_chair",
+      "highchair"
+    ],
+    "wardrobe": [
+      "armoire"
+    ],
+    "bed": [
+      "bunk_bed",
+      "futon",
+      "sofa_bed"
+    ],
+    "table": [
+      "desk",
+      "coffee_table"
+    ],
+    "cabinet": [
+      "armoire",
+      "cupboard",
+      "dresser",
+      "file_cabinet"
+    ],
+    "television": [
+      "monitor_(computer_equipment) computer_monitor"
+    ],
+    "radiator": [
+      "towel_rack"
+    ],
+    "decoration": [
+      "vase",
+      "figurine"
+    ],
+    "small_appliance": [
+      "printer",
+      "speaker_(stero_equipment)"
+    ],
+    "desk": [
+      "table"
+    ],
+    "side_table": [
+      "table",
+      "coffee_table"
+    ],
+    "nightstand": [
+      "table",
+      "cabinet"
+    ],
+    "filing_cabinet": [
+      "cabinet",
+      "cupboard"
+    ],
+    "sideboard": [
+      "cabinet",
+      "cupboard",
+      "armoire",
+      "dresser"
+    ],
+    "office_chair": [
+      "chair",
+      "armchair"
+    ],
+    "monitor": [
+      "television_set"
+    ],
+    "towel_radiator": [
+      "radiator"
+    ],
+    "vase": [
+      "figurine"
+    ],
+    "roller_blind": [
+      "curtain",
+      "shower_curtain"
+    ],
+    "printer": [
+      "blender",
+      "toaster",
+      "kettle",
+      "coffee_maker"
+    ],
+    "speaker": [
+      "blender",
+      "toaster",
+      "kettle",
+      "coffee_maker"
+    ]
   }
 }
