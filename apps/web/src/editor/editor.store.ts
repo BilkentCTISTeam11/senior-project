@@ -2885,12 +2885,52 @@ export function inspectExitReason(
   if (s.cameraMode === 'WALKTHROUGH') return 'walkthrough';
   if (s.modularSheet) return 'modular-sheet';
   const sheetAllowed =
-    s.sheet === null || s.sheet === 'variant' || (s.sheet === 'catalog' && s.replaceTarget?.kind === 'item' && s.replaceTarget.id === inspect.itemId);
+    s.sheet === null ||
+    s.sheet === 'variant' ||
+    // 66-A hook: the guest list sheet (`guests`, `guestHostId`) is not on main yet, so it is matched by name.
+    (s.sheet as string | null) === 'guests' ||
+    // A replace of the inspected item, or of one of its guests opened from a guest list row (host inspect stays).
+    (s.sheet === 'catalog' &&
+      s.replaceTarget?.kind === 'item' &&
+      (s.replaceTarget.id === inspect.itemId || isInspectGuest(s, inspect, s.replaceTarget.id)));
   if (!sheetAllowed) return 'sheet';
   if (s.aiPhase !== 'idle') return 'ai-phase';
   if (s.wallPick || s.surfacePick) return 'pick';
   if (inspect.switched && s.cameraMode !== 'ORBIT') return 'camera-mode';
   return null;
+}
+
+/**
+ * 66-A: `itemId` is a guest of the inspected item, or of the host the open guest list shows (`guestHostId`, a field of the
+ * guest list that is not on main yet, so it is read through a type guard). A guest stands on or hangs from its host
+ * (`parentItemId`); the list lists exactly these, so after a re-target to one guest the others stay reachable.
+ */
+function isInspectGuest(
+  s: { scene: SceneDocument | null },
+  inspect: Pick<InspectState, 'itemId'>,
+  itemId: string,
+): boolean {
+  const listHost = (s as { guestHostId?: string | null }).guestHostId;
+  const parent = s.scene?.items.find((item) => item.id === itemId)?.parentItemId;
+  return parent !== undefined && (parent === inspect.itemId || parent === listHost);
+}
+
+/**
+ * 66-A: selecting a guest (from the guest list, while the host is inspected) re-targets inspect to the guest instead of
+ * ending it: same `returnPose`, `returnMode` and `switched`, new `itemId`/kind/group. The rig re-enters from the live pose
+ * when `inspect.itemId` changes (INS-3). Null when the selection is not a guest of the inspected item, or when the
+ * re-targeted state would be cleared anyway (the caller then clears as usual).
+ */
+function inspectRetarget(s: Parameters<typeof inspectExitReason>[0], inspect: InspectState): InspectState | null {
+  if (!s.selectedId || s.selectedId === inspect.itemId || !isInspectGuest(s, inspect, s.selectedId)) return null;
+  const composition = compositionOfItem(s.scene, s.selectedId);
+  const next: InspectState = {
+    ...inspect,
+    itemId: s.selectedId,
+    kind: composition ? 'composition' : 'item',
+    compositionId: composition?.id ?? null,
+  };
+  return inspectExitReason(s, next) === null ? next : null;
 }
 
 /**
@@ -2920,7 +2960,10 @@ function inspectClearPatch(
 export function installInspectReconciler(store: Pick<typeof useEditorStore, 'subscribe' | 'setState'>): () => void {
   return store.subscribe((state) => {
     const inspect = state.inspect;
-    if (inspect && inspectExitReason(state, inspect) !== null) store.setState(inspectClearPatch(state, inspect));
+    if (!inspect || inspectExitReason(state, inspect) === null) return;
+    const retarget = inspectRetarget(state, inspect);
+    if (retarget) store.setState({ inspect: retarget });
+    else store.setState(inspectClearPatch(state, inspect));
   });
 }
 

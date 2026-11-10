@@ -398,3 +398,78 @@ describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
     expect(state().pendingCameraPose).toEqual(RETURN);
   });
 });
+
+/**
+ * 66-A hooks. The guest list (`Sheet` 'guests', store field `guestHostId`) is not on main yet: its sheet and host id are
+ * written as plain state here, the way the list will write them. Guests are items with `parentItemId` of the host.
+ */
+describe('guest list hooks (66-A)', () => {
+  const guest = (id: string, hostId: string): PlacedItem => ({
+    id, productId: 'chair', variantId: null, assetVersion: 1, position: { x: 1, y: 0.5, z: 4 }, rotationY: 0, anchor: 'SURFACE', origin: 'MANUAL', parentItemId: hostId,
+  });
+  const openGuests = (hostId: string) => write({ sheet: 'guests', guestHostId: hostId } as never);
+
+  beforeEach(() => {
+    const scene = state().scene!;
+    useEditorStore.setState({ scene: { ...scene, items: [...scene.items, guest('g1', 'c0'), guest('g2', 'c0')] } });
+    enter('c0');
+    state().markInspectSwitched();
+    state().setInspectReturnPose(RETURN);
+  });
+
+  it('keeps inspect with the guests sheet open', () => {
+    openGuests('c0');
+    expect(inspecting()).toBe(true);
+    expect(enter('c0')).toBe(true);
+  });
+
+  it('selecting a guest re-targets inspect to the guest and keeps the original return pose and mode', () => {
+    openGuests('c0');
+    state().select('g1');
+    expect(state().inspect).toEqual({ itemId: 'g1', kind: 'item', compositionId: null, returnPose: RETURN, returnMode: 'ORBIT', switched: true });
+    state().select('g2');
+    expect(state().inspect).toMatchObject({ itemId: 'g2', returnPose: RETURN });
+  });
+
+  it('re-targeting keeps the saved mode and does not restore it', () => {
+    state().exitInspect();
+    write({ cameraMode: 'DOLLHOUSE' });
+    state().select('c0');
+    enter('c0');
+    state().setInspectReturnPose(RETURN);
+    state().markInspectSwitched();
+    openGuests('c0');
+    state().select('g1');
+    expect(state().inspect).toMatchObject({ itemId: 'g1', returnMode: 'DOLLHOUSE' });
+    expect(state().cameraMode).toBe('ORBIT');
+    state().exitInspect();
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+    expect(state().pendingCameraPose).toEqual(RETURN);
+  });
+
+  it('selecting something that is not a guest of the inspected item still exits', () => {
+    openGuests('c0');
+    state().select('c1');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('a re-target the reconciler would clear anyway clears instead', () => {
+    state().select('g1'); // re-targeted
+    expect(state().inspect!.itemId).toBe('g1');
+    state().openSheet('lighting');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('a replace opened for a guest keeps the host inspect; a replace of a stranger does not', () => {
+    write({ sheet: 'catalog', replaceTarget: { kind: 'item', id: 'g1' } });
+    expect(inspecting()).toBe(true);
+    expect(state().inspect!.itemId).toBe('c0');
+    write({ replaceTarget: { kind: 'item', id: 'c1' } });
+    expect(inspecting()).toBe(false);
+  });
+
+  it('a captured-object replace never counts', () => {
+    write({ sheet: 'catalog', replaceTarget: { kind: 'captured', id: 'g1' } });
+    expect(inspecting()).toBe(false);
+  });
+});

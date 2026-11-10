@@ -295,6 +295,16 @@ INS-1.
     restore (R4);
   - not in `VIEWER_ACTIONS` (A1).
 
+  66-A guest list hooks (editor window, `Sheet` `guests`, store field `guestHostId`; not on `main` yet, so the code reads
+  them through a name match and a type guard and the tests stub the state):
+  - the allow-list also holds `guests`;
+  - selecting a guest (an item whose `parentItemId` is the inspected item or the list's `guestHostId`) re-targets inspect
+    to the guest instead of exiting: new `itemId`, kind and group, the original `returnPose`, `returnMode` and
+    `switched` kept; the rig re-enters from the live pose when `inspect.itemId` changes (INS-3). If the re-targeted
+    state would be cleared anyway, it clears as usual;
+  - `catalog` is also allowed when `replaceTarget` is a guest of the inspected item (replace from a list row keeps the
+    host inspect).
+
   It never sets `dirty`, never adds an undo entry, and is never persisted or autosaved. `returnPose` is written by
   CameraRig on enter (INS-3); until then it is `null` and exit just restores the mode.
 - Files: `apps/web/src/editor/editor.store.ts`, a store test file next to the existing store tests.
