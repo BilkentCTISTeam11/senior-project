@@ -1,3 +1,4 @@
+import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './proposal-trace';
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
@@ -86,6 +87,8 @@ export interface PipelinePorts extends StagePorts {
   observe?: {
     relations?(stats: RelationStats): void; candidates?(stats: CandidatePhaseStats): void; brief?(stats: BriefTrimStats): void;
     layout?(capture: LayoutCapture): void;
+    stage?(capture: StageTrace): void;
+    proposal?(capture: ProposalTrace): void;
     /** AI-07 E9e (review finding 4): the density check of a proposal (estimate before and after, cap, instances dropped). */
     density?(stats: DensityStats): void;
     /** AI-07 E10e-c: the tight-room decision of a FULL_ROOM proposal and what A3 offered to its compact-eligible slots. */
@@ -434,7 +437,11 @@ export class ProposalPipeline {
    * not returned either.
    */
   async run(input: PipelineInput): Promise<ProposalCore> {
-    const runner = new StageRunner(this.ports, { userId: input.userId, operationId: input.operationId, lease: input.lease, startedAt: input.startedAt }, this.options, this.clock);
+    const fixedIds = input.mode === 'PLACE_ONLY' && input.allowMoveManual ? [] : input.working.items.map((i) => i.id);
+    notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'start', mode: input.mode,
+      permissions: { allowMoveManual: input.allowMoveManual, pins: input.pinned.map((p) => p.id), fixedIds, lockedIds: fixedIds }, initialScene: input.working });
+    const stagePorts = this.ports.observe?.stage ? { ...this.ports, ai: tracedAi(this.ports.ai, this.ports.observe.stage) } : this.ports;
+    const runner = new StageRunner(stagePorts, { userId: input.userId, operationId: input.operationId, lease: input.lease, startedAt: input.startedAt }, this.options, this.clock);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cutoff = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { runner.cancel(); reject(new AiProposalFailedException('WALL_TIME')); }, Math.max(0, runner.timeLeftMs() + runner.graceMs));
@@ -444,7 +451,11 @@ export class ProposalPipeline {
     try {
       const core = await Promise.race([inner, cutoff]);
       if (runner.timeLeftMs() < -runner.graceMs) throw new AiProposalFailedException('WALL_TIME');
+      notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'finish', finalScene: core.scene, unplaced: core.unplaced, hardCheck: { passed: true, saveRulesPassed: true } });
       return core;
+    } catch (error) {
+      notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'error', failure: error instanceof AiProposalFailedException ? error.reason : 'INTERNAL_ERROR', hardCheck: { passed: false } });
+      throw error;
     } finally {
       clearTimeout(timer);
     }
@@ -674,6 +685,9 @@ export class ProposalPipeline {
     const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
     const mine = new Set([...placedIds, ...surfaceAndOpening.map((p) => (p.slot.openingId ? `opening:${p.slot.openingId}` : `surface:${p.slot.surfaceTarget}`))]);
     const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
+    notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
+      hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
+        validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine } });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }

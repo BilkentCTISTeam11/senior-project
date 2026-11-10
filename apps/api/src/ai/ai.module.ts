@@ -38,11 +38,11 @@ import { RoomDraftService } from './room-draft/room-draft.service';
         const captureDir = config.layoutCaptureDir;
         const logger = new Logger('AiLayoutCapture');
         const capture = captureDir
-          ? createLayoutCaptureObserver(captureDir, { onError: (e) => logger.warn(`layout capture failed: ${e instanceof Error ? e.message : String(e)}`) })
+          ? createLayoutCaptureObserver(captureDir, { onError: () => logger.warn({ code: 'AI_LAYOUT_CAPTURE_FAILED' }) })
           : undefined;
         return new ProposalPipeline({
         ai, usage, candidates, products, layout: inlineLayoutRunner, model: config.ai.model,
-        ...(capture ? { observe: { layout: (c) => capture.layout(c) } } : {}),
+        ...(capture ? { observe: { layout: (c) => capture.layout(c), stage: (c) => capture.stage(c), proposal: (c) => capture.proposal(c) } } : {}),
         catalog: {
           catalogForProductIds: (ids) => designs.catalogForProductIds(ids),
           evaluate: (roomId, scene, stored) => designs.evaluate(roomId, scene, stored),

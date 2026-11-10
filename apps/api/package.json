@@ -31,6 +31,7 @@
     "test:product-family:reviewed": "node test/run-product-family.cjs",
     "test:catalog-family-provenance:reviewed": "node test/run-catalog-family-provenance.cjs",
     "eval:db": "tsx test/live/eval/eval-db.ts",
+    "bench:placement": "TSX_TSCONFIG_PATH=test/placement-bench/tsconfig.json node --import tsx test/placement-bench/runner.ts",
     "eval:chat": "node --import tsx test/live/chat-eval/runner.ts"
   },
   "dependencies": {
