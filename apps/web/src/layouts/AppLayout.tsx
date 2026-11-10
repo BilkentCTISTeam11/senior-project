@@ -5,6 +5,7 @@ import { useIsAuthenticated } from '../auth/auth.store';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
+import { ProfileMenu } from '../components/ProfileMenu';
 import { ToastViewport } from '../components/ui/Toast';
 import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
@@ -49,14 +50,8 @@ export function AppLayout() {
           </div>
           <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
           <div className="flex flex-1 shrink-0 items-center justify-end gap-2 xl:gap-4">
-            {!isAuthenticated && (
-              <NavLink
-                to="/login"
-                className="flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-600"
-              >
-                {t('auth.signIn')}
-              </NavLink>
-            )}
+            {/* Guest: "Giriş yap" opens the sign-in / create-account menu on hover. */}
+            {!isAuthenticated && <ProfileMenu pillClassName={pill} />}
             <NavLink
               to="/map"
               aria-label={t('nav.stores')}
@@ -94,18 +89,8 @@ export function AppLayout() {
               <Mail className="size-[18px]" aria-hidden />
               <UnreadDot count={unread} className="right-0 top-0" />
             </NavLink>
-            {isAuthenticated && (
-              <NavLink
-                to="/profile"
-                aria-label={t('nav.profile')}
-                title={t('nav.profile')}
-                className={({ isActive }) =>
-                  cn(pill, 'w-10 justify-center px-0', isActive && 'bg-ink-100')
-                }
-              >
-                <User className="size-[18px]" aria-hidden />
-              </NavLink>
-            )}
+            {/* Signed in: the profile icon slides the account menu down on hover (Trendyol "Hesabım"). */}
+            {isAuthenticated && <ProfileMenu pillClassName={pill} />}
           </div>
         </div>
       </header>
