@@ -1,6 +1,6 @@
 # CV2-21: layered curtain rods (korniş up to 3 layers, one curtain per layer)
 
-Status: rev 5 (2026-11-10). Re-review text fixes N1–N4 and P1–P3 are applied; ready for 21a0 and 21a. Earlier status: rev 4. The architect review of rev 2 (R1–R12, optional O1–O7) is applied; §10 lists where. Owner answers are in
+Status: rev 6 (2026-11-10). 21a to 21c are built; the 21d R11 check failed and the owner chose option B (the editor splits the panels at load time, §4.4). Earlier status: rev 5 (re-review text fixes N1–N4 and P1–P3 applied), rev 4. The architect review of rev 2 (R1–R12, optional O1–O7) is applied; §10 lists where. Owner answers are in
 §8. Base: line refs refreshed against `origin/main` c4bd444f (PR #103), which is merged into this branch. Ready for re-review.
 ClickUp: under z8tj1hpghn (doors, windows, curtains as products bound to openings). Related: z8tj1hpgxy (stretch) and G4 (sold rails).
 Owner request (2026-11-10): "Korniş'i max 3 katmanlı şekilde ayarlayabilmeliyiz, her bir katmana bir adet perde takılabilmeli eğer
@@ -383,7 +383,7 @@ slot. A bundle's curtain members refuse a layered rail until 21c lays bundles ou
 flag is off (`curtainLayersEnabled` in the pipeline and in `mergeAiProposal`).
 | `addCurtainToLayer(railId, k, product)` | Places the curtain (family size fit), writes the slot, re-hangs. A filled slot is refused (UI offers "Değiştir"). |
 | `swapCurtainLayers(railId, a, b)` | Swaps two slots (also an empty one) and re-hangs both. |
-| `setCurtainLayerOpen(railId, k, open)` | Step 21d. |
+| `setCurtainLayerOpen(railId, k, open)` | Step 21d. Sets `layers[k].open` (closed removes the key); needs a curtain in the slot; one undo step; flag on only. |
 | Delete a curtain | Removes the item and clears its slot (same step). The layer stays, empty. |
 | Any commit (O1) | `pruneCurtainLayers(scene)` (pure engine) runs inside the editor's commit and clears slots that name a missing or non-curtain item, so `CURTAIN_LAYER_STALE` only appears on content the editor has not touched. It is a removal-only change, so it is not gated (R3). |
 | Replace a curtain (`computeReplacement`) | Same item id, so it keeps the slot. Re-hung on the slot's line. |
@@ -676,15 +676,35 @@ model ProductCurtainSpec {
 - **No new LOD levels.** The existing mobile derivative (`buildMobileDerivative`) stays the LOD. Fold compression costs nothing (a
   matrix).
 
-### 4.4 Open state (step 21d)
+### 4.4 Open state (step 21d, rev 6: owner decision B)
 
-- Per layer `open` 0..1.
-- The pair GLB's two panels (`panel0`/`panel1` nodes from `gen_textile.py:649`) are scaled along x toward their outer ends: width factor
-  `1 − open × 0.75`, anchored at the outer edge. This reads as gathered fabric with denser folds.
-- Animated 300 ms, like `useOpenProgress` for sliding doors.
-- **Precondition (R11).** In every frozen G3a GLB **and** in its `buildMobileDerivative` output, each panel must be one transformable
-  node subtree that holds that panel's fabric (`body`, `hem`, `tape`) **and** its rings or carriers. The check is attribution by node,
-  not just a name match. 21d starts by checking this and stops with a note if it does not hold.
+- Per layer `open` 0..1 (`layers[k].open`, absent = closed). Only curtains on a rail with `layers` can open; a curtain on a legacy rail stays
+  closed exactly as today and is never split.
+- **R11 result (2026-11-10, `CV2-21d-validation.md`).** The check failed. All 33 frozen G3a GLBs and their 33 `buildMobileDerivative`
+  outputs are three flat nodes named after their materials (`Velvet`/`VelvetHem`/`Carrier`, `Linen`/`LinenHem`/`Tape`,
+  `Sheer`/`SheerHem`/`Tape`, `Gauze`/`GauzeHem`/`Ring`): `gen_textile.py:843` runs `merge_by_material()` before export, so `panel0`/`panel1`/
+  `ring{n}`/`carrier{n}` exist only as Blender objects. The geometry is still recoverable: in all 66 files each of body, hem and tape is exactly two
+  connected components (the two panels, overlapping 0 to 3 cm), and every ring or carrier is a small separate component.
+- **Owner decision B: the editor splits the panels at load time. No catalogue change, no new freeze, no import revision.**
+  - `splitCurtainPanels(scene)` runs once per loaded URL (the primary and the mobile derivative each have their own result) on the shared glTF scene
+    and is cached with it (`WeakMap`). It reads each mesh's index buffer only.
+  - Each mesh is cut into connected components (union-find over the triangles). A mesh with exactly two components (body, hem, tape) is a *panel
+    mesh*: the left one (smaller min x in model space) is panel 0, the other panel 1. A mesh with more components (rings, carriers) is a *mark mesh*.
+  - Each mark component goes to the panel whose body vertices are nearest to its centre in x and y. When the two distances differ by less than 2 mm
+    (the pair centre, inside the overlap strip) the tie is broken by the sign of the centre x: `x <= 0` is panel 0, else panel 1. Deterministic.
+  - The result is two index arrays per mesh over the **same vertex attributes** (no vertex copy). Memory cost is one extra index buffer per
+    mesh and URL. Cost: one union-find pass per mesh, linear in its triangles, measured in `CV2-21d-validation.md`.
+  - **Fallback C (whole-pair squeeze).** If any panel mesh does not give exactly two components, or a mesh node carries a rotation (the split
+    assumes translation and scale, as the G3a pipeline writes), the model is not split: `open` then scales the whole model along x about its
+    centre by the same factor.
+- **Panels.** Each instance gets groups `panel0` and `panel1`, their origin on the panel's outer edge (panel 0 on its left edge, panel 1 on its
+  right edge), holding that panel's meshes with the instance's own materials. Open scales the group along x: width factor `1 − open × 0.75`,
+  anchored at the outer edge, so the fabric gathers toward its stack side with denser folds; rings and carriers scale with their panel.
+- **Animation.** 300 ms ease from the current fraction to the target, driven by the frame loop of the instance (no React state per frame). The
+  daylight rule already reads `open` (`cover_k = 1 − open × 0.75`).
+- **Occlusion.** `OCCLUSION_MAX_OPEN` tightens from 0.05 to 0.02: a nearly closed front curtain no longer counts as covering.
+- **UI (behind `CURTAIN_LAYERS_ENABLED`).** A per-layer `Açık` / `Kapalı` toggle on the rail card row and on the selection toolbar of a curtain on a
+  layered rail; `setCurtainLayerOpen(railId, k, open)` is one undo step and a flag change for the server (§3.1).
 - Drag-to-open stays 16d3.
 
 ## 5. Editor UX (desktop and mobile)
@@ -865,20 +885,18 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
   - The flag-off run shows no layer UI, and scenes without layers save byte-identical (R3).
 - Acceptance: the owner flow works on desktop and phone; validation evidence doc.
 
-### 21d (in scope, owner Q3): open/closed per layer
+### 21d (in scope, owner Q3): open/closed per layer (rev 6, decision B)
 
-- **First task:** check the R11 precondition (§4.4) on all 33 frozen G3a GLBs and on their `buildMobileDerivative` outputs: per-panel
-  subtrees holding the fabric (`body`/`hem`/`tape`) and the rings or carriers (`panel0`/`panel1`, `gen_textile.py:649`). Record the
-  result in `CV2-21d-validation.md`.
-  - If the panels are merged in either file, 21d stops. The orchestrator brings the owner a choice between regenerating the G3a GLBs
-    with separate nodes (a new freeze and import revision) and a whole-pair squeeze fallback.
-- Then the `Açık`/`Kapalı` toggle per layer (rail card row and toolbar), the 300 ms panel animation, `layers[k].open`, and daylight
-  through `cover_k`.
+- **R11 check: done, failed** (§4.4). Evidence and the split cost in `CV2-21d-validation.md`.
+- The load-time split (`splitCurtainPanels`, per URL, primary and mobile derivative) with the fallback C, the `panel0`/`panel1` groups, the 300 ms
+  animation, `layers[k].open`, `OCCLUSION_MAX_OPEN` 0.02, the `Açık`/`Kapalı` toggle (rail card row and toolbar), daylight through `cover_k` (already in).
 - Tests:
-  - Store toggle with undo.
-  - Panel transforms per open value.
-  - Daylight values.
-  - Playwright: open and closed screenshots on desktop and mobile viewport.
+  - Split: a synthetic G3a-like pair (two overlapping panels as one mesh per material, rings and carriers as small components) gives two panel
+    meshes per material, marks on the nearest panel, the tie at x = 0 to the left, the same vertex attributes shared, and the fallback for a
+    one-component mesh, a three-component panel mesh and a rotated node. Also run against the real frozen GLBs (primary and mobile) as a report.
+  - Panel transforms per open value (0, 0.5, 1; outer edge fixed) and the whole-pair fallback; animation ends at the target; a legacy curtain is never split.
+  - Store toggle with undo, flag off refused, daylight values with open, occlusion at the 0.02 limit.
+  - Playwright (desktop and iPhone WebKit): open and closed screenshots of a 2-layer window.
 
 ### 21e (follow-on): AI
 
@@ -931,7 +949,7 @@ No open owner questions remain. Orchestrator-level choices made in this spec:
 | R8 option (a), required at activation, CSV untyped | §3.5 API; vendor panel; editor |
 | R9 admin PATCH keeps moderation current | §3.5 Admin |
 | R10 AI placement onto the auto-order free layer | §3.3 Auto order; 21a; 21e |
-| R11 per-panel fabric and rings incl. mobile derivative | §4.4; 21d |
+| R11 per-panel fabric and rings incl. mobile derivative | §4.4 (failed; owner decision B, load-time split); 21d |
 | R12 sequential merges of the OpenAPI regenerations; 21a–21c may precede 21a0 | §7 Ordering |
 | O1 `pruneCurtainLayers` in commit | §3.4 |
 | O3 `CURTAIN_LAYER_TIGHT` WARNING when s < 0.6 | §4.2 |
@@ -956,3 +974,4 @@ No open owner questions remain. Orchestrator-level choices made in this spec:
 | 3 | 2026-11-10 | Architect review R1–R12 + O1/O3 (§10); line refs refreshed against `origin/main` c4bd444f |
 | 4 | 2026-11-10 | Optional review items O2, O4–O7 |
 | 5 | 2026-11-10 | Re-review text fixes N1–N4 and P1–P3 |
+| 6 | 2026-11-10 | 21d: R11 check failed (merged by material); owner decision B (load-time split by connected components, tie rule, fallback C), `OCCLUSION_MAX_OPEN` 0.02, UI and tests |
