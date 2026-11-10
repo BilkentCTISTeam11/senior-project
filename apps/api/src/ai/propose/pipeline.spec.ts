@@ -1299,6 +1299,39 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(out.scene.items.filter((i) => i.anchor === 'WALL').map((i) => i.id)).toEqual(['user-curtain']);
   });
 
+  it('CV2-21 R10: on a 2-layer rail holding a user curtain the AI curtain hangs on the free front layer; with no free layer it is WINDOW_FULL', async () => {
+    const layeredRail = (slots: (string | undefined)[]): SceneDocument => ({
+      ...emptyScene(uuid(1)),
+      curtainRails: [{ id: 'user-rail', wallIndex: 2, offset: 0.2, length: 5, height: 2.6, layers: slots.map((itemId) => (itemId ? { itemId } : {})) }],
+    });
+    const userCurtain = (r: Rig, id: string, layer: number, base: SceneDocument): SceneDocument['items'][number] => {
+      const wall = wallsOf(r.world.room.floorPolygon)[2]!;
+      const at = curtainOnRail(base.curtainRails![0]!, wall, 1.2, 2.4, base.curtainRails![0]!.height, 0.8, layer);
+      return { id, productId: r.world.product('perde', 0).id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL', wallIndex: 2, origin: 'MANUAL' };
+    };
+    const run = async (slots: (string | undefined)[], users: [string, number][]) => {
+      const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
+      curtainWidth(r, 0.8);
+      windowAt(r, 0.5, 1.4);
+      const base = layeredRail(slots);
+      const scene: SceneDocument = { ...base, items: users.map(([id, layer]) => userCurtain(r, id, layer, base)) };
+      return r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+    };
+    const room2 = (z: number) => Math.round(z * 1000) / 1000;
+    const free = await run([ 'user-tul', undefined ], [['user-tul', 0]]);
+    const hung = free.scene.items.filter((i) => i.anchor === 'WALL' && i.origin === 'AI');
+    expect(hung).toHaveLength(1);
+    // The user's curtain is untouched on layer 0; the AI curtain is one pitch (0.10 m wall rail) in front of it.
+    const user = free.scene.items.find((i) => i.id === 'user-tul')!;
+    expect(room2(Math.abs(hung[0]!.position.z - user.position.z))).toBe(0.1);
+    expect(free.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, { itemId: hung[0]!.id }]);
+    expect(free.unplaced.filter((u) => u.category === 'perde')).toEqual([]);
+    const full = await run(['user-a', 'user-b'], [['user-a', 0], ['user-b', 1]]);
+    expect(full.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'WINDOW_FULL', issueCodes: [] })]);
+    expect(full.scene.items.filter((i) => i.anchor === 'WALL').map((i) => i.id).sort()).toEqual(['user-a', 'user-b']);
+    expect(full.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'user-a' }, { itemId: 'user-b' }]);
+  });
+
   it('F3: a broken code relation does not take the repair away from failing model items', async () => {
     const sofas = briefOut({ slots: [{ category: 'kanepe', surfaceTarget: 'NONE', count: 8, priority: 5, mustHave: true }, curtains(1)], budgetShare: { floor: 0, wall: 0, ceiling: 0, openings: 0, lighting: 0, furniture: 0.9, appliance: 0, textile: 0.1 } });
     const r = rig({

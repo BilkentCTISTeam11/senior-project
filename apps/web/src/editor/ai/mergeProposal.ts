@@ -308,7 +308,25 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       return railCarrying([rail], item.wallIndex, along) !== undefined;
     });
   });
-  const curtainRails = [...existingRails, ...newRails];
+  // CV2-21 (R10): on an existing layered rail the solver put each new curtain on a free layer (`slot.itemId` of the proposed rail); keep
+  // exactly those slots for the curtains the user kept. A taken slot is never touched: existing curtains are never moved.
+  const proposedRails = new Map((proposed.curtainRails ?? []).map((rail) => [rail.id, rail]));
+  const itemIdsNow = new Set(items.map((item) => item.id));
+  const slottedRails = existingRails.map((rail) => {
+    const layers = rail.layers;
+    const wanted = proposedRails.get(rail.id)?.layers;
+    if (!layers || !wanted) return rail;
+    let changedSlot = false;
+    const next = layers.map((layer, k) => {
+      const itemId = wanted[k]?.itemId;
+      const free = layer.itemId === undefined || !itemIdsNow.has(layer.itemId);
+      if (!free || itemId === undefined || !keptNewIds.has(itemId) || !itemIdsNow.has(itemId)) return layer;
+      changedSlot = true;
+      return { ...layer, itemId };
+    });
+    return changedSlot ? { ...rail, layers: next } : rail;
+  });
+  const curtainRails = [...slottedRails, ...newRails];
 
   const { baseboard: _b, ceiling: _c, curtainRails: _r, ...rest } = scene;
   let merged: SceneDocument = {

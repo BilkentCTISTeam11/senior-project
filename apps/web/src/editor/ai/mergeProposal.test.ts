@@ -1,7 +1,7 @@
 import { SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { emptyFurnitureBaseline, validateEditorScene } from '../editor.store';
-import { previousAnchorsOf, previousSurfaceBindingsOf } from '@keyif/scene-engine';
+import { previousAnchorsOf, previousSurfaceBindingsOf, wallsOf } from '@keyif/scene-engine';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
 import { AiMergeError, mergeAiProposal, suggestionProblem } from './mergeProposal';
 import {
@@ -87,6 +87,29 @@ describe('mergeAiProposal', () => {
     proposal.scene.curtainRails = [...withRail.curtainRails, ...(proposal.scene.curtainRails ?? [])];
     const merged = mergeAiProposal({ current: withRail, proposal, selection: selection({ removedSlots: ['s11'] }), room, products });
     expect(merged.curtainRails?.map((r) => r.id)).toEqual(['old-rail']);
+  });
+
+  it('CV2-21 R10: on an existing layered rail a kept AI curtain keeps the solver\'s free-layer slot and hangs on that line; a removed one leaves no slot', () => {
+    const curtainId = 'ai-0123456789-s11';
+    const existing = { id: 'old-rail', wallIndex: 2, offset: 1.35, length: 2.7, height: 2.4, mount: 'WALL' as const, layers: [{ itemId: 'user-tul' }, {}] };
+    const withRail = clone(current);
+    const proposal = proposalOf();
+    const aiCurtain = proposal.scene.items.find((i) => i.id === curtainId)!;
+    withRail.items = [...withRail.items, { ...aiCurtain, id: 'user-tul', origin: 'MANUAL' }];
+    withRail.curtainRails = [existing];
+    proposal.scene.curtainRails = [{ ...existing, layers: [{ itemId: 'user-tul' }, { itemId: curtainId }] }];
+    const merged = mergeAiProposal({ current: withRail, proposal, selection: selection(), room, products });
+    expect(merged.curtainRails).toHaveLength(1);
+    expect(merged.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, { itemId: curtainId }]);
+    const curtain = merged.items.find((i) => i.id === curtainId)!;
+    const wall = wallsOf(room.floorPolygon)[2]!;
+    expect((curtain.position.x - wall.start[0]) * wall.inwardNormal[0] + (curtain.position.z - wall.start[1]) * wall.inwardNormal[1]).toBeCloseTo(0.32, 9);
+    // The existing slot is never taken over, and a removed curtain leaves its slot free.
+    const stolen = clone(proposal);
+    stolen.scene.curtainRails = [{ ...existing, layers: [{ itemId: curtainId }, {}] }];
+    expect(mergeAiProposal({ current: withRail, proposal: stolen, selection: selection(), room, products }).curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
+    const removed = mergeAiProposal({ current: withRail, proposal, selection: selection({ removedSlots: ['s11'] }), room, products });
+    expect(removed.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
   });
 
   it('finishes: a kept default-wall finish repaints the walls the user finished one by one; an opening keeps its style and colour', () => {

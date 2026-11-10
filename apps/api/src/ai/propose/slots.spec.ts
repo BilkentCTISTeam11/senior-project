@@ -163,6 +163,24 @@ describe('planSlots', () => {
     expect([...curtainedWindowIds(room, scene, () => null)]).toEqual([]);
     expect([...curtainedWindowIds(room, { ...scene, items: [] }, width)]).toEqual([]);
   });
+  it('CV2-21: over a layered rail a window is curtained only when no layer is free (a dangling slot is free)', () => {
+    const win = curtainWindows(room)[0]!;
+    const wall = wallsOf(room.floorPolygon)[win.wallIndex]!;
+    const along = win.offset + win.width / 2;
+    const at = { x: wall.start[0]! + wall.dir[0]! * along, y: 1.2, z: wall.start[1]! + wall.dir[1]! * along };
+    const curtain = (id: string) => ({ id, productId: 'curtain-1', variantId: null, assetVersion: 1, position: at, rotationY: 0, anchor: 'WALL' as const, wallIndex: win.wallIndex, origin: 'MANUAL' as const });
+    const rail = (layers: { itemId?: string }[]) => ({ id: 'r', wallIndex: win.wallIndex, offset: win.offset - 0.15, length: win.width + 0.3, height: 2.4, layers });
+    const width = (id: string) => (id === 'curtain-1' ? 1.4 : null);
+    const scene = (layers: { itemId?: string }[], items: ReturnType<typeof curtain>[]): SceneDocument =>
+      ({ ...emptyScene('00000000-0000-4000-8000-000000000001'), curtainRails: [rail(layers)], items });
+    // One curtain on a 2-layer rail: a free layer is left, so the window still takes one.
+    expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, {}], [curtain('a')]), width)]).toEqual([]);
+    // Both layers hold a curtain: full.
+    expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, { itemId: 'b' }], [curtain('a'), curtain('b')]), width)]).toEqual([win.id]);
+    // A slot naming a missing item is free; a legacy rail (no layers) keeps the one-curtain rule.
+    expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, { itemId: 'gone' }], [curtain('a')]), width)]).toEqual([]);
+    expect([...curtainedWindowIds(room, { ...scene([], [curtain('a')]), curtainRails: [{ id: 'r', wallIndex: win.wallIndex, offset: win.offset - 0.15, length: win.width + 0.3, height: 2.4 }] }, width)]).toEqual([win.id]);
+  });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
     const p = plan(brief([slot('kanepe'), slot('kapi', { named: true }), slot('pencere', { named: true }), slot('hali')]));
     expect(p.slots.map((s) => s.slotId)).toEqual(['s1', 's2-o1', 's3-o1', 's4']);

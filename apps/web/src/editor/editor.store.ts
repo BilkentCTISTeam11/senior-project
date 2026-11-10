@@ -76,6 +76,8 @@ import {
   offsetAtPoint,
   curtainOnRail,
   isCurtain,
+  layerOfCurtain,
+  pruneCurtainLayers,
   maxRecess,
   nearestRail,
   CURTAIN_CATEGORIES,
@@ -339,6 +341,8 @@ export interface EditorState {
   templates: TemplateCatalog;
   /** CV3-01a Part E `features.customFurniture`: the cost panel lists configured modules only while it is on. */
   customFurnitureEnabled: boolean;
+  /** CV2-21 `features.curtainLayers` (CURTAIN_LAYERS_ENABLED): the layer controls show and write only while it is on (21c); stored layers always render and validate. */
+  curtainLayersEnabled: boolean;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -503,6 +507,7 @@ export interface EditorState {
     /** CV3-01b: built by `fetchTemplateCatalog` (editor) or from the share response; empty without template products. */
     templates?: TemplateCatalog;
     customFurnitureEnabled?: boolean;
+    curtainLayersEnabled?: boolean;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -885,7 +890,8 @@ export function hangCurtains(
       (previous ? (scene.curtainRails ?? []).find((r) => r.id === previous.id) : undefined);
     if (!rail) return item;
     const size = geometricSize(product);
-    const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width);
+    // CV2-21: a curtain on a layered rail hangs on its slot's line (unassigned = layer 0, the legacy line).
+    const hung = curtainOnRail(rail, wall, along, size.height, railHeight(rail, room), size.width, layerOfCurtain(scene, rail.id, item.id) ?? 0);
     if (
       Math.abs(hung.x - item.position.x) < 1e-6 &&
       Math.abs(hung.y - item.position.y) < 1e-6 &&
@@ -2734,7 +2740,8 @@ export function computeReplacement(
     if (item.anchor !== 'WALL') return { ok: false, reason: 'editor.curtainRail.only' };
     const rail = wall ? railAt(scene.curtainRails, wall.index, alongWall(wall, x, z)) : null;
     if (!wall || !rail) return { ok: false, reason: 'editor.curtainRail.needRail' };
-    const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width);
+    // CV2-21: the replacement keeps the item id, so it keeps its slot and hangs on that layer's line.
+    const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width, layerOfCurtain(scene, rail.id, item.id) ?? 0);
     ({ x, z } = hung);
   }
   // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to (a
@@ -3061,6 +3068,7 @@ const state: EditorState = {
   customFurnitureBaseline: emptyFurnitureBaseline(),
   templates: new Map(),
   customFurnitureEnabled: false,
+  curtainLayersEnabled: false,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
   modularBaseline: null,
@@ -3200,6 +3208,7 @@ const state: EditorState = {
     publicCost,
     templates = new Map(),
     customFurnitureEnabled = false,
+    curtainLayersEnabled = false,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3228,6 +3237,7 @@ const state: EditorState = {
       products: map,
       templates,
       customFurnitureEnabled,
+      curtainLayersEnabled,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -3710,7 +3720,10 @@ const state: EditorState = {
     }
     // …and the last step re-derives run poses, so a missed lock cannot desync the editor from the server (§7).
     // 03d review m1/m4: the saved members are the memory (face-swap vote, detached poses), as on the server.
-    const next = deriveRunPoses(room, mutated, dimsOf(products), templates, mutated, get().customFurnitureBaseline.runPoses);
+    const derived = deriveRunPoses(room, mutated, dimsOf(products), templates, mutated, get().customFurnitureBaseline.runPoses);
+    // CV2-21 O1: slots naming a missing or non-curtain item are cleared in the same step (removal-only, never flag gated), so a delete
+    // clears its slot and `CURTAIN_LAYER_STALE` only shows on content the editor has not touched.
+    const next = pruneCurtainLayers(derived, dimsOf(products), (item, categorySlug) => isCurtain({ anchor: item.anchor, categorySlug }));
     const transient = options?.transient ?? false;
     const deferTouchValidation =
       dragging &&
@@ -4254,7 +4267,8 @@ const state: EditorState = {
           const rail = nearestRail(s.curtainRails, onWall, along);
           if (rail) {
             const size = geometricSize(product);
-            const hung = curtainOnRail(rail, curtainWall, along, size.height, railHeight(rail, room), size.width);
+            // CV2-21: a slotted curtain dragged along its rail stays on its layer's line (on another rail it has no slot: layer 0, 21c).
+            const hung = curtainOnRail(rail, curtainWall, along, size.height, railHeight(rail, room), size.width, layerOfCurtain(s, rail.id, id) ?? 0);
             position = { x: hung.x, y: hung.y, z: hung.z };
           } else {
             // 57-D: a curtain on a rail never leaves it for a wall without one; one that is on no
