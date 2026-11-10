@@ -11,6 +11,7 @@ import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
 import { isPlacedCaptureObject } from './objectSource';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
+import { SURFACE_PICK_MAX, surfaceRows, type SurfacePick } from './surfaceLane';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
 export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
@@ -35,6 +36,10 @@ interface CaptureState {
   name: string;
   roomId: string | null;
   saving: boolean;
+  /** M9-1f: one catalogue product per surface-lane class ("Masa/raf üstü"), keyed by `cls`. Memory only; part 2 hands them to the editor. */
+  surfacePicks: Record<string, SurfacePick>;
+  /** M9-1f: classes the user removed from the card. */
+  surfaceDismissed: string[];
 }
 const empty: CaptureState = {
   level: null,
@@ -55,7 +60,11 @@ const empty: CaptureState = {
   name: '',
   roomId: null,
   saving: false,
+  surfacePicks: {},
+  surfaceDismissed: [],
 };
+/** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
+const keepSurface = (meta: CaptureMeta | null | undefined) => meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {};
 /** Memory-only review geometry and a reference to the account's native scan file. */
 export const useCaptureStore = create<CaptureState>(() => ({ ...empty }));
 export function discardCapture() {
@@ -149,7 +158,7 @@ export function removeObject(index: number): boolean {
   if (!input || roomId || saving || !Number.isInteger(index) || !input.capturedObjects[index] || !isPlacedCaptureObject(input.capturedObjects[index])) return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
-    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
     level: level?.sourceIndex === undefined ? level : level.sourceIndex === index
       ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
@@ -200,7 +209,7 @@ export function removeOpening(index: number): boolean {
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.filter((_, i) => i !== index) },
-    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [] : [!!openingEdited[i]]),
   });
   return true;
@@ -215,7 +224,7 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
   useCaptureStore.setState({
     // Source remainder stays at its index; the new door follows it. Never re-sort.
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts : [value]) },
-    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? [{ ...meta?.openings[i] }, { ...meta?.openings[i] }] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [true, true] : [!!openingEdited[i]]),
   });
@@ -232,7 +241,7 @@ export function applyOpeningCorrection(index: number, draft: CapturedOpening, sp
   const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
-    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
   });
@@ -261,5 +270,33 @@ export function updateLevel(patch: Partial<LevelState>): boolean {
   const current = level ?? (proposal ? { ...proposal.level, enabled: false } : null);
   if (!current) return false;
   useCaptureStore.setState({ level: { ...current, ...patch } });
+  return true;
+}
+
+/**
+ * M9-1f "Ekle" on a surface-lane row: one product per class, replacing the class's earlier pick. Refused (false) for a class that is not a
+ * visible row, after Save started, or when a ninth class would get a pick (the hand-off carries at most 8).
+ */
+export function setSurfacePick(cls: string, pick: SurfacePick): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || !pick.productId || !surfaceRows(state).some((row) => row.cls === cls)) return false;
+  if (!(cls in state.surfacePicks) && Object.keys(state.surfacePicks).length >= SURFACE_PICK_MAX) return false;
+  useCaptureStore.setState({ surfacePicks: { ...state.surfacePicks, [cls]: { productId: pick.productId, name: pick.name } } });
+  return true;
+}
+/** "Kaldır" on a picked row's product: the row stays, the pick goes. */
+export function clearSurfacePick(cls: string): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || !(cls in state.surfacePicks)) return false;
+  const { [cls]: _removed, ...rest } = state.surfacePicks;
+  useCaptureStore.setState({ surfacePicks: rest });
+  return true;
+}
+/** "Kaldır" on a row: the class leaves the card and its pick with it. */
+export function dismissSurfaceRow(cls: string): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || state.surfaceDismissed.includes(cls) || !state.meta?.surfaceSuggestions?.some((row) => row.cls === cls)) return false;
+  const { [cls]: _removed, ...rest } = state.surfacePicks;
+  useCaptureStore.setState({ surfaceDismissed: [...state.surfaceDismissed, cls], surfacePicks: rest });
   return true;
 }

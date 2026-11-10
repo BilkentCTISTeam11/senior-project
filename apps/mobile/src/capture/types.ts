@@ -126,6 +126,8 @@ export interface CaptureResultV2 {
   session: CaptureSession;
   marks?: CaptureMark[];
   surfaceColors?: { floor?: string; ceiling?: string };
+  /** M9-1f: raw "Masa/raf üstü" rows from the detector's surface lane (keys, counts, sizes; never a position). Validated by `normalizeSurfaceSuggestions`. */
+  surfaceSuggestions?: unknown;
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
 }
@@ -155,10 +157,28 @@ export interface CaptureFrame {
   minZ: number;
   floorY: number;
 }
+/** One item of a surface-lane row: a cluster id (a UUID), its best score, observations and upright size in metres. No position. */
+export interface SurfaceSuggestionItem {
+  id: string;
+  score: number;
+  observations: number;
+  size: [number, number];
+}
+/** One "Masa/raf üstü" row: a class with a count (exact, or approximate when depth was missing) and its items. Memory only. */
+export interface SurfaceSuggestion {
+  cls: string;
+  key: string;
+  count: number;
+  approx: boolean;
+  score: number;
+  items: SurfaceSuggestionItem[];
+}
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
   openings: (ManualMarkMeta & { confidence?: Confidence })[];
   frame?: CaptureFrame;
+  /** M9-1f: the surface lane's rows, memory only (no room-document, API or schema field). Kept by every meta rebuild in the store. */
+  surfaceSuggestions?: SurfaceSuggestion[];
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
   floorPolygon: Vec2[];

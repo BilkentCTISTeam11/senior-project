@@ -38,6 +38,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var detectorManualPoints: [DetectorManualPoint] = []
   /// Eligible clusters as marks, taken before the session stops; joined to `marks` just before the reseat.
   private var detectedMarks: [RoomMark] = []
+  /// M9-1f: the "Masa/raf üstü" rows of the snapshot (no positions); they are never marks and join the scan result only.
+  private var surfaceSuggestions: [[String: Any]] = []
+  private var surfaceMerged: [String: String] = [:]
+  /// M9-1f: OBJECT_PHOTOS is current for this account (JS decides; absent means no lane crops).
+  private let surfaceCrops: Bool
   private var detectorSnapshotToken: UUID?
   /// The snapshot missed the 3 s stop timeout; recorded in the raw-scan detector block.
   private var detectorSnapshotLate = false
@@ -67,11 +72,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   #if DEBUG
   init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], probeSetup: RoomProbeSetup = .off, detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
-       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], completion: @escaping (RoomCaptureOutcome) -> Void) {
+       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], surfaceCrops: Bool = false, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
     self.completion = completion
+    self.surfaceCrops = surfaceCrops
     probeEnabled = probeSetup != .off
     probe = probeEnabled ? ProbeConsumer(setup: probeSetup) : nil
     // Inject an un-run ARSession. RoomPlan owns its initial configuration/run.
@@ -87,11 +93,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   }
   #else
   init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
-       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], completion: @escaping (RoomCaptureOutcome) -> Void) {
+       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], surfaceCrops: Bool = false, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
     self.completion = completion
+    self.surfaceCrops = surfaceCrops
     captureView = RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
     if RoomColorSampler.roomColorSamplingEnabled {
@@ -119,7 +126,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     #endif
     // M9-1b1 object crops (test accounts behind ROOM_DETECTOR): only with the detector on, single-room capture only.
-    let recorder = RoomCropRecorder(room: latestRoom, clusters: consumer.clusterMailbox, orientation: { [weak consumer] in consumer?.currentOrientation ?? .portrait })
+    let recorder = RoomCropRecorder(room: latestRoom, clusters: consumer.clusterMailbox, surfaceBoxes: consumer.surfaceBoxMailbox, objectPhotos: surfaceCrops, orientation: { [weak consumer] in consumer?.currentOrientation ?? .portrait })
     cropRecorder = recorder; frameTap.register(recorder)
   }
   private var cropRecorder: RoomCropRecorder?
@@ -455,8 +462,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
           let marks = snapshot.eligible.compactMap { detectorRoomMark($0, liveWalls: self.liveWalls) }
           if marks.count < snapshot.eligible.count { json?["marksNonfinite"] = snapshot.eligible.count - marks.count }
           self.detectedMarks = marks
+          self.surfaceSuggestions = snapshot.surface
+          self.surfaceMerged = snapshot.surfaceMerged
         } else {
           json?["lateMarksDropped"] = snapshot.eligible.count
+          json?["lateSurfaceDropped"] = snapshot.surface.count
           NSLog("Room detector snapshot arrived after preview; %ld marks dropped", snapshot.eligible.count)
         }
         self.detectorResult = json
@@ -485,6 +495,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let droppedMarks = marks.count - finiteMarks.count
     if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
     result["marks"] = finiteMarks.map { $0.json }
+    // Keys, counts and sizes only (never a position); a block that is not valid JSON is dropped, never the scan.
+    if !surfaceSuggestions.isEmpty, JSONSerialization.isValidJSONObject(surfaceSuggestions) { result["surfaceSuggestions"] = surfaceSuggestions }
     // Numbers and class names only (< 1 MB); never pixels. A bad block is dropped, never the scan.
     if var detectorResult {
       let matches = matchRoomWalls(live: liveWalls, processed: PlacementRoom(room).walls)
@@ -506,7 +518,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let rawScan = try? RoomScanStore.save(ownerKey, json: result)
     // Only the clusters that became detected marks of this scan keep their GEN views.
     let markClusters = Set(finiteMarks.filter { $0.origin == .detected }.compactMap(\.clusterId))
-    cropRecorder?.commit(live: frozenLiveRoom, processed: room, ownerKey: ownerKey, scanId: rawScan?["id"] as? String, detectedClusterIds: markClusters)
+    // M9-1f: only the lane items that are in the final result keep their thumbnails.
+    let surfaceItemIds = Set(surfaceSuggestions.flatMap { ($0["items"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } })
+    cropRecorder?.commit(live: frozenLiveRoom, processed: room, ownerKey: ownerKey, scanId: rawScan?["id"] as? String, detectedClusterIds: markClusters, surfaceIds: surfaceItemIds, surfaceMerged: surfaceMerged)
     if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
     end(.success(result, rawScan: rawScan))
   }
@@ -685,7 +699,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     // Invalidate both timers before stop can trigger any delegate callback.
     stopFrameSampling()
     detector?.stop(); detector = nil
-    detectorManualPoints.removeAll(); detectorResult = nil; detectedMarks.removeAll(); detectorSnapshotToken = nil
+    detectorManualPoints.removeAll(); detectorResult = nil; detectedMarks.removeAll(); surfaceSuggestions.removeAll(); surfaceMerged.removeAll(); detectorSnapshotToken = nil
     detectorSnapshotLate = false
     #if DEBUG
     detectorOverlay?.stop(); detectorOverlay = nil

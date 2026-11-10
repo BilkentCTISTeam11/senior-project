@@ -19,6 +19,7 @@ import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
 import { ObjectCorrections, objectKey, SuggestedObjects } from '../../capture/ObjectCorrections';
+import { SurfaceSuggestions } from '../../capture/SurfaceSuggestions';
 import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
@@ -246,6 +247,7 @@ export default function CaptureReview() {
         </View>
         <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader}
           focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={planOffscreen ? showPlan : undefined} />
+        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} />
         <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}

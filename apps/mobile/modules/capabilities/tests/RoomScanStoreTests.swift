@@ -122,6 +122,24 @@ struct RoomScanStoreTests {
     assert(stats["objects"] as? Int == 1 && stats["crops"] as? Int == 2 && (stats["bytes"] as? Int ?? 0) > 8)
     let backup = try base.appendingPathComponent("object-crops").resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
     assert(backup == true, "sidecar root excluded from backup")
+    // M9-1f: a surface-lane cluster's thumbnails are a manifest row with `lane` "surface" and `sourceId` "det:<clusterId>"; a 96-159 px crop
+    // says `thumbOnly`. They sit in the same scan folder and are purged with it.
+    let laneScan = "\(now - 2)-\(UUID().uuidString)", laneSession = UUID().uuidString, cluster = UUID().uuidString.lowercased()
+    RoomCropStore.register(session: laneSession)
+    try RoomCropStore.writeTmp(base: base, session: laneSession, liveId: cluster, bin: 2, data: jpeg)
+    try RoomCropStore.writeTmp(base: base, session: laneSession, liveId: cluster, bin: 6, data: jpeg)
+    try RoomCropStore.commit(base: base, session: laneSession, ownerKey: owner, scanId: laneScan,
+      objects: [RoomCropStore.Object(liveId: cluster, processedId: cluster, crops: [RoomCropStore.Crop(bin: 2, meta: ["azimuthBin": 2, "thumbOnly": true]),
+        RoomCropStore.Crop(bin: 6, meta: ["azimuthBin": 6])], sourceId: "det:" + cluster, lane: "surface")], extra: [:])
+    RoomCropStore.unregister(session: laneSession)
+    let laneManifest = try JSONSerialization.jsonObject(with: Data(contentsOf: base.appendingPathComponent("object-crops/\(ownerHash)/\(laneScan)/manifest.json"))) as! [String: Any]
+    let laneRow = (laneManifest["objects"] as! [[String: Any]])[0]
+    assert(laneRow["lane"] as? String == "surface" && laneRow["sourceId"] as? String == "det:" + cluster && laneRow["objectId"] as? String == cluster && laneRow["source"] as? String == "DETECTOR")
+    let laneCrops = laneRow["crops"] as! [[String: Any]]
+    assert(laneCrops.map { $0["file"] as! String } == ["\(cluster)/0.jpg", "\(cluster)/1.jpg"] && laneCrops[0]["thumbOnly"] as? Bool == true && laneCrops[1]["thumbOnly"] == nil, "lane crops numbered by bin, thumbOnly kept in the row")
+    assert(rows[0]["lane"] == nil, "a RoomPlan row has no lane key")
+    try RoomCropStore.removeScan(base: base, ownerKey: owner, scanId: laneScan)
+    assert(!exists("object-crops/\(ownerHash)/\(laneScan)"), "lane thumbnails are purged with the raw scan")
     // delete: the raw scan's sidecar goes with it.
     try RoomCropStore.removeScan(base: base, ownerKey: owner, scanId: scanId)
     assert(!exists(scanPath))

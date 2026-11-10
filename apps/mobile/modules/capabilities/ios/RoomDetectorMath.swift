@@ -866,7 +866,32 @@ let detectorThinnable: [(key: String, limit: Int, counter: String?)] = [
 /// Optional members the byte budget may shed before the block is ever refused: the row arrays above thin to nothing, the rest drop whole.
 let detectorOptionalMembers = ["liveObjects", "observations", "depthTracks", "poses", "voteRows", "roomPlanVotes", "liveWalls", "placementDebug"]
 let detectorByteCeiling = 1_000_000
+/// M9-1f: the surface lane's log members (`surfaceClusters`, `stats.surfaceLane`) never take part in the byte budget. They are set aside, the
+/// unchanged algorithm runs on the rest (so every thinning decision, and with it `clusters`, `detections`, ..., is exactly the lane-off one), and
+/// each member is put back only if the finished block still fits under the ceiling (`stats.surfaceLaneDropped` otherwise, set after the fact).
 func detectorBoundedJSON(_ value: [String: Any]) -> [String: Any]? {
+  let log = value["surfaceClusters"], stats = (value["stats"] as? [String: Any])?["surfaceLane"]
+  guard log != nil || stats != nil else { return detectorBoundedJSONCore(value) }
+  var rest = value
+  rest.removeValue(forKey: "surfaceClusters")
+  if var s = rest["stats"] as? [String: Any] { s.removeValue(forKey: "surfaceLane"); rest["stats"] = s }
+  guard var result = detectorBoundedJSONCore(rest) else { return nil }
+  func fits(_ candidate: [String: Any]) -> Bool {
+    (try? JSONSerialization.data(withJSONObject: candidate).count).map { $0 < detectorByteCeiling } ?? false
+  }
+  var dropped = false
+  func attach(_ key: String, _ member: Any?, into target: inout [String: Any], statsMember: Bool) {
+    guard let member, let kept = detectorJSONValue(member) else { return }
+    var candidate = target
+    if statsMember { var s = candidate["stats"] as? [String: Any] ?? [:]; s["surfaceLane"] = kept; candidate["stats"] = s } else { candidate[key] = kept }
+    if fits(candidate) { target = candidate } else { dropped = true }
+  }
+  attach("surfaceLane", stats, into: &result, statsMember: true)
+  attach("surfaceClusters", log, into: &result, statsMember: false)
+  if dropped, var s = result["stats"] as? [String: Any] { s["surfaceLaneDropped"] = true; result["stats"] = s }
+  return JSONSerialization.isValidJSONObject(result) ? result : nil
+}
+func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   guard var result = detectorJSONValue(value) as? [String: Any] else { return nil }
   func thin(_ key: String, limit: Int) {
     guard let rows = result[key] as? [Any], rows.count > limit else { return }

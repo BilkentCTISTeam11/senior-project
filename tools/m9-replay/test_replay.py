@@ -416,5 +416,93 @@ class ParityWithTypeScript(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"([a-z_.]+)"', swift_set)), replay.LABEL_ONLY_KEYS)
 
 
+class SurfaceLane(unittest.TestCase):
+    """M9-1f B2: the lane is logged beside the marks and never changes them; the port recomputes the phone's rows from its logged clusters."""
+
+    @staticmethod
+    def lane_cluster(cid, cls, pos, n, score):
+        return {'id': cid, 'cls': cls, 'n': n, 'maxScore': score, 'position': list(pos), 'size': [0.4, 0.4], 'reason': 'eligible'}
+
+    def lane(self):
+        # Two cushions 0.25 m apart (the best leads and keeps its id), a far third, a lamp, a microwave below its 0.85 threshold, a hob with 2 observations.
+        clusters = [
+            self.lane_cluster('a0000000-0000-4000-8000-000000000001', 'cushion', (0, 0.8, -2), 6, 0.8),
+            self.lane_cluster('b0000000-0000-4000-8000-000000000002', 'cushion', (0.25, 0.8, -2), 9, 0.9),
+            self.lane_cluster('c0000000-0000-4000-8000-000000000003', 'cushion', (2, 0.8, -2), 4, 0.75),
+            self.lane_cluster('d0000000-0000-4000-8000-000000000004', 'table_lamp', (0.1, 0.8, -2), 5, 0.9),
+            self.lane_cluster('e0000000-0000-4000-8000-000000000005', 'microwave', (3, 0.9, -2), 8, 0.8),
+            self.lane_cluster('f0000000-0000-4000-8000-000000000006', 'hob', (4, 0.9, -2), 2, 0.9),
+        ]
+        peaks = {'cushion': {'count': 3, 'frames': 9, 'score': 0.9}, 'decoration': {'count': 4, 'frames': 6, 'score': 0.8},
+                 'smoke_detector': {'count': 1, 'frames': 3, 'score': 0.8}}
+        saved = [
+            {'cls': 'cushion', 'key': 'textiles.cushion', 'count': 2, 'approx': False, 'score': 0.9, 'items': [
+                {'id': 'b0000000-0000-4000-8000-000000000002', 'score': 0.9, 'observations': 15, 'size': [0.4, 0.4]},
+                {'id': 'c0000000-0000-4000-8000-000000000003', 'score': 0.75, 'observations': 4, 'size': [0.4, 0.4]}]},
+            {'cls': 'table_lamp', 'key': 'lighting.table_lamp', 'count': 1, 'approx': False, 'score': 0.9, 'items': [
+                {'id': 'd0000000-0000-4000-8000-000000000004', 'score': 0.9, 'observations': 5, 'size': [0.4, 0.4]}]},
+            {'cls': 'decoration', 'key': 'decor', 'count': 0, 'approx': True, 'score': 0.8, 'items': []},
+        ]
+        return clusters, peaks, saved
+
+    def scan(self, lane: bool):
+        base = TrimmedScan().scan()
+        base['detector'] = dict(base['detector'], settings={'markScore': 0.7, 'markThresholds': {'microwave': 0.85}, 'keyLimits': {}, 'keyLimitDefault': 6})
+        if lane:
+            clusters, peaks, saved = self.lane()
+            base['detector'] = dict(base['detector'], surfaceClusters=clusters, stats={'surfaceLane': {'peaks': peaks}})
+            base['surfaceSuggestions'] = saved
+        return base
+
+    # "Marks and clusters byte-identical with the lane on and off" is proven where the lane runs: `marksUnchanged` and `byteBudgetUnchanged` in
+    # apps/mobile/modules/capabilities/tests/RoomSurfaceLaneTests.swift. The replay never reads the lane fields for marks or clusters, so a Python
+    # comparison here would only compare the replay with itself.
+
+    def test_recomputed_rows_match_the_phone(self):
+        lane = replay.replay(self.scan(True))['surfaceLane']
+        self.assertTrue(lane['matchesPhone'], lane['mismatches'])
+        self.assertEqual([(r['cls'], r['count'], r['approx'], len(r['ids'])) for r in lane['rows']],
+                         [('cushion', 2, False, 2), ('table_lamp', 1, False, 1), ('decoration', 0, True, 0)])
+        self.assertEqual(lane['rows'][0]['ids'][0], 'b0000000-0000-4000-8000-000000000002')   # the merge keeps the best member's id
+
+    def test_a_different_phone_row_is_reported(self):
+        scan = self.scan(True)
+        scan['surfaceSuggestions'][1]['items'][0]['id'] = 'ffffffff-0000-4000-8000-000000000009'
+        lane = replay.replay(scan)['surfaceLane']
+        self.assertFalse(lane['matchesPhone'])
+        self.assertEqual(lane['mismatches'][0]['index'], 1)
+
+    def test_class_limit_row_limit_and_the_peak_rule(self):
+        many = [self.lane_cluster(f'a0000000-0000-4000-8000-{i:012d}', 'microwave', (i * 2, 0.9, 0), 5 + i, 0.95) for i in range(3)]
+        scan = {'detector': {'surfaceClusters': many, 'stats': {'surfaceLane': {'peaks': {'hob': {'count': 2, 'frames': 4, 'score': 0.9}}}}, 'settings': {}}, 'surfaceSuggestions': []}
+        lane = replay.surface_lane(scan)
+        self.assertEqual([(r['cls'], r['count']) for r in lane['rows']], [('microwave', 1)])   # microwave limit 1; the hob peak is only 4 frames
+        scan['detector']['stats']['surfaceLane']['peaks']['hob']['frames'] = 5
+        self.assertEqual([(r['cls'], r['count'], r['approx']) for r in replay.surface_lane(scan)['rows']], [('microwave', 1, False), ('hob', 2, True)])
+        self.assertEqual(replay.SURFACE_ROW_LIMIT, 12)
+
+    def test_cli_report_has_the_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'scan.json'
+            path.write_text(json.dumps(self.scan(True)))
+            done = subprocess.run([sys.executable, '-I', str(HERE / 'replay.py'), str(path), '--out', str(Path(tmp) / 'out')], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn('Surface lane', (Path(tmp) / 'out' / 'report.md').read_text())
+            self.assertTrue(json.loads((Path(tmp) / 'out' / 'report.json').read_text())['surfaceLane']['matchesPhone'])
+
+    def test_allowlist_matches_typescript_and_swift(self):
+        ts = (ROOT / 'apps/mobile/src/capture/detectorClasses.ts').read_text()
+        block = re.search(r'DETECTOR_SURFACE_LANE_CLASSES[^=]*=\s*\{(.*?)\};', ts, re.S).group(1)
+        self.assertEqual({m[0]: int(m[1]) for m in re.findall(r'([a-z_]+): (\d+)', block)}, replay.SURFACE_LANE_CLASSES)
+        swift = (ROOT / 'apps/mobile/modules/capabilities/ios/RoomSurfaceLane.swift').read_text()
+        table = re.search(r'let detectorSurfaceLaneClasses: \[String: Int\] = \[(.*?)\n\]', swift, re.S).group(1)
+        self.assertEqual({m[0]: int(m[1]) for m in re.findall(r'"([a-z_]+)": (\d+)', table)}, replay.SURFACE_LANE_CLASSES)
+        self.assertIn(f'let detectorSurfaceRowLimit = {replay.SURFACE_ROW_LIMIT}', swift)
+        self.assertIn(f'let detectorSurfaceMergeRadius: Float = {replay.SURFACE_MERGE_RADIUS:.2f}', swift)
+        self.assertIn(f'let detectorSurfaceMinObservations = {replay.SURFACE_MIN_OBSERVATIONS}', swift)
+        self.assertIn(f'let detectorSurfacePeakFrames = {replay.SURFACE_PEAK_FRAMES}', swift)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"', re.search(r'detectorSurfaceNoCountClasses: Set<String> = \[(.*?)\]', swift).group(1))), replay.SURFACE_NO_COUNT_CLASSES)
+
+
 if __name__ == '__main__':
     unittest.main()

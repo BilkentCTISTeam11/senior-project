@@ -1,5 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
+import type { Me } from '@keyif/api-client';
 import { Platform } from 'react-native';
+import { queryClient } from '../api/queryClient';
 import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
@@ -8,6 +10,7 @@ import { detectorClassesJSON, detectorKeyLimitsJSON, type DetectorMode } from '.
 import { detectorReadiness } from './detectorState';
 import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
+import { objectPhotosGranted } from './surfaceLane';
 
 export interface CaptureScan {
   scan: CaptureResult;
@@ -19,7 +22,7 @@ export interface CaptureOptions { probe?: CaptureProbeSetup; detector?: Detector
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; detectorKeyLimits?: string; detectorVersion?: string; markKeys: string },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; detectorKeyLimits?: string; detectorVersion?: string; surfaceCrops?: '1'; markKeys: string },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
@@ -59,7 +62,9 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
         ...(readiness.state !== 'off' && readiness.version ? { detectorVersion: readiness.version } : {}),
       }
     : {};
-  const nativeOptions = { ownerKey, ...detectorOptions, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
+  // M9-1f: lane thumbnails only with the detector on and OBJECT_PHOTOS current; absent means native records none.
+  const surfaceOptions: { surfaceCrops?: '1' } = mode && objectPhotosGranted(queryClient.getQueryData<Me>(['me'])) ? { surfaceCrops: '1' } : {};
+  const nativeOptions = { ownerKey, ...detectorOptions, ...surfaceOptions, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
   const result = native.listRoomScans
     ? await native.startCapture(labels, nativeOptions)
     : await native.startCapture(labels);

@@ -1182,6 +1182,34 @@
       "addedAll_one": "{{count}} suggested item added",
       "addedAll_other": "{{count}} suggested items added"
     },
+    "surface": {
+      "title": "On tables and shelves",
+      "help": "Their positions are unknown; you add the product you pick to the room and place it yourself.",
+      "cls": {
+        "decoration": "Decor item", "cushion": "Cushion", "table_lamp": "Table lamp", "small_appliance": "Small appliance",
+        "microwave": "Microwave", "hob": "Hob", "trash_can": "Trash can", "box": "Box",
+        "security_camera": "Security camera", "smoke_detector": "Smoke detector"
+      },
+      "count": "×{{count}}",
+      "approx": "≈{{count}}",
+      "item": "{{label}} ({{n}}/{{total}})",
+      "picked": "picked product {{product}}",
+      "find": "Find similar",
+      "findLabel": "Find similar: {{name}}",
+      "change": "Change",
+      "changeLabel": "Change the product: {{name}}",
+      "remove": "Remove",
+      "removeLabel": "Remove: {{name}}",
+      "removed": "{{name}} removed from the list",
+      "similarTitle": "Find similar: {{name}}",
+      "similarEmpty": "No product with a 3D model in this category.",
+      "similarEmptyBody": "Pick another item or remove this one.",
+      "add": "Add",
+      "addLabel": "Add: {{product}}",
+      "selected": "Selected",
+      "pickedAnnounce": "{{product}} picked for {{name}}",
+      "pickLimit": "You can pick at most 8 products."
+    },
     "errors": {
       "NO_FLOOR": "The scan did not produce a floor. Try again.",
       "TOO_COMPLEX": "Room too complex; scan one room at a time.",

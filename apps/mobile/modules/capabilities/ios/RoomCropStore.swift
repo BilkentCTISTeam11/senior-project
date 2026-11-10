@@ -35,6 +35,8 @@ enum RoomCropStore {
     /// Detector clusters only: "det:<clusterId>".
     var sourceId: String? = nil
     var coveredQuadrants: [Int] = []
+    /// M9-1f: "surface" for a lane cluster (thumbnails of a suggestion with no box; never uploaded). Its sourceId is "det:<clusterId>".
+    var lane: String? = nil
   }
 
   static func supportDirectory() throws -> URL {
@@ -180,6 +182,7 @@ enum RoomCropStore {
         let covered = object.coveredQuadrants.filter { keptSlots.contains(RoomGenSlots.primary($0)) }
         var row: [String: Any] = ["objectId": object.processedId, "crops": crops, "gen": gen, "quadrantsCovered": covered]
         if let sourceId = object.sourceId { row["sourceId"] = sourceId; row["source"] = "DETECTOR" } else { row["source"] = "ROOMPLAN" }
+        if let lane = object.lane { row["lane"] = lane }
         rows.append(row)
       }
     }

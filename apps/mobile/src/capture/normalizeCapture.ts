@@ -27,6 +27,7 @@ import {
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
 import { FLAT_DETECTED_KEYS, detectedMarkSize, markSize, pickableCaptureKey } from './markDefaults';
+import { normalizeSurfaceSuggestions } from './surfaceLane';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -604,5 +605,8 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, frame: { rotation, minX, minZ, floorY } } };
+  // M9-1f: the surface lane's rows ride in memory only; they are never marks, objects or part of the room document.
+  const surfaceSuggestions = normalizeSurfaceSuggestions(raw.version === 2 ? raw.surfaceSuggestions : undefined);
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, frame: { rotation, minX, minZ, floorY },
+    ...(surfaceSuggestions.length ? { surfaceSuggestions } : {}) } };
 }

@@ -44,6 +44,7 @@ export default function RootLayout() {
             <Stack.Screen name="rooms/new" />
             <Stack.Screen name="rooms/capture" />
             <Stack.Screen name="rooms/capture-review" />
+            <Stack.Screen name="rooms/capture-similar" />
             <Stack.Screen name="rooms/[id]/scan-summary" />
             <Stack.Screen name="rooms/templates" />
             <Stack.Screen name="rooms/configurator" />

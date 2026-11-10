@@ -111,10 +111,14 @@ export function cropFiles(manifest: unknown, kept: ReadonlyMap<string, string>):
   const objects = (manifest as { objects?: unknown } | null)?.objects;
   if (!Array.isArray(objects)) return [];
   const files: CropFile[] = [];
-  for (const object of objects as { objectId?: unknown; crops?: unknown }[]) {
+  for (const object of objects as { objectId?: unknown; crops?: unknown; lane?: unknown }[]) {
+    // M9-1f: a surface-lane row (a suggestion with no box) never uploads, saved or not; B1 lifts this for its placed items.
+    if (object?.lane) continue;
     const savedId = keptId(object, kept);
     if (!savedId || !Array.isArray(object.crops)) continue;
     for (const crop of object.crops as Record<string, unknown>[]) {
+      // A thumbnail-only crop (96-159 px) is never a matcher input.
+      if (crop?.thumbOnly === true) continue;
       const match = typeof crop?.file === 'string' ? FILE.exec(crop.file) : null;
       const bin = crop?.azimuthBin;
       if (!match || match[1]!.toLowerCase() !== (object.objectId as string).toLowerCase() || typeof bin !== 'number' || !Number.isInteger(bin) || bin < 0 || bin > 7) continue;
@@ -133,7 +137,8 @@ export function genFiles(manifest: unknown, kept: ReadonlyMap<string, string>, f
   const objects = (manifest as { objects?: unknown } | null)?.objects;
   if (!Array.isArray(objects)) return [];
   const files: CropFile[] = [];
-  for (const object of objects as { objectId?: unknown; sourceId?: unknown; gen?: unknown }[]) {
+  for (const object of objects as { objectId?: unknown; sourceId?: unknown; gen?: unknown; lane?: unknown }[]) {
+    if (object?.lane) continue;
     const savedId = keptId(object, kept);
     if (!savedId || typeof object.objectId !== 'string' || !Array.isArray(object.gen)) continue;
     const seen = new Set<number>();

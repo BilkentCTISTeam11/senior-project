@@ -450,6 +450,7 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **3D.** Account deletion (§8).
 - **3b.** Consent API (§3.2), which depends on the 3W purge functions.
 - **3c.** Mobile single-room consent flow, settings, T4, client gates, Jest guard (§3.3, §5.2).
+  - M9-1f B2: the client OBJECT_PHOTOS withdrawal purge must also remove the surface-lane crop folders (manifest rows with `lane: "surface"`, same sidecar `object-crops/<owner>/<scan>/`). Lane thumbnails are phone-only and never reach the server purge. `readSurfaceCrop` already refuses to read them without a current OBJECT_PHOTOS.
 - **3h.** P3 home placement and gate flip.
 - **3t.** Training consent and training-set purge (§3.5, §7): the `TRAINING` type, T8 card and settings row, and the
   `purgeTrainingItems` interface. The training store itself is built with the training pipeline, which may not use

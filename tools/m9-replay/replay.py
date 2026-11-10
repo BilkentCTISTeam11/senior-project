@@ -13,6 +13,10 @@ Reads a raw scan JSON (the phone's `RoomScanStore` file) and writes, next to eac
   * C4   (M9-1d C4, live frame) every false-mark rule of the spec (mirror M1-M6, ceiling lights L1-L4, air conditioner A1-A4) as pass / fail /
          undecidable per cluster, with before / after counts per key and, with --truth, against the owner's ground truth (see `c4.py`).
 
+  * S    (M9-1f B2 scans only) the surface lane: the "Masa/raf üstü" rows the phone saved next to its logged lane clusters, recomputed here
+         from the logged clusters (eligibility, the 0.30 m merge, class and row limits, count-only rows from the logged peaks) and compared
+         with the phone's rows. The lane never touches `marks` or `clusters`: both report sections are identical with or without it.
+
   * B    (B-shadow scans only) the depth observations and shadow tracks the phone logged beside the old path: depth availability, the
          near-mode statistics, raw vs smoothed depth, vetoes, the shadow verdict next to the old cluster verdict, and an OFFLINE
          re-run of the tracks and the footprint verdict from the logged observations with other thresholds
@@ -60,6 +64,16 @@ RADIUS = {'ceiling': 0.35, 'wall': 0.4, 'floor': 0.6}
 OVERLAP_GROW = 0.05
 OVERLAP_EDGE = 0.15
 VOTE_PROXIMITY = 0.35
+# M9-1f B2 surface lane. Mirrors RoomSurfaceLane.swift (`detectorSurfaceLaneClasses`, limits) and detectorClasses.ts
+# (`DETECTOR_SURFACE_LANE_CLASSES`); captureSurfaceLane.test.ts and test_replay.py check the parity.
+SURFACE_LANE_CLASSES = {'decoration': 6, 'cushion': 6, 'table_lamp': 4, 'small_appliance': 3, 'microwave': 1, 'hob': 1,
+                        'trash_can': 2, 'box': 3, 'security_camera': 2, 'smoke_detector': 2}
+SURFACE_CLASS_LIMIT_DEFAULT = 4
+SURFACE_ROW_LIMIT = 12
+SURFACE_MERGE_RADIUS = 0.30
+SURFACE_MIN_OBSERVATIONS = 3
+SURFACE_PEAK_FRAMES = 5
+SURFACE_NO_COUNT_CLASSES = {'decoration', 'box'}
 
 
 # ---------------------------------------------------------------- cluster model
@@ -580,6 +594,60 @@ def depth_shadow(scan: dict, radius=None, move_m=None, angle_deg=None) -> dict |
 
 # ---------------------------------------------------------------- the replay
 
+def surface_lane(scan: dict) -> dict | None:
+    """Recompute the surface lane's rows from the logged lane clusters (`detector.surfaceClusters`) and the logged peaks
+    (`detector.stats.surfaceLane.peaks`), and compare them with the rows the phone saved (`surfaceSuggestions`). A port of
+    `detectorSurfaceSelect`; `None` for a scan without the lane."""
+    det = scan.get('detector') or {}
+    logged = det.get('surfaceClusters')
+    saved = scan.get('surfaceSuggestions')
+    if logged is None and saved is None:
+        return None
+    logged = logged or []
+    settings = det.get('settings', {})
+    thresholds = {k: float(v) for k, v in settings.get('markThresholds', {}).items()}
+    default_threshold = float(settings.get('markScore', 0.7))
+    peaks = ((det.get('stats') or {}).get('surfaceLane') or {}).get('peaks') or {}
+    rows = [r for r in logged if r.get('cls') in SURFACE_LANE_CLASSES]
+
+    def rank(r):
+        return float(r.get('maxScore', 0)) * min(int(r.get('n', 0)), 10)
+
+    candidates = [i for i, r in enumerate(rows) if int(r.get('n', 0)) >= SURFACE_MIN_OBSERVATIONS
+                  and float(r.get('maxScore', 0)) >= thresholds.get(r['cls'], default_threshold)]
+    candidates.sort(key=lambda i: (-rank(rows[i]), i))
+    absorbed, leads = set(), []
+    for pos, i in enumerate(candidates):
+        if i in absorbed:
+            continue
+        n, score = int(rows[i]['n']), float(rows[i]['maxScore'])
+        for j in candidates[pos + 1:]:
+            if j in absorbed or rows[j]['cls'] != rows[i]['cls']:
+                continue
+            if math.dist(rows[i]['position'], rows[j]['position']) <= SURFACE_MERGE_RADIUS:
+                absorbed.add(j)
+                n += int(rows[j]['n'])
+                score = max(score, float(rows[j]['maxScore']))
+        leads.append((i, n, score))
+    kept: dict[str, list] = {}
+    for i, n, score in leads:
+        cls = rows[i]['cls']
+        if len(kept.setdefault(cls, [])) < SURFACE_LANE_CLASSES.get(cls, SURFACE_CLASS_LIMIT_DEFAULT):
+            kept[cls].append({'id': rows[i]['id'], 'rank': score * min(n, 10), 'observations': n})
+    classes = sorted(kept, key=lambda c: (-kept[c][0]['rank'], c))
+    result = [{'cls': c, 'count': len(kept[c]), 'approx': False, 'ids': [x['id'] for x in kept[c]]} for c in classes]
+    count_only = sorted(((c, p) for c, p in peaks.items() if c in SURFACE_LANE_CLASSES and c not in kept and int(p.get('count', 0)) >= 1
+                         and int(p.get('frames', 0)) >= SURFACE_PEAK_FRAMES), key=lambda cp: (-int(cp[1]['count']), cp[0]))
+    result += [{'cls': c, 'count': 0 if c in SURFACE_NO_COUNT_CLASSES else int(p['count']), 'approx': True, 'ids': []} for c, p in count_only]
+    result = result[:SURFACE_ROW_LIMIT]
+    phone = [{'cls': r.get('cls'), 'count': r.get('count'), 'approx': r.get('approx'), 'ids': [i.get('id') for i in r.get('items', [])]} for r in (saved or [])]
+    mismatches = [{'index': i, 'replay': a, 'phone': b} for i, (a, b) in enumerate(zip(result, phone)) if a != b]
+    if len(result) != len(phone):
+        mismatches.append({'rows': {'replay': len(result), 'phone': len(phone)}})
+    return {'clusters': len(rows), 'rows': result, 'phoneRows': len(phone), 'matchesPhone': not mismatches and saved is not None, 'mismatches': mismatches,
+            'allowlistOutside': sorted({r.get('cls') for r in logged if r.get('cls') not in SURFACE_LANE_CLASSES})}
+
+
 def replay(scan: dict, depth_options: dict | None = None, truth: dict | None = None) -> dict:
     det = scan['detector']
     settings = det.get('settings', {})
@@ -658,6 +726,7 @@ def replay(scan: dict, depth_options: dict | None = None, truth: dict | None = N
                     'edge': sum(1 for f in flagged if f['overlap'] == 'edge'), 'marks': flagged},
         'votesApproximate': approximate_votes(clusters, boxes),
         'depthShadow': depth_shadow(scan, **(depth_options or {})),
+        'surfaceLane': surface_lane(scan),
         'c4': c4.evaluate_scan(scan, truth),
         'cannotShow': ['exact A2 vote (no camera poses, intrinsics or live object list in the file)',
                        'any Part B depth result' if depth_shadow(scan, **(depth_options or {})) is None else 'a Part B result that acts on marks (B-live): the logged tracks are shadow only',
@@ -789,6 +858,12 @@ def markdown(result: dict) -> str:
         top = ', '.join(f"{c['cls']} {c['weight']}{'' if c['compatible'] else ' (incompatible)'}" for c in v['classes'][:3]) or 'no clusters'
         lines.append(f"- {v['category']} `{v['id'][:8]}`: winner {v['winner'] or '-'} (share {v['share']}); {top}")
     lines += c4_markdown(r.get('c4'))
+    lane = r.get('surfaceLane')
+    if lane:
+        lines += ['', '## Surface lane (M9-1f B2; logged beside the marks, never a mark)', '',
+                  f"- lane clusters logged: {lane['clusters']}; rows recomputed {len(lane['rows'])}, saved by the phone {lane['phoneRows']}; "
+                  f"{'identical' if lane['matchesPhone'] else 'DIFFERENT: ' + json.dumps(lane['mismatches'])}"]
+        lines += [f"- {row['cls']}: {'~' if row['approx'] else 'x'}{row['count']} ({len(row['ids'])} item(s))" for row in lane['rows']]
     d = r.get('depthShadow')
     if d:
         ds = d['depthStats'] or {}

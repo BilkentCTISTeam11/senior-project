@@ -92,6 +92,20 @@ export const ROOM_PLAN_CATEGORIES: Readonly<Record<string, readonly string[]>> =
  * `openings.glass_door` is dropped when the scan is saved anyway. Keep in sync with RoomDetectorMath.swift and tools/m9-replay.
  */
 export const DETECTOR_LABEL_ONLY_KEYS: readonly string[] = ['structure.skirting', 'openings.glass_door'];
+/**
+ * M9-1f B2: SURFACE-first classes that never fuse to a wall, floor or ceiling hit. They get a count per class in the review ("Masa/raf
+ * üstü"), never a mark. Value: the most items one scan lists for the class. Mirrored in RoomSurfaceLane.swift
+ * (`detectorSurfaceLaneClasses`) and tools/m9-replay (`SURFACE_LANE_CLASSES`); parity tests read all three. Owner Q4 b: trash_can, box and the
+ * security classes are listed until CV2-22 remaps their keys (then they get a non-SURFACE key and leave the lane).
+ */
+export const DETECTOR_SURFACE_LANE_CLASSES: Readonly<Record<string, number>> = {
+  decoration: 6, cushion: 6, table_lamp: 4, small_appliance: 3, microwave: 1, hob: 1,
+  trash_can: 2, box: 3, security_camera: 2, smoke_detector: 2,
+};
+/** Per scan: at most this many class rows (owner Q3). */
+export const DETECTOR_SURFACE_ROW_LIMIT = 12;
+/** Count-only entries of these classes show the row but no number (too noisy). */
+export const DETECTOR_SURFACE_NO_COUNT_CLASSES: readonly string[] = ['decoration', 'box'];
 /** Appended after the 61 classes of the model in the field (indices 61-64); unused until a 65-class model ships. */
 export const DETECTOR_ERA6_CLASSES: readonly string[] = ['wall_sconce', 'linear_light', 'troffer_light', 'ceiling_light'];
 /** Minimum max-score for a detected cluster to become a suggestion (M9-1a §7). */

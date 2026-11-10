@@ -231,6 +231,8 @@ public class CapabilitiesModule: Module {
   private var roomDetectorMode: RoomDetectorMode = .off
   private var roomDetectorClasses: [RoomDetectorClass]?
   private var roomDetectorVersion: String?
+  /// M9-1f: JS passes "1" only when the account has OBJECT_PHOTOS (and the flag); with the detector off it is ignored.
+  private var roomSurfaceCrops = false
   #if DEBUG
   private var roomProbeSetup: RoomProbeSetup = .off
   #endif
@@ -265,6 +267,7 @@ public class CapabilitiesModule: Module {
     roomDetectorKeyLimits = roomDetectorMode == .off ? [:] : detectorKeyLimitsFromJSON(options["detectorKeyLimits"])
     roomDetectorVersion = options["detectorVersion"]
     if let version = roomDetectorVersion, !detectorVersionValid(version) { roomDetectorMode = .off; roomDetectorClasses = nil }
+    roomSurfaceCrops = roomDetectorMode != .off && options["surfaceCrops"] == "1"
     #if DEBUG
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
@@ -312,14 +315,14 @@ public class CapabilitiesModule: Module {
       #if DEBUG
       let host = MainActor.assumeIsolated {
         RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses,
-                        detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits) { [weak self] outcome in
+                        detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
         RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, detectorMode: self.roomDetectorMode,
-                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits) { [weak self] outcome in
+                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }

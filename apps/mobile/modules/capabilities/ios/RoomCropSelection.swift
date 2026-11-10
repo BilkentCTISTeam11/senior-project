@@ -95,7 +95,8 @@ struct RoomCropGeometry {
 
 /// Cheap gates in order: corners in front, distance, inside the inset image, frame share, short side, image share.
 /// Occlusion is a separate, costlier step (`roomCropVisibleShare`).
-func roomCropGeometry(_ object: RoomColorObject, camera: RoomCropCamera) -> Result<RoomCropGeometry, RoomCropRejection> {
+/// `minShortSide` is 160 px for MATCH; the M9-1f surface lane passes 96.
+func roomCropGeometry(_ object: RoomColorObject, camera: RoomCropCamera, minShortSide: Float = RoomCropLimits.minShortSide) -> Result<RoomCropGeometry, RoomCropRejection> {
   let projected = roomCropProjectCorners(object, camera: camera)
   let corners = projected.compactMap { $0 }
   guard corners.count == 8 else { return .failure(.behind) }
@@ -112,7 +113,7 @@ func roomCropGeometry(_ object: RoomColorObject, camera: RoomCropCamera) -> Resu
   let frameShare = Float((clipped.width * clipped.height) / (box.width * box.height))
   guard frameShare >= RoomCropLimits.minFrameShare else { return .failure(.frameShare) }
   let shortSide = Float(min(clipped.width, clipped.height))
-  guard shortSide >= RoomCropLimits.minShortSide else { return .failure(.small) }
+  guard shortSide >= minShortSide else { return .failure(.small) }
   guard Float(clipped.width * clipped.height) <= RoomCropLimits.maxImageShare * w * h else { return .failure(.large) }
   return .success(RoomCropGeometry(objectId: object.id, box: box, clipped: clipped, frameShare: frameShare, distance: distance,
     shortSide: shortSide, bin: roomCropAzimuthBin(object, camera: camera.position)))
@@ -170,12 +171,16 @@ struct RoomCropEntry {
   let boxInCrop: CGRect
   let frameTime: Double
   let ambientColorTemperature: Float?
+  /// M9-1f surface lane only: a 96-159 px crop is a thumbnail, never a matcher input and never uploaded.
+  var thumbOnly = false
   var json: [String: Any] {
     func r(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
-    return ["azimuthBin": bin, "score": r(Double(score)), "sharpness": r(Double(sharpness)), "visibility": r(Double(visibility)),
+    var row: [String: Any] = ["azimuthBin": bin, "score": r(Double(score)), "sharpness": r(Double(sharpness)), "visibility": r(Double(visibility)),
       "cameraDistance": r(Double(distance)), "frameTime": frameTime,
       "boxInCrop": [boxInCrop.minX, boxInCrop.minY, boxInCrop.width, boxInCrop.height].map { r(Double($0)) },
       "ambientColorTemperature": ambientColorTemperature.map { Double($0) } as Any? ?? NSNull()]
+    if thumbOnly { row["thumbOnly"] = true }
+    return row
   }
 }
 

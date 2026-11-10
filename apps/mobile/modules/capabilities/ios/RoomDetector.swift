@@ -20,6 +20,10 @@ extension DetectorOrientation {
 struct DetectorSnapshot {
   let json: [String: Any]?
   let eligible: [DetectorCluster]
+  /// M9-1f: the "Masa/raf üstü" rows (class, key, count, item ids and sizes; no position), already JSON-sanitised. Never marks.
+  var surface: [[String: Any]] = []
+  /// M9-1f: absorbed lane cluster id -> surviving lead id, so the recorder can hand the absorbed cluster's thumbnails to the lead.
+  var surfaceMerged: [String: String] = [:]
 }
 /// Live doors, windows and openings for the glass rule; read only, RoomDocument openings are untouched.
 func placementOpenings(_ room: CapturedRoom) -> [RoomOpeningSnapshot] {
@@ -85,11 +89,16 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var lastLiveObjectSnapshot: Double?
   private var votes = RoomObjectVoteBoard()
   private var voteCost: [Double] = []
-  /// M9-1d B-shadow: depth observations, tracks and verdicts beside the old path. Logged only; no mark, mailbox entry or placement reads them.
+  /// M9-1d B-shadow: depth observations, tracks and verdicts beside the old path. Logged only, except the B2 surface lane (M9-1f §3), which
+  /// reads depth for counting and crop boxes, never for marks or placement.
   private var depthLog = DetectorRowLog(capacity: 800)
   private var depthShadow = RoomDepthShadow()
   private var depthCost: [Double] = [], depthCopy: [Double] = []
   private var depthCopyFailed = 0
+  /// M9-1f B2 surface lane: its own accumulator (not `clusters`), its cost samples and the box mailbox the crop recorder peeks.
+  private var surfaceLane = DetectorSurfaceLane()
+  private var surfaceCost: [Double] = []
+  let surfaceBoxMailbox = DetectorSurfaceBoxMailbox()
   private var suppressedRoomPlan = 0
   private var depthFrames = 0, depthSceneFrames = 0, depthSmoothedFrames = 0
   private var clusters: [DetectorCluster] = []
@@ -233,6 +242,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         var overlay: [(CGRect, String)] = []
         var voteDetections: [RoomVoteDetection] = [], vetoRects: [CGRect] = []
         var depthCandidates: [RoomDepthCandidate] = [], depthVetoes: [RoomDepthVetoRect] = []
+        var surfaceDetections: [DetectorSurfaceDetection] = []
         for (index, detection) in decoded.enumerated() {
           let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
           let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
@@ -281,6 +291,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             let unit = geometry.uprightSize(detection.rect, distance: 1, resolution: resolution, fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
             depthCandidates.append(RoomDepthCandidate(id: index, cls: cls, entry: entry, key: key, score: detection.score, rect: normalised, sizeAtUnit: unit, planePoint: planePoint, clusterIndex: fusedIndex))
           }
+          if normal, detection.score >= 0.5, detectorSurfaceLaneAllows(cls: cls, entry: entry), let entry {
+            let unit = geometry.uprightSize(detection.rect, distance: 1, resolution: resolution, fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
+            surfaceDetections.append(DetectorSurfaceDetection(cls: cls, entry: entry, score: detection.score, rect: normalised, sizeAtUnit: unit))
+          }
           frameDetections.append(row)
         }
         if let snapshot { publishClusterBoxes(walls: snapshot.walls, height: snapshot.ceiling - snapshot.floor) }
@@ -322,6 +336,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             if depthRaw != nil || depthSmoothed != nil { depthCopy.append(depthCopyMs) }
             if (hasDepth && depthRaw == nil) || (hasSmoothed && depthSmoothed == nil) { depthCopyFailed += 1 }
           }
+        }
+        // M9-1f B2 surface lane: after the shadow, on the same queue, behind the same thermal gate. Part of `post`; its own cost is logged.
+        if !surfaceDetections.isEmpty {
+          let laneStart = CACurrentMediaTime()
+          let hot = thermalState == "serious" || thermalState == "critical"
+          surfaceLane.process(DetectorSurfaceFrame(camera: cropCamera, raw: depthRaw, smoothed: depthSmoothed, detections: surfaceDetections, hot: hot))
+          if !hot { surfaceBoxMailbox.offer(detectorSurfaceBoxes(surfaceLane.selection())) }
+          if !hot { surfaceCost.append((CACurrentMediaTime() - laneStart) * 1000) }  // a skipped frame costs nothing and would skew the p95
         }
         let postMs = (CACurrentMediaTime() - postStart) * 1000
         post.append(postMs)
@@ -416,8 +438,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       block["observations"] = depthLog.rows; block["depthTracks"] = shadow.rows
       block["liveObjects"] = finalObjects; block["liveWalls"] = liveWallRows; block["roomPlanVotes"] = voteRows
       block["roomPlanOrphans"] = votes.orphans; block["roomPlanOverlaps"] = detectorRoomPlanOverlaps(liveObjects)
+      // M9-1f: the lane's rows and its log. The log members are the first the byte budget sheds; the rows are keys and numbers only.
+      let laneSelection = surfaceLane.selection()
+      stats["surfaceLane"] = surfaceLane.statsJSON(costMs: latency(surfaceCost))
+      block["stats"] = stats
+      block["surfaceClusters"] = surfaceLane.logRows(laneSelection)
       let json = detectorBoundedJSON(block)
-      completion(DetectorSnapshot(json: json, eligible: eligible))
+      let laneRows = (detectorJSONValue(laneSelection.suggestions.map(\.json)) as? [[String: Any]]) ?? []
+      completion(DetectorSnapshot(json: json, eligible: eligible, surface: laneRows, surfaceMerged: surfaceLane.mergedLeads(laneSelection)))
     }
   }
   func finishSampling() {
@@ -430,11 +458,13 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     clusterMailbox.close()
+    surfaceBoxMailbox.close()
     finishSampling()
     queue.async { [self] in
       if let leased { DetectorModelLease.release(leased) }; leased = nil
       model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll()
       depthLog = DetectorRowLog(capacity: 800); depthShadow = RoomDepthShadow(); depthCost.removeAll(); depthCopy.removeAll(); depthCopyFailed = 0
+      surfaceLane = DetectorSurfaceLane(); surfaceCost.removeAll()
       voteLog = DetectorRowLog(capacity: 2000); poseLog = DetectorRowLog(capacity: 1500); cameraJSON = nil; liveObjectSnapshots.removeAll(); lastLiveObjectSnapshot = nil
       votes = RoomObjectVoteBoard(); voteCost.removeAll() }
   }

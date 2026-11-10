@@ -34,9 +34,13 @@ private struct RoomCropScratch {
 /// M9-1c2-a adds a second, generation-grade set (GEN): for the same RoomPlan objects and for the detector's clusters,
 /// up to four 90-degree-quadrant views at up to 1536 px with the camera metadata. It has its own encoder queue (one running
 /// and two waiting at most, one encode per frame, one per 2 s at thermal fair), so the matching crops are untouched.
+///
+/// M9-1f adds the surface lane: MATCH-grade thumbnails (448 px, at most 3 per cluster) of the B2 "Masa/raf üstü" suggestions, from their own
+/// box mailbox and only with OBJECT_PHOTOS (`laneOff`, independent of GEN). They never upload and are purged with the raw scan.
 final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   private let room: LiveRoomMailbox
   private let clusterBoxes: DetectorClusterMailbox?
+  private let surfaceBoxes: DetectorSurfaceBoxMailbox?
   private let orientation: @Sendable () -> DetectorOrientation
   private let session = UUID().uuidString
   private let encoder = DispatchQueue(label: "com.keyif.room-crop-encoder", qos: .utility)
@@ -44,7 +48,9 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   private let pending = RoomCropPending()
   private let genGate = RoomGenGate()
   /// Debug A/B switch (launch env M9_GEN_OFF=1): no GEN work at all during the scan.
-  private let genOff = ProcessInfo.processInfo.environment["M9_GEN_OFF"] == "1"
+  /// `genOff` (debug env) and `laneOff` (no OBJECT_PHOTOS) are independent; the lane never records GEN.
+  private let gates: RoomCropGates
+  private var genOff: Bool { gates.genOff }
   private let base: URL?
   private let ledger = RoomCropLedger()
   private let genLedger = RoomGenLedger()
@@ -60,11 +66,20 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   private var genQueued = 0
   /// Cluster ids that got a GEN request (tap queue only); tells a dropped cluster from an unmatched RoomPlan object.
   private var genClusterIds = Set<String>()
+  /// Lane cluster ids that got a thumbnail request (tap queue only); `commit` keeps only those in the final suggestions.
+  private var laneIds = Set<String>()
+  private var laneQueued = 0
+  /// Bins with a lane encode queued or done, per cluster (tap queue only): the 3-per-cluster cap counts pending encodes too.
+  private var laneBins: [String: Set<Int>] = [:]
+  private var laneCost = RoomCropCostLog()
+  private var laneRejections = Dictionary(uniqueKeysWithValues: RoomCropRejection.allCases.map { ($0.rawValue, 0) })
   private var committed = false
   private var isClosed: Bool { state.lock(); defer { state.unlock() }; return committed }
 
-  init(room: LiveRoomMailbox, clusters: DetectorClusterMailbox? = nil, orientation: @escaping @Sendable () -> DetectorOrientation) {
-    self.room = room; clusterBoxes = clusters; self.orientation = orientation
+  init(room: LiveRoomMailbox, clusters: DetectorClusterMailbox? = nil, surfaceBoxes: DetectorSurfaceBoxMailbox? = nil, objectPhotos: Bool = false,
+       orientation: @escaping @Sendable () -> DetectorOrientation) {
+    self.room = room; clusterBoxes = clusters; self.surfaceBoxes = surfaceBoxes; self.orientation = orientation
+    gates = RoomCropGates(genEnvOff: ProcessInfo.processInfo.environment["M9_GEN_OFF"] == "1", objectPhotos: objectPhotos)
     base = try? RoomCropStore.supportDirectory()
     RoomCropStore.register(session: session)
   }
@@ -95,14 +110,17 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
       CVPixelBufferGetPlaneCount(buffer) == 2 else { reject(.pixelFormat); return }
     let all = roomCropObjects(live)
     let candidates = all.filter { roomCropEligibleCategories.contains($0.category) }
-    let clusters = genOff ? [] : (clusterBoxes?.peek() ?? [])
-    guard !candidates.isEmpty || !clusters.isEmpty else { return }
+    let clusters = gates.genOff ? [] : (clusterBoxes?.peek() ?? [])
+    let laneBoxes = gates.laneOff ? [] : (surfaceBoxes?.peek() ?? [])
+    let plan = roomCropFramePlan(candidates: candidates.count, clusters: clusters.count, laneBoxes: laneBoxes.count, gates: gates)
+    guard plan.any else { return }
     let camera = RoomCropCamera(transform: frame.cameraTransform, intrinsics: frame.intrinsics,
       resolution: SIMD2(Float(frame.imageResolution.width), Float(frame.imageResolution.height)))
     var scratch = RoomCropScratch()
     if !candidates.isEmpty && !pending.full { recordMatch(frame, buffer: buffer, live: live, all: all, candidates: candidates, camera: camera, scratch: &scratch) }
     else if !candidates.isEmpty { reject(.pending) }
-    if !genOff { recordGen(frame, buffer: buffer, live: live, all: all, candidates: candidates, clusters: clusters, camera: camera, fair: thermal == .fair, scratch: &scratch) }
+    if plan.gen { recordGen(frame, buffer: buffer, live: live, all: all, candidates: candidates, clusters: clusters, camera: camera, fair: thermal == .fair, scratch: &scratch) }
+    if plan.lane { recordSurface(frame, buffer: buffer, live: live, all: all, boxes: laneBoxes, camera: camera, scratch: &scratch) }
   }
 
   /// Unoccluded share of the camera-facing faces, once per object and frame.
@@ -175,6 +193,80 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
       if !stored { NSLog("RoomCropRecorder did not store a crop") }
     }
   }
+
+  /// M9-1f surface lane: the best new thumbnail of one lane box per frame (MATCH grade: 448 px, bins, at most 3 per cluster). The carrier
+  /// (the RoomPlan object whose top holds the box) never occludes it. 96-159 px short side is a thumbnail only, never uploaded.
+  private func recordSurface(_ frame: FrameSample, buffer: CVPixelBuffer, live: CapturedRoom, all: [RoomColorObject], boxes: [DetectorSurfaceBox],
+                             camera: RoomCropCamera, scratch: inout RoomCropScratch) {
+    if pending.full { rejectLane(.pending); return }
+    let started = CACurrentMediaTime()
+    defer { laneCost.add((CACurrentMediaTime() - started) * 1000) }
+    var best: (box: DetectorSurfaceBox, geometry: RoomCropGeometry, visibility: Float, score: Float, gain: Float, thumbOnly: Bool)?
+    let wallPlanes = scratch.walls ?? placementWalls(live).map(RoomColorWallPlane.init)
+    scratch.walls = wallPlanes
+    var tested = 0
+    for box in boxes {
+      let object = RoomColorObject(id: box.clusterId, category: box.key, transform: box.transform, size: box.size)
+      let geometry: RoomCropGeometry
+      switch roomCropGeometry(object, camera: camera, minShortSide: RoomSurfaceCropLimits.minShortSide) {
+      case .failure(let reason): rejectLane(reason); continue
+      case .success(let value): geometry = value
+      }
+      let kept = ledger.current(object.id)
+      // Upper bound before the occlusion rays, as MATCH: an unoccluded view must still beat the bin and the frame's best.
+      let cheap = roomCropScore(visibility: geometry.frameShare, shortSide: geometry.shortSide)
+      let queuedBins = laneBins[object.id] ?? []
+      guard RoomSurfaceCropLimits.admits(kept: kept, bin: geometry.bin, score: cheap, queued: queuedBins), let bound = kept.gain(bin: geometry.bin, score: cheap),
+        bound > (best?.gain ?? 0) else { rejectLane(.bin); continue }
+      // The occlusion rays are the costly step: a few per frame, best boxes first.
+      guard tested < RoomSurfaceCropLimits.occlusionTests else { break }
+      tested += 1
+      let carrier = detectorSurfaceCarrier(box, objects: all)
+      let share = roomCropVisibleShare(roomCropFacePoints(object, camera: camera.position)) {
+        roomColorOccluded($0, camera: camera.position, ownObject: carrier, skipObjects: false, objects: all, walls: wallPlanes)
+      }
+      guard share >= RoomCropLimits.minVisibleShare else { rejectLane(.occluded); continue }
+      let visibility = geometry.frameShare * share, score = roomCropScore(visibility: visibility, shortSide: geometry.shortSide)
+      guard RoomSurfaceCropLimits.admits(kept: kept, bin: geometry.bin, score: score, queued: queuedBins), let gain = kept.gain(bin: geometry.bin, score: score),
+        gain > (best?.gain ?? 0) else { rejectLane(.bin); continue }
+      best = (box, geometry, visibility, score, gain, RoomSurfaceCropLimits.thumbOnly(shortSide: geometry.shortSide))
+    }
+    guard let best else { return }
+    guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+    let scaled: (planes: RoomCropPlanes, region: RoomCropRegion)? = {
+      defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+      guard let y = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let uv = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+      let yw = CVPixelBufferGetWidthOfPlane(buffer, 0), yh = CVPixelBufferGetHeightOfPlane(buffer, 0)
+      let cw = CVPixelBufferGetWidthOfPlane(buffer, 1), ch = CVPixelBufferGetHeightOfPlane(buffer, 1)
+      guard cw >= yw / 2, ch >= yh / 2,
+        let region = roomCropRegion(box: best.geometry.box, resolution: camera.resolution, planeWidth: yw, planeHeight: yh),
+        let planes = roomCropScalePlanes(region: region, y: UnsafeRawPointer(y), yStride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0),
+          uv: UnsafeRawPointer(uv), uvStride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)) else { return nil }
+      return (planes, region)
+    }()
+    guard let scaled else { rejectLane(.region); return }
+    let planes = scaled.planes, region = scaled.region
+    let sharpness = roomCropLaplacianVariance(planes.luma, width: planes.width, height: planes.height)
+    let id = best.geometry.objectId
+    guard pending.acquire() else { rejectLane(.pending); return }
+    guard ledger.admitSharpness(id, sharpness) else { pending.release(); rejectLane(.sharpness); return }
+    let rotation = orientation()
+    var entry = RoomCropEntry(bin: best.geometry.bin, score: best.score, sharpness: sharpness, visibility: best.visibility,
+      distance: best.geometry.distance, boxInCrop: roomCropUprightRect(region.boxInRegion, orientation: rotation), frameTime: frame.timestamp,
+      ambientColorTemperature: frame.ambientColorTemperature.map { Float($0) }.flatMap { $0.isFinite ? $0 : nil })
+    entry.thumbOnly = best.thumbOnly
+    laneQueued += 1; laneIds.insert(id); laneBins[id, default: []].insert(best.geometry.bin)
+    let session = self.session, base = self.base!, bin = best.geometry.bin, pending = self.pending, ledger = self.ledger
+    encoder.async {
+      defer { pending.release() }
+      guard let argb = roomCropARGB(planes) else { return }
+      let upright = roomCropRotate(argb, width: planes.width, height: planes.height, orientation: rotation)
+      guard let data = roomCropJPEG(upright.pixels, width: upright.width, height: upright.height) else { return }
+      let stored = ledger.commit(id, entry) { try RoomCropStore.writeTmp(base: base, session: session, liveId: id, bin: bin, data: data) }
+      if !stored { NSLog("RoomCropRecorder did not store a surface crop") }
+    }
+  }
+  private func rejectLane(_ reason: RoomCropRejection) { laneRejections[reason.rawValue, default: 0] += 1 }
 
   /// The generation photo: the best new view over RoomPlan objects and detector clusters, at most one per frame.
   private func recordGen(_ frame: FrameSample, buffer: CVPixelBuffer, live: CapturedRoom, all: [RoomColorObject], candidates: [RoomColorObject],
@@ -274,7 +366,8 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   /// Maps live -> processed ids like `RoomColorSampler.result` on the frozen live room, drops unmatched objects,
   /// then moves the tmp crops behind any pending write. Without a saved scan the tmp crops are discarded.
   /// `detectedClusterIds` are the clusters that became detected marks of the saved scan; GEN views of any other cluster are dropped.
-  func commit(live: CapturedRoom?, processed: CapturedRoom, ownerKey: String, scanId: String?, detectedClusterIds: Set<String> = []) {
+  /// `surfaceIds` are the lane items of the saved result (M9-1f): their thumbnails are kept as rows with `lane: "surface"`, others are dropped.
+  func commit(live: CapturedRoom?, processed: CapturedRoom, ownerKey: String, scanId: String?, detectedClusterIds: Set<String> = [], surfaceIds: Set<String> = [], surfaceMerged: [String: String] = [:]) {
     state.lock(); let already = committed; committed = true; state.unlock()
     guard !already else { return }
     let ledger = self.ledger, genLedger = self.genLedger, encoder = self.encoder
@@ -293,6 +386,7 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
     let mapping = mapped.ids, fit = mapped.fit
     let costJSON = cost.json, cropCostJSON = cropCost.json, queuedCount = queued, dropped = pending.dropped, rejected = rejections
     let clusterIds = genClusterIds
+    let laneSeen = laneIds, laneQueuedCount = laneQueued, laneRejected = laneRejections, laneCropJSON = laneCost.json
     let genQueuedCount = genQueued, genDropped = genGate.dropped, genRejected = genRejections, genCropJSON = genCropCost.json
     genEncoder.async { [self] in
       // Behind every pending GEN write, then behind every pending MATCH write: only views whose JPEG is on disk are in the ledgers.
@@ -300,7 +394,9 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
       encoder.async {
         var matches: [String: (liveId: String, crops: [RoomCropStore.Crop])] = [:]
         var unmatched = 0
+        var lanes: [String: [RoomCropStore.Crop]] = [:]
         for (liveId, entries) in ledger.snapshot().sorted(by: { $0.key < $1.key }) where !entries.entries.isEmpty {
+          if laneSeen.contains(liveId) { lanes[liveId] = entries.sorted.map { RoomCropStore.Crop(bin: $0.bin, meta: $0.json) }; continue }
           guard let processedId = mapping[liveId] else { unmatched += 1; continue }
           matches[processedId] = (liveId, entries.sorted.map { RoomCropStore.Crop(bin: $0.bin, meta: $0.json) })
         }
@@ -321,6 +417,11 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
           gens[processedId] = (liveId, source, picked.covered, views)
         }
         var objects: [RoomCropStore.Object] = []
+        // M9-1f: lane thumbnails; the cluster id is both ids and the manifest row carries `sourceId` "det:<id>" and `lane` "surface".
+        let laneOwners = RoomSurfaceCropLimits.owners(crops: lanes.mapValues(\.count), surfaceIds: surfaceIds, merged: surfaceMerged)
+        for owner in laneOwners.owners {
+          objects.append(RoomCropStore.Object(liveId: owner.liveId, processedId: owner.processedId, crops: lanes[owner.liveId] ?? [], sourceId: "det:" + owner.processedId, lane: "surface"))
+        }
         for processedId in Set(matches.keys).union(gens.keys).sorted() {
           let gen = gens[processedId]
           // Crop folders are the live ids: a RoomPlan object's MATCH and GEN files share one.
@@ -330,8 +431,9 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
         }
         let genStats: [String: Any] = ["queued": genQueuedCount, "droppedGate": genDropped, "rejections": genRejected, "cropCostMs": genCropJSON,
           "encodeMs": genEncodeJSON, "objectsUnmatched": genUnmatched, "clustersDropped": clustersDropped, "fitApplied": matrix != nil]
+        let laneStats: [String: Any] = ["queued": laneQueuedCount, "kept": laneOwners.owners.count, "dropped": laneOwners.dropped, "rejections": laneRejected, "cropCostMs": laneCropJSON]
         let stats: [String: Any] = ["recorder": ["consumerCostMs": costJSON, "cropCostMs": cropCostJSON, "queued": queuedCount,
-          "droppedPending": dropped, "rejections": rejected, "objectsUnmatched": unmatched, "objectsMatched": matches.count, "gen": genStats]]
+          "droppedPending": dropped, "rejections": rejected, "objectsUnmatched": unmatched, "objectsMatched": matches.count, "gen": genStats, "lane": laneStats]]
         #if DEBUG
         NSLog("RoomCropRecorder stats=%@", String(describing: stats))
         #endif

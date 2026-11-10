@@ -1179,6 +1179,34 @@
       "addedAll_one": "{{count}} önerilen eşya eklendi",
       "addedAll_other": "{{count}} önerilen eşya eklendi"
     },
+    "surface": {
+      "title": "Masa/raf üstü",
+      "help": "Konumları bilinmiyor; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.",
+      "cls": {
+        "decoration": "Dekor objesi", "cushion": "Kırlent", "table_lamp": "Masa lambası", "small_appliance": "Küçük ev aleti",
+        "microwave": "Mikrodalga fırın", "hob": "Ocak", "trash_can": "Çöp kovası", "box": "Kutu",
+        "security_camera": "Güvenlik kamerası", "smoke_detector": "Duman dedektörü"
+      },
+      "count": "×{{count}}",
+      "approx": "≈{{count}}",
+      "item": "{{label}} ({{n}}/{{total}})",
+      "picked": "seçilen ürün {{product}}",
+      "find": "Benzerini bul",
+      "findLabel": "Benzerini bul: {{name}}",
+      "change": "Değiştir",
+      "changeLabel": "Ürünü değiştir: {{name}}",
+      "remove": "Kaldır",
+      "removeLabel": "Kaldır: {{name}}",
+      "removed": "{{name}} listeden kaldırıldı",
+      "similarTitle": "Benzerini bul: {{name}}",
+      "similarEmpty": "Bu kategoride 3B modeli olan ürün yok.",
+      "similarEmptyBody": "Başka bir eşya seçebilir ya da bunu kaldırabilirsin.",
+      "add": "Ekle",
+      "addLabel": "Ekle: {{product}}",
+      "selected": "Seçildi",
+      "pickedAnnounce": "{{name}} için {{product}} seçildi",
+      "pickLimit": "En fazla 8 ürün seçebilirsin."
+    },
     "errors": {
       "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",
       "TOO_COMPLEX": "Oda çok karmaşık; her seferinde tek bir oda tara.",
