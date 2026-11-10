@@ -85,6 +85,19 @@ const probe = (page: Page) =>
       programs: programs.length,
       programIds: programs.map((p) => p.id).sort((a, b) => a - b),
       linkFailures: programs.filter((p) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).length,
+      // The sampler count of the heaviest program (review M3: the desktop base with two shadow casters, K maps included).
+      maxSamplers: Math.max(
+        0,
+        ...programs.map((p) => {
+          const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) as number;
+          let samplers = 0;
+          for (let i = 0; i < n; i += 1) {
+            const u = gl.getActiveUniform(p.program, i)!;
+            if ([gl.SAMPLER_2D, gl.SAMPLER_CUBE, 0x8b62, 0x8dc5].includes(u.type)) samplers += u.size;
+          }
+          return samplers;
+        }),
+      ),
       spots,
       maps,
       maxTextures: root.gl.capabilities.maxTextures,
@@ -208,9 +221,11 @@ test('20b: padded maps from the first frame, picking optics compiles nothing and
   // 1. The padded maps exist from the first frame, nothing failed to link, near = 0.05 everywhere.
   const first = await probe(page);
   result.first = first;
+  result.maxSamplersFirst = first.maxSamplers;
   expect(first.linkFailures).toBe(0);
   expect(first.spots).toBe(6);
-  expect(first.maps).toHaveLength(expectedK);
+  // Desktop is armed from the first frame; touch is armed on intent (review M5): no maps until the Lighting sheet opens.
+  expect(first.maps).toHaveLength(touch ? 0 : expectedK);
   for (const m of first.maps) {
     expect(m.near).toBe(0.05);
     expect(m.w).toBe(1); // a padded white 1 x 1 map
@@ -235,10 +250,17 @@ test('20b: padded maps from the first frame, picking optics compiles nothing and
   const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
   await expect(panel).toBeVisible();
   await startMonitor(page);
+  if (touch) {
+    // Arming on intent: the sheet opened, the maps are mounted (with the render paused while compileAsync builds the programs).
+    await expect.poll(async () => (await probe(page)).maps.length, { timeout: 15_000 }).toBe(expectedK);
+    await page.waitForTimeout(1500);
+    for (const m of (await probe(page)).maps) expect(m.w).toBe(1);
+  }
   const programsBefore = (await probe(page)).programIds;
   const picks: { step: string; programsChanged: boolean; maxGap: number; longTask: number; maps: number }[] = [];
   const pick = async (step: string, index: number, chip: string) => {
-    const section = panel.locator('section').nth(index);
+    // The sections of the spots that offer optics (the first <section> of the sheet is the exterior light).
+    const section = panel.locator('section').filter({ has: page.getByRole('group', { name: /Optik/ }) }).nth(index);
     await section.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await mark(page);
@@ -274,6 +296,10 @@ test('20b: padded maps from the first frame, picking optics compiles nothing and
   await page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
   await setNight(page);
   await page.evaluate(() => (window as any).__store.getState().setAllFixturesOn(false));
+  {
+    const state = await probe(page);
+    console.log('EVIDENCEPROBE', JSON.stringify({ programs: state.programs, linkFailures: state.linkFailures, maps: state.maps.length, maxSamplers: state.maxSamplers, maxTextures: state.maxTextures }));
+  }
   // Oval: the spot nearest the centre, beam 60, rotated 45 degrees.
   const yaw = Math.PI / 4;
   await page.evaluate(
@@ -340,3 +366,74 @@ test('20b: padded maps from the first frame, picking optics compiles nothing and
   result.final = { programs: final.programs, maps: final.maps.length };
   writeFileSync(join(EVIDENCE_DIR, `20b-${info.project.name}.json`), `${JSON.stringify(result, null, 2)}\n`);
 });
+
+/** Review B1: rooms with only 1 to 4 default spots (the shadow casters are then point lights or parked); picks must not compile anything. */
+for (const [width, depth] of [[1.8, 1.8], [2, 2], [2.4, 2.4]] as const) {
+  test(`20b: a ${width} x ${depth} m room: picking optics compiles nothing`, async ({ page }, info) => {
+    test.setTimeout(240_000);
+    const headers = await freshUser(page);
+    const room = (await (await page.request.post('/api/v1/rooms/rect', { headers, data: { name: `CV220 ${width}`, width, depth, ceilingHeight: 2.7 } })).json()) as { id: string };
+    const design = (await (await page.request.post('/api/v1/designs', { headers, data: { roomId: room.id, name: `CV220 ${width}` } })).json()) as { id: string };
+    await page.goto(`/editor/${design.id}?newRoom=1`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const resources = performance.getEntriesByType('resource').map((e) => e.name);
+            const fiber = resources.find((n) => n.includes('/@react-three_fiber.js'));
+            const storePath = resources.find((n) => n.includes('/src/editor/editor.store.ts'));
+            if (!fiber || !storePath) return false;
+            const { _roots } = await import(/* @vite-ignore */ fiber);
+            const { useEditorStore } = await import(/* @vite-ignore */ storePath);
+            const w = window as any;
+            w.__store = useEditorStore;
+            w.__root = () => _roots.get(document.querySelector('canvas'))?.store.getState();
+            return !!w.__root()?.scene && useEditorStore.getState().scene.items.length > 0;
+          }),
+        { timeout: 60_000 },
+      )
+      .toBe(true);
+    await page.waitForTimeout(2500);
+    const spots = await page.evaluate(() => (window as any).__store.getState().scene.items.length as number);
+    expect(spots).toBeLessThanOrEqual(4);
+    const before = await probe(page);
+    expect(before.linkFailures).toBe(0);
+    const touch = await page.evaluate(() => window.matchMedia('(hover: none), (pointer: coarse)').matches);
+    await startMonitor(page);
+    await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
+    await expect(panel).toBeVisible();
+    // Desktop already carries the maps; touch arms on this sheet (review M5).
+    await expect.poll(async () => (await probe(page)).maps.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    const armed = await probe(page);
+    expect(armed.maps.length).toBe(touch ? 2 : 3);
+    const programs = armed.programIds.join();
+    const steps: { step: string; maxGap: number }[] = [];
+    const pick = async (step: string, index: number, chip: string) => {
+      const section = panel.locator('section').filter({ has: page.getByRole('group', { name: /Optik/ }) }).nth(index);
+      await section.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await mark(page);
+      await section.getByRole('button', { name: chip, exact: true }).click();
+      await page.waitForTimeout(1200);
+      const state = await probe(page);
+      const w = await worst(page);
+      steps.push({ step, maxGap: Math.round(w.maxGap) });
+      expect(state.programIds.join(), `${step}: a program was compiled`).toBe(programs);
+      expect(state.maps).toHaveLength(armed.maps.length);
+      expect(state.linkFailures).toBe(0);
+    };
+    await pick('OVAL', 0, 'Oval lens');
+    await pick('WASH', spots - 1, 'Duvar yıkayıcı');
+    await pick('clear OVAL', 0, 'Yok');
+    await pick('OVAL last', spots - 1, 'Oval lens');
+    await pick('clear', spots - 1, 'Yok');
+    console.log('SMALLROOM', width, depth, spots, JSON.stringify(steps));
+    writeFileSync(join(EVIDENCE_DIR, `20b-${info.project.name}-small-${width}.json`), `${JSON.stringify({ spots, steps, maxSamplers: armed.maxSamplers }, null, 2)}\n`);
+    for (const s of steps) expect(s.maxGap, `${s.step}: ${s.maxGap} ms`).toBeLessThan(MAX_FRAME_MS);
+  });
+}

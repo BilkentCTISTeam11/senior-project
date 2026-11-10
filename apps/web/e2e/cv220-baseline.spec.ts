@@ -419,6 +419,30 @@ async function orbitCamera(page: Page, pos: Vec3, target: Vec3) {
     { pos, target },
   );
   await page.waitForTimeout(1200);
+  // Something in the editor can still move the camera after the first placement (the day pass of two runs read the floor from another place, with
+  // the same code): re-apply it until it stays where it was put (CV2-20 20b review L4).
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const off = await page.evaluate(
+      ({ pos }) => {
+        const p = (window as any).__root().camera.position;
+        return Math.hypot(p.x - pos[0], p.y - pos[1], p.z - pos[2]);
+      },
+      { pos },
+    );
+    if (off < 1e-3) break;
+    await page.evaluate(
+      ({ pos, target }) => {
+        const root = (window as any).__root();
+        root.controls.target.set(...target);
+        root.camera.position.set(...pos);
+        root.controls.update();
+        root.camera.lookAt(...target);
+        root.camera.updateMatrixWorld();
+      },
+      { pos, target },
+    );
+    await page.waitForTimeout(400);
+  }
 }
 
 /** Walkthrough camera at an arbitrary eye position (rotation YXZ), for the views from inside the room. */
@@ -787,12 +811,16 @@ function summary(result: any) {
 }
 
 test.describe('CV2-20 P0 pixel baseline', () => {
+  // CV220_ROOMS=over-budget (comma list) re-runs only those rooms, for the A/B checks of 20b.
+  const wanted = (key: string) => !process.env.CV220_ROOMS || process.env.CV220_ROOMS.split(',').includes(key);
   test('the template room', async ({ page }, testInfo) => {
+    test.skip(!wanted('template'));
     const { room } = await templateRoom(page);
     await measureRoom(page, room, 'template', testInfo.project.name);
   });
 
   test('the over-budget 6 x 5 m room', async ({ page }, testInfo) => {
+    test.skip(!wanted('over-budget'));
     const { room } = await overBudgetRoom(page);
     await measureRoom(page, room, 'over-budget', testInfo.project.name);
   });

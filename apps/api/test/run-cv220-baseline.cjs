@@ -255,6 +255,7 @@ async function main(admin) {
           CV220_EVIDENCE_DIR: out,
           ...(input.CV220_SPEC ? { CV220_SPEC: input.CV220_SPEC } : {}),
           ...(input.CV220_DATA_DIR ? { CV220_DATA_DIR: input.CV220_DATA_DIR } : {}),
+          ...(input.CV220_ROOMS ? { CV220_ROOMS: input.CV220_ROOMS } : {}),
         },
       },
     );
