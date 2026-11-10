@@ -113,3 +113,8 @@ swap and no issue; evidence `docs/tasks/66-D-evidence/`.
 10. **Tests added:** layered pillow drag, deleting the lower layer, undo; reload of a design with an uncached family;
     family fetch failure and unavailable / no-3D members; `cocuk-karyolasi` and a desk refusing a duvet; kirlent
     regression; server parity; pillow fit-down is not restored to 2'li when the bed is widened again (documented).
+11. **Spot contract (agreed with the catalogue window, CV2-24):** one constant `BED_HEAD_ZONE_OFFSET = 0.10` in
+    scene-engine. Pillow head edge at host bbox.zmin + 0.10, centred across; duvet and bedspread foot edge at
+    bbox.zmax, centred across; throw on the foot zone. Generated beds keep footboard bbox.zmax − mattress foot ≤ 0.01 and
+    headboard depth 0.04..0.08, so pillows clear a tufted headboard and duvets do not ride over a footboard. Spots apply
+    on every soft host whose guest list includes the bedding category (cocuk-karyolasi too), not only `yatak`.

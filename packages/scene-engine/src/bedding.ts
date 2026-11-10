@@ -1,0 +1,159 @@
+/**
+ * Task 66-D — bedding on a bed: the size pick, the category spots and the layer lift. Pure, shared by the editor store and
+ * (for the rules that validation reads) the server. The category table and the host rule live in `softHost.ts`.
+ *
+ * Axes (CV2-24 §4.1, 66-D §5.8): host-local X is the width, +Z the foot end of the bed's bbox, -Z the head end. Host-local
+ * to world is `x*(c,-s) + z*(s,c)` with `c,s = cos,sin(rotationY)`, as `surfaceSpot` and `footprintCorners` do.
+ */
+import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
+import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, type Footprint } from './geometry';
+import { BED_HEAD_ZONE_OFFSET, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
+import { itemSurfaceSupport, surfaceGuestBase, type SurfaceSpot } from './surfacePlacement';
+import { surfaceSupport } from './surfaceSupport';
+import type { ProductDims } from './validation';
+import { footprintOf } from './validation';
+
+/** `match`: the largest member that fits (duvet, bedspread). `fitDown`: keep the chosen member while it fits, never upsize (pillow, throw). */
+export type BeddingMode = 'match' | 'fitDown';
+
+const FIT_MODES: Readonly<Record<string, BeddingMode>> = {
+  'yorgan-nevresim': 'match',
+  'yatak-ortusu': 'match',
+  yastik: 'fitDown',
+  battaniye: 'fitDown',
+};
+
+/** The pick mode of a bedding category slug, or null for any other category. */
+export function beddingFitMode(categorySlug: string | undefined | null): BeddingMode | null {
+  return categorySlug && Object.hasOwn(FIT_MODES, categorySlug) ? FIT_MODES[categorySlug]! : null;
+}
+
+/**
+ * The host-local (x, z) centre where a bedding guest rests on a soft host whose guest list includes the guest's bedding category
+ * (a bed, a cot, a sofa for a throw); null otherwise. Duvet, bedspread and throw: foot edge (local +Z) at the host bbox +Z end.
+ * Pillow: head edge (local -Z) at the bbox -Z end plus `BED_HEAD_ZONE_OFFSET`. Always centred across.
+ */
+export function beddingSpotLocal(
+  hostDims: Pick<ProductDims, 'width' | 'depth' | 'softHostGuests'>,
+  guestDims: Pick<ProductDims, 'depth' | 'categorySlug'>,
+): { x: number; z: number } | null {
+  const slug = guestDims.categorySlug;
+  if (beddingLayerOf(slug) === null || !hostDims.softHostGuests?.includes(slug!)) return null;
+  return slug === 'yastik'
+    ? { x: 0, z: -hostDims.depth / 2 + BED_HEAD_ZONE_OFFSET + guestDims.depth / 2 }
+    : { x: 0, z: hostDims.depth / 2 - guestDims.depth / 2 };
+}
+
+/**
+ * The world spot of a bedding guest on a soft host that lists its category, at the seat plane, or null when the host does not list it, the
+ * guest is not bedding, or the footprint is not supported there (the caller decides: refuse or free-spot search).
+ * The y is the seat plane; `beddingLayerLift` raises an upper layer.
+ */
+export function beddingSpot(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+  rotationY = placedItemRotationY(host, polygon),
+): SurfaceSpot | null {
+  const local = beddingSpotLocal(hostDims, guestDims);
+  if (!local) return null;
+  const c = Math.cos(rotationY), s = Math.sin(rotationY);
+  const x = host.position.x + local.x * c + local.z * s;
+  const z = host.position.z - local.x * s + local.z * c;
+  const probe = { ...guest, rotationY, position: { x, y: 0, z } };
+  const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
+  return result.supported ? { hostId: host.id, position: { x, y: surfaceGuestBase(result.topY), z }, rotationY } : null;
+}
+
+const FIT_EPSILON = 1e-9;
+const area = (d: Pick<ProductDims, 'width' | 'depth'>) => d.width * d.depth;
+
+/** Whether `member`, placed at its category spot on `host` (host-local, bed at the origin), passes the `surfaceSupport` rule on both axes. */
+function fitsHost(host: ProductDims, member: ProductDims): boolean {
+  const spot = beddingSpotLocal(host, member) ?? { x: 0, z: 0 }; // a host that does not list it: the centre, the most permissive spot
+  const hostFp: Footprint = { cx: 0, cz: 0, width: host.width, depth: host.depth, rotationY: 0 };
+  const guestFp: Footprint = { cx: spot.x, cz: spot.z, width: member.width, depth: member.depth, rotationY: 0 };
+  const fraction = softSeatFraction(host, 'FLOOR', member);
+  const support = fraction !== null
+    ? softSeatSupport(hostFp, 0, host.height, fraction, guestFp)
+    : surfaceSupport(hostFp, 0, host.height, host.heightMap, guestFp);
+  return support.supported;
+}
+
+/**
+ * The member of a size family that fits `host` (its dims), or null when none does. Geometry only: whether the host accepts the
+ * category at all stays `hostAcceptsGuest`. Members are `ProductDims` (width/depth are the geometric size); `current` is the
+ * member the user chose (or null), matched by `productId`.
+ * - `match`: the largest fitting member by footprint area (ties: wider, then lower id). `current` is ignored.
+ * - `fitDown`: `current` while it fits, otherwise the largest fitting member that is not larger than `current`; never upsizes.
+ * Fit means the footprint at the category spot has at most `SURFACE_OVERHANG` over the host on each side of both axes.
+ */
+export function pickFittingMember<T extends ProductDims>(
+  members: readonly T[],
+  host: ProductDims,
+  current: Pick<ProductDims, 'productId' | 'width' | 'depth'> | null,
+  mode: BeddingMode,
+): T | null {
+  const own = current ? members.find((m) => m.productId === current.productId) : undefined;
+  if (mode === 'fitDown' && current && fitsHost(host, own ?? (current as ProductDims))) return own ?? (current as T);
+  const cap = mode === 'fitDown' && current ? area(current) + FIT_EPSILON : Infinity;
+  let best: T | null = null;
+  for (const m of members) {
+    if (area(m) > cap || !fitsHost(host, m)) continue;
+    if (
+      !best ||
+      area(m) > area(best) + FIT_EPSILON ||
+      (Math.abs(area(m) - area(best)) <= FIT_EPSILON &&
+        (m.width > best.width + FIT_EPSILON || (Math.abs(m.width - best.width) <= FIT_EPSILON && m.productId < best.productId)))
+    )
+      best = m;
+  }
+  return best;
+}
+
+/** A guest or sibling on one host, as the layer lift sees it. `y` is the sibling's bottom; absent means the seat plane. */
+export interface BeddingLayerItem {
+  footprint: Footprint;
+  categorySlug?: string;
+  height: number;
+  y?: number;
+}
+
+/** Whether a sibling of category `lowerSlug` is a lower bedding layer than `upperSlug` (free space for it, rests under it). */
+export function isLowerBeddingLayer(upperSlug: string | undefined | null, lowerSlug: string | undefined | null): boolean {
+  const upper = beddingLayerOf(upperSlug), lower = beddingLayerOf(lowerSlug);
+  return upper !== null && lower !== null && lower < upper;
+}
+
+/**
+ * The y of an upper-layer bedding guest: the seat plane plus the largest height of the lower-layer siblings its footprint
+ * overlaps (a sibling that already sits lifted counts with its own `y`, so a pillow over a throw over a duvet stacks).
+ * Never above `maxY` (the soft host's seat range). A guest of the lowest layer, or without overlapping lower siblings, rests at `seatY`.
+ */
+export function beddingLayerY(
+  seatY: number,
+  guest: Pick<BeddingLayerItem, 'footprint' | 'categorySlug'>,
+  siblings: readonly BeddingLayerItem[],
+  maxY = Infinity,
+): number {
+  let top = seatY;
+  let corners: Vec2[] | undefined;
+  for (const sibling of siblings) {
+    if (!isLowerBeddingLayer(guest.categorySlug, sibling.categorySlug)) continue;
+    corners ??= footprintCorners(guest.footprint);
+    if (!convexPolygonsOverlap(corners, footprintCorners(sibling.footprint))) continue;
+    top = Math.max(top, (sibling.y ?? seatY) + sibling.height);
+  }
+  return Math.min(top, maxY);
+}
+
+/** Convenience: the bedding layer item of a placed guest, from its dims and polygon (rotation as validation uses). */
+export function beddingLayerItemOf(
+  item: PlacedItem,
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): BeddingLayerItem {
+  return { footprint: footprintOf(item, dims, polygon), categorySlug: dims.categorySlug, height: dims.height, y: item.position.y };
+}

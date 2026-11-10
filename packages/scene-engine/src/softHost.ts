@@ -20,6 +20,35 @@ export const SOFT_HOST_HEIGHT_BAND = { min: 0.3, max: 1.3 } as const;
 export const LOW_MODEL_HEIGHT = 0.6;
 export const LOW_MODEL_SEAT_FRACTION = 0.9;
 
+/**
+ * Task 66-D: the four bedding categories and their layer on one bed (a lower layer rests under a higher one: bedspread or
+ * duvet < throw < pillow). Keyed by category slug, so it lives with the soft-host rules.
+ */
+export const BEDDING_LAYERS: Readonly<Record<string, number>> = {
+  'yatak-ortusu': 0,
+  'yorgan-nevresim': 0,
+  battaniye: 1,
+  yastik: 2,
+};
+
+/** 66-D: a pillow's head edge rests this far from the host bbox's head (local -Z) end, metres. */
+export const BED_HEAD_ZONE_OFFSET = 0.1;
+
+/** The bedding layer of a category slug (0 lowest), or null for any other category. */
+export function beddingLayerOf(categorySlug: string | undefined | null): number | null {
+  return categorySlug && Object.hasOwn(BEDDING_LAYERS, categorySlug) ? BEDDING_LAYERS[categorySlug]! : null;
+}
+
+/** Bedding guests are accepted on a host only through its soft-host list, never through `carriesItems` (66-D, CV2-24 E5). */
+export function isBeddingGuest(guest: Pick<ProductDims, 'categorySlug'> | undefined): boolean {
+  return beddingLayerOf(guest?.categorySlug) !== null;
+}
+
+/** Whether `host` carries `guest` through `carriesItems`: true except for a bedding guest (soft-host list only). */
+export function hostCarriesGuest(host: Pick<ProductDims, 'carriesItems'>, guest: Pick<ProductDims, 'categorySlug'> | undefined): boolean {
+  return host.carriesItems === true && !isBeddingGuest(guest);
+}
+
 /** The seat fraction a FLOOR host offers this guest, or null when it is not a soft host for it. */
 export function softSeatFraction(
   host: ProductDims,
@@ -41,7 +70,7 @@ export function softSeatFraction(
 export function hostAcceptsGuest(host: ProductDims | undefined, hostAnchor: AnchorType, guest: ProductDims | undefined): boolean {
   if (!host) return false;
   if (isRecessGuest(guest)) return host.acceptsRecessed === true;
-  return host.carriesItems === true || (guest !== undefined && softSeatFraction(host, hostAnchor, guest) !== null);
+  return hostCarriesGuest(host, guest) || (guest !== undefined && softSeatFraction(host, hostAnchor, guest) !== null);
 }
 
 /** The y range a soft guest may rest in (fraction edits or a rollback never make saved cushions unsavable). */

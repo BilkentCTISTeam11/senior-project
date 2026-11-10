@@ -19,7 +19,7 @@ import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, sli
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
-import { softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
+import { beddingLayerOf, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isRecessGuest,
@@ -449,6 +449,12 @@ export function footprintOf(
     depth: dims.depth,
     rotationY: placedItemRotationY(item, polygon),
   };
+}
+
+/** 66-D: two bedding guests of different layers (duvet under pillow) overlap by design; the same layer still warns. */
+function beddingLayersDiffer(a: ProductDims, b: ProductDims): boolean {
+  const la = beddingLayerOf(a.categorySlug), lb = beddingLayerOf(b.categorySlug);
+  return la !== null && lb !== null && la !== lb;
 }
 
 /** One resolved item of the per-item checks. */
@@ -1132,7 +1138,8 @@ export function validateScene(
           // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
           if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
           // Task 63: a soft host (sofa, bed) accepts only its listed guest categories, at the seat plane.
-          const carries = host.dims.carriesItems === true;
+          // 66-D: a bedding guest is never carried through `carriesItems`; only the soft-host list admits it.
+          const carries = hostCarriesGuest(host.dims, p.dims);
           const seatFraction = carries ? null : softSeatFraction(host.dims, host.anchor, p.dims);
           if (!carries && seatFraction === null) {
             if (sameBinding) issues.push({
@@ -1228,7 +1235,7 @@ export function validateScene(
       if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
         issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
           message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else if (convexPolygonsOverlap(a.corners, b.corners))
+    } else if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims))
       issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
         message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }
