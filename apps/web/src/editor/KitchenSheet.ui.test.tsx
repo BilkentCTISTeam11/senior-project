@@ -223,19 +223,19 @@ describe('KitchenSheet', () => {
 });
 
 describe('entry (OD1)', () => {
-  it('the Özelleştir menu offers Mutfak only with the flag on', async () => {
+  it('the Özelleştir menu offers Özel tasarım (the Mutfak tool) only with the flag on', async () => {
     load(room(3, 2.4));
     useEditorStore.setState({ sheet: null });
     await render(<ToolRail />);
     await click(labelled('Özelleştir'));
-    expect(button('Mutfak')).toBeDefined();
-    await click(button('Mutfak'));
+    expect(button('Özel tasarım')).toBeDefined();
+    await click(button('Özel tasarım'));
     expect(s().sheet).toBe('kitchen');
     act(() => root.unmount());
     container.remove();
     load(room(3, 2.4), false);
     await render(<ToolRail />);
     await click(labelled('Özelleştir'));
-    expect(button('Mutfak')).toBeUndefined();
+    expect(button('Özel tasarım')).toBeUndefined();
   });
 });

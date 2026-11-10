@@ -128,7 +128,7 @@ describe('M1/M2 (web MJ4): keys belong to the focused control', () => {
     const sink = q(0.9);
     s().select(sink);
     await render(<KitchenMemberToolbar item={item(sink)} />);
-    for (const label of ['Kaldır', 'Ayarla', 'Soldakiyle yer değiştir', 'Yanına eklenecek modülü seç']) {
+    for (const label of ['Kaldır', 'Ayarla', 'Soldakiyle yer değiştir', 'Değiştir', 'Seçimi bırak']) {
       const e = press(byLabel(label), 'Enter');
       expect(e.defaultPrevented).toBe(false);
       expect(s().kitchenModule).toBeNull();
@@ -370,20 +370,27 @@ describe('mn5 / a11y m4 / mn10: the toolbar', () => {
     expect(container.querySelector('[data-testid="kitchen-notice"]')!.textContent).toBe(reason.textContent);
   });
 
-  it('"+" with the kitchen sheet at its pick step shows the module section and opens the module picker', async () => {
-    useEditorStore.setState({ kitchenDraft: { picks: [{ wallId: 'w1' }], fridge: { kind: 'SOLO', width: 0.7 } } });
+  it('"Değiştir" opens the module picker in replace mode: no sheet is opened, no "+" is left', async () => {
     const sink = q(0.9);
     s().select(sink);
-    await render(
-      <>
-        <KitchenSheet onClose={() => undefined} />
-        <KitchenMemberToolbar item={item(sink)} />
-      </>,
-    );
-    expect(container.querySelector('[data-testid="kitchen-palette"]')).toBeNull();
-    await click(byLabel('Yanına eklenecek modülü seç'));
-    expect(container.querySelector('[data-testid="kitchen-palette"]')).not.toBeNull();
+    useEditorStore.setState({ sheet: null });
+    await render(<KitchenMemberToolbar item={item(sink)} />);
+    expect(container.querySelector('[aria-label="Yanına eklenecek modülü seç"]')).toBeNull();
+    await click(byLabel('Değiştir'));
     expect(s().kitchenModulePicker).toBe(true);
+    expect(s().kitchenModuleReplaceId).toBe(sink);
+    expect(s().sheet).toBeNull();
+  });
+
+  it('F1: the X "Seçimi bırak" clears the selection and announces it', async () => {
+    const sink = q(0.9);
+    s().select(sink);
+    await render(<KitchenMemberToolbar item={item(sink)} />);
+    const names = [...container.querySelectorAll('[data-testid="kitchen-member-toolbar"] button')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toHaveLength(6); // swap L/R, Değiştir, Ayarla, Kaldır and the corner X (a badge on phones)
+    await click(byLabel('Seçimi bırak'));
+    expect(s().selectedId).toBeNull();
+    expect(s().shellNotice?.key).toBe('editor.shell.deselected');
   });
 });
 

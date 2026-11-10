@@ -1,20 +1,23 @@
 /**
- * CV3-05a5c (spec §3.1) — the module picker: one stacked, modal `Sheet` opened by "+" / "Modül ekle", a catalogue-screen
+ * CV3-05a5c (spec §3.1) — the module picker: one stacked, modal `Sheet` opened by "Modül ekle", a catalogue-screen
  * like page of module cards in tabs (Alt, Üst, Boy, Köşe, Dolgu ve panel). A card shows a front-elevation glyph, the name,
  * the size and ONE mid price ("~₺3.400 tahmini", KDV dahil), priced with the look a new module would take (`referencePrice`,
  * one evaluation for all cards, from the frozen scene so a run drag never re-prices). A tap inserts after the selected
  * member, else closes the picker and starts "Hedef seçin" (the target list and the 3D chips). A module no run can take is
- * `aria-disabled` and says why. Cards are buttons of a list with one Tab stop; the arrows move by the column count the grid
+ * `aria-disabled` and says why. CV3-05a6: opened by a selected member's "Değiştir" (`kitchenModuleReplaceId`) it is the replace
+ * picker: the member's own line and group, each card of the visible tab is checked with `changeModuleTemplate(..., {preview})`
+ * (the reducer's own rules, nothing written), the member's card is "Seçili", a tap replaces and closes. The sheet X and Esc
+ * close it (there is no "Bitti"). Cards are buttons of a list with one Tab stop; the arrows move by the column count the grid
  * really has (`ResizeObserver`).
  */
-import { Ban } from 'lucide-react';
+import { Ban, Check } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { cn } from '../lib/cn';
 import { useEditorStore } from './editor.store';
-import { PRESS, PRESS_DARK } from './KitchenControls';
+import { PRESS } from './KitchenControls';
 import { KitchenModuleGlyph } from './KitchenModuleGlyph';
 import { MODULE_GROUPS, moduleCards, type ModuleCardData } from './kitchenModuleCards';
 import { ANNOUNCE_DEBOUNCE_MS, columnsFor } from './KitchenOptionPicker';
@@ -32,9 +35,15 @@ export function KitchenModulePicker() {
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
-  const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
-  const status = useEditorStore((s) => s.kitchenCatalog.status);
-  const selectedRun = useEditorStore((s) => s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined)?.runId);
+  const catalogLineId = useEditorStore((s) => s.kitchenCatalog.lineId);
+  const catalogStatus = useEditorStore((s) => s.kitchenCatalog.status);
+  const replaceId = useEditorStore((s) => s.kitchenModuleReplaceId);
+  const member = useEditorStore((s) => (replaceId ? s.scene?.items.find((i) => i.id === replaceId) : undefined));
+  const replacing = replaceId !== null;
+  // Replace mode takes its line from the member's own template (the catalogue may not be loaded) and needs no catalogue status.
+  const lineId = replacing ? (member ? (templates.get(member.productId)?.lineId ?? null) : null) : catalogLineId;
+  const status = replacing ? 'ready' : catalogStatus;
+  const selectedRun = useEditorStore((s) => s.scene?.items.find((i) => i.id === (replaceId ?? s.selectedId) && i.runId !== undefined)?.runId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const room = useEditorStore((s) => s.room);
   const close = useCallback(() => useEditorStore.getState().openKitchenModulePicker(false), []);
@@ -45,23 +54,46 @@ export function KitchenModulePicker() {
   }, [hasRuns, status, close]);
 
   // Cards a tap found no place for stay unavailable until the scene changes.
+  // Replace mode follows what the user sees: the picker closes when its target is gone or another thing is selected.
+  const targetGone = replacing && (!member || selectedId !== replaceId);
+  useEffect(() => {
+    if (targetGone) close();
+  }, [targetGone, close]);
+
   const [blocked, setBlocked] = useState<{ scene: unknown; map: ReadonlyMap<string, { reason: 'noPlace' | 'refused'; text?: string }> }>({ scene: null, map: new Map() });
   // A selected member is a known insert point: modules its run takes are priced as inserted there (the neighbour's look and height).
-  const point = useMemo(() => selectedInsertPoint({ selectedId, scene, room, products, templates }), [selectedId, scene, room, products, templates]);
+  // Replace mode prices with the run's mode look (no insert point): an estimate, not the exact post-replace price.
+  const point = useMemo(() => (replacing ? null : selectedInsertPoint({ selectedId, scene, room, products, templates })), [replacing, selectedId, scene, room, products, templates]);
   const data = useMemo(() => moduleCards(templates, products, lineId, scene, selectedRun, undefined, point), [templates, products, lineId, scene, selectedRun, point]);
-  const cards = useMemo<ModuleCardData[]>(
-    () =>
-      data.map((c) => {
-        const b = blocked.scene === scene ? blocked.map.get(c.id) : undefined;
-        return b && c.reason === null ? { ...c, reason: b.reason } : c;
-      }),
-    [data, blocked, scene],
-  );
-  const tabs = useMemo(() => MODULE_GROUPS.map((g) => g.key).filter((key) => cards.some((c) => c.group === key)), [cards]);
+  const currentId = replacing ? member?.productId : undefined;
+  // In replace mode the static reason ("any run takes it") is ignored: only the reducer's preview speaks.
+  const base = useMemo<ModuleCardData[]>(() => (replacing ? data.map((c) => (c.reason === null ? c : { ...c, reason: null })) : data), [replacing, data]);
+  const tabs = useMemo(() => MODULE_GROUPS.map((g) => g.key).filter((key) => base.some((c) => c.group === key)), [base]);
   // The selected tab lives in the store while the kitchen sheet is open (a new session opens on the first tab).
   const chosenTab = useEditorStore((s) => s.kitchenModuleTab);
   const setChosenTab = (key: string) => useEditorStore.getState().setKitchenModuleTab(key);
-  const tab = chosenTab && tabs.includes(chosenTab) ? chosenTab : (tabs[0] ?? 'base');
+  const memberGroup = currentId ? base.find((c) => c.id === currentId)?.group : undefined;
+  const tab = chosenTab && tabs.includes(chosenTab) ? chosenTab : memberGroup && tabs.includes(memberGroup) ? memberGroup : (tabs[0] ?? 'base');
+  // Replace mode: the reducer's own dry run for each card of the visible tab, memoised on the (frozen) scene; writes nothing.
+  const previews = useMemo(() => {
+    const map = new Map<string, { reason: 'refused'; text: string }>();
+    if (!replaceId || !member) return map;
+    for (const c of base) {
+      if (c.group !== tab || c.id === currentId) continue;
+      const r = useEditorStore.getState().changeModuleTemplate(replaceId, c.id, { preview: true });
+      if (!r.ok) map.set(c.id, { reason: 'refused', text: kitchenRefusalText(t, r.refusal) });
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scene` is the frozen scene the cards read; `t` follows the language
+  }, [scene, replaceId, base, tab, currentId, member, t]);
+  const cards = useMemo<ModuleCardData[]>(
+    () =>
+      base.map((c) => {
+        const b = (blocked.scene === scene ? blocked.map.get(c.id) : undefined) ?? previews.get(c.id);
+        return b && c.reason === null && c.id !== currentId ? { ...c, reason: b.reason } : c;
+      }),
+    [base, blocked, scene, previews, currentId],
+  );
   const list = useMemo(() => cards.filter((c) => c.group === tab), [cards, tab]);
 
   // Spoken results (debounced; the same text twice in a row is spoken again only after a new activation).
@@ -130,11 +162,29 @@ export function KitchenModulePicker() {
     buttons.current[to]?.focus();
   };
 
-  const blockedText = (c: ModuleCardData) => (blocked.scene === scene ? blocked.map.get(c.id)?.text : undefined);
+  const blockedText = (c: ModuleCardData) => (blocked.scene === scene ? blocked.map.get(c.id)?.text : undefined) ?? previews.get(c.id)?.text;
   const reasonText = (c: ModuleCardData) => blockedText(c) ?? t(`editor.kitchen.modulePicker.reason.${c.reason}`);
   const choose = (c: ModuleCardData) => {
+    if (c.id === currentId) {
+      // The member's own card: nothing to change (the reducer is not called).
+      say(t('editor.kitchen.modulePicker.currentSpoken', { name: c.name }));
+      return;
+    }
     if (c.reason) {
       say(`${c.name}. ${reasonText(c)}`);
+      return;
+    }
+    if (replaceId) {
+      const r = useEditorStore.getState().changeModuleTemplate(replaceId, c.id);
+      if (r.ok) {
+        // One undo step; the picker closes first, then the region of the shell speaks. Focus returns to the opener ("Değiştir").
+        close();
+        useEditorStore.getState().announceRun('editor.kitchen.modulePicker.replaced', { name: c.name });
+      } else {
+        const text = kitchenRefusalText(t, r.refusal);
+        setBlocked((b) => ({ scene, map: new Map([...(b.scene === scene ? b.map : []), [c.id, { reason: 'refused' as const, text }]]) }));
+        say(`${c.name}. ${text}`);
+      }
       return;
     }
     const { result, refusal } = chooseModule(c.id);
@@ -167,7 +217,7 @@ export function KitchenModulePicker() {
       }}
     >
       <Sheet
-        title={t('editor.kitchen.modulePicker.title')}
+        title={t(replacing ? 'editor.kitchen.modulePicker.replaceTitle' : 'editor.kitchen.modulePicker.title')}
         onClose={close}
         testId="kitchen-module-picker-sheet"
         stacked
@@ -222,7 +272,7 @@ export function KitchenModulePicker() {
           {list.length > 0 && (
             <>
               <p id={`${ids}-hint`} className="text-xs text-ink-700">
-                {t('editor.kitchen.modulePicker.hint')}
+                {t(replacing ? 'editor.kitchen.modulePicker.replaceHint' : 'editor.kitchen.modulePicker.hint')}
               </p>
               <div role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-tab-${tab}`}>
               <ul
@@ -241,6 +291,8 @@ export function KitchenModulePicker() {
                   const reasonId = `${ids}-r-${c.id}`;
                   const lira = price(c);
                   const disabled = c.reason !== null;
+                  const current = c.id === currentId;
+                  const currentLabelId = `${ids}-c-${c.id}`;
                   return (
                     <li key={c.id} role="listitem" className="flex">
                       <button
@@ -249,7 +301,8 @@ export function KitchenModulePicker() {
                         }}
                         type="button"
                         aria-disabled={disabled || undefined}
-                        aria-labelledby={[nameId, sizeId, lira !== null ? priceId : null].filter(Boolean).join(' ')}
+                        aria-current={current ? 'true' : undefined}
+                        aria-labelledby={[nameId, current ? currentLabelId : null, sizeId, lira !== null ? priceId : null].filter(Boolean).join(' ')}
                         aria-describedby={disabled ? reasonId : undefined}
                         tabIndex={index === stop ? 0 : -1}
                         data-testid={`kitchen-module-card-${c.id}`}
@@ -289,6 +342,12 @@ export function KitchenModulePicker() {
                             </span>
                           </>
                         )}
+                        {current && (
+                          <span id={currentLabelId} className="flex items-center gap-1 text-xs font-medium text-emerald-700">
+                            <Check className="size-3.5 shrink-0" aria-hidden />
+                            {t('editor.kitchen.modulePicker.current')}
+                          </span>
+                        )}
                         {disabled && (
                           <span id={reasonId} className="flex items-center gap-1 text-xs text-ink-700">
                             <Ban className="size-3.5 shrink-0" aria-hidden />
@@ -304,9 +363,6 @@ export function KitchenModulePicker() {
             </>
           )}
           {cards.length > 0 && <p className="text-xs text-ink-700">{t('editor.kitchen.picker.disclaimer')}</p>}
-          <button type="button" onClick={close} data-testid="kitchen-module-done" className={cn('h-11 w-full rounded-full bg-ink-950 text-sm font-semibold text-ink-50', PRESS_DARK)}>
-            {t('editor.kitchen.picker.done')}
-          </button>
           <p role="status" aria-live="polite" className="sr-only" data-testid="kitchen-module-live">
             {spoken}
           </p>

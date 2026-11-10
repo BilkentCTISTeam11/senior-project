@@ -10,15 +10,14 @@ import {
   Repeat2,
   Settings2,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import { selectionToolbarVisible, shellLabel, type ShellSelection } from './shellSelection';
-import { ToolbarButton } from './three/PlacedItemMesh';
+import { ToolbarButton } from './ToolbarButton';
+import { DeselectButton } from './DeselectButton';
 import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
-import { focusEditorMenu } from './capturedAccessibility';
 
 /**
  * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor, ceiling (addendum D) or structure.
@@ -47,21 +46,8 @@ export function ShellSelectionActions({ selection }: { selection: ShellSelection
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const openSheet = useEditorStore((s) => s.openSheet);
-  const select = useEditorStore((s) => s.select);
   const label = shellLabel(t, room, selection);
-  const deselect = (
-    <ToolbarButton
-      label={t('editor.shell.deselect')}
-      onClick={() => {
-        select(null);
-        useEditorStore.getState().announceShell('editor.shell.deselected');
-        // This toolbar (and the focused X) goes away: keep keyboard focus on a stable control.
-        focusEditorMenu();
-      }}
-    >
-      <X className="size-4" aria-hidden />
-    </ToolbarButton>
-  );
+  const deselect = <DeselectButton />;
   return (
     <>
       <span className="px-2 text-[13px] font-semibold text-ink-800" data-testid="shell-selection-label">

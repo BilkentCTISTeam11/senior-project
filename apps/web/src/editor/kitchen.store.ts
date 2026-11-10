@@ -101,7 +101,9 @@ export interface KitchenSlice {
   openKitchenPicker: (target: KitchenPickerTarget | null) => void;
   /** CV3-05a5c: the module picker (a stacked sheet of module cards over the kitchen sheet) is open. */
   kitchenModulePicker: boolean;
-  openKitchenModulePicker: (open: boolean) => void;
+  /** CV3-05a6: `replaceId` opens it in replace mode for that member ("Değiştir"); else it is the insert picker. */
+  openKitchenModulePicker: (open: boolean, replaceId?: string) => void;
+  kitchenModuleReplaceId: string | null;
   /** The module picker's selected tab, kept while the kitchen sheet is open (reset with it). */
   kitchenModuleTab: string | null;
   setKitchenModuleTab: (tab: string | null) => void;
@@ -135,7 +137,7 @@ export interface KitchenSlice {
   /** `preview`: check only (the module sheet's chips name why a size is not offered). */
   resizeModule: (id: string, size: { width?: number; height?: number; depth?: number }, options?: { coalesce?: boolean; preview?: boolean }) => RunActionResult;
   setModuleConfig: (id: string, patch: ModuleConfigPatch, options?: { coalesce?: boolean; preview?: boolean }) => RunActionResult;
-  changeModuleTemplate: (id: string, productId: string) => RunActionResult;
+  changeModuleTemplate: (id: string, productId: string, options?: { preview?: boolean }) => RunActionResult;
   removeModule: (id: string, options?: { preview?: boolean }) => RunActionResult;
   setLook: (scope: RunScope, patch: ModuleLookPatch) => RunActionResult;
   setRunParts: (scope: RunScope, patch: RunPartsPatch) => RunActionResult;
@@ -680,7 +682,14 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     kitchenPicker: null,
     openKitchenPicker: (kitchenPicker) => set({ kitchenPicker }),
     kitchenModulePicker: false,
-    openKitchenModulePicker: (kitchenModulePicker) => set({ kitchenModulePicker }),
+    openKitchenModulePicker: (kitchenModulePicker, replaceId) =>
+      set({
+        kitchenModulePicker,
+        kitchenModuleReplaceId: kitchenModulePicker ? (replaceId ?? null) : null,
+        // Replace mode opens on the member's own group; closing it starts the next insert on the first tab.
+        ...(kitchenModulePicker && replaceId ? { kitchenModuleTab: null, kitchenInsert: null } : !kitchenModulePicker && get().kitchenModuleReplaceId ? { kitchenModuleTab: null } : {}),
+      }),
+    kitchenModuleReplaceId: null,
     kitchenModuleTab: null,
     setKitchenModuleTab: (kitchenModuleTab) => set({ kitchenModuleTab }),
     kitchenInsert: null,
@@ -824,15 +833,19 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       return options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
     },
 
-    changeModuleTemplate: (id, productId) => {
+    changeModuleTemplate: (id, productId, options) => {
       const e = env();
-      if (!enabled() || !e) return fail(RUN_LOCKED);
+      // A preview only reports: it never posts a notice (the picker shows the reason on the card).
+      const bail = (key: string): RunActionResult => (options?.preview ? refused(key) : fail(key));
+      if (!enabled() || !e) return bail(RUN_LOCKED);
       const hit = located(e, id);
-      if (!hit?.l.frame || !hit.m.item.config) return fail('editor.kitchen.refuse.detached');
+      if (!hit?.l.frame || !hit.m.item.config) return bail('editor.kitchen.refuse.detached');
       const { l, m } = hit;
       const role = roleEntry(e, productId);
-      if (!role || role.entry.lineStatus !== 'ACTIVE' || !role.entry.available) return fail('editor.kitchen.unavailable');
-      if (!runKindAccepts(l.run.kind, role.entry.moduleType)) return fail('editor.kitchen.refuse.kind');
+      if (!role || role.entry.lineStatus !== 'ACTIVE' || !role.entry.available) return bail('editor.kitchen.unavailable');
+      if (!runKindAccepts(l.run.kind, role.entry.moduleType)) return bail('editor.kitchen.refuse.kind');
+      // CV3-05a6: a module is replaced within its own line (never a mixed-line kitchen).
+      if (role.entry.lineId !== e.templates.get(m.item.productId)?.lineId) return bail('editor.kitchen.refuse.config');
       const look = lookOf([m.item]);
       const params = role.payload.params;
       const height = inRange(m.height, params.height) ? m.height : undefined;
@@ -844,9 +857,9 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         made = newModuleConfig(role, { width: w, ...(height !== undefined ? { height } : {}) }, look);
         if (made.ok) break;
       }
-      if (!made?.ok) return fail('editor.kitchen.refuse.config');
+      if (!made?.ok) return bail('editor.kitchen.refuse.config');
       const config = made.config;
-      return commitRun((scene) => {
+      const mutate = (scene: SceneDocument) => {
         const offsets = widthOffsets(e, scene, l, id, config.width);
         if (isRefusal(offsets)) return offsets;
         const product = e.s.products[productId];
@@ -862,7 +875,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
           offsets,
         );
         return obstacleRefusal(e, next, l.run.id, scene) ?? next;
-      });
+      };
+      return options?.preview ? dryRun(mutate) : commitRun(mutate);
     },
 
     removeModule: (id, options = {}) => {

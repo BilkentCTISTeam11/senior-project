@@ -4293,7 +4293,7 @@
       "lookSkipped_one": "{{count}} modül bu rengi desteklemediği için değişmedi.",
       "lookSkipped_other": "{{count}} modül bu rengi desteklemediği için değişmedi.",
       "title": "Mutfak",
-      "entry": "Mutfak",
+      "entry": "Özel tasarım",
       "card": {
         "title": "Mutfak tasarla",
         "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
@@ -4406,7 +4406,6 @@
         "plus": "{{label}} +{{cm}} cm",
         "swapLeft": "Soldakiyle yer değiştir",
         "swapRight": "Sağdakiyle yer değiştir",
-        "insertAfter": "Yanına eklenecek modülü seç",
         "adjust": "Ayarla",
         "listTitle": "Dizideki modüller ({{count}})",
         "group": {
@@ -4526,6 +4525,11 @@
         "priceSr": "yaklaşık {{amount}} lira, KDV dahil, tahmini",
         "hint": "Fiyatlar tahminidir, KDV dahil. Eklemek için bir modül seçin.",
         "empty": "Bu hatta modül yok",
+        "replaceTitle": "Modülü değiştir",
+        "replaceHint": "Fiyatlar tahminidir, KDV dahil. Değiştirmek için bir modül seçin.",
+        "replaced": "{{name}} ile değiştirildi",
+        "current": "Seçili",
+        "currentSpoken": "{{name}} zaten seçili",
         "added": "{{name}} eklendi",
         "pickPlace": "{{name}} · yer seçin",
         "reason": {

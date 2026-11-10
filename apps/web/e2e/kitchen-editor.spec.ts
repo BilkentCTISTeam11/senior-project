@@ -54,7 +54,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
   const sheet = page.getByTestId('kitchen-sheet');
   await expect(sheet).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Mutfak' })).toBeVisible();
@@ -130,7 +130,7 @@ test('with custom furniture off the Mutfak tool is not offered', async ({ page }
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await expect(page.getByRole('menuitem', { name: 'Zemin' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Mutfak', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Özel tasarım', exact: true })).toHaveCount(0);
 });
 
 /** The screen point of a member's front centre, and the screen direction of its run's +t (CSS px of the page). */
@@ -162,7 +162,7 @@ const screenOf = (page: Page, id: string) =>
 
 async function createL(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
   const sheet = page.getByTestId('kitchen-sheet');
   await sheet.getByRole('button', { name: /^Duvar 1,/ }).click();
   await sheet.getByRole('button', { name: /^Duvar 4,/ }).click();
@@ -254,7 +254,7 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   // Insert from a target chip: palette (Mutfak › Modüller), nothing selected → "Hedef seçin" → a "+" chip.
   await store(page, 's.getState().select(null);');
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
   const base = await store<string>(page, "return [...s.getState().templates.entries()].find(([, e]) => e.moduleType === 'BASE' && 'shelves' in e.revisions.get(e.currentRev).options)[0]");
   const count = (await qBase(page)).length;
   // CV3-05a5c: "Modül ekle" opens the module picker (catalogue-like cards); a card starts "Hedef seçin".
@@ -290,13 +290,35 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.mouse.click(chip!.x, chip!.y);
   await expect.poll(async () => (await qBase(page)).length).toBe(count + 1);
   expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
-  // The member toolbar's "+" opens the same module picker (not a text list); Esc closes it.
-  await expect(page.getByTestId('kitchen-member-toolbar')).toBeVisible();
-  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Yanına eklenecek modülü seç' }).click();
-  await expect(page.getByTestId('kitchen-module-picker-sheet')).toBeVisible();
-  await expect(page.getByTestId('kitchen-module-picker-sheet').getByRole('tablist')).toBeVisible();
+  // CV3-05a6: the member toolbar has "Değiştir" (no "+") and the X; "Değiştir" opens the module picker in replace mode; Esc closes it.
+  const toolbar = page.getByTestId('kitchen-member-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Yanına eklenecek modülü seç' })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Seçimi bırak' })).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Değiştir' }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('tablist')).toBeVisible();
+  await expect(picker.getByTestId('kitchen-module-done')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('kitchen-module-picker-sheet')).toBeHidden();
+  await expect(picker).toBeHidden();
+  // Replace: pick another available base card; the member keeps its place, one undo step restores it.
+  const memberId = await store<string>(page, 'return s.getState().selectedId');
+  const before = await store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`);
+  const steps2 = await store<number>(page, 'return s.getState().past.length');
+  await toolbar.getByRole('button', { name: 'Değiştir' }).click();
+  await expect(picker.locator(`[data-testid="kitchen-module-card-${before}"]`)).toHaveAttribute('aria-current', 'true');
+  await picker.getByTestId('kitchen-module-grid').locator('button:not([aria-disabled="true"]):not([aria-current="true"])').first().click();
+  await expect(picker).toBeHidden();
+  const after = await store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`);
+  expect(after).not.toBe(before);
+  expect(await store(page, 'return s.getState().selectedId')).toBe(memberId);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(steps2 + 1);
+  expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`)).toBe(before);
+  // The X deselects.
+  await toolbar.getByRole('button', { name: 'Seçimi bırak' }).click();
+  await expect.poll(() => store(page, 'return s.getState().selectedId')).toBeNull();
 });
 
 test('a second finger cancels a module drag and the module returns (mobile)', async ({ page }, info) => {

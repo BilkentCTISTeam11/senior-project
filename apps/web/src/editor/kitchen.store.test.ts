@@ -362,6 +362,32 @@ describe('module actions (§5.2)', () => {
     expectRefused(() => s().changeModuleTemplate(id, 'tpl-ust-dolap'), 'editor.kitchen.refuse.kind');
   });
 
+  it('changeModuleTemplate {preview}: reports the same result, writes nothing; a refusal is reported without a notice change', () => {
+    k2();
+    const id = at('w0', 'BASE', 1.7);
+    const before = { scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty };
+    expect(s().changeModuleTemplate(id, 'tpl-firin-alti', { preview: true })).toEqual({ ok: true, changed: false });
+    const refused = s().changeModuleTemplate(id, 'tpl-ust-dolap', { preview: true }) as { ok: boolean; refusal?: { key: string } };
+    expect(refused.ok).toBe(false);
+    expect(refused.refusal!.key).toBe('editor.kitchen.refuse.kind');
+    expect({ scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty }).toEqual(before);
+    expect(item(id).productId).not.toBe('tpl-firin-alti');
+  });
+
+  it('changeModuleTemplate: a template of another line is refused (no mixed-line kitchen)', () => {
+    k2();
+    const id = at('w0', 'BASE', 1.7);
+    const other = new Map(templates);
+    other.set('tpl-firin-alti', { ...templates.get('tpl-firin-alti')!, lineId: 'line-other' });
+    useEditorStore.setState({ templates: other });
+    const before = s().scene;
+    const r = s().changeModuleTemplate(id, 'tpl-firin-alti') as { ok: boolean; refusal?: { key: string } };
+    expect(r.ok).toBe(false);
+    expect(r.refusal!.key).toBe('editor.kitchen.refuse.config');
+    expect(s().scene).toBe(before);
+    expect((s().changeModuleTemplate(id, 'tpl-firin-alti', { preview: true }) as { ok: boolean }).ok).toBe(false);
+  });
+
   it('removeModule: closes the gap behind it (only that chain); the last member takes its run', () => {
     k2();
     const before = s().scene!;

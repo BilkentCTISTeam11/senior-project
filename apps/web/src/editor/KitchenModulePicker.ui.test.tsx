@@ -90,14 +90,14 @@ beforeEach(async () => {
   s().load({ designId: 'd', roomId: 'r', name: 'K', version: 1, room, scene: emptyScene('r'), products, templates, customFurnitureEnabled: true });
   useEditorStore.setState({ kitchenCatalog: { status: 'ready', lineId: LINE_ID } });
   expect(s().createKitchen({ picks: [{ wallId: 'w3' }, { wallId: 'w0' }], fridge: { kind: 'SOLO', width: 0.7 } }).ok).toBe(true);
-  useEditorStore.setState({ past: [], future: [], runNotice: null, runAnnouncement: null, kitchenModulePicker: true, kitchenModuleTab: null, selectedId: null });
+  useEditorStore.setState({ past: [], future: [], runNotice: null, runAnnouncement: null, kitchenModulePicker: true, kitchenModuleReplaceId: null, kitchenModuleTab: null, selectedId: null });
 });
 afterEach(() => {
   if (root) act(() => root.unmount());
   container?.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  useEditorStore.setState({ runDrag: null, kitchenModulePicker: false, kitchenInsert: null });
+  useEditorStore.setState({ runDrag: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenInsert: null });
 });
 
 describe('tabs and cards', () => {
@@ -389,15 +389,14 @@ describe('insert flow', () => {
 });
 
 describe('close and Esc', () => {
-  it('the sheet X, "Bitti" and Esc (keyboard and shortcut) close the picker; Esc first, the kitchen sheet stays', async () => {
+  it('the sheet X and Esc (keyboard and shortcut) close the picker; Esc first, the kitchen sheet stays', async () => {
     await render();
     const x = container.ownerDocument.querySelector<HTMLButtonElement>('[data-testid="kitchen-module-picker-sheet"] button[aria-label="Kapat"]')!;
     expect(x).not.toBeNull();
     await click(x);
     expect(s().kitchenModulePicker).toBe(false);
+    expect(container.querySelector('[data-testid="kitchen-module-done"]')).toBeNull(); // CV3-05a6: no "Bitti"
     act(() => s().openKitchenModulePicker(true));
-    await click(container.querySelector('[data-testid="kitchen-module-done"]')!);
-    expect(s().kitchenModulePicker).toBe(false);
     act(() => s().openKitchenModulePicker(true));
     press(card('alt-dolap'), 'Escape');
     expect(s().kitchenModulePicker).toBe(false);
@@ -417,6 +416,115 @@ describe('close and Esc', () => {
   it('opening another sheet resets the flag', () => {
     s().openSheet('catalog');
     expect(s().kitchenModulePicker).toBe(false);
+  });
+});
+
+/** CV3-05a6 F3: the replace-mode picker opened by a selected member's "Değiştir". */
+describe('replace mode', () => {
+  const open = async (id = sinkMember().id) => {
+    act(() => void s().select(id));
+    act(() => s().openKitchenModulePicker(true, id));
+    await render();
+    return id;
+  };
+
+  it('opens on the member’s own group, titled for replacing, with its own card "Seçili" (aria-current, not disabled) and no "Bitti"', async () => {
+    const id = await open();
+    expect(s().kitchenModuleReplaceId).toBe(id);
+    expect(container.ownerDocument.querySelector('[data-testid="kitchen-module-picker-sheet"]')!.textContent).toContain('Modülü değiştir');
+    expect(tab('base').getAttribute('aria-selected')).toBe('true');
+    const own = card('evye-alti');
+    expect(own.getAttribute('aria-current')).toBe('true');
+    expect(own.hasAttribute('aria-disabled')).toBe(false);
+    expect(own.textContent).toContain('Seçili');
+    expect(nameOf(own)).toContain('Seçili');
+    expect(container.querySelector('[data-testid="kitchen-module-done"]')).toBeNull();
+  });
+
+  it('own card: a tap is a no-op (reducer not called, picker stays open) and says so', async () => {
+    vi.useFakeTimers();
+    const id = await open();
+    const spy = vi.spyOn(s(), 'changeModuleTemplate');
+    const before = { scene: s().scene, past: s().past.length };
+    await click(card('evye-alti'));
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(spy).not.toHaveBeenCalled();
+    expect({ scene: s().scene, past: s().past.length }).toEqual(before);
+    expect(s().kitchenModulePicker).toBe(true);
+    expect(s().kitchenModuleReplaceId).toBe(id);
+    expect(text('kitchen-module-live')).toContain('zaten seçili');
+  });
+
+  it('a tap replaces once (one undo step, same selection), closes the picker and announces; undo restores', async () => {
+    const id = await open();
+    const before = s().scene;
+    const pastBefore = s().past.length;
+    await click(card('firin-alti'));
+    expect(s().scene!.items.find((i) => i.id === id)!.productId).toBe('tpl-firin-alti');
+    expect(s().past.length).toBe(pastBefore + 1);
+    expect(s().kitchenModulePicker).toBe(false);
+    expect(s().kitchenModuleReplaceId).toBeNull();
+    expect(s().kitchenModuleTab).toBeNull();
+    expect(s().selectedId).toBe(id);
+    expect(s().runAnnouncement).toMatchObject({ refusal: { key: 'editor.kitchen.modulePicker.replaced', params: { name: 'tpl-firin-alti' } } });
+    act(() => s().undo());
+    expect(s().scene).toBe(before);
+  });
+
+  it('a card the reducer refuses shows its reason (kind: a wall unit for a base module); the tap reports it and changes nothing', async () => {
+    vi.useFakeTimers();
+    const id = await open();
+    await click(tab('wall'));
+    const c = card('ust-dolap');
+    expect(c.getAttribute('aria-disabled')).toBe('true');
+    const reason = document.getElementById(c.getAttribute('aria-describedby')!)!;
+    expect(reason.textContent).toBe(tr.editor.kitchen.refuse.kind);
+    const before = { scene: s().scene, past: s().past.length };
+    await click(c);
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect({ scene: s().scene, past: s().past.length }).toEqual(before);
+    expect(s().scene!.items.find((i) => i.id === id)!.productId).toBe('tpl-evye-alti');
+    expect(text('kitchen-module-live')).toContain(tr.editor.kitchen.refuse.kind);
+  });
+
+  it('the preview writes nothing: opening and switching tabs leaves scene, history and notices as they were', async () => {
+    await open();
+    const before = { scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty, notice: s().runNotice };
+    await click(tab('wall'));
+    await click(tab('corner'));
+    await click(tab('base'));
+    expect({ scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty, notice: s().runNotice }).toEqual(before);
+  });
+
+  it('a template of another line is refused in the picker; the line comes from the member, not the catalogue state', async () => {
+    useEditorStore.setState({ kitchenCatalog: { status: 'idle', lineId: null } });
+    const other = new Map(templates);
+    other.set('tpl-firin-alti', { ...templates.get('tpl-firin-alti')!, lineId: 'line-other' });
+    useEditorStore.setState({ templates: other });
+    await open();
+    expect(cardsShown().length).toBeGreaterThan(0); // not stuck on "loading" with an idle catalogue
+    expect(card('firin-alti')).toBeNull(); // the other line's card is not offered at all
+  });
+
+  it('closes when the target disappears or another thing is selected; "Modül ekle" afterwards is the insert picker', async () => {
+    const id = await open();
+    act(() => void s().select(null));
+    expect(s().kitchenModulePicker).toBe(false);
+    expect(s().kitchenModuleReplaceId).toBeNull();
+    act(() => void s().select(id));
+    act(() => s().openKitchenModulePicker(true, id));
+    act(() => void s().removeModule(id));
+    expect(s().kitchenModulePicker).toBe(false);
+    act(() => s().openKitchenModulePicker(true));
+    expect(s().kitchenModuleReplaceId).toBeNull();
+  });
+
+  it('axe: the replace-mode picker (with the "Seçili" card and refused cards) has no violations', async () => {
+    await open();
+    await click(tab('wall'));
+    await click(tab('base'));
+    const results = await axe(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
   });
 });
 

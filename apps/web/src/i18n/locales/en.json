@@ -4299,7 +4299,7 @@
       "lookSkipped_one": "{{count}} module does not offer this finish and was left unchanged.",
       "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged.",
       "title": "Kitchen",
-      "entry": "Kitchen",
+      "entry": "Custom design",
       "card": {
         "title": "Design a kitchen",
         "body": "Pick the walls; units, sink and worktop are laid out for you."
@@ -4412,7 +4412,6 @@
         "plus": "{{label}} +{{cm}} cm",
         "swapLeft": "Swap with the one on the left",
         "swapRight": "Swap with the one on the right",
-        "insertAfter": "Choose a module to add beside it",
         "adjust": "Adjust",
         "listTitle": "Modules in the runs ({{count}})",
         "group": {
@@ -4532,6 +4531,11 @@
         "priceSr": "about {{amount}} lira, VAT included, estimate",
         "hint": "Prices are estimates, VAT included. Select a module to add it.",
         "empty": "No modules on this line",
+        "replaceTitle": "Replace module",
+        "replaceHint": "Prices are estimates, VAT included. Select a module to replace it with.",
+        "replaced": "Replaced with {{name}}",
+        "current": "Current",
+        "currentSpoken": "{{name}} is already selected",
         "added": "{{name}} added",
         "pickPlace": "{{name}} · choose a place",
         "reason": {

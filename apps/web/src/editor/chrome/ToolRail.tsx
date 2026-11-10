@@ -1,6 +1,6 @@
 import {
   BrickWall,
-  ChefHat,
+  PencilRuler,
   Columns3,
   DoorOpen,
   LayoutGrid,
@@ -143,7 +143,7 @@ export function ToolRail() {
             {kitchenEnabled && (
               // CV3-05a OD1: the Mutfak tool (flag on and editable only).
               <MenuItem
-                icon={<ChefHat className="size-4 text-ink-500" aria-hidden />}
+                icon={<PencilRuler className="size-4 text-ink-500" aria-hidden />}
                 active={sheet === 'kitchen'}
                 onClick={() => {
                   openSheet(sheet === 'kitchen' ? null : 'kitchen');
