@@ -12,7 +12,12 @@
     "LAUNDRY": "Laundry room",
     "OUTDOOR": "Balcony/garden",
     "OFFICE": "Office",
-    "RETAIL": "Retail"
+    "RETAIL": "Retail",
+    "HOSPITALITY": "Café/Restaurant",
+    "GYM": "Gym",
+    "CLINIC": "Clinic/Care",
+    "SCHOOL": "School",
+    "WAREHOUSE": "Warehouse"
   },
   "roleShell": {
     "goToOverview": "Go to overview",
@@ -45,6 +50,17 @@
     "profile": "Profile",
     "vendorPortal": "Vendor Portal",
     "admin": "Admin"
+  },
+  "location": {
+    "title": "Choose location",
+    "choose": "Choose location",
+    "selected": "Selected location: {{city}}",
+    "detecting": "Detecting location…",
+    "detect": "Find my location",
+    "pickCity": "Or pick a city",
+    "denied": "Location permission was denied. Allow it in settings or choose a city.",
+    "unavailable": "Your location is unavailable right now. Try again or choose a city.",
+    "unresolved": "We couldn't find a city in Türkiye for this location. Choose one from the list."
   },
   "auth": {
     "signIn": "Sign in",
@@ -199,7 +215,13 @@
   },
   "discover": {
     "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
+    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
+    "cityFilter": "Stores in {{city}}",
+    "clearCityFilter": "Stores in {{city}}, clear location filter",
+    "emptyCity": "There aren't any stores in {{city}} yet",
+    "emptyCityBody": "Clear the location filter to see all products.",
+    "showAll": "Show all",
+    "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
     "indicative": "Estimate",
@@ -241,6 +263,8 @@
       "more": "+{{count}}",
       "priceFrom": "from {{price}}",
       "priceFromAny": "from {{price}}",
+      "sizeInEditor": "You choose the size in the editor after placing it.",
+      "needsDrop": "needs a dropped ceiling",
       "openOption": "{{name}}: {{label}} option",
       "notMatching": "does not match the current filters",
       "unavailableOption": "Not available",
@@ -879,6 +903,12 @@
       "OUTWARD_LEFT": "Outward, left hinge",
       "OUTWARD_RIGHT": "Outward, right hinge"
     }
+  },
+  "modular": {
+    "configure": "Configure",
+    "configureA11y": "Configure {{name}}",
+    "unavailable": "Configurator unavailable",
+    "unavailableBody": "This product cannot be configured right now."
   },
   "productPreview": {
     "loading": "Loading 3D model…",

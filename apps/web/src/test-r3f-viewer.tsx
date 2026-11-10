@@ -179,6 +179,8 @@ export const dreiMock = {
   Bounds: ({ children }: { children: ReactNode }) => <>{children}</>,
   ContactShadows: () => null,
   OrbitControls: () => null,
+  Html: ({ children }: { children?: ReactNode }) => <div data-testid="drei-html">{children}</div>,
+  Line: () => null,
   useBounds: () => boundsApi,
   useGLTF,
 };

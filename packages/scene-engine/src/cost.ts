@@ -3,7 +3,7 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
@@ -26,6 +26,19 @@ export interface PricedProduct {
   variants: { id: string; name: string; priceDelta: number }[];
   /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
   configTemplate?: { lineId: string };
+  /**
+   * CV2-16e0b: the pricing slice of the product's `product_param_specs` row. Plumbing only: `summarizeCost` does not read it
+   * until 16e0c (a params item is priced as a piece exactly as before).
+   */
+  paramSpec?: PricedParamSpec;
+}
+
+/** The pricing facts of a param spec (spec 4.1). */
+export interface PricedParamSpec {
+  priceUnit: ParamPriceUnit;
+  basePrice: number;
+  minBillable: number;
+  revision: number;
 }
 
 export interface CostLine {
@@ -109,6 +122,19 @@ export interface CostSummary {
    *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one), and configured items whose
    *  product is not a template of the snapshot (CV3-01b §7). */
   unpriced: string[];
+}
+
+
+/**
+ * CV2-16d0c (spec §2.6): the price of one door/window product fitted into an opening, in one place. A door or window is a fixed-size
+ * product, sold by the piece: its list price plus the variant's price difference. 16d3 and 16e0 add per-metre and per-m² units here
+ * (curtains by width) without touching the caller. Same arithmetic as before the extraction.
+ */
+export function openingLinePrice(
+  product: Pick<PricedProduct, 'price'>,
+  variant?: { priceDelta: number } | null,
+): { unitPrice: number; unit: 'PIECE' } {
+  return { unitPrice: round2(product.price + (variant?.priceDelta ?? 0)), unit: 'PIECE' };
 }
 
 /**
@@ -196,7 +222,7 @@ export function summarizeCost(
         productId: p.productId,
         name: p.name,
         variantName: variant?.name ?? null,
-        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        unitPrice: openingLinePrice(p, variant).unitPrice,
         vendorId: p.vendor.id,
       });
     }

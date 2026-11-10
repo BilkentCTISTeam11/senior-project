@@ -27,6 +27,10 @@ import {
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
 import { lightingVisibleWindow } from '../sheets/sheetSnap';
+import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
+import { touchCount, watchTouchPositions } from './touchPositions';
+import { onSecondFinger } from './touchGesture';
+import { handOverToCamera } from './SecondFingerCancel';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -51,7 +55,7 @@ export function kitchenViewOffset(sheet: string | null, width: number, height: n
 
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
   // CV3-05a3: the toolbar's and keys' screen direction along a run.
@@ -79,6 +83,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     ? mode
     : null;
 
+  // CV2-19 B: every persisted edit ends in `setRoom(serverDocument)` with a fresh `floorPolygon` array of the same values; keyed on the
+  // reference, `bounds` changed and the effect below re-framed the camera on each toolbar change. So `bounds` is memoised on a value
+  // key: the polygon rounded to 1e-4, the ceiling height and the room id (a room or design switch re-frames even for the same polygon).
+  const roomId = useEditorStore((s) => s.roomId);
+  const boundsKey = `${roomId ?? ''}|${room.ceilingHeight}|${room.floorPolygon
+    .map((p) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`)
+    .join(';')}`;
   const bounds = useMemo(() => {
     const xs = room.floorPolygon.map((p) => p[0]);
     const zs = room.floorPolygon.map((p) => p[1]);
@@ -95,11 +106,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       cz: (minZ + maxZ) / 2,
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
-    // Keyed on the shape fields alone, not `room` itself: an openings-only update (adding, moving,
-    // or confirming a door/window) spreads a new `room` object but keeps the same `floorPolygon`
-    // reference, so this must not recompute for that — recomputing re-triggers the reset-camera
-    // effect below (bounds is one of its deps) and snaps the camera away mid-drag.
-  }, [room.floorPolygon, room.ceilingHeight]);
+    // Keyed on `boundsKey` (values, not references): an openings-only or round-trip update must not recompute this, because bounds is
+    // a dep of the reset-camera effect below and would snap the camera away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundsKey]);
   const aspect = size.width / Math.max(size.height, 1);
   const targetBox = useMemo(() => ({ ...bounds, ceilingHeight: room.ceilingHeight }), [bounds, room.ceilingHeight]);
   // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
@@ -149,7 +159,24 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The target of the rig's last pose write; the pan clamp keeps it reachable (see clampOrbitTarget).
   const rigTarget = useRef(new Vector3());
   const rigPlacedTarget = useRef(false);
+  // Task 65 (B-zoom): the camera's distance / zoom before the controls' last dolly step, while two fingers are down, so the
+  // pinch can zoom about its centre (see pinchZoom.ts). Taken when the second finger lands and after every change.
+  const pinchPrevious = useRef<PinchState>({ radius: 0, zoom: 1 });
   const [transitioning, setTransitioning] = useState(false);
+  const transitioningRef = useRef(false);
+  useEffect(() => {
+    transitioningRef.current = transitioning;
+  }, [transitioning]);
+  useEffect(() => {
+    watchTouchPositions();
+    return onSecondFinger(() => {
+      const c = controls.current;
+      if (!c) return;
+      // B3: before OrbitControls sees this finger, cancel a touch drag and give the controls back (they are owned here).
+      handOverToCamera(c, transitioningRef.current || transition.current !== null);
+      pinchStateOf(c.object, c.target, pinchPrevious.current);
+    });
+  }, []);
   // A mode change relaxes the limits in the very render that carries it, so the outgoing pose is
   // never clamped to the new mode's bounds for a frame before the flight starts.
   const [seenMode, setSeenMode] = useState(mode);
@@ -365,10 +392,49 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     mutableCamera.current = camera;
   }, [camera]);
+  // MOD-3 §3.4: the Viewport is unmounted while the configurator sheet is open. The pose is read the moment the sheet opens (the
+  // store notifies subscribers synchronously, before React unmounts this rig) and put back when the rig mounts again.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((state, previous) => {
+        if (!state.modularSheet || previous.modularSheet) return;
+        // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
+        if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
+        const pose = currentPose();
+        state.setModularCameraPose({ position: pose.position, target: pose.target });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   useEffect(() => {
+    const saved = useEditorStore.getState().modularCameraPose;
+    if (saved && initialFrame.current) {
+      const restore = () => {
+        initialFrame.current = false;
+        useEditorStore.getState().setModularCameraPose(null);
+        applyPose({ position: saved.position, target: saved.target, fov: DEFAULT_FOV });
+        publishZoomLimits();
+      };
+      if (controls.current) {
+        restore();
+        return;
+      }
+      // The controls attach a frame late on some mounts: try again on the next frame, then frame the room as usual.
+      const id = requestAnimationFrame(() => {
+        if (controls.current && initialFrame.current) restore();
+        else frame('reset');
+      });
+      return () => cancelAnimationFrame(id);
+    }
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, elevationWall, bounds, lightingMode]);
+  }, [mode, elevationWall, bounds]);
+  // CV2-19 B (owner): opening or closing the lighting sheet keeps the camera where it is, so no lighting frame was made and nothing
+  // moved: the phone snap effect below must not reframe either (it would fly the camera at the first snap change). The sun handle stays
+  // reachable by orbiting; `maxDistance` still allows the zoom-out the lighting frame needed.
+  useEffect(() => {
+    if (lightingMode) userMovedSinceFrame.current = true;
+  }, [lightingMode]);
   // 60-C: a phone lighting sheet that settles at another height reframes into the new visible area, unless the user
   // has moved the camera since the last lighting frame. Opening and closing the panel are the effect above.
   const seenLightingSnap = useRef(phoneLightingSnap);
@@ -458,6 +524,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         if (!c) return;
         // A change outside the rig's own pose writes and flights is the user's (orbit, pan, pinch, wheel, damping).
         if (!applyingPose.current && !transition.current) userMovedSinceFrame.current = true;
+        // Two touch fingers: the dolly step the controls just made is redone about the point between the fingers.
+        if (touchCount() === 2) {
+          const centre = pinchCentreNdc(gl.domElement.getBoundingClientRect());
+          if (centre && !applyingPose.current && !transition.current)
+            applyPinchZoom(c.object as PerspectiveCamera | OrthographicCamera, c.target, pinchPrevious.current, centre);
+          pinchStateOf(c.object, c.target, pinchPrevious.current);
+        }
         clampOrbitTarget(
           c.target,
           targetBox,

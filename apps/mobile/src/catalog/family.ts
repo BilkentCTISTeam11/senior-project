@@ -41,6 +41,13 @@ export function familyAxisFlags(axis: string | null | undefined) {
 }
 
 /** i18n keys of the group heading, in the fixed order colour, material, size; `options` when no flag is set. */
+/**
+ * CV2-04g S4 (mirror of `familyPickerHidden` in `apps/web/src/catalog/family.ts`): the picker and the card swatches are hidden
+ * when the API says the size is chosen in the editor only. A missing `pickerScope` (an older API) keeps the picker.
+ */
+export const familyPickerHidden = (family: { pickerScope?: string | null } | null | undefined): boolean =>
+  family?.pickerScope === 'EDITOR';
+
 export function familyHeadingKeys(axis: string | null | undefined): string[] {
   const flags = familyAxisFlags(axis);
   const keys: string[] = [];
@@ -136,6 +143,7 @@ export function cardFamilyFromDetail(detail: Pick<ProductDetail, 'id' | 'family'
     id: family.id,
     memberCount: members.length,
     axis: family.axis,
+    ...(family.pickerScope ? { pickerScope: family.pickerScope } : {}),
     priceMin: Math.min(...prices),
     priceMax: Math.max(...prices),
     swatches: [own, ...members.filter((member) => member !== own)].slice(0, SWATCH_LIMIT).map(swatch),

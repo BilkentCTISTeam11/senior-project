@@ -27,7 +27,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const node = (slug: string, children: CategoryNode[] = []): CategoryNode => ({
   id: slug, slug, name: slug, nameEn: slug, depth: 0, productCount: 1, children,
 });
-const card = (id: string, size: [number, number, number] = [1, 1, 1], extra: Partial<ProductCard> = {}): ProductCard => ({
+const card = (id: string, size: [number, number, number] = [1, 1, 1], extra: Partial<ProductCard> = {}): ProductCard => ({ modular: null,
   id, slug: id, name: `Card ${id}`, price: 100, currency: 'TRY', width: size[0], depth: size[1], height: size[2],
   anchorType: 'FLOOR', thumbnailUrl: null, images: [], has3d: true, mountable: false, carriesItems: false, isBundle: false,
   bundleItemCount: 0, averageScore: 0, reviewCount: 0, vendor: { id: 'v', slug: 'v', companyName: 'Vendor' },

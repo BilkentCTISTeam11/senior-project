@@ -13,7 +13,13 @@ import { ProductPage } from './ProductPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const reviews = vi.hoisted(() => ({ refIds: [] as string[], onlyOnePickerMember: false }));
+const reviews = vi.hoisted(() => ({
+  refIds: [] as string[],
+  onlyOnePickerMember: false,
+  scope: undefined as 'ALL' | 'EDITOR' | undefined,
+  category: undefined as string | undefined,
+  deep: false,
+}));
 vi.mock('../components/catalog/FavoriteButton', () => ({ FavoriteToggleButton: () => null }));
 vi.mock('../components/catalog/MediaViewer', () => ({ MediaViewer: () => null }));
 vi.mock('../components/catalog/ModelViewer', () => ({ ModelViewer: () => null }));
@@ -29,6 +35,7 @@ vi.mock('../components/catalog/ReviewsSection', () => ({
 const detail = (slug: string): ProductDetail => {
   const m = FAMILY_MEMBERS.find((x) => x.slug === slug)!;
   return {
+    modular: null,
     id: m.productId,
     slug,
     name: `Kanepe ${m.label}`,
@@ -63,10 +70,15 @@ const detail = (slug: string): ProductDetail => {
       ratingCount: 0,
       locations: [],
     },
-    category: { id: 'c', slug: 'kanepe', name: 'Kanepe', parent: null },
+    category: { id: 'c', slug: reviews.category ?? 'kanepe', name: 'Kanepe', parent: null },
     otherFromVendor: [],
+    // CV2-04g S4: a deep recessed spot (Family B) as the API resolves it with the flag on.
+    ...(reviews.deep
+      ? { categorySlug: 'spot', currentValidatedAsset: { recessShape: 'CIRCLE' } as never, resolvedRecessDepth: 0.095 }
+      : {}),
     family: {
       ...FAMILY,
+      ...(reviews.scope ? { pickerScope: reviews.scope } : {}),
       members: (reviews.onlyOnePickerMember
         ? [FAMILY.members[0]!, { ...FAMILY.members[1]!, axis: 'MOUNT' as never }]
         : FAMILY.members
@@ -115,6 +127,8 @@ afterEach(async () => {
   }
   reviews.refIds = [];
   reviews.onlyOnePickerMember = false;
+  reviews.scope = undefined;
+  reviews.deep = false;
 });
 
 it('shows the picker above the options, and choosing a sibling replaces the URL and resets the gallery', async () => {
@@ -153,4 +167,48 @@ it('shows no picker when fewer than two options remain after the picker allow-li
   const { container } = await mount('/p/sofa-gri');
   expect(container.querySelector('[data-testid="family-picker"]')).toBeNull();
   expect(container.querySelector('h1')!.textContent).toBe('Kanepe Gri');
+});
+
+it('CV2-04g S4: pickerScope EDITOR hides the picker, shows the editor note and the product it was opened for', async () => {
+  reviews.scope = 'EDITOR';
+  const { container } = await mount('/p/sofa-deri');
+  expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+  expect(container.querySelector('[role="radio"]')).toBeNull();
+  expect(container.querySelector('[data-testid="family-size-in-editor"]')!.textContent).toBe(
+    'Boyut, yerleştirdikten sonra editörde seçilir.',
+  );
+  // the page is still the product it was opened for
+  expect(container.querySelector('h1')!.textContent).toBe('Kanepe Deri');
+  expect(container.textContent).toContain('₺64.900');
+  expect(container.querySelector('[data-testid="needs-drop"]')).toBeNull();
+});
+
+it('CV2-04g S4: pickerScope ALL, and a response without pickerScope (older API), keep the picker', async () => {
+  reviews.scope = 'ALL';
+  const all = await mount('/p/sofa-gri');
+  expect(all.container.querySelector('[role="radiogroup"]')).not.toBeNull();
+  expect(all.container.querySelector('[data-testid="family-size-in-editor"]')).toBeNull();
+  reviews.scope = undefined;
+  const older = await mount('/p/sofa-gri');
+  expect(older.container.querySelectorAll('[role="radiogroup"]').length).toBeGreaterThan(0);
+  expect(older.container.querySelectorAll('[data-testid="family-size-in-editor"]').length).toBe(0);
+});
+
+it('CV2-16g1a: a door family (kapi, EDITOR) hides the picker, says the size is chosen in the editor and never "asma tavan gerektirir"', async () => {
+  reviews.scope = 'EDITOR';
+  reviews.category = 'kapi';
+  const { container } = await mount('/p/sofa-deri');
+  expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+  expect(container.querySelector('[data-testid="family-size-in-editor"]')!.textContent).toBe(
+    'Boyut, yerleştirdikten sonra editörde seçilir.',
+  );
+  expect(container.querySelector('[data-testid="needs-drop"]')).toBeNull();
+  reviews.category = undefined;
+});
+
+it('CV2-04g S4: a Family B spot says "asma tavan gerektirir" next to its dimensions', async () => {
+  reviews.scope = 'EDITOR';
+  reviews.deep = true;
+  const { container } = await mount('/p/sofa-gri');
+  expect(container.querySelector('[data-testid="needs-drop"]')!.textContent).toContain('asma tavan gerektirir');
 });

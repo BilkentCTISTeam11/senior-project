@@ -1,4 +1,9 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  type UseQueryOptions,
+} from '@tanstack/react-query';
 import { api } from '../api/client';
 import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 
@@ -35,6 +40,8 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: colour/material/size siblings; null (or absent on older payloads) without an effective family. */
   family?: ProductCardFamily | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
 }
 
 export interface ProductPage {
@@ -82,6 +89,9 @@ export interface ProductDetail {
   kind?: 'OBJECT' | 'SURFACE';
   /** CV2-18: leaf category slug; absent on an older API. */
   categorySlug?: string;
+  /** CV2-04g: the server-resolved recess depth (m; 0 or absent = ordinary) and the current VALIDATED asset's flange shape, for the "asma tavan gerektirir" line. */
+  resolvedRecessDepth?: number;
+  currentValidatedAsset?: { recessShape?: string | null } | null;
   /** A SURFACE's spec (CV2-03r); null for an object. */
   surface?: {
     priceUnit: SurfacePriceUnit;
@@ -149,6 +159,8 @@ export interface ProductDetail {
   otherFromVendor: ProductCard[];
   /** CV2-05v-2a: the visible picker members of this product's family (each with its own price, size and mount). */
   family?: ProductFamilyDetail | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
   bundleMembers: {
@@ -296,12 +308,31 @@ export const useVendor = (slug: string | undefined) =>
     enabled: Boolean(slug),
   });
 
-export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) =>
+const allMapLocationsQuery = {
+  queryKey: ['map', 'locations', 'all'] as const,
+  queryFn: () => api<MapMarker[]>('/map/locations', { anonymous: true }),
+  staleTime: 5 * 60 * 1000,
+};
+
+export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) => {
+  const filtered = Boolean(params.city || params.category || params.vendor);
+  const options: UseQueryOptions<MapMarker[]> = filtered
+    ? {
+        queryKey: ['map', params],
+        queryFn: () =>
+          api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
+        staleTime: 60_000,
+        placeholderData: keepPreviousData,
+      }
+    : allMapLocationsQuery;
+  return useQuery(options);
+};
+
+/** Shared unfiltered store list used by store-finder entry points and location choices. */
+export const useAllMapLocations = <T = MapMarker[]>(select?: (rows: MapMarker[]) => T) =>
   useQuery({
-    queryKey: ['map', params],
-    queryFn: () =>
-      api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
-    staleTime: 60_000,
+    ...allMapLocationsQuery,
+    select,
   });
 
 export const formatPrice = (value: number, currency = 'TRY'): string =>

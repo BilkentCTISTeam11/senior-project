@@ -35,6 +35,11 @@ export const RECESS_OVERLAP_EPSILON = 1e-7;
 export const RECESS_NUMERIC_EPSILON = 1e-7;
 /** CV2-04g: the flange covers the cut by this much, so the hole radius is the ring radius minus it, metres. */
 export const RECESS_CIRCLE_LIP = 0.008;
+/**
+ * CV2-04g (S2b): the smallest cut-out (hole diameter = ring diameter minus two lips) a circular ceiling guest may open, metres.
+ * A smaller one is `cutout-size` (no GU10/MR16 housing fits it); the old rule only refused a non-positive radius.
+ */
+export const RECESS_CIRCLE_MIN_CUTOUT = 0.05;
 /** CV2-04g: at most this many recessed ceiling guests per ceiling plane (geometry holes, no shader array). */
 export const RECESS_CEILING_MAX_HOLES = 64;
 /** CV2-04g: fixture types that may be recessed into the ceiling; later parts extend it, each with its own review. */

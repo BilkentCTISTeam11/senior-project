@@ -1,0 +1,62 @@
+{
+  "leaves": {
+    "perde": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 5000,
+        "min": 500
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative pair prices (TRY, one product per curtain pair) for the CV2-16g3a curtain delta (33 assets, 11 look x colour families x width 140/200/280), set by the orchestrator in docs/tasks/catalog/CV2-16g3a-curtains.md section 3. The perde band 500-5000 per pair is twice the CV2-16g section 5 per-panel union (tul 250-1850, fon 900-2500); fon pairs are priced at or above 2 x 900. Own pin in OPENING_DELTA_PINS_G3A; the g1a overlay and the shared seed-import-defaults*.json files are untouched. productPrices is keyed by modelId (the sources file `name`); each price is a multiple of 50 inside the band and strictly increases with the width inside a family; the delta verifier refuses a missing or extra key.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "perde-kadife-fon-bordo-140": 2100,
+    "perde-kadife-fon-bordo-200": 2800,
+    "perde-kadife-fon-bordo-280": 3600,
+    "perde-kadife-fon-gri-140": 2100,
+    "perde-kadife-fon-gri-200": 2800,
+    "perde-kadife-fon-gri-280": 3600,
+    "perde-kadife-fon-zumrut-140": 2100,
+    "perde-kadife-fon-zumrut-200": 2800,
+    "perde-kadife-fon-zumrut-280": 3600,
+    "perde-keten-fon-acik-gri-140": 1800,
+    "perde-keten-fon-acik-gri-200": 2200,
+    "perde-keten-fon-acik-gri-280": 2900,
+    "perde-keten-fon-antrasit-140": 1800,
+    "perde-keten-fon-antrasit-200": 2200,
+    "perde-keten-fon-antrasit-280": 2900,
+    "perde-keten-fon-bej-140": 1800,
+    "perde-keten-fon-bej-200": 2200,
+    "perde-keten-fon-bej-280": 2900,
+    "perde-kruse-tul-beyaz-140": 1000,
+    "perde-kruse-tul-beyaz-200": 1400,
+    "perde-kruse-tul-beyaz-280": 1900,
+    "perde-kruse-tul-ekru-140": 1000,
+    "perde-kruse-tul-ekru-200": 1400,
+    "perde-kruse-tul-ekru-280": 1900,
+    "perde-santuk-tul-beyaz-140": 900,
+    "perde-santuk-tul-beyaz-200": 1250,
+    "perde-santuk-tul-beyaz-280": 1700,
+    "perde-santuk-tul-ekru-140": 900,
+    "perde-santuk-tul-ekru-200": 1250,
+    "perde-santuk-tul-ekru-280": 1700,
+    "perde-santuk-tul-krem-140": 900,
+    "perde-santuk-tul-krem-200": 1250,
+    "perde-santuk-tul-krem-280": 1700
+  },
+  "revision": "cv2-16g3a-curtains-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": [
+        "renoda-fixture"
+      ]
+    }
+  ]
+}

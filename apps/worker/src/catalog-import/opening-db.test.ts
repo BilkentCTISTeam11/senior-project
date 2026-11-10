@@ -15,6 +15,7 @@ import type { ImportTarget } from './profile.js';
 const enabled = process.env.CV216_SCRATCH_DB === '1';
 const repo = join(__dirname, '../../../..');
 const sha = (c: string) => c.repeat(64);
+const nominal = { width: 0.9, height: 2.1 };
 
 describe.skipIf(!enabled)('CV2-16d1-lite openings on a scratch database', () => {
   const name = `keyif_cv216_scratch_${randomBytes(4).toString('hex')}`;
@@ -158,10 +159,16 @@ describe.skipIf(!enabled)('CV2-16d1-lite openings on a scratch database', () => 
 
   it('writes the spec row in the same transaction as the product; cam-bolme gets none; a bad record rolls everything back', async () => {
     const batch = await newBatch();
-    const door = entry('door1', 'kapi', 'wall', 'WALL', { type: 'DOOR', operation: 'SINGLE_LEAF' });
+    const door = entry('door1', 'kapi', 'wall', 'WALL', {
+      type: 'DOOR',
+      operation: 'SINGLE_LEAF',
+      nominal,
+    });
     const win = entry('win1', 'pencere', 'wall', 'WALL', {
       type: 'WINDOW',
       operation: 'DOUBLE_LEAF',
+      nominal,
+      sillHeight: 0.9,
     });
     const glass = entry('glass1', 'cam-bolme', 'floor', 'FLOOR');
     await transaction(db, target, async () => {
@@ -193,11 +200,16 @@ describe.skipIf(!enabled)('CV2-16d1-lite openings on a scratch database', () => 
     const bad = entry('glass2', 'cam-bolme', 'floor', 'FLOOR', {
       type: 'DOOR',
       operation: 'SINGLE_LEAF',
+      nominal,
     });
     await expect(
       transaction(db, target, async () => {
         await write(
-          entry('door2', 'kapi', 'wall', 'WALL', { type: 'DOOR', operation: 'SINGLE_LEAF' }),
+          entry('door2', 'kapi', 'wall', 'WALL', {
+            type: 'DOOR',
+            operation: 'SINGLE_LEAF',
+            nominal,
+          }),
           batch,
         );
         await write(bad, batch);
@@ -208,7 +220,11 @@ describe.skipIf(!enabled)('CV2-16d1-lite openings on a scratch database', () => 
     await expect(
       transaction(db, target, () =>
         write(
-          entry('door3', 'kapi', 'floor', 'FLOOR', { type: 'DOOR', operation: 'SINGLE_LEAF' }),
+          entry('door3', 'kapi', 'floor', 'FLOOR', {
+            type: 'DOOR',
+            operation: 'SINGLE_LEAF',
+            nominal,
+          }),
           batch,
         ),
       ),
@@ -236,11 +252,16 @@ describe.skipIf(!enabled)('CV2-16d1-lite openings on a scratch database', () => 
     const batch = await newBatch();
     await transaction(db, target, async () => {
       await write(
-        entry('rdoor', 'kapi', 'wall', 'WALL', { type: 'DOOR', operation: 'SINGLE_LEAF' }),
+        entry('rdoor', 'kapi', 'wall', 'WALL', { type: 'DOOR', operation: 'SINGLE_LEAF', nominal }),
         batch,
       );
       await write(
-        entry('rwin', 'pencere', 'wall', 'WALL', { type: 'WINDOW', operation: 'FIXED' }),
+        entry('rwin', 'pencere', 'wall', 'WALL', {
+          type: 'WINDOW',
+          operation: 'FIXED',
+          nominal,
+          sillHeight: 0.9,
+        }),
         batch,
       );
     });

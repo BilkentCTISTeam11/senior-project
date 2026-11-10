@@ -8,6 +8,7 @@ import { MathUtils } from 'three';
 import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
+import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
 import { installClickGesture, takeClick } from './clickGesture';
@@ -26,6 +27,7 @@ import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
@@ -140,13 +142,10 @@ function SceneContents() {
   );
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
+  const { blocked, warned } = useVisibleIssueIds();
+  useEffect(() => invalidate(), [blocked, warned, invalidate]);
   if (!room || !shellRoom || !scene) return null;
-  const blocked = new Set(
-    validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
-  );
-  const warned = new Set(
-    validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
-  );
   const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
@@ -157,6 +156,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />

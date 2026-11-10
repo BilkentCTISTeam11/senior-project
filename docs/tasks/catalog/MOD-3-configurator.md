@@ -278,6 +278,20 @@ Each path gets a store test.
 3. **New engine helpers** `moveComposition`, `rotateComposition`, `clampComposition`, `applyCompositionLayout` and
    `defaultConnectors` (the last one in MOD-2).
 
+## 4a. Implementation notes from the 3a reviews (2026-11-07)
+- **Native app (MOD-4).** The app has no screen that opens `/embed/configure/…`.
+  - Its bridge sends any `/rooms…` path to `close`, and the product viewer accepts only `ready`/`error`.
+  - MOD-4 must add three things:
+    - a configurator WebView screen (`?host=app&lng=`);
+    - handling of `{type: 'nav'}` from it;
+    - a native `/rooms?place=…&compose=…` target that keeps `compose` and passes it to `editorUrl()`.
+  - Until then, "Odaya yerleştir" does nothing inside the app. The web flow works.
+- **Chain convention.** A chain is listed left to right, and the rebuild prefers attaching at the parent's RIGHT
+  connector. Any other tie is refused as `ambiguous`.
+- **Legs.** L legs are reported only for a two-run L. Other shapes show only the overall W × D.
+- **Playwright and CI.** Playwright is not run in CI (`ci.yml` runs only the API e2e). The modular specs fail instead
+  of skipping when `E2E_REQUIRE_MODULAR=1` is set, and they retry on login rate limits.
+
 ## 5. Risks
 | Risk | Mitigation |
 |---|---|

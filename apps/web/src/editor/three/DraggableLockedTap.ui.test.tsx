@@ -13,6 +13,8 @@ import type * as Runs from '../runs';
  * CV3-03c phone round 2 (review S3): what `Draggable` does with a touch on a locked run module. Only a one-finger tap
  * (within the shared 6 px slop, CV3-05a §6.4) selects it and raises the lock notice once; a slide, the first finger of a pinch and a cancel do
  * nothing; a mouse still selects and notifies on pointerdown. The lock itself is stubbed: `isRunLocked` has its own tests.
+ * Task 65: the locked path is the one the arbitration (touchArbitration.ts) generalised, so a locked module that is already
+ * selected is still tap-only (never a pending drag), and a second finger on it cancels the tap.
  */
 const orbit = vi.hoisted(() => ({ controls: { enableRotate: true } }));
 vi.mock('@react-three/fiber', () => ({ useFrame: () => undefined, useThree: () => orbit }));
@@ -34,7 +36,7 @@ const item: PlacedItem = {
   id: 'module', productId: 'p', assetVersion: 1, variantId: null, anchor: 'FLOOR', origin: 'MANUAL',
   position: { x: 2, y: 0, z: 1 }, rotationY: 0,
 };
-type Handlers = Record<'onPointerDown' | 'onPointerUp' | 'onPointerCancel', (event: ThreeEvent<PointerEvent>) => void>;
+type Handlers = Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel', (event: ThreeEvent<PointerEvent>) => void>;
 let handlers: Handlers;
 let root: ReturnType<typeof createRoot>;
 
@@ -158,4 +160,29 @@ it("a lost lift does not keep rotation off: the next gesture's first finger ends
   expect(orbit.controls.enableRotate).toBe(false);
   finger('pointerup', 13, true);
   expect(orbit.controls.enableRotate).toBe(true);
+});
+
+it('a locked module that is already selected is still tap-only: no pending drag, no capture, the lock notice on the lift (task 65)', () => {
+  act(() => useEditorStore.setState({ selectedId: 'module' }));
+  const notices = state().notices;
+  finger('pointerdown', 20, true);
+  act(() => handlers.onPointerDown(event(20, 'touch')));
+  expect(target.setPointerCapture).not.toHaveBeenCalled();
+  expect(state()).toEqual({ selectedId: 'module', notices, dragging: false });
+  act(() => handlers.onPointerMove(event(20, 'touch', 104, 100)));
+  expect(state().dragging).toBe(false);
+  finger('pointerup', 20, true);
+  act(() => handlers.onPointerUp(event(20, 'touch', 101, 100)));
+  expect(state()).toEqual({ selectedId: 'module', notices: notices + 1, dragging: false });
+});
+
+it('a second finger cancels the tap on a locked module, so the lift selects nothing (task 65)', () => {
+  const notices = state().notices;
+  finger('pointerdown', 21, true);
+  act(() => handlers.onPointerDown(event(21, 'touch')));
+  finger('pointerdown', 22, false);
+  finger('pointerup', 22, false);
+  finger('pointerup', 21, true);
+  act(() => handlers.onPointerUp(event(21, 'touch')));
+  expect(state()).toEqual({ selectedId: null, notices, dragging: false });
 });

@@ -293,6 +293,47 @@
         ],
         "type": "object"
       },
+      "ApplyOpeningProductDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "baseVersion": {
+            "description": "Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written.",
+            "type": "number"
+          },
+          "openingId": {
+            "description": "A door or window of the design's room (outer or interior wall).",
+            "type": "string"
+          },
+          "patch": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningProductPatchDto"
+              }
+            ],
+            "description": "What the pick changes on the opening; omitted when the product already fits as is."
+          },
+          "productId": {
+            "description": "The product to fit; null clears the opening's product (the patch is then ignored).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingId",
+          "productId",
+          "baseVersion"
+        ],
+        "type": "object"
+      },
       "ApproveAssetDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -2640,6 +2681,14 @@
               }
             ]
           },
+          "paramSpec": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecDto"
+              }
+            ],
+            "description": "CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it)."
+          },
           "price": {
             "example": 18999.9,
             "type": "number"
@@ -3169,6 +3218,10 @@
             "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
             "type": "boolean"
           },
+          "itemParams": {
+            "description": "CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).",
+            "type": "boolean"
+          },
           "modular": {
             "description": "MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).",
             "type": "boolean"
@@ -3176,7 +3229,72 @@
         },
         "required": [
           "customFurniture",
-          "modular"
+          "modular",
+          "itemParams"
+        ],
+        "type": "object"
+      },
+      "DesignModularCatalogueResponse": {
+        "properties": {
+          "systems": {
+            "items": {
+              "$ref": "#/components/schemas/DesignModularSystemResponse"
+            },
+            "type": "array"
+          },
+          "visibleProductIds": {
+            "description": "The ids of the stored scene's products the reader may see (what a save validates against).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "systems",
+          "visibleProductIds"
+        ],
+        "type": "object"
+      },
+      "DesignModularSystemResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mapping": {
+            "description": "The public mapping fields only; publicly visible products only.",
+            "items": {
+              "$ref": "#/components/schemas/ModularPublicMappingResponse"
+            },
+            "type": "array"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision).",
+            "type": "object"
+          },
+          "status": {
+            "description": "A system that is not ACTIVE reports its published revision as `currentRev`.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "currentRev",
+          "revisions",
+          "mapping"
         ],
         "type": "object"
       },
@@ -6289,8 +6407,93 @@
         ],
         "type": "object"
       },
+      "OpeningProductPatchDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "description": "metres",
+            "type": "number"
+          },
+          "swing": {
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "offset",
+          "sillHeight"
+        ],
+        "type": "object"
+      },
+      "OpeningProductResponse": {
+        "properties": {
+          "design": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DesignDetailResponse"
+              }
+            ],
+            "description": "The design as a save returns it (new version, validation, cost)."
+          },
+          "room": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoomResponse"
+              }
+            ],
+            "description": "The room after the patch; `designVersions` lists the other designs it rewrote."
+          }
+        },
+        "required": [
+          "design",
+          "room"
+        ],
+        "type": "object"
+      },
+      "OpeningSlideMode": {
+        "description": "SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.",
+        "enum": [
+          "SURFACE",
+          "POCKET",
+          "IN_FRAME"
+        ],
+        "type": "string"
+      },
       "OpeningSpecDto": {
         "properties": {
+          "clearHeight": {
+            "description": "Nominal clear passage height, m (see clearWidth)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "clearWidth": {
+            "description": "Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "openingType": {
             "enum": [
               "DOOR",
@@ -6307,6 +6510,32 @@
               "TILT_TURN"
             ],
             "type": "string"
+          },
+          "sillHeight": {
+            "description": "Sill the product is meant for, m (DOOR: 0 or null)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slideDepth": {
+            "description": "SLIDING only: depth of the surface track in front of the wall, m (0..0.30)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stackHint": {
+            "description": "SLIDING only: the side the panel stacks to as drawn",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6317,6 +6546,20 @@
       },
       "OpeningSpecResponse": {
         "properties": {
+          "clearHeight": {
+            "description": "Nominal clear passage height, m (see clearWidth)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "clearWidth": {
+            "description": "Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "openingType": {
             "enum": [
               "DOOR",
@@ -6336,12 +6579,252 @@
           },
           "productId": {
             "type": "string"
+          },
+          "sillHeight": {
+            "description": "Sill the product is meant for, m (DOOR: 0 or null)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slideDepth": {
+            "description": "SLIDING only: depth of the surface track in front of the wall, m (0..0.30)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slideMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSlideMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only."
+          },
+          "stackHint": {
+            "description": "SLIDING only: the side the panel stacks to as drawn",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "openingType",
           "operation",
           "productId"
+        ],
+        "type": "object"
+      },
+      "ParamAxisDto": {
+        "properties": {
+          "axis": {
+            "enum": [
+              "width",
+              "depth",
+              "height"
+            ],
+            "type": "string"
+          },
+          "default": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "SCALE",
+              "REPEAT"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "axis",
+          "min",
+          "max",
+          "step",
+          "default",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "ParamKitResponse": {
+        "properties": {
+          "capEndLen": {
+            "type": "number"
+          },
+          "capStartLen": {
+            "type": "number"
+          },
+          "nodes": {
+            "items": {
+              "enum": [
+                "CapStart",
+                "Middle",
+                "CapEnd"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sliceLen": {
+            "type": "number"
+          },
+          "triangles": {
+            "description": "{capStart, middle, capEnd} triangle counts",
+            "type": "object"
+          },
+          "uniformCrossSection": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capStartLen",
+          "sliceLen",
+          "capEndLen",
+          "nodes",
+          "triangles",
+          "uniformCrossSection"
+        ],
+        "type": "object"
+      },
+      "ParamSpecDto": {
+        "properties": {
+          "axes": {
+            "description": "Exactly one axis in 16e0.",
+            "items": {
+              "$ref": "#/components/schemas/ParamAxisDto"
+            },
+            "type": "array"
+          },
+          "basePrice": {
+            "default": 0,
+            "description": "Fixed part, TRY, at most 2 decimals.",
+            "type": "number"
+          },
+          "hostKinds": {
+            "items": {
+              "enum": [
+                "RAIL",
+                "OPENING",
+                "WALL"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxSlices": {
+            "default": 64,
+            "description": "REPEAT slice cap, at most 128.",
+            "type": "number"
+          },
+          "minBillable": {
+            "default": 0,
+            "type": "number"
+          },
+          "openEnabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "default": "PIECE",
+            "enum": [
+              "PIECE",
+              "METRE",
+              "M2",
+              "SLICE"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "axes"
+        ],
+        "type": "object"
+      },
+      "ParamSpecResponse": {
+        "properties": {
+          "axes": {
+            "description": "Exactly one axis in 16e0.",
+            "items": {
+              "$ref": "#/components/schemas/ParamAxisDto"
+            },
+            "type": "array"
+          },
+          "basePrice": {
+            "default": 0,
+            "description": "Fixed part, TRY, at most 2 decimals.",
+            "type": "number"
+          },
+          "hostKinds": {
+            "items": {
+              "enum": [
+                "RAIL",
+                "OPENING",
+                "WALL"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamKitResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxSlices": {
+            "default": 64,
+            "description": "REPEAT slice cap, at most 128.",
+            "type": "number"
+          },
+          "minBillable": {
+            "default": 0,
+            "type": "number"
+          },
+          "openEnabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "default": "PIECE",
+            "enum": [
+              "PIECE",
+              "METRE",
+              "M2",
+              "SLICE"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "axes",
+          "kit",
+          "revision"
         ],
         "type": "object"
       },
@@ -6711,6 +7194,17 @@
             ],
             "type": "string"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -6726,6 +7220,17 @@
                 "type": "null"
               }
             ]
+          },
+          "paramSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product)."
           },
           "price": {
             "type": "number"
@@ -6756,6 +7261,20 @@
           },
           "slug": {
             "type": "string"
+          },
+          "softHostGuests": {
+            "description": "Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "softHostSeatFraction": {
+            "description": "Task 63: seat height as a fraction of the model height; null = not a soft host.",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "surface": {
             "anyOf": [
@@ -6790,6 +7309,7 @@
           "kind",
           "surface",
           "opening",
+          "paramSpec",
           "id",
           "slug",
           "name",
@@ -6804,6 +7324,8 @@
           "mountable",
           "carriesItems",
           "acceptsRecessed",
+          "softHostGuests",
+          "softHostSeatFraction",
           "resolvedRecessDepth",
           "recessEligible",
           "recessPlacementReason",
@@ -6819,7 +7341,8 @@
           "assetVersions",
           "familyId",
           "familyAxis",
-          "familyMemberCount"
+          "familyMemberCount",
+          "modular"
         ],
         "type": "object"
       },
@@ -6838,6 +7361,14 @@
           "memberCount": {
             "description": "Visible picker members, this card product included.",
             "type": "number"
+          },
+          "pickerScope": {
+            "description": "CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
           },
           "priceMax": {
             "type": "number"
@@ -6935,6 +7466,17 @@
             ],
             "type": "string"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -7005,7 +7547,8 @@
           "reviewCount",
           "vendor",
           "category",
-          "family"
+          "family",
+          "modular"
         ],
         "type": "object"
       },
@@ -7421,6 +7964,17 @@
             },
             "type": "array"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -7442,6 +7996,17 @@
               "$ref": "#/components/schemas/ProductCardResponse"
             },
             "type": "array"
+          },
+          "paramSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product)."
           },
           "price": {
             "type": "number"
@@ -7510,6 +8075,7 @@
           "categorySlug",
           "surface",
           "opening",
+          "paramSpec",
           "id",
           "slug",
           "name",
@@ -7542,7 +8108,8 @@
           "vendor",
           "category",
           "otherFromVendor",
-          "family"
+          "family",
+          "modular"
         ],
         "type": "object"
       },
@@ -7694,6 +8261,14 @@
               "$ref": "#/components/schemas/FamilyMemberResponse"
             },
             "type": "array"
+          },
+          "pickerScope": {
+            "description": "CV2-04g: same value as the card family block.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -7725,6 +8300,26 @@
           "url",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "ProductModularResponse": {
+        "properties": {
+          "name": {
+            "description": "The system single name, shown as is in both locales.",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "slug",
+          "name"
         ],
         "type": "object"
       },
@@ -8804,6 +9399,25 @@
           "designCount": {
             "type": "number"
           },
+          "designVersions": {
+            "description": "PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "document": {
             "additionalProperties": true,
             "type": "object"
@@ -8876,7 +9490,12 @@
           "LAUNDRY",
           "OUTDOOR",
           "OFFICE",
-          "RETAIL"
+          "RETAIL",
+          "HOSPITALITY",
+          "GYM",
+          "CLINIC",
+          "SCHOOL",
+          "WAREHOUSE"
         ],
         "type": "string"
       },
@@ -8948,6 +9567,22 @@
           "expectedUpdatedAt": {
             "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
             "type": "string"
+          },
+          "softHostGuests": {
+            "description": "Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "softHostSeatFraction": {
+            "description": "Task 63: seat plane as a fraction of the model height. null clears; omitted preserves.",
+            "maximum": 0.95,
+            "minimum": 0.05,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10179,6 +10814,14 @@
                 "type": "null"
               }
             ]
+          },
+          "paramSpec": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecDto"
+              }
+            ],
+            "description": "CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it)."
           },
           "price": {
             "example": 18999.9,
@@ -17242,7 +17885,7 @@
         "operationId": "CategoriesController_tree_v1",
         "parameters": [
           {
-            "description": "CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
+            "description": "CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
             "in": "query",
             "name": "sparse",
             "required": false,
@@ -17507,7 +18150,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED) is off in this environment"
           },
           "default": {
             "content": {
@@ -17892,7 +18535,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -18104,7 +18747,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -18242,6 +18885,129 @@
           }
         ],
         "summary": "Duplicate (quota enforced)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/modular-catalogue": {
+      "get": {
+        "description": "Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.",
+        "operationId": "DesignsController_modularCatalogue_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignModularCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, or not your design)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The modular systems this design's stored scene needs, as the save validates them (flag on only)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/opening-product": {
+      "post": {
+        "operationId": "DesignsController_applyOpeningProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyOpeningProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all",
         "tags": [
           "designs"
         ]
@@ -18945,6 +19711,48 @@
         "summary": "Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/by-id/{id}": {
+      "get": {
+        "operationId": "ModularSystemsController_byId_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "summary": "An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read",
+        "tags": [
+          "modular-systems"
         ]
       }
     },

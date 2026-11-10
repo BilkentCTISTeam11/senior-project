@@ -14,6 +14,7 @@ import {
 import { layoutComposition } from '@keyif/scene-engine';
 import { hashPassword } from '../src/auth/password';
 import { AppConfigService } from '../src/config/app-config.service';
+import { ModularCatalogProvider } from '../src/rooms/modular-catalog.provider';
 import { type AdminRole, type Prisma } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
@@ -611,6 +612,25 @@ describe('MOD-1b modular systems', () => {
   // ───────────────────────── public reads ─────────────────────────
 
   describe('public reads', () => {
+    it('by-id: same body and headers as the slug read, flag off 404, non-ACTIVE and random ids the same 404, route order', async () => {
+      const { id } = await bagley({ active: true });
+      const slug = (await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } })).slug;
+      await t.http().get(`${api}/modular-systems/by-id/${id}`).expect(404);
+      flags.MODULAR_ENABLED = true;
+      const bySlug = await t.http().get(`${api}/modular-systems/${slug}`).expect(200);
+      const byId = await t.http().get(`${api}/modular-systems/by-id/${id}`).expect(200);
+      expect(byId.body).toEqual(bySlug.body);
+      expect(byId.headers['cache-control']).toBe('private, max-age=60');
+      // Route order: by-id is not read as a slug, and a malformed id is a 400 from the pipe.
+      await t.http().get(`${api}/modular-systems/by-id/not-a-uuid`).expect(400);
+      await patch(id, { contentVersion: await version(id), status: 'HIDDEN' }).expect(200);
+      const hidden = await t.http().get(`${api}/modular-systems/by-id/${id}`).expect(404);
+      const random = await t.http().get(`${api}/modular-systems/by-id/${randomUUID()}`).expect(404);
+      expect(hidden.body).toEqual(random.body);
+      const draft = await bagley();
+      expect((await t.http().get(`${api}/modular-systems/by-id/${draft.id}`).expect(404)).body).toEqual(random.body);
+    });
+
     it('flag off 404; DRAFT and HIDDEN 404; ACTIVE with visible products only, explicit fields, private cache', async () => {
       const { id, dove } = await bagley({ active: true, linen: true });
       const slug = (await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } })).slug;
@@ -678,6 +698,101 @@ describe('MOD-1b modular systems', () => {
         expect((await read(bad).expect(400)).body.code).toBe('PAIRS_INVALID');
       expect((await read([`${hidden.id}:1`, `${hidden.id}:1`]).expect(400)).body.code).toBe('PAIRS_INVALID');
       await read(Array.from({ length: 16 }, () => `${randomUUID()}:1`).join(',')).expect(200);
+    });
+  });
+
+  // ───────────────────────── MOD-4 §2: the per-product `modular` field ─────────────────────────
+
+  describe('product modular field (MOD-4)', () => {
+    const spy = () => vi.spyOn(t.prisma.modularSystemProduct, 'findMany');
+    const surfaces = async (productId: string, slug: string) => {
+      const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: productId } })).name;
+      const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
+      const batch = await t.http().get(`${api}/products/batch`).query({ ids: productId, placement: 'saved' }).expect(200);
+      const detail = await t.http().get(`${api}/products/${slug}`).expect(200);
+      return {
+        list: list.body.items.find((i: { id: string }) => i.id === productId),
+        batch: batch.body.find((i: { id: string }) => i.id === productId),
+        detail: detail.body,
+      };
+    };
+
+    it('flag off: null everywhere and no modular query is made', async () => {
+      const { dove } = await bagley({ active: true });
+      const pid = dove.get('corner')!;
+      const slug = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).slug;
+      const s = spy();
+      const r = await surfaces(pid, slug);
+      expect(r.list.modular).toBeNull();
+      expect(r.batch.modular).toBeNull();
+      expect(r.detail.modular).toBeNull();
+      expect(s).not.toHaveBeenCalled();
+      s.mockRestore();
+    });
+
+    it('batch: a mapped product that is inactive or from an unapproved vendor gets modular null', async () => {
+      flags.MODULAR_ENABLED = true;
+      const { dove } = await bagley({ active: true });
+      const [inactive, visible] = [dove.get('corner')!, dove.get('armless-chair')!];
+      const batch = async (ids: string[]) => {
+        const res = await t.http().get(`${api}/products/batch`).query({ ids: ids.join(','), placement: 'saved' }).expect(200);
+        return new Map<string, unknown>(res.body.map((b: { id: string; modular: unknown }) => [b.id, b.modular]));
+      };
+      await t.prisma.product.update({ where: { id: inactive }, data: { status: 'INACTIVE' } });
+      const a = await batch([inactive, visible]);
+      expect(a.get(inactive)).toBeNull();
+      expect(a.get(visible)).not.toBeNull();
+      await t.prisma.product.update({ where: { id: inactive }, data: { status: 'ACTIVE' } });
+      // An unapproved vendor's product is not public either.
+      await t.prisma.vendorProfile.update({ where: { id: vendor.id }, data: { status: 'PENDING' } });
+      try {
+        expect((await batch([visible])).get(visible)).toBeNull();
+      } finally {
+        await t.prisma.vendorProfile.update({ where: { id: vendor.id }, data: { status: 'APPROVED' } });
+      }
+      expect((await batch([visible])).get(visible)).not.toBeNull();
+    });
+
+    it('ACTIVE: set on list, batch and detail with one query per page; DRAFT and HIDDEN are null with the same shape as a plain product', async () => {
+      flags.MODULAR_ENABLED = true;
+      const { id, dove } = await bagley({ active: true });
+      const pid = dove.get('corner')!;
+      const row = await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } });
+      const slug = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).slug;
+      const want = { systemId: id, slug: row.slug, name: row.name };
+
+      const s = spy();
+      const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).name;
+      const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
+      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual(want);
+      expect(s).toHaveBeenCalledTimes(1); // one query for the page, not one per card
+      s.mockClear();
+      const batch = await t.http().get(`${api}/products/batch`).query({ ids: [...dove.values()].join(','), placement: 'saved' }).expect(200);
+      expect(batch.body).toHaveLength(dove.size);
+      expect(batch.body.every((b: { modular: { systemId: string } | null }) => b.modular?.systemId === id)).toBe(true);
+      expect(s).toHaveBeenCalledTimes(1); // N products, one query
+      s.mockClear();
+      const detail = await t.http().get(`${api}/products/${slug}`).expect(200);
+      expect(detail.body.modular).toEqual(want);
+      expect(s.mock.calls.length).toBeLessThanOrEqual(2); // the product, plus one for its otherFromVendor cards page
+      s.mockRestore();
+
+      // A plain product (no mapping) is the reference for the shape of the payload.
+      const plain = await product('corner');
+      const plainSlug = (await t.prisma.product.findUniqueOrThrow({ where: { id: plain } })).slug;
+      const reference = await surfaces(plain, plainSlug);
+      expect(reference.list.modular).toBeNull();
+      const draft = await bagley();
+      const draftProduct = [...draft.dove.values()][0]!;
+      await patch(id, { contentVersion: await version(id), status: 'HIDDEN' }).expect(200);
+      for (const target of [pid, draftProduct]) {
+        const targetSlug = (await t.prisma.product.findUniqueOrThrow({ where: { id: target } })).slug;
+        const got = await surfaces(target, targetSlug);
+        for (const k of ['list', 'batch', 'detail'] as const) {
+          expect(got[k].modular).toBeNull();
+          expect(Object.keys(got[k]).sort()).toEqual(Object.keys(reference[k]).sort());
+        }
+      }
     });
   });
 
@@ -773,6 +888,96 @@ describe('MOD-1b modular systems', () => {
       // The same composition saved as new is refused.
       const e = await fresh();
       expect((await e.put(sofaScene(e.roomId, sys.id, linen, 'linen')).expect(422)).body.code).toBe('COMPOSITION_FINISH_MISMATCH');
+    });
+
+    describe('GET /designs/:id/modular-catalogue (MOD-3b)', () => {
+      const asOwner = (d: { id: string; token: string }) => t.http().get(`${api}/designs/${d.id}/modular-catalogue`).set(bearer(d.token));
+      const withToken = async (stored?: (roomId: string) => SceneDocument) => {
+        const user = await registerUser(t);
+        users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id);
+        const token = user.accessToken;
+        const roomId = (await t.http().post(`${api}/rooms/rect`).set(bearer(token)).send({ name: 'Salon', width: 8, depth: 8, ceilingHeight: 2.7 }).expect(201)).body.id as string;
+        const id = (await t.http().post(`${api}/designs`).set(bearer(token)).send({ roomId, name: 'MOD-3b' }).expect(201)).body.id as string;
+        if (stored) {
+          const scene = stored(roomId);
+          await t.prisma.design.update({ where: { id }, data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: scene.items.length } });
+        }
+        return { id, roomId, token };
+      };
+
+      it('flag off: 404 for the owner too', async () => {
+        const sys = await bagley({ active: true });
+        const d = await withToken((roomId) => sofaScene(roomId, sys.id, productsOf(sys.dove)));
+        const res = await asOwner(d).expect(404);
+        expect(res.body.code).toBe('NOT_FOUND');
+      });
+
+      it('owner only: another customer and a guest do not read it', async () => {
+        flags.MODULAR_ENABLED = true;
+        const sys = await bagley({ active: true });
+        const d = await withToken((roomId) => sofaScene(roomId, sys.id, productsOf(sys.dove)));
+        const other = await registerUser(t);
+        users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } })).id);
+        await asOwner({ id: d.id, token: other.accessToken }).expect(404);
+        await t.http().get(`${api}/designs/${d.id}/modular-catalogue`).expect(401);
+        await asOwner(d).expect(200);
+      });
+
+      it('matches the provider load for the stored scene; mapping rows carry the public fields only; no-store', async () => {
+        flags.MODULAR_ENABLED = true;
+        const sys = await bagley({ active: true });
+        const d = await withToken((roomId) => sofaScene(roomId, sys.id, productsOf(sys.dove)));
+        const res = await asOwner(d).expect(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+        const stored = SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene);
+        const loaded = await t.app.get(ModularCatalogProvider).forScene(stored, stored);
+        expect(res.body.systems.map((s: { id: string }) => s.id).sort()).toEqual([...loaded.keys()].sort());
+        for (const row of res.body.systems) {
+          const entry = loaded.get(row.id)!;
+          expect(row.status).toBe(entry.status);
+          expect(row.currentRev).toBe(entry.currentRev);
+          expect(Object.keys(row.revisions).map(Number).sort()).toEqual([...entry.revisions.keys()].sort());
+          expect(row.mapping.map((m: { moduleKey: string; finishKey: string }) => `${m.moduleKey}|${m.finishKey}`).sort()).toEqual([...entry.mapping.keys()].sort());
+          for (const m of row.mapping) {
+            expect(Object.keys(m).sort()).toEqual(['finishKey', 'moduleKey', 'product', 'variant']);
+            expect(Object.keys(m.product).sort()).toEqual(['glb', 'id', 'mobileGlb', 'name', 'price', 'thumbnail']);
+          }
+        }
+        expect(JSON.stringify(res.body)).not.toMatch(/sku|stock|leadTimeDays|SKU-/i);
+        const mapped = res.body.systems.flatMap((row: { mapping: { product: { id: string } }[] }) => row.mapping.map((m) => m.product.id));
+        const members = ['laf-loveseat', 'armless-chair', 'raf-loveseat'].map((k) => sys.dove.get(k)!);
+        expect([...res.body.visibleProductIds].sort()).toEqual([...new Set([...members, ...mapped])].sort());
+        expect(res.body.visibleProductIds).toEqual(expect.arrayContaining(members));
+      });
+
+      it('a stored scene pinning a DRAFT system or a random uuid gets no systems; a foreign design reads like an unknown id', async () => {
+        flags.MODULAR_ENABLED = true;
+        const draft = await bagley();
+        const dove = productsOf(draft.dove);
+        const onDraft = await withToken((roomId) => sofaScene(roomId, draft.id, dove));
+        expect((await asOwner(onDraft).expect(200)).body.systems).toEqual([]);
+        const onRandom = await withToken((roomId) => sofaScene(roomId, randomUUID(), dove));
+        expect((await asOwner(onRandom).expect(200)).body.systems).toEqual([]);
+        const other = await registerUser(t);
+        users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } })).id);
+        const foreign = await asOwner({ id: onDraft.id, token: other.accessToken }).expect(404);
+        const unknown = await asOwner({ id: randomUUID(), token: other.accessToken }).expect(404);
+        expect(foreign.body).toEqual(unknown.body);
+      });
+
+      it('a HIDDEN system shows only the revisions up to published_rev; a scene without compositions has no systems', async () => {
+        flags.MODULAR_ENABLED = true;
+        const sys = await bagley({ active: true });
+        const d = await withToken((roomId) => sofaScene(roomId, sys.id, productsOf(sys.dove)));
+        await patch(sys.id, { contentVersion: await version(sys.id), status: 'HIDDEN' }).expect(200);
+        await revise(sys.id, 1).expect(201);
+        const res = await asOwner(d).expect(200);
+        expect(res.body.systems).toHaveLength(1);
+        expect(res.body.systems[0]).toMatchObject({ id: sys.id, status: 'HIDDEN', currentRev: 1 });
+        expect(Object.keys(res.body.systems[0].revisions)).toEqual(['1']);
+        const empty = await withToken();
+        expect((await asOwner(empty).expect(200)).body).toEqual({ systems: [], visibleProductIds: [] });
+      });
     });
 
     it('§6.1: /check with a guessed DRAFT or HIDDEN system id reads exactly like a random uuid', async () => {

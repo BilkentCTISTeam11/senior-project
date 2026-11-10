@@ -159,10 +159,11 @@ describe('CV3-03 ITEM_OVERLAP exemptions (§6.3 step 6) and the wall kind (m16)'
     expect(codes(room, lost)).toEqual(['ITEM_OVERLAP:WARNING', 'RUN_DETACHED:BLOCK:wall-missing', 'RUN_DETACHED:BLOCK:wall-missing']);
   });
 
-  it('a free shelf against a wall unit is a wall overlap; two free shelves are not checked', () => {
+  it('a free shelf against a wall unit is a wall overlap (BLOCK); two overlapping free shelves are too (task 63)', () => {
     const shelf = (id: string, x: number) => item(id, 'shelf', { wallIndex: 0, position: { x, y: 1.6, z: 0.125 } });
     const s = kitchen([member('u', 'w', 0, 'wall'), shelf('s1', 0.5)], [run('w', 'w0', { kind: 'WALL' })]);
-    expect(codes(room, s)).toEqual(['ITEM_OVERLAP:WARNING:wall']);
-    expect(codes(room, sceneOf([shelf('s1', 1), shelf('s2', 1.2)], []))).toEqual([]);
+    expect(codes(room, s)).toEqual(['ITEM_OVERLAP:BLOCK:wall']);
+    expect(codes(room, sceneOf([shelf('s1', 1), shelf('s2', 1.2)], []))).toEqual(['ITEM_OVERLAP:BLOCK:wall']);
+    expect(codes(room, sceneOf([shelf('s1', 1), shelf('s2', 2.5)], []))).toEqual([]);
   });
 });

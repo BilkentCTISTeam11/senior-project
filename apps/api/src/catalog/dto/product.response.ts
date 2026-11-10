@@ -1,8 +1,9 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FamilyAxis, FixtureType, OpeningSlideMode, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductCard, type ProductPage } from '../products.service';
 
@@ -20,6 +21,9 @@ export class SurfaceSpecResponse extends SurfaceSpecDto {
 }
 export class OpeningSpecResponse extends OpeningSpecDto {
   @ApiProperty({ type: String }) productId!: string;
+  /** CV2-16g1b-1a-i: response only (the vendor DTO refuses it). Optional so a payload from before the column parses; null = IN_FRAME clearance. */
+  @ApiPropertyOptional({ enum: OpeningSlideMode, enumName: 'OpeningSlideMode', nullable: true, description: 'SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.' })
+  slideMode?: OpeningSlideMode | null;
 }
 type CardImage = ProductCard['images'][number];
 type CardVendor = ProductCard['vendor'];
@@ -62,6 +66,7 @@ export class ProductCardFamilyResponse implements ProductCardFamily {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: Number, description: 'Visible picker members, this card product included.' }) memberCount!: number;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiPropertyOptional({ enum: ['ALL', 'EDITOR'], description: 'CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.' }) pickerScope!: 'ALL' | 'EDITOR';
   @ApiProperty({ type: Number }) priceMin!: number;
   @ApiProperty({ type: Number }) priceMax!: number;
   @ApiProperty({ type: FamilySwatchResponse, isArray: true, description: 'This card product first, then sort order, at most 6.' }) swatches!: FamilySwatchResponse[];
@@ -82,7 +87,14 @@ export class FamilyMemberResponse extends FamilySwatchResponse implements Family
 export class ProductFamilyDetailResponse implements ProductFamilyDetail {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiPropertyOptional({ enum: ['ALL', 'EDITOR'], description: 'CV2-04g: same value as the card family block.' }) pickerScope!: 'ALL' | 'EDITOR';
   @ApiProperty({ type: FamilyMemberResponse, isArray: true }) members!: FamilyMemberResponse[];
+}
+
+export class ProductModularResponse {
+  @ApiProperty({ type: String }) systemId!: string;
+  @ApiProperty({ type: String }) slug!: string;
+  @ApiProperty({ type: String, description: 'The system single name, shown as is in both locales.' }) name!: string;
 }
 
 export class ProductCardResponse implements ProductCard {
@@ -113,6 +125,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: ProductCategoryResponse }) category!: ProductCategoryResponse;
   @ApiProperty({ type: ProductCardFamilyResponse, nullable: true, description: 'Colour/material/size siblings; null without a family or with fewer than two visible members.' }) family!: ProductCardFamilyResponse | null;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }
 
 export class ProductFacetsResponse implements PageFacets {
@@ -171,6 +184,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;
@@ -185,6 +199,8 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
+  @ApiProperty({ type: String, isArray: true, description: 'Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only.' }) softHostGuests!: string[];
+  @ApiProperty({ type: Number, nullable: true, description: 'Task 63: seat height as a fraction of the model height; null = not a soft host.' }) softHostSeatFraction!: number | null;
   @ApiProperty({ type: Number, description: 'Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.' }) resolvedRecessDepth!: number;
   @ApiProperty({ type: Boolean, description: 'Current VALIDATED asset with an admitted rectangular depth inside its measured height.' }) recessEligible!: boolean;
   @ApiProperty({ type: String, enum: RECESS_PLACEMENT_REASONS, nullable: true, description: 'Why a requested recess is unusable; null for ordinary or valid.' }) recessPlacementReason!: RecessPlacementReason | null;
@@ -207,6 +223,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: String, nullable: true, description: 'Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it.' }) familyId!: string | null;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis', nullable: true }) familyAxis!: FamilyAxis | null;
   @ApiProperty({ type: Number, description: 'Visible picker members of the family; 0 without a family.' }) familyMemberCount!: number;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }
 
 export class ProductDetailImageResponse {
@@ -268,6 +285,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;
@@ -305,4 +323,5 @@ export class ProductDetailResponse {
   @ApiProperty({ type: ProductCardResponse, isArray: true })
   otherFromVendor!: ProductCardResponse[];
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }

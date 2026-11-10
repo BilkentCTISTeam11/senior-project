@@ -7,12 +7,15 @@ import { requireEmbeddedGlb } from './glb-budget.js';
 import { inspectionError } from './errors.js';
 import sharp from 'sharp';
 import {
+  byteCompare,
   DEFAULT_LIMITS,
+  isGlassMaterialName,
   sha256,
   safeRelativePath,
   type AssetFacts,
   type ImageFacts,
 } from '@keyif/catalog-manifest';
+import { getBounds } from '@gltf-transform/functions';
 import { readGlb, inspectGlb, computeBounds } from '../glb.js';
 
 export const DEFAULT_READ_CAP = DEFAULT_LIMITS.maxFileBytes + 1024 * 1024; // 5 MiB primary budget + bounded inspection margin
@@ -21,6 +24,16 @@ export interface InspectionOptions {
   hardReadCap?: number;
   maxInputPixels?: number;
   timeoutMs?: number;
+  /**
+   * CV2-16d1: also measure mesh/material names and the glass primitive count. Opening loader only: every other caller leaves it off, so
+   * the facts (and the record hashes built from them) of ABO/SAM/A09 inspections stay byte-identical.
+   */
+  names?: boolean;
+  /**
+   * CV2-16g1b: also measure the glTF nodes (real names, mesh, whether the transform is the identity, world bounds): `nodeFacts`. For a set with a node contract
+   * only (g1b); every other caller leaves it off so their facts stay byte-identical.
+   */
+  nodes?: boolean;
 }
 async function readUnderRootUnchecked(
   root: string,
@@ -103,6 +116,37 @@ function hasRasterMagic(bytes: Uint8Array): boolean {
       [0x57, 0x45, 0x42, 0x50].every((b, i) => bytes[i + 8] === b))
   );
 }
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+/** The nodes of a document: real names in file order, the mesh name, identity (a scene root without a transform) and the world bounds (zeros without a mesh). */
+function nodeFactsOf(
+  doc: Awaited<ReturnType<typeof readGlb>>,
+): NonNullable<AssetFacts['nodeFacts']> {
+  return doc
+    .getRoot()
+    .listNodes()
+    .map((node) => {
+      const mesh = node.getMesh();
+      const bounds = mesh ? getBounds(node) : { min: [0, 0, 0], max: [0, 0, 0] };
+      const t = node.getTranslation();
+      const r = node.getRotation();
+      const sc = node.getScale();
+      const identity =
+        node.getParentNode() === null &&
+        t.every((v) => v === 0) &&
+        r[0] === 0 &&
+        r[1] === 0 &&
+        r[2] === 0 &&
+        r[3] === 1 &&
+        sc.every((v) => v === 1);
+      return {
+        name: node.getName(),
+        mesh: mesh ? mesh.getName() : null,
+        identity,
+        min: bounds.min.map(round6) as [number, number, number],
+        max: bounds.max.map(round6) as [number, number, number],
+      };
+    });
+}
 export async function inspectModelInProcess(
   root: string,
   path: string,
@@ -145,6 +189,10 @@ export async function inspectModelBuffer(
     .getRoot()
     .listMeshes()
     .flatMap((mesh) => mesh.listPrimitives());
+  // CV2-16d1: names measured from the file (sorted, de-duplicated). Glass = a primitive whose MATERIAL name starts with `Glass`.
+  const names = (values: (string | null | undefined)[]) =>
+    [...new Set(values.filter((v): v is string => !!v))].sort(byteCompare);
+  const primitiveMaterialNames = names(primitives.map((p) => p.getMaterial()?.getName()));
   return {
     path,
     sha256: sha256(buffer),
@@ -163,6 +211,27 @@ export async function inspectModelBuffer(
     },
     bounds: computeBounds(doc),
     origin: 'measured_bounds',
+    ...(options.names
+      ? {
+          meshNames: names(
+            doc
+              .getRoot()
+              .listMeshes()
+              .map((m) => m.getName()),
+          ),
+          materialNames: names(
+            doc
+              .getRoot()
+              .listMaterials()
+              .map((m) => m.getName()),
+          ),
+          primitiveMaterialNames,
+          glassPrimitiveCount: primitives.filter((p) =>
+            isGlassMaterialName(p.getMaterial()?.getName() ?? ''),
+          ).length,
+        }
+      : {}),
+    ...(options.nodes ? { nodeFacts: nodeFactsOf(doc) } : {}),
   };
 }
 export async function inspectImageInProcess(

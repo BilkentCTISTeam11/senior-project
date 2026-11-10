@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  itemDims, roomOpenings, solveLayout,
+  itemDims, openingHoleOf, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -1017,7 +1017,7 @@ export class ProposalPipeline {
           good = row.currentValidatedAsset?.version === c.assetVersion;
           const opening = pick.slot.openingId ? openings.get(pick.slot.openingId) : undefined;
           if (good && pick.slot.openingId) {
-            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits({ width: row.width, height: row.height }, opening);
+            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits(openingHoleOf(row.opening, row), opening);
           }
         }
         if (good && c.kind === 'SURFACE') {

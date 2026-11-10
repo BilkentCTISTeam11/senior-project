@@ -37,6 +37,10 @@ interface Props {
    * backdrop). It keeps its own height (half, draggable) and leaves the store's sheet height to the sheet underneath.
    */
   stacked?: boolean;
+  /** Id of the dialog element (task 59: the status button's `aria-controls`). */
+  id?: string;
+  /** Task 59: focus moves to the title heading instead of the dialog box when the panel opens. */
+  focusTitle?: boolean;
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -65,7 +69,7 @@ const layoutHeightOf = (root: HTMLElement | null) =>
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -81,6 +85,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   const dragSurface = useRef<HTMLDivElement>(null);
   const safeProbe = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 0));
   const [natural, setNatural] = useState(0);
   // Small ends at the bottom of the title row (no tabs or content peek), plus the bottom safe area.
@@ -99,13 +104,13 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
     const others = stacked
       ? [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((d) => d !== self && !d.contains(self) && !d.hasAttribute('inert'))
       : [];
-    self?.focus();
+    (focusTitle ? heading.current : self)?.focus();
     for (const d of others) d.setAttribute('inert', '');
     return () => {
       for (const d of others) d.removeAttribute('inert');
       if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
-    // Mount only: `stacked` never changes for one sheet.
+    // Mount only: `stacked` and `focusTitle` never change for one sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const trapTab = (event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
@@ -366,6 +371,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
   return (
     <div
       ref={dialog}
+      id={id}
       tabIndex={-1}
       role="dialog"
       aria-modal={stacked ? true : false}
@@ -440,7 +446,13 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
               </div>
             )}
             <div className="flex items-center gap-2 px-5 pb-2 pt-3 md:pt-5">
-              <h2 className="flex-1 text-[17px] font-semibold">{title}</h2>
+              <h2
+                ref={heading}
+                tabIndex={focusTitle ? -1 : undefined}
+                className="flex-1 text-[17px] font-semibold outline-none"
+              >
+                {title}
+              </h2>
               <button
                 type="button"
                 onClick={onClose}

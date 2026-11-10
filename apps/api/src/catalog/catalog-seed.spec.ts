@@ -9,6 +9,7 @@ import {
   seedPlacementRules,
   validateCatalog,
 } from '../../prisma/seed/catalog';
+import { EDITOR_ONLY_FAMILY_CATEGORIES } from './product-families';
 
 type Catalog = Parameters<typeof validateCatalog>[0];
 function fixture(): Catalog {
@@ -18,6 +19,14 @@ function fixture(): Catalog {
 }
 
 describe('catalog seed validation', () => {
+  it('lists every editor-only family category slug in the category tree (a rename fails here, not silently in the pickers)', () => {
+    const slugs = new Set(fixture().categories.map((c) => c.slug));
+    expect(EDITOR_ONLY_FAMILY_CATEGORIES.length).toBeGreaterThan(0);
+    for (const slug of ['spot', 'kapi', 'pencere', 'perde'])
+      expect(EDITOR_ONLY_FAMILY_CATEGORIES).toContain(slug);
+    for (const slug of EDITOR_ONLY_FAMILY_CATEGORIES) expect(slugs.has(slug), slug).toBe(true);
+  });
+
   it('accepts the canonical tree and derives its English names', () => {
     const catalog = fixture();
     expect(() => validateCatalog(catalog)).not.toThrow();
@@ -187,6 +196,9 @@ describe('category seed upsert', () => {
           defaultFixture: 'NONE',
           allowedAnchors: ['FLOOR'],
           carriesItems: false,
+          // Task 63: a sofa is a frozen soft host (cushions at the seat plane).
+          softHostGuests: ['kirlent'],
+          softHostSeatFraction: 0.5,
         },
       ],
       skipDuplicates: true,

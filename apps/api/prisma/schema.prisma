@@ -444,6 +444,11 @@ enum RoomType {
   OUTDOOR
   OFFICE
   RETAIL
+  HOSPITALITY
+  GYM
+  CLINIC
+  SCHOOL
+  WAREHOUSE
 }
 
 model Category {
@@ -527,6 +532,10 @@ model CategoryPlacementRule {
   defaultRecessDepth Float?   @map("default_recess_depth")
   /// CV2-09a1: may host recessed guests; independent of carriesItems.
   acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
+  /// Task 63: guest category slugs a FLOOR host of this category accepts although carriesItems is false (cushions on a sofa or bed).
+  softHostGuests     String[] @default([]) @map("soft_host_guests")
+  /// Task 63: the seat plane as a fraction (0.05..0.95) of the model height; null = not a soft host.
+  softHostSeatFraction Float? @map("soft_host_seat_fraction")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -629,6 +638,13 @@ enum OpeningOperation {
   FIXED
   TILT_TURN
 }
+/// CV2-16g1b-1a-i: how a SLIDING product moves (importer-only). SURFACE = barn leaf on a wall rail (overhangs its hole), POCKET =
+/// slides into the wall, IN_FRAME = sliding unit in its own frame. NULL on a SLIDING row = IN_FRAME clearance, as before.
+enum OpeningSlideMode {
+  SURFACE
+  POCKET
+  IN_FRAME
+}
 model ProductSurfaceSpec {
   productId String @id @map("product_id")
   targets SurfaceTarget[]
@@ -651,8 +667,50 @@ model ProductOpeningSpec {
   productId String @id @map("product_id")
   openingType OpeningProductType @map("opening_type")
   operation OpeningOperation
+  /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
+  /// clearWidth/clearHeight are the HOLE size for slideMode SURFACE only (read through the engine's openingHoleOf, CHECK
+  /// opening_spec_surface_hole requires both); for every other row they are display and sort only.
+  clearWidth Float? @map("clear_width")
+  clearHeight Float? @map("clear_height")
+  sillHeight Float? @map("sill_height")
+  /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
+  slideDepth Float? @map("slide_depth")
+  stackHint String? @map("stack_hint")
+  /// CV2-16g1b-1a-i: SLIDING only (CHECK opening_spec_slide_mode_sliding_only), written by the importer, never by vendors.
+  slideMode OpeningSlideMode? @map("slide_mode")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
+}
+/// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
+enum ParamPriceUnit {
+  PIECE
+  METRE
+  M2
+  SLICE
+}
+/// CV2-16e0b: the host kinds a stretchable product may bind to (the `PlacedItem.host` kinds).
+enum ParamHostKind {
+  RAIL
+  OPENING
+  WALL
+}
+/// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
+/// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
+/// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
+/// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
+model ProductParamSpec {
+  productId   String         @id @map("product_id")
+  axes        Json
+  openEnabled Boolean        @default(false) @map("open_enabled")
+  priceUnit   ParamPriceUnit @default(PIECE) @map("price_unit")
+  basePrice   Decimal        @default(0) @map("base_price") @db.Decimal(12, 2)
+  minBillable Float          @default(0) @map("min_billable")
+  hostKinds   ParamHostKind[] @map("host_kinds")
+  kit         Json?
+  maxSlices   Int            @default(64) @map("max_slices")
+  revision    Int            @default(1)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_param_specs")
 }
 model Product {
   id           String        @id @default(uuid(7))
@@ -717,6 +775,8 @@ model Product {
   kind ProductKind @default(OBJECT)
   surface ProductSurfaceSpec?
   opening ProductOpeningSpec?
+  /// CV2-16e0b: the stretch spec (OBJECT only).
+  paramSpec ProductParamSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])

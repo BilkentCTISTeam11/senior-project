@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { loginWithRetry, skipOrFail, tokenOrThrow } from './modularAuth';
 
 /**
  * MOD-2 §8: the admin authoring of a modular system, end to end in the browser. Needs the fixture of
@@ -35,21 +36,8 @@ const PRESETS = [
 ];
 const STONE_PRODUCT = 'Armless Chair, Stone';
 
-/** Tokens are cached per email: the login route is rate-limited and the four runs would otherwise log in eight times. */
-const tokens = new Map<string, string>();
-async function login(request: APIRequestContext, email: string, password: string): Promise<string | null> {
-  const cached = tokens.get(email);
-  if (cached) return cached;
-  const res = await request.post('/api/v1/auth/login', { data: { email, password } });
-  if (!res.ok()) return null;
-  const token = ((await res.json()) as { accessToken: string }).accessToken;
-  tokens.set(email, token);
-  return token;
-}
 async function tokenOf(request: APIRequestContext, email: string): Promise<string> {
-  const token = await login(request, email, passwordOf(email));
-  expect(token, `login of ${email}`).not.toBeNull();
-  return token!;
+  return tokenOrThrow(request, email, passwordOf(email));
 }
 
 /** Sign in as a staff user (the same way the app stores a session) and open `path`. */
@@ -68,7 +56,12 @@ test.describe.configure({ mode: 'serial' });
 let systemId = '';
 
 test.beforeAll(async ({ request }) => {
-  test.skip(!(await login(request, ANALYST_EMAIL, ANALYST_PASSWORD)), 'modular fixture missing: run apps/web/e2e/fixtures/modular-bagley.sql on the e2e database');
+  // A throttled login is retried for up to 90 s (modularAuth.ts), longer than the default hook timeout.
+  test.setTimeout(150_000);
+  const analyst = await loginWithRetry(request, ANALYST_EMAIL, ANALYST_PASSWORD);
+  // Every login of the tests happens here, under the long hook timeout: a throttled login retries instead of eating a test's 30 s.
+  if (analyst.ok) await tokenOrThrow(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+  if (!analyst.ok) skipOrFail('modular fixture missing: run apps/web/e2e/fixtures/modular-bagley.sql on the e2e database');
 });
 
 test('creates a system, authors modules in the form, saves two revisions, maps Dove, validates and publishes', async ({ page, request }, info) => {

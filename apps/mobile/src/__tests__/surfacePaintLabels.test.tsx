@@ -107,5 +107,6 @@ describe('CV2-16b1a default catalogue listing', () => {
   it("lets the caller's kind win", () => {
     expect(listingQuery({ kind: 'SURFACE' }, 1)).toMatchObject({ kind: 'SURFACE' });
     expect(listingQuery({ kind: 'OBJECT', category: 'boya' }, 1)).toMatchObject({ kind: 'OBJECT' });
+    expect(listingQuery({ city: 'Ankara' }, 1)).toMatchObject({ city: 'Ankara' });
   });
 });

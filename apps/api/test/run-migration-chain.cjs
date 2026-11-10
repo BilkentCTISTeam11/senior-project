@@ -132,6 +132,18 @@ function resolveBase() {
   try { return git(['rev-parse', '--verify', '--quiet', `${wanted}^{commit}`]).trim(); } catch { return null; }
 }
 
+/** The enum labels of RoomType in storage order (appended values sort last; CV2-22 M1 adds five after RETAIL). */
+async function roomTypeLabels(client) {
+  const { rows } = await client.query(`SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'RoomType' ORDER BY e.enumsortorder`);
+  return rows.map((r) => r.label);
+}
+/** The labels `schema.prisma` declares for RoomType, in order (S4 compares the migrated enum with it too; this names the order). */
+function schemaRoomTypeLabels() {
+  const body = /enum RoomType \{([^}]*)\}/.exec(readFileSync(headSchema, 'utf8'));
+  if (!body) throw new Error('enum RoomType not found in schema.prisma');
+  return body[1].split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
 // ───────────────────────────────────────── S1
 async function s1() {
   const name = await createScratch();
@@ -141,9 +153,12 @@ async function s1() {
     const { rows } = await client.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL');
     const dirs = directoriesOf(headMigrations);
     if (rows[0].n !== dirs.length) throw new Error(`${rows[0].n} migrations applied, ${dirs.length} directories`);
+    // CV2-22 M1: RoomType holds the schema labels in order (13 base labels, then the five appended after RETAIL).
+    const labels = await roomTypeLabels(client);
+    if (JSON.stringify(labels) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma: ${labels.join(',')}`);
   } finally { await client.end(); }
   assertStatusClean(name, headMigrations);
-  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations`);
+  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations, RoomType ${schemaRoomTypeLabels().length} labels in schema order`);
   return name;
 }
 
@@ -172,8 +187,10 @@ async function s2(base) {
   deploy(name, baseMigrations);
   const client = await connect(name);
   let before;
+  let baseRoomTypes;
   const baseCols = {};
   try {
+    baseRoomTypes = await roomTypeLabels(client);
     await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
     before = {};
     for (const [table, key] of FINGERPRINT_TABLES) {
@@ -192,11 +209,15 @@ async function s2(base) {
     const kinds = (await after.query(`SELECT id, kind::text AS kind FROM products WHERE id LIKE 'chain-%' ORDER BY id`)).rows;
     if (!kinds.find((r) => r.id === 'chain-obj' && r.kind === 'OBJECT')) throw new Error('chain-obj lost its kind');
     if (baseCols.product_surface_specs && !kinds.find((r) => r.id === 'chain-surf' && r.kind === 'SURFACE')) throw new Error('chain-surf lost its kind');
+    // The base labels keep their order and position; head only appends (CV2-22 M1: 13 -> 18).
+    const headRoomTypes = await roomTypeLabels(after);
+    if (JSON.stringify(headRoomTypes.slice(0, baseRoomTypes.length)) !== JSON.stringify(baseRoomTypes)) throw new Error(`RoomType base labels moved: ${baseRoomTypes.join(',')} -> ${headRoomTypes.join(',')}`);
+    if (JSON.stringify(headRoomTypes) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma after the head deploy: ${headRoomTypes.join(',')}`);
     const history = (await after.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')).rows[0].n;
     if (history !== directoriesOf(headMigrations).length) throw new Error(`${history} applied migrations after the head deploy`);
   } finally { await after.end(); }
   assertStatusClean(name, headMigrations);
-  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged`);
+  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged, RoomType ${baseRoomTypes.length} -> ${schemaRoomTypeLabels().length} labels`);
   return name;
 }
 
@@ -290,6 +311,42 @@ async function s3(name) {
     await refused('3D asset on a SURFACE', ["INSERT INTO assets_3d (id, product_id, tier, source_format, updated_at) VALUES ('chain-a1', 'chain-surf', 'TIER3_VENDOR_SCAN', 'GLB', now())"], 'assets_3d_object_parent');
     await refused('model request on a SURFACE', ["INSERT INTO model_requests (id, vendor_id, product_id, photos, updated_at) VALUES ('chain-mr1', 'chain-vendor', 'chain-surf', '[]'::jsonb, now())"], 'model_requests_object_parent');
     await refused('opening spec on a SURFACE', ["INSERT INTO product_opening_specs (product_id, opening_type, operation) VALUES ('chain-surf', 'DOOR', 'FIXED')"], 'product_opening_spec_object_only');
+    // CV2-16d0a: the five opening-spec columns (chain-door is a DOOR / SINGLE_LEAF OBJECT; every row below rolls back on refusal)
+    const OSET = (set) => `UPDATE product_opening_specs SET ${set} WHERE product_id = 'chain-door'`;
+    await refused('clear width 0', [OSET('clear_width = 0')], 'opening_spec_ranges');
+    await refused('clear height negative', [OSET('clear_height = -1')], 'opening_spec_ranges');
+    await refused('sill negative', [OSET("opening_type = 'WINDOW', sill_height = -0.1")], 'opening_spec_ranges');
+    await refused('DOOR with a sill', [OSET('sill_height = 0.9')], 'opening_spec_door_sill');
+    await refused('slide depth on SINGLE_LEAF', [OSET('slide_depth = 0.1')], 'opening_spec_sliding_only');
+    await refused('stack hint on SINGLE_LEAF', [OSET("stack_hint = 'LEFT'")], 'opening_spec_sliding_only');
+    await refused('SLIDING slide depth over 0.30', [OSET('operation = \'SLIDING\', slide_depth = 0.31')], 'opening_spec_ranges');
+    await refused('SLIDING slide depth 0', [OSET('operation = \'SLIDING\', slide_depth = 0')], 'opening_spec_ranges');
+    await refused('SLIDING stack hint outside LEFT/RIGHT', [OSET("operation = 'SLIDING', stack_hint = 'UP'")], 'opening_spec_stack_hint');
+    await accepted('DOOR sill 0 with clear size', [OSET('sill_height = 0, clear_width = 0.9, clear_height = 2.1')]);
+    await accepted('SLIDING with depth and stack hint', [OSET("operation = 'SLIDING', slide_depth = 0.12, stack_hint = 'RIGHT'")]);
+    await refused('back to SINGLE_LEAF keeping the slide columns', [OSET("operation = 'SINGLE_LEAF'")], 'opening_spec_sliding_only');
+    await accepted('back to SINGLE_LEAF clearing them', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL")]);
+    // CV2-16g1b-1a-i: slide_mode (nullable enum, SLIDING only, SURFACE needs the hole size); the content-touch trigger watches it.
+    await refused('slide mode on SINGLE_LEAF', [OSET("slide_mode = 'POCKET'")], 'opening_spec_slide_mode_sliding_only');
+    await refused('slide mode outside the enum', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'BARN'")], 'invalid input value for enum');
+    await refused('SURFACE without a clear width', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_width = NULL")], 'opening_spec_surface_hole');
+    await refused('SURFACE without a clear height', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_height = NULL")], 'opening_spec_surface_hole');
+    await refused('clearing the hole of a SURFACE row', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE'"), OSET('clear_width = NULL')], 'opening_spec_surface_hole');
+    await accepted('SURFACE with a hole', [OSET("operation = 'SLIDING', slide_depth = 0.1, stack_hint = 'LEFT', slide_mode = 'SURFACE', clear_width = 0.9, clear_height = 2.1")]);
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const m0 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m1 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m2 = await dv();
+      if (m1 !== m0 + 1) throw new Error(`a slide_mode change bumped the content version by ${m1 - m0}, expected 1`);
+      if (m2 !== m1) throw new Error('a no-op slide_mode update bumped the content version');
+      count += 2;
+    }
+    await accepted('POCKET and IN_FRAME need no hole', [OSET("slide_mode = 'POCKET', clear_width = NULL, clear_height = NULL")]);
+    await accepted('back to SINGLE_LEAF clearing the slide columns and the mode', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL, slide_mode = NULL, clear_width = 0.9, clear_height = 2.1")]);
+    await accepted('WINDOW row with a sill (no door rule)', ["UPDATE product_opening_specs SET opening_type = 'WINDOW', sill_height = 0.9 WHERE product_id = 'chain-door'", OSET("opening_type = 'DOOR', sill_height = 0")]);
     // commercial shape and dimensions
     for (const [label, set] of [['stock', 'stock = 3'], ['min stock', 'min_stock = 1'], ['lead time', 'lead_time_days = 5'], ['currency', "currency = 'EUR'"], ['negative price', 'price = -1']])
       await refused(`SURFACE ${label}`, [`UPDATE products SET ${set} WHERE id = 'chain-surf'`], 'products_surface_commercial');
@@ -347,6 +404,29 @@ async function s3(name) {
       ...OCLEAN('chain-spot-d'),
     ]);
     await refused('size family of a surface source', [OBATCH, PRODUCT('chain-spot-e', 'OBJECT'), OSOURCE('renoda-blender:spot-e', 'chain-spot-e'), ...FAMILY('e', 'renoda-paint', 'renoda-blender:spot-e', 'chain-spot-e')], 'catalog_source_families_source_check');
+    // CV2-16g1a (20261108120000): catalog_source_families also accepts renoda-fixture (the door size families, on their anchor's source
+    // product); every other source is still refused, and the CHECK keeps its name and its single {source} conkey.
+    const FKEY = `renoda-fixture:family:${'b'.repeat(32)}`;
+    const FSOURCE = (pid) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp-${pid}', 'chain-obatch', 'renoda-fixture', '${FKEY}', '${pid}')`;
+    await accepted('renoda-fixture size family on its anchor', [
+      OBATCH,
+      PRODUCT('chain-door-f', 'OBJECT'),
+      FSOURCE('chain-door-f'),
+      ...FAMILY('f', 'renoda-fixture', FKEY, 'chain-door-f'),
+      "DELETE FROM catalog_source_families WHERE id = 'chain-sf-f'",
+      "DELETE FROM product_families WHERE id = 'chain-fam-f'",
+      ...OCLEAN('chain-door-f'),
+    ]);
+    await refused('size family of an ambientcg source', [OBATCH, PRODUCT('chain-door-g', 'OBJECT'), FSOURCE('chain-door-g'), ...FAMILY('g', 'ambientcg', FKEY, 'chain-door-g')], 'catalog_source_families_source_check');
+    await refused('size family of a renoda-paint source (after 20261108120000)', [OBATCH, PRODUCT('chain-door-h', 'OBJECT'), FSOURCE('chain-door-h'), ...FAMILY('h', 'renoda-paint', FKEY, 'chain-door-h')], 'catalog_source_families_source_check');
+    {
+      const def = await client.query("SELECT c.conname, pg_get_constraintdef(c.oid) AS def, (SELECT array_agg(a.attname::text) FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)) AS cols FROM pg_constraint c WHERE c.conrelid = 'catalog_source_families'::regclass AND c.contype = 'c'");
+      const rows = def.rows;
+      if (rows.length !== 1 || rows[0].conname !== 'catalog_source_families_source_check' || JSON.stringify(rows[0].cols) !== '["source"]'
+        || !/renoda-fixture/.test(rows[0].def) || !/renoda-blender/.test(rows[0].def) || !/'abo'/.test(rows[0].def))
+        throw new Error('S3: catalog_source_families_source_check is not the single {source} CHECK allowing abo, renoda-blender and renoda-fixture: ' + JSON.stringify(rows));
+      console.log('ok    S3 catalog_source_families_source_check (conkey {source}) allows abo, renoda-blender, renoda-fixture');
+    }
     await accepted('remove the M5 batch again', ["DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
     await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0
@@ -365,6 +445,17 @@ async function s3(name) {
     if (v2 !== v1 + 2) throw new Error(`spec + product update bumped the content version by ${v2 - v1}, expected 2`);
     if (v3 !== v2) throw new Error('a no-op spec update bumped the content version');
     count += 3;
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const d0 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d1 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d2 = await dv();
+      if (d1 !== d0 + 1) throw new Error(`opening spec update bumped the content version by ${d1 - d0}, expected 1`);
+      if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
+      count += 2;
+    }
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }

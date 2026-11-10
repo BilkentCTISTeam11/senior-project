@@ -258,7 +258,7 @@
     "code": "kenney-cabinet",
     "name": "Cabinet",
     "file": "cabinet.glb",
-    "categorySlug": "depolama",
+    "categorySlug": "dolap",
     "captureKeys": [
       "storage.cabinet"
     ],

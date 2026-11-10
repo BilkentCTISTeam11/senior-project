@@ -12,7 +12,7 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { useSession } from '../../auth/session';
 import i18next from '../../i18n';
 import { WEB_URL } from '../../config';
-import { createWebViewTrust, editorLinkQuery, isNewRoomFlag, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
+import { createWebViewTrust, editorLinkQuery, isNewRoomFlag, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, validCompose, placementAmp, originOf, type HostToWeb } from '../../editor/bridge';
 import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
 import { useEditorBridge } from '../../editor/useEditorBridge';
 import { colors } from '../../theme';
@@ -26,21 +26,23 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId, place: rawPlace, panel: rawPanel, focus: rawFocus, newRoom: rawNewRoom } = useLocalSearchParams<{ designId: string; place?: string; panel?: string; focus?: string; newRoom?: string }>();
+  const { designId, place: rawPlace, compose: rawCompose, panel: rawPanel, focus: rawFocus, newRoom: rawNewRoom } = useLocalSearchParams<{ designId: string; place?: string; compose?: string; panel?: string; focus?: string; newRoom?: string }>();
   const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
+  // MOD-4: the configured group draft rides along with `place`; the web editor decodes and validates it.
+  const compose = place ? validCompose(rawCompose) : undefined;
   // CV2-16c2: a room just created from a template or the configurator; kept through login and every WebView reload.
   const newRoom = isNewRoomFlag(rawNewRoom);
   const panel = isValidEditorPanel(rawPanel) ? rawPanel : undefined;
   const focus = isValidDesignId(rawFocus) ? rawFocus : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${`${newRoom ? '&newRoom=1' : ''}${place ? `&place=${place}` : ''}${editorLinkQuery({ panel, focus })}`.replace(/^&/, '?')}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${`${newRoom ? '&newRoom=1' : ''}${placementAmp(place, compose)}${editorLinkQuery({ panel, focus })}`.replace(/^&/, '?')}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
-  return <EditorWebView panel={panel} focus={focus} place={place} newRoom={newRoom} designId={designId} booting={status === 'booting'} />;
+  return <EditorWebView panel={panel} focus={focus} place={place} compose={compose} newRoom={newRoom} designId={designId} booting={status === 'booting'} />;
 }
 
-function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { designId: string; booting: boolean; place?: string; newRoom?: boolean } & EditorLinkOptions) {
+function EditorWebView({ designId, booting, place, compose, newRoom, panel, focus }: { designId: string; booting: boolean; place?: string; compose?: string; newRoom?: boolean } & EditorLinkOptions) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
@@ -111,7 +113,7 @@ function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { de
     {token && !error && <WebView
       key={mount}
       ref={webRef}
-      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place, newRoom, panel, focus }) }}
+      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place, compose, newRoom, panel, focus }) }}
       injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}
@@ -127,6 +129,12 @@ function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { de
       overScrollMode="never"
       contentInsetAdjustmentBehavior="never"
       setBuiltInZoomControls={false}
+      // Task 65: no native text selection loupe, link preview or phone/address detection on the editor surface.
+      // Page zoom itself is locked by the web page (useEditorGestureLock); `textInteractionEnabled` must be
+      // confirmed on a device to still allow typing in the catalogue search and number fields.
+      textInteractionEnabled={false}
+      allowsLinkPreview={false}
+      dataDetectorTypes="none"
       webviewDebuggingEnabled={__DEV__}
       onLoadStart={() => { trust.current.reset(); resetReady(); setLoadedAt(null); }}
       onLoadEnd={(event) => {

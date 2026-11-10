@@ -11,24 +11,7 @@
 const down = new Set<number>();
 let multi = false;
 let installed = false;
-
-/**
- * CV3-05a §6.4 (M2): what a second finger does to a run drag in progress. It runs here, in the window's capture phase,
- * before the orbit controls' own listener sees that finger: the drag is cancelled and the controls re-enabled at once,
- * so they register both fingers of the pinch.
- */
-let secondFinger: (() => void) | null = null;
-/**
- * Registers the (single) second-finger handler and returns its disposer. The disposer clears the registration only
- * while it is still this handler's: a press that ends late must not drop the handler a newer press registered (review
- * MJ3: a stale handler once re-enabled the controls and cancelled another gesture's hold).
- */
-export function onSecondFinger(handler: () => void): () => void {
-  secondFinger = handler;
-  return () => {
-    if (secondFinger === handler) secondFinger = null;
-  };
-}
+const secondFingerListeners = new Set<(e: PointerEvent) => void>();
 
 const onDown = (e: PointerEvent) => {
   if (e.pointerType !== 'touch') return;
@@ -39,9 +22,9 @@ const onDown = (e: PointerEvent) => {
   down.add(e.pointerId);
   if (down.size > 1) {
     multi = true;
-    const handler = secondFinger;
-    secondFinger = null;
-    handler?.();
+    // Task 65 (B3): a second finger may land on empty canvas, where no item handler runs; whoever owns a pending or active
+    // drag hears it here, in the capture phase, before the orbit controls see the same event.
+    for (const listener of [...secondFingerListeners]) listener(e);
   }
 };
 const onUp = (e: PointerEvent) => {
@@ -58,10 +41,25 @@ export function watchTouchGesture(target: Pick<Window, 'addEventListener'> = win
 
 export const isMultiTouchGesture = (): boolean => multi;
 
+/** Whether this touch pointer is down right now (as far as the window has seen). */
+export const isTouchDown = (pointerId: number): boolean => down.has(pointerId);
+
+/**
+ * Task 65 (B3) + CV3-05a §6.4 (M2): `listener` runs at the pointerdown of every further finger of a gesture (a touch pointerdown while another touch
+ * is already down), in the window capture phase. Installs the tracker on first use. Returns the unsubscribe. The run drag
+ * (CV3-05a) cancels itself here, before the orbit controls see the finger; the disposer only removes this very listener, so a
+ * press that ends late cannot drop the one a newer press registered (review MJ3).
+ */
+export function onSecondFinger(listener: (e: PointerEvent) => void, target: Pick<Window, 'addEventListener'> = window): () => void {
+  watchTouchGesture(target);
+  secondFingerListeners.add(listener);
+  return () => void secondFingerListeners.delete(listener);
+}
+
 /** Tests only: forget every pointer and the listener. */
 export function resetTouchGestureForTests(): void {
-  secondFinger = null;
   down.clear();
   multi = false;
   installed = false;
+  secondFingerListeners.clear();
 }

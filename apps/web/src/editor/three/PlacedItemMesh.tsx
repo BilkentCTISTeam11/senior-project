@@ -4,7 +4,7 @@ import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -58,6 +58,12 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
+import { GroupToolbar } from '../GroupToolbar';
+import { GuestToolbarButtons } from '../GuestToolbarButtons';
+import { createSlideRig, type SlideRig } from './slidingProduct';
+import { useOpenProgress } from './useOpenProgress';
+import { type SlideMode } from '@keyif/scene-engine';
+export { ToolbarButton };
 import { DropInput } from './DropInput';
 import { trackPointer } from './handleDrag';
 import {
@@ -83,9 +89,20 @@ import {
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, itemWallOf, RUN_LOCKED, runFade, runLockNotice } from '../runs';
-import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
-import { RUN_TAP_SLOP_PX, useRunMemberGesture } from './useRunMemberGesture';
+import { isMultiTouchGesture, onSecondFinger } from './touchGesture';
+import { useRunMemberGesture } from './useRunMemberGesture';
+import {
+  DRAG_SLOP_PX,
+  touchCancel,
+  touchDown,
+  touchMove,
+  touchSecondFinger,
+  touchUp,
+  type TouchArbEffect,
+  type TouchArbState,
+} from './touchArbitration';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
+import { wallHasRoomFor } from '../wallSpans';
 
 interface Props {
   item: PlacedItem;
@@ -303,6 +320,8 @@ export function SelectedItemToolbar() {
   const memberVisible = useEditorStore((s) => selectionToolbarVisible({ ...s, sheet: s.sheet === 'kitchen' ? null : s.sheet }));
   if (!item || !product || kitchenModule) return null;
   if (member) return memberVisible ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
+  // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
+  if (item.compositionId !== undefined && visible) return <GroupToolbar key={item.id} item={item} />;
   return visible ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
 }
 
@@ -338,6 +357,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const locked = isRunLocked(scene, item.id);
   // CV3-05a m16: with run editing on, a member points to the Mutfak tool; the flag-off text stays delete-only.
   const lockNotice = useEditorStore((s) => runLockNotice(s.scene, item.id, s.runEditingEnabled()));
+  // MOD-3 §3.2: a modular group member keeps only what its group allows (turn, variant = its finishes, delete); a duplicate,
+  // a replacement and the mount switch are "Grubu yapılandır" (the store refuses them too; the group toolbar is the UI's).
+  const member = item.compositionId !== undefined;
   const lightOn = scene ? fixtureOn(scene, item) : true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
@@ -401,7 +423,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         <SpotRecessInput item={item} product={product} scene={scene} />
       )}
       {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
-      {!locked && <MountSwitch item={item} product={product} />}
+      {!locked && !member && <MountSwitch item={item} product={product} />}
       {item.anchor === 'SURFACE' && (
         <ToolbarButton
           large
@@ -420,7 +442,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         ref={duplicateButton}
         label={t('editor.duplicate')}
         // Merge with CV3: a run member or slot guest, or a configured module, is not duplicated (`duplicateItem` refuses it).
-        unavailable={locked ? t(RUN_LOCKED) : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined}
+        unavailable={
+          locked ? t(RUN_LOCKED) : member ? t('editor.modular.configureGroup') : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined
+        }
         onClick={() => {
           const result = duplicateItem(item.id);
           // The toolbar remounts for the selected copy; keep keyboard focus on its Duplicate button.
@@ -431,7 +455,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       </ToolbarButton>
       <ToolbarButton
         label={t('editor.replace')}
-        unavailable={locked ? t(lockNotice ?? RUN_LOCKED) : undefined}
+        unavailable={locked ? t(lockNotice ?? RUN_LOCKED) : member ? t('editor.modular.configureGroup') : undefined}
         onClick={() => (locked ? useEditorStore.setState({ placementNotice: lockNotice ?? RUN_LOCKED }) : startReplace(item.id))}
       >
         <Repeat2 className="size-4" />
@@ -439,6 +463,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>
+      {/* Task 66-A: "Üzerindekiler" on a host, "Taşıyıcı" on a guest. */}
+      <GuestToolbarButtons item={item} product={product} locked={locked} />
       {/* Owner (test 58.2): the same X ("Seçimi bırak") as on the door/wall/floor toolbar. */}
       <DeselectButton cornerOnPhone />
     </FloatingSelectionToolbar>
@@ -508,7 +534,7 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
             event.currentTarget.blur();
           }
         }}
-        className="w-11 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="w-11 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span aria-hidden="true" className="text-xs">
         °
@@ -582,7 +608,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
             event.currentTarget.blur();
           }
         }}
-        className="w-12 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="w-12 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span aria-hidden="true" className="text-xs">
         cm
@@ -644,7 +670,7 @@ function SpotAngleInput({ item, scene }: { item: PlacedItem; scene: SceneDocumen
             event.currentTarget.blur();
           }
         }}
-        className="w-11 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="w-11 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span aria-hidden="true" className="text-xs">
         °
@@ -719,7 +745,7 @@ function SpotRecessInput({
             event.currentTarget.blur();
           }
         }}
-        className="w-10 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="w-10 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span aria-hidden="true" className="text-xs">
         cm
@@ -766,6 +792,11 @@ function variantColour(p: Props): string | null {
 export interface ModelGlass {
   /** Union bounds (x, y) of the glass meshes in the model's parent frame, or null without glass. */
   bounds: { minX: number; maxX: number; minY: number; maxY: number } | null;
+  /**
+   * CV2-16g1b-1b-render: how far (m) a sliding IN_FRAME model's `Slide_*` parts move when open, only for such a model that has glass (a sürme: its
+   * fixed pane stays glazed and the strip the moving pane leaves is clear). The daylight scale reads it (`openGlazedShare`).
+   */
+  slideTravel?: number;
 }
 
 function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlass {
@@ -804,6 +835,7 @@ export function Model({
   onUnsupported,
   castShadows = true,
   onGlass,
+  slide,
 }: {
   url: string;
   variantValue: string | null;
@@ -826,8 +858,16 @@ export function Model({
    * placed in (null bounds without glass), and null again once it unloads.
    */
   onGlass?: (glass: ModelGlass | null) => void;
+  /**
+   * CV2-16g1b-1b-render: a sliding door product's moving parts. The `Slide_*` nodes of the model move `travel` along -x when `open` (a 300 ms
+   * `useOpenProgress` animation); without such nodes SURFACE and POCKET move the whole model and IN_FRAME stays closed. Absent for every other model,
+   * which then renders exactly as before.
+   */
+  slide?: { mode: SlideMode; travel: number; open: boolean };
 }) {
   const gltf = useGLTF(url);
+  const slideMode = slide?.mode;
+  const slideTravel = slide?.travel;
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
@@ -888,8 +928,12 @@ export function Model({
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass: modelGlass(cloned, glassMeshes) };
-  }, [gltf.scene, fixture, touch, castShadows]);
+    const rig = slideMode && slideTravel !== undefined ? createSlideRig(cloned, slideMode, slideTravel) : null;
+    const glass = modelGlass(cloned, glassMeshes);
+    // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
+    if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig };
+  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -952,7 +996,20 @@ export function Model({
     syncEmissiveTint(model.parts, emissionRef.current);
     if (progress === 1) transition.current = null;
   });
+  if (slide && model.rig) return (
+    <>
+      <primitive object={model.scene} />
+      <SlideMover rig={model.rig} open={slide.open} />
+    </>
+  );
   return <primitive object={model.scene} />;
+}
+
+/** CV2-16g1b-1b-render: animates a slide product's moving parts; mounted only for a sliding model, so every other `Model` adds no frame work. */
+function SlideMover({ rig, open }: { rig: SlideRig; open: boolean }) {
+  const apply = useCallback((progress: number) => rig.set(progress), [rig]);
+  useOpenProgress(open, apply);
+  return null;
 }
 
 /**
@@ -1337,6 +1394,19 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
   );
 }
 
+/** What a drag of an item follows, taken at the grab (pointerdown): the plane, the offset and the wall context. */
+interface Grab {
+  target: Element;
+  pointerId: number;
+  plane: Plane;
+  offset: Vector3;
+  grabHeight: number;
+  surfaceLift: number;
+  /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
+  wallIndex?: number;
+  alongOffset: number;
+}
+
 /**
  * Pointer drag on the floor (FLOOR), cached host tops (SURFACE), wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
@@ -1408,21 +1478,31 @@ export function Draggable({
     if (!editable || useEditorStore.getState().dragging) return;
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
-  const dragState = useRef<{
-    target: Element;
-    pointerId: number;
-    plane: Plane;
-    offset: Vector3;
-    grabHeight: number;
-    surfaceLift: number;
-    /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
-    wallIndex?: number;
-    alongOffset: number;
-  } | null>(null);
+  const dragState = useRef<Grab | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
-  /** A finger down on a locked run module: selected (with the lock notice) when it lifts as a one-finger tap. */
-  const lockedTap = useRef<{ pointerId: number; x: number; y: number } | null>(null);
-  useEffect(watchTouchGesture, []);
+  /**
+   * Task 65: what a finger on this item means (touch only, see touchArbitration.ts). `pending` is the grab taken at
+   * pointerdown on the selected item, kept apart from `dragState` because the store subscriber above clears `dragState`
+   * whenever the store is not dragging, which is exactly the state of a pending drag.
+   */
+  const arb = useRef<TouchArbState>({ kind: 'idle' });
+  const pending = useRef<Grab | null>(null);
+  const endPending = () => {
+    const grab = pending.current;
+    pending.current = null;
+    grab?.target.releasePointerCapture?.(grab.pointerId);
+  };
+  // B3: a second finger anywhere ends a pending drag here; an active one is cancelled by SecondFingerCancel (it also hands
+  // the controls back to the camera), and the subscriber above then clears `dragState`.
+  useEffect(
+    () =>
+      onSecondFinger(() => {
+        const r = touchSecondFinger(arb.current);
+        arb.current = r.state;
+        if (r.effect === 'endPending') endPending();
+      }),
+    [],
+  );
 
   useEffect(() => useEditorStore.subscribe((store) => {
     const current = dragState.current;
@@ -1441,11 +1521,8 @@ export function Draggable({
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
     if (runGesture.down(e)) return;
     const locked = isRunLocked(useEditorStore.getState().scene, item.id);
-    // CV3-03c phone test: a locked module is never dragged, so a finger on it may be the first of a pinch, which the
-    // orbit controls zoom with. It is selected (and says it is locked) only when it lifts as a one-finger tap.
-    if (locked && e.pointerType === 'touch') {
-      lockedTap.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-      holdOrbitWhileDown(controls, e.pointerId);
+    if (e.pointerType === 'touch') {
+      onTouchDown(e, locked);
       return;
     }
     select(item.id);
@@ -1455,6 +1532,56 @@ export function Draggable({
       notifyRunLocked(item.id);
       return;
     }
+    const grab = grabAt(e);
+    if (!grab) return;
+    dragState.current = grab;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    setDragging(true, e.pointerId);
+  };
+
+  /** Task 65 (B1, B2): a finger on this item. Nothing is selected or dragged here; see touchArbitration.ts. */
+  const onTouchDown = (e: ThreeEvent<PointerEvent>, locked: boolean) => {
+    endPending();
+    const r = touchDown({
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      selected: useEditorStore.getState().selectedId === item.id,
+      locked,
+      multi: isMultiTouchGesture(),
+    });
+    arb.current = r.state;
+    // CV3-03c phone test: a locked module is never dragged, so a finger on it may be the first of a pinch, which the
+    // orbit controls zoom with; the camera is held off only until the finger lifts (a tap must not nudge the view).
+    if (r.effect === 'holdCameraLocked') holdOrbitWhileDown(controls, e.pointerId);
+    // B1: the camera keeps the gesture, but ignores the first few pixels, so the jitter of a tap does not nudge the view.
+    if (r.effect === 'deadZone') holdOrbitWhileDown(controls, e.pointerId, { x: e.clientX, y: e.clientY });
+    if (r.effect !== 'holdCamera') return;
+    // The selected item: a pending drag. The grab (offset, plane) is taken now, so the item does not jump when the slop is
+    // passed; the pointer is captured now, so a fast finger that leaves the item still delivers the move that passes it.
+    const grab = grabAt(e);
+    if (!grab) {
+      arb.current = { kind: 'idle' };
+      return;
+    }
+    pending.current = grab;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    holdOrbitWhileDown(controls, e.pointerId);
+  };
+
+  const startPendingDrag = () => {
+    const grab = pending.current;
+    pending.current = null;
+    if (!grab) {
+      arb.current = { kind: 'idle' };
+      return;
+    }
+    dragState.current = grab;
+    setDragging(true, grab.pointerId);
+  };
+
+  /** The grab of this item under the ray of `e`: plane, offset and the rest of what a drag follows (null: nothing to grab). */
+  const grabAt = (e: ThreeEvent<PointerEvent>): Grab | null => {
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
     // A surface guest is grabbed at the point under the cursor, like a floor item: grabbing a tall guest (a TV's screen)
@@ -1465,7 +1592,7 @@ export function Draggable({
     const y = item.anchor === 'WALL' ? item.position.y : item.anchor === 'SURFACE' ? Math.max(surfaceBase, e.point.y) : e.point.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
-    if (!e.ray.intersectPlane(plane, hit)) return;
+    if (!e.ray.intersectPlane(plane, hit)) return null;
     // A wall item is followed on its wall's plane (see wallUnderRay); remember where along the wall it
     // was grabbed, so the grabbed point stays under the cursor.
     let alongOffset = 0;
@@ -1480,7 +1607,7 @@ export function Draggable({
         alongOffset = centre - grab.along;
       }
     }
-    dragState.current = {
+    return {
       target: e.target as Element,
       pointerId: e.pointerId,
       plane,
@@ -1490,12 +1617,15 @@ export function Draggable({
       wallIndex: item.wallIndex,
       alongOffset,
     };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    setDragging(true, e.pointerId);
   };
 
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
     if (runGesture.move(e)) return;
+    if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
+      const r = touchMove(arb.current, e.pointerId, e.clientX, e.clientY);
+      arb.current = r.state;
+      if (r.effect === 'startDrag') startPendingDrag(); // the move that passed the slop is applied below
+    }
     const d = dragState.current;
     if (!d || !room || d.pointerId !== e.pointerId) return;
     // The safety-net effect (Viewport.tsx) can clear the global flag out from under a stale
@@ -1572,6 +1702,8 @@ export function Draggable({
           clampPointToPolygon([x, z], room.floorPolygon),
           backFaceMidpoint(x, z, placedItemRotationY(item, room.floorPolygon), size.depth),
           size.width,
+          // Task 64: a wall whose free stretch a column or interior wall blocks completely cannot take the item.
+          (wall) => wallHasRoomFor(wall, room.structures, size),
         ) ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);
       if (!best) return;
       // Exact back-face offset, rounded along the wall only (see the wall-face branch above).
@@ -1586,22 +1718,54 @@ export function Draggable({
     });
   };
 
+  /** Carries out what the arbitration decided for a finger's lift or cancel; true when it consumed the event. */
+  const finishTouch = (e: ThreeEvent<PointerEvent>, effect: TouchArbEffect): boolean => {
+    switch (effect) {
+      case 'select':
+      case 'selectLocked':
+        e.stopPropagation();
+        select(item.id);
+        if (effect === 'selectLocked') notifyRunLocked(item.id);
+        return true;
+      case 'endPending':
+        e.stopPropagation();
+        endPending();
+        return true;
+      case 'abortDrag':
+        // The touch was cancelled mid-drag: the item goes back, no undo entry (a lift is `drop`, which is settled below).
+        e.stopPropagation();
+        dragState.current = null;
+        (e.target as Element).releasePointerCapture?.(e.pointerId);
+        useEditorStore.getState().cancelDrag();
+        return true;
+      case 'drop':
+        return false;
+      default:
+        return true;
+    }
+  };
+
   const onPointerCancel = (e: ThreeEvent<PointerEvent>) => {
     if (runGesture.up(e, true)) return;
-    if (lockedTap.current?.pointerId === e.pointerId) lockedTap.current = null;
+    if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
+      const r = touchCancel(arb.current, e.pointerId);
+      const own = r.state !== arb.current;
+      arb.current = r.state;
+      if (own) {
+        finishTouch(e, r.effect);
+        return;
+      }
+    }
     onPointerUp(e);
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
     if (runGesture.up(e)) return;
-    const tap = lockedTap.current;
-    if (tap && tap.pointerId === e.pointerId) {
-      lockedTap.current = null;
-      if (isMultiTouchGesture() || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) return;
-      e.stopPropagation();
-      select(item.id);
-      notifyRunLocked(item.id);
-      return;
+    if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
+      const r = touchUp(arb.current, e.pointerId, e.clientX, e.clientY, isMultiTouchGesture());
+      const own = r.state !== arb.current;
+      arb.current = r.state;
+      if (own && finishTouch(e, r.effect)) return;
     }
     if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
     e.stopPropagation();
@@ -1654,25 +1818,46 @@ export function Draggable({
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-/** How far a finger may travel and still count as a tap on a locked run module (CSS px): the shared run slop (§6.4). */
-const TAP_SLOP_PX = RUN_TAP_SLOP_PX;
-
 /**
  * CV3-03c phone round 2: a finger on a locked module is not captured (it never drags), so the orbit controls took it: the
  * few pixels every tap moves turned the camera, and damping carried the turn on after the lift, so each tap on a kitchen
  * module nudged the view. A finger on furniture that drags is captured and never turns the camera; a locked module now
  * behaves the same: one-finger rotation is off until that finger lifts or is cancelled. A second finger (pinch: dolly
  * and pan) is not affected.
+ *
+ * Task 65 (B2) uses the same hold for the pending drag of the selected item. In the 2D top view one finger pans (the controls
+ * never rotate there), so the hold covers `enablePan` instead, and a second finger ends it at once: two fingers pan and
+ * zoom, and the hold must not take the pan away from them.
  */
-function holdOrbitWhileDown(controls: unknown, pointerId: number): (() => void) | undefined {
-  const orbit = controls as { enableRotate?: boolean } | null;
-  if (!orbit || orbit.enableRotate !== true) return undefined;
-  orbit.enableRotate = false;
+function holdOrbitWhileDown(controls: unknown, pointerId: number, deadZone?: { x: number; y: number }) {
+  const orbit = controls as {
+    enableRotate?: boolean;
+    enablePan?: boolean;
+    rotateSpeed?: number;
+    panSpeed?: number;
+    touches?: { ONE?: number };
+  } | null;
+  if (!orbit) return;
+  const pans = orbit.enableRotate !== true && orbit.enablePan === true && orbit.touches?.ONE === TOUCH_PAN;
+  if (orbit.enableRotate !== true && !pans) return;
+  // The dead zone zeroes the speed instead of switching the control off: the controls keep tracking the finger (they began
+  // rotating or panning at pointerdown), each move re-bases on the finger's position, so when the speed returns the swipe
+  // carries on from where the finger is, without a jump. Switching the control off would also drop the gesture for good.
+  const key = deadZone ? (pans ? 'panSpeed' : 'rotateSpeed') : pans ? 'enablePan' : 'enableRotate';
+  const saved = orbit[key];
+  (orbit as Record<string, unknown>)[key] = deadZone ? 0 : false;
+  const mode = useEditorStore.getState().cameraMode;
+  const unsubscribe = useEditorStore.subscribe((state) => {
+    // The camera mode changed mid-hold (the rig and its controls are replaced): give the old controls their value back.
+    if (state.cameraMode !== mode) release();
+  });
   const release = () => {
-    orbit.enableRotate = true;
+    (orbit as Record<string, unknown>)[key] = saved;
+    unsubscribe();
     window.removeEventListener('pointerup', end, true);
     window.removeEventListener('pointercancel', end, true);
     window.removeEventListener('pointerdown', next, true);
+    window.removeEventListener('pointermove', move, true);
   };
   const end = (e: PointerEvent) => {
     if (e.pointerId === pointerId) release();
@@ -1681,13 +1866,21 @@ function holdOrbitWhileDown(controls: unknown, pointerId: number): (() => void) 
   // touch) must not leave rotation off for good. The first finger of the next gesture ends the hold before the orbit
   // controls see it (capture on the window); a locked module under it starts a new one.
   const next = (e: PointerEvent) => {
-    if (e.pointerType === 'touch' && e.isPrimary && e.pointerId !== pointerId) release();
+    if (e.pointerType !== 'touch' || e.pointerId === pointerId) return;
+    if (e.isPrimary || pans) release();
+  };
+  // The dead zone ends when the finger has travelled past the drag slop: this very move already turns the camera.
+  const move = (e: PointerEvent) => {
+    if (deadZone && e.pointerId === pointerId && Math.hypot(e.clientX - deadZone.x, e.clientY - deadZone.y) > DRAG_SLOP_PX) release();
   };
   window.addEventListener('pointerup', end, true);
   window.addEventListener('pointercancel', end, true);
   window.addEventListener('pointerdown', next, true);
-  return release;
+  if (deadZone) window.addEventListener('pointermove', move, true);
 }
+
+/** `TOUCH.PAN` of the orbit controls (`touches.ONE` in the 2D top view). */
+const TOUCH_PAN = 1;
 
 /** CV3-03c review m1 / CV3-05a m16: a run member (or its slot guest) refuses the generic gestures, with its notice. */
 const notifyRunLocked = (id: string) =>

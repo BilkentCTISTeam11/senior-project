@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
-import { isApiError } from '../api/client';
+import { type RoomOpening, type SceneDocument, type StructureOpening, type SwingDirection } from '@keyif/scene-schema';
+import { api, isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
 import {
   type OpeningInput,
@@ -10,6 +11,7 @@ import {
   type StructureOpeningInput,
   useUpdateRoom,
 } from '../rooms/rooms.api';
+import { sceneCapabilityHeaders, type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
 import { refreshRoom } from './refreshRoom';
@@ -57,6 +59,19 @@ function withLocalDraft<R extends { openings: RoomOpening[]; structureOpenings?:
     : { ...room, openings: [...room.openings, draft] };
 }
 
+/**
+ * CV2-16d0b: a PATCH that moved a window also rewrote the room's designs on the server (rails and curtains followed it, and the
+ * editor's `setRoom` did the same locally). When the open design is one of them, was clean when the PATCH started, was not edited
+ * or saved meanwhile (`canAdopt`), the editor takes the new version only, so its next autosave does not conflict. Otherwise it keeps
+ * its version and the next save resolves it through the normal 409 flow. The local scene is never replaced.
+ */
+function adoptReturnedVersion(result: Pick<RoomView, 'designVersions'>, canAdopt: boolean): void {
+  if (!canAdopt) return;
+  const designId = useEditorStore.getState().designId;
+  const returned = result.designVersions?.find((d) => d.id === designId);
+  if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
+}
+
 /** Every door/window of the room as the store holds it now. */
 export const allOpeningsOf = (room: { openings: RoomOpening[]; structureOpenings?: StructureOpening[] } | null) =>
   room ? [...room.openings, ...(room.structureOpenings ?? [])] : [];
@@ -82,6 +97,7 @@ export function useOpeningsPersist() {
       onError(t('common.error'));
       return false;
     }
+    const started = useEditorStore.getState();
     try {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
@@ -100,11 +116,15 @@ export function useOpeningsPersist() {
         },
       });
       qc.setQueryData(['room', roomId], result);
+      const now = useEditorStore.getState();
+      const canAdopt = !started.dirty && now.scene === started.scene && now.version === started.version && now.designId === started.designId;
       if (draft && !keep) useEditorStore.getState().confirmOpeningDraft(result.document);
       else useEditorStore.getState().setRoom(keep && draft ? withLocalDraft(result.document, draft) : result.document);
+      adoptReturnedVersion(result, canAdopt);
       return true;
     } catch (e) {
-      if (isApiError(e) && e.statusCode === 409) {
+      // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
+      if (isApiError(e) && e.statusCode === 409 && e.code !== 'ROOM_DESIGNS_CHANGED') {
         let cancelled: boolean;
         try {
           cancelled = await refreshRoom(qc, roomId);
@@ -118,7 +138,9 @@ export function useOpeningsPersist() {
       onError(
         !isApiError(e)
           ? t('common.error')
-          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
+          : e.code === 'ROOM_TOO_MANY_DESIGNS' || e.code === 'ROOM_DESIGNS_CHANGED' // CV2-16d0b: the fan-out to the room's designs
+            ? toErrorText(t, e)
+            : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
             ? t('editor.structures.blocksOpening')
             : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
               ? t('editor.structureOpeningInvalid')
@@ -168,4 +190,72 @@ export function useOpeningRemovePersister() {
     return () => window.clearTimeout(timer);
   }, [error]);
   return error;
+}
+
+/** CV2-16d0c: what picking a product changes on its opening (metres); the `effectiveFit` patch. */
+export interface OpeningProductPatch {
+  width: number;
+  height: number;
+  offset: number;
+  sillHeight: number;
+  swing?: SwingDirection;
+}
+
+/** Why a pick failed, in the user's words. A transport or server failure changed nothing (the pick is one transaction). */
+export function openingPickErrorText(t: TFunction, e: unknown): string {
+  if (!isApiError(e) || e.statusCode >= 500) return t('editor.openingProducts.pickFailed');
+  if (e.code === 'OPENING_ABOVE_CEILING') return openingAboveCeilingText(t, e.details);
+  if (e.code === 'OPENING_PRODUCT_INVALID') return t('editor.openingProducts.invalid');
+  if (e.code === 'VERSION_CONFLICT' || e.code === 'ROOM_CHANGED') return `${toErrorText(t, e)} ${t('editor.conflictReloadHint')}`;
+  return toErrorText(t, e);
+}
+
+/**
+ * CV2-16d0c (spec §2.5 item 4): fits a door/window product into an opening with one call, `POST /designs/:id/opening-product`: the
+ * opening patch, the fan-out to the room's designs and the product land together on the server or not at all. On success the editor
+ * takes the room, applies the same change to its own scene (so undo works as for any edit) and, when it had no unsaved edit of its own,
+ * takes the server's design as saved (no pointless autosave); with unsaved edits it keeps them and only adopts the new version.
+ */
+export function useApplyOpeningProduct() {
+  const qc = useQueryClient();
+  return async (input: {
+    openingId: string;
+    product: EditorProduct | null;
+    patch?: OpeningProductPatch | null;
+    /** CV2-19 C: false applies the scene change outside undo history (the default doors of a new room). */
+    history?: boolean;
+  }): Promise<void> => {
+    const started = useEditorStore.getState();
+    const { designId, roomId } = started;
+    if (!designId || !roomId) throw new Error('no design');
+    const result = await api<{ design: { version: number; scene: SceneDocument }; room: RoomView }>(`/designs/${designId}/opening-product`, {
+      method: 'POST',
+      headers: sceneCapabilityHeaders(),
+      body: {
+        openingId: input.openingId,
+        productId: input.product?.id ?? null,
+        baseVersion: started.version,
+        baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+        ...(input.product && input.patch ? { patch: input.patch } : {}),
+      },
+    });
+    qc.setQueryData(['room', roomId], result.room);
+    qc.setQueryData(['design', designId], (previous: object | undefined) => ({ ...previous, ...result.design }));
+    void qc.invalidateQueries({ queryKey: ['rooms'] });
+    const store = useEditorStore.getState();
+    // CV2-19 C: the editor moved to another design or room (unmount, switch) while the call ran: the cache above is updated, the store is not.
+    if (store.designId !== designId || store.roomId !== roomId) return;
+    // The same room and product change, locally. A door/window still being placed stays a draft.
+    const draft = allOpeningsOf(store.room).find((o) => o.id === store.draftOpeningId);
+    store.setRoom(draft ? withLocalDraft(result.room.document, draft) : result.room.document);
+    if (input.product) useEditorStore.getState().addProducts([input.product]);
+    const fitted = input.product ? { productId: input.product.id } : null;
+    if (input.history === false) useEditorStore.getState().setOpeningProductQuiet(input.openingId, fitted);
+    else useEditorStore.getState().setOpeningProduct(input.openingId, fitted);
+    const now = useEditorStore.getState();
+    const untouched = !started.dirty && now.designId === started.designId && now.version === started.version;
+    if (untouched && now.scene)
+      now.markSaved(result.design.version, result.design.scene, { scene: now.scene, name: now.name });
+    else now.adoptDesignVersion(result.design.version);
+  };
 }

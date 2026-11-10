@@ -11,6 +11,7 @@ export function ToolbarButton({
   large,
   unavailable,
   cornerOnPhone,
+  testId,
 }: {
   ref?: React.Ref<HTMLButtonElement>;
   label: string;
@@ -27,6 +28,7 @@ export function ToolbarButton({
    * clear of the row's own buttons.
    */
   cornerOnPhone?: boolean;
+  testId?: string;
 }) {
   const reasonId = useId();
   const size = cornerOnPhone
@@ -37,6 +39,7 @@ export function ToolbarButton({
   return (
     <button
       ref={ref}
+      data-testid={testId}
       type="button"
       aria-label={label}
       aria-pressed={pressed}

@@ -129,6 +129,32 @@ export const AssetFactsSchema = z.strictObject({
   bounds: BoundsSchema,
   origin: z.literal('measured_bounds'),
   front: AttestationSchema.optional(),
+  /**
+   * CV2-16d1: names measured from the GLB (sorted, de-duplicated). Optional so every pinned manifest written before this field
+   * still parses; the worker inspector always sets all four. `primitiveMaterialNames` lists the material name of each primitive
+   * (unnamed materials are omitted); a glass primitive is one whose material name starts with `Glass` (case-sensitive).
+   */
+  meshNames: z.array(z.string().max(256)).max(256).optional(),
+  materialNames: z.array(z.string().max(256)).max(256).optional(),
+  primitiveMaterialNames: z.array(z.string().max(256)).max(256).optional(),
+  glassPrimitiveCount: z.number().int().nonnegative().safe().optional(),
+  /**
+   * CV2-16g1b: the glTF NODES of the file (real node names in file order, not de-duplicated mesh names), measured only when the loader asks for it (a set with a
+   * node contract, g1b): `mesh` is the node's mesh name (`null` without one), `identity` is true when the node is a scene root with no translation, rotation
+   * or scale, and `min`/`max` are the node's WORLD bounds. Optional, absent for every other set, so no pinned manifest changes.
+   */
+  nodeFacts: z
+    .array(
+      z.strictObject({
+        name: z.string().max(256),
+        mesh: z.string().max(256).nullable(),
+        identity: z.boolean(),
+        min: VectorSchema,
+        max: VectorSchema,
+      }),
+    )
+    .max(64)
+    .optional(),
 });
 export type AssetFacts = z.infer<typeof AssetFactsSchema>;
 /** CV2-05a5 C4: the only missing-mobile reasons that may defer the mobile role to the worker. */
@@ -242,8 +268,15 @@ export const ReferenceDimensionsSchema = z.strictObject({
 /**
  * CV2-16d1-lite: the `opening` block of a door or window record (`renoda-fixture`, role `opening`, category `kapi` or
  * `pencere`). `type` and `operation` are what the importer writes to `product_opening_specs`; `nominal` is the clear
- * opening the name advertises ("90x210") while `dimensions` stays the OUTER size the 50-A fit uses; `glassMeshes` and
- * `materialNames` are measured from the GLB by the inspection step (names of `Glass*` meshes, names of all materials).
+ * opening the name advertises ("90x210") while `dimensions` stays the OUTER size the 50-A fit uses.
+ *
+ * CV2-16d1 glass contract: `glassMeshes` (field name kept for schema stability; renaming is a separate change) holds the sorted
+ * MATERIAL names of the glass primitives, a glass primitive being one whose material name starts with `Glass` (case-sensitive,
+ * the same rule as web `glassMaterial.ts`; the regenerated GLBs have one mesh `Cube` whose glass is a primitive with material
+ * `Glass`). `materialNames` lists every material name of the file. Both are measured from the GLB, never from the openings file.
+ * `nominal` is also the clear passage written to `product_opening_specs.clear_width/clear_height`.
+ * `sillHeight`, `slideDepth` and `stackHint` feed the other 16d0a columns (DOOR: sill 0; SLIDING only: slide depth, stack hint).
+ * `slideMode` (CV2-16g1b, SLIDING only) feeds `slide_mode`; for SURFACE the `nominal` size is the hole the leaf overhangs.
  */
 export const OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
 export const OPENING_OPERATIONS = [
@@ -253,6 +286,12 @@ export const OPENING_OPERATIONS = [
   'FIXED',
   'TILT_TURN',
 ] as const;
+/**
+ * CV2-16g1b-1a-i: how a SLIDING product moves; mirrors the database enum `OpeningSlideMode`. SURFACE = barn leaf on a wall rail
+ * (it overhangs its hole), POCKET = slides into the wall, IN_FRAME = sliding unit in its own frame.
+ */
+export const OPENING_SLIDE_MODES = ['SURFACE', 'POCKET', 'IN_FRAME'] as const;
+export type OpeningSlideMode = (typeof OPENING_SLIDE_MODES)[number];
 export const OpeningBlockSchema = z.strictObject({
   type: z.enum(OPENING_TYPES),
   operation: z.enum(OPENING_OPERATIONS),
@@ -263,6 +302,10 @@ export const OpeningBlockSchema = z.strictObject({
   glazed: z.boolean(),
   glassMeshes: z.array(IdSchema).max(32),
   materialNames: z.array(IdSchema).max(64),
+  sillHeight: z.number().nonnegative().finite().optional(),
+  slideDepth: z.number().positive().max(0.3).optional(),
+  stackHint: z.enum(['LEFT', 'RIGHT']).optional(),
+  slideMode: z.enum(OPENING_SLIDE_MODES).optional(),
 });
 export type OpeningBlock = z.infer<typeof OpeningBlockSchema>;
 export const RecordSchema = z.strictObject({

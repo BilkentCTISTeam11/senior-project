@@ -12,7 +12,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "roleShell": {
     "goToOverview": "Genel bakışa git",
@@ -45,6 +50,17 @@
     "profile": "Profil",
     "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
+  },
+  "location": {
+    "title": "Konum seç",
+    "choose": "Konum seç",
+    "selected": "Seçili konum: {{city}}",
+    "detecting": "Konum algılanıyor…",
+    "detect": "Konumumu bul",
+    "pickCity": "Ya da şehir seç",
+    "denied": "Konum izni reddedildi. Ayarlardan izin verebilir veya bir şehir seçebilirsin.",
+    "unavailable": "Konumun şu anda alınamıyor. Lütfen tekrar dene veya bir şehir seç.",
+    "unresolved": "Bu konum için Türkiye'de bir şehir bulunamadı. Listeden seçebilirsin."
   },
   "auth": {
     "signIn": "Giriş yap",
@@ -196,7 +212,13 @@
   },
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "cityFilter": "{{city}} mağazaları",
+    "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
+    "emptyCity": "{{city}} için henüz mağaza yok",
+    "emptyCityBody": "Tüm ürünleri görmek için konum filtresini kaldırabilirsin.",
+    "showAll": "Tümünü göster",
+    "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
   "catalog": {
     "indicative": "Tahmini",
@@ -238,6 +260,8 @@
       "more": "+{{count}}",
       "priceFrom": "{{price}}'{{suffix}}",
       "priceFromAny": "En düşük {{price}}",
+      "sizeInEditor": "Boyut, yerleştirdikten sonra editörde seçilir.",
+      "needsDrop": "asma tavan gerektirir",
       "openOption": "{{name}}: {{label}} seçeneği",
       "notMatching": "seçili filtrelere uymuyor",
       "unavailableOption": "Şu an yok",
@@ -876,6 +900,12 @@
       "OUTWARD_LEFT": "Dışa, sol menteşe",
       "OUTWARD_RIGHT": "Dışa, sağ menteşe"
     }
+  },
+  "modular": {
+    "configure": "Yapılandır",
+    "configureA11y": "{{name}} ürününü yapılandır",
+    "unavailable": "Yapılandırıcı kullanılamıyor",
+    "unavailableBody": "Bu ürün şu anda yapılandırılamıyor."
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",

@@ -996,3 +996,177 @@ re-created by the importer: an owner decision (attach mode for object families i
 `--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product, family row or `BULK_OBJECT` batch exists).
 Run the inverse as ONE transaction (`BEGIN;` + every `--|` line without its prefix + `COMMIT;` in a single `psql -v ON_ERROR_STOP=1` call): its
 last statement re-asserts the restored M4 CHECKs by conkey and RAISEs otherwise, which rolls the whole inverse back.
+
+### 11.7 CV2-04g S3: the recessed ceiling spots (`--kind object --set rec`; **untested on the server**)
+
+Spec: `CV2-04g-recessed-ceiling-spot.md` rev 6 (§6.1 the two families, §9 order, §10.3 slice S3, §11 importer tests). The second object wave: **9 OBJECT
+products** of `renoda-studyo` in `spot` (SPOT, CEILING) in **two SIZE families**, set id `cv216-04g-spots`, priced "tahmini" by the 16c1 lumen rule:
+
+| family | key | members (nominal) | default | lumen | price TRY | depth |
+|---|---|---|---|---|---|---|
+| A fixed round "Gömme Downlight LED Ø<ring>" | `renoda-blender:spot-rec` | `spot-rec-80/100/120/150/200` (nominal = ring Ø) | Ø100 | 700/1000/1400/2000/3000 | 200/250/350/550/800 | 0.057-0.077 |
+| B deep anti-glare "Derin Işık Kesici Gömme Spot Ø<cut-out>" | `renoda-blender:spot-rec-deep` | `spot-recd-60/75/90/110` (nominal = **cut-out**, ring = cut-out + 16: 76/91/106/126) | Ø75 | 400/600/800/1200 | 100/150/200/300 | 0.085-0.120 |
+
+Built by `gen_light.py` kinds `spot_recessed` (A) and `spot_recessed_deep` (B: deep can, matte dark tube with 3 baffle rings, lens 60-100 mm above the
+plane and >= 10 mm under the top cap) from `params-04g.json` (all nine, one run). Each record carries `recess: {depth, shape: 'CIRCLE'}` (depth = H − 3 mm),
+which `apply` writes to `assets_3d.recess_depth` / `recess_shape` in the same transaction (kind contract `assets_3d:object-recess`; every other object
+write keeps the base columns); the ceiling cut-out is the ring minus 16 mm (never under the 50 mm floor). **Family B does not fit a flat ceiling** (depth
+> 0.08): it places only under a dropped area/frame (minimum drops 5/15/25/40 mm; spec §2). The wave is **independent of the c1 wave**: its own set file
+`object-set-cv216-04g.json`, its own pin `OBJECT_SET_PINS.rec` (marked line `OBJECT_SET_PIN_REC`; `freeze --set rec` rewrites exactly that line, the c1 pin
+is never touched), its own wave identity (`selection_sha256` = the rec set sha, `report_sha256` = its verify report, which embeds the recess rules) and
+the latch/kill switch of that wave. **Chunks: Family A is chunk 0 (the canary, 5 sizes), Family B is chunk 1** (`--after-canary`). **Until step 1 has run,
+`OBJECT_SET_PINS.rec` is null and every `--set rec` mode stops with `object_set_unpinned`.** Every mode takes `--set c1|rec` (default `c1`).
+
+Verify rules added for records of this wave (besides origin `bottom-centre`, dims, `Glow` in both GLBs, re-derived mobile, names):
+`recess_invalid` (recess present; shape CIRCLE; mount `ceiling`; fixture SPOT; depth in 0.005..1.5 and below the declared and the measured height;
+`depth == height − flange` within 1 mm; depth, ring Ø and cut-out equal the pinned row; cut-out >= 50 mm) and `cavity_open` (measured from the primary's
+`Housing`: top cap >= 95 % of the can disc; can radius >= cut radius + 4 mm; lowest ring = the ring Ø; flange step at the flange height; a can wall; the
+`Glow` lens above the plane at the pinned height, Family B 60-100 mm up and >= 10 mm under the top). A plain c1 size that carries `recess`, or a recessed
+size without it, is the static plan BLOCK `recess_invalid`. A later depth or shape change alters `record_sha256` (CONFLICT `source_revision_changed`) and
+the pin; both size lists are fixed before the freeze so `family_drift` cannot occur, and **the freeze happens only after the complete nine-asset set is final**.
+
+**Gate and order (spec §9).** The flag `RECESS_ENABLED` is on for CV3-06 first (D12); this wave follows with its own canary and only when the flag is on in
+that environment, otherwise the picker hides the products (S1/S2 rule) and the live canary check below is meaningless.
+
+| step | gate | what |
+|---|---|---|
+| 1 | | owner's pane: `--check-params`, `gen_light.py` for all nine (11.7.1) → scp to the Mac, `shasum -a 256` both sides; Mac: `freeze --set rec`, `generate-seed-data`, build, `verify --set rec`; owner signs `out/sample-sheet.html`; set + pin + `object-data.ts` go into the PR |
+| 2 | | Mac (optional, scratch only): `CV204G_REAL_SCRATCH=<scratch> node apps/worker/test/run-catalog-object-rec.cjs` — the DB-check against the REAL committed set |
+| 3 | G-D1 | PR merged to `main`, `infra/deploy.sh origin/main`, after a manual backup (the wave writes rows; 1.3) |
+| 4 | G-P | server: `verify --set rec`, `plan --set rec` (9 CREATE + 2 family CREATE, vendor `bound`, chunks 2) — plan only |
+| 5 | G-R1 | `upload --set rec`, then the public HEAD fact (11.2 c) for the Ø100 primary; `report --set rec`'s object check |
+| 6 | G-A1 | fresh dump; `apply --set rec --max-chunks 1` (canary = Family A, 5 sizes); 11.7.2 canary check; then `plan` and `apply --set rec --after-canary BATCHID` (Family B) |
+| 7 | | soak 7 days, then the legacy `gömme-led-spot` hide (T1, spec §6) — a separate owner go, never part of this importer |
+
+#### 11.7.1 Generator and freeze (step 1)
+
+```bash
+# ai-server, owner's pane (scp the reviewed script and params from the PR checkout first; both byte-equal to the repo):
+mkdir -p ~/catalog-gen/cv216-04g && cd ~/catalog-gen/cv216-04g           # holds gen_light.py and params-04g.json (all nine assets in one run; earlier unfrozen 3-asset outputs are not reused)
+python3 gen_light.py --check-params --params params-04g.json                # {"ok": true, "paramsSha256": ..., 9 assets}; no Blender
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v ~/catalog-gen/cv216-04g:/work renoda/blender:4.2.3 \
+  blender -b --factory-startup --python-exit-code 1 -P /work/gen_light.py -- \
+  --params /work/params-04g.json --out /work/out --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
+find out -type f -exec shasum -a 256 {} + | sort -k2                        # 9 assets x (<id>.glb, studio.webp, lit.webp, receipt.json); compare on the Mac after scp
+# Mac, in the PR checkout (offline; the checkout's gen_light.py and params-04g.json must be the same bytes the server used):
+node --import tsx apps/worker/src/catalog-import/cli.ts freeze --kind object --set rec --repo "$PWD" --gen ~/catalog-gen/cv216-04g/out --scratch ~/catalog-scratch/cv216-04g
+node packages/catalog-manifest/scripts/generate-seed-data.mjs               # embeds the set into src/object-data.ts (OBJECT_SET_REC_BYTES)
+pnpm --filter @keyif/catalog-manifest build                                  # REQUIRED: the worker reads the package's built dist/
+node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --set rec --scratch ~/catalog-scratch/cv216-04g   # out/verify.json, sha = the new pin
+```
+
+Same flags and refusals as 11.3 (the pinned image digest, Blender 4.2.3, params/script shas of the repository files, `pin_already_set` for the `rec` line,
+an existing set file, a different sample sheet in `out/`), plus the wave's own: the params must equal the pinned `OBJECT_SIZE_TABLE_REC` including depth
+and cut-out columns (`object_size_table_mismatch`), and every record must pass `verify` (`cavity_open`, `recess_invalid` stop the freeze with the asset
+id). The sample sheet shows each size's renders, dimensions, "gömme derinliği", price and listing text for the owner's signature. The c1 set, its pin
+line and its objects are not read or written. **The generator script changed for this wave** (a new kind and renders): the c1 receipts still name the
+script sha of their own run (frozen 2026-11-03); nothing re-verifies them against the current `gen_light.py`, and the c1 bytes are never regenerated. **Never regenerate c1 with this `gen_light.py` version** (its script sha differs from the one in the c1 receipts, and `freeze --set c1` is already pinned anyway); only `params-04g.json` is run with it.
+
+#### 11.7.2 Server commands and the canary check
+
+```bash
+infra/catalog-import.sh verify --kind object --set rec --scratch DIR   # out/ writable; prints setSha256, verifyReportSha256 (pinned), originRules, records 9, objects 36
+infra/catalog-import.sh plan   --kind object --set rec                  # planSha256, uploadPlanSha256, counts (9 CREATE), familyCounts (2 CREATE), chunks 2
+infra/catalog-import.sh upload --kind object --set rec --scratch DIR --upload-plan-sha256 U --ack 12HEX --yes
+infra/catalog-import.sh apply  --kind object --set rec --plan-sha256 P --ack 12HEX --yes --max-chunks 1   # the canary = Family A (chunk 0)
+infra/catalog-import.sh apply  --kind object --set rec --plan-sha256 P2 --ack 12HEX --yes --after-canary BATCHID   # Family B (chunk 1); P2 = plan after the canary
+infra/catalog-import.sh report --kind object --set rec                  # ok = 9 NOOP + 2 family NOOP, rows, families (A 5 members default Ø100, B 4 members default Ø75), objects
+# canary facts (api reachable; needs RECESS_ENABLED=true in that environment):
+curl -s "https://<host>/api/v1/products/batch?ids=<product ids from plan>"   # each: resolvedRecessDepth = its depth (A 0.057-0.077, B 0.085-0.120), recessEligible true (B only under a drop)
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT p.name, a.recess_depth, a.recess_shape, a.is_current, a.status FROM assets_3d a JOIN products p ON p.id=a.product_id WHERE a.recess_shape IS NOT NULL ORDER BY p.width"
+#   expect exactly 9 rows: CIRCLE, 0.057 / 0.065 / 0.069 / 0.073 / 0.077 and 0.085 / 0.095 / 0.105 / 0.120, current VALIDATED
+```
+
+Then the owner's smoke in a real editor session (desktop and phone): Family A Ø100 on a flat ceiling (visible hole, closed can, lit lens), size swaps in the editor (depth and height re-pin); Family B Ø75 under a 20 mm drop, refused on a flat ceiling, two overlapping spots refused, spot near the ceiling edge refused, "Tahmini".
+
+Kill switch and rollback are those of 11.6 with `--set rec`: `deactivate|reactivate|rollback --kind object --set rec --plan-sha256 SET_SHA --ack 12HEX --yes --wave`
+(digest = the **rec** set sha) or `--batch BATCHID`. `deactivate` first: the family is all-or-nothing, so once a saved design uses a size the whole family is
+retained on `rollback` (exit 3) and stays INACTIVE after `deactivate`; placed spots remain valid designs (priced, rendered, "unavailable"). The recess
+columns live on the asset rows and go with them on a rollback. With the flag off again, a placed recessed spot renders as an ordinary flush spot (spec §9).
+The c1 wave and its latch are independent: `--set c1` (default) commands and `--set rec` commands never touch each other's rows.
+
+Rehearsal on a restored copy (`--rehearsal`, G-B1 pattern of 11.1 step 5) works with `--set rec` unchanged: `plan`, `apply --max-chunks 1`, `report`,
+`deactivate --wave`, `reactivate --wave`, `deactivate` then `rollback --batch`; drop the copy. Local rehearsal on a scratch database (no store, no ports; **`CV204G_ENV_FILE=<path to a .env with DATABASE_URL` is required when the worktree has no `.env`** of its own):
+`CV204G_ENV_FILE=<env> node apps/worker/test/run-catalog-object-rec.cjs` (fixture set; `CV204G_REAL_SCRATCH=<dir>` for the real one).
+
+## 12. Opening delta: the G1a doors (`--delta openings`, CV2-16g1a; **untested on the server**)
+
+Spec: `CV2-16g1a-door-import.md` rev 2 (§7 overrides §2–§5). 15 OBJECT products of `renoda-studyo` in `kapi` (SINGLE_LEAF doors, mount wall; 5 looks × leaf 76/86/96,
+hand `L` only: the right-hand swing is the same model mirrored by the editor) in **5 SIZE families of 3** (one per look × finish, default leaf 86). Batch
+kind `SEED` (rollback/report/kill switch work unchanged); the delta's pins (`OPENING_DELTA_PINS`) are separate from the seed pins. 60 objects under
+`catalog/...` (15 primary GLBs, 15 mobile GLBs, 30 WebP). Every command is `infra/catalog-import.sh <mode> --delta openings ...`; the delta directory
+(`openings-manifest.json`, `openings-selection.json`, `openings-freeze-report.json`, `opening-sources-g1a.json`, `fix-openings-receipts.json`, `objects/<sha256>`)
+is passed as `--scratch DIR`, mounted read-only and handed to the importer as `--delta-dir /scratch`. **Until the freeze commit fills `OPENING_DELTA_PINS`,
+every mode stops with `opening_delta_unpinned`.**
+
+### 12.1 Order of events (each gate is a separate owner go)
+
+| step | gate | what |
+|---|---|---|
+| 1 | | ai-server (owner's pane, `--network none`): generator on `renoda/blender:4.2.3`, twice, compare the sha of every output; scp to the Mac |
+| 2 | | Mac freeze: `generate-opening-sources-g1a.mjs --receipts DIR --receipts-out F` (sources + aggregated receipts), `convert-openings` (manifest, selection, freeze report, `objects/`), `verify --delta openings --freeze` prints the upload-plan pin; one commit fills `OPENING_DELTA_PINS` and `OPENING_FIXTURE_SOURCES_SHA256` |
+| 3 | G-D1 | PR (migration `20261108120000_catalog_family_fixture_source`, worker, wrapper, data) merged to `main`, `infra/deploy.sh origin/main`; backup, restore rehearsal |
+| 4 | G-P | `verify --delta openings`, `plan` (15 CREATE) — plan only |
+| 5 | G-R1 | `upload`, public HEAD fact, `report` |
+| 6 | G-B1 | rehearsal copy: `apply --hidden --only kapi-duz-mese-86`, `plan`, `apply --hidden --after-canary`, `report`, `reactivate`, `deactivate`, `rollback` (12.3); drop the copy |
+| 7 | G-A1 | live: backup, canary `apply --hidden --only kapi-duz-mese-86`; owner glance (editor: place the door, flip the hinge side, oblique pervaz/hole gap); on a **physical phone** the frosted glass of `kapi-yarimcam-beyaz-86` (fallback: alpha-only glass, which changes the 3 yarimcam primary and 3 mobile GLB pins); `plan`, `apply --hidden --after-canary BATCHID`; `report`; `reactivate` per batch |
+
+### 12.2 Commands
+
+```bash
+infra/catalog-import.sh verify   --delta openings --scratch DIR [--freeze]      # offline; --freeze prints the upload-plan pin
+infra/catalog-import.sh plan     --delta openings --scratch DIR
+infra/catalog-import.sh upload   --delta openings --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
+infra/catalog-import.sh apply    --delta openings --scratch DIR --plan-sha256 P  --ack 12HEX --yes --hidden --only kapi-duz-mese-86          # canary (1 product, no family yet)
+infra/catalog-import.sh plan     --delta openings --scratch DIR                                                                              # P2: 1 NOOP + 14 CREATE
+infra/catalog-import.sh apply    --delta openings --scratch DIR --plan-sha256 P2 --ack 12HEX --yes --hidden --after-canary BATCHID          # 14 products + the 5 families
+infra/catalog-import.sh report   --delta openings --scratch DIR
+infra/catalog-import.sh reactivate --delta openings --plan-sha256 BATCH_PLAN_SHA --ack 12HEX --yes --batch BATCHID                          # per batch: canary, then rest
+```
+
+`--hidden` creates the products INACTIVE; `--only` and `--after-canary` are two applies with two plan shas (the canary's own sha is `plan_stale` after the
+canary). `apply` needs the api RUNNING on this image (the new editor-only picker scope for `kapi` must already serve before the ACTIVE flip).
+
+### 12.3 Families, kill switch and rollback
+
+The families are written by `apply` in the same transaction as the products, **once all three members exist**: the canary writes none (its siblings are not
+there yet), the `--after-canary` batch writes all five (the canary product joins its family there). `catalog_source_families` rows use source `renoda-fixture`
+(migration `20261108120000`, additive: it widens the CHECK from `abo, renoda-blender` to include `renoda-fixture`) and belong to the batch that completed the family.
+Status follows the products (a family has none). A re-apply of the same plan writes nothing.
+
+Rollback order: **`rollback --batch REST` first** (it removes its families, their members and its 14 products), then `rollback --batch CANARY`. Rolling the
+canary back first retains its product (it is still a member of a family the rest batch owns) and reports it in `retained`; nothing is lost and the other
+order finishes the job. A family any of whose members is in a saved scene, a favourite or another reference is kept whole and its products are retained
+(`deactivate` first, as for the object families).
+
+### 12.4 Rehearsal
+
+`--rehearsal` works with `--delta openings` for plan, report, apply, rollback, deactivate and reactivate (the importer treats it as kind `opening-delta`; a plain
+`--kind seed` rehearsal stays refused). Rehearsal writes need HEAD contained in `origin/main`, like live writes.
+
+### 12.5 Sets: `--set g1a|g3a` (CV2-16g3a)
+
+Spec: `CV2-16g3a-curtains.md` rev 2 (§9 overrides §2–§6). The delta is a **set registry** (`OPENING_SETS`, `@keyif/catalog-manifest/opening-sets`); every
+`--delta openings` mode takes `--set g1a|g3a` (default `g1a`, so every command above is unchanged; an unknown set is refused by the wrapper and the importer).
+The live apply shape rules apply **per set**: `--hidden`, exactly one of `--only` / `--after-canary`, and `--only` must equal the set's canary ids.
+
+| | g1a (doors) | g3a (curtains) |
+|---|---|---|
+| kind | `opening` (door/window; writes `product_opening_specs`) | `textile` (category `perde`; **no** opening block, **no** spec row) |
+| assets | 15 (`kapi-<look>-<leaf>`) | 33 (`perde-<look>-<colour>-<cm>`; 4 looks, 11 look × colour pairs, widths 140/200/280, length 250) |
+| families | 5 SIZE of 3 (key `g1a:<look>:<finish>`, default 86) | 11 SIZE of 3 (key `g3a:<look>:<colour>`, default 200) |
+| canary | `kapi-duz-mese-86` | `perde-santuk-tul-ekru-200` |
+| objects | 60 (15 + 15 + 30) | 132 (33 primary + 33 mobile + 66 renders) |
+| sources file | `opening-sources-g1a.json` | `opening-sources-g3a.json` (table values only; measured numbers stay in the receipts) |
+| price overlay | `seed-import-defaults-openings.json` (kapi 4,000–12,000) | `seed-import-defaults-curtains-g3a.json` (perde 500–5,000 per pair, multiples of 50, strictly increasing 140 < 200 < 280) |
+| pins | `OPENING_DELTA_PINS` (filled) | `OPENING_DELTA_PINS_G3A` (**all null**: every g3a mode stops with `opening_delta_unpinned` until the real receipts exist and the freeze commit fills them) |
+| gate | role `opening` row, origin `opening-bottom-centre` | role row `opening`, origin from `TEXTILE_ORIGIN_RULES = { perde: { wall: 'bottom-centre' } }` (code-level, registered set records only; `category-roles.json` untouched) |
+
+g3a commands: the same as 12.2 with `--set g3a` and the canary `perde-santuk-tul-ekru-200`; the delta directory holds `opening-sources-g3a.json` instead of
+`opening-sources-g1a.json`. Freeze: `node packages/catalog-manifest/scripts/generate-opening-sources-g3a.mjs --receipts DIR --receipts-out F` (refuses a
+dry-run receipt, a receipt outside the reviewed width/height/depth/triangle limits, and any sources drift), then `convert-openings ... --set g3a`.
+Family rollback and order (rest batch first) are identical; g1a and g3a batches are independent (rolling one back leaves the other's products and families whole).
+
+A pair is **one product**: its two panels cannot be positioned apart or opened, and rails are not included (the description says so). A pair wider than its rail is
+centred on it (`curtainCentreOnRail`), never blocked. Tül is `BLEND` at alpha 0.85 with no transmission, so the web treats it as glass (no sun shadow); fon is opaque
+with sheen. Canary glance on a phone WebView: one kadife fon (sheen cost) and one tül (blend sorting).

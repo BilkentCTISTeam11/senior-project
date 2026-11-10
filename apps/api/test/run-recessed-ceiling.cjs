@@ -10,6 +10,9 @@
  *
  * Phase `on`: API with RECESS_ENABLED=true, Playwright e2e/recessed-ceiling-editor.spec.ts (place + hole + save + reload, drag, stale tab).
  * Phase `off`: the API restarted with RECESS_ENABLED=false, the same spec in its flag-off block.
+ *
+ * S2b/S4 reuse: `CV204G_SPEC` (default e2e/recessed-ceiling-editor.spec.ts), `CV204G_FIXTURES` (comma list, default
+ * recess-ceiling.sql, each under e2e/fixtures) and `CV204G_PHASES` (default `on,off`) pick what runs; the safety rules do not change.
  */
 const { createRequire } = require('node:module');
 const { join, resolve } = require('node:path');
@@ -205,7 +208,10 @@ async function main(admin) {
   log(`PASS setup: ${name} migrated and bootstrapped`);
   const db = await connect(name);
   try {
-    await db.query(readFileSync(join(webRoot, 'e2e/fixtures/recess-ceiling.sql'), 'utf8'));
+    for (const fixture of (process.env.CV204G_FIXTURES || 'recess-ceiling.sql').split(',')) {
+      must(/^[a-z0-9-]+\.sql$/.test(fixture), `bad fixture name ${fixture}`);
+      await db.query(readFileSync(join(webRoot, 'e2e/fixtures', fixture), 'utf8'));
+    }
   } finally {
     await db.end();
   }
@@ -218,10 +224,12 @@ async function main(admin) {
     },
   });
   await waitFor(`http://localhost:${WEB_PORT}/`, 'web 5274');
+  must(/^e2e\/[a-z0-9.-]+\.spec\.ts$/.test(process.env.CV204G_SPEC || 'e2e/recessed-ceiling-editor.spec.ts'), 'bad spec path');
+  const wanted = (process.env.CV204G_PHASES || 'on,off').split(',');
   for (const [phaseName, recess] of [
     ['on', true],
     ['off', false],
-  ]) {
+  ].filter(([phaseName]) => wanted.includes(phaseName))) {
     const env = apiEnv(name, recess);
     must(
       !env.DATABASE_URL.includes('keyif_catalog_e2e') && env.DATABASE_URL.includes(`/${name}?`),
@@ -231,7 +239,14 @@ async function main(admin) {
     await waitFor(`http://localhost:${API_PORT}/api/v1/health`, `API 3101 (${phaseName})`);
     const pw = run(
       'pnpm',
-      ['exec', 'playwright', 'test', 'e2e/recessed-ceiling-editor.spec.ts', '--reporter', 'line'],
+      [
+        'exec',
+        'playwright',
+        'test',
+        process.env.CV204G_SPEC || 'e2e/recessed-ceiling-editor.spec.ts',
+        '--reporter',
+        'line',
+      ],
       {
         cwd: webRoot,
         env: {

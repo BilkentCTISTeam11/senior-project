@@ -64,15 +64,18 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect(page.locator('a[href^="/p/"]').first()).toBeVisible();
   });
 
-  test('vendor map renders markers and a details card (FR-MAP-01/03)', async ({ page }) => {
+  test('vendor map renders markers and the store list (FR-MAP-01/03)', async ({ page }) => {
     await page.goto('/map');
-    await expect(page.getByRole('heading', { name: 'Satıcı konumları' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mağazalar' })).toBeVisible();
     // MapLibre adds its marker class to the custom element itself.
     const markers = page.locator('button.maplibregl-marker');
     await expect(markers.first()).toBeVisible({ timeout: 15_000 });
     expect(await markers.count()).toBeGreaterThanOrEqual(2);
+    const results = page.getByRole('list', { name: 'Mağaza sonuçları' });
+    await expect(results.getByRole('button').first()).toBeVisible();
     // Markers move while the map animates to the fitted bounds; dispatch the click directly.
     await markers.first().dispatchEvent('click');
-    await expect(page.getByRole('link', { name: 'Yol tarifi al' })).toBeVisible();
+    await expect(results.locator('button[aria-current="location"]')).toBeVisible();
+    await expect(results.getByRole('link', { name: 'Yol tarifi al' }).first()).toBeVisible();
   });
 });

@@ -13,13 +13,17 @@ import {
   runMemberRotation,
   type TemplateCatalogEntry,
   ceilingElevationAt,
-  clampFootprintToPolygon,
+  clampFootprintClear,
   floorElevationAt,
   geometricSize,
   isHeightAdjustable,
+  productDimsOf,
+  productKind,
+  structureCorners,
   wallsOf,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
+import { clearAlong, wallHasRoomFor } from './wallSpans';
 
 export interface PlacementPose {
   position: Pick<Vec3, 'x' | 'z'> & Partial<Pick<Vec3, 'y'>>;
@@ -46,7 +50,10 @@ export function buildPlacedItem(
   let rotationY = pose?.rotationY ?? 0;
   let wallIndex: number | undefined;
   if (anchor === 'WALL') {
-    const walls = wallsOf(room.floorPolygon);
+    const allWalls = wallsOf(room.floorPolygon);
+    // Task 64: a wall whose free stretch a column or interior wall blocks for this item is not a candidate (all walls when none is).
+    const usableWalls = allWalls.filter((wall) => wallHasRoomFor(wall, room.structures, size));
+    const walls = usableWalls.length > 0 ? usableWalls : allWalls;
     // Project onto each segment, then choose the nearest one with stable tie-breaking.
     const candidates = walls.map((wall) => {
       const along = pose
@@ -78,19 +85,25 @@ export function buildPlacedItem(
         })
       : candidates[0]!;
     const { wall } = chosen;
-    const along = Math.max(
-      Math.min(size.width / 2, wall.length / 2),
-      Math.min(wall.length - size.width / 2, chosen.along),
+    // Task 64: then moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed).
+    const along = clearAlong(
+      wall,
+      room.structures,
+      size,
+      Math.max(Math.min(size.width / 2, wall.length / 2), Math.min(wall.length - size.width / 2, chosen.along)),
     );
     wallIndex = wall.index;
     cx = wall.start[0] + wall.dir[0] * along + (wall.inwardNormal[0] * size.depth) / 2;
     cz = wall.start[1] + wall.dir[1] * along + (wall.inwardNormal[1] * size.depth) / 2;
     rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
   } else {
-    const clamped = clampFootprintToPolygon(
-      { cx, cz, width: size.width, depth: size.depth, rotationY },
-      room.floorPolygon,
-    );
+    // Task 64: a new item dropped on a column or interior wall lands beside it (no `from`: the nearest free position). Rugs are
+    // exempt like `STRUCTURE_COLLISION`; a ceiling item avoids them too (they reach the ceiling).
+    const obstacles =
+      productKind(productDimsOf(product), anchor) === 'rug' ? [] : (room.structures ?? []).map((s) => structureCorners(s));
+    const clamped = clampFootprintClear({ cx, cz, width: size.width, depth: size.depth, rotationY }, room.floorPolygon, {
+      obstacles,
+    });
     cx = clamped.cx;
     cz = clamped.cz;
   }

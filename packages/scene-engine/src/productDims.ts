@@ -3,11 +3,13 @@
  * `ProductDims`. The server (`DesignsService.catalogFor`) and the web editor (`dimsOf`) both call it, so
  * the recess columns of the S-02 parity matrix cannot drift apart.
  */
-import type { AnchorType } from '@keyif/scene-schema';
+import type { AnchorType, ProductParamSpec } from '@keyif/scene-schema';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import type { HeightMap } from './openingCollision';
+import { paramDimsOfSpec } from './paramQuant';
 import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
+import type { OpeningFitSpec } from './openingProducts';
 import type { ProductDims } from './validation';
 
 /** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
@@ -27,6 +29,10 @@ export interface ProductDimsSource extends ProductWithBounds {
   anchorType: AnchorType;
   allowedAnchors?: AnchorType[];
   carriesItems?: boolean;
+  /** Task 63: soft-host capability of the category (see `ProductDims`). */
+  softHostGuests?: readonly string[];
+  softHostSeatFraction?: number | null;
+  name?: string;
   categorySlug?: string;
   /** Task 61 review (C2): the product's fixture type; tells a rod-hung ceiling item from a flush fixture. */
   fixtureType?: string;
@@ -39,6 +45,19 @@ export interface ProductDimsSource extends ProductWithBounds {
   recessEligible?: boolean;
   recessPlacementReason?: RecessPlacementReason | null;
   currentValidatedAsset?: CurrentValidatedSource | null;
+  /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
+  paramSpec?: ProductParamSpec | null;
+  /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
+  opening?: (Omit<OpeningFitSpec, 'stackHint' | 'slideMode'> & { stackHint?: string | null; slideMode?: string | null; slideDepth?: number | null }) | null;
+  /**
+   * CV2-16g1b-1a-i: whether the product is still offered (the server's `placeable`, the editor product's `available`). Only an opening
+   * product reads it (`openingSpec.available`). Absent means available, so callers that never knew (the AI pipeline) keep their result.
+   */
+  available?: boolean;
+}
+
+function slideModeOf(mode: string | null | undefined): 'SURFACE' | 'POCKET' | 'IN_FRAME' | null {
+  return mode === 'SURFACE' || mode === 'POCKET' || mode === 'IN_FRAME' ? mode : null;
 }
 
 /**
@@ -64,6 +83,8 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     anchorType: source.anchorType,
     allowedAnchors: source.allowedAnchors,
     carriesItems: source.carriesItems ?? false,
+    ...(source.softHostGuests?.length ? { softHostGuests: source.softHostGuests, softHostSeatFraction: source.softHostSeatFraction ?? null } : {}),
+    ...(source.name !== undefined ? { name: source.name } : {}),
     categorySlug: source.categorySlug,
     fixtureType: source.fixtureType,
     ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
@@ -73,6 +94,27 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     recessShape: current?.recessShape ?? null,
     recessAssetId: current?.id ?? null,
     recessAssetVersion: current?.version ?? null,
+    // CV2-16e0b: only a product with a spec carries stretch facts (no keys at all otherwise, so old dims stay identical).
+    ...paramDimsOfSpec(source.paramSpec),
+    // The outer (frame-inclusive) listing size, not the model bounds: that is what the opening is fitted to.
+    ...(source.opening
+      ? {
+          openingSpec: {
+            openingType: source.opening.openingType,
+            operation: source.opening.operation,
+            sillHeight: source.opening.sillHeight ?? null,
+            stackHint: source.opening.stackHint === 'LEFT' || source.opening.stackHint === 'RIGHT' ? source.opening.stackHint : null,
+            slideDepth: source.opening.slideDepth ?? null,
+            // CV2-16g1b-1a-i: carried for G1b-1a-ii (the hole of a SURFACE leaf) and the availability of the product.
+            clearWidth: source.opening.clearWidth ?? null,
+            clearHeight: source.opening.clearHeight ?? null,
+            slideMode: slideModeOf(source.opening.slideMode),
+            available: source.available !== false,
+            width: source.width,
+            height: source.height,
+          },
+        }
+      : {}),
   };
 }
 

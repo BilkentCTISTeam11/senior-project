@@ -1,5 +1,7 @@
 import {
   AppWindow,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   Ban,
   DoorClosed,
   DoorOpen,
@@ -18,6 +20,9 @@ import { selectionToolbarVisible, shellLabel, type ShellSelection } from './shel
 import { ToolbarButton } from './ToolbarButton';
 import { DeselectButton } from './DeselectButton';
 import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
+import { resolveOpeningProduct } from './openings';
+import { openingFitContext } from './newRoomDefaults';
+import { effectiveStackSide, faceAction, faceButtonPressed, flipSideForFace, slideFaceChoice, slideProductSpec, slideSideBlocks, stackSideAction } from './slidingDoorUi';
 
 /**
  * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor, ceiling (addendum D) or structure.
@@ -122,8 +127,21 @@ function OpeningActions({ id }: { id: string }) {
   const openSheet = useEditorStore((s) => s.openSheet);
   const askRemove = useEditorStore((s) => s.askRemoveOpening);
   const removing = useEditorStore((s) => s.openingRemoveRequest !== null || s.openingDeleteTarget !== null);
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
   const { persist, pending } = useOpeningsPersist();
   if (!opening) return null;
+  // CV2-16g1b-1b-UI: a door whose fitted product slides (has a slide mode) gets stack-side buttons instead of the hinge ones; every
+  // other door (hinged, no product, a NULL-mode SLIDING product) keeps today's three.
+  const slide = opening.type === 'DOOR' && scene ? slideProductSpec(resolveOpeningProduct(scene, opening, products)?.product) : null;
+  const sideBlocks = slide && room ? slideSideBlocks(slide, opening, openingFitContext(room, opening)) : null;
+  // CV2-16g1b-1c: a barn on an interior wall can hang on either face (OUTWARD_* = the other face); LEFT/RIGHT stays "seen from face 0".
+  const faceChoice = slideFaceChoice(slide, opening);
+  const faces = [
+    { face: 0 as const, label: t('editor.slideFace.near'), icon: <LogIn className="size-4" aria-hidden /> },
+    { face: 1 as const, label: t('editor.slideFace.far'), icon: <LogOut className="size-4" aria-hidden /> },
+  ];
   const target = { kind: 'opening' as const, id };
   // One busy state: a swing save and a removal never run at the same time.
   const busy = pending || removing;
@@ -143,6 +161,10 @@ function OpeningActions({ id }: { id: string }) {
     { key: 'outward', swing: `OUTWARD_${side}` as const, label: t('editor.shell.swingOutward'), icon: <LogOut className="size-4" aria-hidden /> },
     { key: 'none', swing: 'NONE' as const, label: t('editor.shell.swingNone'), icon: <Ban className="size-4" aria-hidden /> },
   ];
+  const sides = [
+    { side: 'LEFT' as const, label: t('editor.slideSide.left'), icon: <ArrowLeftToLine className="size-4" aria-hidden /> },
+    { side: 'RIGHT' as const, label: t('editor.slideSide.right'), icon: <ArrowRightToLine className="size-4" aria-hidden /> },
+  ];
   return (
     <>
       {opening.type !== 'OPENING' && (
@@ -158,8 +180,28 @@ function OpeningActions({ id }: { id: string }) {
       )}
       {opening.type === 'DOOR' && (
         <>
-          <div role="group" aria-label={t('editor.doorSwing.title')} className="flex items-center gap-1">
-            {swings.map((s) => (
+          <div role="group" aria-label={t(slide ? 'editor.slideSide.title' : 'editor.doorSwing.title')} className="flex items-center gap-1">
+            {slide &&
+              sides.map((s) => {
+                // The label is what a viewer at the face the leaf hangs on calls the side; on face 1 it is the stored opposite (display only).
+                const stored = flipSideForFace(s.side, opening.swing, faceChoice);
+                return (
+                  <ToolbarButton
+                    key={s.side}
+                    label={s.label}
+                    pressed={effectiveStackSide(opening.swing, slide) === stored}
+                    unavailable={busy ? t('common.loading') : sideBlocks?.[stored] ? t('editor.openingNoStackSpace') : undefined}
+                    onClick={() => {
+                      // The side the door already stacks to (an OUTWARD one too: the engine reads it as the same side) is no action.
+                      const swing = stackSideAction(opening.swing, stored, faceChoice);
+                      if (swing && !sideBlocks?.[stored]) setSwing(swing);
+                    }}
+                  >
+                    {s.icon}
+                  </ToolbarButton>
+                );
+              })}
+            {!slide && swings.map((s) => (
               <ToolbarButton
                 key={s.key}
                 label={s.label}
@@ -171,6 +213,24 @@ function OpeningActions({ id }: { id: string }) {
               </ToolbarButton>
             ))}
           </div>
+          {slide && faceChoice && (
+            <div role="group" aria-label={t('editor.slideFace.title')} className="flex items-center gap-1">
+              {faces.map((f) => (
+                <ToolbarButton
+                  key={f.face}
+                  label={f.label}
+                  pressed={faceButtonPressed(opening.swing, f.face)}
+                  unavailable={busy ? t('common.loading') : undefined}
+                  onClick={() => {
+                    const swing = faceAction(opening.swing, f.face, slide);
+                    if (swing) setSwing(swing);
+                  }}
+                >
+                  {f.icon}
+                </ToolbarButton>
+              ))}
+            </div>
+          )}
           {opening.swing !== 'NONE' && (
             // The label itself says what the press does (aç / kapat), so no aria-pressed on top of it.
             <ToolbarButton

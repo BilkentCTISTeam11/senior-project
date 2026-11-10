@@ -154,7 +154,11 @@ export class SharingService {
       // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
       // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items); MOD-1b keeps only the
       // records of ACTIVE systems.
-      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') },
+      features: {
+        customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        modular: this.config.get('MODULAR_ENABLED'),
+        itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+      },
     };
   }
 
@@ -213,6 +217,17 @@ export class SharingService {
       // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
       // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
       'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },
+      // CV2-16e0a: one flag for both keys.
+      'item-params-v1': {
+        flag: this.config.get('ITEM_PARAMS_ENABLED'),
+        uses: async () => needs.has('item-params-v1'),
+        message: 'This design uses resizable items, which are not available yet.',
+      },
+      'item-host-v1': {
+        flag: this.config.get('ITEM_PARAMS_ENABLED'),
+        uses: async () => needs.has('item-host-v1'),
+        message: 'This design uses bound items, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];

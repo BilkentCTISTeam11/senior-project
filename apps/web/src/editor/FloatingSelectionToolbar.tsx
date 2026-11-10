@@ -7,11 +7,12 @@ import { useEditorStore } from './editor.store';
 const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches;
 
 /**
- * `label` names the toolbar for assistive technology (S11: `role="toolbar"`).
+ * `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description
+ * (e.g. a keyboard alternative).
  * `liftAboveKitchenSheet` (the run member's toolbar): on a phone the non-modal kitchen sheet is a bottom panel over the
  * 3D view, so the toolbar's default place, and any place the user dragged it to, stays above the panel's measured height.
  */
-export function FloatingSelectionToolbar({ children, label, liftAboveKitchenSheet = false }: { children: ReactNode; label: string; liftAboveKitchenSheet?: boolean }) {
+export function FloatingSelectionToolbar({ children, label, hint, liftAboveKitchenSheet = false }: { children: ReactNode; label: string; hint?: string; liftAboveKitchenSheet?: boolean }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
@@ -54,6 +55,8 @@ export function FloatingSelectionToolbar({ children, label, liftAboveKitchenShee
         ref={toolbar}
         role="toolbar"
         aria-label={label}
+        title={hint}
+        aria-description={hint}
         className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,

@@ -72,3 +72,42 @@ body {
 .animate-toast-in {
   animation: toast-in 150ms ease-out;
 }
+
+/*
+ * Task 65 (part A): the phone editor owns every gesture. `useEditorGestureLock` sets `data-editor-lock` on <html>
+ * while the editor page is mounted, so these rules reach the portalled and sibling dialogs too and vanish on leaving.
+ * Gesture rules live in the base layer: an explicit utility (`touch-none` on the canvas, the sheet header, the sun
+ * dial; `select-none` somewhere) still wins over them.
+ */
+@layer base {
+  /* pan-x pan-y blocks pinch and double-tap page zoom but keeps sheets scrollable (not `manipulation`, not `none`). */
+  html[data-editor-lock],
+  html[data-editor-lock] * {
+    touch-action: pan-x pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* iOS cannot focus a field that is `-webkit-user-select: none`: fields keep text selection. */
+  html[data-editor-lock] input,
+  html[data-editor-lock] textarea,
+  html[data-editor-lock] select,
+  html[data-editor-lock] [contenteditable]:not([contenteditable='false']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/*
+ * iOS zooms the page when a field under 16 px gets focus. Unlayered, so it beats the `text-xs` / `text-[15px]`
+ * utilities; coarse pointers only, so desktop density does not change. No field in the editor is larger than 16 px.
+ */
+@media (pointer: coarse) {
+  html[data-editor-lock] input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+  html[data-editor-lock] textarea,
+  html[data-editor-lock] select {
+    font-size: max(16px, 1em);
+  }
+}

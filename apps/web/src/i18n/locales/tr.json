@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
+    "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
     "POLYGON_TOO_LARGE": "Bir oda en fazla 1000 m genişliğinde olabilir.",
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
@@ -123,6 +125,7 @@
   },
   "nav": {
     "discover": "Keşfet",
+    "stores": "Mağazalar",
     "search": "Ara",
     "rooms": "Odalarım",
     "favorites": "Favorilerim",
@@ -135,7 +138,10 @@
     "choose": "Konum seç",
     "detecting": "Konum algılanıyor…",
     "detect": "Konumumu otomatik algıla",
-    "pickCity": "Ya da şehir seç"
+    "pickCity": "Ya da şehir seç",
+    "denied": "Konum izni reddedildi. Tarayıcı ayarlarından izin verebilir veya bir şehir seçebilirsin.",
+    "unavailable": "Konumun şu anda alınamıyor. Lütfen tekrar dene veya bir şehir seç.",
+    "unresolved": "Bu konum için Türkiye'de bir şehir bulunamadı. Listeden seçebilirsin."
   },
   "auth": {
     "signIn": "Giriş yap",
@@ -1286,6 +1292,10 @@
       "defaultRecessDepth": "Varsayılan gömme derinliği (m)",
       "defaultRecessDepthHint": "Boş = yok. Yalnızca dikdörtgen kenarı doğrulanmış modellere uygulanır; 0,005 – 1,5 m arası.",
       "defaultRecessInvalid": "Derinlik 0,005 ile 1,5 m arasında olmalı (ondalık için nokta veya virgül).",
+      "softHostGuests": "Yumuşak taşıyıcı: kabul ettiği kategoriler (virgülle, ör. kirlent)",
+      "softHostSeatFraction": "Oturma yüksekliği oranı (0,05 – 0,95)",
+      "softHostHint": "Koltuk, kanepe ve yatak eşya taşımaz; yalnızca burada yazan kategoriler (kırlent) oturma düzlemine konabilir. Boş = yok.",
+      "softHostInvalid": "En fazla 8 kategori (küçük harf, tire) ve 0,05 – 0,95 arası bir oran.",
       "rulesHint": "Kurala uymayan ürünler ürün incelemesinde işaretlenir.",
       "noRules": "Henüz kategori kuralı yok",
       "ruleEditor": "Kategori kuralı",
@@ -2721,6 +2731,11 @@
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "cityFilter": "{{city}} mağazaları",
+    "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
+    "emptyCity": "{{city}} için henüz mağaza yok.",
+    "showAll": "Tüm ürünleri göster",
+    "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
     }
@@ -2756,6 +2771,9 @@
       "more": "Daha fazla sonuç"
     },
     "mountableBadge": "Duvara monte",
+    "modularBadge": "Modüler",
+    "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
+    "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "modelHd": "HD",
@@ -2793,6 +2811,8 @@
       "options": "Seçenekler",
       "more": "+{{count}}",
       "priceFrom": "{{price}}'{{suffix}}",
+      "sizeInEditor": "Boyut, yerleştirdikten sonra editörde seçilir.",
+      "needsDrop": "asma tavan gerektirir",
       "photoOption": "Fotoğraflı seçenek: {{label}}",
       "openOption": "{{name}}: {{label}} seçeneği",
       "notMatching": "seçili filtrelere uymuyor",
@@ -2842,10 +2862,44 @@
     "popular": "Popüler aramalar"
   },
   "map": {
-    "title": "Satıcı konumları",
+    "title": "Mağazalar",
+    "vendorTitle": "{{companyName}} mağazaları",
+    "subtitleAll_one": "Tüm Türkiye · {{count}} mağaza",
+    "subtitleAll_other": "Tüm Türkiye · {{count}} mağaza",
+    "subtitleCity_one": "{{city}} · {{count}} mağaza",
+    "subtitleCity_other": "{{city}} · {{count}} mağaza",
+    "viewStores": "Mağazaları haritada gör",
+    "cityStoreSummary_one": "{{city}} · {{count}} mağaza",
+    "cityStoreSummary_other": "{{city}} · {{count}} mağaza",
+    "allStoreSummary_one": "{{count}} mağaza · {{cityCount}} şehir",
+    "allStoreSummary_other": "{{count}} mağaza · {{cityCount}} şehir",
+    "filters": {
+      "location": "Konum",
+      "vendor": "Satıcı",
+      "category": "Ürün kategorisi",
+      "allTurkey": "Tüm Türkiye",
+      "allVendors": "Tüm satıcılar",
+      "allCategories": "Tüm kategoriler",
+      "categoryHint": "Bu kategoride ürün satan mağazalar",
+      "active": "Etkin mağaza filtreleri",
+      "remove": "{{filter}} filtresini kaldır",
+      "removeStore": "Sadece bu mağaza filtresini kaldır",
+      "onlyStore": "Sadece bu mağaza",
+      "clear": "Filtreleri temizle"
+    },
     "empty": "Bu filtrede konum yok.",
+    "noResults": "Bu filtrelerle mağaza bulunamadı.",
+    "results": "Mağaza sonuçları",
+    "vendorProducts_one": "Satıcının {{count}} ürünü",
+    "vendorProducts_other": "Satıcının {{count}} ürünü",
+    "storePage": "Mağaza sayfası",
+    "storePageFor": "Mağaza sayfası: {{vendor}}",
+    "directionsTo": "Yol tarifi al: {{store}}",
+    "selectStore": "{{vendor}} — {{store}} mağazasını seç",
+    "unavailable": "Harita şu anda kullanılamıyor. Mağaza listesini kullanmaya devam edebilirsin.",
     "directions": "Yol tarifi al",
-    "showOnMap": "Haritada göster"
+    "showOnMap": "Haritada göster",
+    "showStoreOnMap": "Haritada göster: {{store}}"
   },
   "vendorPublic": {
     "listings": "{{count}} ürün",
@@ -3255,6 +3309,53 @@
     "replace": "Değiştir",
     "duplicate": "Çoğalt",
     "duplicateNoSpace": "Kopya için yakında boş yer yok. Önce biraz yer aç.",
+    "modular": {
+      "configureGroup": "Grubu yapılandır",
+      "readOnlyGroup": "Bu grup yalnızca dağıtılabilir veya silinebilir.",
+      "disabled": "Modüler koltuk şu an kapalı.",
+      "unavailable": "Bu sistem artık satışta değil; grubu yalnızca dağıtabilir veya silebilirsin.",
+      "outside": "Grup odaya sığmıyor.",
+      "layoutFailed": "Grup bu şekilde kurulamıyor.",
+      "finishUnavailable": "Bu kaplama bu modül için yok.",
+      "productsMissing": "Modül ürünleri yüklenemedi. Yeniden dene.",
+      "limitGroups": "Bir odada en fazla 4 modüler grup olur.",
+      "limitModules": "Bir grupta en fazla 8 modül olur.",
+      "lastModule": "Son modül çıkarılamaz. Kanepeyi sil.",
+      "rechain": "Bu modül çıkarılırsa komşuları birleşemez.",
+      "blocked": "Bu grup yerleştirilemiyor. Sistem ya da kaplama uygun değil.",
+      "composeInvalid": "Bağlantıdaki kanepe tasarımı açılamadı.",
+      "toolbar": "Kanepe araçları",
+      "toolbarHint": "Ok tuşları: kanepeyi 5 cm kaydır. R: 15° döndür.",
+      "reconfigure": "Yeniden yapılandır",
+      "finish": "Kaplama",
+      "rotateLeft": "Döndür −15°",
+      "rotateRight": "Döndür +15°",
+      "ungroup": "Dağıt",
+      "configure": "Yapılandır",
+      "deleteTitle": "Kanepeden ne silinsin?",
+      "deleteBody": "Bir modülü çıkarabilir ya da tüm kanepeyi silebilirsin.",
+      "deleteModuleGuests": "Modülün üstündeki {{count}} ürün de kalkar.",
+      "deleteGroupGuests": "Kanepenin üstündeki {{count}} ürün de kalkar.",
+      "removeModule": "Modülü çıkar",
+      "removeGroup": "Kanepeyi sil",
+      "sameAsGroup": "Grupla aynı",
+      "finishNote": "Yalnızca bu modül için üretilen kaplamalar listelenir.",
+      "sheetTitle": "Kanepe yapılandırıcı",
+      "close": "Kapat",
+      "apply": "Uygula",
+      "sheetUnavailable": "Bu kanepe sistemi şu an açılamıyor.",
+      "composeUnresolved": "Bağlantıdaki kanepe tasarımı açılamadı.",
+      "planLoading": "Planın yükleniyor. Biraz sonra yeniden dene.",
+      "failed": "Kanepe yerleştirilemedi. Yeniden dene.",
+      "discardTitle": "Değişiklikler silinsin mi?",
+      "discardBody": "Yaptığın değişiklikler kaydedilmeyecek.",
+      "discardKeep": "Düzenlemeye dön",
+      "discard": "Vazgeç ve kapat",
+      "guestsTitle": "Üstündeki ürünler kalkacak",
+      "guestsBody": "Bu değişiklik, çıkan modüllerin üstündeki {{count}} ürünü de kaldırır.",
+      "choiceTitle": "Bu ürün modüler bir kanepenin parçası",
+      "addSingle": "Tek ürün ekle"
+    },
     "replaceProduct": "Ürünü değiştir",
     "mount": {
       "label": "Yerleşim",
@@ -3312,10 +3413,14 @@
     "saveOpeningSize": "Ölçüleri kaydet",
     "applyOpeningSize": "Ölçüleri uygula",
     "openingSizeSaved": "Ölçüler kaydedildi.",
+    "openingSizeMisfit": "Açıklık ürünün ölçüsüne uymuyor (ürün: {{w}}×{{h}} cm). Ürünü yeniden seçin ya da ürünü kaldırıp ölçüyü değiştirin.",
+    "openingSizeFitted": "Ölçü ürüne bağlı. Başka ölçü için aynı ailenin 76/86/96 seçeneğini ya da başka bir ürün seçin, veya ürünü kaldırın.",
     "openingSizeApplied": "Ölçüler uygulandı. Yerleştirmek için Onayla’ya basın.",
     "openingSizeTooWide": "Bu genişlik duvara sığmıyor.",
     "openingSizeTooTall": "Bu yükseklik ve yerden yükseklik toplamı tavana sığmıyor.",
     "openingSizeOverlap": "Bu ölçü aynı duvardaki başka bir açıklıkla çakışıyor.",
+    "openingNoStackSpace": "Bu kapının kanadı yan tarafa toplanacak yeterli boş duvar yok.",
+    "openingWallTooThin": "Bu duvar cep kapı için çok ince; en az 12,5 cm kalınlık gerekir.",
     "shape": "Şekil",
     "color": "Renk",
     "openingTypes": {
@@ -3550,6 +3655,8 @@
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
       "WALKWAY_CLEARANCE": "Girişten {{count}} açıklığa giden yol {{width}} m'den dar.",
       "ITEM_OVERLAP": "İki eşya çakışıyor.",
+      "ITEM_OVERLAP_WALL": "«{{a}}» ile «{{b}}» duvarda üst üste biniyor; birini kaydırın.",
+      "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
@@ -3574,6 +3681,11 @@
       "SLOT_DUPLICATE": "Bu yerde zaten bir gömme eşya var.",
       "SLOT_LIMIT": "Bir modülde en fazla {{limit}} gömme eşya olabilir.",
       "ITEM_DUPLICATE_ID": "İki eşyanın kimliği aynı.",
+      "PARAM_EXCLUSIVE": "Boyutu ayarlanan ya da bir yere bağlanan eşya aynı anda mutfak modülü, gömme eşya, modüler grup üyesi ya da başka eşyanın üstünde olamaz.",
+      "PARAM_NOT_ALLOWED": "Bu ürün bu şekilde boyutlandırılamaz ya da bir yere bağlanamaz.",
+      "PARAM_OUT_OF_RANGE": "Bu ölçü ürünün izin verdiği aralığın dışında.",
+      "PARAM_OFF_STEP": "Bu ölçü ürünün adımlarına denk gelmiyor; en yakın adıma yuvarlanacak.",
+      "HOST_KIND_NOT_ALLOWED": "Bu ürün bu tür bir yere bağlanamaz.",
       "CONFIG_REQUIRED": "Ayarlanabilir bir modülün ölçüsü ve seçenekleri seçilmeli.",
       "CONFIG_TEMPLATE_UNKNOWN": "Bu modülün şablonu bulunamadı.",
       "CONFIG_LINE_UNAVAILABLE": "Bu modül artık sunulmuyor.",
@@ -3624,7 +3736,14 @@
       "COMPOSITION_SELF_OVERLAP": "Bu grubun modülleri üst üste biniyor.",
       "COMPOSITION_OPEN_END": "Bu modüler grubun açık bir ucu var.",
       "COMPOSITION_UNEVEN_FLOOR": "Bu modüler grup bir zemin basamağının üzerinde duruyor.",
-      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir."
+      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir.",
+      "OPENING_PRODUCT_MISFIT": "Bu kapı/pencere açıklığı, içine takılan ürünün ölçüsüne uymuyor. Ürünü yeniden seçin ya da ürünü kaldırıp ölçüyü değiştirin.",
+      "OPENING_PRODUCT_TYPE_MISMATCH": "Bu açıklığa takılan ürün başka türde (kapı/pencere) bir ürün; çizimde ve fiyatta sayılmaz. Ürünü yeniden seçin.",
+      "OPENING_PRODUCT_AS_ITEM": "Kapı ve pencere ürünleri odaya eşya olarak değil, bir açıklığa takılır. Açıklığın kartından “Ürünle değiştir”i kullanın.",
+      "DOOR_SLIDE_CLEARANCE": "Bu eşya sürgülü kapının açılma alanında; kapı tam açılamaz. Eşyayı kapının dışına alın.",
+      "OPENING_SLIDE_NO_SPACE": "Sürgülü kapının kanadının toplanacağı yanında yeterli boş duvar yok (kapı genişliği kadar). Kapıyı kaydırın ya da yandaki açıklığı uzaklaştırın.",
+      "OPENING_POCKET_WALL_THIN": "Bu duvar cep kapı için çok ince; en az 12,5 cm kalınlık gerekir.",
+      "DOOR_POCKET_RUN_ITEM": "Bu eşya cep kapının duvarın içinde kaydığı yerde; orada duvara bir şey sabitlenemez. Eşyayı başka bir yere alın."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -3656,11 +3775,13 @@
       "noSpot": "Bu tezgâhlarda ürün için boş yer yok: ürün her kenardan en az 3 cm içeride ve diğer gömme ürünlerden ayrı durmalı. Yer açın veya başka bir tezgâh ekleyin.",
       "renderUnsupported": "Bu gömme ürünün bir kısmı gösterilemedi, bu yüzden yerine yer tutucu kutu çiziliyor. Tasarımın kendisi değişmedi.",
       "overflowLimit": "Bu yüzeyde en fazla 4 açıklık gösterilebilir; diğerleri tasarımda durur ama çizilmez.",
+      "fallbackSize": "Seçtiğiniz boyut buraya sığmadı; Ø{{size}} yerleştirildi.",
       "ceiling": {
         "depth": "Bu gömme spotun derinliği eksik ya da geçersiz, yerleştirilemez. Başka bir ürün seçin.",
         "shape": "Bu gömme spot tavana uymuyor (yuvarlak çerçeve ve tavan montajı gerekir). Başka bir ürün seçin.",
         "margin": "Deliğin bozulmaması için tavan kenarından, duvardan veya asma tavan kenarından en az 3 cm içeri alın.",
-        "clearance": "Tavanın üstünde bu kadar derin bir spot için yeterli boşluk yok. Daha sığ bir ürün seçin.",
+        "clearance": "{{need}} cm gerekiyor, burada {{have}} cm; asma tavan altına koy ya da daha küçük boy seç.",
+        "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
         "limit": "Bir tavan seviyesine en fazla 64 gömme spot yerleştirilebilir. Önce birini kaldırın.",
         "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin."
@@ -3687,6 +3808,7 @@
       "library": "Kütüphane",
       "catalog": "Katalog",
       "current": "Uygulanan ürün: {{name}}",
+      "currentBuiltin": "Mevcut: {{name}}",
       "unavailable": "Ürün artık satışta değil",
       "search": "Yüzey malzemesi ara",
       "variants": "Ürün seçenekleri",
@@ -3707,7 +3829,49 @@
       "current": "Ürün",
       "noneFit": "Bu ölçüye uyan ürün yok. Aşağıdan birini seçerseniz açıklık o ürünün ölçüsüne getirilir.",
       "othersResize": "Ölçüsü farklı olanlar: seçerseniz açıklık ürünün ölçüsüne getirilir.",
-      "empty": "Katalogda bu türde ürün yok."
+      "empty": "Katalogda bu türde ürün yok.",
+      "resizes": "Oda ölçüsü değişir",
+      "state": {
+        "EXACT": "Tam uyar",
+        "FIT": "Uyar (±5 cm)"
+      },
+      "outer": "Dış ölçü {{width}}×{{height}} cm",
+      "swingSet": "Açılma: {{swing}}",
+      "stackSet": "Kayar kanat {{side}} toplanır",
+      "slideModes": {
+        "SURFACE": "Ray (barn)",
+        "POCKET": "Duvar içi (cep)",
+        "IN_FRAME": "Çerçeve içi (sürme)"
+      },
+      "facets": {
+        "title": "Açılma türü",
+        "ALL": "Tümü",
+        "HINGED": "Menteşeli",
+        "SLIDING": "Sürgülü",
+        "none": "Bu türde yüklenmiş ürün yok. Daha fazla göstermeyi deneyin."
+      },
+      "freeWall": "Yanında {{cm}} cm boş duvar gerekir",
+      "thicken": "Duvarı {{cm}} cm yap",
+      "thickened": "Duvar {{cm}} cm yapıldı (önceden {{before}} cm).",
+      "restoreWall": "Eski kalınlığa dön ({{cm}} cm)",
+      "thickenFailed": "Duvarın kalınlığı değiştirilemedi; duvar ve kapı olduğu gibi kaldı.",
+      "thickenBlocked": "Bu duvar bu kalınlığa getirilemez (kolona, başka duvara ya da kapıya çarpıyor). Kalınlığı \"Kolon & duvar\" panelinden deneyin.",
+      "thickenItems_one": "Duvarın yanındaki eşya çakışır: duvar kalınlaşınca {{count}} eşya duvarın içine girer. Önce eşyayı duvardan uzaklaştırın.",
+      "thickenItems_other": "Duvarın yanındaki eşyalar çakışır: duvar kalınlaşınca {{count}} eşya duvarın içine girer. Önce eşyaları duvardan uzaklaştırın.",
+      "thickenIssues": "Duvar kalınlaşınca yerleşimde yeni bir engel çıkıyor. Önce odadaki eşyaları kontrol edin.",
+      "thickenSharedWall": "Bu duvar {{count}} tasarımda ortak; kalınlığı Kolon & duvar panelinden değiştirin.",
+      "thickenStuck": "Kapı uygulanamadı ve duvar eski haline getirilemedi: duvar {{cm}} cm kaldı (önceden {{before}} cm). Aşağıdaki düğmeyle eski kalınlığa dönebilirsiniz.",
+      "restoreNeededByPocket": "Cep kapı bu kalınlığı gerektirir; duvarı inceltmek için önce kapıyı kaldırın (geri al).",
+      "left": "sola",
+      "right": "sağa",
+      "sillSet": "Yerden yükseklik {{cm}} cm olur",
+      "blocked": "Bu ölçüde oda ölçüsü değişemediği için seçilemeyenler:",
+      "loadMore": "Daha fazla göster ({{shown}} / {{total}})",
+      "otherDesigns_one": "{{count}} diğer tasarım bu odayı kullanıyor; perde rayları ve perdeler onda da pencereyle birlikte kayar.",
+      "otherDesigns_other": "{{count}} diğer tasarım bu odayı kullanıyor; perde rayları ve perdeler onlarda da pencereyle birlikte kayar.",
+      "pickFailed": "Ürün uygulanamadı; oda ve tasarım olduğu gibi kaldı. Tekrar dene.",
+      "invalid": "Bu açıklık için uygun, aktif bir ürün seçin.",
+      "resizeNote": "Aşağıdakiler oda ölçüsünü değiştirir."
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
@@ -3729,6 +3893,18 @@
       "has": "Bu pencerenin kornişi ya da raili var.",
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
       "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
+    },
+    "slideSide": {
+      "title": "Toplanma yönü",
+      "blocked": "Kanat {{side}} toplanamaz: yeterli boş duvar yok.",
+      "left": "Sola topla",
+      "right": "Sağa topla"
+    },
+    "slideFace": {
+      "title": "Hangi yüzde",
+      "near": "Bu yüz",
+      "far": "Diğer yüz",
+      "hint": "Diğer yüz: duvarın öbür tarafı; sol/sağ o taraftan bakınca."
     },
     "doorSwing": {
       "title": "Açılış yönü",
@@ -3806,13 +3982,41 @@
         "Çocuklar için renkli ve güvenli bir oyun odası"
       ],
       "examplesByRoom": {
-        "LIVING": ["Sade ve ferah bir oturma odası", "Okuma köşesi olan sıcak bir salon", "Misafir ağırlamaya uygun modern bir salon"],
-        "BEDROOM": ["Yumuşak tonlarda sakin bir yatak odası", "Çalışma köşesi olan sıcak bir yatak odası", "Bol depolamalı aydınlık bir yatak odası"],
-        "KIDS": ["Renkli ve güvenli bir oyun odası", "Çalışma masalı sakin bir çocuk odası", "Pastel tonlarda aydınlık bir bebek odası"],
-        "DINING": ["Altı kişilik sıcak bir yemek odası", "Ahşap tonlarda aydınlık bir yemek köşesi", "Modern ve sade bir yemek odası"],
-        "KITCHEN": ["Beyaz tonlarda aydınlık bir mutfak", "Ahşap detaylı sıcak bir mutfak", "Küçük yemek alanı olan modern bir mutfak"],
-        "BATHROOM": ["Temiz ve aydınlık bir banyo", "Doğal tonlarda sıcak bir banyo", "Gri tonlarda modern bir banyo"],
-        "STUDY": ["Işığı iyi, sakin bir çalışma odası", "Depolamalı modern bir ev ofisi", "Okuma koltuklu sıcak bir çalışma odası"]
+        "LIVING": [
+          "Sade ve ferah bir oturma odası",
+          "Okuma köşesi olan sıcak bir salon",
+          "Misafir ağırlamaya uygun modern bir salon"
+        ],
+        "BEDROOM": [
+          "Yumuşak tonlarda sakin bir yatak odası",
+          "Çalışma köşesi olan sıcak bir yatak odası",
+          "Bol depolamalı aydınlık bir yatak odası"
+        ],
+        "KIDS": [
+          "Renkli ve güvenli bir oyun odası",
+          "Çalışma masalı sakin bir çocuk odası",
+          "Pastel tonlarda aydınlık bir bebek odası"
+        ],
+        "DINING": [
+          "Altı kişilik sıcak bir yemek odası",
+          "Ahşap tonlarda aydınlık bir yemek köşesi",
+          "Modern ve sade bir yemek odası"
+        ],
+        "KITCHEN": [
+          "Beyaz tonlarda aydınlık bir mutfak",
+          "Ahşap detaylı sıcak bir mutfak",
+          "Küçük yemek alanı olan modern bir mutfak"
+        ],
+        "BATHROOM": [
+          "Temiz ve aydınlık bir banyo",
+          "Doğal tonlarda sıcak bir banyo",
+          "Gri tonlarda modern bir banyo"
+        ],
+        "STUDY": [
+          "Işığı iyi, sakin bir çalışma odası",
+          "Depolamalı modern bir ev ofisi",
+          "Okuma koltuklu sıcak bir çalışma odası"
+        ]
       },
       "band": {
         "title": "Eklenecek ürünler için bütçe",
@@ -4187,6 +4391,7 @@
       "errorsFix": "Ölçüyü geri alın ya da aşağıdakileri alçaltın, taşıyın veya kaldırın.",
       "errorItem": "{{name}}: {{reason}}",
       "reasonAboveCeiling": "tavanın üstüne çıkıyor",
+      "reasonRecessDrop": "asma tavan altındaki gömme spot artık sığmıyor; önce spotu taşıyın, küçültün ya da kaldırın",
       "reasonOutside": "odanın dışında kalıyor",
       "reasonDoorFrame": "kapı/pencere çerçevesine giriyor",
       "reasonFloor": "zeminin altında kalıyor",
@@ -4573,6 +4778,40 @@
         "pick": "Duvarları seç",
         "setup": "Mutfağı ayarla"
       }
+    },
+    "grandTotalValue": "Genel toplam: {{price}}",
+    "issuesPanel": {
+      "title": "Sorunlar",
+      "errors_one": "{{count}} hata",
+      "errors_other": "{{count}} hata",
+      "warnings_one": "{{count}} uyarı",
+      "warnings_other": "{{count}} uyarı",
+      "errorsHeading": "Hatalar ({{count}})",
+      "warningsHeading": "Uyarılar ({{count}})",
+      "empty": "Tasarımda sorun yok",
+      "announce_one": "Yeni sorun: {{list}}",
+      "announce_other": "{{count}} yeni sorun: {{list}}",
+      "openingLabel": "{{type}}, duvar {{n}}",
+      "designLabel": "Tasarım geneli"
+    },
+    "guests": {
+      "title": "Üzerindekiler",
+      "button": "Üzerindekiler",
+      "buttonCount_one": "Üzerindekiler, {{count}} ürün",
+      "buttonCount_other": "Üzerindekiler, {{count}} ürün",
+      "onHost": "{{name}} üzerinde",
+      "empty": "Üzerinde henüz ürün yok.",
+      "add": "Üstüne ekle",
+      "select": "{{name}} ürününü seç",
+      "replaceRow": "{{name}} ürününü değiştir",
+      "removeRow": "{{name}} ürününü kaldır",
+      "carrier": "Taşıyıcı",
+      "carrierOf": "Taşıyıcı: {{name}}",
+      "justAdded": "Yeni eklendi",
+      "noSpot": "Bu ürünün üstünde yeni ürün için boş yer yok. Önce biraz yer aç.",
+      "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
+      "notFound": "Seçili ürün artık tasarımda değil.",
+      "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
     }
   },
   "messages": {
@@ -5866,7 +6105,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "reviews": {
     "title": {
@@ -5957,7 +6201,27 @@
     "SLIDING": "Sürgülü",
     "FIXED": "Sabit",
     "TILT_TURN": "Çift açılım",
-    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez."
+    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez.",
+    "opening": {
+      "clearWidth": "Net geçiş genişliği (cm)",
+      "clearHeight": "Net geçiş yüksekliği (cm)",
+      "sillHeight": "Yerden yükseklik (cm)",
+      "slideDepth": "Sürgü rayı derinliği (cm)",
+      "stackHint": "Kanat toplanma yönü (modelde)",
+      "stackNone": "Belirtilmedi",
+      "stackLeft": "Sola",
+      "stackRight": "Sağa",
+      "note": "Net ölçü kartta ve sıralamada gösterilir (örn. 90×210); oda ölçüsü dış ölçüye göre ayarlanır. Kapıda yerden yüksekliğe 0 yazarsan (balkon kapısı), seçilen kapı açıklığı yerden başlar."
+    },
+    "openingProblem": {
+      "POSITIVE": "0'dan büyük, en fazla 1000 cm olmalı.",
+      "CLEAR_EXCEEDS_OUTER": "Net ölçü, çerçeve dahil dış ölçüden büyük olamaz.",
+      "SILL_RANGE": "0 ile 1000 cm arasında olmalı.",
+      "DOOR_SILL_ZERO": "Kapıda yerden yükseklik 0 olmalı ya da boş bırakılmalı.",
+      "SLIDE_DEPTH_RANGE": "Sürgü rayı derinliği 0'dan büyük, en fazla 30 cm olmalı.",
+      "SLIDING_ONLY": "Bu alan yalnızca sürgülü ürünlerde kullanılır."
+    },
+    "openingInvalid": "Kapı/pencere ölçü alanlarında hata var."
   },
   "share": {
     "tabs": {
@@ -6015,5 +6279,88 @@
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
     "accepted": "Tasarım hesabınıza kopyalandı"
+  },
+  "configurator": {
+    "loading": "Kanepe yükleniyor…",
+    "unavailable": {
+      "title": "Bu sistem şu anda sunulmuyor",
+      "body": "Modüler kanepe yapılandırıcısı şu anda açık değil ya da bu sistem yayında değil.",
+      "home": "Ana sayfaya dön"
+    },
+    "error": "Yapılandırıcı yüklenemedi.",
+    "presets": {
+      "label": "Hazır düzen",
+      "confirmTitle": "Düzen değiştirilsin mi?",
+      "confirmBody": "Yaptığın değişiklikler yeni düzenle değiştirilecek.",
+      "confirm": "Değiştir",
+      "cancel": "Vazgeç"
+    },
+    "finish": {
+      "group": "Renk (tüm kanepe)",
+      "module": "Renk ({{name}})",
+      "same": "Grupla aynı",
+      "swatch": "{{name}}"
+    },
+    "strip": {
+      "label": "Modüller",
+      "tile": "{{name}}, {{finish}}",
+      "overridden": "Farklı renk",
+      "remove": "{{name}} modülünü çıkar",
+      "addStart": "Sol uca modül ekle",
+      "addEnd": "Sağ uca modül ekle",
+      "pickerTitle": "Eklenecek modül",
+      "close": "Kapat"
+    },
+    "summary": {
+      "total": "Toplam",
+      "modules": "toplam {{count}} modül",
+      "dimensions": "{{width}} × {{depth}} cm",
+      "legs": "Kollar: {{legs}} cm",
+      "unpriced": "{{count}} modülün fiyatı yok"
+    },
+    "canvas": {
+      "alt": "Kanepe önizlemesi. Ölçüler: {{dimensions}}. Modüller: {{modules}}.",
+      "altNoSize": "Kanepe önizlemesi. Modüller: {{modules}}.",
+      "lost": "3B görünüm kesildi.",
+      "retry": "Yeniden dene"
+    },
+    "place": {
+      "button": "Odaya yerleştir",
+      "blocked": "Önce yukarıdaki sorunları gider."
+    },
+    "history": {
+      "undo": "Geri al",
+      "redo": "Yinele"
+    },
+    "notice": {
+      "partial": "{{count}} modülde yok",
+      "dropped": "{{count}} modül artık sunulmuyor, çıkarıldı.",
+      "fallback": "{{module}} modülü {{requested}} renginde yok, {{used}} kullanıldı"
+    },
+    "reasons": {
+      "max-modules": "En fazla modül sayısına ulaşıldı.",
+      "unmapped-module": "Bu modül seçili renkte satılmıyor.",
+      "unmapped-finish": "Bu renk hiçbir modülde yok.",
+      "unmapped": "Bu modül bu renkte yok.",
+      "unmapped-group": "Bu modül grubun renginde yok.",
+      "no-join": "Bu modül buraya eklenemiyor.",
+      "last-module": "Son modül çıkarılamaz.",
+      "layout": "Düzen kurulamıyor.",
+      "overlap": "Üst üste biner.",
+      "rechain": "Çıkarınca kalan modüller birbirine bağlanamıyor.",
+      "unknown-module": "Modül bulunamadı.",
+      "unknown-preset": "Düzen bulunamadı.",
+      "unknown-finish": "Renk bulunamadı.",
+      "empty": "Bağlantıda modül yok.",
+      "ambiguous": "Paylaşılan düzen tek bir şekilde kurulamıyor.",
+      "no-attach": "Paylaşılan düzendeki bir modül hiçbir yere bağlanmıyor.",
+      "compose-too-long": "Paylaşılan düzen bağlantısı çok uzun; hazır bir düzenle başlandı.",
+      "compose-encoding": "Paylaşılan düzen okunamadı; hazır bir düzenle başlandı.",
+      "compose-schema": "Paylaşılan düzen geçersiz; hazır bir düzenle başlandı.",
+      "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
+      "fallback": "Bu işlem yapılamadı.",
+      "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+    }
   }
 }

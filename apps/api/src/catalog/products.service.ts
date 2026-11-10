@@ -1,11 +1,12 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
+import { paramSpecOf } from './param-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
-import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT, publicPlacement } from './placement';
 import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import {
   type ProductCardFamily,
@@ -56,6 +57,15 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: the product's family (colour/material/size siblings), or null when it has none or fewer than two are visible. */
   family: ProductCardFamily | null;
+  /** MOD-4: the ACTIVE modular system this product is a module of, or null (always null while MODULAR_ENABLED is off). */
+  modular: ProductModular | null;
+}
+
+/** MOD-4 §2: public identity of the product's ACTIVE modular system. */
+export interface ProductModular {
+  systemId: string;
+  slug: string;
+  name: string;
 }
 
 export interface ProductPage {
@@ -73,6 +83,24 @@ export class ProductsService {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
   ) {}
+
+  /**
+   * MOD-4 §2: the ACTIVE modular system of each product, in one query for the whole set. With MODULAR_ENABLED off the
+   * query is skipped (no DB hit); DRAFT and HIDDEN systems are never named. A product maps to at most one system.
+   */
+  async modularByProductIds(ids: string[]): Promise<Map<string, ProductModular>> {
+    const out = new Map<string, ProductModular>();
+    if (ids.length === 0 || !this.config.get('MODULAR_ENABLED')) return out;
+    const rows = await this.prisma.modularSystemProduct.findMany({
+      // Only publicly visible products name a system (the editor batch also returns withdrawn ones).
+      where: { productId: { in: ids }, system: { status: 'ACTIVE' }, product: PUBLIC_PRODUCT_INPUT },
+      select: { productId: true, system: { select: { id: true, slug: true, name: true } } },
+      // MOD-1b allows one system per product (partial uniques + one_system trigger); the order only keeps this deterministic.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const r of rows) if (!out.has(r.productId)) out.set(r.productId, { systemId: r.system.id, slug: r.system.slug, name: r.system.name });
+    return out;
+  }
 
   /**
    * Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration.
@@ -181,7 +209,7 @@ export class ProductsService {
   /** Every caller renders these publicly (catalog, favorites, "other from vendor", vendor page), so
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
   async cardsByIds(ids: string[], ctx?: { where: Prisma.Sql }): Promise<ProductCard[]> {
-    const [rows, families] = await Promise.all([
+    const [rows, families, modular] = await Promise.all([
       this.prisma.product.findMany({
         where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
         include: {
@@ -195,6 +223,7 @@ export class ProductsService {
       }),
       // CV2-05v-2a: one batched family query for the whole page (never per card).
       familiesForCards(this.prisma, ids, ctx?.where),
+      this.modularByProductIds(ids),
     ]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
@@ -215,7 +244,7 @@ export class ProductsService {
         depth: p.depth,
         height: p.height,
         anchorType: p.anchorType,
-        ...productPlacement(p, p.category.placementRule),
+        ...publicPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
         has3d: p.kind === 'OBJECT' && (pickCurrentValidated(p.assets) !== null || p.isBundle),
@@ -226,6 +255,7 @@ export class ProductsService {
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
         family: families.get(p.id) ?? null,
+        modular: modular.get(p.id) ?? null,
       }));
   }
 
@@ -248,6 +278,7 @@ export class ProductsService {
     kind: string;
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
+    paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
     name: string;
@@ -270,6 +301,8 @@ export class ProductsService {
         carriesItems: boolean;
         acceptsRecessed: boolean;
         defaultRecessDepth: number | null;
+        softHostGuests: string[];
+        softHostSeatFraction: number | null;
       } | null;
     };
     images: { url: string }[];
@@ -307,6 +340,7 @@ export class ProductsService {
       kind: p.kind,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -373,6 +407,7 @@ export class ProductsService {
     const memberInclude = {
       surface: true,
       opening: true,
+      paramSpec: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -396,7 +431,7 @@ export class ProductsService {
       ? rows.filter((p) => !hasCeilingRecess(p.assets) && !p.bundleMembers.some((m) => hasCeilingRecess(m.memberProduct.assets)))
       : rows;
     // CV2-05v-2a: one grouped query for the requested ids; bundle members and non-members carry null/0.
-    const family = await editorFamilyInfo(this.prisma, offered.map((r) => r.id));
+    const [family, modular] = await Promise.all([editorFamilyInfo(this.prisma, offered.map((r) => r.id)), this.modularByProductIds(offered.map((r) => r.id))]);
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
     return offered.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
@@ -409,6 +444,7 @@ export class ProductsService {
       familyId: family.get(p.id)?.familyId ?? null,
       familyAxis: (family.get(p.id)?.familyAxis ?? null) as FamilyAxis | null,
       familyMemberCount: family.get(p.id)?.familyMemberCount ?? 0,
+      modular: modular.get(p.id) ?? null,
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
             bundleMembers: p.bundleMembers.map((m) => ({
@@ -448,6 +484,7 @@ export class ProductsService {
       include: {
         surface: true,
         opening: true,
+        paramSpec: true,
         vendor: {
           select: {
             id: true,
@@ -460,6 +497,8 @@ export class ProductsService {
             contactPrefs: true,
             ...IMPORT_VENDOR_SELECT,
             locations: {
+              // Oldest store first, so "the vendor's first store" is stable across requests.
+              orderBy: { createdAt: 'asc' },
               select: {
                 id: true,
                 name: true,
@@ -508,7 +547,11 @@ export class ProductsService {
   private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
-    const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others) : [], familyForDetail(this.prisma, p.id)]);
+    const [otherCards, family, modular] = await Promise.all([
+      others.length ? this.cardsByIds(others) : [],
+      familyForDetail(this.prisma, p.id),
+      this.modularByProductIds([p.id]),
+    ]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
     void this.prisma.product
@@ -531,6 +574,7 @@ export class ProductsService {
       categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -542,7 +586,7 @@ export class ProductsService {
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
-      ...productPlacement(p, p.category.placementRule),
+      ...publicPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       materials: p.materials,
       colours: p.colours,
@@ -581,6 +625,7 @@ export class ProductsService {
       },
       otherFromVendor: otherCards,
       family,
+      modular: modular.get(p.id) ?? null,
       isBundle: p.isBundle,
       bundleMembers: p.isBundle
         ? p.bundleMembers.map((m) => ({

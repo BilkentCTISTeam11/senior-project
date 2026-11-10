@@ -1,0 +1,68 @@
+{
+  "leaves": {
+    "kapi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 12000,
+        "min": 4000
+      },
+      "priceUnit": "PIECE"
+    },
+    "pencere": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 12000,
+        "min": 3000
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative piece prices (TRY, incl. frame and inner denizlik) for the CV2-16g2a PVC window and balcony door delta (33 assets: 4 types x 3 foil colours x sizes), proposed in docs/tasks/catalog/CV2-16g2a-windows.md section 2 (beyaz base, antrasit +15 %, altin mese +20 %, rounded to 50; the owner approves them on the render sheet). The pencere band is widened to 3000-12000 here (the g1a overlay keeps 3000-9000), kapi stays 4000-12000. Own file and pin per registered set (OPENING_SETS.g2a.defaultsFile / defaultsSha256); the g1a and g3a overlays and the shared seed-import-defaults*.json files are untouched. productPrices is keyed by modelId (the sources file `name`); each price is a multiple of 50 inside its leaf band and strictly increases with the AREA inside a type x colour family; the delta verifier refuses a missing or extra key.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "kapi-balkon-altin-mese-80x220": 10800,
+    "kapi-balkon-altin-mese-90x220": 11750,
+    "kapi-balkon-antrasit-80x220": 10350,
+    "kapi-balkon-antrasit-90x220": 11250,
+    "kapi-balkon-beyaz-80x220": 9000,
+    "kapi-balkon-beyaz-90x220": 9800,
+    "pencere-cift-kanat-altin-mese-120x120": 7800,
+    "pencere-cift-kanat-altin-mese-150x140": 9350,
+    "pencere-cift-kanat-altin-mese-180x140": 10550,
+    "pencere-cift-kanat-antrasit-120x120": 7450,
+    "pencere-cift-kanat-antrasit-150x140": 8950,
+    "pencere-cift-kanat-antrasit-180x140": 10100,
+    "pencere-cift-kanat-beyaz-120x120": 6500,
+    "pencere-cift-kanat-beyaz-150x140": 7800,
+    "pencere-cift-kanat-beyaz-180x140": 8800,
+    "pencere-sabit-altin-mese-120x120": 5150,
+    "pencere-sabit-altin-mese-60x120": 3600,
+    "pencere-sabit-altin-mese-90x120": 4300,
+    "pencere-sabit-antrasit-120x120": 4950,
+    "pencere-sabit-antrasit-60x120": 3450,
+    "pencere-sabit-antrasit-90x120": 4150,
+    "pencere-sabit-beyaz-120x120": 4300,
+    "pencere-sabit-beyaz-60x120": 3000,
+    "pencere-sabit-beyaz-90x120": 3600,
+    "pencere-vasistas-altin-mese-60x120": 5050,
+    "pencere-vasistas-altin-mese-90x120": 6000,
+    "pencere-vasistas-altin-mese-90x140": 6600,
+    "pencere-vasistas-antrasit-60x120": 4850,
+    "pencere-vasistas-antrasit-90x120": 5750,
+    "pencere-vasistas-antrasit-90x140": 6300,
+    "pencere-vasistas-beyaz-60x120": 4200,
+    "pencere-vasistas-beyaz-90x120": 5000,
+    "pencere-vasistas-beyaz-90x140": 5500
+  },
+  "revision": "cv2-16g2a-windows-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": ["renoda-fixture"]
+    }
+  ]
+}

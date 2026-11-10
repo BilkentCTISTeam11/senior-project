@@ -25,6 +25,17 @@ export interface OpeningSpec {
   productId: string;
   openingType: 'DOOR' | 'WINDOW';
   operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  /** CV2-16d0a: optional (null = as before). Metres. */
+  clearWidth?: number | null;
+  clearHeight?: number | null;
+  sillHeight?: number | null;
+  slideDepth?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
+  /**
+   * CV2-16g1b-1a-i: how a SLIDING product moves (importer-only; the vendor form never sends it and the API refuses it). Read-only here.
+   * For SURFACE `clearWidth/clearHeight` are the hole the leaf overhangs.
+   */
+  slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
 
 export function surfaceRef(

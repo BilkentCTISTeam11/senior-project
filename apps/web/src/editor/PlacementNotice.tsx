@@ -4,7 +4,8 @@ import { Link } from 'react-router';
 import { Alert } from '../components/ui/Alert';
 import { useEditorStore } from './editor.store';
 
-const BASE_MS = 4000;
+/** Task 59 (owner Q2): one-off refusals stay 6 s. */
+const BASE_MS = 6000;
 const MS_PER_CHAR = 60;
 const MAX_MS = 20000;
 /** A family swap notice carries a one-tap undo, so it stays long enough to act on (WCAG 2.2.1). */
@@ -17,8 +18,8 @@ export const isFamilySwapNotice = (key: string | null): boolean =>
   key === 'editor.family.variantReset';
 
 /**
- * How long a notice stays: the old 4 s for short messages, longer for the corrective recess copy (about 60 ms per
- * character, at most 20 s, WCAG 2.2.1). Notices of other features keep exactly 4 s.
+ * How long a notice stays: 6 s for short messages (task 59; 4 s before), longer for the corrective recess copy (about 60 ms per
+ * character, at most 20 s, WCAG 2.2.1). Notices of other features keep exactly 6 s.
  */
 export function noticeDuration(key: string, text: string): number {
   if (isFamilySwapNotice(key)) return UNDO_MS;
@@ -34,6 +35,10 @@ export function PlacementNotice() {
   const clear = useEditorStore((s) => s.clearPlacementNotice);
   const undo = useEditorStore((s) => s.undo);
   const seq = useEditorStore((s) => s.placementNoticeSeq);
+  const noticeParams = useEditorStore((s) => s.placementNoticeParams);
+  // CV2-04g (S2b): the clearance and fallback copy interpolate numbers; the values belong to the notice they were raised with.
+  const values = notice && noticeParams?.key === notice ? noticeParams.values : undefined;
+  const text = notice ? t(notice, values) : '';
   // While the pointer rests on the notice or focus is inside it (its /plans link, undo or close), it stays; the full
   // duration starts again once both leave (WCAG 2.2.1).
   const [hovered, setHovered] = useState(false);
@@ -46,9 +51,9 @@ export function PlacementNotice() {
   const paused = hovered || focused;
   useEffect(() => {
     if (!notice || paused) return;
-    const timeout = window.setTimeout(clear, noticeDuration(notice, t(notice)));
+    const timeout = window.setTimeout(clear, noticeDuration(notice, text));
     return () => window.clearTimeout(timeout);
-  }, [notice, seq, clear, t, paused]); // `seq` restarts the timer when the same notice is raised again
+  }, [notice, seq, clear, text, paused]); // `seq` restarts the timer when the same notice is raised again
   return (
     <div
       className="contents"
@@ -67,7 +72,7 @@ export function PlacementNotice() {
         }
       >
         <span>
-          {notice ? t(notice) : ''}
+          {text}
           {/* The plan-limit notice (duplicate, task 58-A) offers the plans page like the catalogue deep link does. */}
           {notice === 'editor.placementLimit' && (
             <>

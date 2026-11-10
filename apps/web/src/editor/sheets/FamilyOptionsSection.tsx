@@ -69,7 +69,7 @@ export function FamilyOptionsSection({
       }
       const result = swapFamilyMember(item.id, candidate, current);
       // On success the store closes the variant sheet (and raises the size notice) itself.
-      if (!result?.ok) setError(t(result?.reason ?? 'editor.family.swapFailed'));
+      if (!result?.ok) setError(t(result?.reason ?? 'editor.family.swapFailed', result && !result.ok ? result.params : undefined));
     } catch {
       setError(t('editor.family.swapFailed'));
     } finally {

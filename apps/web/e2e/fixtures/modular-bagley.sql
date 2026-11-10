@@ -5,7 +5,7 @@
 --
 -- MOD-2 e2e fixture: two Bagley-like vendors (one per Playwright project, so the mobile and desktop runs never share a product)
 -- with synthetic OBJECT products of the MOD-0 survey Dove footprints (docs/tasks/catalog/MOD-0-survey.json), under moduler-kanepe,
--- plus the Stone armless chair, whose footprint is 8.2 cm off (it must be refused in the matrix), and an ANALYST staff user with
+-- the configurator vendor and an end user (modular-configurator.spec.ts), plus the Stone armless chair, whose footprint is 8.2 cm off (it must be refused in the matrix), and an ANALYST staff user with
 -- its own fixed test password (e2e-analyst-password-1).
 --
 --   psql "$DATABASE_URL" -f apps/web/e2e/fixtures/modular-bagley.sql                    (set up, idempotent)
@@ -89,6 +89,48 @@ BEGIN
               'ACTIVE', now(), 1, 1, now(), 'OBJECT');
     END LOOP;
   END LOOP;
+  -- The configurator vendor (modular-configurator.spec.ts builds its ACTIVE system through the admin API): Dove for every module
+  -- of the presets, Linen for only some of them (so the Linen group finish is partial), prices all different.
+  uid := gen_random_uuid()::text;
+  vid := gen_random_uuid()::text;
+  INSERT INTO users (id, email, password_hash, role, name, email_verified, updated_at)
+  VALUES (uid, 'e2e-bagley-config@test.local', '!no-login', 'VENDOR_USER', 'E2E Bagley config', true, now());
+  INSERT INTO vendor_profiles (id, user_id, company_name, slug, tax_id, status, plan_id, updated_at)
+  VALUES (vid, uid, 'E2E Bagley config', 'e2e-bagley-config', '0000000000', 'APPROVED', plan, now());
+  FOR p IN
+    SELECT * FROM (VALUES
+      ('laf-loveseat-dove',  'Cfg Left-Facing Loveseat, Dove',  1.388, 0.991, 0.989, 49000),
+      ('armless-chair-dove', 'Cfg Armless Chair, Dove',         0.674, 1.020, 1.058, 49450),
+      ('raf-loveseat-dove',  'Cfg Right-Facing Loveseat, Dove', 1.388, 0.991, 0.989, 49000),
+      ('corner-dove',        'Cfg Corner, Dove',                1.084, 1.146, 1.002, 39000),
+      -- Linen covers three of the four modules: the corner is missing, so the group finish "Linen" is partial.
+      ('laf-loveseat-linen',  'Cfg Left-Facing Loveseat, Linen',  1.388, 0.991, 0.989, 31000),
+      ('armless-chair-linen', 'Cfg Armless Chair, Linen',         0.674, 1.020, 1.058, 22000),
+      ('raf-loveseat-linen',  'Cfg Right-Facing Loveseat, Linen', 1.388, 0.991, 0.989, 30000),
+      -- MOD-4: a plain product of the same vendor that no system maps (no "Cfg", so the admin candidate search ignores it)
+      ('plain-stool-dove', 'Plain Stool, Dove', 0.45, 0.45, 0.45, 9000)
+    ) AS t(suffix, name, w, d, h, price)
+  LOOP
+    INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at,
+                          content_version, moderated_version, moderated_at, kind)
+    VALUES (gen_random_uuid()::text, vid, cat, 'E2E ' || p.name, 'e2e-bagley-config-' || p.suffix, p.price, p.w, p.d, p.h,
+            'ACTIVE', now(), 1, 1, now(), 'OBJECT');
+  END LOOP;
+  -- MOD-3b: the editor catalogue lists only products with a current VALIDATED 3D asset, so each configurator product borrows one
+  -- (the file of any validated asset already in the e2e database; bounds follow the product's own footprint). No asset in the
+  -- database -> no rows, and the editor specs then fail loudly instead of the fixture inventing a file.
+  INSERT INTO assets_3d (id, product_id, tier, source_format, glb_object_key, glb_url, thumbnail_url, triangle_count, file_size,
+                         bounds_width, bounds_depth, bounds_height, version, status, is_current, updated_at)
+  SELECT gen_random_uuid()::text, pr.id, src.tier, src.source_format, src.glb_object_key, src.glb_url, src.thumbnail_url,
+         src.triangle_count, src.file_size, pr.width, pr.depth, pr.height, 1, 'VALIDATED', true, now()
+    FROM products pr
+    CROSS JOIN (SELECT * FROM assets_3d WHERE status = 'VALIDATED' AND is_current ORDER BY id LIMIT 1) src
+   WHERE pr.slug LIKE 'e2e-bagley-config-%';
+  -- An end user (own fixed test password, onboarding seen) who places the sofa into a room.
+  INSERT INTO users (id, email, password_hash, role, name, email_verified, onboarding_seen, updated_at)
+  VALUES (gen_random_uuid()::text, 'e2e-bagley-user@test.local',
+          '$argon2id$v=19$m=65536,p=4,t=3$14VYWtW0gKtPw+bYCkG12A$HhaBLA/bq9C4CrXYDw8DmHZPwwq7TAqO553R2wfOeuM',
+          'END_USER', 'E2E Bagley user', true, true, now());
   -- A read-only staff member with its own fixed test password (argon2id of 'e2e-analyst-password-1', made with the API's
   -- hashPassword). The hash of a real account is never copied.
   uid := gen_random_uuid()::text;
