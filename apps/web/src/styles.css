@@ -58,6 +58,31 @@ body {
   @apply bg-ink-50 text-ink-950 antialiased;
 }
 
+/*
+ * The editor is a tool surface, not a document: a long press, a double tap or a drag that starts on a label must never select text, which paints
+ * the browser's blue selection layer over the whole viewport (iOS Safari, Chrome). Text fields keep normal selection; so does anything marked
+ * `data-selectable` (a share link, a number the user may copy). The iOS tap flash and the long-press callout go as well.
+ */
+.editor-surface {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.editor-surface input,
+.editor-surface textarea,
+.editor-surface [contenteditable='true'],
+.editor-surface [data-selectable] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.editor-surface canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;

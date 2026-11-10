@@ -139,7 +139,7 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+    <div className="editor-surface fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
