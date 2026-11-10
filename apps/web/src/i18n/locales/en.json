@@ -238,7 +238,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} rooms used",
+    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -259,7 +259,7 @@
     "switched": "Plan updated.",
     "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
     "f": {
-      "rooms": "{{rooms}} rooms · {{designs}} designs",
+      "rooms": "{{rooms}} homes or single rooms (up to 30 rooms per home) · {{designs}} designs",
       "configurator": "Configurator & templates",
       "capture": "Room capture with LiDAR (Class A devices)",
       "ai": "AI design assistant",
@@ -2251,7 +2251,7 @@
         "listingQuota": "Product listings",
         "modelQuota": "3D model requests / month",
         "visualSearchQuota": "Visual search / month",
-        "roomQuota": "Rooms",
+        "roomQuota": "Homes or single rooms",
         "designQuota": "Designs",
         "placementQuota": "Products per design",
         "aiEnabled": "AI",
@@ -2276,7 +2276,7 @@
           "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
         },
         "END_USER": {
-          "stop": "When rooms, designs or the AI allowance run out, no new one can be created.",
+          "stop": "When homes or single rooms, designs or the AI allowance run out, no new one can be created.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
           "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
         }
@@ -2294,8 +2294,8 @@
         "models_other": "{{count}} vendors over the new 3D limit this month",
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
-        "rooms_one": "{{count}} customer over the new room limit",
-        "rooms_other": "{{count}} customers over the new room limit"
+        "rooms_one": "{{count}} customer over the new home or single room limit",
+        "rooms_other": "{{count}} customers over the new home or single room limit"
       },
       "note": "Release note",
       "notePlaceholder": "Write why it changes (added to the activity log)…",
@@ -2935,7 +2935,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} rooms used",
+      "quota": "{{used}} / {{limit}} homes or single rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -3163,7 +3163,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your rooms. Upgrade your plan or delete an old room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
@@ -5983,7 +5983,7 @@
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
     "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "rooms",
+    "rooms": "homes or single rooms",
     "designs": "designs",
     "placements": "placed products",
     "plans": "Compare plans",

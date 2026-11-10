@@ -252,7 +252,7 @@ export class RoomsService {
     tx: Prisma.TransactionClient,
     userId: string,
     dto: CaptureRoomDto,
-    options: { withHome?: boolean } = {},
+    options: { withHome?: boolean; intoLiveHome?: boolean } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
     if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
@@ -278,7 +278,7 @@ export class RoomsService {
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, dto.capturedObjects,
-      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, structureOpeningsInput: captured.structureOpenings });
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     return created;
   }
@@ -879,46 +879,51 @@ export class RoomsService {
       tx?: Prisma.TransactionClient;
       surfaceColors?: RoomDocument['surfaceColors'];
       withHome?: boolean;
+      /** P3-quota §3: the room joins a home that already has a live room, so it uses no unit of the room quota. */
+      intoLiveHome?: boolean;
       /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
       structureOpeningsInput?: StructureOpeningInputDto[];
     } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
-    const { tx, surfaceColors, withHome = true, structureOpeningsInput = [] } = options;
-    await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
-    // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
-    const acceptConfidence = source === RoomSource.CAPTURE;
-    const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence });
-    const structureOpenings = this.buildStructureOpenings(
-      structureOpeningsInput,
-      new Map(),
-      new Set(openings.map((o) => o.id)),
-      { acceptConfidence },
-    );
-    const { document, originShift } = this.buildDocument(
-      source,
-      originClass,
-      polygon,
-      ceilingHeight,
-      openings,
-      capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
-      raisedAreasInput,
-      ceilingAreasInput,
-      ceilingFrameInput,
-      structuresInput,
-      surfaceColors,
-      structureOpenings,
-    );
-    assertOpeningKinds(openingsInput, structureOpeningsInput);
+    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [] } = options;
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
+    // P3-quota §3: the quota check (a new home is a unit) opens the transaction and takes the user lock, so it still
+    // answers before any geometry error and two parallel first-room creates cannot both pass. The geometry below is
+    // pure computation, so the lock is held for a few milliseconds.
     const write = async (db: Prisma.TransactionClient) => {
+      if (!intoLiveHome) await this.entitlements.assertRoomCreate(userId, db); // FR-SUB-10/14
+      // P3-2f: RoomPlan's opening confidence is kept only on the capture paths (`/rooms/capture`, `/homes/capture/rooms`).
+      const acceptConfidence = source === RoomSource.CAPTURE;
+      const openings = this.buildOpenings(polygon, openingsInput, { acceptConfidence });
+      const structureOpenings = this.buildStructureOpenings(
+        structureOpeningsInput,
+        new Map(),
+        new Set(openings.map((o) => o.id)),
+        { acceptConfidence },
+      );
+      const { document, originShift } = this.buildDocument(
+        source,
+        originClass,
+        polygon,
+        ceilingHeight,
+        openings,
+        capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
+        raisedAreasInput,
+        ceilingAreasInput,
+        ceilingFrameInput,
+        structuresInput,
+        surfaceColors,
+        structureOpenings,
+      );
+      assertOpeningKinds(openingsInput, structureOpeningsInput);
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
-      if (!withHome) return { ...room, space: null };
+      if (!withHome) return { room: { ...room, space: null }, originShift };
       const home = await this.homes.createForRoom(db, { id: room.id, userId });
-      return { ...room, space: { id: home.spaceId, homeId: home.homeId } };
+      return { room: { ...room, space: { id: home.spaceId, homeId: home.homeId } }, originShift };
     };
-    const room = tx ? await write(tx) : await this.prisma.$transaction(write);
-    return { room: this.view(room, 0), originShift };
+    const written = tx ? await write(tx) : await this.prisma.$transaction(write);
+    return { room: this.view(written.room, 0), originShift: written.originShift };
   }
 
   /** Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept. */

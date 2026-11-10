@@ -9,6 +9,7 @@ import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app
 describe('homes', () => {
   let t: TestApp;
   const users: string[] = [];
+  const plans: string[] = [];
   const api = '/api/v1';
 
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
@@ -40,6 +41,7 @@ describe('homes', () => {
   afterAll(async () => {
     if (t) {
       await t.prisma.user.deleteMany({ where: { id: { in: users } } });
+      await t.prisma.planDefinition.deleteMany({ where: { id: { in: plans } } });
       await t.close();
     }
   });
@@ -516,30 +518,80 @@ describe('homes', () => {
     for (let i = 1; i < 20; i++)
       await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: `${i}. kat`, elevation: i * 3 }).expect(201);
     const lv = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: 'Çatı', elevation: 61 }).expect(422)).body;
-    expect(lv).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 20 } });
+    expect(lv).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'levels', limit: 20 } });
     // Connections: 600 (written around the API to reach the limit).
     await t.prisma.homeConnection.createMany({
       data: Array.from({ length: 600 }, () => ({ homeId: a.homeId, kind: 'LIFT' as const, spaceAId: a.spaceId, spaceBId: b.spaceId })),
     });
     const cn = (await t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'LIFT', spaceAId: a.spaceId, spaceBId: b.spaceId }).expect(422)).body;
-    expect(cn).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 600 } });
+    expect(cn).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'connections', limit: 600 } });
     await t.prisma.homeConnection.deleteMany({ where: { homeId: a.homeId } });
-    // Spaces: 200 live spaces (fixture rooms written around the API); a deleted room's space does not count.
-    // Created first: the fixture rooms below count against the room quota.
+    // Rooms: 30 live rooms per home (P3-quota; fixture rooms written around the API); a deleted room's space does not count.
+    // Created first: every rect() above makes a new home, which pays a unit of the room quota.
     const c = await rect(u, 'C');
     const d = await rect(u, 'D');
     const h = await home(u, a.homeId);
     const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]], ceilingHeight: 2.5 });
-    const ids = Array.from({ length: 198 }, () => randomUUID());
+    const ids = Array.from({ length: 28 }, () => randomUUID());
     await t.prisma.room.createMany({
       data: ids.map((id, i) => ({ id, userId: u.id, name: `Fixture ${i}`, source: 'CONFIGURATOR_RECT' as const, floorPolygon: document.floorPolygon, ceilingHeight: 2.5, document: document as unknown as Prisma.InputJsonValue, deletedAt: i === 0 ? new Date() : null })),
     });
     await t.prisma.homeSpace.createMany({ data: ids.map((roomId) => ({ homeId: a.homeId, levelId: h.levels[0].id, roomId })) });
-    // 2 + 197 live = 199: one more fits.
+    // 2 + 27 live = 29: one more fits.
     await move(u, a.homeId, c.id, {}, 200);
     const sp = await move(u, a.homeId, d.id, {}, 422);
-    expect(sp).toMatchObject({ code: 'HOME_LIMIT', details: { limit: 200 } });
-    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body.find((x: { id: string }) => x.id === a.homeId).spaceCount).toBe(200);
+    expect(sp).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'rooms', limit: 30 } });
+    expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body.find((x: { id: string }) => x.id === a.homeId).spaceCount).toBe(30);
+    // The refused move left the room in its own home.
+    expect((await home(u, d.homeId)).spaces.map((x: { id: string }) => x.id)).toEqual([d.spaceId]);
+  });
+
+  it('P3-quota: rooms.used counts homes, plus live rooms without a space; deleted and template rooms are ignored', async () => {
+    const u = await premium();
+    const used = async () => (await t.http().get(`${api}/users/me`).set(bearer(u.accessToken)).expect(200)).body.entitlements.rooms.used as number;
+    expect(await used()).toBe(0);
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    expect(await used()).toBe(2); // two single-room homes
+    await move(u, a.homeId, b.id, {}, 200);
+    expect(await used()).toBe(1); // one home with two rooms
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]], ceilingHeight: 2.5 });
+    const fixture = { userId: u.id, source: 'CONFIGURATOR_RECT' as const, floorPolygon: document.floorPolygon, ceilingHeight: 2.5, document: document as unknown as Prisma.InputJsonValue };
+    // A legacy live room without a home space is one unit of its own; a second one is another.
+    const legacy = await t.prisma.room.create({ data: { ...fixture, name: 'Legacy 1' } });
+    await t.prisma.room.create({ data: { ...fixture, name: 'Legacy 2' } });
+    expect(await used()).toBe(3);
+    await t.prisma.room.update({ where: { id: legacy.id }, data: { deletedAt: new Date() } });
+    expect(await used()).toBe(2);
+    // Template rooms never count (user-owned ones cannot exist through the API; the filter is a safety net).
+    await t.prisma.room.create({ data: { ...fixture, name: 'Template', isTemplate: true } });
+    expect(await used()).toBe(2);
+    // A room added to the existing home through a capture adds no unit.
+    await t.http().post(`${api}/homes/capture/rooms`).set(bearer(u.accessToken)).send({
+      captureKey: randomUUID(), name: 'Cap', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [],
+      consent: true, consentVersion: 3, homeId: a.homeId, levelElevation: 0, levelName: 'Zemin kat', kind: 'ROOM', x: 0, z: 0, rotationY: 0, elevation: 0,
+    }).expect(201);
+    expect(await used()).toBe(2);
+  });
+
+  it('P3-quota: a move frees a unit of the room quota and uses none; the target keeps its cap', async () => {
+    const u = await premium();
+    const plan = await t.prisma.planDefinition.create({
+      data: { code: `homes-move-quota-${u.id}`, name: 'Quota 2', audience: 'END_USER', period: 'MONTHLY', price: 1, captureEnabled: true, roomQuota: 2 },
+    });
+    plans.push(plan.id);
+    await t.prisma.userSubscription.updateMany({ where: { userId: u.id }, data: { planId: plan.id } });
+    const used = async () => (await t.http().get(`${api}/users/me`).set(bearer(u.accessToken)).expect(200)).body.entitlements.rooms.used as number;
+    const a = await rect(u, 'A');
+    const b = await rect(u, 'B');
+    expect(await used()).toBe(2);
+    const refused = await t.http().post(`${api}/rooms/rect`).set(bearer(u.accessToken)).send({ name: 'C', width: 4, depth: 3, ceilingHeight: 2.6 }).expect(403);
+    expect(refused.body).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { action: 'room.create', used: 3, limit: 2 } });
+    // At the quota a move still works (it uses no unit) and frees one.
+    await move(u, a.homeId, b.id, {}, 200);
+    expect(await used()).toBe(1);
+    await rect(u, 'C');
+    expect(await used()).toBe(2);
   });
 
   it('manages levels: next sortOrder, reordering shifts the others, a non-empty level cannot be deleted', async () => {

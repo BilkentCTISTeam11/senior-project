@@ -163,7 +163,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} rooms used",
+    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -184,8 +184,8 @@
     "switched": "Plan updated.",
     "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
     "f": {
-      "rooms_one": "{{n}} room",
-      "rooms_other": "{{n}} rooms",
+      "rooms_one": "{{n}} home or single room (up to 30 rooms per home)",
+      "rooms_other": "{{n}} homes or single rooms (up to 30 rooms per home)",
       "designs_one": "{{n}} design",
       "designs_other": "{{n}} designs",
       "configurator": "Configurator & templates",
@@ -427,7 +427,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your rooms. Upgrade your plan or delete an old room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters.",
         "NETWORK_ERROR": "Could not reach the server. Check your connection and try again.",
         "generic": "Something went wrong. Try again in a little while."
@@ -466,7 +466,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} rooms used",
+      "quota": "{{used}} / {{limit}} homes or single rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -564,7 +564,7 @@
       "openings": "Door and window width and position must fit on the selected wall."
     },
     "captureSoon": "LiDAR room capture is coming to the phone app.",
-    "quota": "Rooms used: {{used}} / {{limit}} on the {{plan}} plan",
+    "quota": "Homes or single rooms used: {{used}} / {{limit}} on the {{plan}} plan",
     "newRoom": "New room",
     "yourRooms": "Your rooms",
     "homeSections": {
@@ -1283,7 +1283,7 @@
     "passwordUnchanged": "Choose a different new password.",
     "passwordChanged": "Your password was changed. You were signed out on your other devices.",
     "languageHint": "Choose the language used throughout the app.",
-    "quotaNotification": "You have used {{used}} of {{limit}} rooms",
+    "quotaNotification": "You have used {{used}} of {{limit}} homes or single rooms",
     "notificationsEmptyBody": "Account updates will appear here."
   },
   "mobile": {
@@ -1381,7 +1381,7 @@
     "openingInvalid": "Check this opening: select an existing wall, width and height 0.3–6 m, sill 0–3 m, and an offset that fits on the wall.",
     "maxOpenings": "A room can have at most 20 openings.",
     "save": "Save room",
-    "quota": "Rooms used: {{used}} / {{limit}}",
+    "quota": "Homes or single rooms used: {{used}} / {{limit}}",
     "shortWalls": "Walls {{walls}} are shorter than 1 m. Continue saving?",
     "discard": "Leave without saving your room?",
     "continue": "Continue",
@@ -1728,8 +1728,9 @@
         "failedHint": "Scan the room in two parts.",
         "conflictHint": "This scan seems to belong to another account; it cannot be retried.",
         "paused": {
-          "quota": "Your plan's room limit is reached; the remaining rooms wait on this phone.",
-          "limit": "This home reached its room (200) or floor (20) limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
+          "quota": "Your plan's home or single room limit is reached; the remaining rooms wait on this phone.",
+          "rooms": "A home can have at most {{limit}} rooms. The remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
+          "limit": "This home reached its room or floor limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "consent": "Room scan consent is needed; the remaining rooms wait on this phone.",
           "outdated": "Your room scan consent needs an update; the remaining rooms wait on this phone.",
           "capture": "Your plan does not include room scanning; the remaining rooms wait on this phone."

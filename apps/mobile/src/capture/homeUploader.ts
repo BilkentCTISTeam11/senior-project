@@ -96,7 +96,8 @@ export interface HomeCaptureLedger {
   /** The user closed the review ("Bitti"): the folder may go once every room is terminal. */
   reviewed?: boolean;
 }
-export type HomeUploadPause = 'quota' | 'limit' | 'consent' | 'outdated' | 'capture';
+/** `rooms`: the server's per-home room cap (HOME_LIMIT with `details.what === 'rooms'`); `limit`: any other home limit. */
+export type HomeUploadPause = 'quota' | 'limit' | 'rooms' | 'consent' | 'outdated' | 'capture';
 export interface HomeSessionView {
   ownerKey: string;
   sessionId: string;
@@ -105,6 +106,8 @@ export interface HomeSessionView {
   layout: HomeCaptureLayoutFile | null;
   ledger: HomeCaptureLedger;
   paused: HomeUploadPause | null;
+  /** The server's limit behind a `rooms` pause (30 today); null for any other pause. Memory only, never stored. */
+  pausedLimit?: number | null;
   retrying: boolean;
   running: boolean;
   /** Skipped layout entries of the last PUT (logged, never shown). */
@@ -219,10 +222,22 @@ function localFailure(key: string, error: unknown): boolean {
   return count >= LOCAL_ERROR_LIMIT;
 }
 
+const HOME_ROOMS_CAP = 30;
+/**
+ * The per-home room cap of a HOME_LIMIT error, or null for any other home limit. Older servers send no `what`: those
+ * stay a plain `limit` pause.
+ */
+function homeRoomsCap(error: ApiError): number | null {
+  const details = error.details;
+  if (error.code !== 'HOME_LIMIT' || !details || typeof details !== 'object' || (details as { what?: unknown }).what !== 'rooms') return null;
+  const limit = (details as { limit?: unknown }).limit;
+  return typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : HOME_ROOMS_CAP;
+}
+
 function pauseFor(error: ApiError): HomeUploadPause | null {
   switch (error.code) {
     case 'QUOTA_EXCEEDED': return 'quota';
-    case 'HOME_LIMIT': return 'limit';
+    case 'HOME_LIMIT': return homeRoomsCap(error) === null ? 'limit' : 'rooms';
     case 'CAPTURE_CONSENT_REQUIRED': return 'consent';
     case 'CAPTURE_CONSENT_OUTDATED': return 'outdated';
     case 'FEATURE_NOT_IN_PLAN': return 'capture';
@@ -547,6 +562,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
     if (JSON.stringify(ledger) !== before) await save();
 
     let paused: HomeUploadPause | null = null;
+    let pausedLimit: number | null = null;
     let retry = false;
     let resets = 0;
     /** The home as the server last answered it in this pass: one GET at most, then PUT results and POSTs. */
@@ -758,7 +774,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         }
         if (isRetryable(error)) { retry = true; break; }
         const pause = pauseFor(error);
-        if (pause) { paused = pause; continue; }
+        if (pause) { paused = pause; pausedLimit = pause === 'rooms' ? homeRoomsCap(error) : null; continue; }
         if (error.code === 'HOME_NOT_FOUND' && resets < 2) {
           await reset();
           position -= 1; // post this room again, without homeId
@@ -803,7 +819,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
     if (retry) retryLater(ownerKey, sessionId, gen);
     localErrors.delete(`${key}:pass`);
     const view = { session, entry, layout, ledger };
-    publish(ownerKey, sessionId, { ...view, paused, retrying: retry, running: false, localError: null });
+    publish(ownerKey, sessionId, { ...view, paused, pausedLimit, retrying: retry, running: false, localError: null });
     if (!retry && ended && ledger.reviewed && Object.values(ledger.rooms).every(roomTerminal)
       && (finalLayoutAcknowledged(view) || !Object.values(ledger.rooms).some((room) => room.state === 'saved'))) {
       await deleteHomeCapture(ownerKey, sessionId).catch(() => {});

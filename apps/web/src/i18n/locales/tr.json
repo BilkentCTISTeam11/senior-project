@@ -238,7 +238,7 @@
     "settingsMeta": "hesap, dil",
     "privacy": "Gizlilik ve izinler",
     "notifications": "Bildirimler",
-    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
+    "roomsUsed": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
@@ -259,7 +259,7 @@
     "switched": "Planın güncellendi.",
     "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
     "f": {
-      "rooms": "{{rooms}} oda · {{designs}} tasarım",
+      "rooms": "{{rooms}} ev ya da tek oda (ev başına 30 odaya kadar) · {{designs}} tasarım",
       "configurator": "Oda düzenleyici ve şablonlar",
       "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
       "ai": "Yapay zekâ tasarım asistanı",
@@ -2251,7 +2251,7 @@
         "listingQuota": "Ürün ilanı",
         "modelQuota": "3D model talebi / ay",
         "visualSearchQuota": "Visual search / ay",
-        "roomQuota": "Oda",
+        "roomQuota": "Ev ya da tek oda",
         "designQuota": "Tasarım",
         "placementQuota": "Tasarım başına ürün",
         "aiEnabled": "AI",
@@ -2276,7 +2276,7 @@
           "note": "Vendor panelinde %80'de uyarı gösterilir (e-posta gitmez). Visual search kotası şimdilik yalnızca gösterilir."
         },
         "END_USER": {
-          "stop": "Oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
+          "stop": "Ev ya da tek oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
           "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
         }
@@ -2294,8 +2294,8 @@
         "models_other": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
         "visualSearch_one": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
         "visualSearch_other": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
-        "rooms_one": "{{count}} kullanıcı yeni oda limitinin üzerinde",
-        "rooms_other": "{{count}} kullanıcı yeni oda limitinin üzerinde"
+        "rooms_one": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde",
+        "rooms_other": "{{count}} kullanıcı yeni ev ya da tek oda limitinin üzerinde"
       },
       "note": "Yayın notu",
       "notePlaceholder": "Neden değiştiğini yazın (işlem geçmişine eklenir)…",
@@ -2935,7 +2935,7 @@
     "list": {
       "title": "Odalarım",
       "create": "Oda oluştur",
-      "quota": "{{used}} / {{limit}} oda kullanıldı",
+      "quota": "{{used}} / {{limit}} ev ya da tek oda kullanıldı",
       "empty": "Henüz odan yok",
       "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
       "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
@@ -3163,7 +3163,7 @@
         "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
         "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
-        "QUOTA_EXCEEDED": "Oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir odayı sil.",
+        "QUOTA_EXCEEDED": "Ev ya da tek oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir evi ya da odayı sil.",
         "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
       }
     }
@@ -5977,7 +5977,7 @@
     "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
     "ownDesign": "Bu tasarım zaten sizin",
     "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
-    "rooms": "oda",
+    "rooms": "ev ya da tek oda",
     "designs": "tasarım",
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",

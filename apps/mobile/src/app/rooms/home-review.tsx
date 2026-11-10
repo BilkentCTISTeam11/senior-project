@@ -156,6 +156,7 @@ export default function HomeReview() {
         )}
         <PauseCard
           paused={sessionView.paused}
+          pausedLimit={sessionView.pausedLimit ?? null}
           retrying={sessionView.retrying}
           localError={!!sessionView.localError}
           consentAccepted={consentAccepted}
@@ -337,8 +338,9 @@ function useDrainAnnouncement(model: ReviewModel | null) {
   }, [pendingRooms, failedRooms, t]);
 }
 
-function PauseCard({ paused, retrying, localError, consentAccepted, onConsent, onContinue, onRetry }: {
+function PauseCard({ paused, pausedLimit, retrying, localError, consentAccepted, onConsent, onContinue, onRetry }: {
   paused: string | null;
+  pausedLimit: number | null;
   retrying: boolean;
   localError: boolean;
   consentAccepted: boolean;
@@ -349,7 +351,7 @@ function PauseCard({ paused, retrying, localError, consentAccepted, onConsent, o
   const { t } = useTranslation();
   const [details, setDetails] = useState(false);
   if (!paused && !retrying && !localError) return null;
-  const message = paused ? t(`capture.home.review.paused.${paused}`) : localError ? t('capture.home.review.localError') : t('capture.home.review.retrying');
+  const message = paused ? t(`capture.home.review.paused.${paused}`, { limit: pausedLimit ?? 30 }) : localError ? t('capture.home.review.localError') : t('capture.home.review.retrying');
   return (
     <Card testID="home-review-paused" style={{ gap: spacing[3] }}>
       <Text accessibilityRole="alert" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text>
@@ -358,7 +360,7 @@ function PauseCard({ paused, retrying, localError, consentAccepted, onConsent, o
           {t('capture.home.review.upgrade')}
         </Button>
       )}
-      {(paused === 'limit' || (!paused && localError)) && (
+      {(paused === 'limit' || paused === 'rooms' || (!paused && localError)) && (
         <Button testID="home-review-paused-retry" size="sm" variant="secondary" onPress={onRetry}>
           {t('capture.home.review.retry')}
         </Button>

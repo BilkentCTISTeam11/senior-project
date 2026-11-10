@@ -60,7 +60,7 @@ beforeEach(async () => {
     providers: [
       RoomsService,
       { provide: PrismaService, useValue: prisma },
-      { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: EntitlementsService, useValue: { assertUser: vi.fn(), assertRoomCreate: vi.fn() } },
       { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
@@ -135,6 +135,36 @@ it('enqueue failure never fails a saved capture; create enqueues after consent t
   expect(result.captureStatus).toBe('PENDING');
   expect(tx.userConsent.create).toHaveBeenCalledTimes(1);
   expect(tx.room.create.mock.calls[0]?.[0].data.captureStatus).toBe('PENDING');
+});
+it('P3-quota: create checks the room quota inside the write transaction (before the room insert); intoLiveHome skips it', async () => {
+  const assertRoomCreate = vi.fn();
+  (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate };
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  const dto = { name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [], capturedObjects: [] };
+  let inTransaction = false;
+  prisma.$transaction.mockImplementation(async (fn) => { inTransaction = true; try { return await fn(tx); } finally { inTransaction = false; } });
+  const insideTransaction: boolean[] = [];
+  const insertsBefore: number[] = [];
+  assertRoomCreate.mockImplementation(async () => { insideTransaction.push(inTransaction); insertsBefore.push(tx.room.create.mock.calls.length); });
+  await service.createCapture('owner', dto);
+  expect(insideTransaction).toEqual([true]);
+  expect(insertsBefore).toEqual([0]); // the check runs before the room insert
+  expect(assertRoomCreate).toHaveBeenCalledTimes(1);
+  expect(assertRoomCreate).toHaveBeenCalledWith('owner', tx);
+  // A caller's transaction is reused (no nested one) and the option skips the check.
+  prisma.$transaction.mockClear();
+  await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false, intoLiveHome: true });
+  expect(assertRoomCreate).toHaveBeenCalledTimes(1);
+  await service.createCaptureInTx(tx as never, 'owner', dto as never, { withHome: false });
+  expect(assertRoomCreate).toHaveBeenCalledTimes(2);
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+it('P3-quota: a refused quota check writes no room', async () => {
+  const refuse = new Error('QUOTA');
+  (service as unknown as { entitlements: unknown }).entitlements = { assertUser: vi.fn(), assertRoomCreate: vi.fn(async () => { throw refuse; }) };
+  await expect(service.createRect('owner', { name: 'r', width: 3, depth: 4, ceilingHeight: 2.6 } as never)).rejects.toBe(refuse);
+  expect(tx.room.create).not.toHaveBeenCalled();
 });
 it('a hanging queue returns the saved PENDING room within 1.5 seconds and handles late rejection', async () => {
   vi.useFakeTimers();

@@ -123,7 +123,7 @@ export interface LockedSpace {
 
 export const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
 export const limit = (what: string, max: number) =>
-  new UnprocessableEntityException({ code: 'HOME_LIMIT', message: `A home holds at most ${max} ${what}.`, details: { limit: max } });
+  new UnprocessableEntityException({ code: 'HOME_LIMIT', message: `A home holds at most ${max} ${what}.`, details: { what, limit: max } });
 /** A space is live while its room is (§3 invariants: limits and level emptiness count live spaces only). */
 export const LIVE_SPACE = { room: { deletedAt: null } } as const;
 
@@ -565,6 +565,8 @@ export class HomesService {
       const targetLive = await tx.homeSpace.count({ where: { homeId: id, ...LIVE_SPACE } });
       // Re-checked under the lock: sweepUser soft-deletes empty homes without the per-home lock.
       if (targetLive === 0) throw notFound();
+      // P3-quota §2: the cap on the target is 30 rooms (a move frees a unit of the quota and uses none).
+      if (targetLive >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
       if (targetLive >= HOME_LIMITS.spaces) throw limit('spaces', HOME_LIMITS.spaces);
       const now = new Date();
       // The source home's connections (an entrance) cannot follow: they belong to the old home.

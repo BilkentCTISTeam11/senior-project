@@ -307,6 +307,14 @@ describe('home-review (§2.4)', () => {
     await fireEvent.press(screen.getByTestId('home-review-upgrade'));
     expect(router.push).toHaveBeenCalledWith('/plans?reason=quota');
   });
+  it('names the per-home room cap and offers a retry when HOME_LIMIT for rooms paused the uploads', async () => {
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({ paused: 'rooms', pausedLimit: 30 }) } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByText(i18n.t('capture.home.review.paused.rooms', { limit: 30 }))).toBeTruthy();
+    expect(i18n.t('capture.home.review.paused.rooms', { limit: 30 })).toContain('en çok 30 oda');
+    expect(screen.getByTestId('home-review-paused-retry')).toBeTruthy();
+    expect(screen.queryByTestId('home-review-upgrade')).toBeNull();
+  });
   it('explains an early end and retries or dismisses a failed room', async () => {
     const stopped = view({ session: { version: 1, sessionId: SESSION, startedAt: '', homeName: 'Evim', end: { reason: 'background', at: '' } } });
     useHomeCaptureStore.setState({ sessions: { [SESSION]: stopped } });

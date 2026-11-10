@@ -98,11 +98,15 @@ export class HomeCaptureService {
 
   private async writeRoom(tx: Tx, userId: string, dto: CaptureHomeRoomDto): Promise<CaptureHomeRoomView> {
     let homeId: string;
+    // P3-quota §2: a room joining a home that already has a live room uses no unit of the room quota (the home is the
+    // unit); a new home, or a locked home with no live room, pays one. Lock order: the home lock, then the user lock.
+    let intoLiveHome = false;
     if (dto.homeId) {
       homeId = dto.homeId;
       await this.lockHome(tx, userId, homeId);
       const live = await tx.homeSpace.count({ where: { homeId, ...LIVE_SPACE } });
-      if (live >= HOME_LIMITS.spaces) throw limit('spaces', HOME_LIMITS.spaces);
+      if (live >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
+      intoLiveHome = live > 0;
     } else {
       homeId = (await tx.home.create({ data: { userId, name: dto.homeName ?? null } })).id;
     }
@@ -111,7 +115,7 @@ export class HomeCaptureService {
     const levelId = matchLevel(level.levels, dto.levelElevation)!.id;
     if (level.created) await writeOrder(tx, level.levels, rankByElevation(level.levels));
     // Consent, quota and geometry; the room's space is ours to create (withHome: false).
-    const { room, originShift } = await this.rooms.createCaptureInTx(tx, userId, dto, { withHome: false });
+    const { room, originShift } = await this.rooms.createCaptureInTx(tx, userId, dto, { withHome: false, intoLiveHome });
     const placed = dto.placed !== false;
     // `placed: false` is stored at the home origin on its level (§5.2) until a layout places it.
     const p = placed ? capturePlacement({ x: dto.x!, z: dto.z!, rotationY: dto.rotationY! }, originShift) : { x: 0, z: 0, rotationY: 0 };

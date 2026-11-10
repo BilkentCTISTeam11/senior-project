@@ -190,6 +190,26 @@ it('pauses on HOME_LIMIT (422) as "limit"', async () => {
   expect(ledger().rooms[0]!.state).toBe('pending');
 });
 
+it('pauses on the per-home room cap (HOME_LIMIT what rooms) as "rooms" with the limit from the details', async () => {
+  seed([room(0)]);
+  jest.mocked(postCaptureHomeRoom).mockRejectedValueOnce(new ApiError(422, 'HOME_LIMIT', 'limit', { what: 'rooms', limit: 30 }));
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(useHomeCaptureStore.getState().sessions[SESSION]).toMatchObject({ paused: 'rooms', pausedLimit: 30 });
+  expect(ledger().rooms[0]!.state).toBe('pending');
+});
+
+it.each([
+  ['another kind', { what: 'levels', limit: 20 }],
+  ['an older server without "what"', { limit: 200 }],
+  ['no details', undefined],
+])('keeps "limit" for a HOME_LIMIT with %s', async (_label, details) => {
+  seed([room(0)]);
+  jest.mocked(postCaptureHomeRoom).mockRejectedValueOnce(new ApiError(422, 'HOME_LIMIT', 'limit', details));
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(useHomeCaptureStore.getState().sessions[SESSION]).toMatchObject({ paused: 'limit', pausedLimit: null });
+  expect(ledger().rooms[0]!.state).toBe('pending');
+});
+
 it('resumes from the files and the ledger into the same home', async () => {
   seed([room(0, { uploaded: true, scan: undefined, chip: undefined, homeId: 'home-1', roomId: 'room-9', spaceId: 'space-9' }), room(1)], {
     ledger: { version: 1, sessionId: SESSION, homeId: 'home-1', homeName: 'Evim', rooms: { 0: { captureKey: KEYS[0], state: 'saved', roomId: 'room-9', spaceId: 'space-9', chip: 'living' } }, layout: { sentRevision: 1, anchor: 0 } },

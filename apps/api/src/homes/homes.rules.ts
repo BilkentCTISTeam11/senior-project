@@ -1,7 +1,10 @@
 import { CONNECTION_PARAMS_MAX_BYTES, connectionParamsSchemaFor, isRadialStairType, StairParamsSchema, type RoomDocument } from '@keyif/scene-schema';
 
-/** P3-0 §5.5 limits per home, counting live rows. */
-export const HOME_LIMITS = { levels: 20, spaces: 200, connections: 600 } as const;
+/**
+ * P3-0 §5.5 limits per home, counting live rows. P3-quota §2: `rooms` (30) is the cap that bites; `spaces` stays as an
+ * inert backstop for other writers (live spaces are live rooms, so the rooms cap is reached first).
+ */
+export const HOME_LIMITS = { levels: 20, spaces: 200, connections: 600, rooms: 30 } as const;
 export { CONNECTION_PARAMS_MAX_BYTES };
 /** Smallest floor-height difference of a STAIR's two spaces, metres (P3-6 §5 R7). */
 export const STAIR_MIN_RISE = 0.1;

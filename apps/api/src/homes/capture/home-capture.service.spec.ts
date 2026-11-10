@@ -135,6 +135,32 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'HOME_NOT_FOUND' });
   });
 
+  it('P3-quota: a room into a home with live rooms uses no quota unit; a new home, or a locked home with no live room, pays one', async () => {
+    const { service, tx, rooms } = setup();
+    tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
+    tx.homeSpace.count.mockResolvedValue(3);
+    await service.captureRoom('user', roomDto({ homeId: 'home' }));
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true });
+    tx.homeSpace.count.mockResolvedValue(0);
+    await service.captureRoom('user', roomDto({ homeId: 'home', captureKey: KEY2 }));
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: false });
+    await service.captureRoom('user', roomDto({ captureKey: '00000000-0000-4000-8000-000000000003' }));
+    expect(tx.home.create).toHaveBeenCalled();
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: false });
+  });
+
+  it('P3-quota: the 31st live room of a home is 422 HOME_LIMIT { what: rooms, limit: 30 } after the home lock, before any write', async () => {
+    const { service, tx, rooms, order } = setup();
+    tx.homeSpace.count.mockResolvedValue(29);
+    await expect(service.captureRoom('user', roomDto({ homeId: 'home' }))).resolves.toMatchObject({ created: true });
+    order.length = 0;
+    tx.homeSpace.count.mockResolvedValue(30);
+    const error = await service.captureRoom('user', roomDto({ homeId: 'home', captureKey: KEY2 })).catch((e: unknown) => e);
+    expect((error as { getResponse(): unknown }).getResponse()).toMatchObject({ code: 'HOME_LIMIT', details: { what: 'rooms', limit: 30 } });
+    expect(order).toEqual(['entitlement', 'lock']);
+    expect(rooms.createCaptureInTx).toHaveBeenCalledTimes(1);
+  });
+
   it('a concurrent duplicate (P2002 on capture_key) answers as a replay', async () => {
     const { service, prisma, tx, rooms } = setup();
     tx.homeSpace.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('Unique constraint failed on capture_key', { code: 'P2002', clientVersion: 'x' }));

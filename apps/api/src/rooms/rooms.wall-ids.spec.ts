@@ -76,7 +76,7 @@ beforeEach(async () => {
     providers: [
       RoomsService,
       { provide: PrismaService, useValue: prisma },
-      { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: EntitlementsService, useValue: { assertUser: vi.fn(), assertRoomCreate: vi.fn() } },
       { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
