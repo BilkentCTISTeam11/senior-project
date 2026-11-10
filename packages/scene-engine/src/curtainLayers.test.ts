@@ -326,6 +326,8 @@ describe('role, auto order, prune, split, fold, flag change', () => {
     expect(changedRailLayers(stored, [layered(2, ['a', 'c'])])).toBe(true);
     expect(changedRailLayers([layered(2, ['a'])], [layered(2, ['a', 'b'])])).toBe(true);
     expect(changedRailLayers(stored, [{ ...base, layers: [{ itemId: 'a', open: 0.5 }, { itemId: 'b' }] }])).toBe(true);
+    // Compaction ([{a},{},{b}] to [{a},{b}]) moves b into a slot that did not name it: gated.
+    expect(changedRailLayers([layered(3, ['a', undefined, 'b'])], [layered(2, ['a', 'b'])])).toBe(true);
     // Removal-only.
     expect(changedRailLayers(stored, [layered(2, ['a'])])).toBe(false);
     expect(changedRailLayers(stored, [layered(1, ['a'])])).toBe(false);

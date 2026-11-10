@@ -3896,7 +3896,10 @@
       "confirm": "Kaldır",
       "has": "Bu pencerenin kornişi ya da raili var.",
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
-      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
+      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz.",
+      "layers": {
+        "full": "Bu kornişin tüm katmanları dolu. Katman ekleyin ya da bir perdeyi değiştirin."
+      }
     },
     "slideSide": {
       "title": "Toplanma yönü",

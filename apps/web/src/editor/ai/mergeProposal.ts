@@ -28,6 +28,8 @@ export interface MergeInput extends AiMergeContext {
   selection: AiSelection;
   room: RoomDocument;
   products: Record<string, EditorProduct>;
+  /** CV2-21: `features.curtainLayers`. Off (the default) the solver's slots on an existing layered rail are not merged: the AI never writes layers then. */
+  curtainLayersEnabled?: boolean;
 }
 
 /** Structural equality of plain JSON values (key order and `undefined` members do not matter). */
@@ -314,7 +316,7 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
   const itemIdsNow = new Set(items.map((item) => item.id));
   const slottedRails = existingRails.map((rail) => {
     const layers = rail.layers;
-    const wanted = proposedRails.get(rail.id)?.layers;
+    const wanted = input.curtainLayersEnabled === true ? proposedRails.get(rail.id)?.layers : undefined;
     if (!layers || !wanted) return rail;
     let changedSlot = false;
     const next = layers.map((layer, k) => {

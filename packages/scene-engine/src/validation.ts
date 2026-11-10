@@ -31,7 +31,7 @@ import {
 } from './recessPlacement';
 import type { RecessPlacementReason } from './recessMetadata';
 import { ceilingRecessIssues, ceilingRecessShapeMismatch } from './recessCeiling';
-import { effectiveCeilingRecess } from './mountRules';
+import { CURTAIN_CATEGORIES, effectiveCeilingRecess } from './mountRules';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -161,9 +161,6 @@ export type ProductKind = 'rug' | 'table' | 'chair' | 'solid';
 const RUG_CATEGORIES = new Set(['hali', 'kilim', 'paspas']);
 const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masasi', 'yan-sehpa']);
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
-/** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
- *  purely decorative curtain elsewhere is a legitimate choice. */
-export const CURTAIN_CATEGORIES = new Set(['perde']);
 
 /**
  * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at

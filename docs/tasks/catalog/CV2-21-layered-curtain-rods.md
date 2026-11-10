@@ -313,6 +313,9 @@ export const CurtainRailSchema = z.object({
     (P1). It uses the same message.
   - Test: a 2→3 layer change over a spot is refused, and with the spot moved it is accepted. A WALL→CEILING switch of a 2-layer rail
     over a spot is refused.
+  - **Step split (21a review).** 21a delivers the engine side: `ceilingRailSegments` emits one segment per track and `recess-overlap`
+    is reported once per rail per guest. **21c carries the refusals** ("adding a layer refused over a spot", the WALL→CEILING switch) and
+    their store tests, because the actions that add a layer or switch the mount are 21c.
 - **Ceiling.** `railLocalCeiling` samples the rod lines of **all** layers (back and front standoffs) and takes the minimum. A dropped
   ceiling edge between the back and front tracks then lowers all of them together: one profile, one height.
   - **O2: consequence.** Going from 1 to 2 or 3 layers can **lower the rod**, when a front line runs under a lower ceiling area (a
@@ -368,6 +371,16 @@ export const CurtainRailSchema = z.object({
 | Action | Effect |
 |---|---|
 | `setCurtainRailLayerCount(railId, n)` (1..3) | Grow: append empty layers. Shrink: occupied layers above `n` are compacted into free lower layers first. If curtains are still left over, the UI asks first ("Ön katmandaki perde de kaldırılacak.") and deletes them in the same step. `n = 1` with ≤ 1 curtain writes `layers: [{itemId?}]`. It never deletes `layers` back to absent, so it stays explicit. |
+
+**Compaction is a gated change (21a review).** Moving a curtain to another slot of its rail, including the compaction of `[{a},{},{b}]` into
+`[{a},{b}]` on a shrink, makes a slot "newly name" an item, so `assertCurtainLayers` treats it as a flag change (422 with the flag off).
+Only clearing a slot or dropping an empty or trailing slot is removal-only. This is the intended behaviour; compaction is a flag-on action.
+
+**N4 guard (21a review).** Already enforced in the 21a store: `curtainPlacement` (new curtain, re-mount, set anchor), the duplicate and a
+drag onto another rail refuse a layered target rail with `editor.curtainRail.layers.full` while `design.features.curtainLayers` is off. With
+the flag on they take the auto-order free layer (`autoOrderLayer`) or refuse when none is free. A drag to another rail clears the old
+slot. A bundle's curtain members refuse a layered rail until 21c lays bundles out in layers. The AI treats a layered rail as full while the
+flag is off (`curtainLayersEnabled` in the pipeline and in `mergeAiProposal`).
 | `addCurtainToLayer(railId, k, product)` | Places the curtain (family size fit), writes the slot, re-hangs. A filled slot is refused (UI offers "Değiştir"). |
 | `swapCurtainLayers(railId, a, b)` | Swaps two slots (also an empty one) and re-hangs both. |
 | `setCurtainLayerOpen(railId, k, open)` | Step 21d. |

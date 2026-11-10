@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { curtainOnRail, railHeight, wallsOf } from '@keyif/scene-engine';
 import { type CurtainRail, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { curtainOf, curtainProducts, emptySceneOf, roomWith } from './windowRailStoreScenario';
-import { hangCurtains, relevelForRoom, useEditorStore } from './editor.store';
+import { findDuplicatePlacement, hangCurtains, relevelForRoom, useEditorStore } from './editor.store';
 
 const window1 = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
 const room = roomWith([window1]);
@@ -107,5 +107,104 @@ describe('editor: layered curtain rails (21a)', () => {
     expect(codes.filter((c) => c.startsWith('CURTAIN_LAYER'))).toEqual([]);
     expect(codes).not.toContain('WALL_ITEM_DETACHED');
     expect(codes).not.toContain('CURTAIN_NOT_ON_RAIL');
+  });
+});
+
+describe('editor: layered rail N4 guard (placement, duplicate, drag)', () => {
+  const FULL = 'editor.curtainRail.layers.full';
+  const twoRails = (layers: CurtainRail['layers'], second = true): SceneDocument => ({
+    ...emptySceneOf(),
+    curtainRails: [
+      { ...rail, height: railH, layers },
+      ...(second ? [{ id: 'r2', wallIndex: 0, offset: 3.4, length: 1.4, height: railH, mount: 'WALL' as const }] : []),
+    ],
+    items: [],
+  });
+  const setup = (scene: SceneDocument, enabled: boolean) =>
+    useEditorStore.setState({ scene, room, products, past: [], future: [], dirty: false, selectedId: null, curtainLayersEnabled: enabled, placementLimit: 99 as never });
+  const layersOf = (id = 'r') => store().scene!.curtainRails!.find((r) => r.id === id)!.layers;
+
+  it('addItem onto a layered rail: flag off is refused with the full notice, flag on takes the free layer and writes the slot', () => {
+    const onlyRail = twoRails([{}, {}], false);
+    setup(onlyRail, false);
+    const off = store().addItem(curtainOf(WIDTH));
+    expect(off).toEqual({ ok: false, reason: FULL });
+    expect(store().placementNotice).toBe(FULL);
+    expect(store().scene!.items).toEqual([]);
+    setup(onlyRail, true);
+    const on = store().addItem(curtainOf(WIDTH));
+    if (!on.ok) throw new Error(on.reason);
+    // An untyped curtain with no tül word is a drape: auto order gives it the frontmost free layer.
+    expect(layersOf()).toEqual([{}, { itemId: on.value }]);
+    const added = store().scene!.items[0]!;
+    expect(added.position.z).toBeCloseTo(pose({ ...layeredScene(), items: [hung('x', 1)] }, 'x').z, 9);
+    // A tül takes the other layer, behind it; the third curtain is refused.
+    const second = store().addItem({ ...curtainOf(WIDTH), name: 'Kruşe tül' });
+    if (!second.ok) throw new Error(second.reason);
+    expect(layersOf()).toEqual([{ itemId: second.value }, { itemId: on.value }]);
+    expect(store().addItem(curtainOf(WIDTH))).toEqual({ ok: false, reason: FULL });
+  });
+
+  it('a legacy rail is unchanged: addItem works with the flag off and writes no slot', () => {
+    setup({ ...twoRails(undefined, false), curtainRails: [{ ...rail, height: railH, layers: undefined }] }, false);
+    expect(store().addItem(curtainOf(WIDTH)).ok).toBe(true);
+    expect(store().scene!.curtainRails![0]!.layers).toBeUndefined();
+  });
+
+  it('duplicate of a slotted curtain: flag off refused, flag on goes to the next free layer, full refused; a legacy rail keeps the offset', () => {
+    const scene = { ...twoRails([{ itemId: 'back' }, {}], false), items: [hung('back', 0)] };
+    setup(scene, false);
+    expect(store().duplicateItem('back')).toEqual({ ok: false, reason: 'LAYERS_FULL' });
+    expect(store().placementNotice).toBe(FULL);
+    setup(scene, true);
+    const copy = store().duplicateItem('back');
+    if (!copy.ok) throw new Error(copy.reason);
+    expect(layersOf()).toEqual([{ itemId: 'back' }, { itemId: copy.value }]);
+    const placedCopy = store().scene!.items.find((i) => i.id === copy.value)!;
+    expect(placedCopy.position.x).toBeCloseTo(pose(store().scene!, 'back').x, 9);
+    expect(Math.abs(placedCopy.position.z - pose(store().scene!, 'back').z)).toBeCloseTo(0.1, 9);
+    expect(store().duplicateItem('back')).toEqual({ ok: false, reason: 'LAYERS_FULL' });
+    expect(store().scene!.items).toHaveLength(2);
+    // findDuplicatePlacement reports the refusal through layerOut.
+    const out: { refused?: boolean } = {};
+    expect(findDuplicatePlacement(room, scene, products, scene.items[0]!, { layerOut: out })).toBeNull();
+    expect(out.refused).toBe(true);
+  });
+
+  it('drag onto another layered rail: a slotted curtain moves to a free layer there and its old slot is cleared; flag off or full snaps back', () => {
+    const second: CurtainRail = { id: 'r2', wallIndex: 0, offset: 3.4, length: 1.4, height: railH, mount: 'WALL', layers: [{}, {}] };
+    const scene: SceneDocument = { ...layeredScene(), curtainRails: [{ ...layeredScene().curtainRails![0]!, layers: [{ itemId: 'back' }, {}] }, second], items: [hung('back', 0)] };
+    setup(scene, true);
+    store().moveItem('back', { x: 4.1, y: 1, z: 0.3 }, 0);
+    expect(layersOf('r')).toEqual([{}, {}]);
+    expect(layersOf('r2')!.filter((l) => l.itemId === 'back')).toHaveLength(1);
+    expect(store().scene!.items[0]!.position.x).toBeGreaterThan(3.4);
+    // Flag off: the same drag is refused (snaps back, notice), the slot stays.
+    setup(scene, false);
+    store().moveItem('back', { x: 4.1, y: 1, z: 0.3 }, 0);
+    expect(layersOf('r')).toEqual([{ itemId: 'back' }, {}]);
+    expect(layersOf('r2')).toEqual([{}, {}]);
+    expect(store().scene!.items[0]).toEqual(scene.items[0]);
+    expect(store().placementNotice).toBe(FULL);
+    // Target full: refused too.
+    const fullTarget = { ...scene, curtainRails: [scene.curtainRails![0]!, { ...second, layers: [{ itemId: 'a' }, { itemId: 'b' }] }], items: [...scene.items, { ...hung('a', 0), id: 'a' }, { ...hung('b', 0), id: 'b' }] };
+    setup(fullTarget, true);
+    store().moveItem('back', { x: 4.1, y: 1, z: 0.3 }, 0);
+    expect(layersOf('r')).toEqual([{ itemId: 'back' }, {}]);
+  });
+
+  it('drag onto a legacy rail clears the old slot', () => {
+    const second: CurtainRail = { id: 'r2', wallIndex: 0, offset: 3.4, length: 1.4, height: railH, mount: 'WALL' };
+    const scene: SceneDocument = { ...layeredScene(), curtainRails: [{ ...layeredScene().curtainRails![0]!, layers: [{ itemId: 'back' }, {}] }, second], items: [hung('back', 0)] };
+    setup(scene, false);
+    store().moveItem('back', { x: 4.1, y: 1, z: 0.3 }, 0);
+    expect(layersOf('r')).toEqual([{}, {}]);
+    expect(store().scene!.items[0]!.position.x).toBeGreaterThan(3.4);
+  });
+
+  it('a bundle with a curtain member is refused on a layered rail', () => {
+    setup(twoRails([{}, {}], false), true);
+    const r = store().addBundle({ ...curtainOf(WIDTH), id: 'bundle', isBundle: true, bundleMembers: [{ product: curtainOf(WIDTH), offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0 }] } as never);
+    expect(r).toEqual({ ok: false, reason: FULL });
   });
 });

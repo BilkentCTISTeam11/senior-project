@@ -98,7 +98,10 @@ describe('mergeAiProposal', () => {
     withRail.items = [...withRail.items, { ...aiCurtain, id: 'user-tul', origin: 'MANUAL' }];
     withRail.curtainRails = [existing];
     proposal.scene.curtainRails = [{ ...existing, layers: [{ itemId: 'user-tul' }, { itemId: curtainId }] }];
-    const merged = mergeAiProposal({ current: withRail, proposal, selection: selection(), room, products });
+    // Flag off: the solver's slot is not merged (the AI never writes layers then).
+    const off = mergeAiProposal({ current: withRail, proposal, selection: selection(), room, products });
+    expect(off.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
+    const merged = mergeAiProposal({ current: withRail, proposal, selection: selection(), room, products, curtainLayersEnabled: true });
     expect(merged.curtainRails).toHaveLength(1);
     expect(merged.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, { itemId: curtainId }]);
     const curtain = merged.items.find((i) => i.id === curtainId)!;
@@ -107,8 +110,8 @@ describe('mergeAiProposal', () => {
     // The existing slot is never taken over, and a removed curtain leaves its slot free.
     const stolen = clone(proposal);
     stolen.scene.curtainRails = [{ ...existing, layers: [{ itemId: curtainId }, {}] }];
-    expect(mergeAiProposal({ current: withRail, proposal: stolen, selection: selection(), room, products }).curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
-    const removed = mergeAiProposal({ current: withRail, proposal, selection: selection({ removedSlots: ['s11'] }), room, products });
+    expect(mergeAiProposal({ current: withRail, proposal: stolen, selection: selection(), room, products, curtainLayersEnabled: true }).curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
+    const removed = mergeAiProposal({ current: withRail, proposal, selection: selection({ removedSlots: ['s11'] }), room, products, curtainLayersEnabled: true });
     expect(removed.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
   });
 

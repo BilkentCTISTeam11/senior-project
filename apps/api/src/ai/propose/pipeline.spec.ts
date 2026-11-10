@@ -1309,13 +1309,13 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
       const at = curtainOnRail(base.curtainRails![0]!, wall, 1.2, 2.4, base.curtainRails![0]!.height, 0.8, layer);
       return { id, productId: r.world.product('perde', 0).id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL', wallIndex: 2, origin: 'MANUAL' };
     };
-    const run = async (slots: (string | undefined)[], users: [string, number][]) => {
+    const run = async (slots: (string | undefined)[], users: [string, number][], curtainLayersEnabled = true) => {
       const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
       curtainWidth(r, 0.8);
       windowAt(r, 0.5, 1.4);
       const base = layeredRail(slots);
       const scene: SceneDocument = { ...base, items: users.map(([id, layer]) => userCurtain(r, id, layer, base)) };
-      return r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+      return r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene, curtainLayersEnabled }));
     };
     const room2 = (z: number) => Math.round(z * 1000) / 1000;
     const free = await run([ 'user-tul', undefined ], [['user-tul', 0]]);
@@ -1326,6 +1326,11 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(room2(Math.abs(hung[0]!.position.z - user.position.z))).toBe(0.1);
     expect(free.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, { itemId: hung[0]!.id }]);
     expect(free.unplaced.filter((u) => u.category === 'perde')).toEqual([]);
+    // Flag off with stored layers: the layered rail counts as full even with a free layer; the AI never adds to it.
+    const off = await run(['user-tul', undefined], [['user-tul', 0]], false);
+    expect(off.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'WINDOW_FULL', issueCodes: [] })]);
+    expect(off.scene.items.filter((i) => i.anchor === 'WALL').map((i) => i.id)).toEqual(['user-tul']);
+    expect(off.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'user-tul' }, {}]);
     const full = await run(['user-a', 'user-b'], [['user-a', 0], ['user-b', 1]]);
     expect(full.unplaced.filter((u) => u.category === 'perde')).toEqual([expect.objectContaining({ reason: 'WINDOW_FULL', issueCodes: [] })]);
     expect(full.scene.items.filter((i) => i.anchor === 'WALL').map((i) => i.id).sort()).toEqual(['user-a', 'user-b']);

@@ -10,7 +10,8 @@ import { CURTAIN_LAYER_PITCH, effectiveLayers, railAt, railMount } from './curta
 import { itemDims } from './itemDims';
 import { ensureCounterClockwise, wallsOf } from './polygon';
 import { itemWallSegment } from './runs/walls';
-import { CURTAIN_CATEGORIES, type PlacementIssue, type ProductDims } from './validation';
+import { CURTAIN_CATEGORIES } from './mountRules';
+import type { PlacementIssue, ProductDims } from './validation';
 
 /** CV2-21 §3.5: what kind of curtain a `perde` product is. Ordered back to front by `ROLE_RANK`. */
 export type CurtainLayerRole = 'SHEER' | 'DRAPE' | 'BLACKOUT';
@@ -83,7 +84,7 @@ export function slotOccupantRole(
 }
 
 /** The rails with `rail` added, or (a layered rail whose slot a placement set) replacing the one with its id. */
-export function withRail(rails: readonly CurtainRail[] | undefined, rail: CurtainRail): CurtainRail[] {
+export function withCurtainRail(rails: readonly CurtainRail[] | undefined, rail: CurtainRail): CurtainRail[] {
   const list = rails ?? [];
   return list.some((r) => r.id === rail.id) ? list.map((r) => (r.id === rail.id ? rail : r)) : [...list, rail];
 }

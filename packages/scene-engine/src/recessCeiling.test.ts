@@ -702,6 +702,7 @@ describe('validation: recess-overlap against every other CEILING item and ceilin
       expect(withRail(2, 0.35, layers(2))).toEqual(['recess-overlap']);
       expect(withRail(2, 0.44, layers(2))).toEqual([]);
       expect(withRail(2, 0.44, layers(3))).toEqual(['recess-overlap']);
+      expect(withRail(2, 0.355, layers(3))).toEqual(['recess-overlap']); // between two tracks: reported once per rail, not per track
       // Switching a layered rail between mounts: a wall rail has no tracks in the ceiling plane.
       expect(withRail(2, 0.44, { ...layers(3), mount: 'WALL' })).toEqual([]);
     });

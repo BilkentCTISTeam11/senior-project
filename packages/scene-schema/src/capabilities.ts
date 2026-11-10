@@ -38,7 +38,7 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * CV2-21: `curtain-layers-v1` when a curtain rail has `layers` (an older client would strip the key on save).
  */
 export function requiredSceneCapabilities(
-  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'> & Partial<Pick<SceneDocument, 'curtainRails'>>,
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails'>,
   recessedCeilingItemIds: ReadonlySet<string> = new Set(),
 ): SceneCapability[] {
   const custom =

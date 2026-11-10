@@ -457,7 +457,10 @@ export function ceilingRecessIssues(
       } else overlap = circleOverlapsPolygon(cx, cz, radius, other.corners);
       if (overlap) block([g.id, other.id].sort(), 'recess-overlap');
     }
+    // CV2-21: a layered rail has several tracks; the guest is reported once per rail, not once per track.
+    const hitRails = new Set<string>();
     for (const { id, segment } of rails) {
+      if (hitRails.has(id)) continue;
       const [a, b] = segment;
       if (distancePointToSegment([cx, cz], a, b) >= radius - RECESS_OVERLAP_EPSILON) continue;
       // Same plane: the plane at the rod's nearest point to the circle centre.
@@ -467,6 +470,7 @@ export function ceilingRecessIssues(
       const t =
         len2 === 0 ? 0 : Math.max(0, Math.min(1, ((cx - a[0]) * abx + (cz - a[1]) * abz) / len2));
       if (planeOf(a[0] + abx * t, a[1] + abz * t) !== plane) continue;
+      hitRails.add(id);
       block([g.id], 'recess-overlap', { railId: id });
     }
   }

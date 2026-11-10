@@ -179,6 +179,8 @@ describe('planSlots', () => {
     expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, { itemId: 'b' }], [curtain('a'), curtain('b')]), width)]).toEqual([win.id]);
     // A slot naming a missing item is free; a legacy rail (no layers) keeps the one-curtain rule.
     expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, { itemId: 'gone' }], [curtain('a')]), width)]).toEqual([]);
+    // Flag off: a layered rail is full whatever is free.
+    expect([...curtainedWindowIds(room, scene([{ itemId: 'a' }, {}], [curtain('a')]), width, false)]).toEqual([win.id]);
     expect([...curtainedWindowIds(room, { ...scene([], [curtain('a')]), curtainRails: [{ id: 'r', wallIndex: win.wallIndex, offset: win.offset - 0.15, length: win.width + 0.3, height: 2.4 }] }, width)]).toEqual([win.id]);
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
