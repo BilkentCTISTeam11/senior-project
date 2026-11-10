@@ -1,6 +1,6 @@
 import pc from 'polygon-clipping';
 import { StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
-import type { HomePlanInput } from './homePlan';
+import type { HomePlanLevel, HomePlanSpace } from './homePlan';
 import { polygonArea } from './polygon';
 import { stairLayout, type StairLayout } from './stairs';
 import { stairwellOpening } from './stairwell';
@@ -136,7 +136,7 @@ export function stairOverlaps(entries: readonly StairOverlapEntry[]): Map<string
  * do not parse or the rise is invalid.
  */
 export function stairOverlapEntry(
-  input: Pick<HomePlanInput, 'levels' | 'spaces'>,
+  input: { levels: readonly HomePlanLevel[]; spaces: readonly Pick<HomePlanSpace, 'id' | 'levelId' | 'elevation' | 'placed'>[] },
   c: { id: string; spaceAId: string | null; spaceBId: string | null; params?: unknown },
 ): StairOverlapEntry | null {
   const a = c.spaceAId === null ? undefined : input.spaces.find((s) => s.id === c.spaceAId);

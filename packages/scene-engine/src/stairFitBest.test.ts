@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import type { StairParams, Vec2 } from '@keyif/scene-schema';
+import type { HomePlanInput } from './homePlan';
+import { defaultStairParams, fitStair, stairFits } from './stairDefaults';
+import { fitStairBest } from './stairFitBest';
+import { createStairEditorState, stairEditorReducer } from './stairEditor';
+import { stairLayout } from './stairs';
+import { polygonIntersectionArea } from './stairOverlap';
+import { polygonArea } from './polygon';
+
+/**
+ * "Alana sığdır" regression: a small stair hall (a 2.66 x 1.64 m room with a 0.33 x 0.19 m tab) under a 3.2 m rise. Geometry only,
+ * rounded; the stairs the owner tried are bigger than the room, so nothing fits, but the fit must still seat the stair as far
+ * inside as it can (it used to leave it sticking out by almost a metre) and must fit what does fit.
+ */
+const HALL: Vec2[] = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+const LOWER = 0;
+const UPPER = 3.2;
+const uWinders: StairParams = {
+  version: 2, type: 'U', turn: 'LEFT', origin: [0, 0], direction: 0, width: 1, riserCount: 15, treadDepth: 0.15, flightSplit: 2, landingDepth: 1.1, flightGap: 0.5,
+  landing: { kind: 'WINDERS', winderCount: 4 }, well: { mode: 'COLUMN', column: { size: 0.4, shape: 'ROUND' } },
+};
+const bounds = (p: StairParams) => {
+  const fp = stairLayout(p, LOWER, UPPER).footprint;
+  const xs = fp.map((v) => v[0]);
+  const zs = fp.map((v) => v[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), d: Math.max(...zs) - Math.min(...zs) };
+};
+
+const shareOf = (p: StairParams) => {
+  const fp = stairLayout(p, LOWER, UPPER).footprint;
+  return polygonIntersectionArea(fp, HALL) / Math.abs(polygonArea(fp));
+};
+
+describe('fitStairBest', () => {
+  it('the owner stair is about 2.5 x 1.85 m: wider than the room is deep, so fitStair leaves it far outside', () => {
+    const b = bounds({ ...uWinders, origin: [0, 0], direction: 0 });
+    expect(Math.min(b.w, b.d)).toBeGreaterThan(1.64);
+    const f = fitStair(uWinders, HALL, LOWER, UPPER);
+    expect(f.fits).toBe(false);
+  });
+  it('no orientation fits: it picks the one with the largest share inside, far better than fitStair', () => {
+    const f = fitStair(uWinders, HALL, LOWER, UPPER);
+    const best = fitStairBest(uWinders, HALL, LOWER, UPPER);
+    expect(best.fits).toBe(false);
+    expect(best.share).toBeGreaterThan(0.9);
+    // the primary pose of fitStair has its 2.5 m side across the 1.64 m depth
+    const primaryShare = shareOf({ ...uWinders, origin: f.origin, direction: f.direction });
+    expect(primaryShare).toBeLessThan(0.7);
+    expect(best.share).toBeGreaterThan(primaryShare + 0.2);
+    // the 2.5 m side lies along the hall's long axis (x): the stair is turned a quarter turn from the primary heading
+    const turned = Math.abs(Math.abs(best.direction - f.direction) % Math.PI - Math.PI / 2);
+    expect(turned).toBeLessThan(1e-6);
+  });
+  it('the other defaults are longer than the hall too: share is maximised, never worse than the fitted pose', () => {
+    for (const type of ['STRAIGHT', 'L', 'U'] as const) {
+      const p = defaultStairParams(type, UPPER - LOWER);
+      const best = fitStairBest(p, HALL, LOWER, UPPER);
+      expect(best.fits).toBe(false);
+      expect(best.share).toBeGreaterThan(0.5);
+    }
+  });
+  it('a spiral fits the hall, as the primary pose does', () => {
+    const p = defaultStairParams('SPIRAL', UPPER - LOWER);
+    const best = fitStairBest(p, HALL, LOWER, UPPER);
+    expect(best.fits).toBe(true);
+    expect(stairFits({ ...p, origin: best.origin, direction: best.direction }, HALL, LOWER, UPPER)).toBe(true);
+  });
+  it('turns a stair that is wider than long when that is what fits (primary pose fails, a quarter turn fits)', () => {
+    const room: Vec2[] = [[0, 0], [2.7, 0], [2.7, 2], [0, 2]];
+    const b = bounds({ ...uWinders, origin: [0, 0], direction: 0 }); // about 1.85 along the walking line, 2.5 across
+    expect(b.d).toBeGreaterThan(2);
+    expect(b.w).toBeLessThan(2);
+    expect(fitStair(uWinders, room, LOWER, UPPER).fits).toBe(false);
+    const best = fitStairBest(uWinders, room, LOWER, UPPER);
+    expect(best.fits).toBe(true);
+    expect(stairFits({ ...uWinders, origin: best.origin, direction: best.direction }, room, LOWER, UPPER)).toBe(true);
+  });
+  it('keeps the fitted pose when it fits (no change from fitStair)', () => {
+    const room: Vec2[] = [[0, 0], [8, 0], [8, 4], [0, 4]];
+    const p = defaultStairParams('STRAIGHT', 2.8);
+    const f = fitStair(p, room, 0, 2.8);
+    const best = fitStairBest(p, room, 0, 2.8);
+    expect(f.fits).toBe(true);
+    expect(best).toMatchObject({ origin: f.origin, direction: f.direction, fits: true, share: 1 });
+  });
+  it('avoid: a fitting pose that hits another stair is skipped for a free one that also fits', () => {
+    const room: Vec2[] = [[0, 0], [8, 0], [8, 4], [0, 4]];
+    const p = defaultStairParams('STRAIGHT', 2.8);
+    const f = fitStair(p, room, 0, 2.8);
+    const best = fitStairBest(p, room, 0, 2.8, (c) => Math.hypot(c.origin[0] - f.origin[0], c.origin[1] - f.origin[1]) < 0.5);
+    expect(best.fits).toBe(true);
+    expect(Math.hypot(best.origin[0] - f.origin[0], best.origin[1] - f.origin[1])).toBeGreaterThanOrEqual(0.5);
+  });
+  it('an invalid rise or a degenerate room falls back to the fitted pose', () => {
+    const p = defaultStairParams('STRAIGHT', 2.8);
+    expect(fitStairBest(p, HALL, 0, 0.05).fits).toBe(false);
+    expect(fitStairBest(p, [], 0, 2.8).fits).toBe(false);
+  });
+  it('the editor fit action and a new stair use it', () => {
+    const lv = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 3.2 }];
+    const room = (id: string, poly: Vec2[]) => ({ id: `r-${id}`, name: id, floorPolygon: poly, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false });
+    const sp = (id: string, levelId: string, kind: string, poly: Vec2[]) => ({ id, levelId, kind, roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: room(id, poly) });
+    const ctx = { levels: lv, spaces: [sp('a', 'L0', 'STAIR_HALL', HALL), sp('b', 'L1', 'ROOM', [[0, 0], [6, 0], [6, 5], [0, 5]])], connections: [] } as unknown as HomePlanInput;
+    let st = createStairEditorState(ctx, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    st = stairEditorReducer(st, { type: 'setType', value: 'U' }, ctx);
+    st = stairEditorReducer(st, { type: 'fit' }, ctx);
+    expect(st.draft.type).toBe('U');
+    expect(shareOf(st.draft)).toBeGreaterThan(0.7);
+  });
+});

@@ -55,7 +55,7 @@ const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const square = (n = 6) => [[0, 0], [n, 0], [n, n], [0, n]];
 const space = (id: string, levelId: string, extra: Record<string, unknown> = {}, poly = square()) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: poly, openings: [], structures: [], structureOpenings: [] }, ...extra,
+  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: poly, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
 });
 const uParams = { version: 1, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
 const stairRow = (id: string, a: string, b: string, params: unknown = uParams) => ({ id, kind: 'STAIR', openingAId: null, openingBId: null, params, source: 'USER', spaceAId: a, spaceBId: b, stale: false });
@@ -343,7 +343,8 @@ describe('h3.3 warnings and info', () => {
   it('two stairs that overlap show the overlap warning on both and count it in the rows; a lone stair shows none', async () => {
     const two = homeOf({ connections: [stairRow('c1', 's-a', 's-b'), stairRow('c2', 's-a', 's-b')] });
     const screen = await open(two, 'c1');
-    expect(screen.getByTestId('stair-warning-STAIR_OVERLAP').props.children).toBe('Bu merdiven başka bir merdivenle çakışıyor.');
+    // P3-6k: an error now, naming the other stair by its rooms.
+    expect(screen.getByTestId('stair-warning-STAIR_OVERLAP').props.children).toBe('Bu merdiven s-a → s-b ile çakışıyor: önce taşıyın');
     expect(screen.queryByTestId('stair-no-warnings')).toBeNull();
     const derived = homeStairs(two as unknown as HomeStairsInput);
     for (const st of derived) expect(st.warnings.some((w) => w.code === 'STAIR_OVERLAP')).toBe(true);

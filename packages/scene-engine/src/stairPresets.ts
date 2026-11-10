@@ -3,10 +3,10 @@ import {
   STAIR_MAX_RISERS,
   STAIR_MIN_RISERS,
   defaultStairParams,
-  fitStair,
   withRadialDerived,
   type StairType,
 } from './stairDefaults';
+import { fitStairBest } from './stairFitBest';
 
 /**
  * P3-6g G3 / R6: ready-made stair examples ("Hazır örnekler"). Pure: a preset turns the current draft into a new
@@ -125,7 +125,7 @@ export function stairPresetDraft(id: string, current: StairParams, geom: StairPr
   else if (p.landing !== undefined || p.well !== undefined || p.railings !== undefined) p = { ...p, version: 2 };
 
   if (rise !== null && geom.lowerPolygon && geom.lowerPolygon.length >= 3) {
-    const f = fitStair(p, geom.lowerPolygon, geom.lowerY, geom.upperY);
+    const f = fitStairBest(p, geom.lowerPolygon, geom.lowerY, geom.upperY);
     p = { ...p, origin: f.origin, direction: f.direction };
   }
   return p;

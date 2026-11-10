@@ -33,7 +33,7 @@ const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const square = [[0, 0], [6, 0], [6, 6], [0, 6]];
 const space = (id: string, levelId: string) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [] },
+  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true },
 });
 const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
 const homeWith = (source: string, p: unknown = params) => ({

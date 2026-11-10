@@ -29,7 +29,7 @@ const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
-  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [] },
+  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [], hasCapturedStairs: true },
   ...extra,
 });
 const baseHome = (connections: unknown[] = []) => ({
@@ -203,11 +203,12 @@ it('every StairWarningCode has en and tr text (and compliance codes too)', () =>
   const codes: Record<StairWarningCode, true> = {
     RISER_HIGH: true, RISER_LOW: true, TREAD_SHORT: true, BLONDEL: true, WIDTH_NARROW: true, RISER_UNEVEN: true, RISER_COUNT: true, RISE_INVALID: true,
     WINDER_NARROW: true, WINDER_GOING: true, WINDERS_UNFIT: true, WELL_COLUMN_CLAMPED: true, STRUCTURAL_NOTE: true, STAIRWELL_UNDER_WALL: true,
-    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true, STAIR_OVERLAP: true, STAIR_FLOOR_MISMATCH: true, RAILING_IN_WALL: true,
+    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true, STAIR_OVERLAP: true, STAIR_ROOM_NOT_ELIGIBLE: true, STAIR_FLOOR_MISMATCH: true, RAILING_IN_WALL: true,
   };
   for (const loc of [en, tr]) {
     const w = loc.homes.stairs.warnings as Record<string, string>;
-    for (const c of Object.keys(codes)) expect(w[c], c).toBeTruthy();
+    // STAIR_ROOM_NOT_ELIGIBLE is an error with its own texts (editor.notEligibleNote, editor.issueRoomNotEligible), never a comfort warning line.
+    for (const c of Object.keys(codes).filter((code) => code !== 'STAIR_ROOM_NOT_ELIGIBLE')) expect(w[c], c).toBeTruthy();
     expect(Object.keys(loc.homes.stairs.compliance.codes)).toHaveLength(12);
   }
   expect(tr.homes.stairs.warnings.WELL_COLUMN_CLAMPED).toContain('{{cm}}');

@@ -27,7 +27,7 @@ function wrapper({ children }: { children: ReactNode }) {
 const square = [[0, 0], [6, 0], [6, 6], [0, 6]];
 const space = (id: string, levelId: string) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [] },
+  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true },
 });
 const uParams = { version: 1, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
 const homeWith = (params: unknown) => ({
@@ -186,9 +186,10 @@ describe('texts and errors', () => {
   const codes: Record<StairWarningCode, true> = {
     RISER_HIGH: true, RISER_LOW: true, TREAD_SHORT: true, BLONDEL: true, WIDTH_NARROW: true, RISER_UNEVEN: true, RISER_COUNT: true, RISE_INVALID: true,
     WINDER_NARROW: true, WINDER_GOING: true, WINDERS_UNFIT: true, WELL_COLUMN_CLAMPED: true, STRUCTURAL_NOTE: true, STAIRWELL_UNDER_WALL: true,
-    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true, STAIR_OVERLAP: true, STAIR_FLOOR_MISMATCH: true, RAILING_IN_WALL: true,
+    SPIRAL_WIDTH: true, SPIRAL_GOING: true, SPIRAL_NARROW: true, SPIRAL_DIAMETER: true, SPIRAL_HEADROOM: true, STAIR_OVERLAP: true, STAIR_ROOM_NOT_ELIGIBLE: true, STAIR_FLOOR_MISMATCH: true, RAILING_IN_WALL: true,
   };
-  it.each(Object.keys(codes))('has en and tr warning text for %s', (code) => {
+  // STAIR_ROOM_NOT_ELIGIBLE is an error with its own texts (editor.notEligibleNote, editor.issueRoomNotEligible), never a comfort warning line.
+  it.each(Object.keys(codes).filter((code) => code !== 'STAIR_ROOM_NOT_ELIGIBLE'))('has en and tr warning text for %s', (code) => {
     expect((en.homes.stairs.editor.warn as Record<string, string>)[code]).toBeTruthy();
     expect((tr.homes.stairs.editor.warn as Record<string, string>)[code]).toBeTruthy();
   });

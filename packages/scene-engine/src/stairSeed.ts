@@ -8,6 +8,7 @@ import { stairPresetDraft } from './stairPresets';
 import { stairLayout, stairWarnings } from './stairs';
 import { stairWellGeometry } from './stairWellGeometry';
 import { stairwellOpening } from './stairwell';
+import { stairRoomEligible } from './stairRoom';
 
 /**
  * P3-6i i1: the params a home scan seeds into a STAIR connection (pure). An ESTIMATE, never a survey: the caller labels it
@@ -19,7 +20,8 @@ import { stairwellOpening } from './stairwell';
  * Every candidate gets a stairwell guard at 1.10 m (edge height 1.10 m), width 1.00 m when that fits (else the preset's
  * 0.90 m), and is tried with turn LEFT then RIGHT. The first candidate that passes every guard wins; none gives null.
  *
- * Guards: both spaces exist, are placed, valid and on different known levels; A is the lower one (the connection's own
+ * Guards: both spaces exist, are placed, valid and on different known levels; the lower space is a stair room (P3-6k: kind
+ * STAIR_HALL or a captured stair, `stairRoomEligible`); A is the lower one (the connection's own
  * convention: a reversed pair has no layout, so no seed); no `STAIR_FLOOR_MISMATCH` on either end; the riser is 0.10-0.25 m;
  * L and U need a rise of at least 1.2 m; `stairWarnings` has no non-info warning; the footprint fits the hall (checked
  * here, with a stricter outline test for concave halls); at least 95 % of the stairwell opening lies inside the upper
@@ -279,6 +281,7 @@ export function seedStairParams(input: StairSeedInput, ids: { spaceAId: string; 
     const a = input.spaces.find((s) => s.id === ids.spaceAId);
     const b = input.spaces.find((s) => s.id === ids.spaceBId);
     if (!usable(a) || !usable(b) || a.id === b.id) return null;
+    if (!stairRoomEligible(a)) return null; // P3-6k: only a stair room (STAIR_HALL or a captured stair) gets a seeded stair
     const la = input.levels.find((l) => l.id === a.levelId);
     const lb = input.levels.find((l) => l.id === b.levelId);
     if (!la || !lb || la.id === lb.id || !finite(la.elevation) || !finite(lb.elevation)) return null;

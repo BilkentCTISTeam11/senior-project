@@ -11,7 +11,7 @@ const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 function space(id: string, levelId: string, w = 5, d = 3.5, over: Partial<DollhouseSpace> = {}): DollhouseSpace {
   return {
     id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
-    room: { id: `r-${id}`, name: id, floorPolygon: rect(w, d), ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false },
+    room: { id: `r-${id}`, name: id, floorPolygon: rect(w, d), ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false, hasCapturedStairs: true },
     ...over,
   };
 }

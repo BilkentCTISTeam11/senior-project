@@ -1,5 +1,5 @@
 import { StairParamsSchema } from '@keyif/scene-schema';
-import { homeStairs, stairSpaceFloorY, type HomeStairsInput, type StairEditorContext, type StairType } from '@keyif/scene-engine';
+import { defaultStairSpaces as engineDefaultStairSpaces, homeStairs, stairRoomEligible, stairSpaceFloorY, type HomePlanInput, type HomeStairsInput, type StairEditorContext, type StairRoomSpace, type StairType } from '@keyif/scene-engine';
 import type { HomeDetail, HomeSpaceView } from './homeCapture.api';
 
 /** P3-6c c2a: what the home screen's staircase card and the editor's pickers need from the home. Pure. */
@@ -18,11 +18,15 @@ export function eligibleLevels(home: HomeDetail, locale?: string) {
 export const canAddStair = (home: HomeDetail): boolean => eligibleLevels(home).length >= 2;
 export const showStairCard = (home: HomeDetail): boolean => home.levels.length >= 2 || home.connections.some((c) => c.kind === 'STAIR');
 
-/** The spaces a new stair starts with: the lowest two levels that have eligible spaces, preferring a STAIR_HALL. */
+/**
+ * P3-6k: a stair starts in a stair room: kind STAIR_HALL, or a room where a stair was scanned (`room.hasCapturedStairs`, derived
+ * by the server; the generated client types do not carry it yet).
+ */
+export const isStairRoom = (s: HomeSpaceView): boolean => stairRoomEligible(s as unknown as StairRoomSpace);
+
+/** The spaces a new stair starts with: a stair room first (by level, one no stair starts in yet), else the lowest level's first room (the editor then says "no stairs here"). */
 export function defaultStairSpaces(home: HomeDetail): { lowerSpaceId: string | null; upperSpaceId: string | null } {
-  const levels = eligibleLevels(home);
-  const pick = (spaces: HomeSpaceView[] | undefined) => (spaces ? (spaces.find((s) => s.kind === 'STAIR_HALL') ?? spaces[0])?.id ?? null : null);
-  return { lowerSpaceId: pick(levels[0]?.spaces), upperSpaceId: pick(levels[1]?.spaces) };
+  return engineDefaultStairSpaces(home as unknown as HomePlanInput);
 }
 
 /** A stair the scan layout seeded (`source` CAPTURE) with measurements is an estimate until the user saves it (a PATCH turns it USER). */

@@ -114,12 +114,16 @@ export async function deleteStair(homeId: string, connectionId: string): Promise
 export type StairWriteError =
   | { kind: 'params'; path: (string | number)[] }
   | { kind: 'floorHeight' }
+  /** P3-6k: 409 STAIR_OVERLAP (checked before the generic 409, which means "reload"). */
+  | { kind: 'overlap' }
+  /** P3-6k: 422 STAIR_ROOM_NOT_ELIGIBLE. */
+  | { kind: 'roomNotEligible' }
   | { kind: 'invalid' }
   | { kind: 'gone' }
   | { kind: 'conflict' }
   | { kind: 'downgrade' }
   | { kind: 'other' };
-/** R5 error mapping: 422 STAIR_PARAMS (field path), 422 STAIR_FLOOR_HEIGHT, 400, 404 (close + reload), 409 (reload, keep the draft). */
+/** R5 error mapping: 422 STAIR_PARAMS (field path), 422 STAIR_FLOOR_HEIGHT, 422 STAIR_ROOM_NOT_ELIGIBLE, 409 STAIR_OVERLAP, 400, 404 (close + reload), 409 (reload, keep the draft). */
 export function stairWriteError(error: unknown): StairWriteError {
   if (!(error instanceof ApiError)) return { kind: 'other' };
   if (error.statusCode === 422 && error.code === 'STAIR_PARAMS') {
@@ -129,6 +133,8 @@ export function stairWriteError(error: unknown): StairWriteError {
     return { kind: 'params', path: parts.map((p) => (typeof p === 'string' && /^\d+$/.test(p) ? Number(p) : p)) as (string | number)[] };
   }
   if (error.statusCode === 422 && error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
+  if (error.statusCode === 422 && error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
+  if (error.statusCode === 409 && error.code === 'STAIR_OVERLAP') return { kind: 'overlap' };
   if (error.statusCode === 400) return { kind: 'invalid' };
   if (error.statusCode === 404) return { kind: 'gone' };
   if (error.statusCode === 409 && error.code === 'STAIR_VERSION_DOWNGRADE') return { kind: 'downgrade' };

@@ -444,6 +444,8 @@ describe('homes capture', () => {
   it('P3-6 R5: a CAPTURE stair edited by PATCH becomes USER and survives the same layout again', async () => {
     const u = await user();
     const { homeId, ka, a } = await twoRooms(u);
+    // P3-6k: the PATCH below only passes when the lower room is a stair room.
+    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { kind: 'STAIR_HALL' } });
     const k3 = randomUUID();
     await save(u, body({ captureKey: k3, homeId, levelElevation: 2.8, levelName: '1. kat', kind: 'STAIR_HALL', roomType: null, name: 'Merdiven' }));
     const desired = {
@@ -473,11 +475,11 @@ describe('homes capture', () => {
    * P3-6i i3: a ground-floor stair hall (the lower space, 2.4 x 4 m: a U fits), a second ground room and a large upper room on
    * the level above; the layout's stair joins them. `lowerElevation` and `lowerX` are layout inputs.
    */
-  async function seededStairHome(u: User, o: { lowerElevation?: number; lowerX?: number; lowerPolygon?: number[][] } = {}) {
+  async function seededStairHome(u: User, o: { lowerElevation?: number; lowerX?: number; lowerPolygon?: number[][]; lowerKind?: 'ROOM' | 'STAIR_HALL' } = {}) {
     const ka = randomUUID();
     const kb = randomUUID();
     const k3 = randomUUID();
-    const hall = await save(u, body({ captureKey: ka, name: 'Hol', homeName: 'Evim', floorPolygon: o.lowerPolygon ?? [[0, 0], [2.4, 0], [2.4, 4], [0, 4]] }));
+    const hall = await save(u, body({ captureKey: ka, name: 'Hol', homeName: 'Evim', kind: o.lowerKind ?? 'STAIR_HALL', roomType: null, floorPolygon: o.lowerPolygon ?? [[0, 0], [2.4, 0], [2.4, 4], [0, 4]] }));
     await save(u, body({ captureKey: kb, name: 'Mutfak', homeId: hall.homeId, roomType: 'KITCHEN' }));
     const upper = await save(u, body({ captureKey: k3, homeId: hall.homeId, levelElevation: 2.8, levelName: '1. kat', kind: 'STAIR_HALL', roomType: null, name: 'Merdiven', floorPolygon: [[0, 0], [8, 0], [8, 8], [0, 8]] }));
     const desired = (lowerX = o.lowerX ?? 0) => ({
@@ -547,6 +549,18 @@ describe('homes capture', () => {
     // Control: the same home with the hall only 0.1 m off its level (below the 0.25 m mismatch threshold) is seeded.
     const near = await seededStairHome(u, { lowerElevation: -0.1, lowerPolygon: big });
     expect(stairOf((await layout(u, near.homeId, near.desired()).expect(200)).body).params).not.toBeNull();
+  });
+
+  it('P3-6k: a lower room that is neither a stair hall nor holds a captured stair is not seeded; a captured stair makes it eligible', async () => {
+    const u = await user();
+    const plain = await seededStairHome(u, { lowerKind: 'ROOM' });
+    const res = (await layout(u, plain.homeId, plain.desired()).expect(200)).body;
+    expect(stairOf(res)).toMatchObject({ source: 'CAPTURE', params: null });
+    // RoomPlan saw a stair in the lower room: it is a stair room without being marked, so the next layout seeds it.
+    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects}', '[{"id":"s1","category":"structure.stairs","rawCategory":"stairs","width":1,"depth":2,"height":2.4,"position":{"x":1,"y":0,"z":1},"rotationY":0,"visible":true,"userCorrected":false}]'::jsonb) WHERE id = ${plain.hall.room.id}`;
+    const seeded = stairOf((await layout(u, plain.homeId, plain.desired(0.5)).expect(200)).body);
+    expect(seeded.params).not.toBeNull();
+    expect(stairParamsOk(seeded.params)).toBe(true);
   });
 
   it('P3-6i i3: an old v1 PATCH on a seeded v2 row is refused with 409 STAIR_VERSION_DOWNGRADE', async () => {

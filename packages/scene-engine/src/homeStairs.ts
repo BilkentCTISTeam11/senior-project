@@ -3,6 +3,7 @@ import type { HomePlanConnection, HomePlanLevel, HomePlanSpace } from './homePla
 import { stairFloorMismatches } from './levelFloor';
 import { stairContactWalls, stairWallContact, type StairContactRoom } from './stairWalls';
 import { stairOverlaps, type StairOverlapEntry } from './stairOverlap';
+import { stairRoomEligible } from './stairRoom';
 import { stairwellObstruction, stairwellOpening, stairwellWarn } from './stairwell';
 import { stairRailings, type StairRailingsGeometry } from './stairRailings';
 import { railingsInWall } from './stairRailingWall';
@@ -109,6 +110,8 @@ export function homeStairs<S extends HomePlanSpace>(
       if (layout.flights.length === 0 && !layout.radial) continue; // P3-6f R7: radial layouts have no flights
       // P3-6h h1.8: an end of the stair recorded off the floor of its level is reported, never moved.
       stair.warnings.push(...stairFloorMismatches(input, a, b));
+      // P3-6k: the lower space must be a stair room (an error: the server refuses to save such a stair).
+      if (!stairRoomEligible(a)) stair.warnings.push({ code: 'STAIR_ROOM_NOT_ELIGIBLE', value: 0, severity: 'error', side: 'lower', spaceId: a.id });
       const ok = [...layout.footprint, ...layout.arrow].every((p) => finite(p[0]) && finite(p[1]));
       if (!ok) continue;
       stair.params = parsed.data;
@@ -184,7 +187,7 @@ export function homeStairs<S extends HomePlanSpace>(
     if (hits.size > 0) {
       for (const st of out) {
         const h = hits.get(st.connectionId);
-        if (h && st.layout) st.warnings.push({ code: 'STAIR_OVERLAP', value: h.area, otherConnectionId: h.otherId });
+        if (h && st.layout) st.warnings.push({ code: 'STAIR_OVERLAP', value: h.area, severity: 'error', otherConnectionId: h.otherId });
       }
     }
   } catch (e) {

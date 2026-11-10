@@ -46,6 +46,8 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
     description: 'Raised floor areas (rectangles); empty when none or unreadable',
   })
   raisedAreas!: RaisedArea[];
+  @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
+  hasCapturedStairs!: boolean;
   @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
   invalid!: boolean;
 }

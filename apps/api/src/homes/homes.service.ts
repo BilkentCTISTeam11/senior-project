@@ -16,6 +16,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { hasCapturedStairs, stairOverlapEntry, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA } from '@keyif/scene-engine';
 import { z } from 'zod';
 import {
   type ConnectionKind,
@@ -70,6 +71,8 @@ export interface HomeSpaceRoomView {
   structures: NonNullable<RoomDocument['structures']>;
   /** P3-3c C0: raised floor areas (dollhouse); `[]` when none or unreadable. */
   raisedAreas: RaisedArea[];
+  /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); false when none or unreadable. */
+  hasCapturedStairs: boolean;
   /** True when the stored room document could not be read; geometry and openings are then empty. */
   invalid: boolean;
 }
@@ -139,15 +142,20 @@ const RoomGeometrySchema = z.object({
   structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-3c C0: raised floor areas for the dollhouse, read leniently like `structures`.
   raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
-});
+  // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
+  stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
+}).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects) }));
 export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; stair_objects: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
            document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
-           document->'raisedAreas' AS raised_areas
+           document->'raisedAreas' AS raised_areas,
+           (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible')), '[]'::jsonb)
+              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(document->'capturedObjects') = 'array' THEN document->'capturedObjects' ELSE '[]'::jsonb END) AS o
+             WHERE jsonb_typeof(o) = 'object' AND lower(COALESCE(o->>'category', '')) LIKE '%stair%') AS stair_objects
       FROM rooms WHERE id = ANY(${roomIds}::text[])`;
   return new Map(rows.map((r) => {
     const parsed = RoomGeometrySchema.safeParse({
@@ -156,6 +164,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
       structureOpenings: r.structure_openings,
       structures: r.structures,
       raisedAreas: r.raised_areas,
+      stairObjects: r.stair_objects,
     });
     return [r.id, parsed.success ? parsed.data : null];
   }));
@@ -187,6 +196,7 @@ export function homeSpaceView(
       structureOpenings: doc?.structureOpenings ?? [],
       structures: doc?.structures ?? [],
       raisedAreas: doc?.raisedAreas ?? [],
+      hasCapturedStairs: doc?.hasCapturedStairs ?? false,
       invalid: doc === null,
     },
   };
@@ -613,13 +623,14 @@ export class HomesService {
       const ids = [input.spaceAId, ...(input.spaceBId ? [input.spaceBId] : [])];
       const spaces = await tx.homeSpace.findMany({
         where: { id: { in: ids }, homeId: id, ...LIVE_SPACE },
-        select: { id: true, roomId: true, elevation: true, level: { select: { elevation: true } } },
+        select: { id: true, roomId: true, kind: true, elevation: true, level: { select: { elevation: true } } },
       });
       if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
       assertConnectionInput(input);
       if (input.kind === 'STAIR') {
         const [a, b] = ordered(spaces, input.spaceAId, input.spaceBId!);
         input = { ...input, spaceAId: a, spaceBId: b, openingAId: input.openingAId, openingBId: input.openingBId };
+        await assertStairPlacement(tx, id, null, spaces, a, b, input.params);
       }
       const count = await tx.homeConnection.count({ where: { homeId: id } });
       if (count >= HOME_LIMITS.connections) throw limit('connections', HOME_LIMITS.connections);
@@ -679,7 +690,7 @@ export class HomesService {
       const ids = [next.spaceAId, ...(next.spaceBId ? [next.spaceBId] : [])];
       const spaces = await tx.homeSpace.findMany({
         where: { id: { in: ids }, homeId: id, ...LIVE_SPACE },
-        select: { id: true, roomId: true, elevation: true, level: { select: { elevation: true } } },
+        select: { id: true, roomId: true, kind: true, elevation: true, level: { select: { elevation: true } } },
       });
       if (new Set(spaces.map((s) => s.id)).size !== new Set(ids).size) throw notFound('Space');
       assertConnectionInput(next);
@@ -688,6 +699,7 @@ export class HomesService {
       if (downgrade)
         throw new ConflictException({ code: 'STAIR_VERSION_DOWNGRADE', message: `The stored stair uses params version ${downgrade.stored}; version ${downgrade.sent} params would drop its newer fields.` });
       const [a, b] = ordered(spaces, next.spaceAId, next.spaceBId!);
+      await assertStairPlacement(tx, id, connectionId, spaces, a, b, next.params);
       await tx.homeConnection.update({
         where: { id: connectionId },
         data: {
@@ -724,6 +736,51 @@ function assertConnectionInput(input: Parameters<typeof connectionShapeError>[0]
   }
   const shape = connectionShapeError(input);
   if (shape) throw new BadRequestException({ code: 'CONNECTION_INVALID', message: shape });
+}
+
+/**
+ * P3-6k: the placement rules of a STAIR write, with the same engine functions the editors use.
+ * - 422 STAIR_ROOM_NOT_ELIGIBLE: the lower space is neither a STAIR_HALL nor a room with a captured stair (also without params).
+ * - 409 STAIR_OVERLAP (`details.otherId`): the stair's footprint (or its foot in another's stairwell opening) overlaps another
+ *   STAIR of the home; only checked once the params parse and the two floors are placed. Existing overlapping rows stay
+ *   readable: the rule applies to the write, so any later PATCH of such a row has to resolve it.
+ * `lowerId` / `upperId` are already ordered lower -> A / upper -> B.
+ */
+async function assertStairPlacement(
+  tx: Tx,
+  homeId: string,
+  connectionId: string | null,
+  spaces: readonly { id: string; roomId: string; kind: SpaceKind }[],
+  lowerId: string,
+  upperId: string,
+  params: unknown,
+): Promise<void> {
+  const lower = spaces.find((s) => s.id === lowerId)!;
+  const geometry = await roomGeometries(tx, [lower.roomId]);
+  if (!stairRoomEligible({ kind: lower.kind, room: { hasCapturedStairs: geometry.get(lower.roomId)?.hasCapturedStairs ?? false } }))
+    throw new UnprocessableEntityException({
+      code: 'STAIR_ROOM_NOT_ELIGIBLE',
+      message: 'A stair starts in a stair room: mark the room as a stair hall, or use a room where a stair was scanned.',
+      details: { spaceId: lowerId },
+    });
+  if (params === null || params === undefined) return;
+  const others = await tx.homeConnection.findMany({
+    where: { homeId, kind: 'STAIR', ...(connectionId ? { id: { not: connectionId } } : {}), spaceBId: { not: null } },
+    select: { id: true, spaceAId: true, spaceBId: true, params: true },
+  });
+  if (others.length === 0) return;
+  const [levels, homeSpaces] = await Promise.all([
+    tx.homeLevel.findMany({ where: { homeId }, select: { id: true, sortOrder: true, elevation: true } }),
+    tx.homeSpace.findMany({ where: { homeId, ...LIVE_SPACE }, select: { id: true, levelId: true, elevation: true, placed: true } }),
+  ]);
+  const plan = { levels, spaces: homeSpaces };
+  const draft = stairOverlapEntry(plan, { id: connectionId ?? '__draft__', spaceAId: lowerId, spaceBId: upperId, params });
+  if (!draft) return;
+  for (const o of others) {
+    const entry = stairOverlapEntry(plan, { id: o.id, spaceAId: o.spaceAId, spaceBId: o.spaceBId, params: o.params });
+    if (entry && stairPairOverlapArea(draft, entry) > STAIR_OVERLAP_MIN_AREA)
+      throw new ConflictException({ code: 'STAIR_OVERLAP', message: 'The stair overlaps another stair of the home.', details: { otherId: o.id } });
+  }
 }
 
 /** P3-6 R7: floor height = level.elevation + space.elevation. Returns [lowerId, upperId]; 422 when they are too close. */

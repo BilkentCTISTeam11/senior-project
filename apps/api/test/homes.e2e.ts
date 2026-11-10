@@ -35,6 +35,10 @@ describe('homes', () => {
     return res.body;
   }
 
+  /** P3-6k: a stair starts in a stair room; tests that only care about stair params mark the lower room first. */
+  const markStairHall = async (u: User, space: { homeId: string; spaceId: string }) =>
+    t.http().patch(`${api}/homes/${space.homeId}/spaces/${space.spaceId}`).set(bearer(u.accessToken)).send({ kind: 'STAIR_HALL' }).expect(200);
+
   beforeAll(async () => {
     t = await createTestApp();
   });
@@ -283,6 +287,7 @@ describe('homes', () => {
     const a = await rect(u, 'A');
     const b = await rect(u, 'B');
     await move(u, a.homeId, b.id, {}, 200);
+    await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
       .find((l: { elevation: number }) => l.elevation === 2.8);
     const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
@@ -347,6 +352,7 @@ describe('homes', () => {
     const a = await rect(u, 'A');
     const b = await rect(u, 'B');
     await move(u, a.homeId, b.id, {}, 200);
+    await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
       .find((l: { elevation: number }) => l.elevation === 2.8);
     await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
@@ -434,6 +440,7 @@ describe('homes', () => {
     const a = await rect(u, 'A');
     const b = await rect(u, 'B');
     await move(u, a.homeId, b.id, {}, 200);
+    await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
       .find((l: { elevation: number }) => l.elevation === 2.8);
     await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
@@ -509,6 +516,78 @@ describe('homes', () => {
     await del(bigId);
     expect((await post({ ...big, pad: 'y'.repeat(4100) }).expect(400)).body.code).toBe('CONNECTION_INVALID');
   });
+  it('P3-6k: a stair starts in a stair room (STAIR_HALL or a captured stair) and may not overlap another stair', async () => {
+    const u = await premium();
+    const a = await rect(u, 'A', { width: 4, depth: 3 });
+    const b = await rect(u, 'B', { width: 4, depth: 3 });
+    await move(u, a.homeId, b.id, {}, 200);
+    const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
+      .find((l: { elevation: number }) => l.elevation === 2.8);
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
+    const params = { version: 1, type: 'STRAIGHT', origin: [0.3, 0.6], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.2 };
+    const post = (body: Record<string, unknown>) => t.http().post(`${api}/homes/${a.homeId}/connections`).set(bearer(u.accessToken)).send(body);
+    const patch = (id: string, body: Record<string, unknown>) => t.http().patch(`${api}/homes/${a.homeId}/connections/${id}`).set(bearer(u.accessToken)).send(body);
+    const stair = (p: unknown) => ({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: p });
+
+    // A plain room is no stair room: 422 with the space id, with and without params; the upper space is not restricted.
+    for (const body of [stair(params), { kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId }]) {
+      expect((await post(body).expect(422)).body).toMatchObject({ code: 'STAIR_ROOM_NOT_ELIGIBLE', details: { spaceId: a.spaceId } });
+    }
+    expect((await home(u, a.homeId)).connections).toEqual([]);
+    // Marking the room a stair hall (the existing space PATCH) lets it through.
+    await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ kind: 'STAIR_HALL' }).expect(200);
+    const first = (await post(stair(params)).expect(201)).body.connections[0];
+
+    // Overlap: 409 STAIR_OVERLAP naming the other stair, on POST and on PATCH; nothing is written.
+    const over = { ...params, origin: [0.8, 1.0] };
+    expect((await post(stair(over)).expect(409)).body).toMatchObject({ code: 'STAIR_OVERLAP', details: { otherId: first.id } });
+    expect((await home(u, a.homeId)).connections).toHaveLength(1);
+    const apart = { ...params, origin: [0.3, 2.3] };
+    const second = (await post(stair(apart)).expect(201)).body.connections.find((c: { id: string }) => c.id !== first.id);
+    expect((await patch(second.id, { params: over }).expect(409)).body).toMatchObject({ code: 'STAIR_OVERLAP', details: { otherId: first.id } });
+    expect((await home(u, a.homeId)).connections.find((c: { id: string }) => c.id === second.id).params.origin).toEqual([0.3, 2.3]);
+    // A stair never overlaps itself: a PATCH of the first one with its own params is fine, and moving the second away resolves it.
+    await patch(first.id, { params: { ...params, width: 1 } }).expect(200);
+    await patch(second.id, { params: { ...apart, origin: [0.3, 2.35] } }).expect(200);
+    // Existing overlapping rows stay readable; a later save of one must resolve the overlap.
+    await t.prisma.$executeRaw`UPDATE home_connections SET params = ${JSON.stringify(over)}::jsonb WHERE id = ${second.id}`;
+    const stored = await home(u, a.homeId);
+    expect(stored.connections.find((c: { id: string }) => c.id === second.id).params.origin).toEqual([0.8, 1.0]);
+    expect((await patch(second.id, { params: { ...over, width: 0.85 } }).expect(409)).body.code).toBe('STAIR_OVERLAP');
+    await patch(second.id, { params: apart }).expect(200);
+    // Not a STAIR_OVERLAP: a stale base stays HOME_CHANGED.
+    expect((await patch(second.id, { params: apart, baseUpdatedAt: stored.updatedAt }).expect(409)).body.code).toBe('HOME_CHANGED');
+
+    // Captured stairs: a room where RoomPlan saw a visible stair is a stair room without marking; a step, a hidden stair and other objects are not.
+    const object = (category: string, over: Record<string, unknown> = {}) => ({
+      category, rawCategory: category.split('.').pop(), source: 'ROOMPLAN', anchor: 'FLOOR', width: 1, depth: 2, height: 2.4, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, ...over,
+    });
+    const captured = async (name: string, capturedObjects: unknown[]) => {
+      const room = (await t.http().post(`${api}/rooms/capture`).set(bearer(u.accessToken)).send({
+        name, ceilingHeight: 2.7, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects, consent: true, consentVersion: 3,
+      }).expect(201)).body as { id: string; homeId: string; spaceId: string };
+      await move(u, a.homeId, room.id, {}, 200);
+      return room;
+    };
+    const withStairs = await captured('Merdivenli', [object('seating.sofa'), object('structure.stairs')]);
+    const withStep = await captured('Basamaklı', [object('structure.step')]);
+    const hidden = await captured('Gizli', [object('structure.stairs', { visible: false })]);
+    // A record from before the registry keys: the bare RoomPlan label, no rawCategory.
+    const legacy = await captured('Eski', [object('seating.sofa')]);
+    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects,0,category}', '"stairs"'::jsonb) #- '{capturedObjects,0,rawCategory}' WHERE id = ${legacy.id}`;
+    const flags = new Map<string, boolean>((await home(u, a.homeId)).spaces.map((x: { id: string; room: { hasCapturedStairs: boolean } }) => [x.id, x.room.hasCapturedStairs]));
+    expect([a.spaceId, withStairs.spaceId, withStep.spaceId, hidden.spaceId, legacy.spaceId].map((id) => flags.get(id))).toEqual([false, true, false, false, true]);
+    // All four rooms are on level 0; `b` (level 1) is the upper space.
+    const stairFrom = (room: { spaceId: string }) => post({ kind: 'STAIR', spaceAId: room.spaceId, spaceBId: b.spaceId });
+    await stairFrom(withStairs).expect(201);
+    await stairFrom(legacy).expect(201);
+    expect((await stairFrom(withStep).expect(422)).body).toMatchObject({ code: 'STAIR_ROOM_NOT_ELIGIBLE', details: { spaceId: withStep.spaceId } });
+    expect((await stairFrom(hidden).expect(422)).body.code).toBe('STAIR_ROOM_NOT_ELIGIBLE');
+    // The rule also holds on PATCH: moving an existing stair's lower end to a plain room is refused.
+    const moveTo = (await post({ kind: 'STAIR', spaceAId: legacy.spaceId, spaceBId: b.spaceId }).expect(201)).body.connections.at(-1);
+    expect((await patch(moveTo.id, { spaceAId: hidden.spaceId, spaceBId: b.spaceId }).expect(422)).body.code).toBe('STAIR_ROOM_NOT_ELIGIBLE');
+  });
+
   it('enforces the per-home limits with 422 HOME_LIMIT', async () => {
     const u = await premium();
     const a = await rect(u, 'A');

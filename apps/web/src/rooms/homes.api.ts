@@ -32,6 +32,8 @@ export interface HomeSpaceRoomView {
   structures: RoomStructure[];
   /** P3-3c: raised floor areas for the dollhouse. */
   raisedAreas?: RaisedArea[];
+  /** P3-6k: RoomPlan saw a stair in this room (derived by the server); with kind STAIR_HALL it makes the room a stair room. */
+  hasCapturedStairs?: boolean;
 }
 export interface HomeSpaceView {
   id: string;
@@ -178,6 +180,8 @@ export interface SpaceUpdateBody {
   rotationY?: number;
   elevation?: number;
   levelId?: string;
+  /** P3-6k: `STAIR_HALL` marks the room as a stair room ("Merdiven odası yap"). */
+  kind?: string;
   baseUpdatedAt?: string;
 }
 
@@ -194,6 +198,8 @@ export type StairErrorKind =
   | { kind: 'gone' } // 404: deleted elsewhere, close the editor and reload
   | { kind: 'params'; path: (string | number)[] } // 422 STAIR_PARAMS with the zod field path
   | { kind: 'floorHeight' } // 422 STAIR_FLOOR_HEIGHT
+  | { kind: 'overlap' } // 409 STAIR_OVERLAP (P3-6k): move the stair; not a reload
+  | { kind: 'roomNotEligible' } // 422 STAIR_ROOM_NOT_ELIGIBLE (P3-6k)
   | { kind: 'invalid' } // 400 CONNECTION_INVALID
   | { kind: 'other' };
 
@@ -219,6 +225,8 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
     return { kind: 'params', path: parseIssuePath((error.details as { path?: unknown } | undefined)?.path) };
   }
   if (error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
+  if (error.code === 'STAIR_OVERLAP') return { kind: 'overlap' };
+  if (error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
   if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
   return { kind: 'other' };
 }

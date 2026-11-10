@@ -25,7 +25,7 @@ import { Button, toast } from '../ui';
 import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateHomeSpace, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
-import { defaultStairSpaces, isEstimatedStair, stairContext, stairEligible } from './homeStairList';
+import { defaultStairSpaces, isEstimatedStair, isStairRoom, stairContext, stairEligible } from './homeStairList';
 import { cardOf, Choice, entryOf, EPS, Radio, round3, Stepper, StairDisabledContext, type StepperUnit } from './stairEditor/controls';
 import { HidingBar, useHidingBar } from './stairEditor/scrollBar';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
@@ -59,8 +59,10 @@ const COLLAPSED_ROWS = 4;
 const cmText = (m: number) => String(Math.round(m * 1000) / 10);
 const fieldOf = (path: string | number | undefined) => (['width', 'riserCount', 'treadDepth', 'flightSplit', 'landingDepth', 'turn', 'steps', 'origin', 'direction'].includes(String(path)) ? String(path) : 'other');
 
-function SpacePicker({ id, title, home, selectedId, otherId, onPick }: {
+function SpacePicker({ id, title, home, selectedId, otherId, onPick, onMakeHall }: {
   id: 'lower' | 'upper'; title: string; home: HomeDetail; selectedId: string | null; otherId: string | null; onPick: (spaceId: string) => void;
+  /** P3-6k (lower picker only): "Merdiven odası yap" on a room without stairs. */
+  onMakeHall?: (spaceId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const ctx = stairContext(home);
@@ -68,7 +70,9 @@ function SpacePicker({ id, title, home, selectedId, otherId, onPick }: {
   // The current selection stays listed even when it is no longer eligible, so it can be seen and replaced.
   const groups = [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder).map((level) => ({
     level,
-    spaces: home.spaces.filter((s) => s.levelId === level.id && (stairEligible(s) || s.id === selectedId)).sort((a, b) => a.room.name.localeCompare(b.room.name, i18n.language)),
+    // P3-6k: in the lower picker the rooms a stair can start in come first.
+    spaces: home.spaces.filter((s) => s.levelId === level.id && (stairEligible(s) || s.id === selectedId))
+      .sort((a, b) => (id === 'lower' ? Number(!isStairRoom(a)) - Number(!isStairRoom(b)) : 0) || a.room.name.localeCompare(b.room.name, i18n.language)),
   })).filter((g) => g.spaces.length > 0);
   return <View testID={`stair-picker-${id}`} accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
     <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{title}</Text>
@@ -77,8 +81,12 @@ function SpacePicker({ id, title, home, selectedId, otherId, onPick }: {
       {spaces.map((space: HomeSpaceView) => {
         const y = stairSpaceFloorY(ctx, space.id);
         const sameHeight = space.id !== selectedId && otherY !== null && y !== null && Math.abs(y - otherY) < 0.1 - EPS;
-        return <Radio key={space.id} testID={`stair-${id}-space-${space.id}`} label={space.room.name} checked={space.id === selectedId} disabled={sameHeight}
-          hint={sameHeight ? t('homes.stairs.editor.sameHeight') : undefined} onPress={() => onPick(space.id)} />;
+        const noStairs = id === 'lower' && !isStairRoom(space);
+        return <View key={space.id} style={{ gap: spacing[1] }}>
+          <Radio testID={`stair-${id}-space-${space.id}`} label={space.room.name} checked={space.id === selectedId} disabled={sameHeight || noStairs}
+            hint={noStairs ? t('homes.stairs.editor.noStairHere') : sameHeight ? t('homes.stairs.editor.sameHeight') : undefined} onPress={() => onPick(space.id)} />
+          {noStairs && onMakeHall && <Button testID={`stair-${id}-hall-${space.id}`} size="sm" variant="secondary" onPress={() => onMakeHall(space.id)}>{t('homes.stairs.editor.makeHall')}</Button>}
+        </View>;
       })}
     </View>)}
   </View>;
@@ -121,6 +129,24 @@ function AlignDialog({ name, others, busy, onCancel, onConfirm }: { name: string
   </Modal>;
 }
 
+/** P3-6k: "Merdiven odası yap" confirm: the room becomes a STAIR_HALL (the space PATCH) and scanning stops moving it. */
+function HallDialog({ name, busy, onCancel, onConfirm }: { name: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation();
+  const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
+  return <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
+    <View testID="stair-hall-dialog" accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: spacing[5] }}>
+      <View style={{ backgroundColor: colors.white, borderRadius: radii.card, padding: spacing[5], gap: spacing[3] }}>
+        <Text testID="stair-hall-title" accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{L('hallTitle', { name })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('hallBody')}</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing[2] }}>
+          <Button testID="stair-hall-cancel" variant="ghost" disabled={busy} onPress={onCancel}>{L('cancel')}</Button>
+          <Button testID="stair-hall-confirm" loading={busy} onPress={onConfirm}>{L('hallConfirm')}</Button>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
 function warningText(t: (k: string, o?: Record<string, unknown>) => string, w: StairWarning) {
   return t(`homes.stairs.editor.warn.${w.code}`, { cm: cmText(w.value), count: Math.round(w.value) });
 }
@@ -146,6 +172,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const [chip, setChip] = useState<string>(() => home.spaces.find((sp) => sp.id === state.lowerSpaceId)?.levelId ?? 'all');
   /** The space the "Zemine hizala" confirm is about. */
   const [align, setAlign] = useState<string | null>(null);
+  /** P3-6k: the space the "Merdiven odası yap" confirm is about. */
+  const [hall, setHall] = useState<string | null>(null);
   /** The stair's centre minus the finger at the moment a plan drag started (the stair does not jump to the finger). */
   const dragOffset = useRef<Vec2>([0, 0]);
   /** The centre the stair was last moved to during a drag. */
@@ -173,7 +201,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const removing = useRef(false);
   // P3-6j: the top bar hides on a scroll down and returns on a scroll up; a dialog or a screen reader keeps it shown.
   const screenReader = useScreenReaderEnabled();
-  const bar = useHidingBar(screenReader === true || confirmDelete || confirmDiscard || align !== null);
+  const bar = useHidingBar(screenReader === true || confirmDelete || confirmDiscard || align !== null || hall !== null);
   /** The notes summary row jumps here: the ScrollView and the y of the `stair-warnings` box inside its content. */
   const scrollRef = useRef<ScrollView | null>(null);
   const notesY = useRef<number | null>(null);
@@ -289,6 +317,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const readOnly = stairEditorReadOnly(state);
   const canDrag = !readOnly && !!state.lowerSpaceId && !!state.upperSpaceId;
   const overlaps = placement.overlapsOther || (derived?.warnings.some((w) => w.code === 'STAIR_OVERLAP') ?? false);
+  // P3-6k: both are errors (Save stays off): the lower room has no stairs, or another stair is in the way.
+  const notEligible = !readOnly && validation.issues.some((i) => i.code === 'STAIR_ROOM_NOT_ELIGIBLE');
   // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
   const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
   const infos = warnings.filter((w) => w.severity === 'info');
@@ -322,16 +352,22 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const hasSteps = d.steps !== undefined;
   const isNew = state.connectionId === null;
   const L = (k: string, o?: Record<string, unknown>) => t(`homes.stairs.editor.${k}`, o);
+  const overlapId = placement.overlapOtherId ?? derived?.warnings.find((w) => w.code === 'STAIR_OVERLAP')?.otherConnectionId;
+  const overlapRow = overlapId ? home.connections.find((c) => c.id === overlapId) : undefined;
+  const overlapText = overlapRow ? L('overlapWith', { other: t('homes.stairs.row', { lower: spaceName(overlapRow.spaceAId), upper: spaceName(overlapRow.spaceBId) }) }) : L('warn.STAIR_OVERLAP');
+  const hallOf = hall ? spaceById(hall) : undefined;
+  /** The home has no stair room at all: a new stair says so and offers the button for the room it starts in. */
+  const noStairRoom = !home.spaces.some((s) => stairEligible(s) && isStairRoom(s));
   const field = (path: string | number | undefined) => L(`fields.${fieldOf(path)}`);
   const noFit = placement.fitsLower === false;
   const topOutside = placement.topEdgeInUpper === false;
   const mismatchText = (w: StairWarning) => L(`info.floorMismatch.${w.side ?? 'lower'}${w.value < 0 ? 'Below' : 'Above'}`, { value: metres(w.value) });
   // The notes summary under the plan: how many notes there are and the most important one (does not fit / floor mismatch first).
-  const noteCount = (noFit ? 1 : 0) + (topOutside ? 1 : 0) + (overlaps ? 1 : 0) + comfort.length + infos.length;
-  const firstNote = (noFit ? L('placement.noFit') : railInWall ? L('warn.RAILING_IN_WALL') : infos[0] ? mismatchText(infos[0]) : topOutside ? L('placement.topOutside') : overlaps ? L('warn.STAIR_OVERLAP') : comfort[0] ? warningText(t, comfort[0]) : '').replace(/[.\u3002]$/, '');
+  const noteCount = (noFit ? 1 : 0) + (topOutside ? 1 : 0) + (overlaps ? 1 : 0) + (notEligible ? 1 : 0) + comfort.length + infos.length;
+  const firstNote = (notEligible ? L('notEligibleNote') : overlaps ? overlapText : noFit ? L('placement.noFit') : railInWall ? L('warn.RAILING_IN_WALL') : infos[0] ? mismatchText(infos[0]) : topOutside ? L('placement.topOutside') : comfort[0] ? warningText(t, comfort[0]) : '').replace(/[.\u3002]$/, '');
   const jumpToNotes = () => { if (notesY.current !== null) scrollRef.current?.scrollTo({ y: Math.max(0, notesY.current - spacing[2]), animated: true }); };
   const notesSummary = noteCount > 0 ? <Pressable testID="stair-summary" accessibilityRole="button" accessibilityLabel={L('summaryLabel', { count: noteCount, first: firstNote })} accessibilityHint={L('summaryHint')} onPress={jumpToNotes}
-    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], paddingVertical: spacing[2], borderRadius: radii.md, borderWidth: 1, borderColor: colors.warning, backgroundColor: colors.copper[100] }}>
+    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], paddingVertical: spacing[2], borderRadius: radii.md, borderWidth: 1, borderColor: overlaps || notEligible ? colors.danger : colors.warning, backgroundColor: colors.copper[100] }}>
     <Text testID="stair-summary-text" numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('summary', { count: noteCount, first: firstNote })}</Text>
   </Pressable> : null;
 
@@ -366,7 +402,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         if (mapped.kind === 'gone') gone();
         else if (mapped.kind === 'conflict') await rebase();
         else if (mapped.kind === 'downgrade') setError(L('errors.downgrade'));
-        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
+        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'overlap' ? L('errorOverlap') : mapped.kind === 'roomNotEligible' ? L('errorRoomNotEligible') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
       } catch { if (mounted.current) setError(t('common.error')); }
     } finally {
       if (mounted.current) setBusy(false);
@@ -429,6 +465,26 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         // A 404 here is the space (or home) PATCH, not the stair: the editor stays open and shows the generic error.
         if (mapped.kind === 'conflict') await rebase();
         else if (mapped.kind === 'gone') toast.show(t('common.error'));
+        else setError(t('common.error'));
+      } catch { if (mounted.current) setError(t('common.error')); }
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  /** "Merdiven odası yap": the space PATCH sets kind STAIR_HALL; a stale base answers 409 (reload, keep the draft). */
+  async function makeHall() {
+    if (!hallOf || busy) return;
+    setBusy(true); setError('');
+    try {
+      await updateHomeSpace(home.id, hallOf.id, { kind: 'STAIR_HALL', baseUpdatedAt: home.updatedAt });
+      if (mounted.current) setHall(null);
+      say(L('hallMade'));
+    } catch (reason) {
+      if (mounted.current) setHall(null);
+      const mapped = stairWriteError(reason);
+      try {
+        if (mapped.kind === 'conflict') await rebase();
         else setError(t('common.error'));
       } catch { if (mounted.current) setError(t('common.error')); }
     } finally {
@@ -506,8 +562,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           onApply={(id: StairPresetId) => { dispatch({ type: 'applyPreset', id }); say(L('presetApplied', { name: L(`preset.${id}.name`) })); }}
           onUndo={() => { dispatch({ type: 'undo' }); say(L('undone')); }} />
         <Text testID="stair-announce" accessibilityLiveRegion="polite" key={announceText.n} style={{ height: 1, opacity: 0 }}>{announceText.text}</Text>
+        {noStairRoom && <Text testID="stair-no-stair-room" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('noStairRoom')}</Text>}
         <SpacePicker id="lower" title={L('lowerSpace')} home={home} selectedId={state.lowerSpaceId} otherId={state.upperSpaceId}
-          onPick={(id) => pickSpace('lower', id)} />
+          onPick={(id) => pickSpace('lower', id)} onMakeHall={(id) => setHall(id)} />
         <SpacePicker id="upper" title={L('upperSpace')} home={home} selectedId={state.upperSpaceId} otherId={state.lowerSpaceId}
           onPick={(id) => pickSpace('upper', id)} />
         {excluded > 0 && <Text testID="stair-excluded-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('excluded', { count: excluded })}</Text>}
@@ -551,7 +608,12 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             <Button testID="stair-rotate" size="sm" variant="secondary" onPress={() => dispatch({ type: 'rotate', quarterTurns: 1 })}>{L(radial ? 'placement.rotate15' : 'placement.rotate')}</Button>
             {d.type !== 'STRAIGHT' && <Button testID="stair-flip" size="sm" variant="secondary" onPress={() => dispatch({ type: 'flip' })}>{L('placement.flip')}</Button>}
           </View>
-          {(noFit || topOutside || railInWall || infos.length > 0) && <View testID="stair-placement-notes" style={{ gap: spacing[2] }}>
+          {(noFit || topOutside || railInWall || infos.length > 0 || overlaps || notEligible) && <View testID="stair-placement-notes" style={{ gap: spacing[2] }}>
+            {notEligible && <View testID="stair-place-STAIR_ROOM_NOT_ELIGIBLE" style={{ gap: spacing[1] }}>
+              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger, fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('notEligibleNote')}`}</Text>
+              {state.lowerSpaceId && <Button testID="stair-make-hall" size="sm" variant="secondary" disabled={busy} onPress={() => setHall(state.lowerSpaceId)}>{L('makeHall')}</Button>}
+            </View>}
+            {overlaps && <Text testID="stair-place-STAIR_OVERLAP" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger, fontWeight: typography.weights.semibold }}>{`\u26A0 ${overlapText}`}</Text>}
             {noFit && <Text testID="stair-place-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('placement.noFit')}`}</Text>}
             {railInWall && <View testID="stair-place-RAILING_IN_WALL" style={{ gap: spacing[1] }}>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{`\u26A0 ${L('warn.RAILING_IN_WALL')}`}</Text>
@@ -609,8 +671,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('notes')}</Text>
           {placement.fitsLower === false && <Text testID="stair-warning-NO_FIT" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.noFit')}</Text>}
           {placement.topEdgeInUpper === false && <Text testID="stair-warning-TOP_OUTSIDE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('placement.topOutside')}</Text>}
-          {comfort.length === 0 && !overlaps && placement.fitsLower !== false && placement.topEdgeInUpper !== false && <Text testID="stair-no-warnings" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('noNotes')}</Text>}
-          {overlaps && <Text testID="stair-warning-STAIR_OVERLAP" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('warn.STAIR_OVERLAP')}</Text>}
+          {comfort.length === 0 && !overlaps && !notEligible && placement.fitsLower !== false && placement.topEdgeInUpper !== false && <Text testID="stair-no-warnings" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('noNotes')}</Text>}
+          {notEligible && <Text testID="stair-warning-STAIR_ROOM_NOT_ELIGIBLE" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{L('notEligibleNote')}</Text>}
+          {overlaps && <Text testID="stair-warning-STAIR_OVERLAP" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{overlapText}</Text>}
           {comfort.map((w) => <Text key={w.code} testID={`stair-warning-${w.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{warningText(t, w)}</Text>)}
         </View>
         {(infos.length > 0 || hasAutoWall) && <View testID="stair-info" style={{ gap: spacing[2] }}>
@@ -622,7 +685,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
         {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
-          {L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
+          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
         </Text>)}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 
@@ -632,6 +695,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       </Animated.ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
       {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
+      {hallOf && <HallDialog name={hallOf.room.name} busy={busy} onCancel={() => setHall(null)} onConfirm={() => { void makeHall(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
     </View>
     </GestureHandlerRootView>

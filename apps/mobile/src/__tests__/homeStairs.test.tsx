@@ -40,7 +40,7 @@ const fail = (status: number, code: string, details?: unknown) => ({ error: { st
 const square = [[0, 0], [6, 0], [6, 3], [0, 3]];
 const space = (id: string, levelId: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [] }, ...extra,
+  room: { id: `r-${id}`, name, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
 });
 const stairParams = { version: 1, type: 'STRAIGHT', origin: [0.2, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
 const baseHome = () => ({

@@ -20,7 +20,6 @@ import {
   STAIR_MAX_RISERS,
   STAIR_MIN_RISERS,
   defaultStairParams,
-  fitStair,
   flipTurn,
   nudgeStair,
   pointInOrNearPolygon,
@@ -35,6 +34,9 @@ import { stairFloorMismatches } from './levelFloor';
 import { homeStairs } from './homeStairs';
 import { STAIR_OVERLAP_MIN_AREA, stairOverlapEntry, stairPairOverlapArea } from './stairOverlap';
 import { stairLayout, stairWarnings, type StairWarning } from './stairs';
+import { stairRoomEligible } from './stairRoom';
+import { findFreeStairPose } from './stairFreeSpot';
+import { fitStairBest } from './stairFitBest';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
 
 /** P3-6g R6: how many preset applications `undo` can walk back. */
@@ -243,8 +245,15 @@ function placeDefault(state: StairEditorState, ctx: StairEditorContext): StairEd
   let draft = state.draft;
   const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
   if (rise && validRise(rise) && poly) {
-    const f = fitStair(draft, poly, rise.lowerY, rise.upperY);
+    const hits = (candidate: StairParams) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null;
+    const f = fitStairBest(draft, poly, rise.lowerY, rise.upperY, hits);
     draft = { ...draft, origin: f.origin, direction: f.direction };
+    // P3-6k: a new stair does not start on top of another one: the fitted pose, else the nearest free one that fits the room
+    // (none: the fitted pose stays and the editor shows the overlap error).
+    if (ctx.connections.some((c) => c.kind === 'STAIR' && c.id !== state.connectionId)) {
+      const free = findFreeStairPose(draft, poly, rise.lowerY, rise.upperY, (candidate) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null);
+      if (free) draft = free;
+    }
   }
   return { ...state, draft: withRadialDerived(withV2(draft)) };
 }
@@ -573,7 +582,8 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
     case 'fit': {
       const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
       if (!poly) return state;
-      const f = fitStair(d, poly, lowerY, upperY);
+      // P3-6k: the fitted pose, else the other headings / spots (largest share inside the room); keeps clear of other stairs when it can.
+      const f = fitStairBest(d, poly, lowerY, upperY, (candidate) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null);
       return withDraft({ ...d, origin: f.origin, direction: f.direction });
     }
     case 'nudge':
@@ -652,7 +662,11 @@ export function stairEditorReadOnly(state: StairEditorState): { reason: StairEdi
   return state.readOnly ? { reason: state.readOnlyReason ?? 'INVALID' } : null;
 }
 
-export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT';
+/**
+ * P3-6k: `STAIR_OVERLAP` (the draft hits another stair of the home) and `STAIR_ROOM_NOT_ELIGIBLE` (the lower space is not a
+ * stair room) are errors like the rest: the server answers 409 / 422 with the same codes, and Save stays off.
+ */
+export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT' | 'STAIR_OVERLAP' | 'STAIR_ROOM_NOT_ELIGIBLE';
 export interface StairEditorIssue {
   code: StairEditorErrorCode;
   /** Field path into the params for SCHEMA issues (as StairParamsSchema reports it), else []. */
@@ -669,6 +683,12 @@ export function stairEditorValidation(state: StairEditorState, ctx: StairEditorC
   else if (r.rise < 0.1) issues.push({ code: 'FLOOR_HEIGHT', path: [], message: 'The upper floor must be at least 0.10 m above the lower one' });
   else if (state.draft.steps === undefined && state.draft.riserCount >= STAIR_MAX_RISERS && r.rise / state.draft.riserCount > 0.25 + 1e-9)
     issues.push({ code: 'RISER_LIMIT', path: ['riserCount'], message: 'Even 40 risers leave a riser above 0.25 m' });
+  // P3-6k: placement rules (a read-only draft is only a placeholder and cannot be saved anyway).
+  if (!state.readOnly) {
+    const lower = spaceById(ctx, state.lowerSpaceId);
+    if (lower && !stairRoomEligible(lower)) issues.push({ code: 'STAIR_ROOM_NOT_ELIGIBLE', path: [], message: 'The lower space is not a stair room' });
+    if (parsed.success && r !== null && r.rise >= 0.1 && stairEditorOverlapOther(state, ctx)) issues.push({ code: 'STAIR_OVERLAP', path: [], message: 'The stair overlaps another stair' });
+  }
   return { ok: issues.length === 0, issues };
 }
 
@@ -706,6 +726,8 @@ export interface StairEditorPlacement {
   topEdgeInUpper: boolean | null;
   /** P3-6h: the draft overlaps another STAIR connection (footprints, or its foot in the other's stairwell opening). False while unknown. */
   overlapsOther: boolean;
+  /** P3-6k: the connection id of the stair it overlaps most (so the UI can name it); null when none. */
+  overlapOtherId: string | null;
 }
 export function stairEditorPlacement(state: StairEditorState, ctx: StairEditorContext): StairEditorPlacement {
   const r = stairEditorRise(state, ctx);
@@ -720,19 +742,24 @@ export function stairEditorPlacement(state: StairEditorState, ctx: StairEditorCo
       ? [e[0], e[1], [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2] as Vec2].every((p) => pointInOrNearPolygon(p, upperPoly))
       : null;
   }
-  return { fitsLower, topEdgeInUpper, overlapsOther: stairEditorOverlapsOther(state, ctx) };
+  const other = stairEditorOverlapOther(state, ctx);
+  return { fitsLower, topEdgeInUpper, overlapsOther: other !== null, overlapOtherId: other?.id ?? null };
 }
 
-function stairEditorOverlapsOther(state: StairEditorState, ctx: StairEditorContext): boolean {
-  if (!ctx.connections.some((c) => c.kind === 'STAIR' && c.id !== state.connectionId)) return false;
+/** The other STAIR connection the draft overlaps most (id and m²), or null. Unknown spaces, params or heights give null. */
+function stairEditorOverlapOther(state: StairEditorState, ctx: StairEditorContext): { id: string; area: number } | null {
+  if (!ctx.connections.some((c) => c.kind === 'STAIR' && c.id !== state.connectionId)) return null;
   const draft = stairOverlapEntry(ctx, { id: state.connectionId ?? '__draft__', spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, params: state.draft });
-  if (!draft) return false;
+  if (!draft) return null;
+  let best: { id: string; area: number } | null = null;
   for (const c of ctx.connections) {
     if (c.kind !== 'STAIR' || c.id === state.connectionId) continue;
     const other = stairOverlapEntry(ctx, c);
-    if (other && stairPairOverlapArea(draft, other) > STAIR_OVERLAP_MIN_AREA) return true;
+    if (!other) continue;
+    const area = stairPairOverlapArea(draft, other);
+    if (area > STAIR_OVERLAP_MIN_AREA && (!best || area > best.area)) best = { id: c.id, area };
   }
-  return false;
+  return best;
 }
 
 /** Another STAIR connection already links the same two spaces (either order): a warning, never blocking. */

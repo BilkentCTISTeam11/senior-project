@@ -124,6 +124,8 @@ export type StairWarningCode =
   | 'SPIRAL_HEADROOM'
   /** P3-6h: the footprint (or the foot of the stair at an upper floor) overlaps another stair (value = m²; `otherConnectionId` names the other). */
   | 'STAIR_OVERLAP'
+  /** P3-6k: the stair's lower space is not a stair room (kind STAIR_HALL, or a captured stair in the room); an error (`severity: 'error'`, `spaceId` = the lower space). */
+  | 'STAIR_ROOM_NOT_ELIGIBLE'
   /** P3-6h: info. The lower or upper space floor sits off the other rooms of its level (value = signed m, space minus level reference; `side`, `spaceId`). */
   | 'STAIR_FLOOR_MISMATCH'
   /** P3-6h: a side railing, baluster or newel stands outside the rooms below (in or behind a wall); value = the deepest sample, m (`side` = inner / outer when known). */
@@ -135,8 +137,11 @@ export interface StairWarning {
   side?: 'lower' | 'upper' | 'inner' | 'outer' | 'left' | 'right';
   /** STAIR_FLOOR_MISMATCH: the space whose floor is off, so a UI can offer to align it. */
   spaceId?: string;
-  /** `'info'` for notes that are not comfort or safety warnings (STAIR_FLOOR_MISMATCH). Absent = a warning. */
-  severity?: 'info';
+  /**
+   * `'info'` for notes that are not comfort or safety warnings (STAIR_FLOOR_MISMATCH). `'error'` (P3-6k: STAIR_OVERLAP,
+   * STAIR_ROOM_NOT_ELIGIBLE) for what the server refuses to save. Absent = a warning.
+   */
+  severity?: 'info' | 'error';
   /** STAIR_OVERLAP: the other stair's connection id (the one overlapping most). */
   otherConnectionId?: string;
 }

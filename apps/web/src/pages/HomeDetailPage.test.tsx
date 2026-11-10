@@ -446,7 +446,7 @@ it('"Sadece bu kat": a small switch next to the level tabs in 3D, off by default
 
 it('the stairs card counts HomeStair.warnings without the info notes: a floor mismatch alone is no warning, an overlap is one', async () => {
   const params21 = { ...stairParams, riserCount: 21, origin: [3.5, 1.5] }; // 4 m of rise over 21 risers, clear of the upper walls: no comfort warning
-  const lowHall = (id: string) => (id === 's-a' ? { elevation: -1 } : {});
+  const lowHall = (id: string) => (id === 's-a' ? { elevation: -1, kind: 'STAIR_HALL' } : {}); // a stair room, so only the floor mismatch is left
   const spaces = twoLevels().spaces.map((s) => ({ ...s, ...lowHall(s.id) }));
   state.home = { ...twoLevels(), spaces, connections: [stairRow('c-a', params21)] };
   let view = await render();

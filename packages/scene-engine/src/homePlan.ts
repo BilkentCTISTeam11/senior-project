@@ -31,6 +31,8 @@ export interface HomePlanRoom {
   structures: readonly RoomStructure[];
   /** P3-3c: used by the dollhouse only, not by the plan. */
   raisedAreas?: readonly RaisedArea[];
+  /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); derived by the server, absent = no. */
+  hasCapturedStairs?: boolean;
   invalid: boolean;
 }
 export interface HomePlanSpace {

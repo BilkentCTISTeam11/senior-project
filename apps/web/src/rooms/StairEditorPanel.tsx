@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   createStairEditorState,
   defaultPlanLevel,
+  defaultStairSpaces,
   homeStairs,
   homeViewAngle,
   levelFloorReference,
@@ -25,6 +26,7 @@ import {
   stairEditorWarnings,
   stairFocus,
   stairFootprintCentre,
+  stairRoomEligible,
   stairSpaceFloorY,
   type StairEditorAction,
   type PlanBounds,
@@ -68,18 +70,6 @@ const DRAFT_ID = 'stair-draft';
 
 const usable = (s: HomeSpaceView) => s.placed && !s.room.invalid && s.room.floorPolygon.length >= 3;
 
-/** The spaces a new stair starts with: a stair hall (else any placed room) on the lowest level and the one above. */
-function defaultSpaces(home: HomeDetail): { lower: string | null; upper: string | null } {
-  const levels = [...home.levels].sort((a, b) => a.elevation - b.elevation);
-  const withRooms = levels.filter((l) => home.spaces.some((s) => s.levelId === l.id && usable(s)));
-  const pick = (levelId: string) => {
-    const on = home.spaces.filter((s) => s.levelId === levelId && usable(s));
-    return (on.find((s) => s.kind === 'STAIR_HALL') ?? on[0])?.id ?? null;
-  };
-  const [lo, hi] = withRooms;
-  return { lower: lo ? pick(lo.id) : null, upper: hi ? pick(hi.id) : null };
-}
-
 /** A number input in centimetres that commits on blur or Enter (typing "1" on the way to "17" must not clamp). */
 function CmInput({ label, value, optional, testId, onCommit }: { label: string; value: number | undefined; optional?: boolean; testId: string; onCommit: (metres: number | null) => void }) {
   const shown = value === undefined ? '' : String(cm(value));
@@ -122,8 +112,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     undefined,
     () => {
       if (connection) return createStairEditorState(home, { connection });
-      const d = defaultSpaces(home);
-      return createStairEditorState(home, { lowerSpaceId: d.lower, upperSpaceId: d.upper });
+      return createStairEditorState(home, defaultStairSpaces(home));
     },
   );
   const [initial] = useState(() => JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]));
@@ -134,9 +123,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const [announce, setAnnounceText] = useState({ n: 0, text: '' });
   const setAnnounce = (text: string) => setAnnounceText((a) => ({ n: a.n + 1, text }));
   const [expanded, setExpanded] = useState(false);
-  const [confirm, setConfirm] = useState<'discard' | 'delete' | 'align' | null>(null);
+  const [confirm, setConfirm] = useState<'discard' | 'delete' | 'align' | 'hall' | null>(null);
   /** The space the "Zemine hizala" confirm is about. */
   const [align, setAlign] = useState<string | null>(null);
+  /** P3-6k: the space the "Merdiven odası yap" confirm is about. */
+  const [hall, setHall] = useState<string | null>(null);
   /** The 3B level chip: 'all' or a level id (the default is the lower level, drawn alone). */
   const [chip, setChip] = useState<string>(() => home.spaces.find((sp) => sp.id === state.lowerSpaceId)?.levelId ?? 'all');
   /** The stair's centre minus the pointer at the moment a plan drag started (the stair does not jump to the finger). */
@@ -278,10 +269,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
         >
           <option value="">{t('homes.stairs.editor.choose')}</option>
           {levels.map((l) => {
-            const rooms = choices.filter((s) => s.levelId === l.id);
+            // P3-6k: in the lower picker the rooms a stair can start in come first; the others say "Bu odada merdiven yok".
+            const rooms = choices.filter((s) => s.levelId === l.id)
+              .sort((a, b) => (which === 'lower' ? Number(!stairRoomEligible(a)) - Number(!stairRoomEligible(b)) : 0));
             return rooms.length === 0 ? null : (
               <optgroup key={l.id} label={l.name}>
-                {rooms.map((s) => <option key={s.id} value={s.id} disabled={s.id !== value && sameHeight(s.id, otherY)}>{s.room.name}</option>)}
+                {rooms.map((s) => <option key={s.id} value={s.id} disabled={s.id !== value && sameHeight(s.id, otherY)}>{which === 'lower' && !stairRoomEligible(s) ? `${s.room.name} \u2014 ${t('homes.stairs.editor.noStairHere')}` : s.room.name}</option>)}
               </optgroup>
             );
           })}
@@ -412,7 +405,30 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
     }
   };
 
+  const hallOf = hall ? spaceById(hall) : undefined;
+  /** "Merdiven odası yap": the space PATCH sets kind STAIR_HALL; a stale base answers 409 (reload, keep the draft). */
+  const makeHall = async () => {
+    if (!hallOf || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateSpace(queryClient, home.id, hallOf.id, { kind: 'STAIR_HALL', baseUpdatedAt: home.updatedAt });
+      setConfirm(null);
+      setHall(null);
+      setAnnounce(t('homes.stairs.editor.hallMade'));
+    } catch (e) {
+      setConfirm(null);
+      setHall(null);
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const issueCodes = [...new Set(validation.issues.map((i) => i.code))];
+  // P3-6k: both are errors (Save stays off): the lower room has no stairs, or another stair is in the way.
+  const notEligible = !readOnly && issueCodes.includes('STAIR_ROOM_NOT_ELIGIBLE');
+  const issueText = (code: (typeof issueCodes)[number]) => (code === 'STAIR_OVERLAP' ? t('homes.stairs.editor.issueOverlap') : code === 'STAIR_ROOM_NOT_ELIGIBLE' ? t('homes.stairs.editor.issueRoomNotEligible') : t(`homes.stairs.issues.${code}`));
+  const noStairRoom = !home.spaces.some((s) => usable(s) && stairRoomEligible(s));
   const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
   const invalidField = (key: string) => paramsField === key;
   const radial = d.type === 'SPIRAL' || d.type === 'HELICAL';
@@ -427,6 +443,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   if (placement.topEdgeInUpper === false) placementWarnings.push(t('homes.stairs.topEdgeOutside'));
   if (duplicate) placementWarnings.push(t('homes.stairs.duplicate'));
   const overlaps = placement.overlapsOther || (derived?.warnings.some((w) => w.code === 'STAIR_OVERLAP') ?? false);
+  const overlapId = placement.overlapOtherId ?? derived?.warnings.find((w) => w.code === 'STAIR_OVERLAP')?.otherConnectionId;
+  const overlapRow = overlapId ? home.connections.find((c) => c.id === overlapId) : undefined;
+  const overlapText = overlapRow ? t('homes.stairs.editor.overlapWith', { other: t('homes.stairs.rowTitle', { from: spaceName(overlapRow.spaceAId), to: spaceName(overlapRow.spaceBId) }) }) : t('homes.stairs.warnings.STAIR_OVERLAP');
   // Comfort warnings stay warnings; the 'info' ones (floor mismatch) are notes with their own rows.
   const comfort = warnings.filter((w) => w.severity !== 'info' && w.code !== 'STAIR_OVERLAP');
   const infos = warnings.filter((w) => w.severity === 'info');
@@ -434,7 +453,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
   const metres = (n: number) => Math.abs(n).toLocaleString(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : 'discard';
+  const confirmKey = confirm === 'delete' ? 'delete' : confirm === 'align' ? 'align' : confirm === 'hall' ? 'hall' : 'discard';
 
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-ink-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="stair-editor-title" data-testid="stair-editor" onKeyDown={onKeyDown}>
@@ -449,8 +468,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
 
           {confirm && (
             <div ref={confirmBoxRef} role="alertdialog" aria-modal="true" aria-labelledby="stair-confirm-title" data-testid="stair-confirm" className="mt-3 rounded-xl border border-ink-200 bg-white p-4">
-              <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(`homes.stairs.editor.${confirmKey}Title`)}</h3>
-              <p className="mt-1 text-sm text-ink-700">{t(`homes.stairs.editor.${confirmKey}Body`, { name: alignOf ? spaceName(alignOf.id) : '' })}</p>
+              <h3 id="stair-confirm-title" className="text-sm font-semibold">{t(`homes.stairs.editor.${confirmKey}Title`, { name: hallOf ? spaceName(hallOf.id) : '' })}</h3>
+              <p className="mt-1 text-sm text-ink-700">{t(`homes.stairs.editor.${confirmKey}Body`, { name: alignOf ? spaceName(alignOf.id) : hallOf ? spaceName(hallOf.id) : '' })}</p>
               {confirm === 'align' && alignUsers.length > 0 && (
                 <div className="mt-2 text-sm text-ink-700">
                   <p>{t('homes.stairs.editor.alignOthers')}</p>
@@ -461,7 +480,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               )}
               <div className="mt-3 flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>{t(confirm === 'discard' ? 'homes.stairs.editor.keepEditing' : 'homes.stairs.editor.cancel')}</Button>
-                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : confirm === 'align' ? void alignSpace() : onClose('cancelled'))}>
+                <Button ref={confirmRef} size="sm" data-testid="stair-confirm-yes" loading={busy} onClick={() => (confirm === 'delete' ? void remove() : confirm === 'align' ? void alignSpace() : confirm === 'hall' ? void makeHall() : onClose('cancelled'))}>
                   {t(`homes.stairs.editor.${confirmKey}Confirm`)}
                 </Button>
               </div>
@@ -481,6 +500,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   : error.kind === 'downgrade' ? t('homes.stairs.changedNewer')
                   : error.kind === 'params' ? t('homes.stairs.errors.STAIR_PARAMS', { field: t(`homes.stairs.field.${paramsField}`, { defaultValue: error.path.join('.') }) })
                   : error.kind === 'floorHeight' ? t('homes.stairs.errors.STAIR_FLOOR_HEIGHT')
+                  : error.kind === 'overlap' ? t('homes.stairs.editor.errorOverlap')
+                  : error.kind === 'roomNotEligible' ? t('homes.stairs.editor.errorRoomNotEligible')
                   : error.kind === 'invalid' ? t('homes.stairs.errors.CONNECTION_INVALID')
                   : t('common.error')}
               </span>
@@ -510,6 +531,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 {picker('lower')}
                 {picker('upper')}
               </div>
+              {noStairRoom && <p data-testid="stair-no-stair-room" className="text-sm text-ink-950">{t('homes.stairs.editor.noStairRoom')}</p>}
               <p className="text-xs text-ink-500">{t('homes.stairs.editor.unplacedNote')}{' '}{state.lowerSpaceId && state.upperSpaceId && lowerY !== null && upperY !== null && Math.abs(lowerY - upperY) < 0.1 ? t('homes.stairs.editor.sameHeight') : ''}</p>
 
               <Radios name="type" label={t('homes.stairs.editor.typeLabel')} value={d.type}
@@ -657,11 +679,17 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.warningsHeading')}</h3>
                 {issueCodes.length > 0 && (
                   <ul role="alert" data-testid="stair-issues" className="mt-1 space-y-1 text-sm text-danger-700">
-                    {issueCodes.map((code) => <li key={code} data-testid={`stair-issue-${code}`}>{t(`homes.stairs.issues.${code}`)}</li>)}
+                    {issueCodes.map((code) => <li key={code} data-testid={`stair-issue-${code}`}>{issueText(code)}</li>)}
                   </ul>
                 )}
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">
-                  {overlaps && <li data-testid="stair-warning-STAIR_OVERLAP">{t('homes.stairs.warnings.STAIR_OVERLAP')}</li>}
+                  {notEligible && (
+                    <li data-testid="stair-warning-STAIR_ROOM_NOT_ELIGIBLE" className="flex flex-wrap items-center gap-2 font-medium text-danger-700">
+                      <span>{t('homes.stairs.editor.notEligibleNote')}</span>
+                      {state.lowerSpaceId && <button type="button" className={cn(tool, 'min-h-9')} data-testid="stair-make-hall" disabled={busy} onClick={() => { setHall(state.lowerSpaceId); setConfirm('hall'); }}>{t('homes.stairs.editor.makeHall')}</button>}
+                    </li>
+                  )}
+                  {overlaps && <li data-testid="stair-warning-STAIR_OVERLAP" className="font-medium text-danger-700">{overlapText}</li>}
                   {placementWarnings.map((w) => <li key={w}>{w}</li>)}
                   {comfort.map((w) => (
                     <li key={w.code} data-testid={`stair-warning-${w.code}`} className={w.code === 'RAILING_IN_WALL' ? 'flex flex-wrap items-center gap-2' : undefined}>

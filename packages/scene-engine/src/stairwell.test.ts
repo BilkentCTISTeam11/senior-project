@@ -104,7 +104,7 @@ describe('stairwellOpening', () => {
 // ---- homeStairs ----------------------------------------------------------------------------------------------------
 const levels = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }];
 const mkRoom = (id: string, poly: Vec2[], over: Record<string, unknown> = {}) => ({
-  id: `r-${id}`, name: id, floorPolygon: poly, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false, ...over,
+  id: `r-${id}`, name: id, floorPolygon: poly, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false, hasCapturedStairs: true, ...over,
 });
 const sp = (id: string, levelId: string, poly: Vec2[], over: Record<string, unknown> = {}, roomOver: Record<string, unknown> = {}) =>
   ({ id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: mkRoom(id, poly, roomOver), ...over }) as unknown as DollhouseSpace;

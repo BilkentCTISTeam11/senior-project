@@ -36,7 +36,7 @@ const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
-  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [] },
+  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [], hasCapturedStairs: true },
   ...extra,
 });
 const baseHome = (connections: unknown[] = [], spaces?: unknown[]) => ({
@@ -235,7 +235,10 @@ it('the right column sticks on large screens and the 3B card is lg:h-72', async 
 
 it('a stair that overlaps another stair shows the overlap warning', async () => {
   await mount(baseHome([row('c1', 's-b', 's-c'), row('c2', 's-b', 's-c')]), 'c1');
-  expect(q('stair-warning-STAIR_OVERLAP')!.textContent).toBe('homes.stairs.warnings.STAIR_OVERLAP');
+  // P3-6k: an error now, naming the other stair.
+  expect(q('stair-warning-STAIR_OVERLAP')!.textContent).toBe('homes.stairs.editor.overlapWith');
+  expect(q('stair-issue-STAIR_OVERLAP')!.textContent).toBe('homes.stairs.editor.issueOverlap');
+  expect((q('stair-save') as HTMLButtonElement).disabled).toBe(true);
   act(() => root.unmount()); el.remove();
   await mount(baseHome([row('c1', 's-b', 's-c')]), 'c1');
   expect(q('stair-warning-STAIR_OVERLAP')).toBeNull();
