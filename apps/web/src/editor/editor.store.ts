@@ -839,8 +839,9 @@ export interface EditorState {
   setPendingCameraPose: (pose: PendingCameraPose | null) => void;
   /**
    * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
-   * phase (the editing guard), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an unselected or missing item, and in any
-   * state the reconciler would clear at once. Switches the camera mode to ORBIT, remembering the mode it left.
+   * phase (the editing guard), while already inspecting (exit first), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an
+   * unselected or missing item, and in any state the reconciler would clear at once. Switches the camera mode to ORBIT in
+   * the same write, remembering the mode it left; the store never holds another mode while `inspect` is set.
    */
   enterInspect: (itemId: string) => boolean;
   /** Ends inspect (the × pill, Esc, back). A no-op during an AI phase: the reconciler clears then (R4). */
@@ -2863,7 +2864,7 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument 
  * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
  * review's product batch), `setHoveredItem` and `setName` (the name is not part of the scene a proposal was made for).
  */
-export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit']);
+export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'setPendingCameraPose']);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
@@ -2871,15 +2872,15 @@ function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boo
 
 /**
  * INS-00 §3.4: why the inspect state must end, or null while it holds. One pure function for the reconciler and for
- * `enterInspect` (which refuses whatever would be cleared at once). The camera-mode trigger only counts once the
- * inspect-owned switch to ORBIT has landed (`switched`), so the switch itself is not a user's mode change (R4).
+ * `enterInspect` (which refuses whatever would be cleared at once, judged in the ORBIT it switches to).
  */
 export function inspectExitReason(
   s: Pick<EditorState, 'scene' | 'selectedId' | 'selectedCompositionId' | 'cameraMode' | 'modularSheet' | 'sheet' | 'replaceTarget' | 'aiPhase' | 'wallPick' | 'surfacePick'>,
   inspect: InspectState,
 ): string | null {
   if (!s.scene?.items.some((item) => item.id === inspect.itemId)) return 'item-missing';
-  if (inspect.compositionId !== null && !(s.scene.compositions ?? []).some((c) => c.id === inspect.compositionId)) return 'composition-missing';
+  // The item joined, left or changed group (ungroup, a group removed): the target no longer is what was framed.
+  if ((compositionOfItem(s.scene, inspect.itemId)?.id ?? null) !== inspect.compositionId) return 'composition-changed';
   if (s.selectedId !== inspect.itemId) return 'selection';
   if (inspect.compositionId !== null && s.selectedCompositionId !== inspect.compositionId) return 'selection';
   if (s.cameraMode === 'WALKTHROUGH') return 'walkthrough';
@@ -2896,7 +2897,9 @@ export function inspectExitReason(
   if (!sheetAllowed) return 'sheet';
   if (s.aiPhase !== 'idle') return 'ai-phase';
   if (s.wallPick || s.surfacePick) return 'pick';
-  if (inspect.switched && s.cameraMode !== 'ORBIT') return 'camera-mode';
+  // The store holds ORBIT from `enterInspect` on (the same write), so any other mode is the user's (R4): it ends inspect.
+  // `switched` is not part of this: it only tells the rig the flight has landed.
+  if (s.cameraMode !== 'ORBIT') return 'camera-mode';
   return null;
 }
 
@@ -2918,11 +2921,22 @@ function isInspectGuest(
 /**
  * 66-A: selecting a guest (from the guest list, while the host is inspected) re-targets inspect to the guest instead of
  * ending it: same `returnPose`, `returnMode` and `switched`, new `itemId`/kind/group. The rig re-enters from the live pose
- * when `inspect.itemId` changes (INS-3). Null when the selection is not a guest of the inspected item, or when the
- * re-targeted state would be cleared anyway (the caller then clears as usual).
+ * when `inspect.itemId` changes (INS-3). Null (the caller then clears as usual) when the selection is not a guest of the
+ * inspected item, when the guest is new in the scene (a duplicate exits, A3), or when the re-targeted state would be
+ * cleared anyway. Only asked for when the reason to end is the selection itself.
+ *
+ * TODO(66-A contract): `guestHostId` is read as "the host whose list is open", so after a re-target the other guests of
+ * that host stay reachable. If the list re-hosts itself on the re-targeted guest (guestHostId follows `inspect.itemId`),
+ * the siblings are guests of nothing and selecting one exits; settle which, with the guest list's owner, before 66-A lands.
  */
-function inspectRetarget(s: Parameters<typeof inspectExitReason>[0], inspect: InspectState): InspectState | null {
+function inspectRetarget(
+  s: Parameters<typeof inspectExitReason>[0],
+  previous: Pick<EditorState, 'scene'>,
+  inspect: InspectState,
+): InspectState | null {
   if (!s.selectedId || s.selectedId === inspect.itemId || !isInspectGuest(s, inspect, s.selectedId)) return null;
+  // A duplicate (A3) is a new item in the scene: the selection moving to the copy exits, a guest of the list does not.
+  if (!previous.scene?.items.some((item) => item.id === s.selectedId)) return null;
   const composition = compositionOfItem(s.scene, s.selectedId);
   const next: InspectState = {
     ...inspect,
@@ -2957,11 +2971,17 @@ function inspectClearPatch(
  * `exitInspect` (that one is wrapped by the editing guard and does nothing during an AI phase, which is exactly when the
  * exit must happen). Exported so the tests can subscribe it before or after another subscriber.
  */
-export function installInspectReconciler(store: Pick<typeof useEditorStore, 'subscribe' | 'setState'>): () => void {
-  return store.subscribe((state) => {
+export function installInspectReconciler(
+  store: Pick<typeof useEditorStore, 'subscribe' | 'setState' | 'getState'>,
+): () => void {
+  return store.subscribe((_notified, previous) => {
+    // The latest state, not the one this notification carries: a nested write by another subscriber may have moved on.
+    const state = store.getState();
     const inspect = state.inspect;
-    if (!inspect || inspectExitReason(state, inspect) === null) return;
-    const retarget = inspectRetarget(state, inspect);
+    if (!inspect) return;
+    const reason = inspectExitReason(state, inspect);
+    if (reason === null) return;
+    const retarget = reason === 'selection' ? inspectRetarget(state, previous, inspect) : null;
     if (retarget) store.setState({ inspect: retarget });
     else store.setState(inspectClearPatch(state, inspect));
   });
@@ -5451,9 +5471,9 @@ const state: EditorState = {
   // ───────────── INS-00: product inspect mode ─────────────
   enterInspect: (itemId) => {
     const s = get();
-    if (s.inspect?.itemId === itemId) return true;
+    if (s.inspect) return false;
     const item = s.scene?.items.find((i) => i.id === itemId);
-    if (!item || s.cameraMode === 'TOP_DOWN' || s.cameraMode === 'FLOOR_PLAN') return false;
+    if (!item || s.cameraMode === 'TOP_DOWN' || s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH') return false;
     const composition = compositionOfItem(s.scene, itemId);
     const next: InspectState = {
       itemId,
@@ -5461,10 +5481,11 @@ const state: EditorState = {
       compositionId: composition?.id ?? null,
       returnPose: null,
       returnMode: s.cameraMode,
-      // The mode effect of the rig must not read the switch itself as a user's mode change (R4): `switched` waits for it.
+      // The rig's flight signal, nothing else: true once the inspect-owned switch to ORBIT has landed (at once from ORBIT).
       switched: s.cameraMode === 'ORBIT',
     };
-    if (inspectExitReason(s, next) !== null) return false;
+    // Judged as the state the write below makes (ORBIT), so the switch itself is not read as a user's mode change.
+    if (inspectExitReason({ ...s, cameraMode: 'ORBIT' }, next) !== null) return false;
     set({ inspect: next, cameraMode: 'ORBIT' });
     return true;
   },

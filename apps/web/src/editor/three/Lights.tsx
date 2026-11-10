@@ -242,6 +242,8 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'selectedId', 'placementNotice', 'placementNoticeSeq',
   // Merge with task 58: the shell selection and hover only tint the shell.
   'selectedShell', 'hoveredShell',
+  // INS-00: inspect mode and the pose waiting for the rig are camera state only.
+  'inspect', 'pendingCameraPose',
 ]);
 
 function ExteriorLight({

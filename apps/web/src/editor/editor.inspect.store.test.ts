@@ -238,27 +238,73 @@ describe('the reconciler clears inspect on every trigger of 3.4', () => {
     expect(inspecting()).toBe(false);
   });
 
-  it('a user mode change after the switch landed clears, and the new mode wins', () => {
-    write({ cameraMode: 'DOLLHOUSE' });
-    state().exitInspect();
-    enter();
-    state().markInspectSwitched();
-    state().setInspectReturnPose(RETURN);
-    state().setCameraMode('TOP_3D');
-    expect(inspecting()).toBe(false);
-    expect(state().cameraMode).toBe('TOP_3D');
-    expect(state().pendingCameraPose).toBeNull();
+  it('a user mode change clears at once, whether or not the rig has marked the switch landed, and the new mode wins', () => {
+    for (const landed of [true, false]) {
+      state().exitInspect();
+      write({ cameraMode: 'DOLLHOUSE' });
+      enter();
+      state().setInspectReturnPose(RETURN);
+      if (landed) state().markInspectSwitched();
+      expect(state().inspect!.switched).toBe(landed);
+      state().setCameraMode('TOP_3D');
+      expect(inspecting()).toBe(false);
+      expect(state().cameraMode).toBe('TOP_3D');
+      expect(state().pendingCameraPose).toBeNull();
+    }
   });
 
-  it('the inspect-owned switch to ORBIT does not exit, and a mode change before it landed is not read as one', () => {
+  it('the inspect-owned switch to ORBIT does not exit (the store holds ORBIT from enter on); `switched` is only the rig signal', () => {
     state().exitInspect();
     write({ cameraMode: 'ELEVATION' });
     enter();
+    expect(state().cameraMode).toBe('ORBIT');
     expect(state().inspect).toMatchObject({ switched: false, returnMode: 'ELEVATION' });
     expect(inspecting()).toBe(true);
     state().markInspectSwitched();
     expect(state().inspect!.switched).toBe(true);
     expect(inspecting()).toBe(true);
+  });
+
+  it('enterInspect while already inspecting is refused, and changes nothing', () => {
+    const before = state().inspect;
+    expect(enter()).toBe(false);
+    expect(enter('c1')).toBe(false);
+    expect(state().inspect).toBe(before);
+  });
+
+  it('a pending pose an AI-phase exit leaves can be cleared during the AI phase (setPendingCameraPose is exempt)', () => {
+    state().exitInspect();
+    write({ cameraMode: 'DOLLHOUSE' });
+    enter();
+    state().setInspectReturnPose(RETURN);
+    state().setAiPhase('pending');
+    expect(inspecting()).toBe(false);
+    expect(state().pendingCameraPose).toEqual(RETURN);
+    state().setPendingCameraPose(null);
+    expect(state().pendingCameraPose).toBeNull();
+    state().setAiPhase('idle');
+  });
+
+  it('a viewer path: the reconciler still clears a read-only editor\'s inspect, but exitInspect does not run', () => {
+    write({ readOnly: true });
+    state().select('c0');
+    useEditorStore.setState({ inspect: { itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'ORBIT', switched: true } });
+    state().exitInspect();
+    expect(inspecting()).toBe(true);
+    useEditorStore.setState({ selectedId: 'c1' });
+    expect(inspecting()).toBe(false);
+  });
+
+  it('ends when the item changes group: a member whose group is gone (the inspect no longer matches what was framed)', () => {
+    state().exitInspect();
+    state().select('m1');
+    enter('m1');
+    // The member is now loose (the group record gone, the item kept): the kind and group of the target changed.
+    const scene = state().scene!;
+    useEditorStore.setState({
+      scene: { ...scene, compositions: [], items: scene.items.map((item) => (item.id === 'm1' ? { ...item, compositionId: undefined } : item)) },
+    });
+    expect(inspecting()).toBe(false);
   });
 
   it('restores the saved mode and pose when a trigger ends inspect from ORBIT', () => {
@@ -320,7 +366,7 @@ describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
   const rigLike = (live: PendingCameraPose) => (s: ReturnType<typeof state>, previous: ReturnType<typeof state>) => {
     if (!s.modularSheet || previous.modularSheet) return;
     if (s.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
-    if (previous.inspect) return;
+    if (previous.inspect && useEditorStore.getState().pendingCameraPose) return;
     s.setPendingCameraPose(live);
   };
   const LIVE: PendingCameraPose = { position: [9, 9, 9], target: [0, 0, 0], fov: 50 };
@@ -379,11 +425,28 @@ describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
     }
   });
 
-  it('a modular sheet set by a plain write (not openModularSheet) is still a trigger', () => {
+  it('a modular sheet set by a plain write (not openModularSheet) is still a trigger; only the other mode keeps the return pose', () => {
     prepare();
     write({ modularSheet: { mode: 'new', systemSlug: 'bagley' } });
     expect(inspecting()).toBe(false);
     expect(state().cameraMode).toBe('DOLLHOUSE');
+    // The reconciler's restore carries the return pose for a mode it puts back.
+    expect(state().pendingCameraPose).toEqual(RETURN);
+  });
+
+  it('a plain modularSheet write from ORBIT inspect loses the pre-inspect pose: the rig saves the live (inspect) pose', () => {
+    useEditorStore.setState({ modularEnabled: true });
+    state().select('m1');
+    enter('m1'); // from ORBIT: no mode to restore, so no pending pose from the reconciler
+    state().setInspectReturnPose(RETURN);
+    const unsubscribe = useEditorStore.subscribe(rigLike(LIVE));
+    try {
+      write({ modularSheet: { mode: 'new', systemSlug: 'bagley' } });
+      expect(state().pendingCameraPose).toEqual(LIVE);
+      expect(state().pendingCameraPose).not.toEqual(RETURN);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('closeModularSheet keeps its drop rule for the plan view and the walkthrough', () => {
@@ -420,7 +483,20 @@ describe('guest list hooks (66-A)', () => {
   it('keeps inspect with the guests sheet open', () => {
     openGuests('c0');
     expect(inspecting()).toBe(true);
-    expect(enter('c0')).toBe(true);
+    expect(enter('c0')).toBe(false); // already inspecting
+  });
+
+  it('a duplicate of an inspected guest exits (A3): the copy is new in the scene, not a listed guest', () => {
+    openGuests('c0');
+    state().select('g1');
+    expect(state().inspect!.itemId).toBe('g1');
+    // What a duplicate does to the store: one write that adds the copy (same parent) and moves the selection to it.
+    const scene = state().scene!;
+    useEditorStore.setState({
+      scene: { ...scene, items: [...scene.items, { ...guest('g1-copy', 'c0') }] },
+      selectedId: 'g1-copy',
+    });
+    expect(inspecting()).toBe(false);
   });
 
   it('selecting a guest re-targets inspect to the guest and keeps the original return pose and mode', () => {

@@ -124,9 +124,11 @@ A single store subscriber (INS-2) clears `inspect` whenever any of these becomes
   `replaceTarget?.id === inspect.itemId` (replace of the inspected item);
 - `aiPhase !== 'idle'` (A4);
 - R4: `wallPick` or `surfacePick` is truthy;
-- R4: `inspect.switched && cameraMode !== 'ORBIT'`. `switched` is set once the inspect-owned switch to `ORBIT` has
-  landed (or at once when the mode already was `ORBIT`). The switch itself is therefore not a trigger. A user's mode
-  change after it exits, the new mode wins and the saved pose is not applied.
+- R4 (rev 3, simplified in INS-2 review): `cameraMode !== 'ORBIT'` while `inspect` is set. `enterInspect` writes `ORBIT`
+  in the same `set` as `inspect`, so the store never holds another mode between enter and the rig; any other mode is the
+  user's and exits at once, the new mode wins and the saved pose is not applied. `inspect.switched` is no longer part
+  of the trigger: it is only the rig's flight signal (set at once from `ORBIT`, otherwise by `markInspectSwitched()`
+  when the rig has landed on `ORBIT`).
 
 R4: the reconciler clears `inspect` and restores `returnMode` with a raw `set(...)`, not through `exitInspect()`.
 `exitInspect()` is wrapped by `guardEditing` (`editor.store.ts:2835`) and becomes a no-op during an AI phase, which
@@ -295,7 +297,8 @@ INS-1.
   - `inspect: { itemId, kind: 'item' | 'composition', returnPose, returnMode, switched } | null`;
   - R3: `modularCameraPose` merged into `pendingCameraPose: { position, target, fov } | null`, with the existing
     modular tests moved over, and the `closeModularSheet` drop rule (`:5310`) kept;
-  - `enterInspect(id)`, which refuses for a viewer, `TOP_DOWN`, `WALKTHROUGH` or `aiPhase !== 'idle'`;
+  - `enterInspect(id)`, which refuses for a viewer, `TOP_DOWN`, `FLOOR_PLAN`, `WALKTHROUGH`, `aiPhase !== 'idle'`,
+    an unselected item, and while already inspecting (exit first); it writes `ORBIT` and `inspect` in one `set`;
   - `exitInspect()`;
   - the reconciler subscriber of 3.4, with 3.4a (one of R3's (a)/(b)), using a raw `set` for the clear and mode
     restore (R4);
@@ -306,8 +309,10 @@ INS-1.
   - the allow-list also holds `guests`;
   - selecting a guest (an item whose `parentItemId` is the inspected item or the list's `guestHostId`) re-targets inspect
     to the guest instead of exiting: new `itemId`, kind and group, the original `returnPose`, `returnMode` and
-    `switched` kept; the rig re-enters from the live pose when `inspect.itemId` changes (INS-3). If the re-targeted
-    state would be cleared anyway, it clears as usual;
+    `switched` kept; the rig re-enters from the live pose when `inspect.itemId` changes (INS-3). Only when the reason
+    to end is the selection; a duplicate of an inspected guest (a new id in the scene) exits (A3); if the re-targeted
+    state would be cleared anyway, it clears as usual. Open contract (TODO in the code): whether the list keeps
+    `guestHostId` on the original host (siblings stay reachable, as coded) or re-hosts on the re-targeted guest;
   - `catalog` is also allowed when `replaceTarget` is a guest of the inspected item (replace from a list row keeps the
     host inspect).
 
@@ -321,7 +326,9 @@ INS-1.
   - a sheet outside the allow-list; `catalog` with a different `replaceTarget`;
   - aiPhase change, which clears even though `guardEditing` blocks editing actions;
   - `wallPick` and `surfacePick`;
-  - a user mode change after `switched`. Also tested: the allow-listed sheets do not exit; the inspect-owned
+  - a user mode change (the reconciler exits on `cameraMode !== 'ORBIT'` at once, with or without `switched`); the
+    composition changing under the target; `setPendingCameraPose` exempt from the AI lock, so an AI-phase exit's
+    pending pose can be cleared. Also tested: the allow-listed sheets do not exit; the inspect-owned
   ORBIT switch does not exit; `enterInspect` is refused in each case above; `dirty` and the undo stack are
   unchanged across enter and exit.
 - Tests: Vitest store unit tests.
@@ -337,6 +344,14 @@ INS-1.
   - Apply the R2 view offset on enter, resize and sheet snap; on exit `clearViewOffset()`, then fly back to the saved
     pose and mode. `pendingCameraPose` is consumed by the mode effect as a flight (R3).
   - The canvas gate of 3.5a and the D2 guard of 3.7 (top of `onPointerDown`/`onTouchDown`, `finishTouch` gated).
+  - Notes from the INS-2 review:
+    - Rig store subscribers must be idempotent: the reconciler writes inside a notification, so a subscriber can be
+      called with an older state after a newer one (read `useEditorStore.getState()`, as the modular subscriber does).
+    - Read the live `camera.fov`, not the `DEFAULT_FOV` constant, wherever a pose is rebuilt or a distance derived:
+      the sun and lighting frames (`:107`, `:168`), the pinch, `publishZoomLimits` and `:190`. Inspect widens the fov
+      on narrow canvases (`inspectFov`) and the saved pose now restores `saved.fov` on a rig mount.
+    - Check `enterPose` feasibility (it can return `null`) BEFORE calling `enterInspect`, so a null result never
+      flips the camera mode and back.
 - Files: `three/CameraRig.tsx`, `three/PlacedItemMesh.tsx`, `three/RoomShell.tsx`, `three/Viewport.tsx`,
   `three/DraggableOpening.tsx`, `CapturedObjectsMesh`, `three/SunHandle.tsx`, `RunPartsLayer`, `ConfiguredItemMesh`,
   `three/SurfacePicker.tsx` (gate checks only).

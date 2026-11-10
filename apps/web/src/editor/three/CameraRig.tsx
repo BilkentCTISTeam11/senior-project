@@ -357,8 +357,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     () =>
       useEditorStore.subscribe((state, previous) => {
         if (!state.modularSheet || previous.modularSheet) return;
-        // INS-00 §3.4a (R3 option b): opening the configurator from inspect already wrote the pre-inspect pose.
-        if (previous.inspect) return;
+        // INS-00 §3.4a (R3 option b): opening the configurator from inspect already wrote the pre-inspect pose. Read from
+        // the store, not this notification (a nested write by the reconciler may be newer); with no pose written (before
+        // INS-3 records one) the live pose is still better than none.
+        if (previous.inspect && useEditorStore.getState().pendingCameraPose) return;
         // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
         if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
         const pose = currentPose();

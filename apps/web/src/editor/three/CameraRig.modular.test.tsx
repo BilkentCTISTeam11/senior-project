@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
-import { useEditorStore } from '../editor.store';
+import { useEditorStore, type PendingCameraPose } from '../editor.store';
+import { loadGroup, storedGroup } from '../modularStore.fixtures';
 import { CameraRig } from './CameraRig';
 
 /** MOD-3 §3.4: the camera pose is saved when the configurator sheet opens (the Viewport is unmounted) and restored when it mounts again. */
@@ -37,7 +38,7 @@ const pose = () => {
 beforeEach(() => {
   mocks.camera = new PerspectiveCamera();
   mocks.controls = { target: new Vector3(), update: vi.fn(), enabled: true, enableDamping: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  useEditorStore.setState({ modularSheet: null, pendingCameraPose: null, cameraRequest: null });
+  useEditorStore.setState({ modularSheet: null, pendingCameraPose: null, inspect: null, cameraRequest: null });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -84,5 +85,49 @@ describe('camera pose across the configurator sheet', () => {
     (mocks.camera as PerspectiveCamera).position.set(0, 0, 0);
     mount();
     expect(pose().position).not.toEqual([0, 0, 0]);
+  });
+});
+
+describe('camera pose when the configurator opens from inspect (INS-00 §3.4a, the real rig)', () => {
+  const RETURN: PendingCameraPose = { position: [4, 3, 5], target: [1, 0.5, 1], fov: 50 };
+  const INSPECT_POSE = { position: [2, 1.2, 2.4], target: [2.2, 0.4, 2] } as const;
+
+  /** An inspect of the group's member `m1`, entered from `mode`, with the pose it left recorded (null: not recorded yet). */
+  function inspectFrom(mode: 'DOLLHOUSE' | 'ORBIT', returnPose: PendingCameraPose | null) {
+    loadGroup(storedGroup().scene);
+    useEditorStore.setState({ modularEnabled: true, cameraMode: mode });
+    useEditorStore.getState().select('m1');
+    expect(useEditorStore.getState().enterInspect('m1')).toBe(true);
+    useEditorStore.getState().setInspectReturnPose(returnPose);
+    mount();
+    (mocks.camera as PerspectiveCamera).position.set(...INSPECT_POSE.position);
+    (mocks.controls as { target: Vector3 }).target.set(...INSPECT_POSE.target);
+  }
+  afterEach(() => {
+    useEditorStore.setState({ inspect: null, modularSheet: null, pendingCameraPose: null, cameraMode: 'ORBIT' });
+  });
+
+  it('keeps the pre-inspect pose openModularSheet wrote, and does not save the inspect pose over it', () => {
+    inspectFrom('DOLLHOUSE', RETURN);
+    act(() => void useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: 'bagley' }));
+    const state = useEditorStore.getState();
+    expect(state.modularSheet).not.toBeNull();
+    expect(state.inspect).toBeNull();
+    expect(state.cameraMode).toBe('DOLLHOUSE');
+    expect(state.pendingCameraPose).toEqual(RETURN);
+  });
+
+  it('keeps it for a plain modularSheet write too (the reconciler restores the mode and the pose)', () => {
+    inspectFrom('DOLLHOUSE', RETURN);
+    act(() => void useEditorStore.setState({ modularSheet: { mode: 'new', systemSlug: 'bagley' } }));
+    expect(useEditorStore.getState().pendingCameraPose).toEqual(RETURN);
+    expect(useEditorStore.getState().cameraMode).toBe('DOLLHOUSE');
+  });
+
+  it('saves the live pose, fov included, when no return pose was recorded', () => {
+    inspectFrom('ORBIT', null);
+    act(() => void useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: 'bagley' }));
+    const saved = useEditorStore.getState().pendingCameraPose;
+    expect(saved).toEqual({ position: [...INSPECT_POSE.position], target: [...INSPECT_POSE.target], fov: 50 });
   });
 });
