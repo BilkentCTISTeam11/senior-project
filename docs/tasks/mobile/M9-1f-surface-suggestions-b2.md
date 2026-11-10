@@ -247,3 +247,11 @@ camera and smoke detector are listed until CV2-22.
 > editor of that room's design through the M9-1f one-shot `placePending` message, and land in the shared pending-placements tray
 > (`source: 'home'`). Lane crops follow `HOME_OBJECT_CROPS` + OBJECT_PHOTOS and the M9-1f §4 rules (never uploaded, purged with the
 > home's scan). The Q-O1 "visible" rule does not apply to them: they have no box.
+
+## Merge notes from P3 (2026-11-10)
+- `placePending` as an embed message goes into BOTH protocol copies (`apps/web/src/embed/protocol.ts`,
+  `apps/mobile/src/editor/protocol.ts`) under the 32 KB raw cap, with a parity test.
+- On P3's branch `protocolParity.test.ts` checks `home(Stair|Room)` blocks (count 6) and `homeRoom/selected` gained
+  `action: 'design'|'menu'` (6b922d5f). From the home overview the editor opens via `openRoom` /
+  `createNamedDesignAndOpen` (`apps/mobile/src/rooms/openRoom.ts`), so a tray opened from the home view arrives after
+  that call.
