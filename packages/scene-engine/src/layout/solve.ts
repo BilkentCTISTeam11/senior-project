@@ -16,6 +16,7 @@ import {
   footprintCorners,
   footprintInsidePolygon,
 } from '../geometry';
+import { withRail } from '../curtainLayers';
 import { lightBudget, resolveFixtureLights } from '../lighting';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners, validateStructures } from '../structures';
@@ -1614,7 +1615,7 @@ function solveWith(
             ...base,
             items: [...base.items, candidate.item],
             ...(candidate.rail
-              ? { curtainRails: [...(base.curtainRails ?? []), candidate.rail] }
+              ? { curtainRails: withRail(base.curtainRails, candidate.rail) }
               : {}),
           };
           count(request.itemId, trial, addsFloorObstacle(candidate.item));
@@ -1707,7 +1708,7 @@ function solveWith(
             ...retained,
             items: [...retained.items, candidate.item],
             ...(candidate.rail
-              ? { curtainRails: [...(retained.curtainRails ?? []), candidate.rail] }
+              ? { curtainRails: withRail(retained.curtainRails, candidate.rail) }
               : {}),
           };
           count(head.itemId, trial, addsFloorObstacle(candidate.item));

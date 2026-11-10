@@ -1,5 +1,6 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
+import type { CurtainLayerRole } from './curtainLayers';
+import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
@@ -722,6 +723,14 @@ export const WINDOW_FILL_GAIN = 3;
 export const WINDOW_FILL_MIN_FACING = 0.25;
 /** A window (or, CV2-16g1b-3, a glazed or open door; `admitsDaylight` filters) with a curtain hanging over it lets this share of its fill through. */
 export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
+/**
+ * CV2-21 R4: the share of a window's light one closed layer of a layered rail lets through, by role (SHEER 0.75, DRAPE 0.35 as the
+ * legacy factor, BLACKOUT 0.08). A rail without `layers` keeps `WINDOW_FILL_CURTAIN_FACTOR` whatever its curtains.
+ */
+export const CURTAIN_LAYER_TRANSMISSION: Readonly<Record<CurtainLayerRole, number>> = { SHEER: 0.75, DRAPE: 0.35, BLACKOUT: 0.08 };
+/** CV2-21: an open layer (`open` = 1) covers `1 - 0.75` of the window; the product over layers never goes below this share. */
+export const CURTAIN_OPEN_UNCOVER = 0.75;
+export const CURTAIN_LAYERED_MIN_FACTOR = 0.05;
 /** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
 export const WINDOW_FILL_INSET = 0.02;
 /** Colour of a fill on the side away from the sun: neutral sky light, not the sun's colour. */
@@ -787,6 +796,8 @@ export interface WindowFillOptions {
   openDoors?: Readonly<Record<string, boolean | undefined>>;
   /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
   curtains?: ReadonlyMap<string, number>;
+  /** CV2-21: the role of each curtain item (`curtainLayerRole`), read only on layered rails; absent = DRAPE. */
+  curtainRoles?: ReadonlyMap<string, CurtainLayerRole>;
   gain?: number;
 }
 
@@ -820,7 +831,9 @@ export function windowFillLights(
     );
     const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
     const sunny = sunXZ >= 1e-3 && outward > 0;
-    const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains, room.openings);
+    const curtained = openingTakesCurtainRail(opening)
+      ? curtainFactor(opening, wall, scene, options.curtains, options.curtainRoles, room.openings)
+      : 1;
     // An open door admits full daylight, except a sliding one that keeps a fixed glazed part (`openGlazedOpenings`).
     const shutShare = opening.type === 'DOOR' ? options.glazedOpenings?.get(opening.id) : undefined;
     const openShare = options.openDoors?.[opening.id] ? options.openGlazedOpenings?.get(opening.id) : undefined;
@@ -846,7 +859,7 @@ export function windowFillLights(
         width: opening.width,
         height: opening.height,
         intensity:
-          gain * exterior.sunIntensity * facing * doorFactor * (curtained ? WINDOW_FILL_CURTAIN_FACTOR : 1),
+          gain * exterior.sunIntensity * facing * doorFactor * curtained,
         color: sunny ? exterior.color : SKY_FILL_COLOR,
         facing,
       },
@@ -875,24 +888,47 @@ function admitsDaylight(
   return finish?.style === 'GLAZED';
 }
 
-/** True when a curtain hangs from a rail on the opening's wall across any part of it (for a door: from a rail over that door). */
-function curtainCovers(
+/**
+ * The share of daylight the curtains over an opening let through (1 = none cover it). A curtain covers the opening when it hangs from a
+ * rail on its wall across any part of it (for a door: from a rail over that door). CV2-21 R4:
+ * - legacy rails (no `layers`): any covering curtain gives exactly `WINDOW_FILL_CURTAIN_FACTOR`, whatever its type and however many;
+ * - layered rails: the product over layers of `1 - cover_k * (1 - t_k)`, `cover_k = 1 - open_k * 0.75` (closed = 1), `t_k` the role's
+ *   transmission. Within one layer (a curtain beside another, or an unassigned one on layer 0) the curtains combine by coverage, never
+ *   multiplied: the layer takes the most blocking one. Clamped at `CURTAIN_LAYERED_MIN_FACTOR`.
+ */
+function curtainFactor(
   opening: RoomDocument['openings'][number],
   wall: ReturnType<typeof wallsOf>[number],
   scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
   curtains: ReadonlyMap<string, number> | undefined,
+  roles: ReadonlyMap<string, CurtainLayerRole> | undefined,
   openings: readonly RoomDocument['openings'][number][],
-): boolean {
-  if (!curtains?.size) return false;
-  return scene.items.some((item) => {
+): number {
+  if (!curtains?.size) return 1;
+  let legacy = false;
+  const layers = new Map<string, number>();
+  for (const item of scene.items) {
     const width = curtains.get(item.id);
-    if (width === undefined || item.wallIndex !== opening.wallIndex) return false;
+    if (width === undefined || item.wallIndex !== opening.wallIndex) continue;
     const along =
       (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
     const rail = railAt(scene.curtainRails, item.wallIndex, along);
-    if (!rail) return false;
+    if (!rail) continue;
     // CV2-16g1b-3: a door is dimmed only by a curtain on a rail over that door; a window's rail beside it never dims it.
-    if (opening.type === 'DOOR' && openingOfRail(rail, openings)?.id !== opening.id) return false;
-    return along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width;
-  });
+    if (opening.type === 'DOOR' && openingOfRail(rail, openings)?.id !== opening.id) continue;
+    if (!(along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width)) continue;
+    if (!rail.layers) {
+      legacy = true;
+      continue;
+    }
+    const k = layerOfCurtain(scene, rail.id, item.id) ?? 0;
+    const cover = 1 - (rail.layers[k]?.open ?? 0) * CURTAIN_OPEN_UNCOVER;
+    const factor = 1 - cover * (1 - CURTAIN_LAYER_TRANSMISSION[roles?.get(item.id) ?? 'DRAPE']);
+    const key = `${rail.id}#${k}`;
+    layers.set(key, Math.min(layers.get(key) ?? 1, factor));
+  }
+  if (layers.size === 0) return legacy ? WINDOW_FILL_CURTAIN_FACTOR : 1;
+  let product = legacy ? WINDOW_FILL_CURTAIN_FACTOR : 1;
+  for (const factor of layers.values()) product *= factor;
+  return Math.max(CURTAIN_LAYERED_MIN_FACTOR, product);
 }
