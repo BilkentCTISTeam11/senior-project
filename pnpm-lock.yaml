@@ -154,6 +154,9 @@ importers:
       '@keyif/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@keyif/legal':
+        specifier: workspace:*
+        version: link:../../packages/legal
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine
