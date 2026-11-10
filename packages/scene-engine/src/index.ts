@@ -81,6 +81,7 @@ export * from './sharedWalls';
 export * from './sharedWallsView';
 export * from './placementDraft';
 export * from './placementSnap';
+export * from './placementAlign';
 export * from './ceilingSurface';
 
 export * from './layout';
