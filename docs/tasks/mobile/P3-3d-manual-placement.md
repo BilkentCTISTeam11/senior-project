@@ -143,3 +143,30 @@ crossing pairs alone.
 2. API: DTO, controller, service, migration, unit + e2e; api-client regenerated in the merge worktree.
 3. Web layout mode (`HomePlanSvg`, a new component, `homes.api.ts`, i18n, tests).
 4. Phone layout mode (`HomeFloorPlan`, a new panel, `homeCapture.api.ts`, i18n, tests).
+
+## 7. P3-3d-5 — "Kaymaları düzelt" (owner 2026-11-10: add it)
+
+A button in the layout mode (web and phone) that **proposes** a draft; nothing is saved until Kaydet.
+
+- **Engine** `packages/scene-engine/src/placementAlign.ts`: `proposeAlignment(input, draft, options)` →
+  `{ draft, moves: [{ spaceId, dx, dz, dRotationDeg }], fixedSpaceIds, before: { crossings, flagged }, after: {…},
+  residual: [{ pairKey, d, reason }] }`.
+  - Unknowns: per placed room a translation and a rotation of at most ±3°; per level the room with the largest floor
+    area is fixed (unless the user has moved or pinned another; the user can pin rooms in the panel).
+  - Constraints per adjacent wall pair found the same way as `sharedWalls` (parallel within 5° for the search, facing,
+    overlapping): the inner-face distance at **both ends** of the overlap within [0.11, 0.29] m; pairs that start over
+    0.30 m (thick-wall hint) or under −0.30 m (nested scans such as Stairs/Corridor) are not constrained and are
+    reported as residuals; cross-level pairs are ignored.
+  - Objective: least total movement (cm² plus a rotation weight), solved with a small deterministic iterative method
+    (projected Gauss–Seidel on the pair constraints, at most 200 sweeps, then a rotation pass); no new dependency.
+  - Matched DOOR connections: their centres along the wall stay within the matching tolerance (constraint, not
+    objective).
+  - Stairs ride their lower space as in §6; a proposal that makes stairs overlap is dropped for that room (reported).
+  - Bounded cost: 30 rooms on a level under 150 ms on a desktop.
+  - Test on a synthetic copy of the Evim ground floor (rounded, no names): the result matches the feasibility solve
+    within 2 cm (Storage ≈ (+6, +9) cm, Bathroom ≈ (−2, +3), Study ≈ (−7, 0), Corridor ≈ (−5, +1)), no crossings left
+    except the nested and notched cases.
+- **Clients:** "Kaymaları düzelt" in the panel (per level, or whole home) → the proposal becomes the draft in one undo
+  step; a summary lists each room's shift ("Storage: 6 cm sağa, 9 cm yukarı") and the residuals in plain words
+  ("Stairs ile Corridor iç içe taranmış: oda düzenleyicide düzeltin"). Pinned rooms (a pin toggle on the selected room)
+  never move. The user reviews, adjusts, then saves as usual.
