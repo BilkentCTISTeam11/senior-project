@@ -5,10 +5,19 @@ import type { ProductQuery, ProductPage } from '../../catalog/catalog.api';
 import type { CategoryNode } from '../../catalog/categories.api';
 import { cn } from '../../lib/cn';
 
-/** The Discover filters that live in the URL next to `category`. */
+/** The listing filters that live in the URL (Discover and Search; only Search sets `q` and `city`). */
 export type DiscoverFilters = Pick<
   ProductQuery,
-  'category' | 'priceMin' | 'priceMax' | 'colour' | 'material' | 'style' | 'has3d' | 'sort'
+  | 'q'
+  | 'category'
+  | 'priceMin'
+  | 'priceMax'
+  | 'colour'
+  | 'material'
+  | 'style'
+  | 'city'
+  | 'has3d'
+  | 'sort'
 >;
 export type Facets = ProductPage['facets'];
 
@@ -21,6 +30,8 @@ interface FilterSidebarProps {
   facets: Facets | undefined;
   categories: CategoryNode[];
   onChange: (next: DiscoverFilters) => void;
+  /** Lists the store cities (Search); Discover filters by the chosen location instead. */
+  showCity?: boolean;
   className?: string;
 }
 
@@ -38,6 +49,7 @@ export function FilterSidebar({
   facets,
   categories,
   onChange,
+  showCity,
   className,
 }: FilterSidebarProps) {
   const { t } = useTranslation();
@@ -48,6 +60,8 @@ export function FilterSidebar({
   const categoryOptions = top
     ? top.children.filter((c) => c.productCount > 0)
     : categories.filter((c) => c.productCount > 0);
+  // Category counts are for the whole catalogue, so a text search (fewer results) shows none rather than wrong ones.
+  const catalogCount = (count: number) => (filters.q ? undefined : count);
   // Picked values stay listed even when the option list no longer carries them.
   const options = (available: string[] | undefined, picked: string[] | undefined) =>
     [...new Set([...(picked ?? []), ...(available ?? [])])].sort((a, b) =>
@@ -64,7 +78,7 @@ export function FilterSidebar({
                 active={filters.category === top.slug}
                 onClick={() => onChange({ ...filters, category: top.slug })}
                 label={t('catalog.categoryMenu.seeAll', { name: top.name })}
-                count={top.productCount}
+                count={catalogCount(top.productCount)}
               />
             </li>
           )}
@@ -79,7 +93,7 @@ export function FilterSidebar({
                   })
                 }
                 label={c.name}
-                count={c.productCount}
+                count={catalogCount(c.productCount)}
               />
             </li>
           ))}
@@ -94,6 +108,24 @@ export function FilterSidebar({
           onApply={(priceMin, priceMax) => onChange({ ...filters, priceMin, priceMax })}
         />
       </FilterSection>
+
+      {showCity && facets && facets.cities.length > 0 && (
+        <FilterSection title={t('search.f.city')}>
+          <ul data-filter-list="city">
+            {facets.cities.map((c) => (
+              <li key={c}>
+                <CheckRow
+                  checked={filters.city === c}
+                  label={c}
+                  onChange={() =>
+                    onChange({ ...filters, city: filters.city === c ? undefined : c })
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </FilterSection>
+      )}
 
       <CheckList
         title={t('search.f.colour')}
@@ -157,7 +189,7 @@ function OptionButton({
 }: {
   active: boolean;
   label: string;
-  count: number;
+  count: number | undefined;
   onClick: () => void;
 }) {
   return (
@@ -171,7 +203,11 @@ function OptionButton({
       )}
     >
       <span className="min-w-0 truncate">{label}</span>
-      <span className="shrink-0 text-xs text-ink-400">{count}</span>
+      {count !== undefined && (
+        <span className="shrink-0 text-xs text-ink-400" aria-hidden>
+          {count}
+        </span>
+      )}
     </button>
   );
 }

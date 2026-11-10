@@ -1,0 +1,227 @@
+import type { TFunction } from 'i18next';
+import { SlidersHorizontal, X } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { ProductQuery } from '../../catalog/catalog.api';
+import type { CategoryNode } from '../../catalog/categories.api';
+import { Button } from '../ui/Button';
+import { type DiscoverFilters, type Facets, FilterSidebar } from './FilterSidebar';
+
+const SORTS: NonNullable<ProductQuery['sort']>[] = [
+  'relevance',
+  'price_asc',
+  'price_desc',
+  'newest',
+];
+
+interface FilteredListingProps {
+  filters: DiscoverFilters;
+  onChange: (next: DiscoverFilters) => void;
+  facets: Facets | undefined;
+  categories: CategoryNode[];
+  /** Result count shown next to the sort, once known. */
+  total: number | undefined;
+  /** "Filtreleri temizle": what stays (Discover keeps the category, Search keeps the query text). */
+  cleared: (filters: DiscoverFilters) => DiscoverFilters;
+  /** Search lists the store cities as a filter; Discover filters by the chosen location instead. */
+  showCity?: boolean;
+  /** The grid, empty states and paging. */
+  children: React.ReactNode;
+}
+
+/**
+ * Trendyol-style product listing shared by Discover and Search: the filter column on the left from md up, a toolbar
+ * (result count, sort), removable chips for the active filters, and on phones the same filters in a full-screen sheet.
+ */
+export function FilteredListing({
+  filters,
+  onChange,
+  facets,
+  categories,
+  total,
+  cleared,
+  showCity,
+  children,
+}: FilteredListingProps) {
+  const { t } = useTranslation();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const active = activeFilterChips(filters, t);
+  const sidebar = (
+    <FilterSidebar
+      filters={filters}
+      facets={facets}
+      categories={categories}
+      onChange={onChange}
+      showCity={showCity}
+    />
+  );
+
+  return (
+    <>
+      <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)] md:gap-8">
+        <aside aria-label={t('search.filters')} className="hidden md:block">
+          <div className="sticky top-[136px] max-h-[calc(100vh-152px)] overflow-y-auto pr-2 [scrollbar-width:thin]">
+            {sidebar}
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              aria-haspopup="dialog"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-semibold text-ink-950 md:hidden"
+            >
+              <SlidersHorizontal className="size-4" aria-hidden />
+              {t('discover.filters.open')}
+              {active.length > 0 && ` · ${active.length}`}
+            </button>
+            {total !== undefined && (
+              <span className="text-sm text-ink-500" data-testid="listing-total">
+                {t('search.results', { count: total })}
+              </span>
+            )}
+            <label className="ml-auto flex items-center gap-2 text-sm text-ink-500">
+              <span className="sr-only md:not-sr-only">{t('search.sort')}</span>
+              <select
+                value={filters.sort ?? 'relevance'}
+                onChange={(e) =>
+                  onChange({
+                    ...filters,
+                    sort:
+                      e.target.value === 'relevance'
+                        ? undefined
+                        : (e.target.value as DiscoverFilters['sort']),
+                  })
+                }
+                className="h-9 rounded-full border border-ink-200 bg-ink-50 px-3 text-[13px] font-medium text-ink-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              >
+                {SORTS.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`search.sorts.${s}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {active.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2" data-active-filters>
+              {active.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => onChange(chip.remove(filters))}
+                  aria-label={t('discover.filters.remove', { label: chip.label })}
+                  className="inline-flex h-8 items-center gap-1 rounded-full bg-emerald-50 px-3 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                >
+                  <span className="first-letter:uppercase">{chip.label}</span>
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => onChange(cleared(filters))}
+                className="text-xs font-semibold text-ink-700 hover:underline"
+              >
+                {t('discover.filters.clearAll')}
+              </button>
+            </div>
+          )}
+
+          {children}
+        </div>
+      </div>
+
+      {sheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('search.filters')}
+          className="fixed inset-0 z-40 flex flex-col bg-ink-50 md:hidden"
+        >
+          <div className="flex h-14 shrink-0 items-center gap-2 border-b border-ink-200 px-4">
+            <h2 className="flex-1 text-[17px] font-semibold">{t('search.filters')}</h2>
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              aria-label={t('common.close')}
+              className="-mr-2 flex size-10 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4">{sidebar}</div>
+          <div className="shrink-0 border-t border-ink-200 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <Button block onClick={() => setSheetOpen(false)}>
+              {t('discover.filters.done')}
+              {total !== undefined && ` (${total})`}
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The listing filters a URL may carry; anything else (e.g. an old `?mountable=true`) is ignored. */
+export function pickFilters(query: ProductQuery): DiscoverFilters {
+  const { q, category, priceMin, priceMax, colour, material, style, city, has3d, sort } = query;
+  const price = (value: number | undefined) =>
+    value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined;
+  return {
+    q,
+    category,
+    priceMin: price(priceMin),
+    priceMax: price(priceMax),
+    colour,
+    material,
+    style,
+    city,
+    has3d,
+    sort,
+  };
+}
+
+interface ActiveFilterChip {
+  key: string;
+  label: string;
+  remove: (filters: DiscoverFilters) => DiscoverFilters;
+}
+
+/** One removable chip per active filter above the grid (the category and query text show elsewhere). */
+export function activeFilterChips(filters: DiscoverFilters, t: TFunction): ActiveFilterChip[] {
+  const chips: ActiveFilterChip[] = [];
+  const { priceMin: min, priceMax: max } = filters;
+  if (min !== undefined || max !== undefined)
+    chips.push({
+      key: 'price',
+      label:
+        min !== undefined && max !== undefined
+          ? t('discover.filters.price', { min, max })
+          : min !== undefined
+            ? t('discover.filters.priceFrom', { min })
+            : t('discover.filters.priceTo', { max }),
+      remove: (f) => ({ ...f, priceMin: undefined, priceMax: undefined }),
+    });
+  if (filters.city)
+    chips.push({ key: 'city', label: filters.city, remove: (f) => ({ ...f, city: undefined }) });
+  for (const field of ['colour', 'material', 'style'] as const)
+    for (const value of filters[field] ?? [])
+      chips.push({
+        key: `${field}:${value}`,
+        label: value,
+        remove: (f) => {
+          const rest = f[field]?.filter((v) => v !== value);
+          return { ...f, [field]: rest?.length ? rest : undefined };
+        },
+      });
+  if (filters.has3d)
+    chips.push({
+      key: 'has3d',
+      label: t('search.f.has3d'),
+      remove: (f) => ({ ...f, has3d: undefined }),
+    });
+  return chips;
+}

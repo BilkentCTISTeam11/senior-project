@@ -2874,7 +2874,12 @@
     "sortBy": "Sırala: {{sort}}",
     "apply": "Uygula",
     "history": "Geçmiş aramalar",
-    "popular": "Popüler aramalar"
+    "popular": "Popüler aramalar",
+    "resultsFor": "“{{q}}” için sonuçlar",
+    "searchFor": "“{{q}}” için ara",
+    "productsTitle": "Ürünler",
+    "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResults": "Sonuç bulunamadı."
   },
   "map": {
     "title": "Mağazalar",

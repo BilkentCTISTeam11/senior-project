@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('discover, search suggestions, search filters and map hide empty roots', async ({ page }) => {
   const tree = await (await page.request.get('/api/v1/categories')).json() as { name: string; productCount: number }[];
@@ -17,8 +17,7 @@ test('discover, search suggestions, search filters and map hide empty roots', as
   for (const node of empty) await expect(suggestions.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
   await page.goto('/search');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Filtre/ }).click();
-  const filters = page.getByRole('dialog', { name: /Filtre/ });
+  const filters = await openFilters(page);
   await expect(filters.getByRole('button', { name: 'Aydınlatma', exact: true })).toBeVisible();
   for (const node of empty) await expect(filters.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
   await page.goto('/map');
@@ -60,3 +59,12 @@ test('admin edits room-type chips and sees their compact count', async ({ page }
     await page.request.delete(`/api/v1/admin/categories/${id}`, { headers });
   }
 });
+
+/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+async function openFilters(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole('button', { name: /^Filtrele/ }).click();
+    return page.getByRole('dialog', { name: 'Filtreler' });
+  }
+  return page.getByRole('complementary', { name: 'Filtreler' });
+}

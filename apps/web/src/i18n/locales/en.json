@@ -2874,7 +2874,12 @@
     "sortBy": "Sort: {{sort}}",
     "apply": "Apply",
     "history": "Recent searches",
-    "popular": "Popular searches"
+    "popular": "Popular searches",
+    "resultsFor": "Results for “{{q}}”",
+    "searchFor": "Search for “{{q}}”",
+    "productsTitle": "Products",
+    "didYouMeanShort": "Did you mean:",
+    "noResults": "No results."
   },
   "map": {
     "title": "Stores",
