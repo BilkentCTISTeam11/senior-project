@@ -154,7 +154,7 @@ const recessField = () => host.querySelector('[aria-label="editor.spotRecess"]')
 describe('54-B recess field in the selection toolbar (CV2-04g S2)', () => {
   it('is hidden for an eligible recessed ceiling spot', () => {
     show([ceilingItem()], [recessed]);
-    expect(host.querySelector('[aria-label="editor.spotAngle"], input')).not.toBeNull();
+    expect(host.querySelector('[aria-label="editor.beamAngle"], input, select')).not.toBeNull();
     expect(recessField()).toBeNull();
   });
 

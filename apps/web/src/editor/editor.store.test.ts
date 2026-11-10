@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
-import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET, normaliseCurtainRails } from '@keyif/scene-engine';
+import { DAY_PRESET, DEFAULT_EXTERIOR, DEFAULT_SPOT_PRODUCT_ID, NIGHT_PRESET, normaliseCurtainRails } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { capturedReplaceRefusal, curtainsOnRail, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
 import { resolveOpeningProduct } from './openings';
@@ -872,6 +872,79 @@ describe('fixture light controls', () => {
     const before = useEditorStore.getState().past.length;
     store.setFixtureLight('lamp', { angle: null }); // clearing an already-absent angle is not an edit
     expect(useEditorStore.getState().past).toHaveLength(before);
+  });
+
+  it('CV2-20: writes the full beam (clamped 10..150) and removes the legacy half-angle in the same step', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { angle: 30 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(30);
+    store.setFixtureLight('lamp', { beam: 36 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'lamp', on: true, intensity: 1, beam: 36 });
+    store.setFixtureLight('lamp', { beam: 5 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBe(10);
+    store.setFixtureLight('lamp', { beam: 400 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBe(150);
+    store.setFixtureLight('lamp', { beam: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBeUndefined();
+    // A legacy angle stays writable on its own (no beam involved).
+    store.setFixtureLight('lamp', { angle: 25 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(25);
+  });
+
+  it('CV2-20: choosing the beam a legacy spot already shows (twice its half-angle) is no edit', () => {
+    const spotProduct: EditorProduct = { ...fixtureProduct, id: 'plain-spot', name: 'Spot', fixtureType: 'SPOT' };
+    reset({ ...fixtureScene, items: [{ ...fixtureScene.items[1]!, id: 'spot', productId: 'plain-spot' }] });
+    useEditorStore.setState({ products: { 'plain-spot': spotProduct } });
+    const store = useEditorStore.getState();
+    // No entry at all: the default half-angle 50 shows 100.
+    store.setFixtureLight('spot', { beam: 100 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    // A stored half-angle of 30 shows 60: tapping 60 keeps `angle` and adds no beam, no history step.
+    store.setFixtureLight('spot', { angle: 30 });
+    const past = useEditorStore.getState().past.length;
+    store.setFixtureLight('spot', { beam: 60 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, angle: 30 });
+    expect(useEditorStore.getState().past).toHaveLength(past);
+    // Any other beam is an edit and replaces the angle.
+    store.setFixtureLight('spot', { beam: 61 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, beam: 61 });
+  });
+
+  it('CV2-20: a beam the product would ignore is not written and the legacy angle stays (spec 6.5)', () => {
+    const spotProduct: EditorProduct = { ...fixtureProduct, id: DEFAULT_SPOT_PRODUCT_ID, name: 'Spot', fixtureType: 'SPOT' };
+    reset({
+      ...fixtureScene,
+      items: [{ ...fixtureScene.items[1]!, id: 'spot', productId: DEFAULT_SPOT_PRODUCT_ID }],
+    });
+    useEditorStore.setState({ products: { [DEFAULT_SPOT_PRODUCT_ID]: spotProduct } });
+    const store = useEditorStore.getState();
+    store.setFixtureLight('spot', { angle: 30 });
+    const past = useEditorStore.getState().past.length;
+    store.setFixtureLight('spot', { beam: 45 }); // the slim spot offers 24, 36, 60, 100
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, angle: 30 });
+    expect(useEditorStore.getState().past).toHaveLength(past); // refused: no edit, no history step
+    store.setFixtureLight('spot', { beam: 36 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, beam: 36 });
+  });
+
+  it('CV2-20: sets and clears an optic; CLEAR and null clear it; the same value twice is not an edit', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { optic: 'HONEYCOMB' });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBe('HONEYCOMB');
+    const before = useEditorStore.getState().past.length;
+    store.setFixtureLight('lamp', { optic: 'HONEYCOMB' });
+    expect(useEditorStore.getState().past).toHaveLength(before);
+    store.setFixtureLight('lamp', { optic: 'CLEAR' });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBeUndefined();
+    store.setFixtureLight('lamp', { optic: 'WASH' });
+    store.setFixtureLight('lamp', { optic: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBeUndefined();
+    const settled = useEditorStore.getState().past.length;
+    store.setFixtureLight('lamp', { optic: null, beam: null });
+    expect(useEditorStore.getState().past).toHaveLength(settled);
   });
 
   it('turns a slider drag into one undo entry from its pre-drag scene', () => {

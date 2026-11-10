@@ -33,7 +33,6 @@ import {
   RECESS_MAX_CUTOUTS,
   recessOf,
   type RecessCutout,
-  SPOT_DEFAULT_ANGLE_DEG,
   fixtureOn,
   wallMountPoint,
   wallsOf,
@@ -61,6 +60,7 @@ import { GroupToolbar } from '../GroupToolbar';
 import { GuestToolbarButtons } from '../GuestToolbarButtons';
 import { ToolbarButton } from './ToolbarButton';
 import { CurtainLayerChips } from './CurtainLayerChips';
+import { BeamAngleControl } from './BeamAngleControl';
 import { createSlideRig, type SlideRig } from './slidingProduct';
 import { useOpenFraction, useOpenProgress } from './useOpenProgress';
 import { applyCurtainPanels, openPanelBoxes } from './curtainPanels';
@@ -414,7 +414,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       )}
       {/* CV2-21c: the layer chips of a curtain on a layered rail (flag on). */}
       {isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }) && <CurtainLayerChips item={item} />}
-      {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+      {product.fixtureType === 'SPOT' && <BeamAngleControl item={item} scene={scene} />}
       {/* CV2-04g §4: a recessed ceiling spot's depth is a product property, so its per-item field is hidden. */}
       {product.fixtureType === 'SPOT' &&
         maxRecess({ ...product, anchor: item.anchor }) > 0 &&
@@ -622,68 +622,6 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
       />
       <span aria-hidden="true" className="text-xs">
         cm
-      </span>
-    </div>
-  );
-}
-
-function SpotAngleInput({ item, scene }: { item: PlacedItem; scene: SceneDocument | null }) {
-  const { t } = useTranslation();
-  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
-  const storedAngle =
-    scene?.lighting.fixtures?.find((f) => f.itemId === item.id)?.angle ?? SPOT_DEFAULT_ANGLE_DEG;
-  const [draft, setDraft] = useState(() => String(storedAngle));
-  const input = useRef<HTMLInputElement>(null);
-  const edited = useRef(false);
-
-  useEffect(() => {
-    if (document.activeElement !== input.current) setDraft(String(storedAngle));
-  }, [storedAngle]);
-
-  const commit = () => {
-    if (!edited.current) {
-      setDraft(String(storedAngle));
-      return;
-    }
-    edited.current = false;
-    const raw = draft.trim();
-    const degrees = raw ? Number(raw.replace(',', '.')) : NaN;
-    if (Number.isFinite(degrees)) setFixtureLight(item.id, { angle: degrees });
-    setDraft(String(storedAngle));
-  };
-
-  return (
-    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
-      <input
-        ref={input}
-        type="number"
-        inputMode="decimal"
-        step="any"
-        min={10}
-        max={90}
-        aria-label={t('editor.spotAngle')}
-        title={t('editor.spotAngle')}
-        value={draft}
-        onChange={(event) => {
-          edited.current = true;
-          setDraft(event.target.value);
-        }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            event.currentTarget.blur();
-          } else if (event.key === 'Escape') {
-            edited.current = false;
-            setDraft(String(storedAngle));
-            event.currentTarget.blur();
-          }
-        }}
-        className="w-11 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-      />
-      <span aria-hidden="true" className="text-xs">
-        °
       </span>
     </div>
   );

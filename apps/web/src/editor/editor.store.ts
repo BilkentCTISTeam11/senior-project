@@ -146,7 +146,8 @@ import {
   reprojectWallItems,
   repairDetachedWallItems,
   countedPlacements,
-  DEFAULT_SPOT_COLOR_TEMP,
+  defaultSpotStamps,
+  lightSpecOf,
   defaultSpotItemId,
   isDefaultSpot,
   applyCompositionLayout,
@@ -188,6 +189,7 @@ import {
 } from './runs';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
+import { withSpotStamp } from './spotStamp';
 import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
 import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
@@ -771,12 +773,16 @@ export interface EditorState {
   setFixtureLight: (
     itemId: string,
     patch: Omit<
-      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'recess'>>,
-      'colorTemp' | 'angle'
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'beam' | 'optic' | 'recess'>>,
+      'colorTemp' | 'angle' | 'beam' | 'optic'
     > & {
       colorTemp?: number | null;
       /** SPOT only; `null` clears the override back to the profile default. */
       angle?: number | null;
+      /** CV2-20, SPOT only: the FULL beam angle (10..150); `null` clears it. Writing it removes the legacy half-angle `angle`. */
+      beam?: number | null;
+      /** CV2-20, SPOT only: the accessory optic; `null` or `'CLEAR'` clears it (a stored CLEAR is never written). */
+      optic?: FixtureLight['optic'] | 'CLEAR' | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -3086,7 +3092,13 @@ function defaultSpotItems(
 }
 
 /** The scene with the default spots, their lighting entries and the design-wide switch added. */
-function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument {
+function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocument): SceneDocument {
+  // CV2-20: the entries come from `defaultSpotStamps`, the same function the layout's merge simulation reads.
+  const stamps = defaultSpotStamps(
+    room,
+    items.map((item) => [item.position.x, item.position.z] as const),
+    { productId: items[0]?.productId ?? '' },
+  );
   return {
     ...s,
     items: [...s.items, ...items],
@@ -3094,7 +3106,7 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument 
       ...s.lighting,
       fixtures: [
         ...(s.lighting.fixtures ?? []),
-        ...items.map((item) => ({ itemId: item.id, on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP })),
+        ...items.map((item, index) => ({ itemId: item.id, ...stamps[index]! })),
       ],
       defaultSpotIds: [...(s.lighting.defaultSpotIds ?? []), ...items.map((item) => item.id)],
       defaultSpotsOn: true,
@@ -4247,7 +4259,9 @@ const state: EditorState = {
         }
       }
     }
-    get().commit((s) => ({ ...s, items: [...s.items, item] }));
+    // CV2-20 (14.7): the placement snapshot (a beam only, and only when the product's own beam is not the legacy look).
+    const placedProduct = get().products[item.productId] ?? product;
+    get().commit((s) => withSpotStamp({ ...s, items: [...s.items, item] }, id, placedProduct).scene);
     set({
       ...selectionPatch({ item: id }),
       capturedNotice: null,
@@ -4412,7 +4426,12 @@ const state: EditorState = {
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);
     const before = get().scene;
-    get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
+    get().commit((s) =>
+      items.reduce(
+        (next, item) => withSpotStamp(next, item.id, bundleProducts[item.productId] ?? { id: item.productId, fixtureType: 'NONE' }).scene,
+        { ...s, items: [...s.items, ...items] },
+      ),
+    );
     // Review m3: nothing was added when the commit was refused.
     if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.surface.bundleRefused' };
     set(selectionPatch({ item: items[0]?.id ?? null }));
@@ -4428,7 +4447,16 @@ const state: EditorState = {
     // The product cache changes only now that the replacement is accepted (a refusal leaves it untouched).
     if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason)
       get().addProducts([product]);
-    get().commit(() => result.value);
+    // CV2-20 (14.7): the previous beam / optic stay while the new product takes them, otherwise they are dropped with a notice.
+    const stamped = withSpotStamp(
+      result.value,
+      itemId,
+      products[product.id] ?? product,
+      scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
+      target ? { id: target.productId } : undefined,
+    );
+    get().commit(() => stamped.scene);
+    if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },
   swapFamilyMember: (itemId, product, freshCurrent) => {
@@ -4470,10 +4498,14 @@ const state: EditorState = {
     // The variant sheet that started the swap closes with it on a phone (kept from before 60-A, when the phone sheet
     // covered the viewport; §7 Q1 keeps the close) and whenever a notice is raised (its undo must be visible). On md+ widths a silent swap keeps the sheet open so several options can be tried.
     // It is closed here and not through `openSheet(null)`, which would clear the notice.
-    const closeSheet = get().sheet === 'variant' && (notice !== null || !isWideViewport());
+    // CV2-20: when the swap also dropped a beam/optic the new product lacks, that notice stays; only a BLOCKING size notice replaces it
+    // (the collision is the more urgent news, and both carry the same one-tap undo).
+    const opticDropped = get().placementNotice === 'editor.opticNotAccepted';
+    const shown = notice === 'editor.family.sizeBlocked' ? notice : opticDropped ? 'editor.opticNotAccepted' : notice;
+    const closeSheet = get().sheet === 'variant' && (shown !== null || !isWideViewport());
     set({
       ...(closeSheet ? { sheet: null } : {}),
-      ...(notice ? { placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
+      ...(shown ? { placementNotice: shown, placementNoticeSeq: get().placementNoticeSeq + 1 } : {}),
     });
     return result;
   },
@@ -5425,6 +5457,21 @@ const state: EditorState = {
       if (patch.angle === null) delete next.angle;
       else if (patch.angle !== undefined && Number.isFinite(patch.angle))
         next.angle = Math.max(10, Math.min(90, patch.angle));
+      // CV2-20: the full beam wins over the legacy half-angle, so writing it removes `angle` (14.7). A beam the product would ignore
+      // (spec 6.5: not one of its beam options) is not written and the legacy `angle` stays, so the stored look keeps rendering.
+      if (patch.beam === null) delete next.beam;
+      else if (patch.beam !== undefined && Number.isFinite(patch.beam)) {
+        const beam = Math.max(10, Math.min(150, patch.beam));
+        const beamSpec = lightSpecOf(scene.items.find((candidate) => candidate.id === itemId)?.productId ?? '');
+        // The beam the toolbar and chips already SHOW for a legacy spot (twice its half-angle) is not an edit: nothing is written.
+        const shownLegacy = current?.beam === undefined && beam === Math.min(150, 2 * (current?.angle ?? 50));
+        if (!shownLegacy && (beamSpec === undefined || beamSpec.beamOptions.includes(beam))) {
+          next.beam = beam;
+          delete next.angle;
+        }
+      }
+      if (patch.optic === null || patch.optic === 'CLEAR') delete next.optic;
+      else if (patch.optic !== undefined) next.optic = patch.optic;
       // 54-B: a spot's depth into the ceiling slab; 0 clears it (flush, as before).
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
@@ -5442,11 +5489,15 @@ const state: EditorState = {
           current.intensity === next.intensity &&
           current.colorTemp === next.colorTemp &&
           current.angle === next.angle &&
+          current.beam === next.beam &&
+          current.optic === next.optic &&
           current.recess === next.recess
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
           next.angle === undefined &&
+          next.beam === undefined &&
+          next.optic === undefined &&
           next.recess === undefined;
       if (unchanged) return scene;
       const lighting = {
@@ -5517,7 +5568,7 @@ const state: EditorState = {
     const items = defaultSpotItems(room, scene, get().products, product, points);
     if (items.length === 0) return 0;
     get().addProducts([product]);
-    get().commit((s) => withDefaultSpots(s, items));
+    get().commit((s) => withDefaultSpots(s, items, room));
     return items.length;
   },
   applyNewRoomDefaults: ({ wall, floor, spots }) => {
@@ -5538,7 +5589,7 @@ const state: EditorState = {
       let next = s;
       if (wallRef) next = { ...next, defaultWall: wallRef, walls: [] };
       if (floorRef) next = { ...next, floor: floorRef };
-      return items.length > 0 ? withDefaultSpots(next, items) : next;
+      return items.length > 0 ? withDefaultSpots(next, items, room) : next;
     });
     return { wall: !!wallRef, floor: !!floorRef, spots: items.length };
   },
