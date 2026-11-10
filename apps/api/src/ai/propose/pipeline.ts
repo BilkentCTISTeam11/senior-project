@@ -30,6 +30,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
+import { arrangeSeating } from './seating-archetypes';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1220,6 +1221,12 @@ export class ProposalPipeline {
         const result = await this.ports.layout.run(layoutInput);
         return { solverInput: layoutInput, result, solveMs: this.clock.now() - started };
       };
+      // AI-27b: fix the seating group as one dimensioned archetype before placing the remaining items.
+      // A failed hard-rule check keeps the existing retarget/solver path. Do not re-target rigid seats individually.
+      if ((input.mode === 'PLACE_ONLY' && input.allowMoveManual) || (input.mode === 'FULL_ROOM' && brief?.roomType === 'LIVING')) {
+        const seating = await arrangeSeating(solverInput, timed);
+        if (seating) return { ...seating, retargeted: [], built };
+      }
       const plain = await timed(solverInput);
       // AI-16 A (rev 2 item 7): the seat-TV pair check on the translated relations of every solve (first, repair-merged, neutral),
       // in code, before the solver; `solveLayout` itself never rewrites a model field. Moved instances are never edited. With a

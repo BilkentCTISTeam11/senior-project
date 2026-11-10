@@ -18,6 +18,7 @@ import { ProposalResponseSchema } from './propose.types';
 import { serverZones } from './room-summary';
 import { roomCapacity } from './capacity';
 import { DEFAULT_OPTIONS, SOLVE_RESERVE_MS, type Clock, type PipelineOptions } from './stage-runner';
+import * as seatingPlacement from './seating-archetypes';
 
 /** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
 const withColours = <T extends { slots: unknown }>(brief: T): T => ({
@@ -98,6 +99,25 @@ function rig(responders: Partial<Record<string, Responder>>, options: Partial<Pi
 }
 
 const happy = (): Partial<Record<string, Responder>> => ({ brief: () => briefOut(), selection: selectionResponder(), relations: relationsResponder });
+
+describe('AI-27b pipeline archetype gate', () => {
+  it.each([
+    { mode: 'FULL_ROOM' as const, allowMoveManual: false, roomType: 'LIVING', enabled: true },
+    { mode: 'FULL_ROOM' as const, allowMoveManual: false, roomType: 'BEDROOM', enabled: false },
+    { mode: 'PLACE_ONLY' as const, allowMoveManual: true, roomType: 'LIVING', enabled: true },
+    { mode: 'PLACE_ONLY' as const, allowMoveManual: false, roomType: 'LIVING', enabled: false },
+  ])('$mode/$roomType/move=$allowMoveManual: enabled=$enabled, fallback stays functional', async ({ mode, allowMoveManual, roomType, enabled }) => {
+    const spy = vi.spyOn(seatingPlacement, 'arrangeSeating').mockResolvedValue(null);
+    try {
+      const r = rig({ ...happy(), brief: () => briefOut({ roomType }) });
+      const sofa = r.world.product('kanepe', 0);
+      const pinned = mode === 'PLACE_ONLY' ? [{ id: sofa.id, categorySlug: 'kanepe', candidate: toCandidate(sofa) }] : [];
+      const out = await r.pipeline.run(r.input({ mode, allowMoveManual, pinned }));
+      expect(out.scene.items.length).toBeGreaterThan(0);
+      expect(spy.mock.calls.length > 0).toBe(enabled);
+    } finally { spy.mockRestore(); }
+  });
+});
 
 describe('ProposalPipeline FULL_ROOM', () => {
   it('produces a valid scene within the band, using only ids from the candidate set', async () => {

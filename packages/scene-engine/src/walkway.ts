@@ -28,7 +28,7 @@ function openingPoint(polygon: readonly Vec2[], o: RoomOpening, inset: number): 
  * the original behaviour exactly.
  */
 export interface WalkwayGrid {
-  /** True when there is nothing to check (no door, or no other opening). */
+  /** True when there is no door, or neither another opening nor an interior-depth target. */
   readonly trivial: boolean;
   /** Fresh copy of the obstacle-free walkable mask (1 = a disc of the walkway width fits). */
   freeMask(): Uint8Array;
@@ -42,11 +42,13 @@ export function createWalkwayGrid(
   polygon: readonly Vec2[],
   openings: readonly RoomOpening[],
   width: number,
+  /** Also require entry into the room, even when there is no second opening (AI-27b). Opt-in; existing solves are unchanged. */
+  interiorDepthM?: number,
 ): WalkwayGrid {
   const doors = openings.filter((o) => o.type === 'DOOR');
   const entrance = doors[0];
   const targets = entrance ? openings.filter((o) => o.id !== entrance.id) : [];
-  const trivial = !entrance || targets.length === 0;
+  const trivial = !entrance || (targets.length === 0 && interiorDepthM === undefined);
   const r = width / 2;
   const bb = aabbOf(polygon);
   const cols = Math.max(1, Math.ceil((bb.maxX - bb.minX) / CELL));
@@ -141,7 +143,7 @@ export function createWalkwayGrid(
       const p = openingPoint(polygon, entrance!, r);
       return p ? nearestWalkable(p) : null;
     })();
-    if (start === null) return targets.map((t) => t.id); // entrance itself is blocked
+    if (start === null) return [...targets.map((t) => t.id), ...(interiorDepthM === undefined ? [] : [entrance!.id])];
 
     const seen = new Uint8Array(cols * rows);
     const queue = new Int32Array(cols * rows);
@@ -174,6 +176,15 @@ export function createWalkwayGrid(
       const p = openingPoint(polygon, t, r);
       const c = p ? nearestWalkable(p) : null;
       if (c === null || !seen[c]) blocked.push(t.id);
+    }
+    if (interiorDepthM !== undefined) {
+      const wall = wallsOf(polygon)[entrance!.wallIndex]!;
+      const reachesInterior = queue.subarray(0, tail).some((k) => {
+        const i = k % cols, j = (k - i) / cols;
+        const x = bb.minX + (i + 0.5) * CELL, z = bb.minZ + (j + 0.5) * CELL;
+        return (x - wall.start[0]) * wall.inwardNormal[0] + (z - wall.start[1]) * wall.inwardNormal[1] >= interiorDepthM;
+      });
+      if (!reachesInterior) blocked.push(entrance!.id);
     }
     return blocked;
   };
