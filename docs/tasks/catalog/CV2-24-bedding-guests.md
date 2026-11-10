@@ -229,8 +229,9 @@ Split of the work:
 - **Origin** is bottom-centre of the bbox.
 - **Orientation contract** (66-D): a bed faces +Z, the headboard is at −Z, and the foot is the +Z end of the bed bbox.
 - **Depth contract** (shared with 66-D; spots are computed from the bed **bbox**, not from a mattress box):
-  - pillow head edge at `bbox.zmin + BED_HEAD_ZONE_OFFSET`, with `BED_HEAD_ZONE_OFFSET` = 0.10. The constant is defined once, in the scene-engine bedding layer
-    table (66-D), and cited here;
+  - pillow head edge at `bbox.zmin + BED_HEAD_ZONE_OFFSET`, with `BED_HEAD_ZONE_OFFSET` = 0.10. The constant is exported once from scene-engine next to the
+    bedding layer table (66-D spec §5 item 11), and cited here. The spots apply on every soft host whose guest list includes the bedding category,
+    `cocuk-karyolasi` included;
   - duvet and bedspread foot edge at `bbox.zmax`;
   - B1 beds guarantee it (§4.1): footboard `bbox.zmax − z1 ≤ 0.01`, and headboard depth `hb = z0 − bbox.zmin` in [0.04, 0.08]. So the pillow head edge lies
     2-6 cm inside the mattress head end;
@@ -446,7 +447,6 @@ Release dependencies:
   - dragging a bedding item to another bed does not re-pick its size;
   - a pillow fitted down (2'li → 1 adet) is not restored to 2'li when the bed is later widened;
   - an ABO bed with a non-standard orientation, or a thick headboard or footboard, gets wrong spots (§4);
-  - `cocuk-karyolasi` has no category spots in v1; it uses the free-spot search, unless 66-D adds spots for it;
   - on ABO beds the 0.45 × H plane is approximate, and a bbox wider than mattress + 6 cm can make the pick choose a wider member;
   - beds above 1.3 m take no guests;
   - dressed ABO beds clip (§4.5).
@@ -559,4 +559,4 @@ None open. The 2026-11-10 answers are in §0a. The exact prices come later (Q5).
 | R-b | Pick semantics: duvet and bedspread match width; pillow and throw fit down only, never upsize; fit checked on both host axes | §5 R1 |
 | optional | Step 2 stacks on W0b; pillow gap "6 cm on a 190 bed" | §7, §4.2 |
 | 66-D (rev 6) | GLB bbox = receipt footprint within 1 mm; `addBundle` untouched (disjoint offsets); soft-host-only hosts; orientation contract asserted in B1, ABO exceptions documented; shared-validation merge dependency; v1 limits (no re-pick on drag, no upsize restore) | §4, §4.1, §4.2, §4.3, §4.4.4, §5, §8 |
-| 66-D (rev 7) | Shared depth contract (`BED_HEAD_ZONE_OFFSET` 0.10, foot edge at `bbox.zmax`, B1 footboard ≤ 0.01, hb 0.04-0.08); bbox-based set offsets; bed × family disjointness test; `cocuk-karyolasi` and thick-board limits; stale §12 labels fixed | §4, §4.1, §4.2, §4.3, §4.4.4, §5 |
+| 66-D (rev 7) | Shared depth contract (`BED_HEAD_ZONE_OFFSET` 0.10, foot edge at `bbox.zmax`, B1 footboard ≤ 0.01, hb 0.04-0.08); bbox-based set offsets; bed × family disjointness test; thick-board limit; `cocuk-karyolasi` gets category spots (66-D §5 item 11); stale §12 labels fixed | §4, §4.1, §4.2, §4.3, §4.4.4, §5 |
