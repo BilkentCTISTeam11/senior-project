@@ -9,6 +9,8 @@ import { FloorPlanView } from './FloorPlanView';
 import { isSlidingDoor } from './openings';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
+// P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
+vi.mock('./PlanHomeStairs', () => ({ PlanHomeStairs: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // CV2-16g1b-0: the editor plan draws no quarter arc for a door whose fitted product slides (FloorPlanSvg, the list thumbnail, keeps it).

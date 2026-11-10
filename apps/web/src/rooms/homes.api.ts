@@ -81,12 +81,14 @@ export const homeKey = (id: string) => ['homes', id] as const;
 export const useHomes = (enabled = true) =>
   useQuery({ queryKey: homesListKey, queryFn: () => api<HomeSummary[]>('/homes'), staleTime: 60_000, enabled });
 
-export const useHome = (id: string | undefined, enabled = true) =>
+/** `options.retry: false` (P3-6i, the room editor): a failed read means "no home data", never a retry storm. */
+export const useHome = (id: string | undefined, enabled = true, options: { retry?: false } = {}) =>
   useQuery({
     queryKey: homeKey(id ?? ''),
     queryFn: () => api<HomeDetail>(`/homes/${id}`),
     enabled: Boolean(id) && enabled,
     staleTime: 60_000,
+    ...options,
   });
 
 /** Renames the home; a stale `baseUpdatedAt` answers 409 HOME_CHANGED (see `handleHomeChanged`). */

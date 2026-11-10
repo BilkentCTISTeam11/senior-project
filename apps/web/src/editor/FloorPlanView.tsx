@@ -18,6 +18,7 @@ import {
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
 import { labelPoint } from './polygonLabel';
+import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
@@ -154,6 +155,8 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* P3-6i: the home's stairs, read-only and not hit-testable. */}
+        <PlanHomeStairs />
         {room.ceilingAreas.map((dropped) => {
           const outline = ceilingAreaOutline(dropped);
           // A polygon's label sits at a point inside it, a rectangle's at its centre.

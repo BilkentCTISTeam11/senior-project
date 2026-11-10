@@ -87,3 +87,16 @@ it('a refresh with the same polygon is a no-op for the scene’s curtain rails (
   await refreshRoom(new QueryClient(), 'r');
   expect(useEditorStore.getState().scene!.curtainRails).toBe(rails);
 });
+
+it('P3-6i: a refresh invalidates the room\'s home query (its stairs follow the saved room), and only for a room in a home', async () => {
+  const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ceilingHeight: 3, floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]] });
+  const qc = new QueryClient();
+  const invalidate = vi.spyOn(qc, 'invalidateQueries');
+  vi.mocked(api).mockResolvedValue({ id: 'r', homeId: 'h1', spaceId: 's1', updatedAt: 'new', document: room });
+  await refreshRoom(qc, 'r');
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
+  invalidate.mockClear();
+  vi.mocked(api).mockResolvedValue({ id: 'r', homeId: null, spaceId: null, updatedAt: 'new', document: room });
+  await refreshRoom(qc, 'r');
+  expect(invalidate).not.toHaveBeenCalled();
+});
