@@ -76,7 +76,8 @@ function roleIn(type: GroupType, d: Described, isAnchor: boolean): GroupRole | u
   switch (type) {
     case 'seating':
       if (d.slug === 'sehpa') return 'coffee';
-      if (SEATING_MEMBERS.has(d.slug)) return 'armchair';
+      // A second sofa takes a seat of the main sofa's group (the L or facing seat around its coffee table).
+      if (SEATING_MEMBERS.has(d.slug) || SOFAS.has(d.slug)) return 'armchair';
       if (d.isFocal) return 'focal';
       if (d.slug === 'yan-sehpa') return 'side';
       return undefined;
@@ -97,7 +98,7 @@ const KIND_ROLES: Readonly<Record<GroupType, readonly GroupRole[]>> = Object.fre
 });
 
 /**
- * Groups of a room (spec E9c.1). Anchors: every sofa (else the largest armchair), dining/meeting table, bed and desk. Members
+ * Groups of a room (spec E9c.1). Anchors: the largest sofa (else the largest armchair), dining/meeting table, bed and desk. Members
  * come first from relation edges in either direction (an item referencing the anchor, the anchor referencing it, or an edge to
  * a member), then from the kind tables into the group whose anchor has the largest footprint among the compatible ones, then
  * the smaller id (S3); a desk chair prefers a desk, a pendant a dining table. An item is in at most one group. Deterministic and
@@ -131,9 +132,11 @@ export function detectGroups(
   const floor = (d: Described) => d.entity.anchor === 'FLOOR';
   const bySize = (a: Described, b: Described) =>
     b.area - a.area > 1e-12 ? 1 : a.area - b.area > 1e-12 ? -1 : lexical(a.entity.id, b.entity.id);
-  const sofas = all.filter((d) => floor(d) && SOFAS.has(d.slug));
+  // Rearrange review (2026-11-10): one seating group per room, anchored by the largest sofa; every other sofa was an empty group
+  // of its own and floated anywhere (a second sofa facing a wall). The others are its seats (`roleIn`).
+  const sofas = all.filter((d) => floor(d) && SOFAS.has(d.slug)).sort(bySize);
   const seatingAnchors = sofas.length
-    ? sofas
+    ? sofas.slice(0, 1)
     : all
         .filter((d) => floor(d) && ARMCHAIRS.has(d.slug))
         .sort(bySize)

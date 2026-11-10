@@ -132,6 +132,9 @@ export const VIEWING_BAND = Object.freeze({ minM: 1.5, maxM: 3.5, toleranceM: 0.
  */
 export const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
 
+/** Extra clearance of a ring seat wider than its coffee-table end (`pairGeometry`). */
+const RING_CLEAR_M = 0.05;
+
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4, flank: 5 };
 
@@ -422,6 +425,7 @@ function groupDefaults(
       .map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
   ];
   const groups = detectGroups(entities, input.products, relations.items);
+  const isFocalId = (id: string) => describe(id)?.kinds.includes('focal') === true;
   const modelRelations = new Map(relations.items.map((r) => [r.item, r]));
   const zonePolygon = (id: string | undefined) =>
     id === undefined ? undefined : relations.zones.find((z) => z.id === id)?.polygon;
@@ -436,6 +440,21 @@ function groupDefaults(
     const anchorInfo = describe(group.anchor);
     if (!anchorInfo) continue;
     const coffee = group.members.find((m) => m.role === 'coffee')?.id;
+    // Rearrange review (2026-11-10): a sofa with a coffee table, centred on a zone and facing a placed TV unit, turned diagonal to
+    // the TV from the zone centre and its group with it. Like a member (`zoneCentreYields`) it keeps only the zone and takes the
+    // square viewing pair (E9b `front` at `viewGap`); a lone seat keeps the AI-14 aim.
+    const tv = anchor?.facing;
+    if (
+      options.zoneCentreYields && anchor && group.type === 'seating' && coffee !== undefined && anchorInfo.anchor === 'FLOOR' &&
+      anchor.centeredOn?.type === 'zone' && !hasPositionalBesideZone(anchor) && !anchor.pair &&
+      tv !== undefined && isFocalId(tv) && describe(tv)?.anchor === 'FLOOR' && hasPositionalField(out.get(tv))
+    ) {
+      anchor.zone ??= anchor.centeredOn.zoneId;
+      delete anchor.centeredOn;
+      anchor.relaxedZone = true;
+      anchor.pair = { rule: 'front', target: tv, offsetM: PAIR_OFFSETS.viewGap + anchorInfo.dims.depth / 2 };
+      waitFor(anchor, tv);
+    }
     // Sides of the bed the model already gave a `beside` item.
     const takenSides = new Set(
       relations.items.flatMap((r) => (r.beside?.itemId === group.anchor ? [r.beside.side] : [])),
@@ -460,7 +479,13 @@ function groupDefaults(
       // inside the living zone) keep the default; the sampler then searches the member's own zone first.
       const memberZone = zonePolygon(zoneOf(modelRelations.get(member.id)));
       const anchorZone = zonePolygon(zoneOf(modelRelations.get(group.anchor)));
-      if (memberZone && anchorZone && !zonesOverlap(memberZone, anchorZone)) continue;
+      // Rearrange review (2026-11-10): not a seating member that faces its own group (a second sofa facing the coffee table or the
+      // TV): the model put it in the group, and its zone floated it across the room.
+      const facesGroup =
+        group.type === 'seating' &&
+        e.facing !== undefined &&
+        (e.facing === group.anchor || group.members.some((m) => m.id === e.facing));
+      if (memberZone && anchorZone && !zonesOverlap(memberZone, anchorZone) && !facesGroup) continue;
       const zoneOnly =
         options.zoneCentreYields &&
         e.centeredOn?.type === 'zone' &&
@@ -473,6 +498,23 @@ function groupDefaults(
         coffee !== undefined &&
         e.beside?.itemId === group.anchor &&
         [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every((v) => v === undefined);
+      // Rearrange review (2026-11-10): a seating rug `under` its group's seats but not its coffee table (the sofa alone, as the
+      // model often says) lay centred under the sofa; it lies under the coffee table too, so it reaches in front of the seats.
+      if (
+        group.type === 'seating' && member.role === 'rug' && coffee !== undefined && e.under !== undefined && !e.under.includes(coffee) &&
+        e.under.every((id) => id === group.anchor || group.members.some((m) => m.id === id))
+      ) {
+        e.under = [...e.under, coffee];
+        continue;
+      }
+      // Same review: a seat of the group the model turned to the TV (E9b `front` pair, then a diagonal flank) takes its place
+      // around the coffee table instead and faces it, square to the sofa (an L or facing seat).
+      const focalSeat =
+        group.type === 'seating' &&
+        member.role === 'armchair' &&
+        coffee !== undefined &&
+        e.pair?.rule === 'front' &&
+        isFocalId(e.pair.target);
       // AI-18 F3: set before the positional `continue` below, so a model-positioned armchair (`beside` a side table) gets it too.
       if (member.role === 'armchair' && coffee !== undefined && e.facing === undefined) e.notAwayFrom = coffee;
       if (hasPositionalField(e) && !seatChain && !zoneOnly && !seatingPose) continue;
@@ -481,6 +523,7 @@ function groupDefaults(
       // table, and deliberate (S-E9c-2).
       if (
         e.pair &&
+        !focalSeat &&
         !(e.pair.rule === 'front' && e.pair.target !== group.anchor && member.role === 'coffee')
       )
         continue;
@@ -489,6 +532,15 @@ function groupDefaults(
         if (zoneOnly && e.centeredOn?.type === 'zone') {
           e.zone ??= e.centeredOn.zoneId;
           delete e.centeredOn;
+          e.relaxedZone = true;
+        }
+        // Rearrange review (2026-11-10): the sofa's own zone wins; another zone of its coffee table or rug pulled it off the sofa.
+        const anchorZoneId = zoneOf(modelRelations.get(group.anchor));
+        if (
+          group.type === 'seating' && (member.role === 'coffee' || member.role === 'rug') &&
+          e.zone !== undefined && anchorZoneId !== undefined && e.zone !== anchorZoneId
+        ) {
+          delete e.zone;
           e.relaxedZone = true;
         }
         e.groupDefault = true;
@@ -513,7 +565,8 @@ function groupDefaults(
             target: coffee,
             offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2,
           };
-          e.facing ??= coffee;
+          // Facing the TV from a ring point turned the seat diagonal; it faces the coffee table, square to it.
+          if (e.facing === undefined || isFocalId(e.facing)) e.facing = coffee;
           waitFor(e, coffee);
           break;
         case 'rug':
@@ -670,6 +723,11 @@ export function pairGeometry(
   // An armchair around a coffee table (`ring`) takes the ends first, so the sofa side and the side across stay open; seats
   // around a table (`seat`) take the long sides first.
   if (pair.rule === 'ring') for (const side of short) points.push(side.origin);
+  // Rearrange review (2026-11-10): a seat wider than an end and its gaps (a second sofa in an L) also tries that end shifted
+  // along it, so it clears the sofa's front corner instead of tilting off square.
+  const shift = own.width / 2 - Math.max(...short.map((s) => s.half)) - PAIR_OFFSETS.coffeeGap + RING_CLEAR_M;
+  if (pair.rule === 'ring' && shift > 0)
+    for (const side of short) points.push(at(side.origin, side.along, -shift, side.along, 0), at(side.origin, side.along, shift, side.along, 0));
   along(long, 0);
   if (pair.rule !== 'ring') for (const side of short) points.push(side.origin);
   // Half-pitch fill on the long sides.
