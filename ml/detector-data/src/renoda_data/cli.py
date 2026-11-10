@@ -36,6 +36,11 @@ def parser():
     refuse = commands.add_parser('refuse')
     refuse.add_argument('code')
     refuse.add_argument('--teachers', default='dino,owl')
+    pending = commands.add_parser('add-pending')
+    pending.add_argument('code')
+    pending.add_argument('--tag', choices=('era7',), required=True)
+    pending.add_argument('--teachers', default='dino,owl')
+    pending.add_argument('--dry-run', action='store_true')
     review = commands.add_parser('review')
     review.add_argument('code')
     review.add_argument('--port', type=int, default=8765)
@@ -124,6 +129,10 @@ def execute(args):
             if args.command == 'prelabel':
                 from .pipeline import prelabel
                 return prelabel(private, args.code, config, args.teachers.split(','))
+            if args.command == 'add-pending':
+                from .pending import add_pending_command
+                return add_pending_command(private, args.code, config, args.tag,
+                                           args.teachers.split(','), args.dry_run)
             if args.command == 'refuse':
                 from .pipeline import refuse
                 return refuse(private, args.code, config, args.teachers.split(','))
@@ -153,7 +162,7 @@ def main(argv=None):
     except Exception as error:
         # Never print exception values, tracebacks, arrays or pixels.
         result = {'stage': args.command + '_failed', 'error_type': type(error).__name__}
-        if str(error) in ('PipelineBusy', 'ReviewLocked', 'UnreadableExport'):
+        if str(error) in ('PipelineBusy', 'ReviewLocked', 'UnreadableExport', 'RevisionConflict'):
             result['error'] = str(error)
         print(json.dumps(result), file=sys.stderr)
         return 3 if isinstance(error, PrivacyError) else 1

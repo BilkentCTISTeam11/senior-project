@@ -95,7 +95,8 @@ def infer(name, processor, model, image, config, device):
     return detections
 
 
-def run_teacher(private, root, name, config, models):
+def run_teacher(private, root, name, config, models, *, output=None, frame_ids=None):
+    """Run one teacher over the home's frames; `output`/`frame_ids` let callers keep the home's files untouched."""
     device = choose_device(torch)
     print(json.dumps({'stage': 'loading', 'teacher': name, 'device': device}), flush=True)
     path = models / name
@@ -131,11 +132,11 @@ def run_teacher(private, root, name, config, models):
 
     run(synthetic)
     manifest = private.read_json(root / 'frames.json')
-    output_path = private.path(root / f'teacher-{name}.json')
+    output_path = private.path(output or root / f'teacher-{name}.json')
     # A fresh run avoids silently reusing predictions from a different model revision.
     state = {'teacher': name, 'device': device, 'precision': str(dtype), 'frames': {},
              'timings_s': [], 'classes': config['classes']}
-    frames = manifest['frames']
+    frames = [f for f in manifest['frames'] if frame_ids is None or f['id'] in frame_ids]
     total = len(frames)
     for frame in frames:
         if frame['id'] in state['frames']:
