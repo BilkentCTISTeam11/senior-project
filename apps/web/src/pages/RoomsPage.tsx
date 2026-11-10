@@ -12,7 +12,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
+import { COMPOSE_PARAM_MAX, decodeComposeDraft } from '@keyif/scene-schema';
 import { fetchProductsBatch } from '../editor/editor.api';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
@@ -53,6 +53,13 @@ function composeSearch(value: unknown, place: string): string {
   return `${place.includes('?') ? '&' : '?'}compose=${encodeURIComponent(value)}`;
 }
 
+/** MOD-FIX-01 E: the module count of a valid `compose` draft next to `place` (same cap as `composeSearch`), else null. */
+function composeModuleCount(value: string | null, place: string): number | null {
+  if (!place || !value || value.length > COMPOSE_PARAM_MAX) return null;
+  const decoded = decodeComposeDraft(value);
+  return decoded.ok ? decoded.draft.m.length : null;
+}
+
 /** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */
 export function RoomsPage() {
   const { t, i18n } = useTranslation();
@@ -60,6 +67,9 @@ export function RoomsPage() {
   const location = useLocation();
   const place = placementSearch(new URLSearchParams(location.search).get('place') ?? (location.state as { placeProductId?: string } | null)?.placeProductId);
   const editorSearch = place + composeSearch(new URLSearchParams(location.search).get('compose'), place);
+  // MOD-FIX-01 E: a configurator hand-off names the sofa and its module count; anything else keeps the product banner.
+  const composeCount = composeModuleCount(new URLSearchParams(location.search).get('compose'), place);
+  const composeName = (location.state as { composeName?: unknown } | null)?.composeName;
   const [productName, setProductName] = useState('');
   useEffect(() => {
     let active = true;
@@ -147,7 +157,7 @@ export function RoomsPage() {
 
   return (
     <section className="space-y-4">
-      {place && <Alert><div className="flex items-center justify-between gap-3"><span>{t('placement.choose', { name: productName || t('placement.product') })}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
+      {place && <Alert><div className="flex items-center justify-between gap-3"><span>{composeCount !== null ? t('placement.chooseComposition', { name: typeof composeName === 'string' && composeName ? t('placement.systemSofa', { system: composeName }) : t('placement.sofa'), count: composeCount }) : t('placement.choose', { name: productName || t('placement.product') })}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t('rooms.list.title')}</h1>
