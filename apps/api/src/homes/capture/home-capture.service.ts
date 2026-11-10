@@ -1,12 +1,13 @@
-import { BadRequestException, ConflictException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { seedStairParams } from '@keyif/scene-engine';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { ConnectionSource, Prisma, type HomeLevel } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService, type RoomView } from '../../rooms/rooms.service';
 import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
-import { HomesService, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
+import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
 import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
-import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, unorderedPair, type LevelLike } from './home-capture.rules';
+import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,6 +35,8 @@ const homeNotFound = () => new NotFoundException({ code: 'HOME_NOT_FOUND', messa
  */
 @Injectable()
 export class HomeCaptureService {
+  private readonly logger = new Logger(HomeCaptureService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly homes: HomesService,
@@ -281,6 +284,10 @@ export class HomeCaptureService {
         if (create.length > 0) await tx.homeConnection.createMany({ data: create });
       }
 
+      // 3b. P3-6i i3: seed the params of CAPTURE stairs (kept or just inserted); never fails the layout.
+      const stairPairs = new Set(desired.filter((d) => d.kind === 'STAIR').map((d) => unorderedPair(d.spaceAId, d.spaceBId)));
+      if (stairPairs.size > 0) await this.seedStairs(tx, homeId, levels, stairPairs);
+
       // 4. Capture levels left without a live space go; a level the user added is never deleted here (R6).
       const live = new Set((await tx.homeSpace.findMany({ where: { homeId, ...LIVE_SPACE }, select: { levelId: true } })).map((s) => s.levelId));
       const doomed = levels.filter((l) => l.captureManaged && !live.has(l.id));
@@ -297,6 +304,48 @@ export class HomeCaptureService {
 
       return { ...(await this.homes.get(userId, homeId, tx)), skipped };
     });
+  }
+
+  /**
+   * P3-6i i3 (Rev 2 "Seeding"): for every CAPTURE STAIR row between the layout's stair pairs, re-reads the home's spaces
+   * (placement, level, elevation) and the two rooms' geometry in the same shapes GET /homes/:id returns, computes the
+   * engine's `seedStairParams` and writes the params only when they differ from the stored ones (clearing to null when
+   * there is no seed any more; a CAPTURE row only ever holds a seed, because a PATCH makes it a USER row). USER rows are
+   * not read. Runs inside a savepoint: any failure rolls it back, is logged without geometry and leaves the layout alone.
+   */
+  private async seedStairs(tx: Tx, homeId: string, levels: readonly HomeLevel[], pairs: ReadonlySet<string>): Promise<void> {
+    await tx.$executeRaw`SAVEPOINT stair_seed`;
+    try {
+      const rows = (
+        await tx.homeConnection.findMany({
+          where: { homeId, source: ConnectionSource.CAPTURE, kind: 'STAIR' },
+          select: { id: true, spaceAId: true, spaceBId: true, params: true },
+        })
+      ).filter((r) => r.spaceBId !== null && pairs.has(unorderedPair(r.spaceAId, r.spaceBId)));
+      if (rows.length > 0) {
+        const spaces = await tx.homeSpace.findMany({
+          where: { homeId, ...LIVE_SPACE },
+          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
+        });
+        // Only the stairs' own rooms are read; the other spaces matter by level and elevation alone (floor mismatch check).
+        const ends = new Set(rows.flatMap((r) => [r.spaceAId, r.spaceBId!]));
+        const geometry = await roomGeometries(tx, spaces.filter((s) => ends.has(s.id)).map((s) => s.room.id));
+        const input = {
+          levels: levels.map((l) => ({ id: l.id, sortOrder: l.sortOrder, elevation: l.elevation })),
+          spaces: spaces.map((s) => homeSpaceView(s, ends.has(s.id) ? (geometry.get(s.room.id) ?? null) : null)),
+        };
+        for (const row of rows) {
+          const change = stairSeedUpdate(row.params, seedStairParams(input, { spaceAId: row.spaceAId, spaceBId: row.spaceBId! }));
+          if (change) await tx.homeConnection.update({ where: { id: row.id }, data: { params: change.params === null ? Prisma.DbNull : (change.params as Prisma.InputJsonValue) } });
+        }
+      }
+      await tx.$executeRaw`RELEASE SAVEPOINT stair_seed`;
+    } catch (error) {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT stair_seed`;
+      // Error class and code only: messages of database errors can quote values, and no geometry belongs in a log.
+      const kind = error instanceof Prisma.PrismaClientKnownRequestError ? `${error.name} ${error.code}` : error instanceof Error ? error.name : typeof error;
+      this.logger.warn(`Stair seeding skipped for home ${homeId}: ${kind}`);
+    }
   }
 
   // ───────────────────────── shared ─────────────────────────

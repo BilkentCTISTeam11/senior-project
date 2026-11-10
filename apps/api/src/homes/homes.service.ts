@@ -22,6 +22,7 @@ import {
   ConnectionSource,
   type HomeConnection,
   type HomeLevel,
+  type HomeSpace,
   Prisma,
   type RoomType,
   type SpaceKind,
@@ -158,6 +159,37 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
     });
     return [r.id, parsed.success ? parsed.data : null];
   }));
+}
+
+/** The view of one live space with its room geometry (null = unreadable document); shared with the capture layout's stair seeding. */
+export function homeSpaceView(
+  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed'> & {
+    room: { id: string; name: string; ceilingHeight: number };
+  },
+  doc: RoomGeometry | null,
+): HomeSpaceView {
+  return {
+    id: s.id,
+    levelId: s.levelId,
+    kind: s.kind,
+    roomType: s.roomType,
+    x: s.x,
+    z: s.z,
+    rotationY: s.rotationY,
+    elevation: s.elevation,
+    placed: s.placed,
+    room: {
+      id: s.room.id,
+      name: s.room.name,
+      floorPolygon: doc?.floorPolygon ?? [],
+      ceilingHeight: s.room.ceilingHeight,
+      openings: doc?.openings ?? [],
+      structureOpenings: doc?.structureOpenings ?? [],
+      structures: doc?.structures ?? [],
+      raisedAreas: doc?.raisedAreas ?? [],
+      invalid: doc === null,
+    },
+  };
 }
 
 /**
@@ -368,31 +400,7 @@ export class HomesService {
       name: home.name ?? spaces[0]?.room.name ?? '',
       customName: home.name,
       levels: home.levels.map(levelView),
-      spaces: spaces.map((s) => {
-        const doc = geometry.get(s.room.id) ?? null;
-        return {
-          id: s.id,
-          levelId: s.levelId,
-          kind: s.kind,
-          roomType: s.roomType,
-          x: s.x,
-          z: s.z,
-          rotationY: s.rotationY,
-          elevation: s.elevation,
-          placed: s.placed,
-          room: {
-            id: s.room.id,
-            name: s.room.name,
-            floorPolygon: doc?.floorPolygon ?? [],
-            ceilingHeight: s.room.ceilingHeight,
-            openings: doc?.openings ?? [],
-            structureOpenings: doc?.structureOpenings ?? [],
-            structures: doc?.structures ?? [],
-            raisedAreas: doc?.raisedAreas ?? [],
-            invalid: doc === null,
-          },
-        };
-      }),
+      spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
       createdAt: home.createdAt.toISOString(),
       updatedAt: home.updatedAt.toISOString(),

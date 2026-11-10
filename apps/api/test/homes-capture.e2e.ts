@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { spaceToHome, StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
 /** P3-2a multi-room capture API (docs/tasks/mobile/P3-2-multi-room-capture.md §5, §8.2). */
+const stairParamsOk = (p: unknown) => StairParamsSchema.safeParse(p).success;
+
 describe('homes capture', () => {
   let t: TestApp;
   const users: string[] = [];
@@ -403,6 +405,96 @@ describe('homes capture', () => {
     // A layout without the stair does not remove the USER stair either.
     const without = (await layout(u, homeId, { ...desired, connections: [] }).expect(200)).body;
     expect(without.connections.filter((x: { kind: string }) => x.kind === 'STAIR')).toHaveLength(1);
+  });
+
+  /**
+   * P3-6i i3: a ground-floor stair hall (the lower space, 2.4 x 4 m: a U fits), a second ground room and a large upper room on
+   * the level above; the layout's stair joins them. `lowerElevation` and `lowerX` are layout inputs.
+   */
+  async function seededStairHome(u: User, o: { lowerElevation?: number; lowerX?: number; lowerPolygon?: number[][] } = {}) {
+    const ka = randomUUID();
+    const kb = randomUUID();
+    const k3 = randomUUID();
+    const hall = await save(u, body({ captureKey: ka, name: 'Hol', homeName: 'Evim', floorPolygon: o.lowerPolygon ?? [[0, 0], [2.4, 0], [2.4, 4], [0, 4]] }));
+    await save(u, body({ captureKey: kb, name: 'Mutfak', homeId: hall.homeId, roomType: 'KITCHEN' }));
+    const upper = await save(u, body({ captureKey: k3, homeId: hall.homeId, levelElevation: 2.8, levelName: '1. kat', kind: 'STAIR_HALL', roomType: null, name: 'Merdiven', floorPolygon: [[0, 0], [8, 0], [8, 8], [0, 8]] }));
+    const desired = (lowerX = o.lowerX ?? 0) => ({
+      levels: [{ elevation: 0, name: 'Zemin kat' }, { elevation: 2.8, name: '1. kat' }],
+      spaces: [place(ka, { x: lowerX, z: 0, elevation: o.lowerElevation ?? 0 }), place(kb, { x: 10, z: 0 }), place(k3, { levelElevation: 2.8, x: -2, z: -2 })],
+      connections: [{ kind: 'STAIR', a: { captureKey: k3 }, b: { captureKey: ka } }],
+    });
+    return { homeId: hall.homeId, hall, upper, desired };
+  }
+  const stairOf = (h: { connections: { kind: string }[] }) => h.connections.find((x) => x.kind === 'STAIR') as unknown as { id: string; source: string; params: { version: number; type: string } | null };
+  const connectionRow = (id: string) => t.prisma.homeConnection.findUniqueOrThrow({ where: { id } });
+
+  it('P3-6i i3: the first layout seeds a CAPTURE stair from the hall shape; GET /homes/:id shows the same params', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u);
+    const res = (await layout(u, homeId, desired()).expect(200)).body;
+    expect(res.skipped).toEqual([]);
+    const stair = stairOf(res);
+    expect(stair.source).toBe('CAPTURE');
+    expect(stair.params).not.toBeNull();
+    expect(stair.params!.type).toBe('U'); // 2.4 x 4 m: a = 1.67 tries U first
+    expect(stairParamsOk(stair.params)).toBe(true);
+    expect(stairOf(await home(u, homeId)).params).toEqual(stair.params);
+  });
+
+  it('P3-6i i3: an unchanged re-layout does not touch the connection row (updatedAt, params)', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u);
+    const stair = stairOf((await layout(u, homeId, desired()).expect(200)).body);
+    const before = await connectionRow(stair.id);
+    expect(before.params).not.toBeNull();
+    await layout(u, homeId, desired()).expect(200);
+    const after = await connectionRow(stair.id);
+    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+    expect(after.params).toEqual(before.params);
+  });
+
+  it('P3-6i i3: a re-layout after the hall moved re-seeds the same CAPTURE stair', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u);
+    const first = stairOf((await layout(u, homeId, desired()).expect(200)).body);
+    const before = await connectionRow(first.id);
+    const moved = stairOf((await layout(u, homeId, desired(0.5)).expect(200)).body);
+    expect(moved.id).toBe(first.id);
+    expect(moved.params).not.toBeNull();
+    expect(moved.params).not.toEqual(first.params);
+    expect((await connectionRow(first.id)).updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+  });
+
+  it('P3-6i i3: a stair the user PATCHed (USER) keeps its params through later layouts', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u);
+    const stair = stairOf((await layout(u, homeId, desired()).expect(200)).body);
+    const params = { version: 2, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    await t.http().patch(`${api}/homes/${homeId}/connections/${stair.id}`).set(bearer(u.accessToken)).send({ params }).expect(200);
+    const again = (await layout(u, homeId, desired(0.5)).expect(200)).body;
+    expect(again.skipped).toEqual([{ kind: 'connection', ref: 'connections[0]', code: 'USER_EDITED' }]);
+    expect(stairOf(again)).toMatchObject({ id: stair.id, source: 'USER', params });
+  });
+
+  it('P3-6i i3: a hall 1 m below its level gets no seed', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u, { lowerElevation: -1 });
+    const res = (await layout(u, homeId, desired()).expect(200)).body;
+    expect(stairOf(res)).toMatchObject({ source: 'CAPTURE', params: null });
+    // Control: the same home with the hall only 0.1 m off its level (below the 0.25 m mismatch threshold) is seeded.
+    const near = await seededStairHome(u, { lowerElevation: -0.1 });
+    expect(stairOf((await layout(u, near.homeId, near.desired()).expect(200)).body).params).not.toBeNull();
+  });
+
+  it('P3-6i i3: an old v1 PATCH on a seeded v2 row is refused with 409 STAIR_VERSION_DOWNGRADE', async () => {
+    const u = await user();
+    const { homeId, desired } = await seededStairHome(u);
+    const stair = stairOf((await layout(u, homeId, desired()).expect(200)).body);
+    expect(stair.params!.version).toBeGreaterThanOrEqual(2);
+    const v1 = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    const res = await t.http().patch(`${api}/homes/${homeId}/connections/${stair.id}`).set(bearer(u.accessToken)).send({ params: v1 }).expect(409);
+    expect(res.body.code).toBe('STAIR_VERSION_DOWNGRADE');
+    expect((await connectionRow(stair.id)).source).toBe('CAPTURE');
   });
 
   it('P3-6 R7: a layout stair between spaces at the same floor height is skipped with STAIR_FLOOR_HEIGHT', async () => {

@@ -1,6 +1,6 @@
 import { rotateY, spaceToHome } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { capturePlacement, connectionKey, diffConnections, matchLevel, rankByElevation } from './home-capture.rules';
+import { capturePlacement, connectionKey, diffConnections, matchLevel, rankByElevation, canonicalJson, stairSeedUpdate } from './home-capture.rules';
 
 const level = (id: string, elevation: number, sortOrder: number) => ({ id, elevation, sortOrder });
 
@@ -107,5 +107,32 @@ describe('connection diff (§5.3 step 3)', () => {
 
   it('an empty body removes every capture connection', () => {
     expect(diffConnections([{ id: 'x', ...c('DOOR', 's1', 'o1', 's2', 'o2') }], [])).toEqual({ keep: [], remove: ['x'], insert: [] });
+  });
+});
+
+describe('stairSeedUpdate (P3-6i i3 write rule)', () => {
+  const seed = { version: 1, type: 'STRAIGHT', origin: [2, 4], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+
+  it('canonicalJson ignores key order at every depth but not array order', () => {
+    expect(canonicalJson({ b: 1, a: { d: 1, c: [1, 2] } })).toBe(canonicalJson({ a: { c: [1, 2], d: 1 }, b: 1 }));
+    expect(canonicalJson({ a: [1, 2] })).not.toBe(canonicalJson({ a: [2, 1] }));
+  });
+
+  it('writes nothing when the stored JSON equals the seed, whatever the key order or null/undefined form', () => {
+    expect(stairSeedUpdate({ treadDepth: 0.25, riserCount: 14, width: 0.9, direction: 0, origin: [2, 4], type: 'STRAIGHT', version: 1 }, seed)).toBeNull();
+    expect(stairSeedUpdate(null, null)).toBeNull();
+    expect(stairSeedUpdate(undefined, null)).toBeNull();
+  });
+
+  it('writes the seed when it is new or differs, and null to clear a previous seed', () => {
+    expect(stairSeedUpdate(null, seed)).toEqual({ params: seed });
+    expect(stairSeedUpdate({ ...seed, width: 1 }, seed)).toEqual({ params: seed });
+    expect(stairSeedUpdate(seed, null)).toEqual({ params: null });
+  });
+
+  it('a seed that fails stairParamsIssue or the byte limit counts as no seed', () => {
+    expect(stairSeedUpdate(null, { ...seed, width: 9 })).toBeNull();
+    expect(stairSeedUpdate(seed, { ...seed, width: 9 })).toEqual({ params: null });
+    expect(stairSeedUpdate(null, { ...seed, pad: 'x'.repeat(5000) })).toBeNull();
   });
 });

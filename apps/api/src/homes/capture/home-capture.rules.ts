@@ -1,4 +1,5 @@
 import { compensateOriginShift } from '@keyif/scene-schema';
+import { CONNECTION_PARAMS_MAX_BYTES, stairParamsIssue } from '../homes.rules';
 
 /**
  * Pure rules of the multi-room capture endpoints (docs/tasks/mobile/P3-2-multi-room-capture.md §5.2-§5.4).
@@ -108,4 +109,28 @@ export function diffConnections<D extends ConnectionShape>(
     insert.push(d);
   }
   return { keep: [...kept.values()], remove, insert };
+}
+
+/** JSON text with object keys sorted at every depth: Postgres `jsonb` does not keep key order, so stored and fresh params compare by this. */
+export function canonicalJson(value: unknown): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sort)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sort(x)]))
+        : v;
+  return JSON.stringify(sort(value));
+}
+
+/**
+ * P3-6i i3: what a capture layout writes into a CAPTURE stair row after seeding. A seed that a PATCH would refuse (invalid
+ * params or over `CONNECTION_PARAMS_MAX_BYTES`) counts as no seed. Returns null when nothing must be written (stored and
+ * seed are the same JSON), else `{ params }` where `params: null` clears a previous seed.
+ */
+export function stairSeedUpdate(stored: unknown, seed: unknown): { params: Record<string, unknown> | null } | null {
+  const usable =
+    seed !== null && seed !== undefined && Buffer.byteLength(JSON.stringify(seed), 'utf8') <= CONNECTION_PARAMS_MAX_BYTES && stairParamsIssue(seed) === null;
+  const next = usable ? (seed as Record<string, unknown>) : null;
+  const before = stored === undefined ? null : stored;
+  return canonicalJson(before) === canonicalJson(next) ? null : { params: next };
 }
