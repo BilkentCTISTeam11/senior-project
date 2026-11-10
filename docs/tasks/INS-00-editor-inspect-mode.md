@@ -1,210 +1,350 @@
-# INS-00: product inspect mode in the 3D editor
+# INS-00: product inspect mode in the 3D editor (rev 2)
 
 Owner, 2026-11-10: "orbitten bağımsız 3d'de ürünü başka açıdan görebilme" — while working on a placed product, look at
 that product from another angle without losing the room camera. Web editor (desktop and phone browsers) and the
 phone app's editor WebView. View only: no API, schema, scene or undo change.
 
-Branch `feat/editor-inspect-mode` from `origin/main` 7e86d9a3. Line numbers below were read from that commit
-and from PR #104 (`origin/feature/editor-mobile-gestures`); they are not run. Re-read them before each step.
+Branch `feat/editor-inspect-mode` from `origin/main` 7e86d9a3. Line numbers were read from that commit and from PR #104
+(`origin/feature/editor-mobile-gestures`); they are not run. Re-read them before each step.
 
-## 1. Owner decisions
+Rev 2 (2026-11-10) folds in the 16 required items of the architect review of rev 1 (aa2f7285), plus the optional ones
+listed in section 9. Where rev 1 and rev 2 differ, rev 2 holds.
 
-2026-11-10 (this task):
+## 1. Decisions
+
+Owner, 2026-11-10:
 - D1. Order: "Önce İncele modu, sonra sürüklerken bakma". INS-1 to INS-5 (inspect mode) ship first. INS-6 (peek while
   dragging) is built only after the owner has tried inspect mode on the phone and confirms it.
 - D2. Inside inspect mode the item cannot be dragged or moved by touch or mouse. It is view only. The toolbar's 15°
   rotate, variant/material and replace keep working.
-- D3. Inspect mode ends only through the × pill, back (Android hardware back via the WebView bridge, Esc on desktop;
-  browser history back is optional, see INS-5) or an automatic exit (section 3.4). A tap or click on empty space does
-  NOT exit.
+- D3. Inspect mode ends only through the × pill, back (the app's hardware back via the WebView bridge, Esc on desktop;
+  browser history back is optional, INS-5) or the automatic exits of 3.4. A tap or click on empty space does NOT exit.
 - D4. No two-finger twist. No picture-in-picture view.
 
-Still valid from `docs/tasks/catalog/CV2-13-mobile-editor-gestures.md` (owner answers 2026-10-28):
+Owner answers still valid from `docs/tasks/catalog/CV2-13-mobile-editor-gestures.md` (2026-10-28):
 - Two-finger twist to rotate an item: no.
 - An item moves only when it is already selected and the finger moved past a small slop.
 - Page zoom (pinch and double-tap) is locked inside the editor only.
 - Landscape is supported in the editor.
 - A local Playwright WebKit download for gesture tests is allowed.
 
-## 2. Dependency: PR #104 (task 65)
+Architect decisions for v1 (review of rev 1):
+- A1. Editors only: the İncele button is hidden for viewers (read-only designs). Viewer inspect is a later task.
+- A2. `TOP_DOWN` (the orthographic 2D view): the İncele button is hidden in v1. `FLOOR_PLAN` (the SVG plan) is out of
+  scope; it has no item toolbar.
+- A3. Duplicate exits inspect mode (the selection moves to the copy).
+- A4. Inspect cannot start while `aiPhase !== 'idle'`, and it exits when `aiPhase` changes.
+- A5. Run modules and structures (`RunPartsLayer`) get no occluder fade in v1.
 
-INS-5 and INS-6 build on PR #104 `feature/editor-mobile-gestures` (task 65: page zoom lock and touch arbitration),
-which is not yet on `main`. Before INS-5, merge `main` into this branch after #104 merges, or rebase. INS-1 to INS-4 do
-not touch the files below and may start before #104 merges.
+## 2. Dependency on PR #104 (task 65) and step order
 
-Files from #104 that this task uses (paths on that branch):
+PR #104 `feature/editor-mobile-gestures` (page zoom lock and touch arbitration) is not on `main` yet. It edits
+`CameraRig.tsx`, `PlacedItemMesh.tsx` (`onTouchDown`, `finishTouch`) and `RoomShell.tsx`, the same places as INS-3 to
+INS-5.
+
+- INS-1 (pure math) and INS-2 (store) are built on `main`, on this branch.
+- INS-3, INS-4 and INS-5 build on #104. Either wait until #104 merges and merge `main` in, or stack this branch on
+  `origin/feature/editor-mobile-gestures` and rebase when it merges. Decide at INS-3 and say which in the commit.
+- INS-6 needs #104 too and the owner's go (D1).
+
+#104 files used, by path on that branch:
 - `apps/web/src/editor/three/touchArbitration.ts` — pure state machine (`touchDown`, `touchMove`, `touchUp`,
   `touchCancel`, `touchSecondFinger`; `DRAG_SLOP_PX` 6, `TAP_SLOP_PX` 10).
 - `apps/web/src/editor/three/touchGesture.ts` — window-capture pointer tracker (`isMultiTouchGesture`, `isTouchDown`,
   `onSecondFinger`).
 - `apps/web/src/editor/three/SecondFingerCancel.tsx` — `cancelTouchDrag`, `handOverToCamera` (B3).
-- `apps/web/src/editor/three/CameraRig.tsx` — the second-finger hand-over and pinch zoom about the finger centre
+- `apps/web/src/editor/three/CameraRig.tsx` — the second-finger hand-over and `applyPinchZoom` re-centring
   (`pinchZoom.ts`).
-- `apps/web/src/editor/useEditorGestureLock.ts` — page zoom and double-tap lock (makes a double-tap on the canvas safe).
-- `docs/tasks/65-mobile-touch-and-zoom.md` — rules B1 to B5. This task must not change any of them except as stated in
-  INS-6, which needs the owner's go (D1).
+- `apps/web/src/editor/three/PlacedItemMesh.tsx` — `onPointerDown`/`onTouchDown`, `holdOrbitWhileDown`, `finishTouch`.
+- `apps/web/src/editor/useEditorGestureLock.ts` — page zoom and double-tap lock.
+- `docs/tasks/65-mobile-touch-and-zoom.md` — rules B1 to B5. Nothing here changes them except INS-6, which needs the
+  owner's go.
 
 ## 3. Behaviour
 
 ### 3.1 Enter
-- Toolbar button "İncele" / "Inspect" in the item toolbar (`SelectionToolbar`, `three/PlacedItemMesh.tsx:311`), next
-  to rotate. Icon: eye. `aria-pressed` reflects the state. It is also shown for locked modular members (view only).
-- Phone: double-tap on the selected item (two one-finger taps on the same selected item within 300 ms and 10 px,
-  each lifting before the drag slop). It must not move the item, run a snap or zoom the page.
-- Desktop: double-click on the selected item, or the `F` key while an item is selected and focus is not in an input.
-- From `TOP_DOWN`, `ELEVATION` or `FLOOR_PLAN` the camera switches to `ORBIT` for the duration; the previous mode is
-  restored on exit. Not available in `WALKTHROUGH` (the button is hidden there).
+- Single items: an "İncele" / "Inspect" button in the item toolbar (`SelectionToolbar`, `three/PlacedItemMesh.tsx:311`),
+  next to rotate. Icon: eye. `aria-pressed`, `aria-keyshortcuts="F"`.
+- Modular members: the button is in `GroupToolbar.tsx`. The inspect target is the whole composition: the union box of
+  its members, built as in 3.5. A locked CV3 run module (the #104 `holdCameraLocked` / `selectLocked` path) may be
+  inspected. Inspect is view only, so the lock is not touched, and the toolbar keeps its locked notices.
+- Phone: double-tap on the selected item (3.7).
+- Desktop: double-click on the selected item (3.7), or `F` with no modifier key while an item is selected and focus is
+  not in an input, textarea, select or contenteditable.
+- Not offered when:
+  - the viewer is not an editor (A1);
+  - the mode is `TOP_DOWN` (A2) or `WALKTHROUGH`;
+  - `aiPhase !== 'idle'` (A4).
+- Camera modes: from `ORBIT`, `DOLLHOUSE`, `TOP_3D` or `ELEVATION` the camera switches to `ORBIT` for the duration.
+  The switch is owned by inspect mode and is not an exit trigger (3.4).
+  - The `[mode, elevationWall, bounds]` effect in CameraRig (~`:388`) runs `frame('reset')` on the switch. That must
+    be suppressed while the inspect flight runs, or it races the flight.
+  - On exit the saved mode is restored, and the saved pose is applied instead of a reset frame.
+  - The `modularCameraPose` save/restore mechanism may be generalised to carry this (e.g. a `pendingCameraPose`
+    applied by the next rig mount or mode effect).
+- Focus moves to the × pill on enter. A polite announcement goes through the existing `announceShell` live region
+  ("İnceleme: <ürün adı>").
 
 ### 3.2 In inspect mode
 - The camera flies to frame the item (existing transition; instant when `prefers-reduced-motion`). The orbit target
-  is the centre of the item's world bounding box.
-- Phone: one finger anywhere on the canvas orbits around the item. A pinch zooms within the item limits (3.5). Pan is off.
+  is the item's box centre `c` (3.5).
+- Phone: one finger anywhere on the canvas orbits around the item. A pinch zooms within the inspect limits. Pan is off.
+  #104's `applyPinchZoom` re-centring is skipped while inspecting, so the target stays `c`.
 - Desktop: left-drag orbits, wheel or two-finger trackpad scroll zooms, right/middle-drag pan is off.
-- Keyboard: ←/→ azimuth 15°, ↑/↓ polar 10°, `+`/`-` zoom one step, Esc exits.
-- No select, drag, hover-select or surface pick on the canvas (D2). The item toolbar stays. Rotate 15°, variant,
-  material and replace work, and the camera target follows the item if its box changes. Duplicate, delete and the
-  dimensions fields stay too. Delete exits (3.4).
-- A × pill at the top centre, "İncelemeden çık" / "Exit inspect", min 44×44 px hit area, in a safe area.
-- A W×D×H label (cm, from the item's world box) under the pill.
-- A polite live region announces "İnceleme: <ürün adı>" on enter and "İnceleme kapandı" on exit.
+- Zoom plumbing: `zoomBy`, `publishZoomLimits` and `controlDistanceLimits` use the inspect limits while inspecting.
+  So the zoom buttons (`cameraRequest` `zoomIn`/`zoomOut`) step within them and grey out at their ends. A
+  `cameraRequest` of `reset` or `focus` exits inspect first, then does its usual frame.
+- Keyboard (3.6): ←/→ azimuth 15°, ↑/↓ polar 10°, `+`/`-` one zoom step, Esc exits.
+- The canvas is not interactive (D2, D3), through one gate (3.5a). The selection outline stays.
+- The item toolbar stays. Rotate 15°, variant, material and replace keep working; the target and fit follow the new
+  box (3.5). Delete and duplicate exit (3.4).
+- A × pill at the top centre, "İncelemeden çık" / "Exit inspect", hit area at least 44×44 px, inside the safe area.
+- A W×D×H label under the pill, in cm, from the item's own dimensions (the product size, or the item's custom size
+  where it has one), not from the mesh.
 
 ### 3.3 Exit (D3)
-× pill, Esc, the app's back (`host/back`), or optionally browser back. The camera eases back to the exact
-pre-inspect pose and camera mode (instant with reduced motion). A tap on empty space does nothing in inspect mode.
+× pill, Esc, the app's back (`host/back`), or optionally browser back. Focus returns to the İncele button if it still
+exists. The camera eases back to the saved pose and mode (instant with reduced motion). The pose is exact to 1e-3 m
+and 1e-3 rad when the saved mode uses the same perspective camera: `ORBIT`, `DOLLHOUSE`, `TOP_3D`, `ELEVATION`. A tap
+on empty space does nothing.
 
-### 3.4 Automatic exit
-The inspected item is removed (delete, undo, redo, remote update, design switch); the selection moves to another
-item; the camera mode changes; walkthrough, the modular configurator or the lighting sheet opens. The variant,
-material, dimensions and catalogue-replace sheets do not exit.
+### 3.4 Automatic exit: one reconciler
+A single store subscriber (INS-2) clears `inspect` whenever any of these becomes true:
+- the item (or the composition) is no longer in the scene: delete, undo, redo, design or room switch;
+- `selectedId !== inspect.itemId`, including duplicate (A3);
+- `cameraMode === 'WALKTHROUGH'`;
+- `modularSheet` is set (3.4a);
+- `sheet` is not in the allow-list `{ null, 'variant', 'catalog' }`. `catalog` is for replace; INS-2 confirms that the
+  replace flow opens it and nothing else;
+- `aiPhase !== 'idle'` (A4).
+
+The inspect-owned switch to `ORBIT` is not a trigger. A user's camera-mode change during inspect exits, and the new
+mode wins: the saved pose is not applied.
+
+3.4a. When the modular configurator sheet opens during inspect, the Viewport unmounts (MOD-3 §3.4). The reconciler
+writes `inspect.returnPose` as `modularCameraPose` (not the live inspect pose) and restores the return mode, so
+closing the configurator brings back the pre-inspect view.
 
 ### 3.5 Camera math (pure, INS-1)
-- `box` = the world `Box3` of the rendered item group (rotation and scale included), `c` = its centre, `r` =
-  `|size| / 2`.
-- Effective half angle `a = min(vfov, hfov) / 2`. Start distance `d0 = 1.25 · r / sin(a)`.
-- Zoom limits: `min = max(1.1 · r, 0.25 m)`, `max = min(3 · d0, 1.5 · roomSpan)`, and `max >= d0`. The rig's
-  `MIN_DISTANCE` (1.2 m, `CameraRig.tsx:30`) does not apply while inspecting.
-- Near plane: `clamp(0.05 · (d − r), 0.01, 0.1)` while inspecting. It is updated when the distance changes and
-  restored on exit.
-- Start azimuth = the current camera azimuth around `c`. Start polar 60°. A wall item starts on its wall normal. A
-  corner item (two walls within 0.3 m of its box) starts on the bisector into the room.
-- Polar / azimuth limits by anchor:
-  - floor and surface items: polar 15° to 85°; camera `y >= 0.05 m`;
-  - ceiling items: polar 95° to 165° (looking up);
-  - wall items: polar 20° to 160°, azimuth within ±80° of the wall's inward normal.
-- Walls and ceiling: cut-away, not collision. A wall fades when the segment camera→`c` crosses its plane inside the
-  wall's extent. The ceiling slab is hidden for ceiling items and whenever the camera is above `ceilingHeight`.
-- Restore: the existing transition to `returnPose`. Stop the damping glide first, as `frame()` does today
-  (`CameraRig.tsx:256`).
+- Box: built from the item's `geometricSize(product)` (or the item's custom size), position and rotation, as an
+  oriented box turned into a world AABB. A composition uses the union of its members. Not
+  `Box3.setFromObject(group)`, which includes helpers, outlines and glow. Boxes are cached on enter and recomputed on
+  a scene change.
+- `c` = box centre. Camera near plane stays 0.05 (`Viewport.tsx:272`, far 200); there is no dynamic near-plane change.
+- Visible window: the fit uses the canvas area left after the bottom sheet at its current snap, the item toolbar and
+  the × pill and label. Reuse `lightingVisibleWindow` / `sheetSnap` (CameraRig) for the sheet part.
+  - The pose re-fits when the sheet snap changes, unless the user has orbited or zoomed since the last fit (same rule
+    as the 60-C lighting frame).
+- Fit: the start distance `d0` is the smallest distance at which all 8 projected box corners lie inside the visible
+  window, with the camera at the start angles and an off-centre shift so `c` projects to the window centre. Solve it
+  numerically (bisection) on the projected box, not a bounding sphere.
+  - "Fills" means `max(projected box width, projected box height) / shorter side of the visible window`. The target
+    is 55 %, and the acceptance band is 45–65 %.
+- Zoom limits:
+  - `min = max(r + 2 · near, 0.25 m)`, where `r` is the half diagonal of the box and `near` = 0.05;
+  - `max = min(3 · d0, 1.5 · roomSpan)`, and never below `d0`.
+- Start angles per anchor:
+  - floor and surface items: polar 60°, azimuth = the current camera azimuth around `c`, or the bisector into the
+    room for a corner item (two walls within 0.3 m of its box);
+  - ceiling items: polar 120° (looking up), azimuth carried over;
+  - wall items: polar 80°, azimuth on the wall's inward normal.
+- Polar clamp:
+  - floor and surface items: min 15°; ceiling items: min 95°; wall items: min 20°;
+  - max for every anchor: `min(anchorMax, acos((0.05 − c.y) / d))`, so the camera stays at least 0.05 m above the
+    floor at the current distance `d`. `anchorMax` is 85° (floor/surface), 165° (ceiling) and 160° (wall).
+  - The max is recomputed in `onChange` as `d` changes.
+- Wall azimuth: OrbitControls `minAzimuthAngle`/`maxAzimuthAngle` set to the wall's inward normal ± 80°. INS-1
+  converts these into OrbitControls' frame: azimuth measured from +Z towards +X, and the wrap at ±π handled.
+- Restore: stop the damping glide (as `frame()` does, `CameraRig.tsx:256`), then the existing transition to
+  `returnPose`. Keep `enterPose`/`exitPose` as pure functions so pose save/restore is unit-tested without a canvas.
 
-### 3.6 Visual treatment (INS-4)
-- The inspected item is fully opaque, with a subtle outline or the existing selection highlight.
-- Occluders are other items whose world box is hit by any of 5 rays from the camera: one to `c` and four to the box
-  corners projected towards the camera. They fade to 0.15 opacity with `depthWrite` off and do not cast shadows.
-  The test is recomputed only when the camera moves. It uses box tests, not mesh raycasts.
-- All other items: 0.6 opacity is optional. Decide during INS-4 on the phone; default is no dim.
-- Item materials are already cloned per instance (`PlacedItemMesh.tsx:~897`), so fading one chair must not fade an
-  identical one. Set `transparent` on the faded materials once on enter (no per-frame `needsUpdate`) and restore
-  every material property on exit.
+### 3.5a Canvas gate
+One value, `canvasInteractive = editable && !inspect`, computed once and passed down or read through one selector.
+Every canvas pointer path checks it:
+- `Viewport` `onPointerMissed` (deselect);
+- `PlacedItemMesh` hover, select and drag (3.7 for the touch order);
+- `DraggableOpening`, `CapturedObjectsMesh`, `SunHandle`;
+- `RoomShell` `structureDown`, shell, wall, floor and ceiling selection, and the surface picker;
+- `RunPartsLayer` and `ConfiguredItemMesh`.
+
+The gate never removes the selection outline of the inspected item.
+
+### 3.6 Keyboard (`apps/web/src/editor/editorShortcuts.ts`)
+Order of the inspect handlers:
+1. "Esc closes the open sheet" (existing) runs first.
+2. Inspect: Esc exits; ←/→/↑/↓ orbit; `+`/`-` zoom.
+3. `GROUP_NUDGE_KEYS` and "Esc deselects" (existing) run after, and do nothing while inspecting.
+
+The arrows are skipped when focus is inside a toolbar, a `radiogroup` or a `slider`, where they already move focus or
+values. `F` enters only with no modifier key.
+
+### 3.7 Touch and mouse order in `PlacedItemMesh` (on #104)
+- The D2 guard is the very first statement of #104's `onPointerDown` / `onTouchDown`: while inspecting, return before
+  `touchDown()`, `holdOrbitWhileDown`, `setPointerCapture` or any store write. The camera keeps the gesture.
+  `finishTouch('select')` is gated the same way.
+- Phone double-tap enters inspect only when all of these hold:
+  - two `touchUp` lifts on the same selected item, each within `TAP_SLOP_PX` of its own down point;
+  - the second lift within 300 ms of the first and within 10 px of it;
+  - no multi-touch at any point (`isMultiTouchGesture()` resets the counter).
+
+  It is a pure `doubleTap` effect in `touchArbitration.ts`. Both taps leave the item's position unchanged, and no
+  snap runs (#104 B2 already guarantees this for a tap on the selected item).
+- Desktop double-click on the selected item enters inspect and leaves position and undo stack unchanged. A mouse
+  down/up with no movement must not run `moveItem(..., { snap: true })`; verify, and fix in INS-5 if it does. A
+  double-click on an unselected item only selects it; it does not enter.
+
+### 3.8 Visual treatment (INS-4)
+- Walls: while inspecting, the segment test replaces `nextWallVisibility` inside RoomShell's existing
+  `wallVisibility` computation (`RoomShell.tsx:~1074`), so there is still a single writer. A wall fades when the
+  segment camera→`c` crosses its plane inside the wall's extent.
+  - The wall the inspected item is mounted on (wall anchor, `wallIndex`) or recessed in is never cut away.
+  - The ceiling is not hidden for ceiling items. The normal camera-height ceiling fade still applies.
+- The inspected item: its fade alpha is forced to 1. `itemFadeAlpha` (`three/shellFade.ts:33`) has a floor of
+  `CEILING_ITEM_GHOST` for ceiling items and follows its wall's fade for wall items; both are overridden for the
+  inspected item.
+- Occluders:
+  - One inspect controller `useFrame`, at a priority between `SHELL_FADE_PRIORITY − 0.5` and 0, computes the occluder
+    set: other items whose cached box is hit by any of 5 rays from the camera (to `c` and to 4 projected box corners).
+    It runs only when the camera moved.
+  - Hysteresis: an item enters the set when hit and leaves it only after 2 consecutive frames clear, so the set does
+    not flicker at box edges.
+  - Each item applies `min(wall/ceiling alpha, occluder alpha)` through the existing `applyItemFade` (occluder alpha
+    0.15).
+  - `castShadow` is unchanged.
+  - Glass and other originally transparent materials are restored exactly (opacity, `transparent`, `depthWrite`, via
+    the `itemOpacity`/`itemTransparent`/`itemDepthWrite` userData that `applyItemFade` already keeps).
+- `RunPartsLayer` and structures are not faded in v1 (A5).
 
 ## 4. Steps
 
-Each step has its own commit, an architect review of this spec before INS-1, and code and web reviewers after each
-step.
+Each step gets its own commit, with code and web reviewers after each step. Rev 2 goes back to the architect before
+INS-1.
 
-### INS-1: camera math module
-- Scope: pure functions (no React, no store) for 3.5. They cover the fit distance, zoom limits, near plane, start
-  pose (azimuth carry-over, wall normal, corner bisector), clamps by anchor and the segment-versus-wall-quad cut-away
-  test.
+### INS-1: camera math module (on main)
+- Scope: pure functions for 3.5:
+  - box from size, position and rotation, and the composition union;
+  - visible-window fit by projected box (bisection) and the "fills" measure;
+  - zoom limits;
+  - start angles per anchor, with the corner bisector;
+  - polar max with the floor clamp; wall azimuth limits in the OrbitControls frame, including the wrap;
+  - the segment-versus-wall-quad test, with the own-wall exclusion;
+  - pure `enterPose` / `exitPose` helpers.
 - Files: new `apps/web/src/editor/three/inspectCamera.ts`, `inspectCamera.test.ts`.
-- Acceptance: for a cushion 0.45×0.45×0.15 m, a dining chair, a wardrobe 2.0×0.6×2.4 m in a 3×3×2.6 m room, a
-  ceiling spot, a wall shelf and a corner armchair:
-  - at the start pose the item's projected box fills 45–65 % of the shorter screen side (portrait 390×844 and
-    desktop 1440×900);
-  - the camera is never below the floor;
-  - limits hold at both clamp ends;
-  - the cut-away test returns exactly the walls between the camera and the item.
-- Tests: Vitest table tests for each case above.
+- Acceptance: numerically, with fov 50° and the start pose, fills is in 45–65 % for:
+  - a cushion 0.45×0.45×0.15 m on a sofa;
+  - a dining chair;
+  - a wardrobe 2.0×0.6×2.4 m against a wall of a 3×3×2.6 m room, on a portrait phone (390×844, visible window above
+    a half sheet) and on desktop 1440×900;
+  - a ceiling spot, a wall shelf, a corner armchair.
 
-### INS-2: store state and transitions
-- Scope: `inspect: { itemId, returnPose, returnMode } | null`, `enterInspect(itemId)`, `exitInspect()`. Add the auto-exit
-  rules of 3.4 to the actions that cause them, and list both actions in `VIEWER_ACTIONS` (`editor.store.ts:2772`).
-  `returnPose` is filled by CameraRig on enter (as `modularCameraPose` is). Never sets `dirty`, never adds an undo
-  entry, never persisted or autosaved.
+  Also: the camera is at least 0.05 m above the floor at every allowed polar angle and distance; the wall azimuth
+  limits are correct for walls facing ±X, ±Z and a 45° wall, including the ±π wrap; the own wall is never in the
+  cut-away set.
+- Tests: Vitest table tests for every case above.
+
+### INS-2: store state and reconciler (on main)
+- Scope:
+  - `inspect: { itemId, kind: 'item' | 'composition', returnPose, returnMode } | null`;
+  - `enterInspect(id)`, which refuses for a viewer, `TOP_DOWN`, `WALKTHROUGH` or `aiPhase !== 'idle'`;
+  - `exitInspect()`;
+  - the reconciler subscriber of 3.4, with 3.4a, and the confirmation that replace uses only the `catalog` sheet;
+  - not in `VIEWER_ACTIONS` (A1).
+
+  It never sets `dirty`, never adds an undo entry, and is never persisted or autosaved. `returnPose` is written by
+  CameraRig on enter (INS-3); until then it is `null` and exit just restores the mode.
 - Files: `apps/web/src/editor/editor.store.ts`, a store test file next to the existing store tests.
-- Acceptance: enter → exit restores `returnMode`. Every auto-exit trigger in 3.4 clears `inspect`. `dirty` and the
-  undo stack are unchanged across enter and exit. A viewer (read-only) can inspect.
-- Tests: Vitest store unit tests, one per trigger.
+- Acceptance: one test per trigger in 3.4 (item removed by delete, undo, redo, room switch; selection change;
+  duplicate; walkthrough; modular sheet, with `modularCameraPose === returnPose` and the return mode restored; a
+  sheet outside the allow-list; aiPhase change). Also tested: the allow-listed sheets do not exit; the inspect-owned
+  ORBIT switch does not exit; `enterInspect` is refused in each case above; `dirty` and the undo stack are
+  unchanged across enter and exit.
+- Tests: Vitest store unit tests.
 
-### INS-3: CameraRig inspect mode
-- Scope: in `CameraRig.tsx`, on enter save the live pose, switch the mode to ORBIT if needed and fly to the INS-1
-  start pose. While inspecting:
-  - the OrbitControls target is `c`, pan is off and the zoom and polar limits are INS-1's;
-  - wall-item azimuth is clamped in `onChange`;
-  - the near plane follows the distance;
-  - `clampOrbitTarget` is not applied;
-  - the target follows `c` when the item's box changes (rotate, variant, replace).
-  On exit, stop the damping glide and fly back to `returnPose`. In `PlacedItemMesh.tsx`, while `inspect` is set, item
-  pointer handlers do not select, hover or drag (D2). `RoomShell` and surface picking ignore taps (D3).
-- Files: `three/CameraRig.tsx`, `three/PlacedItemMesh.tsx`, `three/RoomShell.tsx`, `three/SurfacePicker.tsx` (guard only).
-- Acceptance: the pose after exit equals the pre-inspect pose to 1e-3 m and 1e-3 rad. A swipe on the item in inspect
-  mode never changes its position. A tap on empty space neither exits nor deselects. Reduced motion gives instant
-  cuts both ways.
-- Tests: Vitest UI tests (r3f test renderer) for pose save/restore, limits and the drag guard.
+### INS-3: CameraRig inspect mode and canvas gate (on #104)
+- Scope:
+  - CameraRig: save the live pose and the mode on enter. Switch to ORBIT if needed, suppressing the mode effect's
+    `frame('reset')`. Fly to the INS-1 start pose.
+  - While inspecting: target `c`; pan off; inspect zoom limits through `controlDistanceLimits`, `zoomBy` and
+    `publishZoomLimits`; polar and azimuth limits; no `clampOrbitTarget`; no `applyPinchZoom` re-centring.
+    `cameraRequest` zoomIn/zoomOut stay within the limits; reset/focus exit first.
+  - Re-fit on a box change (rotate, variant, replace) and on a sheet snap change unless the user moved (3.5).
+  - On exit, fly back to the saved pose and mode.
+  - The canvas gate of 3.5a and the D2 guard of 3.7 (top of `onPointerDown`/`onTouchDown`, `finishTouch` gated).
+- Files: `three/CameraRig.tsx`, `three/PlacedItemMesh.tsx`, `three/RoomShell.tsx`, `three/Viewport.tsx`,
+  `three/DraggableOpening.tsx`, `CapturedObjectsMesh`, `three/SunHandle.tsx`, `RunPartsLayer`, `ConfiguredItemMesh`,
+  `three/SurfacePicker.tsx` (gate checks only).
+- Acceptance:
+  - the pose after exit equals the pre-inspect pose to 1e-3 for each same-canvas mode (ORBIT, DOLLHOUSE, TOP_3D,
+    ELEVATION), with no reset frame in between;
+  - a swipe or pinch starting on the item never moves it;
+  - while inspecting, a pinch leaves the target at `c`;
+  - a tap on empty space, an opening, a structure, the sun handle or a captured object changes nothing;
+  - the zoom buttons stop at the inspect limits;
+  - reduced motion gives instant cuts both ways.
+- Tests: Vitest UI tests (r3f test renderer) for pose save/restore per mode, limits, the D2 guard and the gate on
+  each listed component.
 
-### INS-4: visual treatment
-- Scope: 3.6, and the segment-based wall cut-away while inspecting (the direction-based fade in `RoomShell.tsx`
-  resumes on exit), ceiling hide, the W×D×H label.
-- Files: `three/RoomShell.tsx`, `three/PlacedItemMesh.tsx` (per-instance fade), new
+### INS-4: visual treatment (on #104)
+- Scope: 3.8: wall segment test inside `wallVisibility`, the own-wall rule, the inspected item at alpha 1, the
+  inspect controller `useFrame` with hysteresis, `min()` composition through `applyItemFade`, the W×D×H label.
+- Files: `three/RoomShell.tsx`, `three/shellFade.ts`, `three/PlacedItemMesh.tsx`, new `three/InspectController.tsx` and
   `three/inspectOcclusion.ts` + test, label component under `apps/web/src/editor/`.
 - Acceptance:
-  - of two identical chairs, only the one between the camera and the item fades;
-  - after exit every material has its original `opacity`, `transparent`, `depthWrite` and shadow flags;
-  - no `material.needsUpdate` while orbiting (spy);
-  - an item in a corner or against a wall stays visible from every allowed angle.
-- Tests: Vitest for the occluder selection, plus a UI test of fade and restore.
+  - of two identical chairs only the one between the camera and the item fades;
+  - a wall shelf's own wall never fades;
+  - a ceiling pendant is fully opaque and the ceiling is not hidden for it;
+  - a material's `needsUpdate` is set only when the occluder set changes, never per frame while orbiting (spy over a
+    100-frame orbit);
+  - after exit every material, glass included, has its original `opacity`, `transparent` and `depthWrite`;
+  - `castShadow` never changes;
+  - no flicker at box edges (the set changes at most twice over a slow 90° orbit past one occluder).
+- Tests: Vitest for the occluder set and hysteresis, plus a UI test of fade and restore.
 
-### INS-5: entry points, exit, accessibility, WebView (needs #104 merged)
+### INS-5: entry points, exit, accessibility, WebView (on #104)
 - Scope:
-  - the "İncele" toolbar button and the × pill;
-  - the double-tap on the selected item, as a pure `doubleTap` effect added to
-    `three/touchArbitration.ts`: two `endPending` lifts on the same item within 300 ms / 10 px, with no change to B1
-    to B5;
-  - double-click and `F` on desktop; the Esc/arrow/`+`/`-` keys;
-  - the live region;
+  - the İncele button in the item toolbar and in `GroupToolbar.tsx`;
+  - the × pill and the W×D×H label;
+  - focus to × on enter and back to the button on exit; `aria-keyshortcuts`; `announceShell` announcements;
+  - the phone double-tap (3.7) and the desktop double-click (3.7) with the no-snap check;
+  - the shortcuts of 3.6;
   - a one-time coach mark on the first item selection on touch ("Ürünü her açıdan görmek için İncele'ye dokun ya da
     çift dokun"), stored in `localStorage` inside try/catch;
-  - i18n keys in `apps/web/src/i18n/locales/en.json` and the Turkish locale;
+  - i18n keys under `editor.inspectMode.*` in `apps/web/src/i18n/locales/en.json` and `tr.json`;
   - `host/back`: in `apps/web/src/embed/EmbedHost.tsx:73-90` add `else if (store.inspect) store.exitInspect()` after
     the open-sheet branch and before walkthrough. No app change is needed: `apps/mobile/src/app/editor/[designId].tsx:91-98`
-    already sends `host/back`.
-  - Optional, only if the router allows it cleanly: a history entry on enter so browser back exits inspect. Report
+    already sends `host/back`;
+  - optional, only if the router allows it cleanly: a history entry on enter so browser back exits inspect. Report
     if skipped.
-- Files: `three/PlacedItemMesh.tsx` (toolbar), `three/touchArbitration.ts` + test, `EditorShell.tsx` or a new
-  `chrome/InspectPill.tsx`, `embed/EmbedHost.tsx`, locales.
+- Files: `three/PlacedItemMesh.tsx` (toolbar), `GroupToolbar.tsx`, `three/touchArbitration.ts` + test,
+  `editorShortcuts.ts` + test, new `chrome/InspectPill.tsx`, `embed/EmbedHost.tsx`, locales.
 - Acceptance:
-  - each entry path enters inspect;
-  - the double-tap leaves the item position unchanged, does not zoom the page and does not trigger on an
-    unselected item, where the first tap only selects;
+  - each entry path enters inspect; the button is absent for viewers, in TOP_DOWN, in walkthrough and during AI;
+  - a phone double-tap leaves the item position unchanged and does not zoom the page;
+  - a double-tap with a pinch or a slide between the taps does not enter;
+  - on an unselected item the first tap only selects, and neither the double-tap nor the double-click enters;
+  - the desktop double-click leaves position and undo stack unchanged;
   - every #104 arbitration unit and e2e test still passes unchanged;
   - Android back closes an open sheet first, then inspect, then leaves;
-  - the pill and button are reachable by keyboard and have accessible names.
-- Tests: Vitest for `doubleTap` and the key handling. Playwright mobile (Chromium phone emulation and WebKit iPhone):
+  - Esc order follows 3.6, and arrows in the toolbar or a slider are not taken;
+  - the toolbar with the new button fits at 360 px width with no overflow (screenshot).
+- Tests: Vitest for `doubleTap`, the shortcut order and the back chain. Playwright mobile (Chromium phone emulation and
+  WebKit iPhone):
   - tap a chair, then tap İncele: the camera target equals the item centre (test hook) and a screenshot is taken;
   - a one-finger swipe changes the azimuth and leaves the chair position unchanged;
-  - a pinch is clamped at the min and max distance;
+  - a pinch is clamped at the min and max distance and the target stays;
   - × restores the pose;
   - a tap on empty space in inspect does not exit;
   - a double-tap on the selected chair enters inspect;
-  - screenshots of a cushion, a wardrobe and a corner item.
+  - screenshots of a cushion, a wardrobe, a corner item and a modular composition at 360 px and 390 px.
 
-  Playwright desktop: double-click, `F`, Esc, the wheel. Use the e2e ports from AGENTS.md.
+  Playwright desktop: double-click, `F`, Esc, arrows, wheel. Use the e2e ports from AGENTS.md.
 
-### INS-6: peek while dragging (only after the owner confirms, D1)
+### INS-6: peek while dragging (on #104; only after the owner confirms, D1)
 - Scope: during an active one-finger item drag, a second finger on the canvas pauses the drag instead of #104 B3's
   abort. A pause needs the drag active ≥ 250 ms and moved ≥ 24 px, and the second finger's pointerdown target must
   be the canvas; otherwise B3 runs unchanged.
   - While paused, the item freezes at its current position and the second finger orbits around it with the INS-1
-    clamps.
+    clamps and the INS-4 treatment.
   - Second finger lifts: the camera eases back (250 ms) and the drag resumes under the first finger, with the grab
     offset re-taken (no jump).
   - First finger lifts: a normal drop at the frozen spot (snap, one undo entry), then the camera eases back.
@@ -223,15 +363,15 @@ step.
   finger (peek), plus the desktop Alt sequence.
 
 ## 5. Edge cases (all steps)
-- Tiny items: the near plane and the 0.25 m floor (INS-1).
-- Huge items: the camera may leave the room; the cut-away handles it.
+- Tiny items: the 0.25 m floor on the min distance; near stays 0.05 (INS-1).
+- Huge items: the fit may put the camera outside the room; the wall cut-away handles it. The own wall is never cut.
 - Stacked items (a cushion on a sofa): only the selected item is inspected; the support fades only if it occludes.
-- Items in cabinets or niches: the carcass fades as an occluder. Recessed and in-wall items use the wall clamp.
+- Items in cabinets or niches: the carcass fades as an occluder. Recessed and in-wall items use the wall clamp and
+  keep their own wall.
 - Fingers resting on the toolbar or a sheet are DOM chrome. They never count towards an inspect orbit or a peek;
   check the pointerdown target.
 - iOS app: check that the stack's edge swipe-back does not fire during an orbit that starts near the left edge; if
   it does, disable it on the editor screen (`apps/mobile/src/app/editor/[designId].tsx`) in INS-5.
-- A remote or undo removal of the item while inspecting triggers the auto-exit (3.4).
 
 ## 6. Real-device checklist (owner)
 iPhone Safari and the app WebView on iOS, plus one mid-range Android (browser and app):
@@ -241,10 +381,24 @@ iPhone Safari and the app WebView on iOS, plus one mid-range Android (browser an
 - the iOS edge swipe does not leave the editor;
 - with reduced motion on, transitions are cuts;
 - landscape layout of the pill and label;
+- toolbar fit at 360 px;
 - INS-6 after confirmation: one-handed and two-handed peek comfort.
 
 ## 7. Risks
-- Material restore after a fade (INS-4) is the most likely regression. Cover every flag in tests.
-- Double-tap timing adds up to 300 ms of ambiguity after a tap on the selected item; nothing waits on it, because a
-  single tap on the selected item already does nothing (#104 B2).
+- Material restore after a fade (INS-4) is the most likely regression; every flag, glass included, is covered by tests.
+- The mode switch and the mode effect's reset frame can race (INS-3); the suppression is tested per mode.
+- The double-tap window adds up to 300 ms of ambiguity after a tap on the selected item; nothing waits on it, because
+  a single tap on the selected item already does nothing (#104 B2).
 - INS-6 changes an approved #104 rule. It is gated on the owner (D1) and keeps B3 for fast pinches.
+
+## 8. Later (not v1)
+Viewer inspect (A1); inspect from TOP_DOWN and FLOOR_PLAN (A2); occluder fade for run modules and structures (A5);
+clearance readouts (`MeasurementOverlay`) inside inspect.
+
+## 9. Review items folded into rev 2
+Required items 1 to 16 of the architect review are folded into: 1 → §2 and §3.7; 2 → §3.2; 3 → §3.1, §3.3 and A2;
+4 → §3.4a; 5 → §3.4, A3 and A4; 6 → §3.5a; 7 → §3.6; 8 → A1; 9 → §3.1; 10 → §3.2 and §3.5; 11 → §3.5; 12 → §3.5;
+13 → §3.8; 14 → §3.8 and A5; 15 → §3.5 and INS-1; 16 → §3.7.
+
+Optional items taken: `announceShell` live region, focus handling and `aria-keyshortcuts`, `editor.inspectMode.*` keys,
+pure pose helpers, cached boxes, the 360 px toolbar check, and removal of the "remote update" mention.
