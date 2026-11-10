@@ -76,6 +76,13 @@ export function RoomsPage() {
     if (place) void fetchProductsBatch([place.slice(7)]).then(([product]) => { if (active) setProductName(product?.name ?? ''); }).catch(() => {});
     return () => { active = false; };
   }, [place]);
+  const placeLabel =
+    composeCount !== null
+      ? t('placement.chooseComposition', {
+          name: typeof composeName === 'string' && composeName ? t('placement.systemSofa', { system: composeName }) : t('placement.sofa'),
+          count: composeCount,
+        })
+      : t('placement.choose', { name: productName || t('placement.product') });
   const me = useMe();
   const rooms = useRooms();
   const designs = useDesigns();
@@ -157,7 +164,7 @@ export function RoomsPage() {
 
   return (
     <section className="space-y-4">
-      {place && <Alert><div className="flex items-center justify-between gap-3"><span>{composeCount !== null ? t('placement.chooseComposition', { name: typeof composeName === 'string' && composeName ? t('placement.systemSofa', { system: composeName }) : t('placement.sofa'), count: composeCount }) : t('placement.choose', { name: productName || t('placement.product') })}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
+      {place && <Alert><div className="flex items-center justify-between gap-3"><span>{placeLabel}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t('rooms.list.title')}</h1>

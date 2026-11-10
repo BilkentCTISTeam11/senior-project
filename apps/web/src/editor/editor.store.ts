@@ -1980,8 +1980,9 @@ function transformGroup(
 /**
  * MOD-FIX-01 D: the start of the current run of rotations of one group, so turning back undoes the inward clamp a turn near a
  * wall needed. Module-level and NOT reactive (nothing renders from it). It is valid only while the scene is the very object the
- * last successful rotation committed: any other commit, undo, redo, load or `cancelDrag` replaces the scene and ends the series
- * (`markSaved` and `setDragging` keep the scene, so they do not).
+ * last successful rotation committed: any other scene (another commit, undo, a load, `cancelDrag`) ends the series; redo back to
+ * that exact scene resumes it, which is correct because it derives from the same base. `markSaved` and `setDragging` keep the
+ * scene. A commit refused as RUN_LOCKED leaves the scene and the group unchanged, so storing the base against it is harmless.
  */
 let rotationBase: { compositionId: string; base: Composition; scene: SceneDocument } | null = null;
 

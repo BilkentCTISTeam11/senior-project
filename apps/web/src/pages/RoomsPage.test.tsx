@@ -75,5 +75,16 @@ describe('MOD-FIX-01 E: the banner of a configurator hand-off names the sofa', (
   it('keeps the product banner for an invalid draft or none', async () => {
     expect(await banner(`?place=${id}&compose=abc_DEF-123`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
     expect(await banner(`?place=${id}`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
+    expect(await banner(`?place=${id}&compose=${'x'.repeat(COMPOSE_PARAM_MAX + 1)}`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
+  });
+
+  it('has the banner strings in both locales (EN with its singular)', async () => {
+    const tr = (await import('../i18n/locales/tr.json')).default.placement as Record<string, string>;
+    const en = (await import('../i18n/locales/en.json')).default.placement as Record<string, string>;
+    expect(tr.chooseComposition).toContain('{{count}}');
+    expect([tr.systemSofa, tr.sofa].every(Boolean)).toBe(true);
+    expect(en.chooseComposition_one).toContain('module)');
+    expect(en.chooseComposition_other).toContain('modules)');
+    expect([en.systemSofa, en.sofa].every(Boolean)).toBe(true);
   });
 });

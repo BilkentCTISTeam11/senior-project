@@ -7,6 +7,27 @@ export const SELECTED_OUTLINE_COLOR = '#b3261e';
 export const HOVERED_OUTLINE_COLOR = '#eab308';
 
 /**
+ * MOD-FIX-01 B: which outline a placed item shows, or null for none. Precedence: surface candidate > selected > hovered >
+ * group member (a member of the selected sofa group that is not the tapped one). Outside a surface pick only editable items
+ * are outlined.
+ */
+export function itemOutlineState(s: {
+  surfaceCandidate: boolean;
+  activeSurfaceHost: boolean;
+  selected: boolean;
+  hovered: boolean;
+  groupSelected: boolean;
+  editable: boolean;
+}): { selected: boolean; variant: 'primary' | 'group' } | null {
+  if (s.surfaceCandidate) return { selected: s.activeSurfaceHost, variant: 'primary' };
+  if (!s.editable) return null;
+  if (s.selected) return { selected: true, variant: 'primary' };
+  if (s.hovered) return { selected: false, variant: 'primary' };
+  if (s.groupSelected) return { selected: true, variant: 'group' };
+  return null;
+}
+
+/**
  * The hover/selection outline of a box (N3: items and, task 58-C, doors and windows). `position` is the box centre;
  * by default the box stands on its origin (an item's bottom-centre convention).
  */

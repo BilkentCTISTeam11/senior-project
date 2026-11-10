@@ -113,7 +113,8 @@
   },
   "placement": {
     "choose": "Choose where to place {{name}}",
-    "chooseComposition": "Choose a room for the {{name}} ({{count}} modules)",
+    "chooseComposition_one": "Choose a room for the {{name}} ({{count}} module)",
+    "chooseComposition_other": "Choose a room for the {{name}} ({{count}} modules)",
     "systemSofa": "{{system}} sofa",
     "sofa": "modular sofa",
     "product": "this product",
