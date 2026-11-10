@@ -81,7 +81,7 @@ describe('wash eligibility (spec 6.4)', () => {
   });
 
   it('clamps the half-angle to 30..60', () => {
-    expect(washGeometry(room, ceiling, [0.02, 2.58, 2.5])!.halfAngleDeg).toBe(30);
+    expect(washGeometry(room, ceiling, [0.06, 2.58, 2.5])!.halfAngleDeg).toBe(30);
     expect(washGeometry(room, ceiling, [0.9, 20, 2.5])!.halfAngleDeg).toBe(60);
   });
 
@@ -110,6 +110,54 @@ describe('wash eligibility (spec 6.4)', () => {
     expect(w.optics.penumbra).toBe(0.5);
     expect(deg(w.optics.angle)).toBeCloseTo(w.geometry.halfAngleDeg, 9);
     expect(washOptics(room, ceiling, [3, 2.58, 2.5])).toBeNull();
+  });
+});
+
+describe('wash guards (20a2 review)', () => {
+  it('non-finite positions are never eligible', () => {
+    for (const at of [
+      [Number.NaN, 2.58, 2.5],
+      [0.5, Number.NaN, 2.5],
+      [0.5, 2.58, Number.NaN],
+      [Number.POSITIVE_INFINITY, 2.58, 2.5],
+      [0.5, Number.NEGATIVE_INFINITY, 2.5],
+    ] as const)
+      expect(washGeometry(room, ceiling, at)).toBeNull();
+    expect(nearestWall(room, [Number.NaN, 1])).toBeNull();
+    expect(washOptics(room, ceiling, [Number.NaN, 2.58, 2.5])).toBeNull();
+  });
+
+  it('nearestWall skips zero-length and non-finite walls', () => {
+    const odd: RoomDocument = {
+      ...rect(6, 5),
+      floorPolygon: [
+        [0, 0],
+        [0, 0],
+        [6, 0],
+        [6, 5],
+        [0, 5],
+      ],
+    };
+    const near = nearestWall(odd, [0.3, 2.5])!;
+    expect(Number.isFinite(near.distance)).toBe(true);
+    expect(near.wall.length).toBeGreaterThan(0);
+    const broken: RoomDocument = {
+      ...rect(6, 5),
+      floorPolygon: [
+        [0, 0],
+        [6, 0],
+        [Number.NaN, 5],
+        [0, 5],
+      ],
+    };
+    expect(nearestWall(broken, [3, 0.4])!.wall.index).toBe(0);
+    expect(washGeometry(broken, ceiling, [3, 2.58, 0.4])!.wallIndex).toBe(0);
+  });
+
+  it('a spot within 0.05 m of a wall is not eligible (the aim degenerates); 0.05 m is', () => {
+    expect(washGeometry(room, ceiling, [0.049, 2.58, 2.5])).toBeNull();
+    expect(washGeometry(room, ceiling, [0.0, 2.58, 2.5])).toBeNull();
+    expect(washGeometry(room, ceiling, [0.05, 2.58, 2.5])).not.toBeNull();
   });
 });
 
@@ -154,7 +202,22 @@ describe('oval axis and target offset (spec 6.3)', () => {
       expect(target[1]).toBe(0);
     }
     expect(ovalAim([2, 2.6, 3], 0).longAxis[0]).toBe(1);
-    expect(ovalAim([2, 2.6, 3], 0).target).toEqual([2, 0, 3 + OVAL_TARGET_OFFSET]);
+    // The sign follows the spike (target = pos - off, off = (sin yaw, cos yaw) * eps): lookAt's u axis is then +(cos yaw, -sin yaw).
+    expect(ovalAim([2, 2.6, 3], 0).target).toEqual([2, 0, 3 - OVAL_TARGET_OFFSET]);
+    const quarter = ovalAim([2, 2.6, 3], Math.PI / 2);
+    expect(quarter.target[0]).toBeCloseTo(2 - OVAL_TARGET_OFFSET, 12);
+    expect(quarter.target[2]).toBeCloseTo(3, 12);
+    expect(quarter.longAxis[0]).toBeCloseTo(0, 12);
+    expect(quarter.longAxis[1]).toBeCloseTo(-1, 12);
+    // lookAt (aim d = target - position, up = +y): u = up x (-d) normalised = (dz, 0, -dx) direction; here that must equal the long axis.
+    for (const yaw of [0, 0.7, 2, 4]) {
+      const { longAxis, target } = ovalAim([2, 2.6, 3], yaw);
+      const dx = target[0] - 2;
+      const dz = target[2] - 3;
+      const len = Math.hypot(dx, dz);
+      expect(-dz / len).toBeCloseTo(longAxis[0], 9);
+      expect(dx / len).toBeCloseTo(longAxis[1], 9);
+    }
   });
 });
 
@@ -170,6 +233,9 @@ describe('pickDefaultWashers (14.15.3, P9 wash rule)', () => {
     const picked = pickDefaultWashers(room, points, 3);
     expect([...picked].sort((a, b) => a - b)).toEqual(picked);
     expect(pickDefaultWashers(room, points, 0)).toEqual([]);
+    for (const slots of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
+      expect(pickDefaultWashers(room, points, slots)).toEqual([]);
+    expect(pickDefaultWashers(room, points, 2.9)).toHaveLength(2); // finite: floored
     expect(pickDefaultWashers(room, points.slice(0, 4), 3)).toEqual([]); // floor(4/3) = 1 allowed, but a 2 x 2 grid has no 3 rows
   });
 

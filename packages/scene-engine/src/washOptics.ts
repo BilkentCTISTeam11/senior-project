@@ -10,6 +10,11 @@ import { spotOptics, type SpotOptics } from './spotOptics';
 
 /** A ceiling spot washes only when its nearest outer wall is at most this far away (XZ, metres). */
 export const WASH_MAX_WALL_DISTANCE = 0.9;
+/**
+ * A spot closer than this (metres) to the wall is not eligible: the wall point 0.25 m below it is then nearly in its own plane, the
+ * edge ray is almost horizontal and the aim axis degenerates.
+ */
+export const WASH_MIN_WALL_DISTANCE = 0.05;
 /** The aim point sits at this fraction of the light's height on the wall. */
 export const WASH_AIM_HEIGHT_FACTOR = 0.5;
 /** The cone must reach the wall this far (metres) below the light. */
@@ -68,7 +73,10 @@ export function nearestWall(
   at: readonly [number, number],
 ): NearestWall | null {
   let best: NearestWall | null = null;
+  if (!Number.isFinite(at[0]) || !Number.isFinite(at[1])) return null;
   for (const wall of wallsOf(room.floorPolygon)) {
+    // A zero-length or non-finite wall has no direction: it can never be the wall a light washes.
+    if (!(wall.length > 0) || ![...wall.start, ...wall.end].every(Number.isFinite)) continue;
     const point = closestOnSegment(wall.start, wall.end, at);
     const distance = Math.hypot(at[0] - point[0], at[1] - point[1]);
     if (best === null || distance < best.distance - TIE_EPS) best = { wall, distance, point };
@@ -87,9 +95,14 @@ export function washGeometry(
   item: { anchor: string },
   position: readonly [number, number, number],
 ): WashGeometry | null {
-  if (item.anchor !== 'CEILING') return null;
+  if (item.anchor !== 'CEILING' || !position.every(Number.isFinite)) return null;
   const nearest = nearestWall(room, [position[0], position[2]]);
-  if (!nearest || nearest.distance > WASH_MAX_WALL_DISTANCE + TIE_EPS) return null;
+  if (
+    !nearest ||
+    !(nearest.distance <= WASH_MAX_WALL_DISTANCE + TIE_EPS) ||
+    nearest.distance < WASH_MIN_WALL_DISTANCE
+  )
+    return null;
   const { wall, distance, point } = nearest;
   const targetY = WASH_AIM_HEIGHT_FACTOR * position[1];
   const target: [number, number, number] = [point[0], targetY, point[1]];
@@ -98,7 +111,10 @@ export function washGeometry(
   const edge = Math.atan2(distance, WASH_TOP_REACH);
   const halfAngleDeg = Math.max(
     WASH_HALF_ANGLE_MIN_DEG,
-    Math.min(WASH_HALF_ANGLE_MAX_DEG, degrees(edge - axisTilt) + WASH_HALF_ANGLE_MARGIN_DEG),
+    Math.min(
+      WASH_HALF_ANGLE_MAX_DEG,
+      degrees(Math.abs(edge - axisTilt)) + WASH_HALF_ANGLE_MARGIN_DEG,
+    ),
   );
   return { wallIndex: wall.index, distance, target, axisTiltDeg: degrees(axisTilt), halfAngleDeg };
 }
@@ -123,7 +139,7 @@ export const OVAL_TARGET_OFFSET = 1e-3;
 
 /**
  * Spec 6.3: the long axis of an OVAL follows the item's yaw (`placedItemRotationY`), along its local X: `(cos yaw, -sin yaw)` in (x, z).
- * The cone target is moved `OVAL_TARGET_OFFSET` horizontally PERPENDICULAR to that axis, so three.js's light-space u axis lies along it
+ * The cone target is `position - OVAL_TARGET_OFFSET * (sin yaw, cos yaw)` (the spike's `pos - off`, `off = (sin, cos) * eps`), perpendicular to that axis, so lookAt's u axis is +(cos yaw, -sin yaw)
  * (S0: axis ratio 1.997..1.999, axis error 0.0 degrees at yaw 0/45/90/135, on desktop and iPhone).
  */
 export function ovalAim(
@@ -134,9 +150,9 @@ export function ovalAim(
   return {
     longAxis,
     target: [
-      position[0] - longAxis[1] * OVAL_TARGET_OFFSET,
+      position[0] + longAxis[1] * OVAL_TARGET_OFFSET,
       0,
-      position[2] + longAxis[0] * OVAL_TARGET_OFFSET,
+      position[2] - longAxis[0] * OVAL_TARGET_OFFSET,
     ],
   };
 }
@@ -157,6 +173,7 @@ export function pickDefaultWashers(
   points: readonly (readonly [number, number])[],
   cookieSlots: number,
 ): number[] {
+  if (!Number.isFinite(cookieSlots)) return [];
   const limit = Math.min(Math.floor(cookieSlots), Math.floor(points.length / 3));
   if (limit <= 0 || points.length < 3) return [];
   const walls = wallsOf(room.floorPolygon);
@@ -174,7 +191,12 @@ export function pickDefaultWashers(
   const eligible: { index: number; arc: number }[] = [];
   points.forEach((p, index) => {
     const near = nearestWall(room, p);
-    if (!near || near.distance > WASH_MAX_WALL_DISTANCE + TIE_EPS) return;
+    if (
+      !near ||
+      !(near.distance <= WASH_MAX_WALL_DISTANCE + TIE_EPS) ||
+      near.distance < WASH_MIN_WALL_DISTANCE
+    )
+      return;
     // Corner: another wall that is not parallel to the nearest one is also within reach.
     const corner = walls.some(
       (w) =>
