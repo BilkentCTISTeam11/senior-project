@@ -138,8 +138,9 @@ describe('task 63 B — two wall items overlap (BLOCK)', () => {
     const r = run([wall('a', a, 2, a === 'curtain' ? 0 : 1.4), wall('b', b, 2.1, b === 'rail' ? 2.2 : 1.5)].map((i) => (i.id === 'a' && a === 'rail' ? { ...i, position: { ...i.position, y: 1.5 } } : i)));
     expect(kinds(r.issues)).toEqual([]);
   });
-  it('two curtains overlapping are not exempt; headboard vs art/sconce is; an art resting on a shelf (within 3 cm) is', () => {
-    expect(kinds(run([wall('a', 'curtain', 2, 0.2), wall('b', 'curtain', 2.5, 0.2)]).issues)).toEqual(['BLOCK:wall']);
+  it('layered curtains (sheer behind blackout, one slug) pass, two rails in one place do not; headboard vs art/sconce is exempt; an art resting on a shelf (within 3 cm) is', () => {
+    expect(kinds(run([wall('a', 'curtain', 2, 0.2), wall('b', 'curtain', 2.1, 0.2)]).issues)).toEqual([]);
+    expect(kinds(run([wall('a', 'rail', 2, 2.2), wall('b', 'rail', 2.3, 2.2)]).issues)).toEqual(['BLOCK:wall']);
     expect(kinds(run([wall('h', 'headboard', 3, 0.3), wall('p', 'painting', 3, 1.0), wall('s', 'sconce', 3.1, 0.5)]).issues)).toEqual([]);
     expect(kinds(run([wall('sh', 'shelf', 3, 1.5), wall('p', 'painting', 3, 1.53)]).issues)).toEqual([]);
     expect(kinds(run([wall('sh', 'shelf', 3, 1.5), wall('p', 'painting', 3, 1.45)]).issues)).toEqual(['BLOCK:wall']);

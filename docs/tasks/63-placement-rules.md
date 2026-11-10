@@ -50,3 +50,7 @@ Root cause (verified): SURFACE hosts need `carriesItems` (`editor.store.ts` `hos
 3. The migration touches 5 live rule rows (additive); backup + owner go before deploy.
 4. The migration is meant to run exactly once (`migrate deploy` records it); re-running its SQL by hand is a safe no-op, but its INVERSE comments are the only rollback.
 5. A second cushion stacks on the first (existing spot search); a free-seat search is a follow-up.
+
+## Amendment 2026-11-10 (deploy check)
+
+Window dressing never blocks other window dressing: a sheer behind a blackout is normal and both carry the slug `perde` (there is no `tul` category in the seeded tree). Only two rails (`kornis`) in the same place still count as a wall-wall overlap. Found by `apps/api/prisma/scripts/countWallOverlapDesigns.ts` on local data (2 of 2068 designs, both layered curtains).

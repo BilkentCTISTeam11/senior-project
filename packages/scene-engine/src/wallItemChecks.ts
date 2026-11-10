@@ -37,9 +37,11 @@ export function wallPairLayered(a: PlacedEntry, b: PlacedEntry): boolean {
   if (sa === 'yatak-basligi' && ['tablo', 'duvar-aplik', 'ayna'].includes(sb)) return true;
   if (sb === 'yatak-basligi' && ['tablo', 'duvar-aplik', 'ayna'].includes(sa)) return true;
   if (unordered(sa, sb, 'duvar-aplik', 'ayna')) return true;
-  // Owner Q2: window dressing is layered over whatever hangs behind it (radiator, shelf, cabinet, hood, art); only two
-  // pieces of the same slug (two curtains, two rails) still overlap.
-  if (WINDOW_DRESSING.has(sa) || WINDOW_DRESSING.has(sb)) return sa !== sb;
+  // Owner Q2: window dressing is layered over whatever hangs behind it (radiator, shelf, cabinet, hood, art), and over
+  // other window dressing: a sheer (tül) behind a blackout is the normal way to dress a window, and both are sold under
+  // the one slug `perde`, so two curtains must not block (deploy check 2026-11-10 found such designs). Only two rails
+  // in the same place still overlap.
+  if (WINDOW_DRESSING.has(sa) || WINDOW_DRESSING.has(sb)) return !(sa === 'kornis' && sb === 'kornis');
   const rest = (art: PlacedEntry, shelf: PlacedEntry) =>
     SHELF_ART.has(slugOf(art)) && slugOf(shelf) === SHELF_SLUG && Math.abs(bottom(art) - top(shelf)) <= SHELF_REST_TOLERANCE;
   return rest(a, b) || rest(b, a);
