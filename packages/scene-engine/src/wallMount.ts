@@ -44,17 +44,20 @@ export function backFaceMidpoint(cx: number, cz: number, rotationY: number, dept
  * The wall an item of `width` would mount on: among the walls long enough for it whose inward side
  * holds `centre`, the one nearest to `back` (the item's back-face midpoint). Walls within
  * {@link WALL_TIE_TOLERANCE} of the nearest count as a tie and the lowest index wins, so the choice
- * never flickers between two corner walls. Null when no wall qualifies.
+ * never flickers between two corner walls. Null when no wall qualifies. `usable` (task 64) drops a wall the caller knows cannot
+ * take the item, for example one whose free stretch is blocked by a column or interior wall (`wallHasRoomFor`).
  */
 export function nearestMountWall(
   walls: readonly WallSegment[],
   centre: Vec2,
   back: Vec2,
   width: number,
+  usable?: (wall: WallSegment) => boolean,
 ): WallSegment | null {
   const candidates = walls
     .filter(
       (wall) =>
+        (!usable || usable(wall)) &&
         wall.length >= width - EPSILON &&
         (centre[0] - wall.start[0]) * wall.inwardNormal[0] +
           (centre[1] - wall.start[1]) * wall.inwardNormal[1] >=

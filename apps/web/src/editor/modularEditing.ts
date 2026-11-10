@@ -11,6 +11,7 @@ import {
   clampComposition,
   clampFootprintToPolygon,
   compositionBounds,
+  structureCorners,
   effectiveFinish,
   modularMappingKey,
   structuralCompositionIssues,
@@ -106,7 +107,9 @@ export type RelayoutResult =
 /**
  * One group operation's geometry: clamp the new group transform into the room, then let `applyCompositionLayout` (the only
  * writer of member transforms) write the members, their `y` and the guests that stand on them. `changed` is false when the
- * result is the group as it already was (a drop that changes nothing must not make an undo step).
+ * result is the group as it already was (a drop that changes nothing must not make an undo step). `avoidStructures` (task 64,
+ * move, nudge, drop and new group only): `'slide'` keeps the group on the side of a column or interior wall it came from
+ * (`before` is where it is now), `'nearest'` (a new group) puts it at the nearest free position.
  */
 export function relayoutGroup(
   scene: SceneDocument,
@@ -114,8 +117,17 @@ export function relayoutGroup(
   rev: ModularSystemRevPayload,
   before: Composition,
   proposed: Composition,
+  options: { avoidStructures?: 'slide' | 'nearest' } = {},
 ): RelayoutResult {
-  const clamp = clampComposition(proposed, rev, room);
+  // Task 64: only group move, nudge, drop and a new group stop at columns and interior walls. Rotate, resize and edit keep the
+  // plain room clamp (validation reports a collision they cause), as does `reclampGroups` below.
+  const avoid = options.avoidStructures
+    ? {
+        obstacles: (room.structures ?? []).map((s) => structureCorners(s)),
+        ...(options.avoidStructures === 'slide' ? { from: before } : {}),
+      }
+    : undefined;
+  const clamp = clampComposition(proposed, rev, room, avoid);
   if (!clamp.ok) return clamp;
   const record = withComposition(scene, clamp.comp);
   const laid = applyCompositionLayout(record, clamp.comp.id, rev, room);

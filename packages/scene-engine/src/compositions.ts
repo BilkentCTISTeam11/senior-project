@@ -32,6 +32,7 @@ import {
   type Footprint,
 } from './geometry';
 import { snapFootprintToWalls } from './snap';
+import { clampFootprintClear } from './structureClamp';
 import { structureCorners, structureFaces } from './structures';
 import type { GeometricSize } from './geometricSize';
 import { itemDims } from './itemDims';
@@ -1290,6 +1291,14 @@ export function rotateComposition<T extends Composition | CompositionDraft>(comp
 
 export type CompositionClamp<T> = { ok: true; comp: T } | { ok: false; reason: 'layout' | 'outside' };
 
+/** Task 64: opt-in structure avoidance for {@link clampComposition} (group move, nudge, drop and new group only). */
+export interface CompositionAvoid {
+  /** Convex outlines the group's bounding rectangle must stay clear of, normally `room.structures.map((s) => structureCorners(s))`. */
+  obstacles: readonly (readonly Vec2[])[];
+  /** The group as it is now: the rectangle is slid from there (it stays on its side of a structure, B2). Omitted: nearest free position. */
+  from?: Composition | CompositionDraft;
+}
+
 /**
  * The group kept inside the room: its bounding rectangle is snapped to nearby walls, columns and interior walls
  * (`snapFootprintToWalls`, within 0.12 m, so a group that fits and is clear of every face comes back unmoved) and clamped
@@ -1297,18 +1306,48 @@ export type CompositionClamp<T> = { ok: true; comp: T } | { ok: false; reason: '
  * a load would pull a stored group to a wall. Limitation: it works on the AXIS-ALIGNED bounding rectangle, so a rotated or
  * L-shaped group is kept inside conservatively (it may stop short of a wall its corners would clear). `reason` is `layout` when the
  * group does not lay out and `outside` when the rectangle cannot fit the room at all.
+ *
+ * Task 64: with `avoid` the clamp is `clampFootprintClear` (stops at columns and interior walls like a room wall, see there). A
+ * group whose current bounding rectangle already overlaps an obstacle (an older design, or an L-shaped group around a column)
+ * gets no avoidance: it stays as it is when it does not move, and otherwise only the plain snap and room clamp, so it never jumps.
+ * Without `avoid` nothing changes: rotate, resize, edit and `reclampGroups` never get it.
  */
 export function clampComposition<T extends Composition | CompositionDraft>(
   comp: T,
   rev: ModularSystemRevPayload,
   room: GroupRoom,
+  avoid?: CompositionAvoid,
 ): CompositionClamp<T> {
   const bounds = compositionBounds(comp, rev);
   if (!bounds) return { ok: false, reason: 'layout' };
   const [cx, cz] = centreOf(bounds.rect);
   const rect: Footprint = { cx, cz, width: bounds.rect.maxX - bounds.rect.minX, depth: bounds.rect.maxZ - bounds.rect.minZ, rotationY: 0 };
+  const fromBounds = avoid?.from ? compositionBounds(avoid.from, rev) : null;
+  const from = fromBounds ? { cx: centreOf(fromBounds.rect)[0], cz: centreOf(fromBounds.rect)[1] } : undefined;
+  let obstacles = avoid?.obstacles;
+  if (obstacles && fromBounds && from) {
+    const fromRect: Footprint = {
+      cx: from.cx,
+      cz: from.cz,
+      width: fromBounds.rect.maxX - fromBounds.rect.minX,
+      depth: fromBounds.rect.maxZ - fromBounds.rect.minZ,
+      rotationY: 0,
+    };
+    const fromCorners = footprintCorners(fromRect);
+    if (obstacles.some((o) => convexPolygonsOverlap(fromCorners, o))) {
+      // The group's CURRENT bounding rectangle already overlaps an obstacle (an older design, or an L-shaped group wrapped
+      // around a column whose members clear it but whose rectangle does not): the rectangle cannot say where the group may
+      // stand, so no avoidance for this move. A group that does not move stays as it is; a moving one gets the plain snap and
+      // room clamp, so it never jumps. Validation still reports a real member overlap.
+      if (Math.hypot(from.cx - cx, from.cz - cz) < 1e-9) return { ok: true, comp };
+      obstacles = undefined;
+    }
+  }
   const snapped = snapFootprintToWalls(rect, room.floorPolygon, undefined, undefined, structureFaces(room.structures ?? []));
-  const clamped = clampFootprintToPolygon({ ...rect, cx: snapped.cx, cz: snapped.cz }, room.floorPolygon);
+  const target = { ...rect, cx: snapped.cx, cz: snapped.cz };
+  const clamped = obstacles
+    ? clampFootprintClear(target, room.floorPolygon, { obstacles, ...(from ? { from } : {}) })
+    : clampFootprintToPolygon(target, room.floorPolygon);
   if (!footprintInsidePolygon(footprintCorners({ ...rect, cx: clamped.cx, cz: clamped.cz }), room.floorPolygon))
     return { ok: false, reason: 'outside' };
   return { ok: true, comp: moveComposition(comp, rev, { dx: clamped.cx - cx, dz: clamped.cz - cz }) };
