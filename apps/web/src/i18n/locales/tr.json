@@ -3887,7 +3887,7 @@
       "ceiling": {
         "depth": "Bu gömme spotun derinliği eksik ya da geçersiz, yerleştirilemez. Başka bir ürün seçin.",
         "shape": "Bu gömme spot tavana uymuyor (yuvarlak çerçeve ve tavan montajı gerekir). Başka bir ürün seçin.",
-        "margin": "Deliğin bozulmaması için tavan kenarından, duvardan veya asma tavan kenarından en az 3 cm içeri alın.",
+        "margin": "Deliğin bozulmaması için tavan kenarından, duvardan, asma tavan kenarından veya eğimli tavan yüzeyinden en az 3 cm içeri alın.",
         "clearance": "{{need}} cm gerekiyor, burada {{have}} cm; asma tavan altına koy ya da daha küçük boy seç.",
         "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",

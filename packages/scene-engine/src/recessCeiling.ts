@@ -11,6 +11,7 @@
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingFaces } from './ceilingSurface';
 import { railMount, CURTAIN_RAIL_STANDOFF } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
@@ -67,7 +68,8 @@ function areaEdges(area: CeilingRoom['ceilingAreas'][number]): Segment[] {
 /**
  * Same rule as `ceilingElevationAt` for a room without ceiling transitions (merge with LV-5e-m1b): the LOWEST of the areas
  * containing the point and the frame band wins, the first of equals (areas before the frame). With a polygon the outline alone
- * decides, else the rectangle, boundaries inclusive. A sloped ceiling (a `transition`) has no single plane, so it is not modelled here.
+ * decides, else the rectangle, boundaries inclusive. A sloped ceiling face (a `transition`) has no single plane and is not modelled
+ * here: `ceilingRecessGeometry` refuses a spot on or beside one.
  */
 function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number): CeilingPlaneKey {
   let best: { key: CeilingPlaneKey; y: number } | null = null;
@@ -237,7 +239,7 @@ export type CeilingRecessGeometry =
 /**
  * Pure geometric core for one ceiling guest, independent of the rest of the scene: depth admission, hole size, usable depth
  * at the centre and the 3 cm margin from the ring to every boundary of its plane's region (room walls, area edges, the
- * frame's open edge).
+ * frame's open edge) and to every inclined face of a ceiling transition (LV-5e), which takes no recessed spot.
  */
 export function ceilingRecessGeometry(
   room: CeilingRoom,
@@ -264,6 +266,22 @@ export function ceilingRecessGeometry(
     reason,
     planeKey: host.planeKey,
   });
+  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
+  // LV-5e: an inclined ceiling face (a `transition`) has no single plane to cut a round hole in. A ring on one, or within
+  // the margin of one, is refused before the depth test, whose plane height would be wrong there.
+  for (const face of ceilingFaces(room)) {
+    if (face.kind !== 'SLOPE') continue;
+    if (pointInPolygon([cx, cz], face.outline)) return fail('recess-margin');
+    for (let i = 0; i < face.outline.length; i++)
+      if (
+        distancePointToSegment(
+          [cx, cz],
+          face.outline[i]!,
+          face.outline[(i + 1) % face.outline.length]!,
+        ) < limit
+      )
+        return fail('recess-margin');
+  }
   const available = ceilingRecessAvailable(room, host.planeY);
   if (!(depth <= available + RECESS_NUMERIC_EPSILON))
     return {
@@ -272,7 +290,6 @@ export function ceilingRecessGeometry(
       planeKey: host.planeKey,
       details: { depthCm: cmOf(depth), availableCm: cmOf(Math.max(0, available)) },
     };
-  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
   for (const [a, b] of host.regionSegments)
     if (distancePointToSegment([cx, cz], a, b) < limit) return fail('recess-margin');
   return {

@@ -3889,7 +3889,7 @@
       "ceiling": {
         "depth": "This built-in spot's depth is missing or invalid, so it can't be placed. Choose another product.",
         "shape": "This built-in spot doesn't match the ceiling (it needs a round rim and a ceiling mount). Choose another product.",
-        "margin": "Move it at least 3 cm in from the ceiling edge, a wall or a drop edge, so the hole stays whole.",
+        "margin": "Move it at least 3 cm in from the ceiling edge, a wall, a drop edge or a sloped ceiling face, so the hole stays whole.",
         "clearance": "This spot needs {{need}} cm of space above the ceiling; there is {{have}} cm here. Place it under a dropped ceiling or pick a smaller size.",
         "dropOnly": "This spot can only be placed under a dropped ceiling.",
         "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
