@@ -66,15 +66,22 @@ export interface CookieMeasurement {
   maxSamplers: number;
 }
 
-/** Reads the compiled programs of the renderer: link status and the sampler count of the heaviest one. */
+/**
+ * Reads the compiled programs of the renderer: link status and the sampler count of the heaviest one. `null` when nothing can be read (no
+ * program list, or the context is lost: a lost context makes every status read back null and is not a link failure). A program whose status is
+ * null is unknown, neither linked nor failed.
+ */
 export function measurePrograms(renderer: RendererLike): CookieMeasurement | null {
   const programs = renderer.info?.programs;
   if (!programs) return null;
   const gl = renderer.getContext();
+  if (gl.isContextLost()) return null;
   let linkFailures = 0;
   let maxSamplers = 0;
   for (const entry of programs) {
-    if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
+    const status = gl.getProgramParameter(entry.program, gl.LINK_STATUS) as boolean | null;
+    if (status === null) continue;
+    if (!status) {
       linkFailures += 1;
       continue;
     }

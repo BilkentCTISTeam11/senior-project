@@ -20,7 +20,9 @@ extend(THREE as never);
 const SIZE = { width: 400, height: 400, top: 0, left: 0 };
 let root: ReconcilerRoot<HTMLCanvasElement> | undefined;
 let canvas: HTMLCanvasElement;
+let parallelCompile = false;
 const stubRenderer = (target: HTMLCanvasElement) => ({
+  extensions: { has: (name: string) => parallelCompile && name === 'KHR_parallel_shader_compile' },
   domElement: target,
   xr: {
     enabled: false,
@@ -92,6 +94,8 @@ beforeEach(() => {
   canvas.getBoundingClientRect = () =>
     ({ ...SIZE, x: 0, y: 0, right: SIZE.width, bottom: SIZE.height }) as DOMRect;
   resetCookieSessionCap();
+  parallelCompile = false;
+  useEditorStore.setState({ sheet: null });
 });
 afterEach(async () => {
   renderCapabilities.cookieOptics = false;
@@ -213,5 +217,62 @@ describe('Lights with the cookie render on', () => {
       })),
     );
     expect(mapped()).toHaveLength(3);
+  });
+});
+
+describe('arming policy (review M5)', () => {
+  beforeEach(() => {
+    renderCapabilities.cookieOptics = true;
+    parallelCompile = true;
+  });
+
+  it('desktop is armed from the first frame', async () => {
+    await mount(items);
+    expect(mapped()).toHaveLength(3);
+  });
+
+  it('touch with parallel compile: no maps until the Lighting sheet opens, then armed for the session (closing the sheet never disarms)', async () => {
+    await mount(items, 'touch');
+    expect(mapped()).toHaveLength(0);
+    await act(async () => useEditorStore.getState().openSheet('lighting'));
+    expect(mapped()).toHaveLength(2);
+    await act(async () => useEditorStore.getState().openSheet(null));
+    expect(mapped()).toHaveLength(2);
+  });
+
+  it('touch with an OVAL or WASH already stored is armed from the first frame', async () => {
+    loadScene(
+      {
+        ...sceneOf(items),
+        lighting: {
+          preset: 'DAYLIGHT',
+          fixtureItemId: null,
+          fixtures: [{ itemId: 'a', on: true, intensity: 1, optic: 'OVAL' }],
+        },
+      },
+      [spotProduct(DEFAULT_SPOT_PRODUCT_ID), spotProduct('plain-spot')],
+    );
+    root = createRoot(canvas);
+    await root.configure({
+      gl: stubRenderer(canvas) as never,
+      camera: new PerspectiveCamera(50, 1, 0.05, 200),
+      size: SIZE,
+      frameloop: 'never',
+      events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+    });
+    await act(async () => root!.render(<Harness tier="touch" />));
+    expect(mapped()).toHaveLength(2);
+  });
+
+  it('touch without parallel compile stays always-armed (a late arming could not be hidden)', async () => {
+    parallelCompile = false;
+    await mount(items, 'touch');
+    expect(mapped()).toHaveLength(2);
+  });
+
+  it('a touch scene with no spot that can wear a cookie is never armed, even with the Lighting sheet open', async () => {
+    await mount([ceilingItem('p', 'plain-spot', 2, 2)], 'touch');
+    await act(async () => useEditorStore.getState().openSheet('lighting'));
+    expect(mapped()).toHaveLength(0);
   });
 });

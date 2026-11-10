@@ -5,6 +5,44 @@ import {
 } from '@keyif/scene-engine';
 
 /**
+ * Which elements cast a shadow, and as what: a spot or a point light. Computed from the IDENTITY plan (the lights as resolved, before any
+ * cookie light is swapped onto a map element), so picking an optic never changes which of an element's two lights casts, and so never changes
+ * three's program key (`numPointLightShadows`, `numSpotLightShadows`, which count `castShadow` whatever the intensity). The map elements never
+ * cast (a cookie light never casts shadows; `numSpotLightShadowsWithMaps` stays 0). Without cookies this is the legacy assignment.
+ *
+ * `standard`: the first `interiorShadows` elements; `high` (area lights): the first `interiorShadows` real (non-area) lights, never on a map
+ * element. An element whose identity light is a spot casts as a spot; any other (a point light, or empty) as a point light.
+ */
+export function planShadows(
+  resolved: readonly ResolvedFixtureLight[],
+  options: { cookieSlots: number; areaLights: boolean; interiorShadows: number },
+  slots = INTERIOR_SLOTS,
+): { spot: boolean[]; point: boolean[] } {
+  const k = Math.max(0, Math.min(slots, Math.floor(options.cookieSlots)));
+  const firstMap = slots - k;
+  const casters = new Set<number>();
+  if (options.areaLights) {
+    for (const light of resolved) {
+      if (casters.size >= options.interiorShadows) break;
+      if (light.area !== undefined || light.slot >= firstMap) continue;
+      casters.add(light.slot);
+    }
+  } else {
+    for (let slot = 0; slot < firstMap && casters.size < options.interiorShadows; slot += 1)
+      casters.add(slot);
+  }
+  const spot = Array.from({ length: slots }, () => false);
+  const point = Array.from({ length: slots }, () => false);
+  for (const slot of casters) {
+    const identity = resolved[slot];
+    const drawnAsArea = options.areaLights && identity?.area !== undefined;
+    if (!drawnAsArea && identity?.angle !== undefined) spot[slot] = true;
+    else point[slot] = true;
+  }
+  return { spot, point };
+}
+
+/**
  * CV2-20 20b (spec 14.3, 14.16.1): which of the `INTERIOR_SLOTS` spot-light elements carry a map, and which light each one draws.
  *
  * Every viewport mounts the same SIX pointLight/spotLight element pairs (`FixtureSlot`). While cookies are armed exactly `k` of the spot elements
@@ -82,11 +120,15 @@ export function planCookieElements(
   return { lights: placed, maps };
 }
 
-/** A cookie light without its map: a plain cone (an oval is its cone of the half-angle; a wash keeps its aim and soft edge, without the gradient). */
+/** A cookie light without its map: a plain cone (an oval is its cone of the half-angle with the ordinary penumbra; a wash keeps its aim, with the 0.5 soft edge, without the gradient). */
 function plain(light: ResolvedFixtureLight): ResolvedFixtureLight {
+  if (!light.cookie) return light;
   const { cookie, cookieWash: _wash, ...rest } = light;
-  // A wash without its gradient is the aimed cone with the soft edge of spec 14.3 (the near-hard edge needs the cookie's side fade).
-  return (
-    cookie === 'wash' ? { ...rest, penumbra: WASH_FALLBACK_PENUMBRA } : rest
-  ) as ResolvedFixtureLight;
+  if (cookie === 'wash') {
+    // A wash without its gradient is the aimed cone with the soft edge of spec 14.3 (the near-hard edge needs the cookie's side fade).
+    return { ...rest, penumbra: WASH_FALLBACK_PENUMBRA } as ResolvedFixtureLight;
+  }
+  // An oval without its cookie is the plain cone of its half-angle with the ordinary soft edge (the near-hard edge needs the cookie's).
+  const { penumbra: _penumbra, ...cone } = rest;
+  return cone as ResolvedFixtureLight;
 }

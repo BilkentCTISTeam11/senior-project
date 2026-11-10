@@ -39,6 +39,12 @@ const washTextures = new Map<string, DataTexture>();
 /** A scene with many washers on many distances is bounded: the oldest wash texture goes first. */
 const WASH_CACHE_LIMIT = 16;
 
+function disposeLater(texture: DataTexture): void {
+  if (typeof requestAnimationFrame === 'function')
+    requestAnimationFrame(() => requestAnimationFrame(() => texture.dispose()));
+  else setTimeout(() => texture.dispose(), 50);
+}
+
 /** The shared 1 x 1 white map of a padded slot: multiplies the light by exactly 1. */
 export function padCookie(): DataTexture {
   return (padTexture ??= make(null, 1));
@@ -58,8 +64,11 @@ export function washCookie(distance: number, height: number, halfAngle: number):
   washTextures.set(key, texture);
   if (washTextures.size > WASH_CACHE_LIMIT) {
     const oldest = washTextures.keys().next().value as string;
-    // A texture dropped from the cache may still be bound to a light this frame: it is left to the garbage collector, not disposed.
+    const evicted = washTextures.get(oldest);
     washTextures.delete(oldest);
+    // The texture may still be bound to a light drawn this frame: its GPU copy is freed two frames later (a light that still needs it would
+    // simply upload it again). Review L2.
+    if (evicted) disposeLater(evicted);
   }
   return texture;
 }

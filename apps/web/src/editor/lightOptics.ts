@@ -8,7 +8,10 @@ import { type FixtureLight, type LightOptic, type RoomDocument } from '@keyif/sc
 
 /**
  * The render capability flag (spec 14.11, 14.16.6): OVAL and WASH draw as the bare spot until 20b mounts their cookies, so their chips
- * stay hidden while it is `false`. 20b turns it on once the cookie render, the K budget and the link guard are in. Tests flip it.
+ * stay hidden while it is `false`. 20b turned it on once the cookie render, the K budget and the link guard were in.
+ *
+ * (Review L3) A constant of the build and the session, not a toggle: the chips, `resolveLights` (its cache key) and the viewport's arming read it
+ * when they render, and nothing re-renders them when it changes. Only the tests flip it, before they mount.
  */
 export const renderCapabilities: { cookieOptics: boolean } = { cookieOptics: true };
 

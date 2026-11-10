@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ResolvedFixtureLight } from '@keyif/scene-engine';
-import { planCookieElements } from './cookiePlan';
+import { planCookieElements, planShadows } from './cookiePlan';
 
 const light = (slot: number, extra: Partial<ResolvedFixtureLight> = {}): ResolvedFixtureLight => ({
   itemId: `i${slot}`,
@@ -128,5 +128,71 @@ describe('planCookieElements (CV2-20 20b)', () => {
   it('never exceeds the elements there are', () => {
     expect(planCookieElements(six(), 99).maps.every((m) => m?.kind === 'pad')).toBe(true);
     expect(planCookieElements(six(), -1).maps.every((m) => m === undefined)).toBe(true);
+  });
+});
+
+describe('planShadows (CV2-20 20b review B1)', () => {
+  const lightAt = (slot: number, extra: Partial<ResolvedFixtureLight> = {}) => light(slot, extra);
+  const point = (slot: number) =>
+    light(slot, { fixtureType: 'CHANDELIER', angle: undefined, target: undefined });
+  const options = (extra = {}) => ({
+    cookieSlots: 3,
+    areaLights: false,
+    interiorShadows: 2,
+    ...extra,
+  });
+
+  it('without cookies it is the legacy assignment: the first interiorShadows elements, as spot or point by the light there', () => {
+    const resolved = [point(0), lightAt(1), lightAt(2)];
+    const flags = planShadows(resolved, options({ cookieSlots: 0 }));
+    expect(flags.spot).toEqual([false, true, false, false, false, false]);
+    expect(flags.point).toEqual([true, false, false, false, false, false]);
+  });
+
+  it('an empty element in the caster range casts as a point light (as the parked pointLight always did)', () => {
+    const flags = planShadows([lightAt(0)], options({ cookieSlots: 0 }));
+    expect(flags.spot).toEqual([true, false, false, false, false, false]);
+    expect(flags.point).toEqual([false, true, false, false, false, false]);
+  });
+
+  it('does not depend on which light wears a cookie: the identity lights decide', () => {
+    const plain = [lightAt(0), lightAt(1), lightAt(2), lightAt(3)];
+    const wearing = [oval(0), lightAt(1), lightAt(2), wash(3)];
+    expect(planShadows(wearing, options())).toEqual(planShadows(plain, options()));
+  });
+
+  it('never casts on a map element', () => {
+    const flags = planShadows(six(), options({ interiorShadows: 6 }));
+    expect([...flags.spot, ...flags.point].filter(Boolean)).toHaveLength(3); // only elements 0..2 are not maps (K = 3)
+    expect(flags.spot.slice(3)).toEqual([false, false, false]);
+    expect(flags.point.slice(3)).toEqual([false, false, false]);
+  });
+
+  it('area mode: the first interiorShadows REAL lights cast, skipping area lights and map elements', () => {
+    const panel = (slot: number) =>
+      light(slot, { area: { width: 1, height: 1, rotationY: 0, facing: 'down' } });
+    const resolved = [panel(0), panel(1), lightAt(2), lightAt(3), lightAt(4), lightAt(5)];
+    const flags = planShadows(resolved, options({ areaLights: true, cookieSlots: 3 }));
+    // Elements 3..5 carry maps, so only element 2 can cast (the second real light would sit on a map element).
+    expect(flags.spot).toEqual([false, false, true, false, false, false]);
+    expect(flags.point).toEqual([false, false, false, false, false, false]);
+    const wide = planShadows(resolved, options({ areaLights: true, cookieSlots: 0 }));
+    expect(wide.spot).toEqual([false, false, true, true, false, false]);
+  });
+});
+
+describe('plain cone fallback (review L1)', () => {
+  it('an oval beyond the maps loses the near-hard edge: the ordinary penumbra (no penumbra field), keeping everything else', () => {
+    const o = light(0, { cookie: 'oval', penumbra: 0.05 });
+    const plan = planCookieElements([o], 0);
+    expect(plan.lights[0]!.cookie).toBeUndefined();
+    expect('penumbra' in plan.lights[0]!).toBe(false);
+    expect(plan.lights[0]!.angle).toBe(0.8);
+  });
+
+  it('lights that wear no cookie keep their own penumbra (a honeycomb edge stays)', () => {
+    const honey = light(0, { penumbra: 0.06 });
+    expect(planCookieElements([honey], 0).lights[0]!.penumbra).toBe(0.06);
+    expect(planCookieElements([honey], 3).lights[0]!.penumbra).toBe(0.06);
   });
 });

@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type Object3D, type PointLight, type SpotLight, type Texture } from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -27,9 +27,9 @@ import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
-import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
+import { drawnAsArea, useResolvedLights } from './fixtureLights';
 import { sceneCanWearCookie } from '../lightOptics';
-import { type CookieMap, planCookieElements } from './cookiePlan';
+import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
 import { ovalCookie, padCookie, washCookie } from './cookieTextures';
 import { useCookieSlots } from './useCookieSlots';
 import { glassShare, useOpeningGlass } from './glazedOpenings';
@@ -58,12 +58,27 @@ export function Lights({
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
   const { resolved } = useResolvedLights(room, scene, products, tier);
-  // CV2-20 20b: the spot maps (cookies) of OVAL / WASH. A scene with a spot that can wear one mounts its K padded maps from the first frame.
-  const cookieSlots = useCookieSlots(tier, sceneCanWearCookie(scene, products));
-  const plan = useMemo(() => planCookieElements(resolved, cookieSlots), [resolved, cookieSlots]);
   // CV2-16a: area lights for panel/linear fixtures, desktop only and only when the viewer chose `high`.
   const quality = useEditorStore((s) => s.lightQuality);
   const areaLights = tier === 'desktop' && quality === 'high';
+  // CV2-20 20b (review M5): the spot maps (cookies) of OVAL / WASH. Desktop: a scene with a spot that can wear one is armed from its first
+  // frame. Touch (a compile costs the phone seconds): armed on intent, sticky for the session: the Lighting sheet opens, or an OVAL / WASH is
+  // already stored; where the browser cannot compile in parallel (no KHR_parallel_shader_compile) touch stays always-armed, because a late
+  // arming could not be hidden. Armed never turns off again (removing the maps would recompile).
+  const lightingOpen = useEditorStore((s) => s.sheet === 'lighting');
+  const gl = useThree((state) => state.gl) as unknown as { extensions?: { has?: (name: string) => boolean } };
+  const canCookie = sceneCanWearCookie(scene, products);
+  const hasStoredCookie = !!scene.lighting.fixtures?.some((f) => f.optic === 'OVAL' || f.optic === 'WASH');
+  const parallelCompile = !!gl.extensions?.has?.('KHR_parallel_shader_compile');
+  const wanted = canCookie && (tier === 'desktop' || lightingOpen || hasStoredCookie || !parallelCompile);
+  const [armed, setArmed] = useState(wanted);
+  if (wanted && !armed) setArmed(true);
+  const cookieSlots = useCookieSlots(tier, armed);
+  const plan = useMemo(() => planCookieElements(resolved, cookieSlots), [resolved, cookieSlots]);
+  const shadows = useMemo(
+    () => planShadows(resolved, { cookieSlots, areaLights, interiorShadows: budget.interiorShadows }),
+    [resolved, cookieSlots, areaLights, budget.interiorShadows],
+  );
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />
@@ -78,6 +93,7 @@ export function Lights({
         tier={tier}
         budget={budget}
         plan={plan}
+        shadows={shadows}
         areaLights={areaLights}
       />
       {areaLights && <AreaLights room={room} resolved={resolved} />}
@@ -344,6 +360,7 @@ function InteriorLights({
   tier,
   budget,
   plan,
+  shadows,
   areaLights,
 }: {
   room: RoomDocument;
@@ -353,6 +370,8 @@ function InteriorLights({
   budget: ReturnType<typeof lightBudget>;
   /** CV2-20 20b: what each of the six spot elements draws and which map it carries (the identity plan when nothing wears a cookie). */
   plan: ReturnType<typeof planCookieElements>;
+  /** Which element casts, as a spot or as a point light: fixed by the identity plan, so picking an optic never changes the program key. */
+  shadows: ReturnType<typeof planShadows>;
   areaLights: boolean;
 }) {
   const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
@@ -385,12 +404,7 @@ function InteriorLights({
       });
     });
   }, [tier]);
-  const shadowSlots = shadowSlotsOf(
-    plan.lights.filter((light): light is NonNullable<typeof light> => light !== undefined),
-    areaLights,
-    budget.interiorShadows,
-  );
-  const shadowKey = [...shadowSlots].join();
+  const shadowKey = `${shadows.spot.map(Number).join('')}|${shadows.point.map(Number).join('')}`;
   // A caster that changed (an area light freed its shadow to the next real light): render its map now.
   useEffect(() => {
     shadowLights.current.forEach((light) => {
@@ -412,7 +426,8 @@ function InteriorLights({
           cookie={plan.maps[slot]}
           park={park}
           budget={budget}
-          castsShadow={shadowSlots.has(slot)}
+          castSpot={shadows.spot[slot] ?? false}
+          castPoint={shadows.point[slot] ?? false}
           touch={tier === 'touch'}
         />
       ))}
@@ -438,7 +453,8 @@ function FixtureSlot({
   light,
   park,
   budget,
-  castsShadow,
+  castSpot,
+  castPoint,
   touch,
   cookie,
   pointRef,
@@ -447,8 +463,12 @@ function FixtureSlot({
   light: ReturnType<typeof resolveFixtureLights>[number] | undefined;
   park: [number, number, number];
   budget: ReturnType<typeof lightBudget>;
-  /** `shadowSlotsOf`: this slot's point/spot light casts the shadow. */
-  castsShadow: boolean;
+  /**
+   * `planShadows`: this element's spot / point light casts the shadow. Fixed per element (not by the light drawn there), because three's program
+   * key counts `castShadow` lights whatever their intensity (CV2-20 20b review B1).
+   */
+  castSpot: boolean;
+  castPoint: boolean;
   touch: boolean;
   /** CV2-20 20b: the map this element's spot carries (a padded white one, or a cookie), `undefined` = none. */
   cookie?: CookieMap;
@@ -478,7 +498,7 @@ function FixtureSlot({
         color={light?.color ?? '#ffffff'}
         distance={!isSpot ? (light?.distance ?? 0) : 0}
         decay={light?.decay ?? 2}
-        castShadow={!isSpot && castsShadow}
+        castShadow={castPoint}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}
@@ -508,7 +528,7 @@ function FixtureSlot({
         decay={light?.decay ?? 2}
         angle={isSpot ? (light!.angle ?? Math.PI / 4) : Math.PI / 4}
         penumbra={isSpot ? (light!.penumbra ?? SPOT_PENUMBRA) : SPOT_PENUMBRA}
-        castShadow={isSpot && castsShadow}
+        castShadow={castSpot}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}
