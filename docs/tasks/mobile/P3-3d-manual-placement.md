@@ -1,0 +1,130 @@
+# P3-3d — place rooms by hand on the home plan
+
+Status: spec, rev 1 (2026-11-10), for architect review. Owner's go on 2026-11-10 after P3-3f: separately scanned rooms
+are shifted against each other; P3-3f only draws shared walls where the inner faces are 0.05–0.30 m apart and leaves
+crossing pairs alone.
+
+## 0. Feasibility on the owner's home "Evim" (read only, before this spec)
+
+- Rigid moves fix the ground floor: Storage (+6.3, +9.3) cm, Bathroom (−2.2, +2.7), Study (−7.2, −0.2), Corridor
+  (−5.0, +1.0), Stairs (0, +0.4); rotations ≤ 0.11°. After them P3-3f finds 12 shared bodies, no placement flags, no
+  crossings but one. Floor 1: Other (−23, +16) cm and +1.0°, WC (−4.5, +1.1) cm.
+- Residuals moves cannot fix: (1) a 0.19 m stub in the Stairs polygon crosses Bathroom by 0.22 m (a polygon problem);
+  (2) the Stairs polygon lies almost entirely inside the Corridor polygon (4.19 of 4.42 m²): a nested or duplicate
+  scan, not drift; (3) the hall under WC is 0.39 m apart across levels (thick-wall hint).
+- So manual placement fixes the drift; the nested hall needs the room editor (or a later "rooms overlap" tool).
+- Door rows (`home_connections` DOOR) are keyed by space and opening ids; a move changes none of them and none needs
+  rewriting. Door gaps after the moves stay inside the matching tolerance.
+- **StairParams are in the home frame** (`scene-schema` home.ts:146). Moving or rotating a stair's lower space does not
+  move the stair today.
+
+## 1. User flow (phone `HomeFloorPlan`, web `HomePlanSvg`)
+
+- **Yerleşimi düzenle** on the home plan (2D) per level. In this mode:
+  - tap a room to select it (outline highlighted, its walls' P3-3f state shown: merged, flagged, crossing in red);
+  - drag it (one finger / mouse), rotate by ±1° and ±90° buttons (web: R / Shift+R, [ and ] for 1°), nudge with
+    arrows 1 cm (long-press or Shift: 5 cm);
+  - **snaps** (can be switched off): a wall comes parallel to a neighbour's wall within 3° and the inner-face distance
+    snaps to the gap given in §3 when it is within 0.10 m of it; a door's centre snaps onto the matched door's centre
+    along the wall; snap lines are shown while active;
+  - live feedback: crossings and placement flags update as you drag (P3-3f on the draft);
+  - unplaced rooms (`placed: false`) sit in the side strip and are dragged into the plan;
+  - **Geri al** (step by step), **Vazgeç** (asks when there are changes), **Kaydet**.
+- A line under the mode says: "Elle yerleştirilen odalar sonraki taramalarda otomatik yerleşmez." (captureManaged
+  becomes false for every moved room.)
+- Nothing else (room shapes, openings, levels) is edited here.
+
+## 2. Save: one atomic write
+
+- New `PUT /homes/:id/layout` (customer only, home ownership): `{ baseUpdatedAt, spaces: [{ id, x, z, rotationY }] }`
+  (up to `HOME_LIMITS.rooms` per call, finite numbers, spaces of this home, not deleted). One transaction under the
+  home lock; 409 `HOME_CHANGED` on a stale base. Sets `placed = true` and `captureManaged = false` for the moved spaces.
+- **Stairs follow their lower space:** for every STAIR connection whose lower space moved, the server rewrites
+  `origin' = R(φ)(origin − c) + c + t`, `direction' = direction + φ` (φ, t, c = the space's rotation delta, translation
+  and old rotation centre, with `rotateY`'s sign convention), then runs `assertStairPlacement` on it (409/422 as today
+  roll the whole write back). The stair keeps its source.
+- The response is the home view (as the PATCH returns). OpenAPI and the api-client are regenerated in the separate
+  merge worktree.
+- The existing single-space PATCH stays; the clients use the new call for this mode.
+
+## 3. Open points for the architect
+
+1. The wall-to-wall snap gap: the real wall thickness is not known. Options: snap to the gap the pair already has when
+   it is in 0.10–0.30 (keep it), else to 0.12 m (a typical partition); or snap only to parallel, never to a distance.
+2. Door-to-door snap: centre-on-centre along the wall, plus the wall gap from (1)? Or only along the wall?
+3. Should a move be refused when it makes a crossing (rooms overlap), or only warned?
+4. Anything that would make a placed home misleading in the rölöve/plan output (P3-8 later).
+
+## 4. Later, not in this part
+
+- An automatic "Kaymaları düzelt" (the solver used in §0: least movement that brings every adjacent pair into the band)
+  is a separate part and the owner's decision.
+- A "rooms overlap" tool for nested scans (the Stairs/Corridor case).
+
+## 5. Tests
+
+- API e2e (`keyif_roomplan_e2e`, Redis 13): atomic move of several spaces; stale base → 409 and nothing moved; a stair
+  follows its moved hall (origin/direction rewritten); a move that makes the stair overlap another → 409 and nothing
+  moved; captureManaged false only for moved spaces; other user's home → 404.
+- Engine: snap helpers (parallel, gap, door centre) and the stair transform, with synthetic rooms.
+- Phone and web: mode on/off, drag, rotate, nudge, undo, cancel prompt, save sends one call, live crossing state.
+
+## 6. Rev 2 — building-architect and software-architect reviews (2026-11-10), override §1–§3
+
+### Snaps and warnings
+- **Parallel only:** a dragged wall snaps parallel (within 3°) to a neighbour's wall. When the pair's inner-face
+  distance d is already 0.10–0.30 m it is **held** (not changed) while the room is dragged along the wall. No snap to a
+  made-up thickness. Below 0.10 m the snap goes to 0.10 (the band edge).
+- **Thickness chips:** on a selected shared wall the user may pick 10 / 15 / 20 / 25 / 30 cm; never applied
+  automatically. Shown as "Ortak duvar ≈ N cm (tahmini; iki odanın aralığından)". d ≥ 0.20: "Taşıyıcı olabilir,
+  statik mühendisi karar verir."
+- **Doors:** centre-on-centre along the wall only, for matched DOOR connections only; the across-wall axis follows the
+  rule above. Several doors between two rooms: align the nearest, show the others' offset in mm. Hysteresis against
+  jitter; snapping can be switched off (and suspended while holding a modifier on web).
+- Snap radius is 0.10 m **and** at most 24 screen px.
+- **Crossings are warned, never refused:** red live state; on save "N uyarı var, yine de kaydet?". Moves over 1 m or
+  any ±90° turn ask for confirmation ("Bu bir kayma düzeltmesi değil, yerleşim değişikliği"). ±90° buttons sit under
+  "Gelişmiş".
+- **Texts:** banner "Odalar ayrı taranır; aralarındaki kaymayı burada düzeltirsiniz. Odaların kendi ölçüleri
+  değişmez. Diğer odalar yerinde kalır."; selected room "Kayma: 8 cm sağa, 3 cm yukarı · 0,4° döndü"; crossing "Odalar
+  22 cm üst üste biniyor: tarama kayması ya da iç içe taranmış oda olabilir."; over 0.30 m "45 cm aralık: kalın duvar,
+  boşluk veya baca olabilir."; moved rooms carry "elle yerleştirildi"; footer "Bu plan tarama ve elle ayara dayanır;
+  kesin ölçü değildir."; rescan note "Bu odayı yeniden tararsanız yerleşimi elle yapmanız gerekir."
+- The other level is drawn as a faint ghost for stacked walls; door status live ("kapı eşleşti" / "8 cm kayık"); the
+  snap lines and readout are drawn above the finger; small rooms get a minimum hit target.
+
+### Save
+- Endpoint **`PUT /homes/:id/placements`** (not `/layout`, which is confusable with capture-layout):
+  `{ baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] }`, 1…`HOME_LIMITS.spaces` items, the existing
+  `SpaceTransformDto` limits, duplicate ids → 400, a throttle. The server computes each delta from the locked row
+  (never trusts a client delta), drops no-op spaces (unchanged within 1e-6) so they keep `captureManaged`.
+- Transaction order: (1) update all spaces; (2) rewrite every STAIR whose **lower** space moved, unless that space was
+  `placed: false` before: `origin' = R(φ)(origin − p0) + p1`, `direction' = direction + φ`, `φ = r1 − r0`, with
+  `R(θ)(x,z) = (x·cosθ + z·sinθ, −x·sinθ + z·cosθ)` as in `spaceToHome`; (3) run only the **overlap** part of the stair
+  checks, and only for rewritten stairs (pre-existing overlaps elsewhere do not block; eligibility is not re-checked).
+  A moved upper space does not move the stair; its stairwell shifts and the existing warnings show.
+- **Scan pose kept:** a nullable `scan_pose` (x, z, rotationY) column on `home_spaces`, written the first time a
+  capture-managed space is moved by hand (migration named after the latest; capture layouts clear it when they place
+  the space again). "Taramadaki yere dön" per room restores it.
+- Response: the home detail view (clients `setQueryData` from it); on 409 the client refetches, keeps the draft only for
+  spaces whose base transform is unchanged, and says so; a retry where every moved space already equals the draft is a
+  success. OpenAPI + api-client regenerated in the merge worktree.
+
+### Shared code
+- `packages/scene-engine/src/placementDraft.ts`: `applyPlacementDraft(input, draft)` (replaces moved spaces, rebases
+  stairs with the same function the server uses), `rebaseStairParams`, `rotateAbout(pivot)` (UI pivot = room centroid;
+  only x, z, rotationY are stored), diff against base, undo history (one snapshot per gesture end, nudges coalesced
+  within 500 ms, cap 100). `placementSnap.ts`: parallel/hold/door snaps. Test that `spaceToHome(new, l)` equals the
+  transformed `spaceToHome(old, l)`.
+- During a drag the dragged room (its doors and riding stair) is drawn by transform only; shared walls and notes of that
+  room hide while it moves; a full recompute runs throttled (~120 ms, trailing) and on release. The unplaced strip is
+  frozen from the base while the mode is open. viewAngle maps nudges/rotations from the view frame to the home frame;
+  positive rotationY is counter-clockwise on screen.
+- Gestures: the existing stair drag becomes a polygon drag; layout mode and stair drag never coexist (discriminated
+  props). Hit test with `planHitTest`, selected room first, else the smallest polygon.
+
+### Commits
+1. Engine `placementDraft.ts`, `placementSnap.ts` (+ tests).
+2. API: DTO, controller, service, migration, unit + e2e; api-client regenerated in the merge worktree.
+3. Web layout mode (`HomePlanSvg`, a new component, `homes.api.ts`, i18n, tests).
+4. Phone layout mode (`HomeFloorPlan`, a new panel, `homeCapture.api.ts`, i18n, tests).
