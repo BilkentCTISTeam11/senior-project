@@ -874,6 +874,42 @@ describe('fixture light controls', () => {
     expect(useEditorStore.getState().past).toHaveLength(before);
   });
 
+  it('CV2-20: writes the full beam (clamped 10..150) and removes the legacy half-angle in the same step', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { angle: 30 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(30);
+    store.setFixtureLight('lamp', { beam: 36 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'lamp', on: true, intensity: 1, beam: 36 });
+    store.setFixtureLight('lamp', { beam: 5 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBe(10);
+    store.setFixtureLight('lamp', { beam: 400 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBe(150);
+    store.setFixtureLight('lamp', { beam: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.beam).toBeUndefined();
+    // A legacy angle stays writable on its own (no beam involved).
+    store.setFixtureLight('lamp', { angle: 25 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(25);
+  });
+
+  it('CV2-20: sets and clears an optic; CLEAR and null clear it; the same value twice is not an edit', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { optic: 'HONEYCOMB' });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBe('HONEYCOMB');
+    const before = useEditorStore.getState().past.length;
+    store.setFixtureLight('lamp', { optic: 'HONEYCOMB' });
+    expect(useEditorStore.getState().past).toHaveLength(before);
+    store.setFixtureLight('lamp', { optic: 'CLEAR' });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBeUndefined();
+    store.setFixtureLight('lamp', { optic: 'WASH' });
+    store.setFixtureLight('lamp', { optic: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.optic).toBeUndefined();
+    const settled = useEditorStore.getState().past.length;
+    store.setFixtureLight('lamp', { optic: null, beam: null });
+    expect(useEditorStore.getState().past).toHaveLength(settled);
+  });
+
   it('turns a slider drag into one undo entry from its pre-drag scene', () => {
     reset();
     const store = useEditorStore.getState();

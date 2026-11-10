@@ -125,7 +125,7 @@ import {
   reprojectWallItems,
   repairDetachedWallItems,
   countedPlacements,
-  DEFAULT_SPOT_COLOR_TEMP,
+  defaultSpotStamps,
   defaultSpotItemId,
   isDefaultSpot,
   applyCompositionLayout,
@@ -690,12 +690,16 @@ export interface EditorState {
   setFixtureLight: (
     itemId: string,
     patch: Omit<
-      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'recess'>>,
-      'colorTemp' | 'angle'
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'beam' | 'optic' | 'recess'>>,
+      'colorTemp' | 'angle' | 'beam' | 'optic'
     > & {
       colorTemp?: number | null;
       /** SPOT only; `null` clears the override back to the profile default. */
       angle?: number | null;
+      /** CV2-20, SPOT only: the FULL beam angle (10..150); `null` clears it. Writing it removes the legacy half-angle `angle`. */
+      beam?: number | null;
+      /** CV2-20, SPOT only: the accessory optic; `null` or `'CLEAR'` clears it (a stored CLEAR is never written). */
+      optic?: FixtureLight['optic'] | 'CLEAR' | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -2792,7 +2796,13 @@ function defaultSpotItems(
 }
 
 /** The scene with the default spots, their lighting entries and the design-wide switch added. */
-function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument {
+function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocument): SceneDocument {
+  // CV2-20: the entries come from `defaultSpotStamps`, the same function the layout's merge simulation reads.
+  const stamps = defaultSpotStamps(
+    room,
+    items.map((item) => [item.position.x, item.position.z] as const),
+    { productId: items[0]?.productId ?? '' },
+  );
   return {
     ...s,
     items: [...s.items, ...items],
@@ -2800,7 +2810,7 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument 
       ...s.lighting,
       fixtures: [
         ...(s.lighting.fixtures ?? []),
-        ...items.map((item) => ({ itemId: item.id, on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP })),
+        ...items.map((item, index) => ({ itemId: item.id, ...stamps[index]! })),
       ],
       defaultSpotIds: [...(s.lighting.defaultSpotIds ?? []), ...items.map((item) => item.id)],
       defaultSpotsOn: true,
@@ -4782,6 +4792,14 @@ const state: EditorState = {
       if (patch.angle === null) delete next.angle;
       else if (patch.angle !== undefined && Number.isFinite(patch.angle))
         next.angle = Math.max(10, Math.min(90, patch.angle));
+      // CV2-20: the full beam wins over the legacy half-angle, so writing it removes `angle` (14.7).
+      if (patch.beam === null) delete next.beam;
+      else if (patch.beam !== undefined && Number.isFinite(patch.beam)) {
+        next.beam = Math.max(10, Math.min(150, patch.beam));
+        delete next.angle;
+      }
+      if (patch.optic === null || patch.optic === 'CLEAR') delete next.optic;
+      else if (patch.optic !== undefined) next.optic = patch.optic;
       // 54-B: a spot's depth into the ceiling slab; 0 clears it (flush, as before).
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
@@ -4799,11 +4817,15 @@ const state: EditorState = {
           current.intensity === next.intensity &&
           current.colorTemp === next.colorTemp &&
           current.angle === next.angle &&
+          current.beam === next.beam &&
+          current.optic === next.optic &&
           current.recess === next.recess
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
           next.angle === undefined &&
+          next.beam === undefined &&
+          next.optic === undefined &&
           next.recess === undefined;
       if (unchanged) return scene;
       const lighting = {
@@ -4874,7 +4896,7 @@ const state: EditorState = {
     const items = defaultSpotItems(room, scene, get().products, product, points);
     if (items.length === 0) return 0;
     get().addProducts([product]);
-    get().commit((s) => withDefaultSpots(s, items));
+    get().commit((s) => withDefaultSpots(s, items, room));
     return items.length;
   },
   applyNewRoomDefaults: ({ wall, floor, spots }) => {
@@ -4895,7 +4917,7 @@ const state: EditorState = {
       let next = s;
       if (wallRef) next = { ...next, defaultWall: wallRef, walls: [] };
       if (floorRef) next = { ...next, floor: floorRef };
-      return items.length > 0 ? withDefaultSpots(next, items) : next;
+      return items.length > 0 ? withDefaultSpots(next, items, room) : next;
     });
     return { wall: !!wallRef, floor: !!floorRef, spots: items.length };
   },
