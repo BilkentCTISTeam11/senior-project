@@ -5394,6 +5394,17 @@
             "description": "Radians about +Y",
             "type": "number"
           },
+          "scanPose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanPoseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it."
+          },
           "x": {
             "description": "Room local frame → home frame, metres",
             "type": "number"
@@ -5412,6 +5423,7 @@
           "rotationY",
           "elevation",
           "placed",
+          "scanPose",
           "room"
         ],
         "type": "object"
@@ -8698,6 +8710,39 @@
         ],
         "type": "object"
       },
+      "PlacementPoseDto": {
+        "properties": {
+          "id": {
+            "description": "A live space of this home",
+            "format": "uuid",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y (positive = counter-clockwise on the plan)",
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, room local frame → home frame",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
       "PlanLimitsDto": {
         "properties": {
           "aiAllowance": {
@@ -11429,6 +11474,26 @@
         ],
         "type": "object"
       },
+      "ScanPoseResponse": {
+        "properties": {
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "properties": {
           "email": {
@@ -12577,6 +12642,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "UpdatePlacementsDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; required; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Each id at most once (duplicates → 400). A pose equal to the stored one within 1e-6 is not a move.",
+            "items": {
+              "$ref": "#/components/schemas/PlacementPoseDto"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "baseUpdatedAt",
+          "spaces"
+        ],
         "type": "object"
       },
       "UpdatePlanDto": {
@@ -22161,6 +22249,103 @@
           }
         ],
         "summary": "Rename, set elevation or move a level in the stacking order (the others shift)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/placements": {
+      "put": {
+        "description": "P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (and was placed before) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs. Sending a space’s scanPose back restores it. Answers the home detail.",
+        "operationId": "HomesController_updatePlacements_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlacementsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED (stale baseUpdatedAt) or STAIR_OVERLAP (details.otherId): nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place several rooms by hand: one atomic write of their poses in the home frame",
         "tags": [
           "homes"
         ]

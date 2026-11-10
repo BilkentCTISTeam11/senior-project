@@ -2933,6 +2933,26 @@ export interface paths {
         patch: operations["HomesController_updateLevel_v1"];
         trace?: never;
     };
+    "/api/v1/homes/{id}/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place several rooms by hand: one atomic write of their poses in the home frame
+         * @description P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (and was placed before) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs. Sending a space’s scanPose back restores it. Answers the home detail.
+         */
+        put: operations["HomesController_updatePlacements_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes/{id}/spaces/move": {
         parameters: {
             query?: never;
@@ -6448,6 +6468,8 @@ export interface components {
             roomType: components["schemas"]["RoomType"] | null;
             /** @description Radians about +Y */
             rotationY: number;
+            /** @description P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it. */
+            scanPose: components["schemas"]["ScanPoseResponse"] | null;
             /** @description Room local frame → home frame, metres */
             x: number;
             z: number;
@@ -7336,6 +7358,18 @@ export interface components {
             licenceUrl: string | null;
             sourceUrl: string | null;
         };
+        PlacementPoseDto: {
+            /**
+             * Format: uuid
+             * @description A live space of this home
+             */
+            id: string;
+            /** @description Radians about +Y (positive = counter-clockwise on the plan) */
+            rotationY: number;
+            /** @description Metres, room local frame → home frame */
+            x: number;
+            z: number;
+        };
         PlanLimitsDto: {
             /** @description AI uses per period */
             aiAllowance?: number;
@@ -7998,6 +8032,12 @@ export interface components {
             /** @description SceneDocument v1 (packages/scene-schema) */
             scene: Record<string, never>;
         };
+        ScanPoseResponse: {
+            /** @description Radians about +Y */
+            rotationY: number;
+            x: number;
+            z: number;
+        };
         SessionResponse: {
             email: string;
             id: string;
@@ -8322,6 +8362,15 @@ export interface components {
             status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
             subtitle?: Record<string, never> | null;
             title?: string;
+        };
+        UpdatePlacementsDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; required; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Each id at most once (duplicates → 400). A pose equal to the stored one within 1e-6 is not a move. */
+            spaces: components["schemas"]["PlacementPoseDto"][];
         };
         UpdatePlanDto: {
             /** @description The values the change was made from (compare-and-set: 409 when they changed meanwhile) */
@@ -13735,6 +13784,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomesController_updatePlacements_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt) or STAIR_OVERLAP (details.otherId): nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
