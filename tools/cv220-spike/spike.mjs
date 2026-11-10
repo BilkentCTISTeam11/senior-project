@@ -59,11 +59,28 @@ function washTexture(pos, target, halfAngle, wallDist, Et) {
 
 // ---------------------------------------------------------------- renderer + float-ish readback
 let R = null; // { renderer, canvas, rtMode }
-function ctx(canvas) {
+function ctx(canvas, skip = []) {
   if (R) return R;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  R = { renderer, canvas, rtMode: null }; R.rtMode = probeRt(renderer); return R;
+  R = { renderer, canvas, rtMode: null, stage: 'init', events: [], probeLostAt: null };
+  const ev = (type) => R.events.push({ type, stage: R.stage, tMs: Math.round(performance.now()) });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ev('webglcontextlost'); }); // preventDefault: allow a restore
+  canvas.addEventListener('webglcontextrestored', () => ev('webglcontextrestored'));
+  R.rtMode = probeRt(renderer, skip); return R;
+}
+/** True when the context is unusable: lost flag, null limits, or a float read-back that does not return what was rendered. */
+function healthBad() {
+  const gl = R.renderer.getContext();
+  if (gl.isContextLost()) return 'gl.isContextLost()';
+  if (gl.getParameter(gl.MAX_TEXTURE_SIZE) === null) return 'getParameter returned null';
+  try {
+    const rt = makeRT(4, 4); const sc = new THREE.Scene(); sc.background = new THREE.Color().setRGB(0.5, 0.5, 0.5, LIN);
+    R.renderer.setRenderTarget(rt); R.renderer.render(sc, new THREE.PerspectiveCamera()); R.renderer.setRenderTarget(null); const b = readRT(rt); rt.dispose();
+    if (gl.isContextLost()) return 'gl.isContextLost() after probe render';
+    if (!(Math.abs(b[0] - 0.5) < 0.02)) return 'read-back probe returned ' + b[0];
+  } catch (e) { return 'probe threw ' + e; }
+  return null;
 }
 const readTypeFor = { float: THREE.FloatType, half: THREE.HalfFloatType, byte: THREE.UnsignedByteType };
 function makeRT(w, h, mode = R.rtMode) {
@@ -75,14 +92,17 @@ function readRT(rt) {
   if (rtMode === 'half') { const u = new Uint16Array(n); renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, u); const b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = THREE.DataUtils.fromHalfFloat(u[i]); return b; }
   const u = new Uint8Array(n); renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, u); const b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = u[i] / 255; return b;
 }
-function probeRt(renderer) { // pick the first readable HDR target: float, then half, then byte (values > 1 must survive)
+function probeRt(renderer, skip = []) { // pick the first readable HDR target: float, then half, then byte (values > 1 must survive)
+  const gl = renderer.getContext();
   for (const mode of ['float', 'half', 'byte']) {
+    if (skip.includes(mode)) continue;
     try {
       R.rtMode = mode; const rt = makeRT(4, 4, mode); const sc = new THREE.Scene(); sc.background = new THREE.Color().setRGB(2.5, 2.5, 2.5, LIN);
       renderer.setRenderTarget(rt); renderer.render(sc, new THREE.PerspectiveCamera()); renderer.setRenderTarget(null);
       const b = readRT(rt); rt.dispose();
+      if (gl.isContextLost()) { R.probeLostAt = mode; return null; }
       if (mode === 'byte' ? b[0] > 0.9 : Math.abs(b[0] - 2.5) < 0.05) return mode;
-    } catch (e) { /* try next */ }
+    } catch (e) { if (gl.isContextLost()) { R.probeLostAt = mode; return null; } }
   }
   return 'byte';
 }
@@ -266,7 +286,8 @@ async function warmupTest() {
 }
 /** T4: sampler budget and frame time vs K padded maps, heaviest material (Physical + map/normal/rough/metal/ao + sun + lamp shadow + 2 area lights + env + 6 spots). */
 function budgetTest(opts) {
-  const { renderer } = R; const gl = renderer.getContext(); const dpr = Math.min(opts.dpr || 1, 2); const cw = opts.w || 390, ch = opts.h || 700; renderer.setPixelRatio(dpr); renderer.setSize(cw, ch, false);
+  const { renderer } = R; const gl = renderer.getContext(); let dpr = Math.min(opts.dpr || 1, 2); const cw = Math.min(opts.w || 390, 600), ch = Math.min(opts.h || 700, 1300); dpr = Math.min(dpr, 1170 / cw, 2532 / ch); // device px never above 1170x2532, whatever the window size
+  renderer.setPixelRatio(dpr); renderer.setSize(cw, ch, false);
   const cam = new THREE.PerspectiveCamera(65, cw / ch, 0.1, 30); cam.position.set(0, 1.6, 1.9); cam.lookAt(0, 0.9, -1);
   const rows = []; const limits = glLimits(gl); const frames = opts.frames || 40;
   for (const K of [0, 1, 2, 3, 4, 5, 6]) {
@@ -298,21 +319,44 @@ function stressTest(opts) {
 
 // ---------------------------------------------------------------- driver
 export async function runAll(opts = {}) {
-  const canvas = opts.canvas || document.createElement('canvas'); canvas.width = canvas.width || 390; canvas.height = canvas.height || 700;
-  const { renderer, rtMode } = ctx(canvas); const gl = renderer.getContext(); const say = opts.onProgress || (() => {});
+  const say = opts.onProgress || (() => {}); const attempts = []; const skip = [];
+  let canvas = opts.canvas || document.createElement('canvas'); canvas.width = canvas.width || 390; canvas.height = canvas.height || 700;
+  const allEvents = [];
+  for (let attempt = 0; attempt < 3; attempt++) { // a context that dies during the read-back probe is retried on a fresh canvas without that render-target type
+    ctx(canvas, skip); const gl0 = R.renderer.getContext(); await new Promise((r) => setTimeout(r, 0));
+    const bad = R.rtMode === null ? 'lost during probe of ' + R.probeLostAt : healthBad();
+    attempts.push({ attempt, rtMode: R.rtMode, bad, events: [...R.events] }); allEvents.push(...R.events);
+    if (!bad) break;
+    if (R.probeLostAt) skip.push(R.probeLostAt); else skip.push(R.rtMode);
+    try { R.renderer.dispose(); } catch (e) { /* ignore */ } R = null; canvas = document.createElement('canvas'); canvas.width = 390; canvas.height = 700;
+  }
+  const res = { three: THREE.REVISION, attempts, events: allEvents, contextLost: null, stagesRun: [], env: { userAgent: navigator.userAgent, dpr: window.devicePixelRatio, screen: [screen.width, screen.height], inIframe: window.top !== window } };
+  if (!R || attempts[attempts.length - 1].bad) { res.contextLost = { stage: 'init', reason: attempts[attempts.length - 1].bad, events: allEvents }; res.invalid = true; return res; }
+  const { renderer, rtMode } = R; const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  const res = { three: THREE.REVISION, env: { userAgent: navigator.userAgent, dpr: window.devicePixelRatio, screen: [screen.width, screen.height], glRenderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), glVendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), webgl2: renderer.capabilities.isWebGL2, rtMode, limits: glLimits(gl), maxTextures: renderer.capabilities.maxTextures } };
-  say('oval yaw');
-  res.oval = [0, 45, 90, 135].map((y) => ovalCase(y));
-  res.ovalNoOffsetInfo = ovalCase(0, { eps: 0, noThumb: true }); // info: eps = 0 hits lookAt's degenerate branch
-  say('oval mixed'); res.ovalMixed = ovalMixed();
-  say('oval beam 90'); res.ovalBeam90 = ovalCase(45, { beam: 90, noThumb: true });
-  say('wash'); res.wash = []; for (const w of [0.5, 0.9]) for (const y of [0, 90, 180]) res.wash.push(washCase(y, w));
-  res.washDefaultNear = [0.5, 0.9].map((w) => washCase(0, w, 0.5)); // info: three's default shadow.camera.near = 0.5
-  say('recompile'); res.recompile = recompileTest(2); say('warmup'); res.warmup = await warmupTest();
-  say('budget'); res.budget = budgetTest(opts); say('stress'); res.stress = stressTest(opts);
-  const ov = res.oval.every((o) => o.pass), wa = res.wash.every((w) => w.pass), rc = res.recompile.noRecompileAfterFirstFrame;
-  res.verdict = { oval_axisRatio_and_yaw: ov, oval_mixedScene: res.ovalMixed.pass, wash_gradient_follows_world_up: wa, no_recompile_after_first_frame: rc, warmup_no_recompile_on_pick: res.warmup.pickCompiledNothing, budgetAllLinked: res.budget.rows.every((r) => r.ok), maxKThatLinks: Math.max(-1, ...res.budget.rows.filter((r) => r.ok).map((r) => r.K)) };
-  return res;
+  Object.assign(res.env, { glRenderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), glVendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), webgl2: renderer.capabilities.isWebGL2, rtMode, limits: glLimits(gl), maxTextures: renderer.capabilities.maxTextures });
+  // Every stage runs, then the context is health-checked. If it died, that stage's numbers are discarded and later stages are skipped (INVALID, not PASS/FAIL).
+  const stage = async (name, fn) => {
+    if (res.contextLost) return undefined; R.stage = name; say(name); let out; let err = null;
+    try { out = await fn(); } catch (e) { err = String(e && e.stack ? e.stack : e); }
+    await new Promise((r) => setTimeout(r, 0)); const bad = healthBad();
+    if (bad) { res.contextLost = { stage: name, reason: bad, events: [...R.events], thrown: err }; return undefined; }
+    if (err) { res.errors = (res.errors || []).concat([name + ': ' + err]); return undefined; }
+    res.stagesRun.push(name); return out;
+  };
+  res.oval = await stage('oval yaw', () => { const o = [0, 45, 90, 135].map((y) => ovalCase(y)); res.ovalNoOffsetInfo = ovalCase(0, { eps: 0, noThumb: true }); return o; });
+  res.ovalMixed = await stage('oval mixed', () => ovalMixed());
+  res.ovalBeam90 = await stage('oval beam 90', () => ovalCase(45, { beam: 90, noThumb: true }));
+  res.wash = await stage('wash', () => { const o = []; for (const w of [0.5, 0.9]) for (const y of [0, 90, 180]) o.push(washCase(y, w)); res.washDefaultNear = [0.5, 0.9].map((w) => washCase(0, w, 0.5)); return o; }); // washDefaultNear: info, three's default shadow.camera.near = 0.5
+  res.recompile = await stage('recompile', () => recompileTest(2));
+  res.warmup = await stage('warmup', () => warmupTest());
+  res.budget = await stage('budget', () => budgetTest(opts));
+  res.stress = await stage('stress', () => stressTest(opts));
+  res.events = [...allEvents, ...R.events.filter((e) => !allEvents.includes(e))];
+  const V = {}; const set = (k, f) => { V[k] = res.contextLost && !f ? 'INVALID' : f; };
+  V.oval_axisRatio_and_yaw = res.oval ? res.oval.every((o) => o.pass) : 'INVALID'; V.oval_mixedScene = res.ovalMixed ? res.ovalMixed.pass : 'INVALID';
+  V.wash_gradient_follows_world_up = res.wash ? res.wash.every((w) => w.pass) : 'INVALID'; V.no_recompile_after_first_frame = res.recompile ? res.recompile.noRecompileAfterFirstFrame && res.recompile.linkFailuresAfterFirstFrame === 0 : 'INVALID';
+  V.warmup_no_recompile_on_pick = res.warmup ? res.warmup.pickCompiledNothing : 'INVALID'; V.budgetAllLinked = res.budget ? res.budget.rows.every((r) => r.ok) : 'INVALID'; V.maxKThatLinks = res.budget ? Math.max(-1, ...res.budget.rows.filter((r) => r.ok).map((r) => r.K)) : 'INVALID';
+  res.verdict = V; res.invalid = !!res.contextLost; return res;
 }
 export { THREE };

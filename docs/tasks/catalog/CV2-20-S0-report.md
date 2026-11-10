@@ -70,3 +70,19 @@ Cookie cost on a desktop-class Apple GPU is about 6 % at K = 2..3 in the 1170x25
 ## phone.html
 
 `tools/cv220-spike/phone.html`: one self-contained file, inline JS, three from `https://cdn.jsdelivr.net/npm/three@0.186.0/` (exact version, build and examples/jsm via an import map). It needs network for the CDN only. Open it, tap Run (about 5 to 60 s depending on shader compile), screenshot the result table or tap Copy JSON. It performs the same checks as the Playwright spec plus the K = 0..6 link and sampler table and the 1170x2532 frame-time pass; no data leaves the device. Regenerate with `node tools/cv220-spike/build-phone.mjs` after any change to `spike.mjs`. Verified loading from `file://` in Playwright WebKit (iPhone 15 profile) and Chromium (Metal): all six criteria PASS.
+
+## Addendum: first real-Safari run (owner, Safari 27.2 on a Mac, artifact iframe, dpr 2, 1512x982)
+
+That run was INVALID, not a failure: every GL limit and the renderer string read back null, every pixel read back 0 (oval ratio exactly 1, wash 0), every program counted as a link failure, all frame times 0 ms. That is a lost WebGL context.
+
+Diagnosis from the code:
+- `env.glRenderer` and all limits are read right after the context is created and the read-back probe (a 4x4 float render target) has run, and they were already null. `maxTextures` 16 and `rtMode float` come from three at construction and from the probe, so the context was alive during the probe and dead before the first test stage. The oval stage therefore ran against a dead context: `readPixels` leaves the zeroed buffer, `ref` is 0 everywhere, so the "footprint" is the whole image and `q = NaN` never fails `q < 0.5`, which is why `mask == foot` and the ratio is exactly 1.
+- The 3024x1628 budget canvas (window.innerWidth x innerHeight x dpr 2) is a real defect in the old page, but it is built only in the budget stage, after the dead oval stage, so it cannot be the first cause. The first cause is not determinable from the captured JSON; candidates are a GPU-process reset or WebGL context limit in that Safari/iframe, or the offscreen (`left:-9999px`) canvas being dropped.
+- Playwright WebKit (iPhone-less, 1512x982 window, dpr 2, iframe `sandbox="allow-scripts"` via `srcdoc`) does NOT reproduce it: all six criteria pass, no context loss. That WebKit is the Playwright build, not Safari 27.2.
+
+Changes (spike.mjs, build-phone.mjs, phone.html):
+- `webglcontextlost` / `webglcontextrestored` are recorded with the stage name (`preventDefault` so a restore is possible). A live red banner appears on the event.
+- Every stage ends with a health check (`isContextLost()`, null `getParameter`, a float render-and-read-back probe). If it fails, that stage's numbers are discarded, later stages are skipped, and every criterion that lacks data shows INVALID (amber) instead of PASS or FAIL; the red banner reads "WebGL context lost at <stage>" with the reason and events.
+- A context that dies during the initial probe is retried up to twice on a fresh canvas with the offending render-target type skipped; the attempts are listed in the page and the JSON.
+- The budget canvas is fixed at at most 600x1300 CSS px and at most 1170x2532 device px whatever the window size (the iframe run now reports 1170x1755). The helper canvas is a 2x2 px visible element instead of off-screen.
+- Verified: normal run in the sandboxed iframe (all PASS), forced `WEBGL_lose_context` during the budget stage (stages up to warmup valid, budget and stress INVALID, banner shown) and during the oval stage (everything INVALID, banner "lost at oval yaw").
