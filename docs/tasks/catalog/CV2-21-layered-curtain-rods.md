@@ -1,8 +1,7 @@
 # CV2-21: layered curtain rods (korniş up to 3 layers, one curtain per layer)
 
-Status: rev 2 (2026-11-10). Owner answers are recorded in §8 and override rev 1 where they conflict. The main changes are a real
-curtain type field (§3.5, new step 21a0) and open/closed moved into scope (21d). Base: `origin/main` 7e86d9a3 (PR #102 merged).
-Awaiting architect review.
+Status: rev 3 (2026-11-10). The architect review of rev 2 (R1–R12, optional O1/O3) is applied; §10 lists where. Owner answers are in
+§8. Base: line refs refreshed against `origin/main` c4bd444f (PR #103), which is merged into this branch. Ready for re-review.
 ClickUp: under z8tj1hpghn (doors, windows, curtains as products bound to openings). Related: z8tj1hpgxy (stretch) and G4 (sold rails).
 Owner request (2026-11-10): "Korniş'i max 3 katmanlı şekilde ayarlayabilmeliyiz, her bir katmana bir adet perde takılabilmeli eğer
 istenirse. Bu da perdelerin arka arkaya takılabilmesi ve bunun editörde düzgün bir şekilde görünebilmesi gerekiyor."
@@ -18,12 +17,14 @@ editor draws this correctly.
 - Scene side: no DB change, only one optional rail field. Catalogue side (owner Q4): one new 1:1 table `product_curtain_specs` holds a
   real curtain type (`SHEER`/`DRAPE`/`BLACKOUT`, §3.5). Its migration backfills the 33 live G3a curtains with a frozen list. The
   vendor and admin panels can set the type.
-- The scene field It needs a new scene capability key `curtain-layers-v1` behind a new
-  flag `CURTAIN_LAYERS_ENABLED`, because an older client would strip `layers` when it saves.
-- With the flag off, behaviour is byte-for-byte today's.
+- The scene field needs a new scene capability key `curtain-layers-v1` behind a new flag `CURTAIN_LAYERS_ENABLED`, because an older
+  client would strip `layers` when it saves.
+- Scenes **without** `layers` behave byte-for-byte as today, flag on or off.
+- Geometry, validation and daylight are driven by the data: a stored `layers` renders and validates with the flag off too.
+- The flag gates only the UI and new or changed layer writes (§3.1 R3).
 - Rendering: one rod or track per layer on shared brackets. Deep generated folds (measured 9.8–13.5 cm) are compressed per rail along z
-  so neighbouring layers never intersect. The transparent tül gets a render order per layer. Daylight combines the layers by role
-  (sheer or opaque) and by open fraction.
+  so neighbouring layers never intersect. The transparent tül gets a render order per layer. Daylight on layered rails combines layers by role and open
+  fraction. Legacy rails keep exactly today's 0.35.
 - Editor: a "Katmanlar" block on the rail card with one row per layer (add, change, remove, move forward or back, open or closed),
   layer chips on the selection toolbar, and front layers fade while a back curtain is selected.
 - Sold korniş products (single, double and triple track, rustik), priced per metre, are a later step (21f, with G4). v1 rails stay
@@ -98,16 +99,16 @@ editor draws this correctly.
 ### 1.3 Web editor (`apps/web/src/editor`)
 
 - **Store (`editor.store.ts`).**
-  - `addCurtainRail` (:4502-4521) adds one rail per opening and refuses overlap.
-  - `setCurtainRailLength`, `setCurtainRailMount` and `setCurtainRailHeight` (:4522-4585).
-  - `removeCurtainRail` (:4586-4602) deletes the curtains on the rail in the same undo step.
-  - `hangCurtains` (:862-890) re-hangs every curtain at the standoff.
-  - `curtainPlacement` (:981-1016) puts a new curtain on the nearest rail. When none is given, it uses the first empty rail. A bundle's
+  - `addCurtainRail` (:4588-4607) adds one rail per opening and refuses overlap.
+  - `setCurtainRailLength`, `setCurtainRailMount` and `setCurtainRailHeight` (:4608-4671).
+  - `removeCurtainRail` (:4672-4688) deletes the curtains on the rail in the same undo step.
+  - `hangCurtains` (:869-899) re-hangs every curtain at the standoff.
+  - `curtainPlacement` (:988-1022) puts a new curtain on the nearest rail. When none is given, it uses the first empty rail. A bundle's
     curtains are spread **side by side** along one rail (`slot {index, count}`).
-  - `curtainsOnRail` (:956).
-  - Duplicate (`findDuplicatePlacement` :1939, curtain branch :1984-1991) offsets the copy *along* the rail.
-  - Replace (`computeReplacement` :2636, :2679-2686).
-  - Drag (`moveItem` :4099, curtain snap :4159-4180).
+  - `curtainsOnRail` (:963).
+  - Duplicate (`findDuplicatePlacement` :1991, curtain branch :2036-2043) offsets the copy *along* the rail.
+  - Replace (`computeReplacement` :2688, :2731-2738).
+  - Drag (`moveItem` :4161, curtain snap :4224-4250).
 - **Rendering.**
   - A wall rail is one 24 mm rod with spherical finials and 2 brackets (`three/RoomShell.tsx:1453-1488`).
   - A ceiling korniş is one 26 × 34 mm track with brackets every ~1 m (`three/CeilingKornis.tsx:8-92`).
@@ -119,7 +120,7 @@ editor draws this correctly.
   - Touch picks by bounding box (`PlacedItemMesh` clone, :862). Two stacked curtains share almost the same box.
   - There is no "select the one behind" gesture.
 - **UI.**
-  - `CurtainRailControls` (`sheets/StyleSheets.tsx:626-760`) on the window card handles add (ceiling or wall), mount chips, length and
+  - `CurtainRailControls` (`sheets/StyleSheets.tsx:633-765`) on the window card handles add (ceiling or wall), mount chips, length and
     height (cm), and remove with a confirm.
   - Copy lives in `i18n/locales/tr.json` `editor.curtainRail.*` (:3879-3895), for example "Korniş ekle (tavan)" and "Rail ekle (duvar)".
 
@@ -225,7 +226,12 @@ export const CurtainRailSchema = z.object({
   - `FeatureFlagKey` gains `CURTAIN_LAYERS_ENABLED`. The API env default is false and the flag reaches the web as
     `design.features.curtainLayers`, as `itemParams` does.
   - `DesignsService` gets `assertCurtainLayers`: new or changed `layers` (compared by rail id with the stored scene) with the flag off
-    gives 422 `FEATURE_DISABLED {feature:'curtain-layers-v1', flag:'CURTAIN_LAYERS_ENABLED'}`. Removing `layers` is no change.
+    gives 422 `FEATURE_DISABLED {feature:'curtain-layers-v1', flag:'CURTAIN_LAYERS_ENABLED'}`. Removal-only changes are not flag changes (below).
+  - **Not flag changes** (option a): removal-only edits. These are clearing a slot's `itemId`, dropping a slot (shrinking `layers`),
+    removing `layers`, or removing the rail. A design with stored layers stays editable and cleanable with the flag off.
+  - **Flag changes**: a new rail with `layers`; a slot that newly names an item or names a different item; a grown `layers`; a changed
+    `open`.
+  - API e2e covers each case.
   - The web adds the key to `SUPPORTED_SCENE_CAPABILITIES`.
   - Deploy order is API first, then web. After the first write the API is not rolled back below this release, the same rule as 16e0 §2.5.
 - **Why not `host:{kind:'RAIL', railId, layer}`?** It would tie the feature to `ITEM_PARAMS_ENABLED`, which stays off until stretch
@@ -255,10 +261,40 @@ export const CurtainRailSchema = z.object({
 - **`effectiveLayers(rail)`** returns `rail.layers ?? [{}]`.
 - **`layerOfCurtain(scene, railId, itemId)`** returns the slot index, or null for an unassigned curtain. An unassigned curtain on a
   legacy rail hangs at 0.22 as layer 0.
-- **Hanging.** `curtainOnRail(rail, wall, along, height, rod, width, layer = 0)` uses `railLayerStandoff(rail, layer)`. Every caller
-  passes the slot index: `hangCurtains`, `curtainPlacement`, `findDuplicatePlacement`, `computeReplacement`, `moveItem` and
-  `reconcileOpeningBindings`. `wallCentreDistance` (validation :166) expects the layer standoff, so a front-layer curtain is not
-  `WALL_ITEM_DETACHED`.
+- **Hanging.** `curtainOnRail(rail, wall, along, height, rod, width, layer = 0)` uses `railLayerStandoff(rail, layer)`.
+  - Every caller passes the slot index (`layerOfCurtain`).
+  - Engine callers:
+    - `openingBindings.ts:127` (reconcile and server fan-out);
+    - `layout/candidates.ts:394` (AI solver);
+    - the test scenarios `windowRailScenario.ts:87,113` and `windowDoorRailScenario.ts:73`.
+  - Editor callers: `hangCurtains` :869, `curtainPlacement` :988, `findDuplicatePlacement` :2043, `computeReplacement` :2737, and
+    `moveItem` :4254.
+- **`wallCentreDistance` gets a new signature (R1).**
+  - It is `wallCentreDistance(dims, scene, item, along)`. It resolves the rail (`railAt`) and the item's slot (`layerOfCurtain`) and
+    returns `railLayerStandoff(rail, layer)` for a curtain; other items are unchanged.
+  - The old `(dims, rails, wallIndex, along)` form is removed, so tsc finds every caller.
+  - Callers that must move to it:
+    - `validation.ts:708`;
+    - `wallReproject.ts:253` (`reprojectWallItems`, uses the old rail's along);
+    - `wallReproject.ts:297` (`repairDetachedWallItems`). That one runs on **every load**; with the old signature it would pull every
+      front-layer curtain back to 0.22.
+  - The doc comment at `wallReproject.ts:272` is updated.
+- **Other users of `CURTAIN_RAIL_STANDOFF` become layer-aware.**
+  - `layout/scoring.ts:182`: the AI solver's curtain strip reach uses the frontmost occupied layer's standoff plus half the depth.
+  - `recessCeiling.ts:374-392` `ceilingRailSegments`: one segment **per layer track** (R2).
+  - `CeilingKornis.tsx:58-60` and `RoomShell.tsx:1463,1482-1483`: per layer, §4.1.
+  - `curtainRails.ts:59-60` `railLocalCeiling`: every layer line, below.
+- **Load and edit round-trips (R1 tests).** A front-layer curtain keeps its pose (x, z unchanged within 1e-9) through each of:
+  - `load()` (incl. `repairDetachedWallItems`);
+  - `relevelForRoom`;
+  - a window move through `reconcileOpeningBindings` (editor and server fan-out);
+  - `reprojectWallItems` after a wall-length change.
+- **Recessed spots vs layer tracks (R2).**
+  - `ceilingRailSegments` (`recessCeiling.ts:375`, used at :432 and :558) returns one segment per layer track, so the existing
+    `recess-overlap` and clearance rules see the front tracks too.
+  - The editor refuses adding a layer to a ceiling korniş when the new track would cross an existing recessed spot. Message
+    (`editor.curtainRail.layers.recessBlocked`): "Yeni katmanın rayı tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın."
+  - Test: a 2→3 layer change over a spot is refused, and with the spot moved it is accepted.
 - **Ceiling.** `railLocalCeiling` samples the rod lines of **all** layers (back and front standoffs) and takes the minimum. A dropped
   ceiling edge between the back and front tracks then lowers all of them together: one profile, one height.
 - **Role.** `curtainLayerRole(product)` returns `'SHEER' | 'DRAPE' | 'BLACKOUT'`.
@@ -271,6 +307,10 @@ export const CurtainRailSchema = z.object({
   keep insertion order.
   - If the rail is full, the editor offers to add a layer (up to 3) or to replace a curtain. It never stacks.
   - The user can reorder (§5) and the engine never re-sorts afterwards.
+  - **AI (R10).** A curtain placed by the AI on a layered rail goes to the auto-order free layer: proposal application in
+    `apps/web/src/editor/ai/mergeProposal.ts:294-313` and code placement in `layout/candidates.ts:394`. With no free layer the rail
+    counts as full (`WINDOW_FULL`). Existing curtains are never moved. Test: the AI adds a fon to a 2-layer rail holding a tül, and the
+    fon lands on the front layer.
 - **New validation codes** (parity server/editor, all through `validateScene`).
 
 | Code | Severity | When |
@@ -282,7 +322,7 @@ export const CurtainRailSchema = z.object({
 - `CURTAIN_NOT_ON_RAIL` / `CURTAIN_NOT_ON_WINDOW` are unchanged. No new BLOCK can fire on stored legacy content: the only new BLOCK
   needs `layers`, which only a flag-on client writes.
 - **Width.**
-  - Products are never scaled. On add to a layer, the editor picks the family member (SIZE family, `swapFamilyMember` :4018) with the
+  - Products are never scaled. On add to a layer, the editor picks the family member (SIZE family, `swapFamilyMember` :4080) with the
     largest hung width ≤ layer span + 0.05, or the smallest member if none fits. The span is `windowRailSpan`, or the rail length for a
     free rail.
   - A single non-family product keeps its width. A curtain wider than the rail stays centred (`curtainCentreOnRail`), as today.
@@ -306,6 +346,7 @@ export const CurtainRailSchema = z.object({
 | `swapCurtainLayers(railId, a, b)` | Swaps two slots (also an empty one) and re-hangs both. |
 | `setCurtainLayerOpen(railId, k, open)` | Step 21d. |
 | Delete a curtain | Removes the item and clears its slot (same step). The layer stays, empty. |
+| Any commit (O1) | `pruneCurtainLayers(scene)` (pure engine) runs inside the editor's commit and clears slots that name a missing or non-curtain item, so `CURTAIN_LAYER_STALE` only appears on content the editor has not touched. It is a removal-only change, so it is not gated (R3). |
 | Replace a curtain (`computeReplacement`) | Same item id, so it keeps the slot. Re-hung on the slot's line. |
 | Duplicate a slotted curtain | The copy goes to the next free layer of the same rail (auto order). With none free: refused with "Bu kornişin tüm katmanları dolu." Today's along-the-rail offset stays for legacy rails only. |
 | Drag a slotted curtain along its rail | Stays in its slot. Dragged onto another rail: it moves to a free layer there (auto order), else it snaps back with "Bu kornişin tüm katmanları dolu." |
@@ -349,15 +390,24 @@ model ProductCurtainSpec {
 **Database guards** (migration `2026111xxxxxxx_product_curtain_specs`, house pattern of `20261109120000_opening_slide_mode`):
 
 - `SET LOCAL lock_timeout = '10s'`. The `CREATE TYPE "CurtainType"` and `CREATE TABLE` carry FK `ON DELETE CASCADE`.
-- Trigger `curtain_spec_object_only`, BEFORE INSERT OR UPDATE: refuses a row whose product's `kind` is not `OBJECT`. `kind` is immutable
-  (`products_kind_immutable`), so a row trigger suffices.
+- **Object-only guard (R6)** reuses the shared `require_object_product_parent` function, exactly as `product_param_specs` does
+  (`20261107200000_product_param_specs/migration.sql:64-65`):
+  - `product_curtain_spec_object_only_ins`: BEFORE INSERT.
+  - `product_curtain_spec_object_only_upd`: BEFORE UPDATE OF `product_id` WHEN `NEW.product_id IS DISTINCT FROM OLD.product_id`.
+  - Both carry the argument `'product_curtain_spec_object_only'`.
+  - They are created **before** the backfill, so the backfill is checked too.
 - **Category is not a DB CHECK.** A cross-table CHECK is impossible and a category trigger would fight the category-move flow. The API
   enforces it instead (below).
-  - When a product's category changes away from `perde`, the vendor or admin update deletes its curtain spec in the same transaction.
-  - A test pins this.
-- Trigger `curtain_spec_content_touch`, AFTER INSERT OR UPDATE OR DELETE: bumps `products.content_updated_at`/`content_version` when
-  `curtain_type` changes (and on insert and delete). A changed type is then a changed product for moderation and cache keys, the same
-  rule as `opening_spec_content_touch`.
+  - A row on a product that has left `perde` is kept and ignored (R8 option a, below). A test pins this.
+- **Content touch (R6).** Trigger `curtain_spec_content_touch_trg` runs AFTER INSERT OR UPDATE (no DELETE), the same as
+  `param_spec_content_touch_trg` (:91) and `opening_spec_content_touch`.
+  - It bumps `products.content_updated_at`/`content_version` on insert, and on update only when `curtain_type IS DISTINCT FROM` the old
+    value. A same-value UPDATE does not bump.
+  - **Why no DELETE trigger:** this follows the precedent. A cascade delete from a gone product must not touch it, and S3 tests that
+    such a cascade does not error.
+  - Removing a type through the API is the only intentional delete. The API bumps the product's content version itself, in the same
+    transaction (vendor update and admin PATCH).
+  - It is created **after** the backfill.
 - **Frozen backfill of the 33 live G3a curtains**, placed **before** the content-touch trigger is created. The backfill must not bump
   `content_version`, which would push 33 reviewed products back into the admin review queue (`moderatedVersion < contentVersion`).
 
@@ -381,15 +431,20 @@ model ProductCurtainSpec {
     BLACKOUT.
   - A fresh, CI or e2e database has no G3a rows, so the result is 0 rows and the guard passes. A database where the import has run gets
     exactly 33. Anything else aborts the migration.
-  - The INVERSE (`--|` lines, one transaction) drops the triggers, table and type, and loses only the types.
+  - The INVERSE (`--|` lines, one transaction) follows `20261109120000_opening_slide_mode`. It drops the triggers, the touch function,
+    the table and the type, then runs `DELETE FROM _prisma_migrations WHERE migration_name = '<this>'`. Only the types are lost.
 - **Demo-seed curtains** (lal-ev tül/blackout/desenli).
   - `apps/api/prisma/seed/catalog.ts` writes their spec rows for fresh databases (SHEER, BLACKOUT, DRAPE).
   - On live they stay untyped (name fallback) unless the owner wants them typed. Then it is a separate audited admin edit, not the
     migration.
 - **Migration chain (`apps/api/test/run-migration-chain.cjs`).**
   - S1 and S2 apply cleanly.
-  - S3 gains row-level cases: an enum value outside the set is refused, a SURFACE product's row is refused by the trigger, an insert,
-    update and delete bump `content_version`, and the backfill guard raises on a seeded 1-row mismatch.
+  - S3 gains row-level cases:
+    - an enum value outside the set is refused;
+    - a SURFACE product's row is refused on insert and on a `product_id` update;
+    - an insert and a changed-value update bump `content_version`, and a same-value update does not;
+    - deleting the product cascades through the spec row without error.
+  - The 1-row-mismatch guard is tested in the scratch-DB backfill test (21a0), not in S3.
   - S4 drift is covered by the Prisma model.
   - S5 is untouched.
   - **S6 data parity is unaffected.** S6 compares only `categories` and `category_placement_rules` (:684-735). This migration writes
@@ -397,17 +452,35 @@ model ProductCurtainSpec {
 
 **Importer (future curtain imports).**
 
-- The G3a textile branch (`apps/worker/src/catalog/opening-descriptors.ts` textile branch, `apply.ts`) writes the spec row from
-  `params.look` with the same mapping. A re-apply over the live 33 is NOOP: the row already exists with the same value.
+- **Import (R7).** The G3a textile branch (`apps/worker/src/catalog/opening-descriptors.ts`) carries the type from `params.look`.
+  - `apply.ts` adds `product_curtain_specs` to the `ImportTable` union (:283) and to `KIND_INSERT_COLUMNS` (:230).
+  - `insertRecord` writes the spec row **before** the final `UPDATE products SET moderated_version=content_version` (:793), so the
+    content touch on insert is absorbed and the new product is not queued for review.
+- **NOOP reason (corrected).** A re-apply over the live 33 classifies the products as NOOP by `recordSha256` before any write. The spec
+  row is never re-inserted, whether or not it exists. The live 33 get theirs only from the migration backfill.
+- **Rollback (R7).** `apps/worker/src/catalog-import/rollback.ts` `MINIMUM_REFERENCES` (:45-59) and both delete lists (:239, :384) add
+  `product_curtain_specs` next to `product_opening_specs`. A rollback test covers a typed curtain.
+- **Owner import tool.** `tools/ops/owner-import` (`core.mts:730`, `snapshot.sql:31`) gets **no** `hasCurtainType`.
+  - Justification: the tool's drift guard protects what a design import needs to render and price a mapped product (surface spec,
+    opening spec, asset).
+  - A curtain type changes only the default layer order and daylight, and a NULL type falls back to the name. A type edit between the
+    snapshot and the import cannot break an imported design.
 - The g3a pins (sources, overlay, manifest, upload plan) stay byte-identical, because the type is derived in code, not stored in the
   frozen files. A test asserts the pins.
 
 **API and DTO.**
 
-- `CreateProductDto`/`UpdateProductDto` gain `curtainType?: CurtainType | null`.
-  - Allowed only for kind OBJECT in the `perde` leaf; otherwise 400 `CURTAIN_TYPE_INVALID`.
-  - **Required when creating** a product in `perde`: 400 `CURTAIN_TYPE_REQUIRED`. On update it may be set or changed; `null` removes the
-    row. An existing untyped vendor product stays editable without it.
+- `CreateProductDto`/`UpdateProductDto` gain `curtainType?: CurtainType | null`. Setting it is allowed only for kind OBJECT in the `perde`
+  leaf; otherwise 400 `CURTAIN_TYPE_INVALID`. `null` removes the row.
+- **Option (a), R8: a stale row is harmless.** The type is exposed and used **only while the product's leaf is `perde`**.
+  - Responses return `curtainType: null` for any other leaf, and the engine ignores it there.
+  - A category move away therefore needs no delete. The row is kept and comes back if the product returns to `perde`. This replaces
+    rev 2's delete-on-move.
+- **"Required" is checked at activation only** (R8, the same pattern as `IMAGE_REQUIRED`).
+  - Activating a `perde` product without a type gives 400 `CURTAIN_TYPE_REQUIRED`.
+  - Drafts, creates, moves and edits never require it.
+  - Products that are already ACTIVE and untyped stay active and editable.
+  - CSV-imported curtains stay untyped and use the name fallback; activating one from the CSV path follows the same activation rule.
 - Responses include `curtainType: CurtainType | null`:
   - vendor detail and list;
   - public product detail and summary;
@@ -421,7 +494,7 @@ model ProductCurtainSpec {
 - New `CurtainTypeField`, shown only when the leaf category is `perde`.
 - Label **"Perde türü"**. Options **"Tül"**, **"Fon"**, **"Karartma (blackout)"**.
 - Help text: "Editörde perdelerin korniş katmanlarına sıralanmasında ve gün ışığında kullanılır."
-- Required on new `perde` listings; the validation message is "Perde türünü seçin."
+- Required when activating a `perde` listing. The message is "Perde türünü seçin.", shown on the activate action and next to the field.
 
 **Admin.**
 
@@ -429,12 +502,17 @@ model ProductCurtainSpec {
 - Audited in the same style as `updateFamilyMember` (`admin-products.controller.ts:212-222`), with action `product.curtain_type_update`
   and before/after values in the metadata.
 - `AdminProductDetailPage.tsx` gets the same select (with "Belirtilmemiş" for null) on `perde` products.
+- **Moderation (R9).** In the same transaction, when the product was moderated-current before the edit
+  (`moderated_version = content_version`), the PATCH sets `moderated_version = content_version` after the touch. An admin's own type
+  edit does not queue the product for review. A product that was already pending stays pending.
+  - The optional live demo typing uses this same PATCH, so the same rule applies.
 
 **Editor.**
 
 - `EditorProduct` carries `curtainType`. `curtainLayerRole` (§3.3) reads it.
 - The name fallback is used **only** for `curtainType === null`.
 - The server's `validateScene` does not need the type, because no validation rule depends on it.
+- The editor treats a type on a non-`perde` product as absent (R8).
 
 **Live rollout.** A data-touching migration, so the owner's rules apply.
 
@@ -454,16 +532,22 @@ model ProductCurtainSpec {
 
 ### 4.1 Rods and tracks
 
-- **Wall rail** (`RoomShell.tsx:1453-1488`).
-  - One rod per layer at `railLayerStandoff(rail, k)`: same height and length, 24 mm, with a finial per rod end.
-  - Brackets reach to the frontmost rod, with a cradle per rod (one box per rod on a common arm).
-  - Bracket count: `max(2, ceil(length / s) + 1)`, where s = 1.2 m for 1 layer and 1.0 m for 2–3 layers. End brackets sit 0.10 in from
-    the ends. Today's 2-bracket layout stays for a 1-layer rail ≤ 1.3 m, so golden images of existing rails don't move.
-- **Ceiling korniş** (`CeilingKornis.tsx`).
-  - One `kornis-track` box per layer at its standoff. Clips are deepened to span all tracks (`BRACKET.deep + (n − 1) × pitch`).
-  - Clip spacing is 1.0 m for 1 layer (today) and 0.8 m for 2–3 layers.
-- Draw calls: each rod, track or bracket of a rail is merged into one `BufferGeometry` per material, which gives ≤ 2 draw calls per rail
-  whatever the layer count. A unit test counts meshes.
+- **Rails with no `layers`, or with exactly 1 layer, render exactly as today (R5).** The current code path is kept:
+  - the same meshes and names (`kornis-track`, `kornis-bracket`, `rail-bracket`, `curtain-rail-<id>`);
+  - a wall rail keeps 2 brackets at inset `min(0.1, L/4)`;
+  - a ceiling korniş keeps clips every ~1 m;
+  - `userData.base` stays for the fade.
+  A snapshot test of the scene graph pins this.
+- **2–3 layers only** get the new path.
+  - Wall (`RoomShell.tsx:1453-1488`):
+    - one 24 mm rod per layer at `railLayerStandoff(rail, k)`, with a finial per rod end;
+    - brackets reach to the frontmost rod, with a cradle per rod;
+    - bracket count `max(2, ceil(L / 1.0) + 1)`, end brackets 0.10 in from the ends.
+  - Ceiling (`CeilingKornis.tsx:36-90`):
+    - one track per layer;
+    - clips deepened to `BRACKET.deep + (n − 1) × pitch`, every 0.8 m.
+  - Each material's parts are merged into one `BufferGeometry` (≤ 2 draw calls per rail). The meshes keep `userData.base` and the same
+    name prefixes, so fade and tests find them.
 
 ### 4.2 Curtains: separation, no z-fighting, no interpenetration
 
@@ -478,24 +562,36 @@ model ProductCurtainSpec {
     - Wall, same pair: s ≈ 0.78.
     - Worst case, kruşe + kadife-gri-280 on the ceiling (0.128 + 0.135): s = 0.61.
   - A single-layer or legacy rail has s = 1, so existing curtains are unchanged.
+  - **O3.** When the unclamped `s` is below 0.6, which means a residual overlap remains, the engine reports WARNING
+    `CURTAIN_LAYER_TIGHT` on the rail's curtains: "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir." Nothing is
+    blocked.
   - Pure helper `layerFoldScale(rail, depths)` in scene-engine, with tests.
 - **Transparency.**
-  - The tül is BLEND alpha 0.85 (G3a §9.5). Curtain meshes on a layered rail get `renderOrder = BASE + k`, with the back layer drawn
-    first.
+  - The tül is BLEND alpha 0.85 (G3a §9.5).
+  - On a layered rail, `renderOrder = BASE + k` is set on **every child mesh** of the curtain's cloned model (R5). A group's
+    renderOrder does not propagate in three. The back layer is drawn first.
   - Opaque fon in front of a tül: the opaque pass writes depth and hides it correctly.
   - A tül in front of an opaque fon, or two tüls: renderOrder gives back-to-front for every camera on the room side. From outside the wall
     (top or elevation views with faded walls) the order may invert; that is accepted and noted.
   - `depthWrite` stays as G3a ships it.
 - **Shadows.** Unchanged: the tül casts none (glass rule) and receives them; fon casts.
-- **Daylight** (`lighting.ts:723-850`).
-  - The single factor becomes a product over the covering curtains: `factor = Π_k (1 − cover_k × (1 − t_role))`.
-    - `t_SHEER` = 0.75, `t_DRAPE` = 0.35 (the existing value) and `t_BLACKOUT` = 0.08.
-    - `cover_k = 1 − open_k × 0.75`: an open curtain leaves its stacked quarter over the glass.
-  - The product is clamped at ≥ 0.05.
-  - A single DRAPE stays exactly 0.35, so goldens of drape-curtain scenes are unchanged.
-  - Intentional visible change: a legacy design whose only curtain is a tül brightens from 0.35 to 0.75. The golden is updated and the
-    change is named in the PR.
-  - `Lights.tsx:183-195` passes role and open per curtain instead of width only.
+- **Daylight** (`lighting.ts:723-850`; architect decision R4).
+  - **Legacy rails (no `layers`) keep exactly today's rule.** Any covering curtain gives 0.35, whatever its type and however many
+    there are. No golden changes and no owner OK is needed.
+  - **Rails with `layers`:** `factor = Π over layers k of (1 − cover_k × (1 − t_k))`.
+    - The product runs **over layers only**.
+    - Inside one layer, or one legacy rail, curtains combine by coverage (the union of their spans over the opening, i.e. max). They
+      are never multiplied. This fixes the rev 2 bug where two side-by-side curtains went 0.35 → 0.1225.
+    - `t_SHEER` = 0.75, `t_DRAPE` = 0.35, `t_BLACKOUT` = 0.08.
+    - `cover_k = 1 − open_k × 0.75`.
+    - Clamped at ≥ 0.05.
+  - `Lights.tsx:183-195` passes each curtain's role, layer and open state.
+  - Tests:
+    - legacy tül-only and two side-by-side curtains stay 0.35;
+    - layered SHEER + DRAPE is 0.2625;
+    - layered single DRAPE is 0.35;
+    - BLACKOUT;
+    - open.
 
 ### 4.3 Mobile performance and LOD
 
@@ -518,8 +614,9 @@ model ProductCurtainSpec {
 - The pair GLB's two panels (`panel0`/`panel1` nodes from `gen_textile.py:649`) are scaled along x toward their outer ends: width factor
   `1 − open × 0.75`, anchored at the outer edge. This reads as gathered fabric with denser folds.
 - Animated 300 ms, like `useOpenProgress` for sliding doors.
-- **Precondition:** the frozen G3a GLBs must expose the two panel nodes separately. 21d starts by checking this and refuses itself, with
-  a note, if they are merged.
+- **Precondition (R11).** In every frozen G3a GLB **and** in its `buildMobileDerivative` output, each panel must be one transformable
+  node subtree that holds that panel's fabric (`body`, `hem`, `tape`) **and** its rings or carriers. The check is attribution by node,
+  not just a name match. 21d starts by checking this and stops with a note if it does not hold.
 - Drag-to-open stays 16d3.
 
 ## 5. Editor UX (desktop and mobile)
@@ -584,6 +681,8 @@ model ProductCurtainSpec {
 | issues `CURTAIN_LAYER_DUPLICATE` | Aynı perde iki katmana birden takılı. |
 | issues `CURTAIN_LAYER_STALE` | Bu katmandaki perde bulunamadı; katman boş sayıldı. |
 | issues `CURTAIN_LAYER_UNASSIGNED` | Bu perde bir katmana takılı değil. |
+| issues `CURTAIN_LAYER_TIGHT` | Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir. |
+| `recessBlocked` | Yeni katmanın rayı tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın. |
 
 ## 6. Catalogue, pricing, licences, M9
 
@@ -624,7 +723,9 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
     - 33 rows after a g3a scratch import plus the migration;
     - the 1-row mismatch raises;
     - no `content_version` change.
-  - API: create in `perde` without a type gives 400; type on a non-`perde` product gives 400; a category move away deletes the row; the
+  - API: activating a `perde` product without a type gives 400 while draft, create and edit do not; setting a type on a non-`perde` product
+    gives 400; after a category move away the row is kept and the response shows `curtainType: null`; the admin PATCH keeps moderation
+    current (R9); the
     admin PATCH is audited; the response shapes are right.
   - Importer re-apply over the 33 is NOOP, and the g3a pins are unchanged.
   - Vendor and admin component tests at 375 px.
@@ -632,8 +733,10 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
   - All of the above.
   - Live rollout per §3.5: backup → rehearsal on a restored live copy (evidence) → owner go → deploy → read-only check.
 
-21a and 21a0 can be built in parallel. 21c's auto order needs 21a0's `curtainType` in the editor payload, and uses the name fallback until
-then.
+**Ordering (R12).**
+- 21a0 and 21a both regenerate OpenAPI and `@keyif/api-client`. They are built in parallel but **merged one after the other**; the
+  second rebases and regenerates.
+- 21a–21c may ship before 21a0. Until 21a0 lands, `curtainType` is absent and the editor uses the name fallback.
 
 ### 21a: schema, capability, engine (no UI)
 
@@ -642,25 +745,39 @@ then.
   `assertCurtainLayers` (422) and the web `SUPPORTED_SCENE_CAPABILITIES`. OpenAPI and api-client regenerated if the features DTO changes.
 - Engine:
   - `railLayerStandoff`, `effectiveLayers`, `layerOfCurtain`;
-  - a layer param on `curtainOnRail`, layer-aware `wallCentreDistance`, `railLocalCeiling` over all layer lines;
+  - a layer param on `curtainOnRail` and all its callers;
+  - the new `wallCentreDistance` signature and all its callers (R1);
+  - `railLocalCeiling` over all layer lines;
+  - `ceilingRailSegments` per track (R2);
+  - layer-aware AI scoring and candidates (R1, R10);
+  - `pruneCurtainLayers` (O1);
   - `curtainLayerRole` (type first, name fallback only for null), `splitLegacyStack`, `layerFoldScale`;
-  - the three validation codes;
-  - the daylight product rule.
+  - the validation codes, incl. `CURTAIN_LAYER_TIGHT` (O3);
+  - the daylight rule from R4.
 - Tests:
   - Schema: legacy parse unchanged, 0/4 layers refused, duplicate within a rail refused, a strip test showing why the key is needed.
-  - Capabilities: required iff layers. API e2e: 409 for a client without the key, 422 flag off, unchanged stored layers saveable with the
-    flag off.
+  - Capabilities: required iff layers.
+  - API e2e (R3):
+    - a client without the key gets 409;
+    - with the flag off, a new or grown layer or a newly named slot gets 422;
+    - with the flag off, clearing a slot, shrinking `layers`, removing `layers` or removing the rail is accepted;
+    - unchanged stored layers stay saveable with the flag off.
+  - Round-trips (R1): a front-layer curtain is unchanged through `load()`, `relevelForRoom`, the reconcile fan-out and
+    `reprojectWallItems`.
+  - Recess (R2): one segment per track, and adding a layer is refused over a spot.
+  - AI (R10): the fon goes to the free front layer, and a full rail gives `WINDOW_FULL`.
   - Engine: layer standoffs for both mounts, legacy rail byte-identical poses (golden `window-rails.json`/`window-door-rails.json`
     unchanged), the reconcile fan-out preserves layers, the ceiling minimum over front lines (a dropped area edge between tracks), each
     validation code with a mutation, `splitLegacyStack` ordering (SHEER back, BLACKOUT middle, DRAPE front) and the >3 overflow, fold scale
-    examples from §4.2, daylight (single DRAPE stays 0.35, SHEER 0.75, SHEER + DRAPE 0.2625, BLACKOUT, open).
-- Acceptance: all package tests and tsc clean. No change in any existing golden except the named daylight-tül one.
+    examples from §4.2, daylight per R4 (legacy stays 0.35 incl. side-by-side; layered SHEER + DRAPE 0.2625).
+- Acceptance: all package tests and tsc are clean, and **no existing golden changes**.
 
 ### 21b: rendering
 
 - Multi rods and tracks with merged geometry, bracket rules, fold compression, renderOrder and the touch occlusion skip.
 - Tests:
-  - Unit: mesh and draw-call counts per layer count, bracket counts, a 1-layer ≤ 1.3 m rail unchanged.
+  - Unit: the legacy and 1-layer scene-graph snapshot is unchanged (R5); mesh and draw-call counts for 2–3 layers; renderOrder set on
+    every child mesh.
   - Playwright (isolated 3101/5274): desktop and mobile viewport screenshots of tül + kadife on a 2-layer korniş and a 3-layer wall rod
     with no console errors.
   - Pixel check: no z-fighting flicker between two frames with a tiny camera jitter (diff below threshold in the overlap region).
@@ -677,13 +794,14 @@ then.
   - Store: every action incl. undo, shrink confirm, full refusal, family fit 1.5 m → 140, 2.1 m → 200, and drag between rails.
   - Component tests for the card at 375 px width.
   - Playwright: add korniş → Çift → add tül to Arka and kadife to Ön → reorder → select the back one via a chip → delete the rail.
-  - The flag-off run shows no layer UI and saves byte-identical scenes.
+  - The flag-off run shows no layer UI, and scenes without layers save byte-identical (R3).
 - Acceptance: the owner flow works on desktop and phone; validation evidence doc.
 
 ### 21d (in scope, owner Q3): open/closed per layer
 
-- **First task:** inspect the frozen G3a GLBs (all 33, plus their mobile derivatives) for two separately transformable panel nodes
-  (`panel0`/`panel1`, `gen_textile.py:649`). Record the result in `CV2-21d-validation.md`.
+- **First task:** check the R11 precondition (§4.4) on all 33 frozen G3a GLBs and on their `buildMobileDerivative` outputs: per-panel
+  subtrees holding the fabric (`body`/`hem`/`tape`) and the rings or carriers (`panel0`/`panel1`, `gen_textile.py:649`). Record the
+  result in `CV2-21d-validation.md`.
   - If the panels are merged in either file, 21d stops. The orchestrator brings the owner a choice between regenerating the G3a GLBs
     with separate nodes (a new freeze and import revision) and a whole-pair squeeze fallback.
 - Then the `Açık`/`Kapalı` toggle per layer (rail card row and toolbar), the 300 ms panel animation, `layers[k].open`, and daylight
@@ -696,7 +814,8 @@ then.
 
 ### 21e (follow-on): AI
 
-- Capacity per window becomes the layer count of its rail.
+- Placement onto layered rails is already in 21a (R10). 21e lets the proposal *plan* for layers: per-window capacity becomes the layer
+  count of its rail.
 - The proposal may add tül + fon to an empty two-layer rail. It never touches existing curtains (standing rule on existing items).
 - `ONE_CURTAIN_PER_WINDOW` stays for windows without layers.
 
@@ -730,9 +849,31 @@ No open owner questions remain. Orchestrator-level choices made in this spec:
 - Per-panel positioning of a pair.
 - Changing the rail-per-opening rule.
 
+## 10. Architect review of rev 2 (applied in rev 3)
+
+| Item | Where |
+|---|---|
+| R1 `wallCentreDistance` signature, all `curtainOnRail`/standoff callers, round-trip tests | §3.3 Hanging, `wallCentreDistance`, other users; 21a |
+| R2 per-track `ceilingRailSegments`, layer add refused over a recessed spot | §3.3 Recessed spots; §5.3; 21a |
+| R3 data-driven geometry; flag gates UI and new writes; removal-only is not gated | §0; §3.1 Capability; 21a, 21c tests |
+| R4 legacy daylight exactly 0.35; product over layers only, coverage union within a layer | §4.2 Daylight |
+| R5 legacy and 1-layer rails render as today; renderOrder per child mesh | §4.1; §4.2 Transparency; 21b |
+| R6 shared object-only trigger, touch without DELETE, same-value no bump, INVERSE, S3 cases | §3.5 Database guards |
+| R7 importer write order, rollback lists, NOOP reason, owner-import justification | §3.5 Importer |
+| R8 option (a), required at activation, CSV untyped | §3.5 API; vendor panel; editor |
+| R9 admin PATCH keeps moderation current | §3.5 Admin |
+| R10 AI placement onto the auto-order free layer | §3.3 Auto order; 21a; 21e |
+| R11 per-panel fabric and rings incl. mobile derivative | §4.4; 21d |
+| R12 sequential merges of the OpenAPI regenerations; 21a–21c may precede 21a0 | §7 Ordering |
+| O1 `pruneCurtainLayers` in commit | §3.4 |
+| O3 `CURTAIN_LAYER_TIGHT` WARNING when s < 0.6 | §4.2 |
+
+O2, O4, O5, O6 and O7 are not applied. Their text was not in the review summary passed to this rev; they go into rev 4 once it is.
+
 ## Review log
 
 | Rev | Date | Change |
 |---|---|---|
 | 1 | 2026-11-10 | First draft from the owner request; code facts verified on `origin/main` 7e86d9a3 |
+| 3 | 2026-11-10 | Architect review R1–R12 + O1/O3 (§10); line refs refreshed against `origin/main` c4bd444f |
 | 2 | 2026-11-10 | Owner answers Q1–Q4. New §3.5 and step 21a0 (curtain type table, frozen G3a backfill, triggers, API, vendor and admin, rollout). Role is SHEER/DRAPE/BLACKOUT with a type-first rule. 21d is in scope with the panel-node check first. Daylight gains BLACKOUT. |
