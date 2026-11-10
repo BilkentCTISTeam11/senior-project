@@ -300,9 +300,11 @@ describe('clampFootprintClear', () => {
     }
     const plainMs = (performance.now() - t1) / frames;
     console.log(`[bench] 20 structures: ${slideMs.toFixed(3)} ms per call with from, ${plainMs.toFixed(3)} ms without`);
-    expect(slideMs).toBeLessThan(5);
-    expect(plainMs).toBeLessThan(25);
-  });
+    // Loose bounds: the self-hosted CI runner shares the machine with other jobs (27 ms once under load for a path
+    // that takes ~3 ms here); they still catch an order-of-magnitude regression.
+    expect(slideMs).toBeLessThan(20);
+    expect(plainMs).toBeLessThan(100);
+  }, 60_000);
 });
 
 describe('blockedWallSpans', () => {
