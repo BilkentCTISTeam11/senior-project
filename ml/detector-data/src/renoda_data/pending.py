@@ -9,6 +9,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
 from collections import Counter
 from datetime import datetime, timezone
@@ -56,6 +57,14 @@ def detect_new_class_boxes(private, root, code, run_config, names, frame_ids, re
     finally:
         if scratch.exists():
             shutil.rmtree(private.check_tree(scratch))
+
+
+def fsync_directory(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def read_record(private, root):
@@ -120,9 +129,11 @@ def add_pending_command(private, code, config, tag, names, dry_run=False):
     backup = private.path(private.mkdir(root / 'backups') / f'pre-{tag}-add-pending-{stamp}-rev{record["revision"]}.json')
     with private.create_file(backup, binary=True) as file:
         file.write(raw)
+    fsync_directory(backup.parent)
     new_record = dict(record, revision=record['revision'] + 1,
                       saved_at=datetime.now(timezone.utc).isoformat(), labels=updated, box_history=history)
     private.write_json(root / 'labels.json', new_record)
+    fsync_directory(backup.parent.parent)
     added = Counter(box['class'] for key in todo for box in updated['frames'][key].get('pending_boxes', [])
                     if box.get('addition') == tag)
     return dict(result, applied=True, pending_boxes_added=sum(added.values()),

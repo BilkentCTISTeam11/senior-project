@@ -46,28 +46,25 @@ No mapping (owner data only): `office_chair`, `computer_case`, `side_table`, `si
 
 ## 2. related-classes.json (amendment 6)
 
-The code reads `RELATED_FILE = src/renoda_data/related-classes.json` (the packaged copy, currently
-`status: "to be reviewed"`); only the LVIS pass uses it: a related LVIS category on an image becomes an
-ignore region for the class and blocks the class's exhaustive scope on that image. This file was left
-unchanged here because the task said not to edit it; if the owner wants the packaged copy updated, the
-class-level relations to add (both directions) are:
+The code reads `RELATED_FILE = src/renoda_data/related-classes.json`, the packaged copy (it is in the repo,
+not server-only); only the LVIS pass uses it: a related LVIS category on an image becomes an ignore region for the
+class and blocks the class's exhaustive scope on that image. The era7 reverse relations are now applied in that
+file (existing entries kept), as LVIS names per class:
 
-| class | related to (existing or new class) |
+| class | related LVIS names added |
 |---|---|
-| `desk`, `side_table`, `nightstand` | `table` |
-| `filing_cabinet`, `sideboard`, `nightstand` | `cabinet` |
-| `office_chair` | `chair`, `armchair` |
-| `monitor` | `television` |
-| `towel_radiator` | `radiator` |
-| `vase` | `decoration` |
-| `roller_blind` | `curtain` |
-| `printer`, `speaker` | `small_appliance` |
+| `desk`, `side_table`, `nightstand` | `table` (side_table also `coffee_table`; nightstand also `cabinet`) |
+| `filing_cabinet`, `sideboard` | `cabinet`, `cupboard` (sideboard also `armoire`, `dresser`) |
+| `office_chair` | `chair`, `armchair`; and `chair`/`armchair` gain `swivel_chair` |
+| `monitor` | `television_set`; `television` gains `monitor_(computer_equipment)` |
+| `towel_radiator` | `radiator`; `radiator` gains `towel_rack` |
+| `vase` | `ornament`, `figurine`, `decoration`; `decoration` gains `vase`, `ornament`, `figurine` |
+| `roller_blind` | `curtain`, `shower_curtain`; `curtain` gains `blind`, `window_shade` |
+| `printer`, `speaker` | `blender`, `toaster`, `kettle`, `coffee_maker`; `small_appliance` gains `printer`, `speaker_(stero_equipment)` |
+| `table` / `cabinet` | gain `coffee_table` / `file_cabinet` |
 
-The file stores LVIS category names per class, so each cell has to be translated to the LVIS names
-present in `lvis-categories.json` (for example `table` -> `table`, `coffee_table`, `desk`; `cabinet` ->
-`cabinet`, `cupboard`, `dresser`; `curtain` -> `curtain`, `shower_curtain`; `chair` -> `chair`,
-`armchair`, `recliner`). Those LVIS names are not verified here and must be checked on ai-server.
-The existing entries (`table: [desk]`, `cabinet: [armoire, cupboard, dresser]`, ...) stay.
+A name that is not in `lvis-categories.json` is silently skipped by `_lvis`, so unverified spellings are harmless
+but ineffective: confirm them on ai-server. `tests/test_lvis_era7_related.py` pins the Table/Desk case both ways.
 
 ## 3. Open Images hierarchy and ignore interaction (tested with fixture maps)
 

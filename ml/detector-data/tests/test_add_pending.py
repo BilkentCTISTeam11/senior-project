@@ -262,3 +262,46 @@ def test_failure_output_has_error_type_only(home, capsys):
         assert cli.main(['add-pending', 'E01', '--tag', TAG]) == 1
     err = capsys.readouterr().err
     assert json.loads(err) == {'stage': 'add-pending_failed', 'error_type': 'RuntimeError'}
+
+
+def test_write_failure_midway_leaves_labels_identical_and_backup_present(home):
+    private, root = home
+    before = (root / 'labels.json').read_bytes()
+    real_replace = os.replace
+
+    def failing(source, destination, *args, **kwargs):
+        if str(destination).endswith('labels.json'):
+            raise OSError('synthetic write failure')
+        return real_replace(source, destination, *args, **kwargs)
+
+    with patch.object(pending, 'detect_new_class_boxes', side_effect=fake_detect), \
+            patch('os.replace', side_effect=failing):
+        with pytest.raises(OSError):
+            pending.add_pending_command(private, 'E01', {'classes': classes()}, TAG, ['dino', 'owl'])
+    assert (root / 'labels.json').read_bytes() == before
+    backups = list((root / 'backups').glob('pre-era7-add-pending-*'))
+    assert len(backups) == 1 and backups[0].read_bytes() == before
+    assert not list(root.glob('.labels.json-*.tmp'))
+    # A retry after the failure succeeds from the untouched state.
+    result, _ = run(private)
+    assert result['applied'] and result['revision_after'] == 8
+
+
+def test_pipeline_lock_held_by_another_process_is_refused(home, capsys):
+    import subprocess
+    private, root = home
+    holder = subprocess.Popen(
+        [sys.executable, '-I', '-c',
+         'import fcntl,sys\nf=open(sys.argv[1],"w")\nfcntl.flock(f,fcntl.LOCK_EX)\n'
+         'print("held",flush=True)\nsys.stdin.read()', str(private.path('.pipeline.lock'))],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == 'held'
+        before = (root / 'labels.json').read_bytes()
+        with patch.object(pending, 'detect_new_class_boxes', side_effect=fake_detect) as detect:
+            assert cli.main(['add-pending', 'E01', '--tag', TAG]) == 1
+        assert json.loads(capsys.readouterr().err)['error'] == 'PipelineBusy'
+        detect.assert_not_called()
+        assert (root / 'labels.json').read_bytes() == before
+    finally:
+        holder.communicate(timeout=10)
