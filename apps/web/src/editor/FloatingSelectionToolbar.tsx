@@ -40,7 +40,12 @@ export function FloatingSelectionToolbar({ children, label, liftAboveKitchenShee
     return () => observer.disconnect();
   }, []);
 
-  const position = placeToolbar(storedPosition, viewportSize, toolbarSize, liftAboveKitchenSheet && sheetHeight > 0 && isPhone() ? sheetHeight + 12 : 0);
+  // CV3-05a6: from md up an open sheet is a side panel on the right (Sheet.tsx: right 108 px + 420 px wide); the toolbar
+  // stays left of it so its last button (the X) is never under the panel.
+  const sideSheetOpen = useEditorStore((s) => s.sheet !== null);
+  const rightInset = sideSheetOpen && !isPhone() ? SIDE_SHEET_INSET_PX : 0;
+  const area = freeArea(viewportSize, toolbarSize, rightInset);
+  const position = placeToolbar(storedPosition, viewportSize, toolbarSize, liftAboveKitchenSheet && sheetHeight > 0 && isPhone() ? sheetHeight + 12 : 0, rightInset);
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   return (
@@ -88,7 +93,7 @@ export function FloatingSelectionToolbar({ children, label, liftAboveKitchenShee
                   x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
                   y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
                 },
-                viewportSize,
+                area,
                 toolbarSize,
               ),
             );
@@ -121,13 +126,24 @@ export function placeToolbar(
   viewport: { width: number; height: number },
   toolbar: { width: number; height: number },
   covered = 0,
+  rightInset = 0,
 ) {
+  const area = freeArea(viewport, toolbar, rightInset);
   const clamped = clampToolbarPosition(
-    stored ?? { x: viewport.width / 2, y: viewport.height - toolbar.height / 2 - Math.max(104, covered) },
-    viewport,
+    stored ?? { x: area.width / 2, y: viewport.height - toolbar.height / 2 - Math.max(104, covered) },
+    area,
     toolbar,
   );
   return covered ? { x: clamped.x, y: Math.min(clamped.y, viewport.height - covered - toolbar.height / 2) } : clamped;
+}
+
+/** The side sheet's footprint from the view's right edge on md+ (Sheet.tsx `md:right-[108px] md:w-[420px]`). */
+export const SIDE_SHEET_INSET_PX = 108 + 420;
+
+/** The part of the view left of a side panel; never narrower than the toolbar plus its margins (a narrow md view). */
+function freeArea(viewport: { width: number; height: number }, toolbar: { width: number; height: number }, rightInset: number) {
+  if (rightInset <= 0) return viewport;
+  return { width: Math.min(viewport.width, Math.max(toolbar.width + 16, viewport.width - rightInset)), height: viewport.height };
 }
 
 function clampToolbarPosition(

@@ -10,7 +10,7 @@ import type { i18n as I18n } from 'i18next';
 import { testI18n } from '../test-i18n';
 import { useEditorStore } from './editor.store';
 import { editorKeydown } from './editorShortcuts';
-import { placeToolbar } from './FloatingSelectionToolbar';
+import { placeToolbar, SIDE_SHEET_INSET_PX } from './FloatingSelectionToolbar';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
 import { KitchenMemberToolbar } from './KitchenMemberToolbar';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
@@ -420,6 +420,16 @@ describe('MJ5: the member toolbar stays above the phone kitchen sheet', () => {
     const dragged = placeToolbar({ x: 195, y: 680 }, viewport, bar, 312);
     expect(dragged.y + bar.height / 2).toBeLessThanOrEqual(700 - 312);
     expect(placeToolbar({ x: 195, y: 300 }, viewport, bar, 312).y).toBe(300);
+  });
+
+  it('CV3-05a6: on desktop the toolbar stays left of the open side sheet, so its last button (X) is never under it', () => {
+    const viewport = { width: 1280, height: 720 };
+    const bar = { width: 300, height: 46 };
+    const sheetLeft = 1280 - SIDE_SHEET_INSET_PX;
+    const placed = placeToolbar(null, viewport, bar, 0, SIDE_SHEET_INSET_PX);
+    expect(placed.x + bar.width / 2).toBeLessThanOrEqual(sheetLeft);
+    expect(placeToolbar({ x: 1000, y: 300 }, viewport, bar, 0, SIDE_SHEET_INSET_PX).x + bar.width / 2).toBeLessThanOrEqual(sheetLeft);
+    expect(placeToolbar(null, viewport, bar, 0, 0).x).toBe(640);
   });
 });
 

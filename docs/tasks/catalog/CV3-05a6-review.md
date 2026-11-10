@@ -52,3 +52,11 @@ Fix: in replace mode use the real `catalogStatus` (drop the `replacing ? 'ready'
 - **S2**: tests added for `select(otherMember)` closing the picker, the corner tab refusals (reasons present, tap changes nothing), the announcement rendered by `KitchenAnnouncer`, fresh-load catalogue (B1), focus (S1), the single speech (S4), hidden tabs (S3). Not done: (f) module sheet "Türünü değiştir" unaffected check and (g) the 390 px box-intersection assertion, which need Playwright layout (not run here); e2e MJ5 still has to be run on the mobile project.
 - **Nits**: KitchenMemberToolbar header rewritten; new refusal key `editor.kitchen.refuse.otherLine` (tr+en, in `KITCHEN_REFUSAL_KEYS`, used by the cross-line guard; store test updated); the card keeps `aria-current="true"` and the visible "Seçili", which is no longer part of `aria-labelledby` (no double read); en `modulePicker.current` is "Selected"; `aria-haspopup="dialog"` and a `data-replace-trigger` marker on the toolbar "Değiştir" (the local `Button` takes an `extra` attributes prop); comment on `previews` that a run drag cannot happen under the modal picker.
 - The user's uncommitted e2e edit (`replacedFrom`, `exact: true` on "Değiştir") is included.
+
+## Orchestrator follow-up (2026-11-10)
+- Playwright found that on desktop (1280 px) the floating toolbar, centred in the whole view, ran under the right-hand
+  side sheet (Sheet.tsx `md:right-[108px] md:w-[420px]`): the kitchen toolbar's new last button (X) was covered by the
+  module list. Fix: `FloatingSelectionToolbar` places and clamps the toolbar (default and dragged) inside the area
+  left of an open side sheet on md+ (`SIDE_SHEET_INSET_PX`, `freeArea`); phone unchanged. Unit test added.
+- Evidence: web vitest 198 files, 2338 passed / 1 skipped; Playwright kitchen-editor + kitchen-runs + shell-selection
+  (mobile + desktop) 27 passed, 3 skipped, 0 failed.
