@@ -6,7 +6,7 @@ import { paramSpecOf } from './param-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
-import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT, publicPlacement } from './placement';
 import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import {
   type ProductCardFamily,
@@ -244,7 +244,7 @@ export class ProductsService {
         depth: p.depth,
         height: p.height,
         anchorType: p.anchorType,
-        ...productPlacement(p, p.category.placementRule),
+        ...publicPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
         has3d: p.kind === 'OBJECT' && (pickCurrentValidated(p.assets) !== null || p.isBundle),
@@ -301,6 +301,8 @@ export class ProductsService {
         carriesItems: boolean;
         acceptsRecessed: boolean;
         defaultRecessDepth: number | null;
+        softHostGuests: string[];
+        softHostSeatFraction: number | null;
       } | null;
     };
     images: { url: string }[];
@@ -584,7 +586,7 @@ export class ProductsService {
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
-      ...productPlacement(p, p.category.placementRule),
+      ...publicPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       materials: p.materials,
       colours: p.colours,

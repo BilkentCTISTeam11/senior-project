@@ -169,3 +169,20 @@ describe('placement product responses and SQL filters', () => {
     },
   );
 });
+
+describe('task 63 soft-host fields stay out of public product payloads', async () => {
+  const { productPlacement } = await import('@keyif/scene-engine');
+  const { publicPlacement } = await import('./placement');
+  const rule = { allowedAnchors: ['FLOOR' as const], carriesItems: false, softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 };
+  const product = { kind: 'OBJECT', isBundle: false, anchorType: 'FLOOR' as const };
+  it('the editor batch placement carries them, cards and detail do not', () => {
+    expect(productPlacement(product, rule)).toMatchObject({ softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 });
+    const pub = publicPlacement(product, rule);
+    expect(pub).not.toHaveProperty('softHostGuests');
+    expect(pub).not.toHaveProperty('softHostSeatFraction');
+    expect(pub.carriesItems).toBe(false);
+  });
+  it('a bundle or non-object never carries the capability', () => {
+    expect(productPlacement({ ...product, isBundle: true }, rule)).toMatchObject({ softHostGuests: [], softHostSeatFraction: null });
+  });
+});

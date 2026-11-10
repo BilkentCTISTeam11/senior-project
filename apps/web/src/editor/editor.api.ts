@@ -49,6 +49,9 @@ export interface EditorProduct {
   allowedAnchors?: EditorProduct['anchorType'][];
   mountable?: boolean;
   carriesItems?: boolean;
+  /** Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa), and the seat height fraction. Editor batch only. */
+  softHostGuests?: string[];
+  softHostSeatFraction?: number | null;
   /** CV2-09a1: the category may host recessed guests. Inert until 09a2/09b1 read it. */
   acceptsRecessed?: boolean;
   /** CV2-09a1: server-derived, 0/false/null while the API gate is off. Never client authority. */

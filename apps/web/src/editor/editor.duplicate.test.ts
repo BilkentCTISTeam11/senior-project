@@ -163,6 +163,16 @@ describe('duplicateItem (58-A)', () => {
     expect(Math.abs(copy.position.x - 3)).toBeCloseTo(0.6);
   });
 
+  it('task 63: a wall copy never lands on another wall item (a BLOCK now); it searches wider along the wall', () => {
+    const wall = (id: string, x: number): PlacedItem => placed(id, 'mirror', { x, y: 1.2, z: 0.025 }, { anchor: 'WALL', wallIndex: 0 });
+    // Neighbours fill steps 1-3 on both sides (0.6 m apart), so the copy must go to step 4 or beyond.
+    load({ ...emptyScene('r'), items: [wall('m', 3), wall('a', 3.6), wall('b', 2.4), wall('c', 4.2), wall('d', 1.8), wall('e', 4.8), wall('f', 1.2)] });
+    const copy = itemOf(duplicated('m'));
+    expect(Math.abs(copy.position.x - 3)).toBeGreaterThanOrEqual(2.39);
+    const overlap = state().validation!.issues.filter((i) => i.code === 'ITEM_OVERLAP' && i.details?.kind === 'wall');
+    expect(overlap).toEqual([]);
+  });
+
   it('hangs a curtain copy on the same rail only', () => {
     const rail = { id: 'rail', wallIndex: 0, offset: 0.5, length: 3, height: 2.4 };
     load({
