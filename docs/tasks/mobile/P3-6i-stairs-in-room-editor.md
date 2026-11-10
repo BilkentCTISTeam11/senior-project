@@ -79,3 +79,57 @@ Editing a stair from the room editor; stair collision for furniture or walk mode
 Open the stair-hall room and the room above in the editor (web and phone): the stair is visible, the upper floor has
 the opening with a guard, nothing can be selected on it, furniture and the camera behave as before. Scan a two-level
 home: the stair appears on the plan and in 3B without drawing.
+
+## Rev 2 — architect review (2026-11-10). These rules override rev 1 where they differ.
+
+**Roles and ids.** `HomeStair` gains `lowerSpaceId` and `upperSpaceId` (additive), taken from the computed heights, not
+from "A is lower". A reversed, same-level or invalid pair has no layout: no stair, no hole, no ceiling ring, no seed.
+
+**One ring computation.** Export `stairwellRingsFor(space, floorY, stairs)` from the dollhouse's private
+`cutStairwells` logic (opening at the room's own height, `well.exclude`, box reject, `homeToSpace`); the dollhouse and
+`roomStairView` both call it. New code lives in new files (`roomStairView.ts`, `roomStairwell.ts`, `stairSeed.ts`);
+`stairwell.ts` and `extrude.ts` are not edited; `homeDollhouse.ts` and `index.ts` get minimal edits.
+
+**Floor and ceiling in RoomShell.**
+- The uncut `extrudeRoom` floor stays the base of the room's own ceiling and its shadow caster. The cut floor feeds
+  only the floor, its underside, the floor overlays and the floor shadow caster.
+- Lower room ceiling: a separate `cutRoomFloor` call with empty raised arrays gives the cut flat ceiling plane and
+  slab top; its hole sides are lifted to the slab (`ceilingHeight` … `+WALL_THICKNESS`).
+- All or nothing: if a dropped area, a ceiling frame, a sloped transition or a recess hole overlaps a ceiling ring,
+  the whole ceiling stays uncut (dev warning). No half cuts.
+- Geometries are disposed.
+
+**Stale frame.** Stairs and cuts draw only while the home's stored polygon for the room equals the editor's live
+`room.floorPolygon` (rounded key as `CameraRig.boundsKey`). The cut uses the editor's live raised areas; only the
+rings come from the home.
+
+**2D plan.** `FloorPlanView` draws the stair and the stairwell outline read-only (same frame, `planStairsFor`-style
+lines), not hit-testable.
+
+**Other editor effects.** The share image includes the stairs (geometry only). `useHome` here uses `retry: false`;
+`roomStairView` is computed after first paint. No design-document, validation or auto-save change.
+
+**Seeding (i3).**
+- After step 2 of `captureLayout`, re-read both spaces (placement, level, elevation) and their polygons for every
+  CAPTURE STAIR in the desired set, kept or inserted; recompute the seed and write only when the JSON differs
+  (`updatedAt` not bumped otherwise). USER rows, including ones whose user cleared the params, are never touched.
+- The seed is validated with `stairParamsIssue` and the params size limit; seeding is wrapped so a failure never
+  fails the layout; no new `skipped` code and no OpenAPI change.
+- Type from the hall shape: min-area rectangle of the hall, `a = long / short`. Candidates: `a > 2.5` → STRAIGHT, L,
+  U; `1.3 ≤ a ≤ 2.5` → U, L, STRAIGHT; `a < 1.3` → L, U. U uses `ours-2-3`, STRAIGHT `straight-simple`, L a plain
+  L (no glass). The first candidate that passes every guard wins; none → no seed.
+- Guards: both spaces live and placed; different levels; lower/upper from heights; polygons valid; no floor
+  mismatch; `stairWarnings` has no non-info warning; `fits` true (checked by the seed code itself); the stairwell
+  opening ≥ 95 % inside the upper space; rise ≥ 1.2 m for L and U.
+- Seed values: stairwell guard and edge height 1.10 m; width 1.00 m when it fits, else the preset's.
+- A seeded stair is an estimate: the stairs card and the editor show "Tahmini (taramadan)" until the user edits it;
+  any later drawing export must label it the same way. Regulation numbers are not asserted by the seed.
+
+**Order.** i1 first (i2 and i3 import it). Then i2 (`RoomShell.tsx`, `Viewport.tsx`, `FloorPlanView.tsx`,
+`editor.api.ts`, new hook and layer) and i3 (`home-capture.service.ts` and its specs) in parallel. No edits to
+`rooms.service.ts`, `room.dto.ts`, `DimensionsTab.tsx` or the raised-area engine files (LV-4m in progress).
+
+**Extra tests.** Concave hall; ring on a wall edge; two shafts in one room; a 3-level stair; unplaced space; upper
+room with a raised area under the opening; a room with no home is byte-identical; ceiling with a dropped area;
+stale-frame hiding; API: moved hall re-seeds, equal re-layout writes nothing, seed passes `stairParamsIssue`, an old
+v1 PATCH on a seeded row answers 409.
