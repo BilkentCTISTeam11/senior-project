@@ -331,3 +331,41 @@ it('R rotates by 1 and Shift+R by -1 only when a stair is draggable', async () =
   await act(async () => { el.querySelector('svg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); });
   expect(none).not.toHaveBeenCalled();
 });
+
+const rooms = (a: object, b: object, connections: unknown[] = []) => ({
+  ...home(connections),
+  spaces: [{ ...space('a', 'l0'), ...a }, { ...space('b', 'l0'), ...b }],
+}) as unknown as HomeDetail;
+
+it('P3-3f: two rooms 0.20 m apart share one poche body between their inner lines', async () => {
+  await render(rooms({}, { x: 4.2 }), 'l0');
+  const bodies = el.querySelectorAll('[data-testid="home-plan-shared-wall"]');
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]!.getAttribute('data-low')).toBeNull();
+  expect(bodies[0]!.getAttribute('class')).toContain('fill-ink-950');
+  expect(bodies[0]!.getAttribute('class')).not.toContain('/35');
+});
+
+it('P3-3f: a placement-flagged body (inner lines 0.07 m apart) is drawn lighter', async () => {
+  await render(rooms({}, { x: 4.07 }), 'l0');
+  const body = el.querySelector('[data-testid="home-plan-shared-wall"]')!;
+  expect(body.getAttribute('data-low')).toBe('true');
+  expect(body.getAttribute('class')).toContain('fill-ink-950/35');
+});
+
+it('P3-3f: rooms further apart than 0.30 m get no body', async () => {
+  await render(rooms({}, { x: 4.6 }), 'l0');
+  expect(el.querySelector('[data-testid="home-plan-shared-wall"]')).toBeNull();
+});
+
+it('P3-3f: a tall stair hall gets its inferred opening dashed on the stair\'s upper level only', async () => {
+  const tall = { ...home([stair()]), spaces: [{ ...space('a', 'l0'), room: { ...space('a', 'l0').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } }, space('b', 'l1')] } as unknown as HomeDetail;
+  await render(tall, 'l1');
+  const open = el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')!;
+  expect(open).not.toBeNull();
+  expect(open.querySelectorAll('line')).toHaveLength(2);
+  expect(open.querySelectorAll('line')[1]!.getAttribute('stroke-dasharray')).not.toBeNull();
+  act(() => root?.unmount()); el.remove();
+  await render(tall, 'l0');
+  expect(el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')).toBeNull();
+});

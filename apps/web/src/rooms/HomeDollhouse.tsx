@@ -4,7 +4,7 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, Raycaster, TOUCH, Vector2, type BufferGeometry, type Object3D } from 'three';
-import { cameraAzimuth, homeDollhouseRooms, homeDollhouseStairs, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData } from '@keyif/scene-engine';
+import { cameraAzimuth, homeDollhouseRooms, homeDollhouseStairs, sharedBodyMesh, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData, type SharedWallBody } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
 import { throttle } from '../lib/throttle';
@@ -14,6 +14,7 @@ import {
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
 import type { HomeDetail } from './homes.api';
+import { sharedWallsOf } from './overviewHome';
 import { roomTone, TONE_HEX } from './roomTone';
 
 /**
@@ -170,8 +171,11 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
+function Scene({ rooms, bodies, bodyGeos, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
+  /** P3-3f: the shared wall bodies to draw (one mesh each); shown while either of the two walls they replace is. */
+  bodies: SharedWallBody[];
+  bodyGeos: Map<string, BufferGeometry>;
   stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
   geos: Map<string, RoomGeos>;
@@ -220,8 +224,13 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selec
       previous.current.set(room.spaceId, next);
       next.forEach((visible, index) => registry.current.get(`${room.spaceId}:${index}`)?.forEach((o) => { o.visible = visible; }));
     }
+    for (const body of bodies) {
+      const side = (r: { spaceId: string; wallIndex: number }) => previous.current.get(r.spaceId)?.[r.wallIndex] ?? true;
+      const visible = side(body.a) || side(body.b);
+      registry.current.get(`body:${body.id}`)?.forEach((o) => { o.visible = visible; });
+    }
     invalidate();
-  }, [rooms, camera, invalidate]);
+  }, [rooms, bodies, camera, invalidate]);
 
   const tween = useRef<number | null>(null);
   const cancelTween = useCallback(() => {
@@ -410,6 +419,14 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selec
         const g = geos.get(room.spaceId);
         return g ? <RoomMesh key={room.spaceId} room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} /> : null;
       })}
+      {bodies.map((body) => {
+        const g = bodyGeos.get(body.id);
+        return g ? (
+          <WallGroup key={body.id} id={`body:${body.id}`} name={`shared-wall-${body.id}`} registry={registry}>
+            <mesh geometry={g}><Mat color={WALL} /></mesh>
+          </WallGroup>
+        ) : null;
+      })}
       {stairs.map(({ stair, showMain, showUpper }) => {
         const g = stairGeos.get(stair.connectionId);
         if (!g) return null;
@@ -485,7 +502,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   const api = useRef<ZoomApi | null>(null);
   // Rooms are extruded once per saved version of the home; stairs (and the floor cuts) again on each draft revision.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const roomsCtx = useMemo(() => homeDollhouseRooms(home), [home.updatedAt]);
+  const roomsCtx = useMemo(() => homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }), [home.updatedAt]);
   const baseGeos = useMemo(() => new Map(roomsCtx.rooms.map((r) => [r.spaceId, buildGeos(r)])), [roomsCtx]);
   useEffect(() => () => { for (const g of baseGeos.values()) for (const geo of g.all) geo.dispose(); }, [baseGeos]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -514,6 +531,20 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   }, [dollhouse]);
   useEffect(() => () => { for (const g of stairGeos.values()) { g.main?.dispose(); g.upper?.dispose(); } }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId, levelMode), [dollhouse, home.levels, levelId, levelMode]);
+  // P3-3f: a shared wall body is drawn once, while at least one of its two rooms is shown (the other room's wall skips its part).
+  const shownBodies = useMemo(() => {
+    const ids = new Set(shown.map((r) => r.spaceId));
+    return (roomsCtx.sharedWalls?.bodies ?? []).filter((b) => ids.has(b.a.spaceId) || ids.has(b.b.spaceId));
+  }, [roomsCtx, shown]);
+  const bodyGeos = useMemo(() => {
+    const map = new Map<string, BufferGeometry>();
+    for (const body of roomsCtx.sharedWalls?.bodies ?? []) {
+      const m = sharedBodyMesh(body);
+      if (filled(m)) map.set(body.id, toGeometry(m));
+    }
+    return map;
+  }, [roomsCtx]);
+  useEffect(() => () => { for (const g of bodyGeos.values()) g.dispose(); }, [bodyGeos]);
   const shownStairs = useMemo(
     () => visibleStairs(dollhouse.stairs as DrawnStair[], home.levels, levelId, levelMode).map((stair) => ({ stair, showMain: stairMainShown(stair, home.levels, levelId, levelMode), showUpper: upperLevelShown(stair, home.levels, levelId, levelMode) })),
     [dollhouse, home.levels, levelId, levelMode],
@@ -549,7 +580,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} bodies={shownBodies} bodyGeos={bodyGeos} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

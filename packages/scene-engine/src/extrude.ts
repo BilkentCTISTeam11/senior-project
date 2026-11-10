@@ -376,6 +376,25 @@ export function polygonMesh(outline: readonly Vec2[], ys: readonly number[]): Me
 }
 
 /**
+ * P3-3f: a part of one wall that a shared body replaces (the home views draw the wall between two scanned rooms once). `u` runs
+ * along the wall from its start vertex, `y` is metres above the room's floor. Over the interval the wall's OUTER face, its cap
+ * (when the interval reaches the top) and the reveals of openings inside it are left out; the inner face stays, so the room keeps
+ * its own finish. The room editor never passes it.
+ */
+export interface WallSkip {
+  wallIndex: number;
+  u0: number;
+  u1: number;
+  y0: number;
+  y1: number;
+}
+
+export interface ExtrudeOptions {
+  /** Off (absent or empty): the legacy geometry, byte for byte. */
+  skipWallIntervals?: readonly WallSkip[];
+}
+
+/**
  * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body, and
  * each wall's inner/outer faces are cut open at its doors and windows (`room.openings`) — a real
  * opening is a hole through the wall, not a solid panel with a door/window drawn in front of it.
@@ -389,6 +408,7 @@ export function extrudeRoom(
       >
     >,
   wallThickness = WALL_THICKNESS,
+  options: ExtrudeOptions = {},
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
   const h = room.ceilingHeight;
@@ -470,6 +490,11 @@ export function extrudeRoom(
       .filter((o) => o.wallIndex === w.index)
       .slice()
       .sort((a, b) => a.offset - b.offset);
+    // P3-3f: the intervals a shared body replaces (empty on the legacy path).
+    const skips = (options.skipWallIntervals ?? []).filter((k) => k.wallIndex === w.index && k.u1 - k.u0 > 1e-6);
+    /** True when a body replaces this whole opening (its jambs are the body's, not the wall's). */
+    const bodyHas = (u0: number, u1: number, y0: number, y1: number) =>
+      skips.some((k) => u0 >= k.u0 - 1e-6 && u1 <= k.u1 + 1e-6 && y0 >= k.y0 - 1e-6 && y1 <= k.y1 + 1e-6);
     const innerParts: MeshData[] = [];
     const outerParts: MeshData[] = [];
     const revealParts: MeshData[] = [];
@@ -488,17 +513,19 @@ export function extrudeRoom(
         if (y0 > 1e-6) {
           innerParts.push(innerQuad(u0, u1, 0, y0));
           outerParts.push(outerQuad(u0, u1, 0, y0));
-          revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
+          if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
         }
         if (y1 < h - 1e-6) {
           innerParts.push(innerQuad(u0, u1, y1, h));
           outerParts.push(outerQuad(u0, u1, y1, h));
-          revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
+          if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
         }
-        revealParts.push(
-          sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
-          sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
-        );
+        if (!bodyHas(u0, u1, y0, y1)) {
+          revealParts.push(
+            sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
+            sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
+          );
+        }
       } else {
         // Zero-height opening (sillHeight === offset+height, an invalid/degenerate document):
         // leave the wall solid there rather than cut nothing-into-nothing.
@@ -517,18 +544,67 @@ export function extrudeRoom(
       : innerParts.length
         ? mergeMeshData(innerParts)
         : EMPTY_MESH;
-    const outer = noOpenings
+    let outer = noOpenings
       ? outerQuad(0, w.length, 0, h)
       : outerParts.length
         ? mergeMeshData(outerParts)
         : EMPTY_MESH;
     const reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
-    const cap: MeshData = {
+    let cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
       uvs: new Float32Array([0, 0, w.length, 0, w.length, wallThickness, 0, wallThickness]),
       indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
     };
+    if (skips.length > 0) {
+      // The outer face is rebuilt as a grid of free rectangles: the openings' holes and the body's rectangles are blocked, whatever
+      // they overlap (a door inside a replaced interval is the normal case, which the opening loop above does not allow).
+      const blocked: { u0: number; u1: number; y0: number; y1: number }[] = skips.map((k) => ({ u0: Math.max(0, k.u0), u1: Math.min(w.length, k.u1), y0: Math.max(0, k.y0), y1: Math.min(h, k.y1) }));
+      for (const o of wallOpenings) {
+        const u0 = Math.max(0, Math.min(w.length, o.offset));
+        const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
+        const y0 = Math.max(0, Math.min(h, o.sillHeight));
+        const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
+        if (u1 > u0 && y1 > y0) blocked.push({ u0, u1, y0, y1 });
+      }
+      const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
+      const grid: MeshData[] = [];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const ua = cuts[i]!, ub = cuts[i + 1]!;
+        if (ub - ua < 1e-6) continue;
+        const mid = (ua + ub) / 2;
+        const spans = blocked.filter((b) => b.u0 <= mid && mid <= b.u1).sort((a, b) => a.y0 - b.y0);
+        let from = 0;
+        for (const b of spans) {
+          if (b.y0 > from + 1e-6) grid.push(outerQuad(ua, ub, from, b.y0));
+          from = Math.max(from, b.y1);
+        }
+        if (from < h - 1e-6) grid.push(outerQuad(ua, ub, from, h));
+      }
+      outer = grid.length ? mergeMeshData(grid) : EMPTY_MESH;
+      // The cap is left out where a replaced interval reaches the top.
+      const topSkips = skips.filter((k) => k.y1 >= h - 1e-6).map((k) => [Math.max(0, k.u0), Math.min(w.length, k.u1)] as const).sort((a, b) => a[0] - b[0]);
+      if (topSkips.length > 0) {
+        const pieces: MeshData[] = [];
+        let from = 0;
+        const piece = (c0: number, c1: number) => {
+          if (c1 - c0 < 1e-6) return;
+          const a = pIn(c0, h), b = pIn(c1, h), c = pOut(c1, h), d = pOut(c0, h);
+          pieces.push({
+            positions: new Float32Array([...a, ...b, ...c, ...d]),
+            normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+            uvs: new Float32Array([c0, 0, c1, 0, c1, wallThickness, c0, wallThickness]),
+            indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+          });
+        };
+        for (const [a, b] of topSkips) {
+          piece(from, a);
+          from = Math.max(from, b);
+        }
+        piece(from, w.length);
+        cap = pieces.length ? mergeMeshData(pieces) : EMPTY_MESH;
+      }
+    }
     const startCap = crossSection([sx, sz], outerStart, h, [-w.dir[0], -w.dir[1]]);
     const endCap = crossSection([ex, ez], outerEnd, h, w.dir);
     return {

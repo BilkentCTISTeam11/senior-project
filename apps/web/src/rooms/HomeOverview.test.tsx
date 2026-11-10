@@ -642,3 +642,36 @@ it('without focusNav (the embed) the bar never takes the focus', async () => {
   await rerender(LEVEL1);
   expect(document.activeElement).toBe(document.body);
 });
+
+const hallSpace = (openings: unknown[] = []) => ({ ...space('s-hall', 'l1', { kind: 'STAIR_HALL', roomType: null }), room: { ...space('s-hall', 'l1').room, openings } });
+
+it('P3-3f: a stair hall without any opening says so on its level and when it is the focused room, not outside or elsewhere', async () => {
+  const h = home([hallSpace(), space('s-b', 'l1', { x: 6 })]);
+  await render(OUT, h);
+  expect(element.querySelector('[data-testid="overview-hall-note"]')).toBeNull();
+  await rerender(LEVEL1, h);
+  expect(element.querySelector('[data-testid="overview-hall-note"]')!.textContent).toBe('homes.overview.stairHallNoOpenings');
+  await rerender({ stage: 'room', levelId: 'l1', spaceId: 's-hall' }, h);
+  expect(element.querySelector('[data-testid="overview-hall-note"]')).not.toBeNull();
+  await rerender({ stage: 'room', levelId: 'l1', spaceId: 's-b' }, h);
+  expect(element.querySelector('[data-testid="overview-hall-note"]')).toBeNull();
+});
+
+it('P3-3f: a stair hall with an opening gets no note', async () => {
+  const door = { id: 'o1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' };
+  await render(LEVEL1, home([hallSpace([door])]));
+  expect(element.querySelector('[data-testid="overview-hall-note"]')).toBeNull();
+});
+
+it('P3-3f: two rooms 0.20 m apart draw one shared wall body with its own cap on the drawn level; the rooms skip their outer faces there', async () => {
+  const h = home([space('s-a', 'l1'), space('s-b', 'l1', { x: 4.2 })]);
+  await render(LEVEL1, h);
+  const groups = () => [...element.querySelectorAll('group[name^="shared-wall-"]')].map((g) => g.getAttribute('name'));
+  expect(groups()).toEqual(['shared-wall-s-a:1|s-b:3']);
+  expect(names('shared-cap-')).toEqual(['shared-cap-s-a:1|s-b:3']);
+  expect((element.querySelector('mesh[name="shared-cap-s-a:1|s-b:3"]') as unknown as { visible: boolean }).visible).toBe(true);
+  act(() => root?.unmount());
+  element.remove();
+  await render(OUT, h); // baked: no separate body meshes (they are part of the level's walls)
+  expect(element.querySelectorAll('group[name^="shared-wall-"]')).toHaveLength(0);
+});

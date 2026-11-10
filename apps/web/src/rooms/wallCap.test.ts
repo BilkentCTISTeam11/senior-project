@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { ensureCounterClockwise, multiArea, wallsOf, WALL_THICKNESS, type MeshData } from '@keyif/scene-engine';
+import { ensureCounterClockwise, multiArea, wallsOf, WALL_THICKNESS, type MeshData, type SharedWallBody } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
-import { opensAt, wallCapFor, wallCapMesh, wallCapShape, type WallCapDoc } from './wallCap';
+import { bodyCapFor, bodyCapShape, opensAt, wallCapFor, wallCapMesh, wallCapShape, type WallCapDoc } from './wallCap';
 
 const T = WALL_THICKNESS;
 const room = (polygon: Vec2[], height = 2.6) => ({ walls: wallsOf(ensureCounterClockwise(polygon)), height });
@@ -112,3 +112,26 @@ function coversPoint(m: MeshData, x: number, z: number): boolean {
   }
   return false;
 }
+
+// P3-3f: the cap of a shared wall body (the region between two inner faces, 0.2 m apart, 3 m long, 2.6 m high).
+const body = (openings: SharedWallBody['openings'] = []): SharedWallBody => ({
+  id: 'a:1|b:3', levelId: 'l0', a: { spaceId: 'a', wallIndex: 1 }, b: { spaceId: 'b', wallIndex: 3 },
+  polygon: [[4, 0], [4, 3], [4.2, 3], [4.2, 0]], yMin: 0, yMax: 2.6, thickness: 0.2, u0: 0, u1: 3, bInterval: [0, 3], openings,
+  confidence: 'normal', placementFlag: false, loadBearingNote: true, thickHint: false,
+});
+
+it('a shared body\'s cap is the whole slot between the inner faces at a cut inside its height range, nothing outside it', () => {
+  expect(multiArea(bodyCapShape(body(), 0.65))).toBeCloseTo(3 * 0.2, 6);
+  expect(bodyCapShape(body(), 2.7)).toEqual([]);
+  expect(bodyCapShape(body(), 0)).toEqual([]);
+  const mesh = bodyCapFor(body(), 0.65)!;
+  expect(meshArea(mesh)).toBeCloseTo(0.6, 4);
+  for (let i = 1; i < mesh.positions.length; i += 3) expect(mesh.positions[i]).toBe(0);
+});
+
+it('a shared body\'s cap is open where an opening spans the cut, through the whole thickness, and closed where it does not', () => {
+  const door = { u0: 1, u1: 1.9, y0: 0, y1: 2.1 };
+  expect(multiArea(bodyCapShape(body([door]), 0.65))).toBeCloseTo(3 * 0.2 - 0.9 * 0.2, 6);
+  const window = { u0: 1, u1: 1.9, y0: 0.9, y1: 2.1 };
+  expect(multiArea(bodyCapShape(body([window]), 0.65))).toBeCloseTo(0.6, 6); // the sill is above the cut: the wall is solid there
+});

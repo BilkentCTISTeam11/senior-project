@@ -1,4 +1,4 @@
-import { homeDollhouseRooms, homeStairs, isDollhouseDrawable, type DollhouseRooms } from '@keyif/scene-engine';
+import { homeDollhouseRooms, homeStairs, isDollhouseDrawable, sharedWalls, type DollhouseRooms, type SharedWalls } from '@keyif/scene-engine';
 import type { HomeDetail } from './homes.api';
 import { overviewHomeFrom, type OverviewHome } from './overviewStage';
 
@@ -12,8 +12,27 @@ export function overviewRooms(home: HomeDetail): DollhouseRooms {
   // The same saved version: same id and `updatedAt`, and the spaces and levels are the very arrays (react-query keeps them across
   // a refetch that changed nothing). Anything else is extruded again.
   const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels;
-  if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home) };
+  if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }) };
   return cached.rooms;
+}
+
+/**
+ * P3-3f: the shared walls of a home (where two scanned rooms meet, the wall between them is drawn once). Pure and cheap, but the
+ * overview, the plan and the classic dollhouse all ask, so the last result is kept per saved version of the home (the same key as
+ * `overviewRooms`, plus the connections: the hall's inferred opening follows the stair); a failure leaves the rooms as scanned (undefined: the engine then builds the legacy walls).
+ */
+let cachedShared: { home: HomeDetail; shared: SharedWalls | undefined } | null = null;
+export function sharedWallsOf(home: HomeDetail): SharedWalls | undefined {
+  const same = cachedShared && cachedShared.home.id === home.id && cachedShared.home.updatedAt === home.updatedAt && cachedShared.home.spaces === home.spaces && cachedShared.home.levels === home.levels && cachedShared.home.connections === home.connections;
+  if (cachedShared && same) return cachedShared.shared;
+  let shared: SharedWalls | undefined;
+  try {
+    shared = sharedWalls(home);
+  } catch (error) {
+    if (typeof console !== 'undefined') console.warn('[sharedWalls] the rooms are drawn as scanned', error);
+  }
+  cachedShared = { home, shared };
+  return shared;
 }
 
 /**

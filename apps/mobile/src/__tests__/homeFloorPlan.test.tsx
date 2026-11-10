@@ -159,6 +159,21 @@ describe('HomeFloorPlan drawing', () => {
   });
 });
 
+describe('HomeFloorPlan shared walls (P3-3f)', () => {
+  const pair = (gap: number) => ({ ...base, spaces: [space('s-a', 'l1', 0, 0), space('s-b', 'l1', 4 + gap, 0)] }) as unknown as HomeDetail;
+  it('draws one poche body between two rooms 0.20 m apart, lighter when the faces are only 0.07 m apart, none beyond 0.30 m', async () => {
+    const normal = await render(<HomeFloorPlan home={pair(0.2)} />);
+    expect(normal.getAllByTestId('home-plan-shared-wall')).toHaveLength(1);
+    expect(normal.getByTestId('home-plan-shared-wall').props.fillOpacity).toBe(1);
+    await cleanup();
+    const low = await render(<HomeFloorPlan home={pair(0.07)} />);
+    expect(low.getByTestId('home-plan-shared-wall').props.fillOpacity).toBe(0.35);
+    await cleanup();
+    const far = await render(<HomeFloorPlan home={pair(0.6)} />);
+    expect(far.queryByTestId('home-plan-shared-wall')).toBeNull();
+  });
+});
+
 describe('HomeFloorPlan onPlanPress and levelId', () => {
   it('reports the tapped plan point in metres instead of a room press, and not during a multi-touch', async () => {
     const onPlanPress = jest.fn(), onRoomPress = jest.fn();

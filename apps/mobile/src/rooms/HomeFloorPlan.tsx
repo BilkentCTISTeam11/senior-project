@@ -1,4 +1,4 @@
-import { defaultPlanLevel, homePlan, planHitTest, viewBoundsOf, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, planHitTest, sharedWalls, viewBoundsOf, type DollhouseInput, type HomePlan, type HomePlanInput, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -184,6 +184,14 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
     : picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(input);
   const level = home.levels.find((l) => l.id === levelId);
   const plan: HomePlan | null = useMemo(() => (levelId ? homePlan(input, levelId) : null), [input, levelId]);
+  // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines; a failure draws none.
+  const shared: SharedWalls | null = useMemo(() => {
+    try {
+      return sharedWalls(home as unknown as DollhouseInput);
+    } catch {
+      return null;
+    }
+  }, [home]);
   const levels = useMemo(() => [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder), [home.levels]);
   const reducedMotion = useReducedMotion();
   const zoom = useSharedValue(1);
@@ -362,6 +370,10 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
           style={{ width: '100%', height, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
           <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
             <AnimatedGroup animatedProps={transform}>
+              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId).map((body) => (
+                <Polygon key={body.id} testID="home-plan-shared-wall" points={pointsOf(body.polygon, project)} fill={colors.ink[950]}
+                  fillOpacity={body.confidence === 'low' ? 0.35 : 1} strokeWidth={0} />
+              ))}
               {drawn.map((room) => {
                 const selected = room.spaceId === selectedSpaceId;
                 return <Polygon key={room.spaceId} testID={`home-plan-room-${room.spaceId}`} points={pointsOf(room.polygon, project)}
@@ -374,6 +386,16 @@ export function HomeFloorPlan({ home, selectedSpaceId, onRoomPress, onMultiTouch
                 return <Line key={`${wall.spaceId}-${wall.structureId}`} testID={`home-plan-wall-${wall.structureId}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
                   stroke={colors.ink[950]} strokeOpacity={wall.hanging ? 0.5 : 1} strokeWidth={Math.max(3, wall.thickness * projection.pixelsPerMetre)}
                   strokeDasharray={wall.hanging ? DASH : undefined} />;
+              })}
+              {(shared?.inferred ?? []).filter((o) => {
+                const connection = home.connections.find((c) => c.id === o.connectionId);
+                return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
+              }).map((o) => {
+                const a = project(o.line[0]), b = project(o.line[1]);
+                return <G key={o.connectionId} testID={`home-plan-inferred-opening-${o.connectionId}`}>
+                  <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.white} strokeWidth={5} />
+                  <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.ink[950]} strokeWidth={1.5} strokeDasharray="4 3" />
+                </G>;
               })}
               {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
               {plan.links.map((link) => {

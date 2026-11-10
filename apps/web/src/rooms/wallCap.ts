@@ -1,7 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import {
   axisPoint, differenceMulti, interiorWallAxis, offsetRing, structureBottom, structureCorners, unionMulti, WALL_THICKNESS,
-  type MeshData, type MultiPoly2, type WallSegment,
+  type MeshData, type MultiPoly2, type SharedWallBody, type WallSegment,
 } from '@keyif/scene-engine';
 import type { RoomOpening, RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
 
@@ -112,4 +112,50 @@ export function wallCapMesh(shape: MultiPoly2): MeshData | null {
 /** The cap mesh of a room at the cut height `cut`, or null when there is nothing to draw. */
 export function wallCapFor(room: { walls: readonly WallSegment[]; height: number }, doc: WallCapDoc, cut: number): MeshData | null {
   return wallCapMesh(wallCapShape(room, doc, cut));
+}
+
+/**
+ * P3-3f: the cross-section of a shared wall body at the home-frame height `cut` (its flat shape in home x/z): the quad between the
+ * two inner faces minus its openings that are open at that height (the same rule as the rooms' own gaps, over the body's full
+ * thickness). Empty when the cut is outside the body's height range or the boolean ops fail.
+ */
+export function bodyCapShape(body: SharedWallBody, cut: number): MultiPoly2 {
+  if (!(cut > body.yMin + EPS) || !(cut < body.yMax - EPS)) return [];
+  try {
+    const [a0, a1, b1, b0] = body.polygon;
+    const len = body.u1 - body.u0;
+    if (!(len > EPS)) return [];
+    const lerp = (p: Vec2, q: Vec2, t: number): Vec2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const A = (u: number): Vec2 => lerp(a0, a1, (u - body.u0) / len);
+    const B = (u: number): Vec2 => lerp(b0, b1, (u - body.u0) / len);
+    // A gap reaches a little past both faces so it never leaves a hairline of cap.
+    const toward = (u: number): Vec2 => {
+      const p = A(u), q = B(u);
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      return [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+    };
+    const gaps: MultiPoly2[] = [];
+    for (const o of body.openings) {
+      if (!opensAt({ sillHeight: o.y0, height: o.y1 - o.y0 }, cut)) continue;
+      const u0 = Math.max(body.u0, o.u0), u1 = Math.min(body.u1, o.u1);
+      if (u1 - u0 < EPS) continue;
+      const n0 = toward(u0), n1 = toward(u1);
+      const p0 = A(u0), p1 = A(u1), q0 = B(u0), q1 = B(u1);
+      gaps.push([[[
+        [p0[0] - n0[0] * GAP_INWARD, p0[1] - n0[1] * GAP_INWARD],
+        [p1[0] - n1[0] * GAP_INWARD, p1[1] - n1[1] * GAP_INWARD],
+        [q1[0] + n1[0] * GAP_INWARD, q1[1] + n1[1] * GAP_INWARD],
+        [q0[0] + n0[0] * GAP_INWARD, q0[1] + n0[1] * GAP_INWARD],
+      ]]]);
+    }
+    const whole: MultiPoly2 = [[[a0, a1, b1, b0]]];
+    return gaps.length > 0 ? differenceMulti(whole, ...gaps) : whole;
+  } catch {
+    return [];
+  }
+}
+
+/** The cap mesh of a shared wall body at the home-frame height `cut` (flat at y = 0, home x/z), or null when there is nothing to draw. */
+export function bodyCapFor(body: SharedWallBody, cut: number): MeshData | null {
+  return wallCapMesh(bodyCapShape(body, cut));
 }

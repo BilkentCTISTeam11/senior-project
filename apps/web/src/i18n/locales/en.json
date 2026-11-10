@@ -6531,6 +6531,7 @@
       "tab": "Overview",
       "label": "Home overview",
       "approx": "Approximate, produced from the scan",
+      "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
       "roofSchematic": "The roof is schematic",
       "unplaced_one": "{{count}} room is not placed yet",
       "unplaced_other": "{{count}} rooms are not placed yet",

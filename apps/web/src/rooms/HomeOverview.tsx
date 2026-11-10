@@ -5,8 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
-  type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData,
+  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, sharedBodyMesh, sharedRoomOpenings,
+  type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
@@ -20,7 +20,7 @@ import {
   initialStage, lerpStageTarget, levelsByElevation, lowWallHeight, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
 } from './overviewStage';
-import { wallCapFor } from './wallCap';
+import { bodyCapFor, wallCapFor } from './wallCap';
 
 /**
  * P3-3e C6: the home overview (outside -> level -> room) as one three.js view. Controlled: `state` says where it is, a tap on a
@@ -96,7 +96,7 @@ function coloured(m: ColoredMeshData): BufferGeometry | null {
   return g;
 }
 
-function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]): Visuals {
+function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[], bodies: readonly SharedWallBody[]): Visuals {
   const all: BufferGeometry[] = [];
   const keep = (g: BufferGeometry | null): BufferGeometry | null => {
     if (g) all.push(g);
@@ -108,7 +108,7 @@ function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[])
     if (!v) levels.set(id, (v = { id, walls: null, slabs: null, closing: [], outdoor: null }));
     return v;
   };
-  for (const b of bakeHomeLevels(rooms)) {
+  for (const b of bakeHomeLevels(rooms, { bodies })) {
     const v = visual(b.levelId);
     v.walls = keep(coloured(b.walls));
     v.slabs = keep(coloured(b.slabs));
@@ -148,7 +148,9 @@ function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]
   for (const room of rooms) {
     const doc = home.spaces.find((s) => s.id === room.spaceId)?.room;
     if (!doc) continue;
-    const mesh = wallCapFor(room, { openings: doc.openings, structures: doc.structures, structureOpenings: doc.structureOpenings }, lowWallHeight(room.height));
+    // P3-3f: the cap gaps follow the openings the room was cut with (a shared wall's union openings, the hall's inferred one).
+    const openings = room.shared ? sharedRoomOpenings(doc.openings, room.shared) : doc.openings;
+    const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings }, lowWallHeight(room.height));
     const geo = mesh ? plain(mesh) : null;
     if (!geo) continue;
     const mat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
@@ -157,6 +159,37 @@ function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]
     caps.set(room.spaceId, { geo, mat });
   }
   return caps;
+}
+
+/** A shared wall body of the drawn level: its own meshes (top, ends, jambs) and the solid top laid on it where the walls are cut. */
+interface BodyVisual {
+  body: SharedWallBody;
+  geo: BufferGeometry | null;
+  mat: MeshStandardMaterial;
+  cap: WallCapVisual | null;
+}
+
+/**
+ * P3-3f: the shared bodies of the drawn level, built once per set of bodies. Each has its own materials (clip plane and dim follow
+ * the rooms it stands between: `applyLook`). The baked levels carry their bodies already (`bakeHomeLevels`).
+ */
+function buildBodies(bodies: readonly SharedWallBody[]): Map<string, BodyVisual> {
+  const out = new Map<string, BodyVisual>();
+  for (const body of bodies) {
+    const geo = plain(sharedBodyMesh(body));
+    const mat = new MeshStandardMaterial({ color: WALL_TONE, side: DoubleSide });
+    const capMesh = bodyCapFor(body, body.yMin + lowWallHeight(body.yMax - body.yMin));
+    const capGeo = capMesh ? plain(capMesh) : null;
+    let cap: WallCapVisual | null = null;
+    if (capGeo) {
+      const capMat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
+      capMat.userData.noClip = true;
+      capMat.userData.wallCap = true;
+      cap = { geo: capGeo, mat: capMat };
+    }
+    out.set(body.id, { body, geo, mat, cap });
+  }
+  return out;
 }
 
 function levelMaterials(): LevelMaterials {
@@ -303,6 +336,8 @@ interface SceneProps {
   geos: Map<string, RoomGeos>;
   /** The wall caps of the drawn rooms, by space id. */
   caps: Map<string, WallCapVisual>;
+  /** P3-3f: the shared wall bodies of the drawn level, by body id. */
+  bodies: Map<string, BodyVisual>;
   labels: LabelData[];
   labelEls: MutableRefObject<Map<string, HTMLElement>>;
   overlayRef: RefObject<HTMLDivElement | null>;
@@ -397,6 +432,12 @@ function Scene(props: SceneProps) {
       previousWalls.current.set(room.spaceId, next);
       next.forEach((visible, index) => registry.current.get(`${room.spaceId}:${index}`)?.forEach((o) => { o.visible = visible; }));
     }
+    // A shared body is shown while either of the walls it replaced is (a room not drawn on this level counts as shown).
+    for (const v of live.current.bodies.values()) {
+      const side = (r: { spaceId: string; wallIndex: number }) => previousWalls.current.get(r.spaceId)?.[r.wallIndex] ?? true;
+      const o = objects.current.get(`body:${v.body.id}`);
+      if (o) o.visible = all || side(v.body.a) || side(v.body.b);
+    }
   }, [camera]);
 
   /** Label positions (screen space, overlapping ones of smaller rooms hidden) and the scale bar, from the camera. */
@@ -486,6 +527,22 @@ function Scene(props: SceneProps) {
           if (cut !== null && cap.position) cap.position.y = (tg.wallCut[room.spaceId] ?? 0) - room.transform.y;
         }
       }
+      // P3-3f: a shared body follows the lower of its two rooms' cuts and the lighter of their dims (it stands next to the focused room).
+      for (const v of l.bodies.values()) {
+        const b = v.body;
+        if (b.levelId !== id) continue;
+        const o = objects.current.get(`body:${b.id}`);
+        if (!o) continue;
+        const cutA = tg.wallCut[b.a.spaceId], cutB = tg.wallCut[b.b.spaceId];
+        const cutY = cutA === undefined && cutB === undefined ? undefined : Math.min(cutA ?? Infinity, cutB ?? Infinity);
+        const cut = roomCutPlane(cutPlanes.current, `body:${b.id}`, cutY, b.yMax, s.offsetY);
+        look(o, { ...base, dim: combineDim(s.dim, Math.min(tg.roomDim[b.a.spaceId] ?? 0, tg.roomDim[b.b.spaceId] ?? 0)), cut });
+        const cap = objects.current.get(`bodycap:${b.id}`);
+        if (cap) {
+          cap.visible = cut !== null;
+          if (cut !== null && cap.position && cutY !== undefined) cap.position.y = cutY;
+        }
+      }
     });
     const levelShown = (id: string) => {
       const s = tg.levels[id];
@@ -572,7 +629,7 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevel, props.renderRooms, props.caps, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevel, props.renderRooms, props.caps, props.bodies, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
 
   // The canvas was resized or rotated: the labels and the scale bar are placed from the size, so redo them.
   useLayoutEffect(() => {
@@ -708,6 +765,12 @@ function Scene(props: SceneProps) {
                 </group>
               ) : null;
             })}
+            {drawn && [...p.bodies.values()].filter((b) => b.body.levelId === id).map((b) => (
+              <group key={b.body.id} name={`shared-wall-${b.body.id}`} ref={reg(`body:${b.body.id}`)}>
+                {b.geo && <mesh geometry={b.geo} material={b.mat} />}
+                {b.cap && <mesh name={`shared-cap-${b.body.id}`} ref={reg(`bodycap:${b.body.id}`)} geometry={b.cap.geo} material={b.cap.mat} visible={false} />}
+              </group>
+            ))}
           </group>
         );
       })}
@@ -882,7 +945,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
 
   // The baked levels and the closing shell (one set per saved version of the home), their materials and the stair meshes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const visuals = useMemo(() => buildVisuals(home, dollhouse.rooms), [roomsCtx, dollhouse]);
+  const visuals = useMemo(() => buildVisuals(home, dollhouse.rooms, dollhouse.sharedWalls?.bodies ?? []), [roomsCtx, dollhouse]);
   useEffect(() => () => { for (const g of visuals.all) g.dispose(); }, [visuals]);
   // A stable id list: every stage target has a fresh `levelOrder` array, but the materials of a level live as long as the level does.
   const levelKey = target.levelOrder.join('\u0000');
@@ -930,6 +993,10 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // The solid tops of the cut walls, one per drawn room (built with the room geometry, freed with it).
   const caps = useMemo(() => buildWallCaps(home, renderRooms), [home, renderRooms]);
   useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
+  // P3-3f: the shared wall bodies of the drawn level (the other levels' are baked), with their own tops.
+  const renderBodies = useMemo(() => (renderLevel ? (dollhouse.sharedWalls?.bodies ?? []).filter((b) => b.levelId === renderLevel) : []), [dollhouse, renderLevel]);
+  const bodies = useMemo(() => buildBodies(renderBodies), [renderBodies]);
+  useEffect(() => () => { for (const v of bodies.values()) { v.geo?.dispose(); v.mat.dispose(); v.cap?.geo.dispose(); v.cap?.mat.dispose(); } }, [bodies]);
 
   // Labels (level and room stages): the room's name (else its type) and net floor area at the room's label point.
   const fmtArea = useCallback((n: number) => new Intl.NumberFormat(i18n?.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n), [i18n?.resolvedLanguage]);
@@ -971,6 +1038,9 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const navSpace = stage === 'room' ? home.spaces.find((s) => s.id === target.state.spaceId) : undefined;
   const navRoomName = navSpace ? navSpace.room.name.trim() || (navSpace.roomType ? t(`roomType.${navSpace.roomType}`) : t(`homes.kind.${navSpace.kind}`)) : '';
   const initial = initialStage(overview);
+  // P3-3f: a stair hall whose document has no opening is a scan gap: on its level (level stage) or when it is the focused room, say so.
+  const emptyHalls = dollhouse.sharedWalls?.emptyStairHalls ?? [];
+  const hallNote = emptyHalls.some((id) => (stage === 'level' && dollhouse.rooms.some((r) => r.spaceId === id && r.levelId === target.state.levelId)) || (stage === 'room' && id === target.state.spaceId));
   const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
@@ -1005,6 +1075,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               renderRooms={renderRooms}
               geos={geos}
               caps={caps}
+              bodies={bodies}
               labels={labels}
               labelEls={labelEls}
               overlayRef={overlayRef}
@@ -1036,6 +1107,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}
               {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.roofSchematic')}</p>}
               <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
+              {hallNote && <p data-testid="overview-hall-note" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.stairHallNoOpenings')}</p>}
             </div>
             {stage !== 'out' && (
               <div ref={scaleRef} data-testid="overview-scale" aria-hidden className="invisible flex flex-col items-end gap-0.5">

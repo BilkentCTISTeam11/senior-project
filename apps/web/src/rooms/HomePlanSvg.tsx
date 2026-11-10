@@ -5,6 +5,7 @@ import { homePlan, rotatePlanPoint, viewBoundsOf, type PlanBounds, type PlanDoor
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
+import { sharedWallsOf } from './overviewHome';
 import { roomTone, TONE_FILL } from './roomTone';
 
 /** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
@@ -389,6 +390,14 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   };
 
   const rooms = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3);
+  // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines (lighter when the
+  // placement is doubtful); a stair hall's inferred opening, on the plan of the stair's upper level, is dashed.
+  const shared = sharedWallsOf(home);
+  const sharedBodies = (shared?.bodies ?? []).filter((b) => b.levelId === levelId);
+  const inferredOpenings = (shared?.inferred ?? []).filter((o) => {
+    const connection = home.connections.find((c) => c.id === o.connectionId);
+    return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
+  });
   const placedCount = rooms.filter((r) => r.placed).length;
   const notPlacedCount = rooms.length - placedCount;
   const label = (placedCount === 1 ? t('homes.plan.labelOne', { level: level?.name ?? '' }) : t('homes.plan.label', { level: level?.name ?? '', count: placedCount }))
@@ -436,6 +445,17 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         }}
       >
         <g data-testid="home-plan-camera" transform={cameraTransform(camera)}>
+          {sharedBodies.map((body) => (
+            <polygon
+              key={body.id}
+              data-testid="home-plan-shared-wall"
+              data-low={body.confidence === 'low' || undefined}
+              points={points(body.polygon, project)}
+              strokeWidth={0}
+              className={cn('pointer-events-none', body.confidence === 'low' ? 'fill-ink-950/35' : 'fill-ink-950')}
+              aria-hidden
+            />
+          ))}
           {rooms.map((room) => {
             const selected = room.spaceId === selectedSpaceId;
             const activate = () => onSelect?.(room.spaceId);
@@ -503,6 +523,15 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
             );
           })}
           <g className="pointer-events-none">
+            {inferredOpenings.map((o) => {
+              const a = project(o.line[0]), b = project(o.line[1]);
+              return (
+                <g key={o.connectionId} data-testid={`home-plan-inferred-opening-${o.connectionId}`} aria-hidden>
+                  <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-white" strokeWidth={6} />
+                  <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-ink-950" strokeWidth={2} strokeDasharray="5 4" />
+                </g>
+              );
+            })}
             {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
             {plan.links.map((link) => {
               if (link.kind === 'link') {

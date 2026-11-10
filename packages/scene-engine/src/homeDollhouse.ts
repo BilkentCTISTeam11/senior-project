@@ -16,6 +16,8 @@ import { stairwellRingsFor } from './roomStairwell';
 import { homeStairs, type HomeStair } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
+import type { RoomSharedWalls, SharedWalls } from './sharedWalls';
+import { sharedRoomOpenings, sharedWallSkips } from './sharedWallsView';
 
 /**
  * P3-3c dollhouse geometry (pure; no cache here, the render layer memoises per room id + home.updatedAt).
@@ -59,6 +61,8 @@ export interface DollhouseRoomGeometry {
   /** Wall segments of the counter-clockwise polygon, index-aligned with `parts.walls[i].wallIndex`. */
   walls: WallSegment[];
   parts: DollhouseParts;
+  /** P3-3f: the shared walls applied to this room (its replaced wall intervals and inferred openings); absent when none were asked for or none apply. */
+  shared?: RoomSharedWalls;
 }
 
 export interface DollhouseBounds {
@@ -86,6 +90,8 @@ export interface DollhouseStair {
 }
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
+  /** P3-3f: the shared walls the rooms were built with (bodies, notes, inferred openings); absent when not asked for. */
+  sharedWalls?: SharedWalls;
   stairs: DollhouseStair[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
@@ -120,13 +126,24 @@ export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id
  * The dollhouse of a home: every placed, valid room extruded once in its own frame (walls full height, no ceilings),
  * with the transform that places it in the home frame. A room whose extrusion throws is skipped.
  */
-export function homeDollhouse(input: DollhouseInput): Dollhouse {
-  return homeDollhouseStairs(input, homeDollhouseRooms(input));
+export function homeDollhouse(input: DollhouseInput, options: DollhouseOptions = {}): Dollhouse {
+  return homeDollhouseStairs(input, homeDollhouseRooms(input, options));
+}
+
+/**
+ * P3-3f: `sharedWalls` (from `sharedWalls(input)`, cached by the caller) makes the home views draw the wall between two scanned
+ * rooms once: each room's own wall pieces skip the replaced intervals (`extrudeRoom`'s `skipWallIntervals`), its openings become
+ * the union openings of the pair, and the stair hall gets its inferred opening. Absent: the legacy rooms, byte for byte.
+ */
+export interface DollhouseOptions {
+  sharedWalls?: SharedWalls;
 }
 
 /** P3-6g R3: the stair-independent half of the dollhouse: uncut rooms (memoise on home.updatedAt), their spaces and bounds. */
 export interface DollhouseRooms {
   rooms: DollhouseRoomGeometry[];
+  /** P3-3f: the shared walls the rooms were built with; absent when not asked for. */
+  sharedWalls?: SharedWalls;
   /** The space of each room, index-aligned with `rooms`. */
   spaces: DollhouseSpace[];
   /** Bounds of the rooms alone; null when none are drawn. */
@@ -139,7 +156,7 @@ const unionBounds = (b: DollhouseBounds | null, n: DollhouseBounds): DollhouseBo
     : n;
 
 /** Every placed, valid room extruded once (no stair, no floor cuts). Pure; the result is never mutated by `homeDollhouseStairs`. */
-export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
+export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOptions = {}): DollhouseRooms {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const rooms: DollhouseRoomGeometry[] = [];
   const roomSpaces: DollhouseSpace[] = [];
@@ -148,18 +165,23 @@ export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
     if (!isDollhouseDrawable(s, input.levels)) continue;
     const levelElevation = elevationOf.get(s.levelId)!;
     const r = s.room;
+    const shared = options.sharedWalls?.byRoom.get(s.id);
     let geometry;
     let walls: WallSegment[];
     try {
       // Never pass ceilingAreas / ceilingFrame: the dollhouse has no ceiling.
-      geometry = extrudeRoom({
-        floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2),
-        ceilingHeight: r.ceilingHeight,
-        openings: [...r.openings],
-        structures: [...r.structures],
-        structureOpenings: [...r.structureOpenings],
-        raisedAreas: [...(r.raisedAreas ?? [])],
-      });
+      geometry = extrudeRoom(
+        {
+          floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2),
+          ceilingHeight: r.ceilingHeight,
+          openings: shared ? sharedRoomOpenings(r.openings, shared) : [...r.openings],
+          structures: [...r.structures],
+          structureOpenings: [...r.structureOpenings],
+          raisedAreas: [...(r.raisedAreas ?? [])],
+        },
+        undefined,
+        shared ? { skipWallIntervals: sharedWallSkips(shared) } : {},
+      );
       walls = wallsOf(ensureCounterClockwise(r.floorPolygon.map((p) => [p[0], p[1]] as Vec2)));
       if (walls.some((w) => !finite(w.length) || w.length <= 0)) continue;
       if (!geometry.floor.positions.every(finite)) continue;
@@ -177,6 +199,7 @@ export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
       transform: { x: origin.x, y: origin.y, z: origin.z, rotationY: s.rotationY },
       height: r.ceilingHeight,
       walls,
+      ...(shared ? { shared } : {}),
       parts: {
         floor: geometry.floor,
         floorEdge: geometry.floorEdge,
@@ -203,7 +226,7 @@ export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
     minX -= WALL_THICKNESS; maxX += WALL_THICKNESS; minZ -= WALL_THICKNESS; maxZ += WALL_THICKNESS;
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY: y0, maxY: y1 });
   }
-  return { rooms, spaces: roomSpaces, bounds: b };
+  return { rooms, ...(options.sharedWalls ? { sharedWalls: options.sharedWalls } : {}), spaces: roomSpaces, bounds: b };
 }
 
 /**
@@ -275,7 +298,7 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
   const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
-  return { rooms, stairs, bounds: b };
+  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, bounds: b };
 }
 
 /**

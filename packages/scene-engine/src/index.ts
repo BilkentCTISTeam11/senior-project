@@ -77,6 +77,8 @@ export * from './stairFreeSpot';
 export * from './stairFitBest';
 export * from './levelFloor';
 export * from './homeView';
+export * from './sharedWalls';
+export * from './sharedWallsView';
 export * from './ceilingSurface';
 
 export * from './layout';

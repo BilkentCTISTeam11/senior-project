@@ -16,6 +16,8 @@ import {
   type MultiPoly2,
 } from './offsetRing';
 import { ensureCounterClockwise, signedArea } from './polygon';
+import type { SharedWallBody } from './sharedWalls';
+import { sharedBodyMesh } from './sharedWallsView';
 
 /**
  * P3-3e C2: the closed home as approximate massing (pure). Everything is in the home frame, metres, +Y up. NOT a survey:
@@ -724,6 +726,8 @@ export interface HomeBakedLevel {
 export interface BakeOptions {
   /** Floor tone per room; defaults to `floorToneHex`. */
   floorHex?: (room: DollhouseRoomGeometry) => string;
+  /** P3-3f: the shared wall bodies (`sharedWalls(input).bodies`) the rooms' own walls were cut for; baked into their level's walls once. */
+  bodies?: readonly SharedWallBody[];
 }
 
 /**
@@ -781,6 +785,19 @@ export function bakeHomeLevels(rooms: readonly DollhouseRoomGeometry[], options:
     }
     for (const m of p.raisedTops) put(g.slabs, m, tone);
     if (p.floorHoleSides) put(g.slabs, p.floorHoleSides, wallRgb);
+  }
+  for (const body of options.bodies ?? []) {
+    const g = groups.get(body.levelId);
+    if (!g) continue;
+    const m = sharedBodyMesh(body);
+    if (m.indices.length === 0) continue;
+    const colors = new Float32Array((m.positions.length / 3) * 3);
+    for (let i = 0; i < colors.length; i += 3) {
+      colors[i] = wallRgb[0];
+      colors[i + 1] = wallRgb[1];
+      colors[i + 2] = wallRgb[2];
+    }
+    g.walls.push({ ...m, colors });
   }
   const merge = (list: ColoredMeshData[]): ColoredMeshData => {
     if (list.length === 0) return { ...EMPTY(), colors: new Float32Array(0) };
