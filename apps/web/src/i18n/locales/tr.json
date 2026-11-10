@@ -2738,6 +2738,17 @@
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
+    },
+    "filters": {
+      "showMore": "{{count}} seçenek daha",
+      "showLess": "Daha az göster",
+      "open": "Filtrele",
+      "clearAll": "Filtreleri temizle",
+      "remove": "{{label}} filtresini kaldır",
+      "done": "Sonuçları gör",
+      "price": "{{min}} – {{max}} TL",
+      "priceFrom": "{{min}} TL ve üzeri",
+      "priceTo": "{{max}} TL ve altı"
     }
   },
   "catalog": {
@@ -2757,6 +2768,10 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "categoryMenu": {
+      "open": "Kategoriler",
+      "seeAll": "Tüm {{name}} ürünleri"
+    },
     "equivalents": {
       "source": "Değiştirme listesi",
       "similar": "Benzer ürünler",
@@ -2828,7 +2843,20 @@
     "empty": "Henüz favorilere ürün eklemedin.",
     "browse": "Kataloğa göz at",
     "added": "Favorilere eklendi",
-    "removed": "Favorilerden çıkarıldı"
+    "removed": "Favorilerden çıkarıldı",
+    "count_one": "{{count}} ürün",
+    "count_other": "{{count}} ürün",
+    "searchPlaceholder": "Favorilerimde ara",
+    "clearSearch": "Aramayı temizle",
+    "noMatch": "Favorilerinde “{{q}}” ile eşleşen ürün yok.",
+    "noMatchCategory": "Bu kategoride favori ürünün yok.",
+    "showAll": "Tüm favorileri göster",
+    "sorts": {
+      "recent": "Son eklenen",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "name": "İsim: A–Z"
+    }
   },
   "search": {
     "filter": "Filtre",
@@ -2859,7 +2887,12 @@
     "sortBy": "Sırala: {{sort}}",
     "apply": "Uygula",
     "history": "Geçmiş aramalar",
-    "popular": "Popüler aramalar"
+    "popular": "Popüler aramalar",
+    "resultsFor": "“{{q}}” için sonuçlar",
+    "searchFor": "“{{q}}” için ara",
+    "productsTitle": "Ürünler",
+    "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResults": "Sonuç bulunamadı."
   },
   "map": {
     "title": "Mağazalar",

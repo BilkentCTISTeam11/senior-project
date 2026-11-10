@@ -2738,6 +2738,17 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products.",
     "home": {
       "explore": "Explore"
+    },
+    "filters": {
+      "showMore": "{{count}} more",
+      "showLess": "Show less",
+      "open": "Filter",
+      "clearAll": "Clear filters",
+      "remove": "Remove the {{label}} filter",
+      "done": "Show results",
+      "price": "{{min}} – {{max}} TRY",
+      "priceFrom": "{{min}} TRY and up",
+      "priceTo": "Up to {{max}} TRY"
     }
   },
   "catalog": {
@@ -2757,6 +2768,10 @@
     "bundleContents": "This set includes {{count}} pieces",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
+    "categoryMenu": {
+      "open": "Categories",
+      "seeAll": "All {{name}}"
+    },
     "equivalents": {
       "source": "Replacement list",
       "similar": "Similar products",
@@ -2828,7 +2843,20 @@
     "empty": "You haven't saved any products yet.",
     "browse": "Browse the catalog",
     "added": "Saved to favorites",
-    "removed": "Removed from favorites"
+    "removed": "Removed from favorites",
+    "count_one": "{{count}} product",
+    "count_other": "{{count}} products",
+    "searchPlaceholder": "Search my favorites",
+    "clearSearch": "Clear search",
+    "noMatch": "No favorite matches “{{q}}”.",
+    "noMatchCategory": "No favorites in this category.",
+    "showAll": "Show all favorites",
+    "sorts": {
+      "recent": "Recently added",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "name": "Name: A–Z"
+    }
   },
   "search": {
     "filter": "Filter",
@@ -2859,7 +2887,12 @@
     "sortBy": "Sort: {{sort}}",
     "apply": "Apply",
     "history": "Recent searches",
-    "popular": "Popular searches"
+    "popular": "Popular searches",
+    "resultsFor": "Results for “{{q}}”",
+    "searchFor": "Search for “{{q}}”",
+    "productsTitle": "Products",
+    "didYouMeanShort": "Did you mean:",
+    "noResults": "No results."
   },
   "map": {
     "title": "Stores",
