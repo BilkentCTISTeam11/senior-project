@@ -200,18 +200,21 @@ set is exactly {M2, M3}; the CV2-24 release has its own set. CV2-24 section 2.2 
 | `kitchen.countertop`, `kitchen.bar_counter` | `tezgah` (bar counter matches `tezgah`, not `banko-kasa`) | same; **anchor exception:** `kitchen.countertop` is SURFACE, `tezgah` is FLOOR |
 | `kitchen.sink` | `evye` | same |
 | `textiles.cushion` | `kirlent` | stays in `NOT_REPLACEABLE` |
+| `tables.side` | `yan-sehpa` | step 1 review: the editor keeps `sehpa` (live content); move to the editor table once `yan-sehpa` has products |
+| `beds.dressing_table` | `makyaj-masasi` | step 1 review: the editor keeps `yatak-odasi`; move once `makyaj-masasi` has products |
 | `decor.sculpture`, `decor.candle` | `vazo-obje` | owner decision 6. **Today they resolve to `dekorasyon` through the `decor` root fallback (so they are not in `NOT_REPLACEABLE`); this spec does not change that (section 12)** |
 | `beds.headboard` | `yatak-basligi` | the editor keeps `yatak`: `yatak-basligi` is FLOOR-only after narrowing, the key is WALL (anchor exception) |
-`electronics.projector` stays unmapped in both tables. (`textiles.throw` is in the editor table from step 4, 6.2.)
+`electronics.projector` stays unmapped in both tables. (Step 1 ships 14 entries: the table above, namespace `kitchen` included.) (`textiles.throw` is in the editor table from step 4, 6.2.)
 
 ### 6.2 Editor-table changes
-**Step 1** (existing slugs; every row passes the anchor test of 6.4 against today's rules):
+**Step 1** (existing slugs; every row passes the anchor test of 6.4 against today's rules). **Owner/coordinator decision (step 1 review):** `tables.side` stays `sehpa` and `beds.dressing_table` stays `yatak-odasi` in the
+editor table, because live content sits there while `yan-sehpa` (0 products) and `makyaj-masasi` are empty; both leaves go into `MATCH_ONLY_CATEGORY_SLUG` (M9) instead. **Move them to the editor table once the importer fills those
+leaves.** The 4 keys that go from null to an (empty) leaf (`climate.fan`, `appliances.small`, `electronics.speaker`, `electronics.computer`) are accepted: the replace list shows the empty leaf and "show all" remains.
+**Replace note:** SURFACE-default keys (`electronics.computer`, `appliances.small`, `decor.vase`, ...) only get a replace list on floor or wall captures until the M3 widening, because the editor replace filters by the placement anchor.
 | Key | Today | After | Note |
 |---|---|---|---|
-| `tables.side` | `sehpa` | `yan-sehpa` | fixes the CV2-02 section 9.1 remap |
 | `storage.wall_shelf` | `kitaplik` (WALL key vs FLOOR leaf) | `duvar-rafi` | |
 | `storage.cabinet` | `depolama` (root) | `dolap` | |
-| `beds.dressing_table` | `yatak-odasi` (root) | `makyaj-masasi` | |
 | `decor.vase` | `dekorasyon` (root) | `vazo-obje` | |
 | `decor.clock` | `dekorasyon` (root) | `duvar-saati` | |
 | `climate.fan` | null | `vantilator` | removed from `NOT_REPLACEABLE` |
@@ -272,7 +275,7 @@ Existing keys that already cover classes: `office.desk`, `office.chair`, `beds.n
 **Taxonomy test and pins:** `taxonomy.test.ts` reads the draft rows from `M8-03-taxonomy-draft.md` (unchanged, 160). The 25 new rows live in `docs/tasks/catalog/CV2-22-capture-keys.md` (created in step 4, same table
 layout and cell order as the draft rows, the lighting row with the fixture cell) and the test reads **both** files: `draftKeys (160) + appendixKeys (25) + addedParents (17 + 8 = 25) + unknown`, `CAPTURE_KEYS.length 178 -> 211`.
 `addedParents` gains the 8 parents with their role and first anchor. The changed `office` anchors and the moved synonym are asserted by name.
-**Acceptance:** `markKeysJSON('tr'|'en')` and `detectorClassesJSON('tr'|'en')` stay <= 64 KiB (65,536, measured as the code measures it) with all 211 keys; `pickableCaptureKey` is true for all 25 leaf keys; **main's
+**Acceptance:** `markKeysJSON('tr'|'en')` and `detectorClassesJSON('tr'|'en')` stay <= 64 KiB (65,536, measured as the code measures it) with all 211 keys; `pickableCaptureKey` is true for all 25 leaf keys; **each new key gets a `null` entry in the editor baseline fixture (`packages/scene-schema/test-fixtures/catalog.baseline.ts`) before its step-4 editor mapping is added, so the baseline test keeps comparing every registry key**; **main's
 `apps/mobile/src/capture/detectorClasses.test.ts` stays green** against main's unchanged `detectorClasses.ts`; the registry coverage test ("every live item/fixture is mapped or in `NOT_REPLACEABLE`") passes with the new
 parents. Compatibility: an older mobile build reading a capture record with `fitness.cardio` resolves it to `unknown` (unknown namespace), which is harmless; capture is forward-only.
 Changes land on main first; `renoda-m9` rebases (its worktree differs from main in 7 scene-schema files).
@@ -401,7 +404,7 @@ The scene-schema step-4 PR ships after W0b is live (it maps slugs that must exis
 ## 10. Step split with acceptance
 | Step | Content | Size | Acceptance |
 |---|---|---|---|
-| 1 | scene-schema: split tables (`MATCH_ONLY_CATEGORY_SLUG`, `matchCategoryForCaptureKey`), editor remap of 6.2 step 1, `NOT_REPLACEABLE` removals (4 in this step), anchor-parity and match tests | S | scene-schema, API, web unit tests green; editor snapshot test shows only the 6.2 edits; M9 can call `matchCategoryForCaptureKey` |
+| 1 | scene-schema: split tables (`MATCH_ONLY_CATEGORY_SLUG`, `matchCategoryForCaptureKey`), editor remap of 6.2 step 1 (8 keys after the review; side table and dressing table are match-only), `NOT_REPLACEABLE` removals (4 in this step), anchor-parity and match tests | S | scene-schema, API, web unit tests green; editor snapshot test shows only the 6.2 edits; M9 can call `matchCategoryForCaptureKey` |
 | 2 | **W0a PR:** M1, schema, api-client, i18n (web+mobile), admin list, frozen JSON (28 rows, SURFACE anchors, `dekorasyon` parent) + both generators + 3 data files, `cv222-overlays.ts`, `catalog-gated.ts`, controller, `CatalogSheet` fallback, mobile third chip row; **then W0a rollout** | M | **section 8 S1-S6 green** (S1/S2 apply M1 only; S6 parity of categories and rules unchanged); data-file regeneration test with the M2/M3 directories asserted absent; `?roomType=GYM` 200 on a scratch DB; W0a script prints OK |
 | 3 | **W0b PR:** M2, M3, runner; **then W0b rollout** (after 2 is live) | S-M | section 8 S1-S6 all green with M2/M3 (S6 parity by slug join) and runner A/B/C; the M2/M3 byte-for-byte regeneration test; W0b script prints OK |
 | 4 | scene-schema: 25 keys + 8 parents + appendix + parity test, step-4 editor/match mappings (`lavabo`, `evrak-dolabi`, `kepenk`, `textiles.throw` -> `battaniye`, new keys; 2 more `NOT_REPLACEABLE` removals), pins 211, size acceptance | S | 6.3 acceptance; every mapped slug exists in a frozen tree file; M9 handoff table matches the registry |

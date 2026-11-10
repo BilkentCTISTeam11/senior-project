@@ -8,7 +8,7 @@ import {
   catalogCategoryForCaptureKey,
   matchCategoryForCaptureKey,
 } from './catalog';
-import { EDITOR_SLUG_BASELINE } from './catalog.baseline';
+import { EDITOR_SLUG_BASELINE } from '../../test-fixtures/catalog.baseline';
 
 // No catalogue product replaces these roles/items in M8-20. Keep exceptions explicit.
 // CV2-22 step 1 removed climate.fan, appliances.small, electronics.speaker, electronics.computer (they now have
@@ -95,12 +95,13 @@ describe('capture catalogue mapping', () => {
   });
 
   it('limits the editor table to the explicit CV2-22 step-1 edits against the frozen baseline', () => {
-    // Step 4 adds its own edits (lavabo, evrak-dolabi, kepenk, battaniye, new keys) to this map.
+    // tables.side (sehpa) and beds.dressing_table (yatak-odasi) stay as on main: live content is there and
+    // yan-sehpa / makyaj-masasi are match-only until the importer fills them.
+    // Step 4 adds its own edits (lavabo, evrak-dolabi, kepenk, battaniye) to this map; new registry keys get
+    // `null` entries in the baseline fixture first.
     const STEP_EDITS: Record<string, string | null> = {
-      'tables.side': 'yan-sehpa',
       'storage.wall_shelf': 'duvar-rafi',
       'storage.cabinet': 'dolap',
-      'beds.dressing_table': 'makyaj-masasi',
       'decor.vase': 'vazo-obje',
       'decor.clock': 'duvar-saati',
       'climate.fan': 'vantilator',
@@ -145,6 +146,9 @@ describe('capture catalogue mapping', () => {
     // Known open item (spec 12.1): sculpture and candle still fall back to the `decor` root in the editor.
     expect(catalogCategoryForCaptureKey('decor.candle')).toBe('dekorasyon');
     expect(catalogCategoryForCaptureKey('beds.headboard')).toBe('yatak');
+    // Live content sits in sehpa / yatak-odasi; yan-sehpa / makyaj-masasi are match-only for now.
+    expect(catalogCategoryForCaptureKey('tables.side')).toBe('sehpa');
+    expect(catalogCategoryForCaptureKey('beds.dressing_table')).toBe('yatak-odasi');
     expect(catalogCategoryForCaptureKey('electronics.projector')).toBeUndefined();
   });
 });
@@ -165,6 +169,8 @@ describe('M9 match table', () => {
       'kitchen.bar_counter': 'tezgah',
       'kitchen.sink': 'evye',
       'textiles.cushion': 'kirlent',
+      'tables.side': 'yan-sehpa',
+      'beds.dressing_table': 'makyaj-masasi',
       'decor.sculpture': 'vazo-obje',
       'decor.candle': 'vazo-obje',
       'beds.headboard': 'yatak-basligi',
@@ -184,6 +190,8 @@ describe('M9 match table', () => {
       ['decor.sculpture', 'vazo-obje'],
       ['decor.candle', 'vazo-obje'],
       ['beds.headboard', 'yatak-basligi'],
+      ['tables.side', 'yan-sehpa'],
+      ['beds.dressing_table', 'makyaj-masasi'],
       ['electronics.speaker', 'ses-sistemi'],
     ] as const)
       expect(matchCategoryForCaptureKey(key), key).toBe(slug);

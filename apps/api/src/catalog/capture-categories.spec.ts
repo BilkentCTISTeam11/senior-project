@@ -12,7 +12,11 @@ import {
   EXPECTED_CAPTURE_CATEGORIES,
   EXPECTED_CAPTURE_RULES,
 } from '../../test/helpers/capture-categories';
-import { loadSlugParents, replayRuleChain } from '../../test/helpers/placement-rule-chain';
+import {
+  assertTreeShape,
+  loadSlugParents,
+  replayRuleChain,
+} from '../../test/helpers/placement-rule-chain';
 
 const catalog = JSON.parse(
   readFileSync(resolve(__dirname, '../../../../seed/catalog.json'), 'utf8'),
@@ -123,7 +127,8 @@ describe('capture key / leaf anchor parity (CV2-22 6.4)', () => {
     const bad: Record<string, string> = {};
     for (const [key, slug] of Object.entries(table)) {
       if (slug === null || !isLeaf(slug)) continue;
-      const def = getCaptureKeyDef(key)!;
+      const def = getCaptureKeyDef(key);
+      if (!def) throw new Error(`capture table maps unknown registry key: ${key}`);
       const rule = chain.get(slug);
       // A leaf without a replayed rule (reserved mutfak-modulu has none) is not a valid target either.
       if (!rule || !rule.allowed.includes(def.defaultAnchor)) bad[key] = slug;
@@ -154,6 +159,20 @@ describe('capture key / leaf anchor parity (CV2-22 6.4)', () => {
     expect(rule('bilgisayar-yazici')).toEqual({ defaultAnchor: 'SURFACE', allowed: ['SURFACE'] });
     expect(rule('mutfak-modulu')).toBeUndefined();
     for (const r of chain.values()) expect(r.allowed).toContain(r.defaultAnchor);
+  });
+
+  it('fails loudly on a tree file whose shape the replay does not know', () => {
+    expect(() => assertTreeShape('x.json', { categories: 'nope' } as never)).toThrow(
+      /expected shape/,
+    );
+    expect(() =>
+      assertTreeShape('x.json', {
+        categories: [{ slug: 'a', parentSlug: null, leaf: { anchors: [] } }],
+      }),
+    ).toThrow(/expected shape/);
+    expect(() =>
+      assertTreeShape('x.json', { categories: [{ slug: 'a', parentSlug: null, leaf: null }] }),
+    ).not.toThrow();
   });
 
   it('keeps every editor mapping inside its leaf anchors except the listed exceptions', () => {

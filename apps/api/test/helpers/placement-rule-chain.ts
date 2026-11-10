@@ -19,7 +19,7 @@ const anchor = (mount: string) => mount.toUpperCase() as Anchor;
 interface RoleFile {
   roles: Record<string, { role: string; mounts: string[]; defaultMount: string }>;
 }
-interface TreeFile {
+export interface TreeFile {
   categories: {
     slug: string;
     parentSlug: string | null;
@@ -69,7 +69,32 @@ function widen(chain: RuleChain, file: RoleFile) {
 const sameSet = (a: readonly Anchor[], b: readonly Anchor[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-function applyTree(chain: RuleChain, file: TreeFile) {
+const ANCHORS: readonly string[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
+
+/** Pins the tree-file shape the replay depends on; a different shape (a future M2 file) fails loudly. */
+export function assertTreeShape(name: string, file: TreeFile) {
+  const fail = (what: string) => {
+    throw new Error(`placement-rule-chain: ${name} does not have the expected shape (${what})`);
+  };
+  if (!Array.isArray(file.categories)) fail('categories');
+  for (const c of file.categories) {
+    if (typeof c.slug !== 'string') fail('slug');
+    if (c.leaf !== null) {
+      const anchors = c.leaf?.anchors;
+      if (
+        !Array.isArray(anchors) ||
+        anchors.length === 0 ||
+        !anchors.every((a) => ANCHORS.includes(a))
+      )
+        fail(`leaf.anchors of ${c.slug}`);
+    }
+  }
+  for (const r of file.existingLeafRules ?? [])
+    if (!Array.isArray(r.anchors) || r.anchors.length === 0) fail(`existingLeafRules ${r.slug}`);
+}
+
+function applyTree(chain: RuleChain, name: string, file: TreeFile) {
+  assertTreeShape(name, file);
   for (const category of file.categories)
     if (category.leaf)
       insertRule(chain, category.slug, {
@@ -101,9 +126,9 @@ export function replayRuleChain(): RuleChain {
       chain.set(rule.slug, { defaultAnchor: rule.to.default, allowed: [...rule.to.allowed] });
   }
   widen(chain, readJson<RoleFile>(RULE_CHAIN_FILES.wideningV3));
-  applyTree(chain, readJson<TreeFile>(RULE_CHAIN_FILES.cv216Tree));
+  applyTree(chain, RULE_CHAIN_FILES.cv216Tree, readJson<TreeFile>(RULE_CHAIN_FILES.cv216Tree));
   if (existsSync(resolve(seed, RULE_CHAIN_FILES.cv222Tree)))
-    applyTree(chain, readJson<TreeFile>(RULE_CHAIN_FILES.cv222Tree));
+    applyTree(chain, RULE_CHAIN_FILES.cv222Tree, readJson<TreeFile>(RULE_CHAIN_FILES.cv222Tree));
   if (existsSync(resolve(seed, RULE_CHAIN_FILES.cv222Widening)))
     // The widening file shape is defined by step 2; fail loudly instead of silently ignoring it.
     throw new Error(

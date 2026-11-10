@@ -17,7 +17,7 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'tables.dining': 'yemek-masasi',
   'tables.bar': 'yemek-masasi',
   'tables.coffee': 'sehpa',
-  'tables.side': 'yan-sehpa',
+  'tables.side': 'sehpa',
   'tables.console': 'konsol-dresuar',
   'storage.sideboard': 'konsol-dresuar',
   tables: 'masalar',
@@ -37,7 +37,7 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'beds.headboard': 'yatak',
   'beds.nightstand': 'komodin',
   beds: 'yatak-odasi',
-  'beds.dressing_table': 'makyaj-masasi',
+  'beds.dressing_table': 'yatak-odasi',
   'appliances.refrigerator': 'buzdolabi',
   'appliances.freezer': 'buzdolabi',
   'appliances.oven': 'firin',
@@ -143,6 +143,11 @@ export const MATCH_ONLY_CATEGORY_SLUG: Readonly<Record<string, string>> = Object
   // Today these resolve to `dekorasyon` through the editor `decor` fallback; the editor stays unchanged.
   'decor.sculpture': 'vazo-obje',
   'decor.candle': 'vazo-obje',
+  // Live content sits in `sehpa` / `yatak-odasi` (these leaves are empty), so the editor keeps
+  // tables.side -> sehpa and beds.dressing_table -> yatak-odasi. Move both to the editor table once the
+  // importer fills yan-sehpa / makyaj-masasi.
+  'tables.side': 'yan-sehpa',
+  'beds.dressing_table': 'makyaj-masasi',
   // The editor keeps `yatak`: yatak-basligi is FLOOR-only after narrowing and the key is WALL.
   'beds.headboard': 'yatak-basligi',
 });
