@@ -3,8 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan, homeStairs, homeViewAngle, isDollhouseDrawable, polygonArea } from '@keyif/scene-engine';
-import { spaceToHome } from '@keyif/scene-schema';
+import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea } from '@keyif/scene-engine';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -19,6 +18,7 @@ import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
+import { pageOverviewHome } from '../rooms/overviewHome';
 import {
   levelsByElevation, mergeStageParams, parseStageParams, stageUp,
   type OverviewHome, type OverviewState,
@@ -34,33 +34,6 @@ const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
 const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
 
 type View = 'overview' | 'plan' | '3d';
-
-/**
- * The overview's home model for the page (ids, level elevations, room boxes and stair ends) without extruding any room: the page
- * only needs it to read and write the stage in the URL, to name the parent stage and to list the stairs. The overview component
- * builds its own, with exact boxes, for the camera.
- */
-function pageOverviewHome(home: HomeDetail, viewAngle: number): OverviewHome {
-  const elevationOf = new Map(home.levels.map((l) => [l.id, l.elevation]));
-  const rooms = home.spaces.filter((s) => isDollhouseDrawable(s, home.levels)).map((s) => {
-    const elevation = elevationOf.get(s.levelId)!;
-    const points = s.room.floorPolygon.map((p) => spaceToHome(s, elevation, [p[0], p[1]]));
-    const y = elevation + s.elevation;
-    return {
-      spaceId: s.id,
-      levelId: s.levelId,
-      box: {
-        minX: Math.min(...points.map((p) => p.x)), maxX: Math.max(...points.map((p) => p.x)),
-        minZ: Math.min(...points.map((p) => p.z)), maxZ: Math.max(...points.map((p) => p.z)),
-        minY: y - 0.1, maxY: y + s.room.ceilingHeight,
-      },
-    };
-  });
-  const stairs = homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels))
-    .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null)
-    .map((s) => ({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId! }));
-  return { levels: home.levels.map((l) => ({ id: l.id, elevation: l.elevation })), rooms, stairs, viewAngle };
-}
 
 /** P3-3b: the web home page — level tabs, the 2D plan, the level's rooms and a panel for the selected room. */
 export function HomeDetailPage() {

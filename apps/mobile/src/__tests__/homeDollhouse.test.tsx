@@ -15,6 +15,7 @@ import { queryClient } from '../api/queryClient';
 import { WEB_URL } from '../config';
 import { originOf } from '../embed/bridge';
 import i18n from '../i18n';
+import { toast } from '../ui';
 
 let mockProps: WebViewProps;
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
@@ -68,6 +69,68 @@ describe('3B button on the home screen', () => {
     const screen = await render(<HomeScreen />, { wrapper });
     expect(screen.queryByLabelText('3D view')).toBeNull();
     expect(hasDollhouseRooms(home([space('s-a', 'r-a', 'A', { placed: false })]) as never)).toBe(false);
+  });
+});
+
+describe('home screen opens the overview (P3-3e C8)', () => {
+  it('pushes the 3d route once with auto=1 for two placed rooms, not again on a later render', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/homes/h1/3d?auto=1'));
+    await screen.rerender(<HomeScreen />);
+    mockHome({ ...home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]), updatedAt: 'y' });
+    await screen.rerender(<HomeScreen />);
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['one placed room', [space('s-a', 'r-a', 'A')]],
+    ['one placed room and a floating and an invalid one', [space('s-a', 'r-a', 'A'), space('s-b', 'r-b', 'B', { placed: false }), space('s-c', 'r-c', 'C', {}, true)]],
+    ['no rooms', []],
+  ])('keeps the plan for %s', async (_label, spaces) => {
+    mockHome(home(spaces as ReturnType<typeof space>[]));
+    const screen = await render(<HomeScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('home-plan-card')).toBeTruthy());
+    expect(router.push).not.toHaveBeenCalled();
+  });
+  it('waits for the home data, then opens once', async () => {
+    (useHome as jest.Mock).mockReturnValue({ data: undefined, isError: false, refetch: jest.fn() });
+    const screen = await render(<HomeScreen />, { wrapper });
+    expect(router.push).not.toHaveBeenCalled();
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]));
+    await screen.rerender(<HomeScreen />);
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('3D screen load failure fallback (P3-3e C8)', () => {
+  const errorEvent = { nativeEvent: { description: 'x' } } as Parameters<NonNullable<WebViewProps['onError']>>[0];
+  it('auto=1: a load error before the page is ready goes back to the plan once, with a toast', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'h1', auto: '1' });
+    const show = jest.spyOn(toast, 'show');
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]));
+    await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onError).toBeDefined());
+    await act(() => { mockProps.onError?.(errorEvent); mockProps.onError?.(errorEvent); });
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith(i18n.t('homes.view3dFailed'));
+  });
+  it('auto=1: an error after the page was ready does not leave the screen', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'h1', auto: '1' });
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]));
+    await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'ready' });
+    await act(() => { mockProps.onError?.(errorEvent); });
+    expect(router.back).not.toHaveBeenCalled();
+  });
+  it('opened with the 3D button (no auto): a load error keeps the screen with its retry state', async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-b', 'r-b', 'Kitchen')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onError).toBeDefined());
+    await act(() => { mockProps.onError?.(errorEvent); });
+    expect(router.back).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(i18n.t('common.retry'))).toBeTruthy());
   });
 });
 

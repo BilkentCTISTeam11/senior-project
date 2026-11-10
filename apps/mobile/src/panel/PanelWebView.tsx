@@ -35,9 +35,11 @@ export interface PanelWebViewProps {
   handleRef?: Ref<PanelHandle>;
   /** Embedded preview (P3-6g): no app bar, no hardware-back capture, no bottom inset; the host screen owns navigation. */
   bare?: boolean;
+  /** The page failed to load before it ever became ready (load error, HTTP error, no ready within 20 s). Not called once it was ready. */
+  onLoadFailed?: () => void;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -64,7 +66,13 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     webRef.current = view;
   }, [clear]);
   const leave = useCallback(() => { clear(); close(); }, [clear, close]);
-  const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
+  const readyRef = useRef(false);
+  const loadFailed = useRef(onLoadFailed);
+  useEffect(() => { loadFailed.current = onLoadFailed; }, [onLoadFailed]);
+  const fail = useCallback(() => {
+    setError(i18next.t('panel.loadError'));
+    if (!readyRef.current) loadFailed.current?.();
+  }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
   const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag });
   const { ready, resetReady, onMessage, back } = bridge;
@@ -72,7 +80,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);
   const notReadyCallback = useRef(onNotReady);
   useEffect(() => { notReadyCallback.current = onNotReady; }, [onNotReady]);
-  useEffect(() => { if (ready) readyCallback.current?.(); else notReadyCallback.current?.(); }, [ready]);
+  useEffect(() => { readyRef.current = ready; if (ready) readyCallback.current?.(); else notReadyCallback.current?.(); }, [ready]);
   const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
     if (!fresh) { fail(); return; }
     setToken(fresh);

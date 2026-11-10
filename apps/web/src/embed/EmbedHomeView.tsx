@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useBlocker, useParams, useSearchParams } from 'react-router';
+import { Navigate, useBlocker, useLocation, useParams, useSearchParams } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
 import { defaultPlanLevel, homeViewAngle, spaceFocus, stairFocus, stairSpaceFloorY } from '@keyif/scene-engine';
 import { StairParamsSchema } from '@keyif/scene-schema';
@@ -12,11 +12,14 @@ import { Tabs } from '../components/ui/Tabs';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import type { LevelMode } from '../rooms/dollhouseView';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
+import { pageOverviewHome } from '../rooms/overviewHome';
+import { initialState, normalizeState, stageUp, type OverviewHome, type OverviewState } from '../rooms/overviewStage';
 import { throttle } from '../lib/throttle';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 import type { HostToWeb } from './protocol';
 
 const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
+const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
 const TABS = 'embed-home-levels';
 const CAMERA_THROTTLE_MS = 100;
 
@@ -56,8 +59,10 @@ function applyStairDraft(home: HomeDetail, draft: StairDraft): HomeDetail | null
 }
 
 /**
- * The 3D home in the native app's WebView (P3-3c3a): the dollhouse full screen, a level switch, and
- * `homeRoom/selected` to the host on a room tap (the app owns the action list). Not EmbedHost: no editor.
+ * The 3D home in the native app's WebView (P3-3c3a). Without `editor=1` (P3-3e C8) it is the home overview (outside -> level
+ * -> room) with the stage in component state, a bar with **Tasarla** and "..." in the room stage, and `homeRoom/selected` with
+ * `action` to the host; Back goes one stage up before it closes the screen. A home with no drawable room, and the stair editor
+ * (`editor=1`), keep the classic dollhouse. Not EmbedHost: no editor.
  */
 export function EmbedHomeView() {
   const { id } = useParams();
@@ -71,6 +76,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const query = useHome(id, Boolean(principal));
   const fetched = query.data;
   const editor = useSearchParams()[0].get('editor') === '1';
+  const location = useLocation();
   const [draft, setDraft] = useState<StairDraft | null>(null);
   // P3-6h: the editor's view (level, mode, focus). Sent by the host; `levelId` is checked against the home where it is used.
   const [view, setView] = useState<Pick<StairView, 'levelId' | 'mode' | 'focus'>>(DEFAULT_VIEW);
@@ -105,6 +111,19 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const authenticated = useRef(false);
   const sentLogin = useRef(false);
 
+  // The default camera is measured from the walls (like the host's plan): one angle per home.
+  const viewAngle = useMemo(() => (fetched ? homeViewAngle(fetched) : 0), [fetched?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // P3-3e C8: the overview's stage lives here, not in the URL (`useBlocker` turns every navigation into a host `nav`). `null` means
+  // "not moved yet": the initial state of the home. A stale or missing id is repaired against the current home.
+  const overviewHome = useMemo<OverviewHome | null>(() => (!editor && fetched ? pageOverviewHome(fetched, viewAngle) : null), [editor, fetched, viewAngle]);
+  const overviewOn = !!overviewHome && overviewHome.rooms.length > 0;
+  const [stageState, setStageState] = useState<OverviewState | null>(null);
+  const stage = useMemo(() => (overviewHome && overviewOn ? normalizeState(overviewHome, stageState ?? initialState(overviewHome)) : null), [overviewHome, overviewOn, stageState]);
+  // The back handler is subscribed once; it reads the latest stage, home and the page's own path from here.
+  const backContext = useRef<{ overviewHome: OverviewHome | null; stage: OverviewState | null; path: string }>({ overviewHome: null, stage: null, path: '/' });
+  useEffect(() => { backContext.current = { overviewHome, stage, path: location.pathname + location.search }; });
+
   // The page only ever shows this home: any other navigation is handed to the host instead.
   const blocker = useBlocker(true);
   useEffect(() => {
@@ -128,9 +147,17 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
     postToHost({ type: 'nav', path: '/login' });
   }, [unauthorized]);
 
-  // No in-page history: Back always asks the host to close the screen.
+  // No in-page history. Back in the overview goes one stage up and answers with `nav` of this page's own path: the host treats a path
+  // inside its prefix as a no-op that cancels its close timer, so the screen stays. At the top stage (and in every other mode) Back
+  // asks the host to close the screen.
   useEffect(() => onHostMessage((message) => {
-    if (message.type === 'host/back') { setDraft(null); postToHost({ type: 'nav', path: '/' }); }
+    if (message.type === 'host/back') {
+      const { overviewHome: oh, stage: current, path } = backContext.current;
+      const up = oh && current ? stageUp(current, oh) : null;
+      if (up) { backContext.current.stage = up; setStageState(up); postToHost({ type: 'nav', path }); return; } // two quick Backs climb two stages
+      setDraft(null);
+      postToHost({ type: 'nav', path: '/' });
+    }
     else if (message.type === 'homeStair/draft' && editor) setDraft((current) => (current && message.rev < current.rev ? current : message));
     else if (message.type === 'homeStair/view' && editor) {
       // An unknown level is ignored. While the home is still loading the check waits until the level is used (see `levelId`).
@@ -159,9 +186,6 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   useEffect(() => () => cameraOut.cancel(), [cameraOut]);
   // 3B drag of the draft stair (editor mode): the dollhouse reports the pointer on the stair's floor plane (already one move per animation frame).
   const dragOut = useCallback((point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => postToHost({ type: 'homeStair/drag', phase, point }), []);
-  // The default camera is measured from the walls (like the host's plan): one angle per home.
-  const viewAngle = useMemo(() => (fetched ? homeViewAngle(fetched) : 0), [fetched?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   useEffect(() => {
     if (sentReady.current) return;
     sentReady.current = true;
@@ -177,6 +201,28 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const levelMode: LevelMode = editor ? view.mode : onlyLevel ? 'only' : 'upTo';
 
   if (!principal || unauthorized || query.isPending) return <p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>;
+  if (overviewOn && stage && fetched) {
+    const roomPicked = (spaceId: string, action: 'design' | 'menu') => postToHost({ type: 'homeRoom/selected', spaceId, action });
+    return (
+      <main className="flex h-dvh flex-col bg-ink-50 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-testid="embed-home-overview">
+        <div className="min-h-0 flex-1 px-3">
+          <DollhouseBoundary>
+            <Suspense fallback={<p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>}>
+              <HomeOverview
+                fill
+                home={fetched}
+                state={stage}
+                onStateChange={setStageState}
+                viewAngle={viewAngle}
+                onDesign={(spaceId) => roomPicked(spaceId, 'design')}
+                onMenu={(spaceId) => roomPicked(spaceId, 'menu')}
+              />
+            </Suspense>
+          </DollhouseBoundary>
+        </div>
+      </main>
+    );
+  }
   if (home && !levelId) {
     return <p className="p-4 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
   }

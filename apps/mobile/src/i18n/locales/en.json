@@ -647,6 +647,7 @@
     "designName": "Name the design",
     "view3d": "3D view",
     "dollhouseTitle": "3D view",
+    "view3dFailed": "The 3D view could not be opened. Showing the plan.",
     "invalidRoom": "This room can't be opened",
     "area": "{{area}} m²",
     "doorLinks": "{{count}} door links",

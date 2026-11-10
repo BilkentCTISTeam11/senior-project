@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Box, Pencil } from 'lucide-react-native';
 import { homeViewAngle, type HomePlanInput } from '@keyif/scene-engine';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
-import { doorLinkCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
+import { doorLinkCount, dollhouseRoomCount, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
 import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
@@ -18,7 +18,11 @@ import { AppBar, Button, Card, EmptyState, IconButton, Screen, Spinner } from '.
 
 type Dialog = { kind: 'home' } | { kind: 'level'; id: string; name: string };
 
-/** P3-2e E2: a saved home from `GET /homes/:id` alone (no capture ledger): floors, rooms, rename and the room actions. */
+/**
+ * P3-2e E2: a saved home from `GET /homes/:id` alone (no capture ledger): floors, rooms, rename and the room actions.
+ * P3-3e C8: a home with two or more placed rooms opens the 3D overview on top of this screen the first time it has data (`?auto=1`:
+ * a load failure comes back here); the plan below stays the way back, and the 3D button reopens the overview.
+ */
 export default function HomeScreen() {
   const { t, i18n } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,6 +34,12 @@ export default function HomeScreen() {
   const roomActions = useHomeRoomActions(data);
   const guarded = useHomeWriteGuard(id);
   const planScroll = usePlanScrollLock();
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!data || autoOpened.current) return;
+    autoOpened.current = true;
+    if (dollhouseRoomCount(data) >= 2) router.push(`/homes/${data.id}/3d?auto=1`);
+  }, [data]);
 
   const header = <AppBar back title={data?.name ?? ''} actions={data ? <View style={{ flexDirection: 'row' }}>
     {hasDollhouseRooms(data) && <IconButton accessibilityLabel={t('homes.view3d')} icon={<Box size={20} color={colors.ink[700]} />} onPress={() => router.push(`/homes/${data.id}/3d`)} />}

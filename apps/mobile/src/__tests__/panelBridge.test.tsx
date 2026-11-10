@@ -85,6 +85,25 @@ it('closes after unanswered Back but cancels the timeout on nav or load start', 
   jest.advanceTimersByTime(1500);
   expect(options.close).toHaveBeenCalledTimes(1);
 });
+it('home overview Back: a nav to the embed own path (query included) within the timer keeps the screen; no nav closes it', async () => {
+  const send = jest.fn();
+  const options = { reload: jest.fn(), close: jest.fn(), fail: jest.fn() };
+  const hook = await renderHook(() => usePanelBridge('/embed/home/h1', send, options));
+  jest.useFakeTimers();
+  // The page went one stage up and answers with its own path: no close, whatever the delay below the timer.
+  await act(() => { hook.result.current.back(); });
+  expect(send).toHaveBeenLastCalledWith({ type: 'host/back' });
+  await act(() => { jest.advanceTimersByTime(300); hook.result.current.onMessage({ type: 'nav', path: '/embed/home/h1?v=2026-11-09T10%3A00%3A00Z' }); jest.advanceTimersByTime(5_000); });
+  expect(options.close).not.toHaveBeenCalled();
+  // The next Back is a new timer: the page at the top stage answers `nav /` and the host closes at once.
+  await act(() => { hook.result.current.back(); });
+  await act(() => { hook.result.current.onMessage({ type: 'nav', path: '/' }); });
+  expect(options.close).toHaveBeenCalledTimes(1);
+  // A page that does not answer at all is closed after 1.5 s.
+  await act(() => { hook.result.current.back(); jest.advanceTimersByTime(1_500); });
+  expect(options.close).toHaveBeenCalledTimes(2);
+  await hook.unmount();
+});
 it('locale changes preserve an in-flight refresh and deliver the new locale separately', async () => {
   let resolve!: (token: string) => void;
   mockSession.refresh.mockImplementation(() => new Promise<string>((done) => { resolve = done; }));

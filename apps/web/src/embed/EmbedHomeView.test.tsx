@@ -11,7 +11,7 @@ import { spaceFocus, stairFocus } from '@keyif/scene-engine';
 import { resetEmbedForTests } from './host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>>, refetch: undefined as unknown as ReturnType<typeof vi.fn> }));
+const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>>, overviewProps: [] as Array<Record<string, unknown>>, refetch: undefined as unknown as ReturnType<typeof vi.fn> }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
@@ -25,6 +25,20 @@ vi.mock('../rooms/HomeDollhouse', () => ({
     state.levelIds.push(p.levelId);
     state.props.push(p as unknown as Record<string, unknown>);
     return <button data-testid="dollhouse" data-level={p.levelId} data-selected={p.selectedSpaceId ?? ''} onClick={() => p.onSelect('s1')}>room</button>;
+  },
+}));
+
+vi.mock('../rooms/HomeOverview', () => ({
+  default: (p: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; onDesign?: (id: string) => void; onMenu?: (id: string) => void; fill?: boolean }) => {
+    state.overviewProps.push(p as unknown as Record<string, unknown>);
+    return (
+      <div data-testid="overview" data-stage={p.state.stage} data-level={p.state.levelId ?? ''} data-room={p.state.spaceId ?? ''} data-fill={String(!!p.fill)}>
+        <button type="button" onClick={() => p.onStateChange({ stage: 'level', levelId: 'l2', spaceId: null })}>tap-level-l2</button>
+        <button type="button" onClick={() => p.onStateChange({ stage: 'room', levelId: 'l1', spaceId: 'sa' })}>tap-room-sa</button>
+        <button type="button" onClick={() => p.onDesign?.(p.state.spaceId!)}>design</button>
+        <button type="button" onClick={() => p.onMenu?.(p.state.spaceId!)}>menu</button>
+      </div>
+    );
   },
 }));
 
@@ -48,7 +62,7 @@ async function render(entry = '/embed/home/h1?v=2') {
 }
 
 const token = () => `h.${btoa(JSON.stringify({ sub: 'u1', email: 'u@test.local', role: 'USER', exp: Date.now() / 1000 + 600 }))}.s`;
-beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; state.refetch = vi.fn(); });
+beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; state.overviewProps = []; state.refetch = vi.fn(); });
 afterEach(() => { act(() => root?.unmount()); delete window.ReactNativeWebView; resetEmbedForTests(); document.body.innerHTML = ''; });
 
 it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap, keeping it selected', async () => {
@@ -205,11 +219,12 @@ it('editor mode: host/back resets the draft; outside editor mode a draft is igno
   expect(last().draft).toEqual({ rev: 0 });
   act(() => root.unmount());
   state.props = [];
+  // Outside the editor a draft is ignored: the overview gets the fetched home as it is (the draft would have replaced st1).
   const { container } = await render('/embed/home/h1');
   act(() => { window.__keyifHostReceive?.(draftMsg()); });
-  expect(last().draft).toBeUndefined();
-  expect(lastHome().connections).toHaveLength(2);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
+  expect(state.props).toHaveLength(0);
+  expect((state.overviewProps.at(-1)!.home as { connections: Array<{ id: string }> }).connections.map((c) => c.id)).toEqual(['st1', 'door1']);
+  expect(container.querySelector('[data-testid="overview"]')).not.toBeNull();
 });
 
 it('editor mode: a draft with equal spaces or a lower space that is not below the upper one is rejected', async () => {
@@ -310,16 +325,14 @@ it('editor mode: a view that arrives while the home is loading is applied once i
 
 it('outside editor mode a homeStair/view is ignored', async () => {
   state.home = stairHome;
-  await render('/embed/home/h1');
+  const { container } = await render('/embed/home/h1');
   send(viewMsg({ levelId: 'l3', mode: 'only', focus: 'upper' }));
-  expect(last().levelId).not.toBe('l3');
-  expect(last().levelMode).toBe('upTo');
-  expect(last().focus).toBeUndefined();
-  expect(last().highlightSpaceIds).toBeUndefined();
+  expect(stageOf(container)).toBe('out::');
+  expect(state.props).toHaveLength(0);
 });
 
-it('non-editor page: "only this level" toggle, off by default, maps to levelMode', async () => {
-  state.home = stairHome;
+it('classic fallback (a home with no drawable room): "only this level" toggle, off by default, maps to levelMode', async () => {
+  state.home = { ...stairHome, spaces: [], connections: [] };
   const { container } = await render('/embed/home/h1');
   const box = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   expect(container.textContent).toContain('homes.embed.onlyThisLevel');
@@ -424,14 +437,14 @@ it('editor mode: the draft stair is draggable (new draft: stair-draft, edited st
   expect(last().dragStairId).toBe('st1');
 });
 
-it('plain page: no stair drag is wired up', async () => {
-  state.home = stairHome;
+it('plain page (classic fallback): no stair drag is wired up', async () => {
+  state.home = { ...stairHome, spaces: [], connections: [] };
   await render('/embed/home/h1');
   expect(last().dragStairId).toBeUndefined();
   expect(last().onStairDrag).toBeUndefined();
 });
 
-it('passes the wall-aligned view angle of the home to the dollhouse, in the plain page and in the editor (0 for an axis-aligned home)', async () => {
+it('passes the wall-aligned view angle of the home to the dollhouse, to the overview (plain page) and to the editor dollhouse (0 for an axis-aligned home)', async () => {
   state.home = stairHome;
   await render('/embed/home/h1?editor=1');
   expect(last().viewAngle).toBe(0);
@@ -439,5 +452,102 @@ it('passes the wall-aligned view angle of the home to the dollhouse, in the plai
   const turned = (poly2: number[][]) => poly2.map(([x = 0, z = 0]) => [x * Math.cos(0.3) - z * Math.sin(0.3), x * Math.sin(0.3) + z * Math.cos(0.3)]);
   state.home = { ...stairHome, spaces: stairHome.spaces.map((s) => ({ ...s, room: { ...s.room, floorPolygon: turned(poly) } })) };
   await render('/embed/home/h1');
-  expect(last().viewAngle as number).toBeCloseTo(-0.3, 6);
+  expect(state.overviewProps.at(-1)!.viewAngle as number).toBeCloseTo(-0.3, 6);
+});
+
+// ---- P3-3e C8: the overview outside editor mode ----
+const click = async (container: HTMLElement, label: string) => {
+  const button = [...container.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === label)!;
+  await act(async () => button.click());
+};
+const ov = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-testid="overview"]')!;
+const stageOf = (container: HTMLElement) => `${ov(container).dataset.stage}:${ov(container).dataset.level}:${ov(container).dataset.room}`;
+
+it('overview: a home with drawable rooms opens the overview (no level tabs, no classic dollhouse), stage from initialState, fill', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render('/embed/home/h1?v=2');
+  expect(stageOf(container)).toBe('out::');
+  expect(ov(container).dataset.fill).toBe('true');
+  expect(container.querySelector('[role="tab"]')).toBeNull();
+  expect(container.querySelector('[data-testid="dollhouse"]')).toBeNull();
+  expect(messages(postMessage)).toEqual([{ type: 'ready' }]);
+});
+
+it('overview: a one-room home opens on its room stage and Back there closes (nothing above the initial stage)', async () => {
+  state.home = { ...stairHome, spaces: [sp('sa', 'l1')], levels: [stairHome.levels[0]!], connections: [] };
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  expect(stageOf(container)).toBe('room:l1:sa');
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(messages(postMessage)).toContainEqual({ type: 'nav', path: '/' });
+});
+
+it('overview: Back goes one stage up and posts the page\'s own path; at the top stage it asks the host to close', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { router, container } = await render('/embed/home/h1?v=2');
+  await click(container, 'tap-room-sa');
+  expect(stageOf(container)).toBe('room:l1:sa');
+  const navs = () => messages(postMessage).filter((m) => m.type === 'nav');
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(stageOf(container)).toBe('level:l1:');
+  expect(navs()).toEqual([{ type: 'nav', path: '/embed/home/h1?v=2' }]);
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(stageOf(container)).toBe('out::');
+  expect(navs()).toEqual([{ type: 'nav', path: '/embed/home/h1?v=2' }, { type: 'nav', path: '/embed/home/h1?v=2' }]);
+  // At the top the host closes: `nav /` as before, and the stage stays.
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(navs()).toHaveLength(3);
+  expect(navs()[2]).toEqual({ type: 'nav', path: '/' });
+  expect(stageOf(container)).toBe('out::');
+  // The stage is component state: the router location never changed.
+  expect(router.state.location.pathname + router.state.location.search).toBe('/embed/home/h1?v=2');
+});
+
+it('overview: Tasarla and the menu post homeRoom/selected with the action; taps change the stage only locally', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  await click(container, 'tap-room-sa');
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/selected')).toBe(false);
+  await click(container, 'design');
+  await click(container, 'menu');
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/selected')).toEqual([
+    { type: 'homeRoom/selected', spaceId: 'sa', action: 'design' },
+    { type: 'homeRoom/selected', spaceId: 'sa', action: 'menu' },
+  ]);
+});
+
+it('overview: a stale stage after a home refresh is repaired (unknown room falls back to its level or the default)', async () => {
+  state.home = stairHome;
+  const { container } = await render();
+  await click(container, 'tap-room-sa');
+  expect(stageOf(container)).toBe('room:l1:sa');
+  state.home = { ...stairHome, updatedAt: 't2', spaces: stairHome.spaces.filter((x) => x.id !== 'sa') };
+  await act(async () => { window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(['level:l1:', 'out::']).toContain(stageOf(container));
+});
+
+it('overview: editor mode keeps the classic dollhouse (no overview)', async () => {
+  state.home = stairHome;
+  const { container } = await render('/embed/home/h1?editor=1');
+  expect(container.querySelector('[data-testid="overview"]')).toBeNull();
+  expect(container.querySelector('[data-testid="dollhouse"]')).not.toBeNull();
+});
+
+it('overview: a home without a drawable room keeps the classic dollhouse and its level tabs', async () => {
+  const { container } = await render();
+  expect(container.querySelector('[data-testid="overview"]')).toBeNull();
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+});
+
+it('overview: two Backs in the same tick climb two stages', async () => {
+  state.home = stairHome;
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  await click(container, 'tap-room-sa');
+  act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); window.__keyifHostReceive?.({ type: 'host/back' }); });
+  expect(stageOf(container)).toBe('out::');
+  expect(messages(postMessage).filter((m) => m.type === 'nav').every((m) => m.path === '/embed/home/h1?v=2')).toBe(true);
 });

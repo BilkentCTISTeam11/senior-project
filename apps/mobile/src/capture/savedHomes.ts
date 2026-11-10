@@ -66,3 +66,9 @@ export function hasDollhouseRooms(home: HomeDetail): boolean {
   const input = home as unknown as DollhouseInput;
   return input.spaces.some((s) => isDollhouseDrawable(s, input.levels));
 }
+
+/** P3-3e C8: placed, valid rooms the 3D view would draw. The home screen opens the overview from two of them up. */
+export function dollhouseRoomCount(home: HomeDetail): number {
+  const input = home as unknown as DollhouseInput;
+  return input.spaces.filter((s) => isDollhouseDrawable(s, input.levels)).length;
+}
