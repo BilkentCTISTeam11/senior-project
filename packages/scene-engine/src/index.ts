@@ -5,6 +5,7 @@ export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
 export * from './structures';
+export * from './structureClamp';
 export * from './extrude';
 export * from './validation';
 export * from './walkway';
