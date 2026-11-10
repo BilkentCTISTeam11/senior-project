@@ -13,6 +13,8 @@ import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, suggestedObjectIndices, useCaptureStore } from '../../capture/store';
+import { surfacePickList } from '../../capture/surfaceLane';
+import { pendingProductIds, setPendingPlacements } from '../../editor/pendingPlacements';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
@@ -110,8 +112,12 @@ export default function CaptureReview() {
     try {
       const designId = await saveCapture();
       if (designId) {
+        // M9-1f part 2: with class picks, the incoming `place` product joins them in a one-shot hand-off (memory, not the URL: a WebView
+        // remount replays a URL); without picks the existing `?place=` path stays as it was.
+        const handoff = pendingProductIds(place, surfacePickList(useCaptureStore.getState()));
+        const picked = surfacePickList(useCaptureStore.getState()).length > 0 && setPendingPlacements(designId, handoff, 'capture') !== null;
         discardCapture();
-        router.replace(`/editor/${designId}${placementSearch(place)}`);
+        router.replace(`/editor/${designId}${picked ? '' : placementSearch(place)}`);
       }
     } catch (error) {
       const reason = captureErrorRoute(error);

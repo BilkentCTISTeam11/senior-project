@@ -10,6 +10,7 @@ import { fixture, loadFixture } from '../editor/ai/aiTestKit';
 import { useEditorStore } from '../editor/editor.store';
 import { EmbedHost } from './EmbedHost';
 import { resetEmbedForTests } from './host';
+import { resetPlacePendingForTests, takePlacePending } from './placePending';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,6 +112,23 @@ describe('EmbedHost', () => {
 
     act(() => window.__keyifHostReceive?.({ type: 'host/back' }));
     expect(posted(postMessage)).toContainEqual({ type: 'nav', path: '/rooms' });
+    view.unmount();
+  });
+
+  it('embedded: a placePending hand-off that arrives right after ready is queued for the editor (and posts ready first)', () => {
+    resetPlacePendingForTests();
+    const postMessage = vi.fn();
+    window.ReactNativeWebView = { postMessage };
+    const view = renderEditorRoute();
+    expect(posted(postMessage)).toContainEqual({ type: 'ready' });
+    const message = { type: 'placePending', designId: 'd1', handoffId: 'h1', productIds: ['0192f0a1-7c3e-7000-8000-000000000001'], source: 'capture' };
+    act(() => window.__keyifHostReceive?.(JSON.stringify(message)));
+    act(() => window.__keyifHostReceive?.(message)); // a re-send with the same id replaces, never doubles
+    expect(takePlacePending('other')).toEqual([]); // another design's page never takes it
+    expect(takePlacePending('D1')).toEqual([message]);
+    expect(takePlacePending('d1')).toEqual([]);
+    act(() => window.__keyifHostReceive?.({ ...message, productIds: [] })); // invalid: ignored
+    expect(takePlacePending('d1')).toEqual([]);
     view.unmount();
   });
 

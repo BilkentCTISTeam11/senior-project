@@ -255,3 +255,18 @@ camera and smoke detector are listed until CV2-22.
   `action: 'design'|'menu'` (6b922d5f). From the home overview the editor opens via `openRoom` /
   `createNamedDesignAndOpen` (`apps/mobile/src/rooms/openRoom.ts`), so a tray opened from the home view arrives after
   that call.
+
+## Part 2 implementation notes (2026-11-10)
+- **Deploy order: web before the app.** An older web build rejects `placePending` (strict message union), so the web with the tray must be
+  live before an app build that sends it. As a safety net the app waits `HANDOFF_ACK_TIMEOUT_MS` (20 s) after posting; without a
+  `placePendingAck` it drops the entry and reloads the editor once with the old single `?place=<first product>` path, so that product
+  is never lost (the remaining products of that hand-off are not).
+- **Hand-off message:** `{ type: 'placePending', designId, handoffId, productIds (1..8), source? }`. The page handles it only for its own
+  design (another design's message stays queued, is never acknowledged). Raw host messages over `MAX_HOST_MESSAGE_CHARS` (32 KB) are
+  ignored before `JSON.parse`, in both protocol copies.
+- **Every hand-off product becomes a tray chip** (deduplicated page-side, one quota check per item); nothing is added to the scene at
+  hand-off time, so a reload before Save loses nothing.
+- **Tray persistence:** per-design `localStorage` record (not the scene: no schema change, no dirty flag, no second-device sync), with
+  handled hand-off ids and timestamps (pruned after 30 days) and `storage`-event sync between tabs.
+- **`?place=` replay:** the WebView source keeps its query, so the app drops `place` for any WebView mount after the page was ready with it
+  (`useOneShotPlace`); the page itself still places whenever the URL carries `place`.

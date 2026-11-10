@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@keyif/api-client';
@@ -17,7 +18,8 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
-import { acceptSuggestions, applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { acceptSuggestions, applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, setSurfacePick, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { pendingPlacementsFor, resetPendingPlacementsForTests } from '../editor/pendingPlacements';
 import { deriveLevelCandidate } from '../capture/levels';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
@@ -508,6 +510,44 @@ it.each([1, 2])(
     expect(useCaptureStore.getState().rawScanId).toBeNull();
   },
 );
+describe('M9-1f part 2: Save hands the class picks to the editor as a one-shot (memory) hand-off', () => {
+  const lane = (cls: string, key: string, n: number) => ({ cls, key, count: 1, approx: false, score: 0.8, items: [{ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, score: 0.8, observations: 5, size: [0.4, 0.4] as [number, number] }] });
+  const PLACE = '11111111-1111-4111-8111-111111111111';
+  const LAMP = '22222222-2222-4222-8222-222222222222';
+  const HOB = '33333333-3333-4333-8333-333333333333';
+  const DESIGN = '44444444-4444-4444-8444-444444444444';
+  beforeEach(() => { resetPendingPlacementsForTests(); (createDesign as jest.Mock).mockResolvedValue({ id: DESIGN }); });
+  // The surface card counts products per category: it needs a query client (the other review tests have no surface rows).
+  const renderReview = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+        <CaptureReview />
+      </SafeAreaProvider>
+    </QueryClientProvider>,
+  );
+  it('puts the incoming place product first, dedups, keeps it out of the URL and leaves the entry for the editor screen', async () => {
+    reviewCapture({ ...sampleScanV2(), surfaceSuggestions: [lane('table_lamp', 'lighting.table_lamp', 1), lane('hob', 'appliances.hob', 2)] }, true, 'Picks', storedScan.id);
+    expect(setSurfacePick('table_lamp', { productId: LAMP, name: 'Lamp' })).toBe(true);
+    expect(setSurfacePick('hob', { productId: PLACE, name: 'Same as place' })).toBe(true);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ place: PLACE });
+    const screen = await renderReview();
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/${DESIGN}`));
+    const entry = pendingPlacementsFor(DESIGN);
+    expect(entry?.productIds).toEqual([PLACE, LAMP]);
+    expect(entry?.source).toBe('capture');
+    expect(entry?.handoffId).toBeTruthy();
+    expect(useCaptureStore.getState().surfacePicks).toEqual({});
+  });
+  it('without picks nothing is handed off and the existing ?place= path is unchanged', async () => {
+    reviewCapture({ ...sampleScanV2(), surfaceSuggestions: [lane('hob', 'appliances.hob', 2)] }, true, 'No picks', storedScan.id);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ place: HOB });
+    const screen = await renderReview();
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/${DESIGN}?place=${HOB}`));
+    expect(pendingPlacementsFor(DESIGN)).toBeNull();
+  });
+});
 it('design quota redirects to plans, retains room id and retries without a duplicate POST', async () => {
   reviewCapture(sampleScan(), true, 'Kept');
   (createDesign as jest.Mock).mockRejectedValueOnce(new ApiError(403, 'QUOTA_EXCEEDED', 'quota'));

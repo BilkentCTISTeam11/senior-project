@@ -219,3 +219,24 @@ it('places default spots before the account has loaded; the place step waits for
   expect(waiting.router.state.location.search).toBe(`?place=${id}`);
   waiting.unmount();
 });
+
+it('a WebView remount that still carries ?place= places the product again; the app therefore drops `place` after the first ready', async () => {
+  // Probe for M9-1f part 2 (repeat-on-reload): the page cannot tell a replayed source URL from a fresh intent, so the repeat is fixed host
+  // side (apps/mobile `useOneShotPlace`, tested there). The page keeps placing whenever the URL carries `place`.
+  account.data = { entitlements: { placementsPerDesign: { limit: null } } };
+  vi.mocked(fetchProductsBatch).mockResolvedValue([product as never]);
+  const first = await mount(`?place=${id}`);
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(1);
+  first.unmount();
+  useEditorStore.setState({ version: 2, scene: { ...emptyScene('r'), items: [{} as never] } });
+  const again = await mount(`?place=${id}`);
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(2);
+  again.unmount();
+  // Without `place` (the second WebView mount of the app) nothing is placed.
+  const clean = await mount('?perf=1');
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(2);
+  clean.unmount();
+});

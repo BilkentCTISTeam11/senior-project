@@ -3685,6 +3685,22 @@
       "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
     },
     "addLightingProduct": "Add lighting product",
+    "pending": {
+      "title": "To place",
+      "place": "Place",
+      "placeLabel": "Place {{name}}",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}} from the list",
+      "unknown": "Product",
+      "unavailable": "This product is no longer available.",
+      "failed": "Could not place it. Try again.",
+      "needHost": "Add a table or shelf first",
+      "count_one": "{{count}} product is waiting for a spot",
+      "count_other": "{{count}} products are waiting for a spot",
+      "skipped_one": "{{count}} product could not be added (no 3D model, unavailable or plan limit).",
+      "skipped_other": "{{count}} products could not be added (no 3D model, unavailable or plan limit).",
+      "dismissSkipped": "Dismiss"
+    },
     "surface": {
       "hoverHost": "Choose a highlighted surface",
       "noHost": "No supporting surface — add a table, nightstand or cabinet first",

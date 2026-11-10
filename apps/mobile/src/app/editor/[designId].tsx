@@ -15,6 +15,7 @@ import { WEB_URL } from '../../config';
 import { createWebViewTrust, editorLinkQuery, isNewRoomFlag, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
 import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
 import { useEditorBridge } from '../../editor/useEditorBridge';
+import { useOneShotPlace } from '../../editor/useOneShotPlace';
 import { colors } from '../../theme';
 
 const webOrigin = originOf(WEB_URL) ?? WEB_URL;
@@ -54,8 +55,13 @@ function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { de
     if (!trust.current.canSend()) return;
     webRef.current?.injectJavaScript(hostMessageScript(message, webOrigin));
   }, []);
-  const bridge = useEditorBridge(send, { sendTokenOnReady: false });
+  const [fallbackPlace, setFallbackPlace] = useState<string | undefined>();
+  const loadRef = useRef<() => void>(() => {});
+  // M9-1f part 2: no ack for the hand-off (older web): reload once with the old single `?place=` intent so the product is not lost.
+  const bridge = useEditorBridge(send, { sendTokenOnReady: false, designId, onHandoffTimeout: (productId) => { setFallbackPlace(productId); loadRef.current(); } });
   const { ready, resetReady, onMessage: handleMessage, perf } = bridge;
+  // The `place` intent rides the first WebView only; a remount after the page was up must not replay it.
+  const sourcePlace = useOneShotPlace(fallbackPlace ?? place, mount, ready);
 
   // A fresh token for every (re)load; the injected script only runs when the WebView mounts.
   // Stable across language changes (a new token would remount the page).
@@ -77,6 +83,8 @@ function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { de
     resetReady();
     void fetchToken();
   }, [fetchToken, resetReady]);
+
+  useEffect(() => { loadRef.current = load; }, [load]);
 
   // Page loaded but never said `ready` (script error, old web build): offer a retry.
   useEffect(() => {
@@ -111,7 +119,7 @@ function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { de
     {token && !error && <WebView
       key={mount}
       ref={webRef}
-      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place, newRoom, panel, focus }) }}
+      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place: sourcePlace, newRoom, panel, focus }) }}
       injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}

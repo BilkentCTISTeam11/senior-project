@@ -11,6 +11,15 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('host/back') }),
   z.object({ type: z.literal('locale'), lng: z.enum(['tr', 'en']) }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
+  // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
+  z.object({
+    type: z.literal('placePending'),
+    designId: z.string().min(1).max(64),
+    handoffId: z.string().min(1).max(64),
+    productIds: z.array(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)).min(1).max(8),
+    source: z.enum(['capture', 'home', 'b1']).optional(),
+  }),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -43,8 +52,13 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
     sample: z.number().int().nonnegative(),
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
+  z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
+
+/** Raw host → web messages longer than this are ignored before JSON.parse (the largest real one, `placePending`, is about 0.5 KB). */
+export const MAX_HOST_MESSAGE_CHARS = 32 * 1024;
 
 /** Accepts an object or its JSON string (react-native-webview delivers strings). */
 function decode(raw: unknown): unknown {
@@ -57,6 +71,7 @@ function decode(raw: unknown): unknown {
 }
 
 export function parseHostToWeb(raw: unknown): HostToWeb | null {
+  if (typeof raw === 'string' && raw.length > MAX_HOST_MESSAGE_CHARS) return null;
   const result = HostToWebSchema.safeParse(decode(raw));
   return result.success ? result.data : null;
 }

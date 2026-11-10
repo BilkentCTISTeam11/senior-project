@@ -2,6 +2,7 @@ import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { effectiveProduct } from '@keyif/scene-engine';
+import { PendingPlacementsTray } from './PendingPlacementsTray';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -368,33 +369,48 @@ export function EditorShell({
           <WalkthroughOverlay />
         </>
       ) : (
-        <div
-          data-testid="editor-bottom-row"
-          className={cn(
-            'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
-            // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
-            sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
-          )}
-        >
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <CameraMenu />
-            <ResetViewButton />
-          </div>
+        <>
           {!readOnly && (
-            <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
-                <Undo2 className="size-5" aria-hidden />
-              </Fab>
-              <Fab
-                label={t('editor.redo')}
-                onClick={store.redo}
-                disabled={store.future.length === 0 || aiLocked}
-              >
-                <Redo2 className="size-5" aria-hidden />
-              </Fab>
+            // M9-1f part 2: the tray rides just above the bottom row (and above a small phone sheet), clear of the phone tool rail.
+            <div
+              className={cn(
+                'pointer-events-none absolute inset-x-3 z-10 flex justify-center md:inset-x-8',
+                sheetLifted
+                  ? 'bottom-[max(4.25rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+4rem))] md:bottom-28'
+                  : 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.5rem)] md:bottom-28',
+              )}
+            >
+              <PendingPlacementsTray className="w-full max-w-xl" />
             </div>
           )}
-        </div>
+          <div
+            data-testid="editor-bottom-row"
+            className={cn(
+              'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
+              // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
+              sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+            )}
+          >
+            <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+              <CameraMenu />
+              <ResetViewButton />
+            </div>
+            {!readOnly && (
+              <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+                <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
+                  <Undo2 className="size-5" aria-hidden />
+                </Fab>
+                <Fab
+                  label={t('editor.redo')}
+                  onClick={store.redo}
+                  disabled={store.future.length === 0 || aiLocked}
+                >
+                  <Redo2 className="size-5" aria-hidden />
+                </Fab>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
