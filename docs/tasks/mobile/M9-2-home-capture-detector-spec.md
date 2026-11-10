@@ -1,6 +1,6 @@
 # M9-2: detector, marks and object crops in home capture (joint spec, M9 + P3)
 
-Status: **rev 3** (2026-11-10), after the P3 window's review
+Status: **rev 3.1** (2026-11-10): rev 3 after the P3 window's review, plus the owner's answers to Q-O1..6 (below)
 (`renoda-roomplan/docs/tasks/mobile/P3-review-of-M9-2-home-capture-detector.md`: 3 blockers B1-B3, 7 should-fix S1-S7,
 privacy notes). Rev 2 followed the architect review (2 BLOCK, 8 SHOULD, 2 NIT). No code is changed by this document.
 Every P3 file:line below was re-read in the P3 worktree on 2026-11-10 (read-only).
@@ -20,6 +20,24 @@ Basis:
 - Owner decisions since rev 1:
   - the room quota counts a home scan as one home;
   - resuming a session later is out of the first release.
+
+**Owner decisions (2026-11-10, answered in the M9 window; rev 3.1):**
+- **Q-O1: detections arrive VISIBLE** (not the recommended hidden option). This is option (c) of §4.4: DETECTOR objects
+  are posted with `visible: true`; the user hides or deletes wrong ones. Consequences, to be written into §4.4, §4.5,
+  §1 and A-tests in rev 4 before Phase 1 code (text below that still says "hidden" is superseded by this line):
+  - no accept PATCH is needed; the existing visibility PATCH becomes the "hide" path (same 50-id cap);
+  - the 150-object cap and the capture report / 61-H checks now see detections, so both must be re-checked;
+  - false marks are visible at once, so the C4 rules and tier (`low`) matter more: open point for the architect,
+    whether tier-`low` detections should still be visible (default until decided: all visible, as the owner said);
+  - the `detectionsReviewed` ledger flag stays as the "new" badge; the 400 fallback (retry without detections) stays.
+- **Q-O2: colours for all accounts.** P3 owns the tap-in-every-home-scan change (§6); still subject to Phase 0 heat.
+- **Q-O3: about 400 MB per home, Wi-Fi only** (provisional; re-measured after the first home scan).
+- **Q-O4: yes**, two same-day home rounds (pipeline off, then on), repeat in swapped order if the result is borderline.
+- **Q-O5: export stays off.**
+- **Q-O6: dev client only for now** (option A). Separately the owner told the P3 window (relayed, to be confirmed in
+  the M9 window): prepare the documents the legal review needs, have them accepted in the app, then move the detector
+  to Release. That is a follow-up track (consent documents, versioned consent record, Release gate "never without
+  consent"), not part of Phase 0 or 1; it gets its own spec.
 
 **Rev 3 changes (P3 review):**
 - §4.5 (new): detections never pass through `normalizeCapture`; a separate seam builds DETECTOR objects (B1).
@@ -442,7 +460,9 @@ have no per-room review.
 | (c) Auto-add as visible objects (test accounts) | one pass | none | visible at once, wrong ones too | the owner rule "never auto-change; suggestions need approval" (AI window) argues against it |
 | (d) New `POST /rooms/:id/captured-objects` on accept | GEN after accept, a second pass | a new endpoint | nothing until review | rev 1's choice; the most latency and code |
 
-- **Chosen: (a).** It is the only option that needs no API or schema change, pairs crops in one pass, and survives
+- **Owner decision 2026-11-10: (c), visible** (see the decisions block at the top). The analysis below is rev 3's and is kept
+  for the record; rev 4 rewrites this section.
+- **Rev 3 chose (a).** It is the only option that needs no API or schema change, pairs crops in one pass, and survives
   with no Phase 3: the user can already show an object.
 - The rule "suggestions need approval" holds, because nothing becomes visible without a tap.
 - **Where "unreviewed" lives (S5).**
@@ -659,7 +679,7 @@ retention story is needed anyway). B is cheaper; C is the cleaner privacy answer
 | Disk and Wi-Fi volume of 17–22 rooms of GEN | 40 MB per room; session budget [P]; GEN goes first in the ladder |
 | Incidental people or documents in crops | notice, delete, consent v4 text; customers blocked |
 
-### 8.2 Open questions for the owner (6)
+### 8.2 Questions for the owner (6): all answered 2026-11-10, see the decisions block at the top
 - **Q-O1** Option (a): detections arrive in the editor **hidden**, and you show each with one tap (later from a home
   list). Agreed, instead of auto-visible?
 - **Q-O2** Colours in home capture: test accounts only, or all accounts if Phase 0 shows that the tap plus colours is
