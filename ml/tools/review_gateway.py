@@ -57,12 +57,15 @@ def make_handler(gw_token, ports, port):
             pass
 
         def plain(self, status, headers=None):
+            body = f'gateway {status}'.encode()
             self.send_response(status)
-            self.send_header('Content-Length', '0')
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
             for name, value in (headers or {}).items():
                 self.send_header(name, value)
             self.end_headers()
+            self.wfile.write(body)
 
         def cookies(self):
             try:
@@ -73,9 +76,14 @@ def make_handler(gw_token, ports, port):
         def checked(self):
             if self.client_address[0] != '127.0.0.1' or self.headers.get('Host') not in hosts:
                 return False
-            if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
-                return False
-            return True
+            site = self.headers.get('Sec-Fetch-Site')
+            if site in (None, 'same-origin', 'none'):
+                return True
+            # Top-level GET navigations from the browser extension arrive cross-site; allow them only
+            # for the entry pages, which change nothing but the selected home.
+            path = urlsplit(self.path).path
+            return (self.command == 'GET' and self.headers.get('Sec-Fetch-Mode') == 'navigate'
+                    and (path in ('/', '/gw/whoami') or path.startswith('/use/')))
 
         def logged_in(self):
             c = self.cookies().get('renoda_gw')
@@ -94,15 +102,28 @@ def make_handler(gw_token, ports, port):
                 if len(tokens) != 1 or not tokens[0].isascii() or not secrets.compare_digest(tokens[0], gw_token):
                     return self.plain(403)
                 return self.plain(303, {'Location': '/', 'Set-Cookie':
-                                        f'renoda_gw={gw_token}; HttpOnly; SameSite=Strict; Path=/'})
+                                        f'renoda_gw={gw_token}; HttpOnly; SameSite=Lax; Path=/'})
+            if url.path == '/gw/whoami':
+                body = json.dumps({'logged_in': self.logged_in(), 'home': self.current_home(),
+                                   'sec_fetch_site': self.headers.get('Sec-Fetch-Site'),
+                                   'cookie_names': sorted(self.cookies().keys())}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if not self.logged_in():
                 return self.plain(403)
+            if url.path == '/gw/upgrade':  # re-issue an older Strict login cookie as Lax
+                return self.plain(200, {'Set-Cookie': f'renoda_gw={gw_token}; HttpOnly; SameSite=Lax; Path=/'})
             if url.path.startswith('/use/'):
                 code = url.path[5:]
                 if code not in ports:
                     return self.plain(404)
                 return self.plain(303, {'Location': '/', 'Set-Cookie':
-                                        f'gw_home={code}; HttpOnly; SameSite=Strict; Path=/'})
+                                        f'gw_home={code}; HttpOnly; SameSite=Lax; Path=/'})
             return self.forward('GET', None)
 
         def do_POST(self):
@@ -127,7 +148,8 @@ def make_handler(gw_token, ports, port):
             except OSError:
                 return self.plain(503)
             up = ports[code]
-            headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() not in HOP and not k.lower().startswith('sec-fetch-')}
             headers['Host'] = f'127.0.0.1:{up}'
             headers['Cookie'] = f'renoda_review={token}'
             if method == 'POST':
@@ -172,20 +194,19 @@ def main():
         raise SystemExit('EmptyInventory')
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(STATE_DIR, 0o700)
-    gw_token = secrets.token_urlsafe(32)
     token_path = STATE_DIR / '.token'
-    fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as f:
-        f.write(gw_token)
+    try:
+        gw_token = token_path.read_text().strip()  # keep the owner's login across gateway restarts
+    except OSError:
+        gw_token = ''
+    if len(gw_token) < 40:
+        gw_token = secrets.token_urlsafe(32)
+        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            f.write(gw_token)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(gw_token, ports, args.port))
     print(json.dumps({'gateway': 'listening', 'port': args.port, 'homes': len(ports)}), flush=True)
-    try:
-        server.serve_forever()
-    finally:
-        try:
-            token_path.unlink()
-        except OSError:
-            pass
+    server.serve_forever()
 
 
 if __name__ == '__main__':
