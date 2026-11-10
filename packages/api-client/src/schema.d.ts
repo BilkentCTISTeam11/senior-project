@@ -6788,6 +6788,10 @@ export interface components {
             /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
             resolvedRecessDepth: number;
             slug: string;
+            /** @description Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only. */
+            softHostGuests: string[];
+            /** @description Task 63: seat height as a fraction of the model height; null = not a soft host. */
+            softHostSeatFraction: number | null;
             surface: components["schemas"]["SurfaceSpecResponse"] | null;
             thumbnailUrl: string | null;
             variants: components["schemas"]["BatchVariantResponse"][];
@@ -7312,7 +7316,7 @@ export interface components {
             updatedAt: string;
         };
         /** @enum {string} */
-        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL";
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
         RouteDto: {
             routed: boolean;
         };
@@ -7332,6 +7336,10 @@ export interface components {
             defaultRecessDepth?: number | null;
             /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
             expectedUpdatedAt?: string;
+            /** @description Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears. */
+            softHostGuests?: string[];
+            /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
+            softHostSeatFraction?: number | null;
         };
         SaveAppealDto: {
             message: string;
@@ -11617,7 +11625,7 @@ export interface operations {
     CategoriesController_tree_v1: {
         parameters: {
             query?: {
-                /** @description CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups. */
+                /** @description CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups. */
                 sparse?: "1";
             };
             header?: never;

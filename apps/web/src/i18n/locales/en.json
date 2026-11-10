@@ -1292,6 +1292,10 @@
       "defaultRecessDepth": "Default recess depth (m)",
       "defaultRecessDepthHint": "Empty = none. Applies only to models with an authored rectangular rim; between 0.005 and 1.5 m.",
       "defaultRecessInvalid": "Depth must be between 0.005 and 1.5 m (a point or comma for decimals).",
+      "softHostGuests": "Soft host: accepted guest categories (comma-separated, e.g. kirlent)",
+      "softHostSeatFraction": "Seat height fraction (0.05 – 0.95)",
+      "softHostHint": "Sofas, armchairs and beds carry no items; only the categories listed here (cushions) may rest on the seat plane. Empty = none.",
+      "softHostInvalid": "Up to 8 category slugs (lowercase, hyphens) and a fraction between 0.05 and 0.95.",
       "rulesHint": "Products that break the rule are flagged in the product review.",
       "noRules": "No category rules yet",
       "ruleEditor": "Category rule",
@@ -3669,6 +3673,8 @@
       "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",
       "WALKWAY_CLEARANCE": "The path from the entrance to {{count}} opening(s) is narrower than {{width}} m.",
       "ITEM_OVERLAP": "Two items overlap.",
+      "ITEM_OVERLAP_WALL": "“{{a}}” and “{{b}}” overlap on the wall; move one of them.",
+      "ITEM_OVERLAP_WALL_FLOOR": "“{{a}}” runs into “{{b}}”; mount it higher or move the furniture.",
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
@@ -4435,6 +4441,40 @@
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
       "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
+    },
+    "grandTotalValue": "Grand total: {{price}}",
+    "issuesPanel": {
+      "title": "Issues",
+      "errors_one": "{{count}} error",
+      "errors_other": "{{count}} errors",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "errorsHeading": "Errors ({{count}})",
+      "warningsHeading": "Warnings ({{count}})",
+      "empty": "No issues in this design",
+      "announce_one": "New issue: {{list}}",
+      "announce_other": "{{count}} new issues: {{list}}",
+      "openingLabel": "{{type}}, wall {{n}}",
+      "designLabel": "Whole design"
+    },
+    "guests": {
+      "title": "On top",
+      "button": "On top",
+      "buttonCount_one": "On top, {{count}} product",
+      "buttonCount_other": "On top, {{count}} products",
+      "onHost": "On {{name}}",
+      "empty": "Nothing is on this product yet.",
+      "add": "Add on top",
+      "select": "Select {{name}}",
+      "replaceRow": "Replace {{name}}",
+      "removeRow": "Remove {{name}}",
+      "carrier": "Carrier",
+      "carrierOf": "Carrier: {{name}}",
+      "justAdded": "Just added",
+      "noSpot": "There is no free spot for a new product on top of this one. Make some room first.",
+      "notAccepted": "This product cannot be placed on the selected product.",
+      "notFound": "The selected product is no longer in the design.",
+      "limitUnknown": "Your plan has not loaded yet, try again in a moment."
     }
   },
   "messages": {
@@ -5728,7 +5768,12 @@
     "LAUNDRY": "Laundry room",
     "OUTDOOR": "Balcony/garden",
     "OFFICE": "Office",
-    "RETAIL": "Retail"
+    "RETAIL": "Retail",
+    "HOSPITALITY": "Café/Restaurant",
+    "GYM": "Gym",
+    "CLINIC": "Clinic/Care",
+    "SCHOOL": "School",
+    "WAREHOUSE": "Warehouse"
   },
   "reviews": {
     "title": {

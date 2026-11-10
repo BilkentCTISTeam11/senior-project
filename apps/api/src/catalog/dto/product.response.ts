@@ -199,6 +199,8 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ type: Boolean }) acceptsRecessed!: boolean;
+  @ApiProperty({ type: String, isArray: true, description: 'Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only.' }) softHostGuests!: string[];
+  @ApiProperty({ type: Number, nullable: true, description: 'Task 63: seat height as a fraction of the model height; null = not a soft host.' }) softHostSeatFraction!: number | null;
   @ApiProperty({ type: Number, description: 'Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.' }) resolvedRecessDepth!: number;
   @ApiProperty({ type: Boolean, description: 'Current VALIDATED asset with an admitted rectangular depth inside its measured height.' }) recessEligible!: boolean;
   @ApiProperty({ type: String, enum: RECESS_PLACEMENT_REASONS, nullable: true, description: 'Why a requested recess is unusable; null for ordinary or valid.' }) recessPlacementReason!: RecessPlacementReason | null;

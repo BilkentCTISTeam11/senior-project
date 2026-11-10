@@ -392,19 +392,16 @@ export function openingCollisionVolumes(
   return [frame, sill];
 }
 
-/** Nearest feasible centre, including concave rooms. The feasible boundary consists of
- * vertex/edge contacts: room edges translated by footprint corners, and room vertices
- * translated along footprint edges. Check projections and their intersections rather than
- * treating a concave room as the intersection of all its wall half-planes.
+/**
+ * Contact segments in centre space: the polygon's edges translated by the footprint's corners (`corners`: the footprint at the
+ * origin), and its vertices translated along the footprint's edges. The boundary of the centres whose footprint is inside the
+ * polygon (or, for an obstacle outline, outside it) is made of these segments. The same construction serves a room outline and a
+ * column or interior wall; `clampFootprintToPolygon` and `clampFootprintClear` share it. Eight segments per polygon edge.
  */
-export function clampFootprintToPolygon(
-  footprint: Footprint,
+export function footprintContactSegments(
+  corners: readonly Vec2[],
   polygon: readonly Vec2[],
-): { cx: number; cz: number } {
-  const valid = (cx: number, cz: number) =>
-    footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon);
-  if (valid(footprint.cx, footprint.cz)) return { cx: footprint.cx, cz: footprint.cz };
-  const corners = footprintCorners({ ...footprint, cx: 0, cz: 0 });
+): [Vec2, Vec2][] {
   const segments: [Vec2, Vec2][] = [];
   for (let i = 0; i < polygon.length; i++) {
     const a = polygon[i]!;
@@ -416,10 +413,22 @@ export function clampFootprintToPolygon(
       segments.push([[a[0] - c[0], a[1] - c[1]], [a[0] - d[0], a[1] - d[1]]]);
     }
   }
-  let best = { cx: footprint.cx, cz: footprint.cz };
+  return segments;
+}
+
+/**
+ * The nearest centre to `target` among the candidates of a contact-segment list that pass `valid`: the projection of the target on
+ * each segment, each segment end, and each pairwise segment intersection. Null when no candidate is valid.
+ */
+export function nearestFeasibleCentre(
+  segments: readonly (readonly [Vec2, Vec2])[],
+  target: { cx: number; cz: number },
+  valid: (cx: number, cz: number) => boolean,
+): { cx: number; cz: number } | null {
+  let best: { cx: number; cz: number } | null = null;
   let distance = Infinity;
   const consider = (cx: number, cz: number) => {
-    const dd = (cx - footprint.cx) ** 2 + (cz - footprint.cz) ** 2;
+    const dd = (cx - target.cx) ** 2 + (cz - target.cz) ** 2;
     if (dd < distance && valid(cx, cz)) {
       best = { cx, cz };
       distance = dd;
@@ -430,7 +439,7 @@ export function clampFootprintToPolygon(
     const dx = b[0] - a[0], dz = b[1] - a[1];
     const length2 = dx * dx + dz * dz;
     const t = length2 ? Math.max(0, Math.min(1,
-      ((footprint.cx - a[0]) * dx + (footprint.cz - a[1]) * dz) / length2)) : 0;
+      ((target.cx - a[0]) * dx + (target.cz - a[1]) * dz) / length2)) : 0;
     consider(a[0] + t * dx, a[1] + t * dz);
     consider(a[0], a[1]);
     consider(b[0], b[1]);
@@ -445,8 +454,20 @@ export function clampFootprintToPolygon(
       if (u >= 0 && u <= 1 && v >= 0 && v <= 1) consider(a[0] + u * dx, a[1] + u * dz);
     }
   }
-  // An oversized item may have no feasible placement; preserve it for validation to report.
   return best;
+}
+
+/** Nearest feasible centre, including concave rooms (see `footprintContactSegments`). */
+export function clampFootprintToPolygon(
+  footprint: Footprint,
+  polygon: readonly Vec2[],
+): { cx: number; cz: number } {
+  const valid = (cx: number, cz: number) =>
+    footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon);
+  if (valid(footprint.cx, footprint.cz)) return { cx: footprint.cx, cz: footprint.cz };
+  const segments = footprintContactSegments(footprintCorners({ ...footprint, cx: 0, cz: 0 }), polygon);
+  // An oversized item may have no feasible placement; preserve it for validation to report.
+  return nearestFeasibleCentre(segments, footprint, valid) ?? { cx: footprint.cx, cz: footprint.cz };
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

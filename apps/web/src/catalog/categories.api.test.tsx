@@ -9,6 +9,7 @@ import {
   sparseCategoryTreeKey,
   useCategoryName,
   useCategoryTree,
+  usePrefetchCategoryTrees,
   type CategoryNode,
 } from './categories.api';
 import {
@@ -179,5 +180,42 @@ describe('CV2-16a sparse category tree (web)', () => {
       });
       expect(spy.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual(['categories']);
     }
+  });
+});
+
+describe('CV2-22 prefetch of both category trees on editor mount', () => {
+  it('fetches the public and the sparse tree once, and the sheet hooks then read them from the cache', async () => {
+    const seen: Record<string, string[]> = {};
+    function Editor() {
+      usePrefetchCategoryTrees();
+      return null;
+    }
+    function Sheet() {
+      seen.public = leaves(useCategoryTree().data);
+      seen.sparse = leaves(useCategoryTree({ sparse: true }).data);
+      return null;
+    }
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Editor />
+        </QueryClientProvider>,
+      ),
+    );
+    await flush();
+    expect([...state.calls].sort()).toEqual(['/categories', '/categories?sparse=1']);
+    // The sheet mounts later: fresh entries, no second request, and the sparse tree still carries the thin leaf.
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Editor />
+          <Sheet />
+        </QueryClientProvider>,
+      ),
+    );
+    await flush();
+    expect([...state.calls].sort()).toEqual(['/categories', '/categories?sparse=1']);
+    expect(seen.public).not.toContain('zemin-kaplama');
+    expect(seen.sparse).toContain('zemin-kaplama');
   });
 });

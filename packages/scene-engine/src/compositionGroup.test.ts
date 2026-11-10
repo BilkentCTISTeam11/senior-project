@@ -11,6 +11,7 @@ import {
   rotateComposition,
 } from './compositions';
 import { convexPolygonsOverlap, footprintCorners } from './geometry';
+import { structureCorners } from './structures';
 import { bagley, bagleyProducts, catalogOf, compositionOf, membersOf, sceneOf } from './compositionTestKit';
 
 const room = (extra: Partial<RoomDocument> = {}, w = 8, d = 8): RoomDocument => ({
@@ -82,6 +83,42 @@ describe('MOD-3b group helpers', () => {
     expect(snapped.ok).toBe(true);
     if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2, 2);
     expect(clampComposition(L(), bagley, room({}, 1, 1))).toEqual({ ok: false, reason: 'outside' });
+  });
+
+  it('task 64: with `avoid` the group stops at an interior wall; without it, nothing changes', () => {
+    const rect = compositionBounds(L(), bagley)!.rect;
+    const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 4, z: rect.maxZ + 1, width: 7, depth: 0.1, rotationY: 0 };
+    const r = room({ structures: [wall] });
+    const obstacles = [structureCorners(wall)];
+    const moved = L({ position: { x: 4, z: 4 + 2.5 } });
+    const stopped = clampComposition(moved, bagley, r, { obstacles, from: L() });
+    expect(stopped.ok && compositionBounds(stopped.comp, bagley)!.rect.maxZ).toBeLessThanOrEqual(wall.z - 0.05 + 1e-6);
+    // Plain clamp: through the wall (the room only holds it inside the floor).
+    const plain = clampComposition(moved, bagley, r);
+    expect(plain.ok && compositionBounds(plain.comp, bagley)!.rect.maxZ).toBeGreaterThan(wall.z + 0.05);
+    // Not moving and already overlapping a structure (an older design): returned as it is.
+    const over = L({ position: { x: 4, z: rect.maxZ + 1 - (rect.maxZ - 4) } });
+    const legacy = clampComposition(over, bagley, room({ structures: [{ ...wall, z: 4 }] }), { obstacles: [structureCorners({ ...wall, z: 4 })], from: over });
+    expect(legacy).toEqual({ ok: true, comp: over });
+  });
+
+  it('task 64: an L-shaped group wrapped around a column does not jump when nudged 1 cm', () => {
+    // The L's bounding rectangle covers the notch where the column stands; no member touches it.
+    const column = { id: 'col', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 4, z: 5.3, width: 0.4, depth: 0.4, rotationY: 0 };
+    const r = room({ structures: [column] });
+    const obstacles = [structureCorners(column)];
+    const start = L();
+    const rect = compositionBounds(start, bagley)!;
+    expect(convexPolygonsOverlap([[rect.rect.minX, rect.rect.minZ], [rect.rect.maxX, rect.rect.minZ], [rect.rect.maxX, rect.rect.maxZ], [rect.rect.minX, rect.rect.maxZ]], obstacles[0]!)).toBe(true);
+    for (const member of rect.members.values()) expect(convexPolygonsOverlap(member.corners, obstacles[0]!)).toBe(false);
+    const nudged = clampComposition(L({ position: { x: 4.01, z: 4 } }), bagley, r, { obstacles, from: start });
+    expect(nudged.ok).toBe(true);
+    if (nudged.ok) {
+      expect(nudged.comp.position.x).toBeCloseTo(4.01, 6);
+      expect(nudged.comp.position.z).toBeCloseTo(4, 6);
+    }
+    // A move that does not move: returned as it is.
+    expect(clampComposition(start, bagley, r, { obstacles, from: start })).toEqual({ ok: true, comp: start });
   });
 
   it('a group that fits and is clear of every wall (> 0.12 m) comes back unmoved', () => {

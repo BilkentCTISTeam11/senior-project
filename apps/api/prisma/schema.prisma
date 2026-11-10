@@ -444,6 +444,11 @@ enum RoomType {
   OUTDOOR
   OFFICE
   RETAIL
+  HOSPITALITY
+  GYM
+  CLINIC
+  SCHOOL
+  WAREHOUSE
 }
 
 model Category {
@@ -527,6 +532,10 @@ model CategoryPlacementRule {
   defaultRecessDepth Float?   @map("default_recess_depth")
   /// CV2-09a1: may host recessed guests; independent of carriesItems.
   acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
+  /// Task 63: guest category slugs a FLOOR host of this category accepts although carriesItems is false (cushions on a sofa or bed).
+  softHostGuests     String[] @default([]) @map("soft_host_guests")
+  /// Task 63: the seat plane as a fraction (0.05..0.95) of the model height; null = not a soft host.
+  softHostSeatFraction Float? @map("soft_host_seat_fraction")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)

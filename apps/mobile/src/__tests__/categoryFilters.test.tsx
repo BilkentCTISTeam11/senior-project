@@ -52,3 +52,27 @@ it('resolves an incoming deeper category to its root', async () => {
   expect(screen.getByRole('button', { name: 'root' }).props.accessibilityState.selected).toBe(true);
   expect(screen.getByText('child')).toBeTruthy();
 });
+it('CV2-22: shows a third row of depth-2 leaves once their group is selected, and steps back to the group', async () => {
+  const tree = [
+    node('ticari-mekan', 3, [
+      node('kafe-restoran', 2, [node('banket', 2), node('thin-leaf', 0)]),
+      node('spor-salonu', 1, [node('kardiyo-aleti', 1)]),
+    ]),
+  ];
+  const onChange = jest.fn();
+  const screen = await render(<CategoryFilters categories={tree} category="ticari-mekan" onChange={onChange} />);
+  expect(screen.getByText('kafe-restoran')).toBeTruthy();
+  expect(screen.queryByText('banket')).toBeNull();
+  await screen.rerender(<CategoryFilters categories={tree} category="kafe-restoran" onChange={onChange} />);
+  expect(screen.getByText('banket')).toBeTruthy();
+  expect(screen.queryByText('thin-leaf')).toBeNull();
+  expect(screen.queryByText('kardiyo-aleti')).toBeNull();
+  await fireEvent.press(screen.getByText('banket'));
+  expect(onChange).toHaveBeenLastCalledWith('banket');
+  await screen.rerender(<CategoryFilters categories={tree} category="banket" onChange={onChange} />);
+  expect(screen.getByRole('button', { name: 'ticari-mekan' }).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByRole('button', { name: 'kafe-restoran' }).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByRole('button', { name: 'banket' }).props.accessibilityState.selected).toBe(true);
+  await fireEvent.press(screen.getByText('banket'));
+  expect(onChange).toHaveBeenLastCalledWith('kafe-restoran');
+});

@@ -5,6 +5,7 @@ export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
 export * from './structures';
+export * from './structureClamp';
 export * from './extrude';
 export * from './validation';
 export * from './walkway';
@@ -41,6 +42,8 @@ export * from './ceilingFit';
 export * from './ceilingCheck';
 
 export * from './surfaceSupport';
+export * from './softHost';
+export * from './wallItemChecks';
 export * from './surfaceBindings';
 
 export * from './surfacePlacement';

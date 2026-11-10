@@ -7262,6 +7262,20 @@
           "slug": {
             "type": "string"
           },
+          "softHostGuests": {
+            "description": "Task 63: guest category slugs this floor host accepts without carriesItems (cushions on a sofa). Editor batch only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "softHostSeatFraction": {
+            "description": "Task 63: seat height as a fraction of the model height; null = not a soft host.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "surface": {
             "anyOf": [
               {
@@ -7310,6 +7324,8 @@
           "mountable",
           "carriesItems",
           "acceptsRecessed",
+          "softHostGuests",
+          "softHostSeatFraction",
           "resolvedRecessDepth",
           "recessEligible",
           "recessPlacementReason",
@@ -9474,7 +9490,12 @@
           "LAUNDRY",
           "OUTDOOR",
           "OFFICE",
-          "RETAIL"
+          "RETAIL",
+          "HOSPITALITY",
+          "GYM",
+          "CLINIC",
+          "SCHOOL",
+          "WAREHOUSE"
         ],
         "type": "string"
       },
@@ -9546,6 +9567,22 @@
           "expectedUpdatedAt": {
             "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
             "type": "string"
+          },
+          "softHostGuests": {
+            "description": "Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "softHostSeatFraction": {
+            "description": "Task 63: seat plane as a fraction of the model height. null clears; omitted preserves.",
+            "maximum": 0.95,
+            "minimum": 0.05,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17848,7 +17885,7 @@
         "operationId": "CategoriesController_tree_v1",
         "parameters": [
           {
-            "description": "CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
+            "description": "CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
             "in": "query",
             "name": "sparse",
             "required": false,
