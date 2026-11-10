@@ -17,13 +17,13 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'tables.dining': 'yemek-masasi',
   'tables.bar': 'yemek-masasi',
   'tables.coffee': 'sehpa',
-  'tables.side': 'sehpa',
+  'tables.side': 'yan-sehpa',
   'tables.console': 'konsol-dresuar',
   'storage.sideboard': 'konsol-dresuar',
   tables: 'masalar',
   'storage.bookcase': 'kitaplik',
   'storage.shelf': 'kitaplik',
-  'storage.wall_shelf': 'kitaplik',
+  'storage.wall_shelf': 'duvar-rafi',
   'storage.tv_unit': 'tv-unitesi',
   'storage.wall_unit': 'tv-unitesi',
   'storage.chest_of_drawers': 'sifonyer',
@@ -31,13 +31,13 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'storage.wardrobe': 'gardirop',
   'storage.built_in_wardrobe': 'gardirop',
   storage: 'depolama',
-  'storage.cabinet': 'depolama',
+  'storage.cabinet': 'dolap',
   'beds.bed': 'yatak',
   'beds.base': 'yatak',
   'beds.headboard': 'yatak',
   'beds.nightstand': 'komodin',
   beds: 'yatak-odasi',
-  'beds.dressing_table': 'yatak-odasi',
+  'beds.dressing_table': 'makyaj-masasi',
   'appliances.refrigerator': 'buzdolabi',
   'appliances.freezer': 'buzdolabi',
   'appliances.oven': 'firin',
@@ -86,6 +86,8 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'decor.mirror': 'ayna',
   'decor.plant': 'bitki',
   decor: 'dekorasyon',
+  'decor.vase': 'vazo-obje',
+  'decor.clock': 'duvar-saati',
   'electronics.television': 'televizyon',
   electronics: 'elektronik',
   'entrance.coat_rack': 'ayakkabilik-portmanto',
@@ -110,10 +112,10 @@ export const CAPTURE_CATEGORY_SLUG: Readonly<Record<string, string | null>> = Ob
   'climate.ac_outdoor_unit': null,
   'climate.fireplace': null,
   'climate.heater': null,
-  'climate.fan': null,
-  'appliances.small': null,
-  'electronics.speaker': null,
-  'electronics.computer': null,
+  'climate.fan': 'vantilator',
+  'appliances.small': 'kucuk-ev-aleti',
+  'electronics.speaker': 'ses-sistemi',
+  'electronics.computer': 'bilgisayar-yazici',
   'electronics.projector': null,
 });
 
@@ -121,12 +123,69 @@ export const CAPTURE_CATEGORY_SLUGS: readonly string[] = Object.freeze([
   ...new Set(Object.values(CAPTURE_CATEGORY_SLUG).filter((slug): slug is string => slug !== null)),
 ]);
 
+/**
+ * M9 suggestion (match) table, CV2-22 section 6.1. These entries make a detected key suggest catalogue
+ * products only; they never turn editor replace on, so none of them may be added to CAPTURE_CATEGORY_SLUG.
+ * Read it through `matchCategoryForCaptureKey`. Same soft-contract rule as above: admins can rename slugs.
+ */
+export const MATCH_ONLY_CATEGORY_SLUG: Readonly<Record<string, string>> = Object.freeze({
+  kitchen: 'mutfak',
+  'kitchen.base_cabinet': 'mutfak-dolabi',
+  'kitchen.wall_cabinet': 'mutfak-dolabi',
+  'kitchen.tall_cabinet': 'mutfak-dolabi',
+  'kitchen.island': 'mutfak-dolabi',
+  // Anchor exception: kitchen.countertop is SURFACE, tezgah is FLOOR (checked by the anchor-parity test).
+  'kitchen.countertop': 'tezgah',
+  // A bar counter matches the countertop leaf, not banko-kasa (CV2-22 decision 7).
+  'kitchen.bar_counter': 'tezgah',
+  'kitchen.sink': 'evye',
+  'textiles.cushion': 'kirlent',
+  // Today these resolve to `dekorasyon` through the editor `decor` fallback; the editor stays unchanged.
+  'decor.sculpture': 'vazo-obje',
+  'decor.candle': 'vazo-obje',
+  // The editor keeps `yatak`: yatak-basligi is FLOOR-only after narrowing and the key is WALL.
+  'beds.headboard': 'yatak-basligi',
+});
+
+export interface CaptureCategoryTables {
+  readonly editor: Readonly<Record<string, string | null>>;
+  readonly matchOnly: Readonly<Record<string, string>>;
+}
+
+const DEFAULT_TABLES: CaptureCategoryTables = {
+  editor: CAPTURE_CATEGORY_SLUG,
+  matchOnly: MATCH_ONLY_CATEGORY_SLUG,
+};
+
+const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call(table, key);
+
+/**
+ * Editor table lookup (replace flow, proxy picker, convertProxyMeshes). Undefined means no catalogue
+ * product replaces this key. Never use this for M9 matching: call `matchCategoryForCaptureKey`.
+ */
 export function catalogCategoryForCaptureKey(key: string): string | undefined {
   const canonical = resolveCaptureKey(key);
   for (const candidate of [canonical, ...captureKeyAncestors(canonical)]) {
-    if (Object.prototype.hasOwnProperty.call(CAPTURE_CATEGORY_SLUG, candidate)) {
-      return CAPTURE_CATEGORY_SLUG[candidate] ?? undefined;
-    }
+    if (has(CAPTURE_CATEGORY_SLUG, candidate)) return CAPTURE_CATEGORY_SLUG[candidate] ?? undefined;
+  }
+  return undefined;
+}
+
+/**
+ * M9 match lookup (CV2-22 section 6.1). Walks `[canonical, ...ancestors]` level by level from the key
+ * outward; at each level the match-only table is read first, then the editor table (an editor `null`
+ * stops the walk as it does for `catalogCategoryForCaptureKey`). The first hit wins, so a key's own
+ * editor entry beats a match-only entry of its namespace, and a match-only entry on the key itself
+ * beats its own editor entry. `tables` lets tests inject synthetic tables.
+ */
+export function matchCategoryForCaptureKey(
+  key: string,
+  tables: CaptureCategoryTables = DEFAULT_TABLES,
+): string | undefined {
+  const canonical = resolveCaptureKey(key);
+  for (const candidate of [canonical, ...captureKeyAncestors(canonical)]) {
+    if (has(tables.matchOnly, candidate)) return tables.matchOnly[candidate];
+    if (has(tables.editor, candidate)) return tables.editor[candidate] ?? undefined;
   }
   return undefined;
 }
