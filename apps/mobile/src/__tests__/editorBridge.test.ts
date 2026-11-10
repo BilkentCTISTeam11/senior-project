@@ -50,6 +50,10 @@ describe('message validation', () => {
   it('parses valid page messages and rejects invalid ones', () => {
     expect(parseWebToHost('{"type":"ready"}')).toEqual({ type: 'ready' });
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'space-1' })).toEqual({ type: 'homeRoom/selected', spaceId: 'space-1' });
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'space-1', action: 'design' })).toEqual({ type: 'homeRoom/selected', spaceId: 'space-1', action: 'design' });
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'space-1', action: 'menu' })).toEqual({ type: 'homeRoom/selected', spaceId: 'space-1', action: 'menu' });
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'space-1', action: 'open' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'space-1', action: 1 })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected' })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: '' })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'x'.repeat(65) })).toBeNull();

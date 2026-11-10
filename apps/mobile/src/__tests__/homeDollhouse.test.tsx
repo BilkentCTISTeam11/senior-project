@@ -10,7 +10,7 @@ import HomeDollhouseScreen from '../app/homes/[id]/3d';
 import HomeScreen from '../app/homes/[id]';
 import { useHome } from '../capture/homeCapture.api';
 import { hasDollhouseRooms } from '../capture/savedHomes';
-import { openRoom } from '../rooms/openRoom';
+import { createNamedDesignAndOpen, findLatestDesign, openRoom } from '../rooms/openRoom';
 import { queryClient } from '../api/queryClient';
 import { WEB_URL } from '../config';
 import { originOf } from '../embed/bridge';
@@ -29,7 +29,7 @@ jest.mock('expo-router', () => ({
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: jest.fn().mockResolvedValue('tok'), refresh: jest.fn() }) } }));
 jest.mock('../capture/homeCapture.api', () => ({ ...jest.requireActual('../capture/homeCapture.api'), useHome: jest.fn() }));
 jest.mock('../capture/SavedRoomOpenings', () => ({ SavedRoomOpenings: ({ spaceId }: { spaceId: string }) => jest.requireActual<typeof ReactModule>('react').createElement(jest.requireActual<typeof NativeModule>('react-native').Text, { testID: 'openings' }, spaceId) }));
-jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined), findLatestDesign: jest.fn(), createNamedDesignAndOpen: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('react-native-webview', () => ({ WebView: jest.requireActual<typeof ReactModule>('react').forwardRef((props: WebViewProps, ref: React.Ref<unknown>) => {
   mockProps = props;
   jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn(), reload: jest.fn() }), []);
@@ -114,13 +114,78 @@ describe('3D screen', () => {
     await act(() => select(options.options.indexOf('Openings and walls')));
     expect(screen.getByTestId('openings')).toBeTruthy();
   });
+  it.each([['action menu', { action: 'menu' }], ['a message without action (older page)', {}]])('%s shows the action sheet and opens nothing', async (_label, extra) => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a', ...extra });
+    expect(ActionSheetIOS.showActionSheetWithOptions).toHaveBeenCalledTimes(1);
+    expect(findLatestDesign).not.toHaveBeenCalled();
+    expect(openRoom).not.toHaveBeenCalled();
+  });
+  it('action design opens the editor path directly when the room has a design', async () => {
+    (findLatestDesign as jest.Mock).mockResolvedValue({ id: 'd1', roomId: 'r-a' });
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a', action: 'design' });
+    await waitFor(() => expect(openRoom).toHaveBeenCalledWith({ id: 'r-a', name: 'Atelier' }));
+    expect(findLatestDesign).toHaveBeenCalledWith('r-a');
+    expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
+    expect(screen.queryByText('Name the design')).toBeNull();
+    expect(createNamedDesignAndOpen).not.toHaveBeenCalled();
+  });
+  it('action design without a design asks for the name (default: the room name), creates it with the typed name and opens it', async () => {
+    (findLatestDesign as jest.Mock).mockResolvedValue(undefined);
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a', action: 'design' });
+    await waitFor(() => expect(screen.getByText('Name the design')).toBeTruthy());
+    expect(createNamedDesignAndOpen).not.toHaveBeenCalled();
+    expect(openRoom).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Name').props.value).toBe('Atelier');
+    await fireEvent.changeText(screen.getByLabelText('Name'), '  Summer plan ');
+    await fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(createNamedDesignAndOpen).toHaveBeenCalledWith({ id: 'r-a', name: 'Atelier' }, 'Summer plan'));
+    await waitFor(() => expect(screen.queryByText('Name the design')).toBeNull());
+    expect(openRoom).not.toHaveBeenCalled();
+  });
+  it('cancelling the design name dialog creates nothing and opens nothing', async () => {
+    (findLatestDesign as jest.Mock).mockResolvedValue(undefined);
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a', action: 'design' });
+    await waitFor(() => expect(screen.getByText('Name the design')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByText('Name the design')).toBeNull());
+    expect(createNamedDesignAndOpen).not.toHaveBeenCalled();
+    expect(openRoom).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+  it('a failing create keeps the name dialog open with an error toast', async () => {
+    (findLatestDesign as jest.Mock).mockResolvedValue(undefined);
+    (createNamedDesignAndOpen as jest.Mock).mockRejectedValueOnce(new Error('boom'));
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    await message({ type: 'homeRoom/selected', spaceId: 's-a', action: 'design' });
+    await waitFor(() => expect(screen.getByText('Name the design')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(createNamedDesignAndOpen).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Name the design')).toBeTruthy();
+  });
   it('ignores a foreign, invalid or unknown space id and untrusted senders', async () => {
     mockHome(home([space('s-a', 'r-a', 'Atelier'), space('s-bad', 'r-bad', 'Bad', {}, true)]));
     await render(<HomeDollhouseScreen />, { wrapper });
     await waitFor(() => expect(mockProps.onMessage).toBeDefined());
     await message({ type: 'homeRoom/selected', spaceId: 'foreign' });
     await message({ type: 'homeRoom/selected', spaceId: 's-bad' });
+    await message({ type: 'homeRoom/selected', spaceId: 'foreign', action: 'design' });
+    await message({ type: 'homeRoom/selected', spaceId: 's-bad', action: 'design' });
     await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/selected', spaceId: 's-a' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
     expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
+    expect(findLatestDesign).not.toHaveBeenCalled();
   });
 });

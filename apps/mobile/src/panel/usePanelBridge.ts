@@ -8,7 +8,7 @@ import { useHostBridge } from '../embed/useHostBridge';
 import { createPanelActions, type PanelScope } from './model';
 
 export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
-  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string) => void;
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
   /** P3-6g: the 3D embed showed draft revision `rev`. */
   onDraftApplied?: (rev: number) => void;
   /** The 3B camera azimuth (radians, camera-to-target direction on XZ): the stair arrows follow the screen. */
@@ -46,7 +46,7 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   }, [prefix]);
   const onPageMessage = useCallback((message: WebToHost) => {
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
-    else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId);
+    else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId, message.action ?? 'menu');
     else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
     else if (message.type === 'homeStair/camera') callbacks.current.options.onCameraAzimuth?.(message.azimuth);
     else if (message.type === 'homeStair/drag') callbacks.current.options.onStairDrag?.(message.point, message.phase);

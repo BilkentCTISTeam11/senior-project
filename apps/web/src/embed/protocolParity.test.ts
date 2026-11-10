@@ -18,6 +18,7 @@ const view = { type: 'homeStair/view', levelId: 'l1', mode: 'only', focus: 'lowe
 const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { version: 2 }, spaceAId: 'a', spaceBId: 'b' };
 const ack = { type: 'homeStair/draftApplied', rev: 2 };
 const selected = { type: 'homeRoom/selected', spaceId: 's1' };
+const selectedDesign = { ...selected, action: 'design' };
 const camera = { type: 'homeStair/camera', azimuth: -2.356 };
 const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
 
@@ -29,6 +30,8 @@ const hostSamples: unknown[] = [
   { ...view, pad: 'x'.repeat(33 * 1024) }, JSON.stringify({ ...view, pad: 'x'.repeat(33 * 1024) }), ack, selected,
 ];
 const webSamples: unknown[] = [ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
+  // P3-3e: homeRoom/selected action (valid, missing = menu, invalid)
+  selectedDesign, JSON.stringify(selectedDesign), { ...selected, action: 'menu' }, { ...selected, action: 'open' }, { ...selected, action: '' }, { ...selected, action: 3 }, { ...selected, action: null }, { ...selected, action: undefined }, { ...selectedDesign, spaceId: 'x'.repeat(65) }, { ...selectedDesign, extra: 1 },
   camera, JSON.stringify(camera), { ...camera, azimuth: 0 }, { ...camera, azimuth: -Math.PI }, { ...camera, azimuth: Number.NaN }, { ...camera, azimuth: Infinity },
   { ...camera, azimuth: '1' }, { type: 'homeStair/camera' }, { ...camera, extra: 1 },
   drag, JSON.stringify(drag), ...['start', 'end', 'cancel'].map((phase) => ({ ...drag, phase })), { ...drag, phase: 'drop' }, { ...drag, phase: undefined }, { ...drag, point: [1] }, { ...drag, point: [1, 2, 3] },
@@ -38,10 +41,10 @@ const webSamples: unknown[] = [ack, { ...ack, rev: -1 }, { type: 'homeStair/draf
   { type: 'error', message: 'e'.repeat(2000) }, { type: 'error', message: 'e'.repeat(2001) }, { type: 'auth/refresh', requestId: 'r'.repeat(128) }, { type: 'auth/refresh', requestId: 'r'.repeat(129) },
   { type: 'ready', pad: 'x'.repeat(33 * 1024) }, { type: 'ready' }];
 
-/** The `homeStair/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
+/** The `homeStair/<name>` and `homeRoom/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
 function stairBlocks(source: string): string[] {
   const out: string[] = [];
-  for (const m of source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('homeStair\/[A-Za-z]+'\)[\s\S]*?\}\)/g)) out.push(m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
+  for (const m of source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('home(?:Stair|Room)\/[A-Za-z]+'\)[\s\S]*?\}\)/g)) out.push(m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
   return out;
 }
 
@@ -60,10 +63,11 @@ describe('embed protocol: web and mobile copies', () => {
     expect(web.parseHostToWeb({ ...view, mode: 'all' })).toBeNull();
   });
 
-  it('declare identical homeStair/* schema blocks', () => {
+  it('declare identical homeStair/* and homeRoom/* schema blocks', () => {
     const webBlocks = stairBlocks(webSource);
     const mobileBlocks = stairBlocks(mobileSource);
-    expect(webBlocks.length).toBeGreaterThanOrEqual(5); // view, draft, draftApplied, camera, drag
+    expect(webBlocks.length).toBe(6); // stair view, draft, draftApplied, camera, drag + homeRoom/selected
+    expect(webBlocks.some((block) => block.includes("homeRoom/selected") && block.includes("action: z.enum(['design', 'menu']).optional()"))).toBe(true);
     expect(mobileBlocks).toEqual(webBlocks);
   });
 

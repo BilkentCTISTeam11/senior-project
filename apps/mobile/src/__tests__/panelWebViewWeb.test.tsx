@@ -5,7 +5,7 @@ import { PanelWebView } from '../panel/PanelWebView.web';
 import type { PanelHandle } from '../panel/handle';
 
 interface BridgeOptions {
-  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string) => void; onDraftApplied?: (rev: number) => void;
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void; onDraftApplied?: (rev: number) => void;
   onCameraAzimuth?: (azimuth: number) => void; onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
 }
 let mockPrefix: string | null = null;
@@ -27,11 +27,11 @@ it('wires homeRoomSelected, onDraftApplied, onCameraAzimuth and onStairDrag into
   const screen = await render(<PanelWebView prefix="/embed/home/h1" path="/embed/home/h1" title="Home" close={jest.fn()} bare
     onHomeRoomSelected={onHomeRoomSelected} onDraftApplied={onDraftApplied} onCameraAzimuth={onCameraAzimuth} onStairDrag={onStairDrag} />);
   expect(mockPrefix).toBe('/embed/home/h1');
-  mockOptions!.homeRoomSelected?.('s1');
+  mockOptions!.homeRoomSelected?.('s1', 'design');
   mockOptions!.onDraftApplied?.(3);
   mockOptions!.onCameraAzimuth?.(-1.5);
   mockOptions!.onStairDrag?.([1, 2], 'move');
-  expect(onHomeRoomSelected).toHaveBeenCalledWith('s1');
+  expect(onHomeRoomSelected).toHaveBeenCalledWith('s1', 'design');
   expect(onDraftApplied).toHaveBeenCalledWith(3);
   expect(onCameraAzimuth).toHaveBeenCalledWith(-1.5);
   expect(onStairDrag).toHaveBeenCalledWith([1, 2], 'move');

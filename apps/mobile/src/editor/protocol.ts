@@ -65,7 +65,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
     windowSec: z.number().positive(),
     sample: z.number().int().nonnegative(),
   }),
-  z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64) }),
+  /** P3-3e: `design` = the Tasarla button (open the room in the editor), `menu` = the room's other actions; missing = `menu` (older pages). */
+  z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64), action: z.enum(['design', 'menu']).optional() }),
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
   z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),

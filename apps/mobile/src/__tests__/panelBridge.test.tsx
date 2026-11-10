@@ -98,6 +98,18 @@ it('locale changes preserve an in-flight refresh and deliver the new locale sepa
   await hook.unmount();
 });
 
+it('passes the homeRoom/selected action to homeRoomSelected; a message without action means menu', async () => {
+  const send = jest.fn();
+  const homeRoomSelected = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/embed/home/h1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), homeRoomSelected }));
+  await act(async () => { hook.result.current.onMessage({ type: 'homeRoom/selected', spaceId: 's1', action: 'design' }); });
+  expect(homeRoomSelected).toHaveBeenLastCalledWith('s1', 'design');
+  await act(async () => { hook.result.current.onMessage({ type: 'homeRoom/selected', spaceId: 's2', action: 'menu' }); });
+  expect(homeRoomSelected).toHaveBeenLastCalledWith('s2', 'menu');
+  await act(async () => { hook.result.current.onMessage({ type: 'homeRoom/selected', spaceId: 's3' }); });
+  expect(homeRoomSelected).toHaveBeenLastCalledWith('s3', 'menu');
+  await hook.unmount();
+});
 it('reports homeStair/draftApplied to onDraftApplied and ignores it when unset', async () => {
   const send = jest.fn();
   const onDraftApplied = jest.fn();

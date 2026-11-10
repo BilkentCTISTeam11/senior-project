@@ -20,7 +20,7 @@ import type { PanelHandle } from './handle';
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
 export interface PanelWebViewProps {
-  prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string) => void;
+  prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
   /** P3-6g: the page confirmed it shows a draft revision. */
   onDraftApplied?: (rev: number) => void;
   /** P3-6h: the 3B camera azimuth (radians) the page reports while the user orbits. */

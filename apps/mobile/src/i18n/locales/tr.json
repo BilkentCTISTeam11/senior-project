@@ -641,6 +641,7 @@
     "roomActions": "{{name}} için işlemler",
     "openings": "Açıklıklar ve duvarlar",
     "openInEditor": "Editörde aç",
+    "designName": "Tasarımın adı",
     "view3d": "3B görünüm",
     "dollhouseTitle": "3B görünüm",
     "invalidRoom": "Bu oda açılamıyor",

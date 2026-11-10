@@ -48,6 +48,8 @@ describe('embed protocol', () => {
       { type: 'editor/state', dirty: true, saving: false, version: 3 },
       { type: 'perf', fps: { p50: 58, p10: 41.5, avg: 55.2 }, windowSec: 20, sample: 4 },
       { type: 'homeRoom/selected', spaceId: 'space-1' },
+      { type: 'homeRoom/selected', spaceId: 'space-1', action: 'design' },
+      { type: 'homeRoom/selected', spaceId: 'space-1', action: 'menu' },
       { type: 'error', message: 'boom' },
     ];
     for (const message of valid) expect(parseWebToHost(JSON.stringify(message))).toEqual(message);
@@ -64,6 +66,10 @@ describe('embed protocol', () => {
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: '' })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'x'.repeat(65) })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'x'.repeat(64) })).not.toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'a', action: 'open' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'a', action: '' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'a', action: 1 })).toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'a', action: null })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/unknown', spaceId: 'a' })).toBeNull();
   });
 });

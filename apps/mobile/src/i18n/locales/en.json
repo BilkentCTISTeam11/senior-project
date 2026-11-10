@@ -644,6 +644,7 @@
     "roomActions": "Actions for {{name}}",
     "openings": "Openings and walls",
     "openInEditor": "Open in editor",
+    "designName": "Name the design",
     "view3d": "3D view",
     "dollhouseTitle": "3D view",
     "invalidRoom": "This room can't be opened",
