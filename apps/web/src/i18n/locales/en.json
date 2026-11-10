@@ -3931,6 +3931,32 @@
       "affectsDesigns_one": "This changes the 1 design of this room.",
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
     },
+    "aiPanel": {
+      "title": "AI assistant",
+      "back": "Back to assistant home",
+      "homeTitle": "Let’s design your room together",
+      "subtitle": "Choose a method or describe what you have in mind.",
+      "design": "Design my room with AI",
+      "designHint": "Set dimensions, style and budget to get a room proposal.",
+      "rearrange": "Rearrange the layout",
+      "rearrangeHint": "Find a new layout for your existing furniture.",
+      "emptyRoom": "Add at least one product to your design before rearranging.",
+      "chat": "Find products / ask",
+      "chatHint": "Get product ideas or ask about dimensions and budget.",
+      "proposal": "Pending AI proposal",
+      "pending": "Preparing your proposal…",
+      "ready": "Proposal ready · {{n}} products",
+      "unfinished": "You have an unfinished proposal",
+      "review": "Review",
+      "discard": "Discard",
+      "actionsMenu": "Actions and add a photo",
+      "photo": "Add a photo",
+      "suggestions": {
+        "chair": "Beige armchair under 5000 TRY",
+        "fit": "Will this sofa fit my room?",
+        "budget": "Split my budget"
+      }
+    },
     "ai": {
       "open": "AI assistant",
       "title": "Design with AI",

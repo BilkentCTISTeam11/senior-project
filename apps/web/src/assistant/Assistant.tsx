@@ -70,6 +70,8 @@ const toolNames = [
   'get_my_design',
   'check_fit',
   'propose_placement',
+  'propose_rearrange',
+  'propose_replace',
   'plan_budget',
   'delegate',
   'draft_inquiry',
@@ -88,11 +90,31 @@ export interface AssistantHeader {
   actions: ReactNode;
 }
 
+/** Optional editor chrome; conversation, streaming, history and photos remain owned by this session. */
+export interface AssistantPanel {
+  view: 'home' | 'chat';
+  active?: boolean;
+  home: (controls: { sendPrompt: (prompt: string) => void; focusComposer: () => void; disabled: boolean }) => ReactNode;
+  actions: ReactNode;
+  onChat: () => void;
+  onHome?: () => void;
+}
+
+function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disabled }: {
+  renderHome: AssistantPanel['home'];
+  onSendPrompt: (prompt: string) => void;
+  onFocusComposer: () => void;
+  disabled: boolean;
+}) {
+  return <>{renderHome({ sendPrompt: onSendPrompt, focusComposer: onFocusComposer, disabled })}</>;
+}
+
 export function Assistant({
   designId,
   onPlacementConfirmed,
   header,
-}: { designId?: string; onPlacementConfirmed?: () => void; header?: AssistantHeader } = {}) {
+  panel,
+}: { designId?: string; onPlacementConfirmed?: () => void; header?: AssistantHeader; panel?: AssistantPanel } = {}) {
   const identity = useAuthStore((state) => state.principal?.id ?? null);
   // A session owns all in-memory history and requests. An account change destroys the whole session.
   return (
@@ -102,6 +124,7 @@ export function Assistant({
       designId={designId}
       onPlacementConfirmed={onPlacementConfirmed}
       header={header}
+      panel={panel}
     />
   );
 }
@@ -111,11 +134,13 @@ function AssistantSession({
   designId,
   onPlacementConfirmed,
   header,
+  panel,
 }: {
   authenticated: boolean;
   designId?: string;
   onPlacementConfirmed?: () => void;
   header?: AssistantHeader;
+  panel?: AssistantPanel;
 }) {
   const { t, i18n } = useTranslation();
   const [config, setConfig] = useState<{ enabled: boolean; anonymousEnabled: boolean } | null>(
@@ -196,12 +221,17 @@ function AssistantSession({
   const end = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const historyBox = useRef<HTMLDetailsElement>(null);
+  const actionsBox = useRef<HTMLDetailsElement>(null);
   const historySummary = useRef<HTMLElement>(null);
   // Follow the stream only while the reader is near the bottom; a new question scrolls itself to the top instead.
   const stuck = useRef(true);
   const scrollToQuestion = useRef(false);
   const [showJump, setShowJump] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (panel?.view === 'chat' && panel.active !== false) editor.current?.focus();
+  }, [panel?.view, panel?.active]);
+  const focusComposer = () => { panel?.onChat(); editor.current?.focus(); };
   const list = async (signal: AbortSignal, next = 1, append = false) => {
     const data = await chatJson<ConversationPage>(`/conversations?page=${next}`, signal);
     if (signal.aborted) return;
@@ -263,6 +293,8 @@ function AssistantSession({
     const close = (event: PointerEvent) => {
       const box = historyBox.current;
       if (box?.open && event.target instanceof Node && !box.contains(event.target)) box.open = false;
+      const actions = actionsBox.current;
+      if (actions?.open && event.target instanceof Node && !actions.contains(event.target)) actions.open = false;
     };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
@@ -275,6 +307,7 @@ function AssistantSession({
     return next;
   }
   function reset() {
+    panel?.onHome?.();
     active.current?.abort();
     stuck.current = true;
     setPhotoOpen(false);
@@ -292,6 +325,7 @@ function AssistantSession({
     setTier(null);
   }
   async function select(id: string) {
+    panel?.onChat();
     stuck.current = true;
     setPhotoOpen(false);
     clearPhoto();
@@ -346,6 +380,7 @@ function AssistantSession({
     const attachedPhoto = authenticated && imageConsent ? photo : null;
     const text = (prompt ?? input).trim() || (attachedPhoto ? t('assistant.photo.prompt') : '');
     if (!text || text.length > 4000 || busy || loading || readingPhoto || !allowed) return;
+    panel?.onChat();
     if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
       setUpgradeInfo(upgradeDetails({ currentPlan: status?.currentPlan, requiredTier: mode }));
@@ -579,14 +614,23 @@ function AssistantSession({
   const lastRow = messages[messages.length - 1];
   const streaming = busy && lastRow?.role === 'assistant' && lastRow.text !== '';
   const photoVisible = photoOpen || imageConsent || photo !== null;
+  const togglePhotoOptions = () => {
+    if (photoVisible) {
+      clearPhoto();
+      setImageConsent(false);
+      setPhotoOpen(false);
+    } else setPhotoOpen(true);
+  };
   const modeLocked = lockedMode(mode);
   // The 440px dialog has four header actions, so the History and New chat labels stay screen-reader-only there.
-  const labelHidden = header ? 'sr-only' : 'max-sm:sr-only';
+  const labelHidden = header || panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+  const HeaderElement = panel ? 'div' : 'header';
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-ink-100 px-4">
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 border-b border-ink-100 px-4 ${panel ? 'h-12 justify-end' : 'h-14'}`}>
+        {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
           <Sparkles aria-hidden className="size-4" />
         </span>
@@ -602,6 +646,7 @@ function AssistantSession({
           )}
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
+        </>}
         <div className="ml-auto flex items-center gap-1">
           {authenticated && (
             <details
@@ -619,7 +664,7 @@ function AssistantSession({
             >
               <summary
                 ref={historySummary}
-                className={`inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
+                className={`inline-flex ${panel ? 'size-11' : 'size-10'} cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header || panel ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
                 <History aria-hidden className="size-4" />
                 <span className={labelHidden}>{t('assistant.history')}</span>
@@ -683,7 +728,7 @@ function AssistantSession({
             </details>
           )}
           <button
-            className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
+            className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${panel ? 'min-h-11 w-11 justify-center' : header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
             onClick={reset}
           >
             <Plus aria-hidden className="size-4" />
@@ -691,7 +736,7 @@ function AssistantSession({
           </button>
           {header?.actions}
         </div>
-      </header>
+      </HeaderElement>
       <div className="relative min-h-0 flex-1">
         <div
           ref={log}
@@ -708,6 +753,8 @@ function AssistantSession({
           }}
         >
           <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-6 px-4 py-6">
+            {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
+            <div hidden={panel?.view === 'home'} className={panel?.view === 'home' ? 'hidden' : 'contents'}>
             {loading && (
               <p role="status" className="flex items-center gap-2 text-sm text-ink-700">
                 <Loader2
@@ -977,9 +1024,10 @@ function AssistantSession({
               </div>
             )}
             <div ref={end} />
+            </div>
           </div>
         </div>
-        {showJump && (
+        {showJump && panel?.view !== 'home' && (
           <button
             type="button"
             className={`absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
@@ -1081,7 +1129,26 @@ function AssistantSession({
                 }}
               />
               <div className="flex items-center gap-2 px-1 pt-1">
-                {authenticated && (
+                {panel ? (
+                  <details ref={actionsBox} className="relative" onClick={(event) => {
+                    if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.open = false;
+                  }} onKeyDown={(event) => {
+                    if (event.key === 'Escape' && actionsBox.current?.open) {
+                      event.preventDefault(); event.stopPropagation(); actionsBox.current.open = false;
+                      actionsBox.current.querySelector<HTMLElement>('summary')?.focus();
+                    }
+                  }}>
+                    <summary aria-controls="assistant-actions-menu" aria-label={t('editor.aiPanel.actionsMenu')} className={`inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-full bg-copper-100 text-ink-950 hover:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`}>
+                      <Plus aria-hidden className="size-5" />
+                    </summary>
+                    <div id="assistant-actions-menu" className="absolute bottom-full left-0 z-30 mb-2 flex w-64 max-w-[calc(100vw-3rem)] flex-col rounded-xl border border-ink-200 bg-white p-2 shadow-lg">
+                      {panel.actions}
+                      {authenticated && <button type="button" disabled={busy || loading} className={`flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 disabled:opacity-50 ${focusRing}`} onClick={togglePhotoOptions}>
+                        <ImagePlus aria-hidden className="size-4" />{t('editor.aiPanel.photo')}
+                      </button>}
+                    </div>
+                  </details>
+                ) : (authenticated && (
                   <button
                     type="button"
                     aria-label={t('assistant.photo.options')}
@@ -1090,18 +1157,11 @@ function AssistantSession({
                     aria-controls="assistant-photo"
                     disabled={busy || loading}
                     className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${focusRing} ${photoVisible ? 'bg-emerald-100 text-emerald-600' : 'text-ink-700 hover:bg-ink-100'}`}
-                    onClick={() => {
-                      if (photoVisible) {
-                        // Closing the options also withdraws the consent and drops any attached photo.
-                        clearPhoto();
-                        setImageConsent(false);
-                        setPhotoOpen(false);
-                      } else setPhotoOpen(true);
-                    }}
+                    onClick={togglePhotoOptions}
                   >
                     <ImagePlus aria-hidden className="size-5" />
                   </button>
-                )}
+                ))}
                 <div className="flex min-w-0 items-center gap-2">
                   <label className="sr-only" htmlFor="assistant-mode">
                     {t('assistant.mode')}

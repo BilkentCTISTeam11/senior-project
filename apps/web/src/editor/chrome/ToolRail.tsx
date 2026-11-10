@@ -4,7 +4,6 @@ import {
   DoorOpen,
   LayoutGrid,
   Lightbulb,
-  MessageCircle,
   type LucideIcon,
   Paintbrush,
   Plus,
@@ -20,7 +19,7 @@ import { useMediaQuery } from '../../lib/useMediaQuery';
 import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
-import { AssistantDialog } from '../../assistant/FloatingAssistant';
+import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import { ZoomButtons } from './ZoomButtons';
 
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai'>;
@@ -103,8 +102,6 @@ export function ToolRail() {
   const { low } = useLowLight();
   const lowLightId = useId();
   const catalogOpen = sheet === 'catalog';
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const designId = useEditorStore((s) => s.designId);
   const aiPhase = useEditorStore((s) => s.aiPhase);
 
   // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
@@ -167,27 +164,14 @@ export function ToolRail() {
         </span>
       )}
       <Fab
-        label={t('assistant.title')}
-        aria-haspopup="dialog"
-        aria-expanded={assistantOpen}
-        active={assistantOpen}
-        onClick={() => setAssistantOpen(true)}
-      >
-        <MessageCircle className="size-5" aria-hidden />
-      </Fab>
-      {assistantOpen && designId && (
-        <AssistantDialog
-          key={designId}
-          designId={designId}
-          onClose={() => setAssistantOpen(false)}
-        />
-      )}
-      <Fab
-        label={t('editor.ai.open')}
+        label={t('editor.aiPanel.title')}
         active={sheet === 'ai'}
         data-testid="ai-fab"
         className="relative"
-        onClick={() => openSheet(sheet === 'ai' ? null : 'ai')}
+        onClick={() => {
+          if (sheet === 'ai') openSheet(null);
+          else { openSheet('ai'); useAiPanelStore.getState().show('home'); }
+        }}
       >
         <Sparkles className="size-5" aria-hidden />
         {aiPhase !== 'idle' && (

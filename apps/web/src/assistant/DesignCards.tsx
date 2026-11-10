@@ -1,8 +1,10 @@
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { AlertCircle, Check, LayoutGrid } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useCategoryNameBySlug } from '../catalog/categories.api';
+import { useEditorStore } from '../editor/editor.store';
+import { useAiPanelStore, type ChatPlacementIntent } from '../editor/ai-panel/ai-panel.store';
 import { useAuthStore } from '../auth/auth.store';
 import { cardChip, cardShell, ctaPrimary, safeImage } from './styles';
 import type { BudgetSplit, ChatMessage, Fit, Placement } from './chat.api';
@@ -105,6 +107,7 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
   placement: Placement; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
 }) {
   const { t } = useTranslation();
+  const location = useLocation();
   const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
     : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
     : t('assistant.design.placement');
@@ -124,11 +127,15 @@ function PlacementCard({ placement, userId, onConfirm, navigate }: {
       {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
       <p className="my-3 text-xs text-ink-700">{t(placement.kind === 'replace' ? 'assistant.design.replaceHint' : 'assistant.design.reviewHint')}</p>
       <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
-        const intent = placement.kind === 'replace'
+        const intent: ChatPlacementIntent = { designId: placement.designId, userId, ...(placement.kind === 'replace'
           ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
           : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}) }
-          : { kind: 'place', productIds: placement.products.map((item) => item.id) };
-        navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: { ...intent, designId: placement.designId, userId } } });
+          : { kind: 'place', productIds: placement.products.map((item) => item.id) }) };
+        const editor = useEditorStore.getState();
+        if (location.pathname === `/editor/${placement.designId}` && editor.designId === placement.designId && editor.scene && !editor.readOnly) {
+          editor.openSheet('ai');
+          useAiPanelStore.getState().requestPlacement(intent);
+        } else navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: intent } });
         onConfirm?.();
       }}>{label}</button>
     </section>

@@ -3928,6 +3928,32 @@
       "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
       "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
     },
+    "aiPanel": {
+      "title": "AI asistan",
+      "back": "Asistan başlangıcına dön",
+      "homeTitle": "Odanı birlikte tasarlayalım",
+      "subtitle": "Bir yöntem seç ya da ne istediğini tarif et.",
+      "design": "Odayı AI ile tasarla",
+      "designHint": "Ölçü, stil ve bütçeni gir; odan için bir öneri al.",
+      "rearrange": "Yerleşimi düzenle",
+      "rearrangeHint": "Mevcut mobilyaları yeniden düzenle.",
+      "emptyRoom": "Düzenlemek için tasarımında en az bir ürün olmalı.",
+      "chat": "Ürün bul / sor",
+      "chatHint": "Ürün önerisi al, ölçü ve bütçe sor.",
+      "proposal": "Bekleyen AI önerisi",
+      "pending": "Öneri hazırlanıyor…",
+      "ready": "Öneri hazır · {{n}} ürün",
+      "unfinished": "Yarım kalan bir önerin var",
+      "review": "İncele",
+      "discard": "Vazgeç",
+      "actionsMenu": "Eylemler ve fotoğraf ekle",
+      "photo": "Fotoğraf ekle",
+      "suggestions": {
+        "chair": "5000 TL altı bej berjer",
+        "fit": "Bu koltuk odama sığar mı?",
+        "budget": "Bütçemi böl"
+      }
+    },
     "ai": {
       "open": "Yapay zekâ",
       "title": "Yapay zekâ ile tasarla",

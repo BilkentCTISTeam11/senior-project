@@ -11,6 +11,7 @@ import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
+import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import { useAiStore } from './ai/ai.store';
 
 vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
@@ -43,6 +44,7 @@ beforeEach(() => {
     >,
     aiPhase: 'idle',
   });
+  useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null });
   submit = vi.fn<() => boolean>().mockReturnValue(true);
   form = useAiStore.getState().form;
   vi.spyOn(useAiStore.getState(), 'submit').mockImplementation(submit);
@@ -99,6 +101,8 @@ it('preserves an existing pending proposal and never silently supersedes it', as
   await mount({ chatPlacement: { designId, productIds: [productId], userId: 'u1' } });
   expect(submit).not.toHaveBeenCalled();
   expect(useAiStore.getState().form).toBe(form);
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ designId, userId: 'u1' });
+  act(() => useEditorStore.getState().openSheet(null));
   expect(document.body.textContent).toContain('assistant.design.blocked');
   expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.parentElement).toBe(document.body);
   expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.className).toContain('z-[60]');
@@ -108,7 +112,7 @@ const itemId = 'existing-item';
 const intent = (kind: string, extra: object = {}) => ({ chatPlacement: { kind, designId, userId: 'u1', ...extra } });
 const withItem = () => useEditorStore.setState({ scene: { ...emptyScene('room'), items: [{ id: itemId, productId, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', variantId: null, assetVersion: 1 }] } });
 const fresh = { id: productId, kind: 'OBJECT', width: 1, depth: 1, height: 1, isBundle: false, currentValidatedAsset: { glbUrl: '/asset.glb' } } as EditorApi.EditorProduct;
-const click = async (key: string) => { const button = [...document.body.querySelectorAll('button')].find((entry) => entry.textContent === key); expect(button).toBeDefined(); await act(async () => button!.click()); };
+const click = async (key: string) => { if (useEditorStore.getState().sheet === 'ai') act(() => useEditorStore.getState().openSheet(null)); const button = [...document.body.querySelectorAll('button')].find((entry) => entry.textContent === key); expect(button).toBeDefined(); await act(async () => button!.click()); };
 it('rearranges existing items with no pins and maps consent to allowMoveManual', async () => {
   withItem();
   await mount(intent('rearrange', { note: 'Keep the doorway clear' }));
@@ -169,6 +173,8 @@ it('does not edit if another AI proposal starts while the product is loading', a
   useAiStore.setState({ phase: 'pending' });
   await act(async () => resolve([fresh]));
   expect(replace).not.toHaveBeenCalled();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'replace', itemId });
+  act(() => useEditorStore.getState().openSheet(null));
   expect(document.body.textContent).toContain('assistant.design.discardAndStart');
 });
 it('aborts replacement on logout and ignores its late response', async () => {
@@ -189,6 +195,8 @@ it('does not replay a placement during StrictMode effect remounts', async () => 
 it('does not revive a blocked intent after leaving and returning to the same account', async () => {
   useAiStore.setState({ phase: 'pending' });
   await mount(intent('place', { productIds: [productId] }));
+  expect(useAiPanelStore.getState().blockedPlacement).not.toBeNull();
+  act(() => useEditorStore.getState().openSheet(null));
   expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')).not.toBeNull();
   await act(async () => useAuthStore.setState({ principal: null }));
   await act(async () => useAuthStore.setState({ principal: { id: 'u1', role: 'END_USER', email: 'u@test' } }));
@@ -203,4 +211,13 @@ it('ignores a replacement whose item was removed while the product loaded', asyn
   useEditorStore.setState({ scene: emptyScene('room') });
   await act(async () => resolve([fresh]));
   expect(replace).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+
+it('executes an in-panel confirmation through the same actor once without route state', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', productIds: [productId] }));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form.pins).toEqual([productId]);
+  expect(useAiPanelStore.getState().intent).toBeNull();
+  expect(host.querySelector('div')?.dataset.state).toBe('null');
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
@@ -546,15 +546,21 @@ describe('design tools UI', () => {
     expect(location.state.chatPlacement).toEqual({ designId, userId: 'u1', ...(kind === 'rearrange'
       ? { kind, note: 'Keep windows clear' } : { kind, itemId: 'old-item', productId }) });
   });
-  it('opens the editor assistant dialog and sends its design context', async () => {
+  it('opens the single editor AI entry and reuses the assistant with its design context', async () => {
     const { ToolRail } = await import('../editor/chrome/ToolRail');
     const { useEditorStore } = await import('../editor/editor.store');
     useEditorStore.setState({ designId, room: null, scene: null });
-    await mount(<ToolRail />, `/editor/${designId}`);
-    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Assistant"]');
+    function EditorAssistantFixture() {
+      const sheet = useEditorStore((state) => state.sheet);
+      return <><ToolRail />{sheet === 'ai' && <Assistant designId={designId} />}</>;
+    }
+    useEditorStore.setState({ sheet: null });
+    await mount(<EditorAssistantFixture />, `/editor/${designId}`);
+    const trigger = document.querySelector<HTMLButtonElement>('[data-testid="ai-fab"]');
     expect(trigger).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Assistant"]')).toBeNull();
     await act(async () => trigger!.click());
-    expect(document.querySelector('dialog')).not.toBeNull();
+    expect(useEditorStore.getState().sheet).toBe('ai');
     await click('Find comfortable sofas');
     const spending = fetcher.mock.calls.find(([url]) => String(url).endsWith('/messages'))!;
     expect(JSON.parse(spending[1]!.body as string)).toMatchObject({ designId });
@@ -684,5 +690,66 @@ describe('photo and commerce chat', () => {
     expect(container.textContent).not.toContain('Second question');
     expect(container.querySelector('a[href="/configure/sofa"]')).toBeNull();
     await emit('done', { messageId: 'a1' }, true);
+  });
+});
+
+describe('embedded editor assistant', () => {
+  function Embedded() {
+    const [view, setView] = useState<'home' | 'chat'>('home');
+    return <>
+      <button onClick={() => setView('home')}>Back to Home</button>
+      <button onClick={() => setView('chat')}>Open existing chat</button>
+      <Assistant panel={{ view, onChat: () => setView('chat'), onHome: () => setView('home'),
+        home: ({ sendPrompt, disabled }) => <section data-testid="embedded-home"><h2>Room assistant home</h2><button disabled={disabled} onClick={() => sendPrompt('Find a chair')}>Home prompt</button></section>,
+        actions: <><button onClick={() => setView('chat')}>Design room</button><button>Rearrange room</button><button>Find products</button></>,
+      }} />
+    </>;
+  }
+  it('reuses one session and spending request across Home, Chat and back navigation', async () => {
+    await mount(<Embedded />);
+    expect(container.querySelector('header')).toBeNull();
+    expect(container.querySelector('[data-testid="embedded-home"]')).not.toBeNull();
+    await click('Home prompt');
+    expect(container.querySelector('[data-testid="embedded-home"]')).toBeNull();
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
+    await emit('delta', { text: 'Existing streamed answer' });
+    await emit('done', { messageId: 'a1' }, true);
+    await click('Back to Home');
+    expect(container.querySelector('[data-testid="embedded-home"]')).not.toBeNull();
+    await click('Open existing chat');
+    expect(container.textContent).toContain('Existing streamed answer');
+    expect(document.activeElement).toBe(container.querySelector('textarea'));
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/config'))).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
+    await click('New chat');
+    expect(container.querySelector('[data-testid="embedded-home"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('Existing streamed answer');
+  });
+  it('adds the three Home actions to the existing consent-based photo menu and closes it with Escape', async () => {
+    await mount(<Embedded />);
+    const summary = container.querySelector<HTMLElement>('summary[aria-controls="assistant-actions-menu"]')!;
+    const menu = summary.parentElement as HTMLDetailsElement;
+    await act(async () => summary.click());
+    expect(menu.open).toBe(true);
+    expect(menu.textContent).toContain('Design room');
+    expect(menu.textContent).toContain('Rearrange room');
+    expect(menu.textContent).toContain('Find products');
+    const photo = menu.querySelectorAll('button')[3]!;
+    await act(async () => photo.click());
+    expect(menu.open).toBe(false);
+    expect(container.querySelector<HTMLElement>('#assistant-photo')?.hidden).toBe(false);
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    const consent = container.querySelector<HTMLInputElement>('#assistant-photo input[type="checkbox"]')!;
+    await act(async () => consent.click());
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
+    await act(async () => summary.click());
+    await act(async () => photo.click());
+    expect(container.querySelector<HTMLElement>('#assistant-photo')?.hidden).toBe(true);
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    await act(async () => summary.click());
+    await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
   });
 });

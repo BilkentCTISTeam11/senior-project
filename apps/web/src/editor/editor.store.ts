@@ -1,6 +1,7 @@
 import { capturedYawToGlbFront } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
+import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import {
   type AnchorType,
   type Composition,
@@ -3382,7 +3383,8 @@ const state: EditorState = {
           }
         : s,
     ),
-  openSheet: (sheet, options) =>
+  openSheet: (sheet, options) => {
+    if (sheet === 'ai' && !get().readOnly) useAiPanelStore.getState().show('proposal');
     set((s) => {
       // While a proposal is pending or under review only the AI panel and the cost summary may open.
       if (s.aiPhase !== 'idle' && sheet !== null && sheet !== 'ai' && sheet !== 'cost') return s;
@@ -3409,7 +3411,8 @@ const state: EditorState = {
         ...(sheet === 'wall' ? { wallTarget: 'all' as const } : {}),
         ...shellTargets(sheet, shell),
       };
-    }),
+    });
+  },
   selectShell: (selection) =>
     set((s) => ({
       ...(selection ? selectionPatch({ shell: selection }) : { selectedShell: null }),

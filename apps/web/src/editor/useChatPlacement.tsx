@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { useAuthStore } from '../auth/auth.store';
 import { useAiStore } from './ai/ai.store';
 import { useEditorStore } from './editor.store';
+import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import { fetchProductsBatch } from './editor.api';
 
 const context = { designId: z.string().uuid(), userId: z.string().min(1) };
@@ -21,6 +22,8 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
   const navigate = useNavigate();
   const { t } = useTranslation();
   const userId = useAuthStore((s) => s.principal?.id);
+  const panelIntent = useAiPanelStore((s) => s.intent);
+  const sheet = useEditorStore((s) => s.sheet);
   const consumed = useRef<string | null>(null);
   const mounted = useRef(false);
   const active = useRef<AbortController | null>(null);
@@ -31,7 +34,12 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const nextScope = `${userId ?? ''}:${designId ?? ''}`;
     if (scope.current !== nextScope) { scope.current = nextScope; queueMicrotask(() => { if (mounted.current) setBlocked(null); }); }
     mounted.current = true;
-    return () => { mounted.current = false; active.current?.abort(); pending.current = null; };
+    return () => {
+      mounted.current = false; active.current?.abort(); pending.current = null;
+      const panel = useAiPanelStore.getState();
+      if (panel.intent && panel.intent.value.designId === designId && panel.intent.value.userId === userId) panel.clearPlacement(panel.intent.id);
+      if (panel.blockedPlacement && panel.blockedPlacement.designId === designId && panel.blockedPlacement.userId === userId) panel.setBlockedPlacement(null);
+    };
   }, [designId, userId]);
 
   const valid = (intent: Intent) => mounted.current && scope.current === `${intent.userId}:${intent.designId}` && editable && useAuthStore.getState().principal?.id === intent.userId
@@ -41,7 +49,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     const ai = useAiStore.getState();
     return ai.phase === 'pending' || ai.phase === 'review' || Boolean(ai.resume) || ai.resumeBlocked || useEditorStore.getState().aiPhase !== 'idle' && ai.phase !== 'error' && ai.phase !== 'applied';
   };
-  const block = (intent: Intent) => { useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); };
+  const block = (intent: Intent) => { useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); useAiPanelStore.getState().setBlockedPlacement(intent); };
   async function execute(intent: Intent) {
     if (!valid(intent)) return;
     active.current?.abort();
@@ -50,7 +58,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     if (ai.phase === 'error' && ai.error?.klass.kind === 'definitive' && ai.error.klass.action !== 'retry' && ai.error.klass.action !== 'renew') ai.refreshResume();
     const editor = useEditorStore.getState();
     if (unresolved()) { block(intent); return; }
-    pending.current = null; setBlocked(null);
+    pending.current = null; setBlocked(null); useAiPanelStore.getState().setBlockedPlacement(null);
     if (ai.phase === 'error' || ai.phase === 'applied') ai.reset();
     if (intent.kind === 'replace') {
       if (!editor.scene?.items.some((item) => item.id === intent.itemId)) { notice('assistant.design.itemMissing'); return; }
@@ -83,6 +91,14 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     }
   }
   useEffect(() => {
+    if (!panelIntent || !editable) return;
+    const parsed = intentSchema.safeParse(panelIntent.value);
+    useAiPanelStore.getState().clearPlacement(panelIntent.id);
+    if (parsed.success) queueMicrotask(() => { if (valid(parsed.data)) void execute(parsed.data); });
+    // Same confirmed-intent executor as route handoff; the queue is cleared before execution to prevent replay.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelIntent, editable, designId, userId]);
+  useEffect(() => {
     const state = location.state as Record<string, unknown> | null;
     if (!state || !Object.hasOwn(state, 'chatPlacement') || !editable || consumed.current === location.key) return;
     consumed.current = location.key;
@@ -94,7 +110,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
     // Navigation is consumed once. Executing the queued confirmation rechecks the live identity/editor scope.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designId, editable, location, navigate, userId]);
-  if (!blocked || blocked.userId !== userId || blocked.designId !== designId) return null;
+  if (sheet === 'ai' || !blocked || blocked.userId !== userId || blocked.designId !== designId) return null;
   return createPortal(
     <div role="status" data-testid="chat-placement-blocked" className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-lg space-y-2 rounded-xl border border-ink-200 bg-white p-4 text-ink-950 shadow-lg">
       <p>{t('assistant.design.blocked')}</p>
@@ -106,7 +122,7 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
         }}>{t('assistant.design.showPrevious')}</button>
         <button type="button" className="min-h-11 rounded-lg border px-3 text-sm underline" onClick={() => {
           const intent = pending.current; if (!intent || !valid(intent)) return;
-          pending.current = null; setBlocked(null);
+          pending.current = null; setBlocked(null); useAiPanelStore.getState().setBlockedPlacement(null);
           const ai = useAiStore.getState(); ai.discardResume(); ai.discard();
           void execute(intent);
         }}>{t('assistant.design.discardAndStart')}</button>

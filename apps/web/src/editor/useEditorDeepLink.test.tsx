@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import type * as ReactI18next from 'react-i18next';
+import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import { useEditorStore } from './editor.store';
 import { useEditorDeepLink } from './useEditorDeepLink';
 import { RoomSheet } from './sheets/StyleSheets';
@@ -157,4 +158,13 @@ it('focused opening scrolls its marked card into view and has a distinct plan ou
     'true',
   );
   expect(host.querySelector('[data-testid="opening-plan"] line[stroke-dasharray]')).not.toBeNull();
+});
+
+it('opens the unified proposal view for panel=ai and consumes the deep link once', () => {
+  useAiPanelStore.getState().show('home');
+  mount('panel=ai&keep=1');
+  act(() => setLoaded(true));
+  expect(useEditorStore.getState().sheet).toBe('ai');
+  expect(useAiPanelStore.getState().view).toBe('proposal');
+  expect(search).toBe('?keep=1');
 });
