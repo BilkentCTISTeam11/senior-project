@@ -623,12 +623,12 @@ describe('openModularSheet and closeModularSheet housekeeping', () => {
   });
 
   it('drops a saved camera pose on close when no 3D rig will consume it (plan view)', () => {
-    useEditorStore.setState({ cameraMode: 'FLOOR_PLAN', modularCameraPose: { position: [1, 2, 3], target: [0, 0, 0] } });
+    useEditorStore.setState({ cameraMode: 'FLOOR_PLAN', pendingCameraPose: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     state().openModularSheet({ mode: 'new', systemSlug: 'bagley' });
     state().closeModularSheet();
-    expect(state().modularCameraPose).toBeNull();
-    useEditorStore.setState({ cameraMode: 'ORBIT', modularCameraPose: { position: [1, 2, 3], target: [0, 0, 0] } });
+    expect(state().pendingCameraPose).toBeNull();
+    useEditorStore.setState({ cameraMode: 'ORBIT', pendingCameraPose: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     state().closeModularSheet();
-    expect(state().modularCameraPose).not.toBeNull();
+    expect(state().pendingCameraPose).not.toBeNull();
   });
 });

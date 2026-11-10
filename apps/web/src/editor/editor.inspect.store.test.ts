@@ -1,0 +1,400 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlacedItem } from '@keyif/scene-schema';
+import { installInspectReconciler, useEditorStore, type PendingCameraPose } from './editor.store';
+import { state } from './recessTestKit';
+import { chair, loadGroup, storedGroup } from './modularStore.fixtures';
+
+/**
+ * INS-00 INS-2 (store): the inspect state, its enter/exit actions and the single reconciler of section 3.4. One loose
+ * chair (`c0`), one loose lamp (`c1`) and the stored three-module group `c1`-composition (members m0..m2).
+ */
+const loose = (id: string, x: number): PlacedItem => ({
+  id, productId: 'chair', variantId: null, assetVersion: 1, position: { x, y: 0, z: 4 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+});
+const RETURN: PendingCameraPose = { position: [4, 3, 5], target: [1, 0.5, 1], fov: 50 };
+
+function load(): void {
+  const stored = storedGroup();
+  loadGroup({ ...stored.scene, items: [...stored.scene.items, loose('c0', 1), loose('c1', 2.5)] });
+  state().select('c0');
+}
+const enter = (id = 'c0') => state().enterInspect(id);
+const inspecting = () => state().inspect !== null;
+/** A change the reconciler must react to, applied the way the app applies it (a plain store write). */
+const write = (patch: Partial<ReturnType<typeof state>>) => useEditorStore.setState(patch);
+
+beforeEach(() => {
+  load();
+});
+
+describe('enterInspect', () => {
+  it('starts on the selected item, switches to ORBIT and remembers the mode it left', () => {
+    write({ cameraMode: 'DOLLHOUSE' });
+    expect(enter()).toBe(true);
+    expect(state().inspect).toEqual({ itemId: 'c0', kind: 'item', compositionId: null, returnPose: null, returnMode: 'DOLLHOUSE', switched: false });
+    expect(state().cameraMode).toBe('ORBIT');
+  });
+
+  it('is switched at once when the mode already was ORBIT', () => {
+    enter();
+    expect(state().inspect).toMatchObject({ returnMode: 'ORBIT', switched: true });
+  });
+
+  it('takes a whole composition for a modular member', () => {
+    state().select('m1');
+    expect(enter('m1')).toBe(true);
+    expect(state().inspect).toMatchObject({ itemId: 'm1', kind: 'composition', compositionId: 'c1' });
+  });
+
+  it.each(['TOP_DOWN', 'WALKTHROUGH', 'FLOOR_PLAN'] as const)('is refused in %s', (cameraMode) => {
+    write({ cameraMode });
+    expect(enter()).toBe(false);
+    expect(inspecting()).toBe(false);
+    expect(state().cameraMode).toBe(cameraMode);
+  });
+
+  it.each(['ORBIT', 'DOLLHOUSE', 'TOP_3D', 'ELEVATION'] as const)('is allowed from %s', (cameraMode) => {
+    write({ cameraMode });
+    expect(enter()).toBe(true);
+  });
+
+  it('is refused for a viewer', () => {
+    write({ readOnly: true });
+    expect(enter()).toBe(false);
+    expect(inspecting()).toBe(false);
+  });
+
+  it('is refused while aiPhase is not idle', () => {
+    write({ aiPhase: 'pending' });
+    expect(enter()).toBe(false);
+    write({ aiPhase: 'review' });
+    expect(enter()).toBe(false);
+  });
+
+  it('is refused for an unselected or missing item, a modular sheet, other sheets and the picks', () => {
+    expect(enter('c1')).toBe(false);
+    expect(enter('nope')).toBe(false);
+    write({ sheet: 'lighting' });
+    expect(enter()).toBe(false);
+    write({ sheet: null, wallPick: true });
+    expect(enter()).toBe(false);
+    write({ wallPick: false, modularSheet: { mode: 'new', systemSlug: 'bagley' } });
+    expect(enter()).toBe(false);
+  });
+
+  it('accepts the variant sheet, and the catalogue only as the replace of that item', () => {
+    write({ sheet: 'variant' });
+    expect(enter()).toBe(true);
+    state().exitInspect();
+    write({ sheet: 'catalog', replaceTarget: null });
+    expect(enter()).toBe(false);
+    write({ sheet: 'catalog', replaceTarget: { kind: 'item', id: 'c1' } });
+    expect(enter()).toBe(false);
+    write({ sheet: 'catalog', replaceTarget: { kind: 'item', id: 'c0' } });
+    expect(enter()).toBe(true);
+  });
+});
+
+describe('exitInspect', () => {
+  it('clears inspect and restores the saved mode and pose for another mode', () => {
+    write({ cameraMode: 'TOP_3D' });
+    enter();
+    state().setInspectReturnPose(RETURN);
+    state().exitInspect();
+    expect(state().inspect).toBeNull();
+    expect(state().cameraMode).toBe('TOP_3D');
+    expect(state().pendingCameraPose).toEqual(RETURN);
+  });
+
+  it('leaves the pose to the rig when the mode was ORBIT already (no pending pose)', () => {
+    enter();
+    state().setInspectReturnPose(RETURN);
+    state().exitInspect();
+    expect(state().inspect).toBeNull();
+    expect(state().cameraMode).toBe('ORBIT');
+    expect(state().pendingCameraPose).toBeNull();
+  });
+
+  it('without a return pose (before INS-3) just restores the mode', () => {
+    write({ cameraMode: 'DOLLHOUSE' });
+    enter();
+    state().exitInspect();
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+    expect(state().pendingCameraPose).toBeNull();
+  });
+
+  it('is wrapped by the editing guard (a no-op for a read-only editor), so the AI exit goes through the reconciler (R4)', () => {
+    enter();
+    useEditorStore.setState({ readOnly: true });
+    state().exitInspect();
+    expect(inspecting()).toBe(true);
+    useEditorStore.setState({ readOnly: false });
+    state().setAiPhase('pending');
+    expect(inspecting()).toBe(false);
+  });
+});
+
+describe('the reconciler clears inspect on every trigger of 3.4', () => {
+  beforeEach(() => {
+    enter();
+  });
+
+  it('item removed: delete', () => {
+    state().removeItem('c0');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('item removed: undo of its placement and redo', () => {
+    // Place a new chair, inspect it, undo the placement (it is gone), redo (it is back, inspect stays gone).
+    state().exitInspect();
+    const added = state().addItem(chair, { x: 4.5, z: 1 });
+    expect(added.ok).toBe(true);
+    const id = (added as { ok: true; value: string }).value;
+    state().select(id);
+    expect(enter(id)).toBe(true);
+    state().undo();
+    expect(inspecting()).toBe(false);
+    expect(enter(id)).toBe(false);
+    state().redo();
+    expect(inspecting()).toBe(false);
+  });
+
+  it('item removed: a redo that removes it', () => {
+    state().removeItem('c1');
+    state().undo();
+    state().select('c1');
+    expect(enter('c1')).toBe(true);
+    state().redo();
+    expect(inspecting()).toBe(false);
+  });
+
+  it('design or room switch', () => {
+    const stored = storedGroup();
+    state().load({
+      designId: 'd2', roomId: 'r2', name: 'D2', version: 1, room: state().room!, scene: { ...stored.scene, items: [loose('x', 1)] }, products: Object.values(state().products),
+    } as never);
+    expect(inspecting()).toBe(false);
+  });
+
+  it('selection change and duplicate (the selection moves to the copy)', () => {
+    state().select('c1');
+    expect(inspecting()).toBe(false);
+    state().select('c0');
+    expect(enter()).toBe(true);
+    const copy = state().duplicateItem('c0');
+    expect(copy.ok).toBe(true);
+    expect(inspecting()).toBe(false);
+  });
+
+  it('deselect', () => {
+    state().select(null);
+    expect(inspecting()).toBe(false);
+  });
+
+  it('walkthrough', () => {
+    state().enterWalkthrough();
+    expect(inspecting()).toBe(false);
+    // The walkthrough the user chose wins: no mode restore over it.
+    expect(state().cameraMode).toBe('WALKTHROUGH');
+  });
+
+  it('a sheet outside the allow-list', () => {
+    state().openSheet('lighting');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('the catalogue for a different replaceTarget, but not for a replace of the inspected item', () => {
+    state().startReplace('c1');
+    expect(inspecting()).toBe(false);
+    state().openSheet(null);
+    state().select('c0');
+    expect(enter()).toBe(true);
+    state().startReplace('c0');
+    expect(inspecting()).toBe(true);
+    state().openSheet('lighting');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('allow-listed sheets do not exit: none and variant', () => {
+    state().openSheet('variant');
+    expect(inspecting()).toBe(true);
+    state().openSheet(null);
+    expect(inspecting()).toBe(true);
+  });
+
+  it('aiPhase change clears even though the editing guard blocks editing actions', () => {
+    state().setAiPhase('pending');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('a wall pick and a surface pick', () => {
+    write({ wallPick: true });
+    expect(inspecting()).toBe(false);
+    enter();
+    expect(inspecting()).toBe(false); // refused while the pick runs
+    write({ wallPick: false });
+    expect(enter()).toBe(true);
+    write({ surfacePick: { guest: loose('g', 1) } as never });
+    expect(inspecting()).toBe(false);
+  });
+
+  it('a user mode change after the switch landed clears, and the new mode wins', () => {
+    write({ cameraMode: 'DOLLHOUSE' });
+    state().exitInspect();
+    enter();
+    state().markInspectSwitched();
+    state().setInspectReturnPose(RETURN);
+    state().setCameraMode('TOP_3D');
+    expect(inspecting()).toBe(false);
+    expect(state().cameraMode).toBe('TOP_3D');
+    expect(state().pendingCameraPose).toBeNull();
+  });
+
+  it('the inspect-owned switch to ORBIT does not exit, and a mode change before it landed is not read as one', () => {
+    state().exitInspect();
+    write({ cameraMode: 'ELEVATION' });
+    enter();
+    expect(state().inspect).toMatchObject({ switched: false, returnMode: 'ELEVATION' });
+    expect(inspecting()).toBe(true);
+    state().markInspectSwitched();
+    expect(state().inspect!.switched).toBe(true);
+    expect(inspecting()).toBe(true);
+  });
+
+  it('restores the saved mode and pose when a trigger ends inspect from ORBIT', () => {
+    state().exitInspect();
+    write({ cameraMode: 'DOLLHOUSE' });
+    enter();
+    state().setInspectReturnPose(RETURN);
+    state().select('c1');
+    expect(inspecting()).toBe(false);
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+    expect(state().pendingCameraPose).toEqual(RETURN);
+  });
+});
+
+describe('what inspect never touches', () => {
+  it('sets no dirty flag and adds no undo entry across enter, a toolbar rotation and exit', () => {
+    const before = { dirty: state().dirty, past: state().past.length, future: state().future.length, scene: state().scene };
+    state().enterInspect('c0');
+    state().exitInspect();
+    expect(state().dirty).toBe(before.dirty);
+    expect(state().past.length).toBe(before.past);
+    expect(state().future.length).toBe(before.future);
+    expect(state().scene).toBe(before.scene);
+  });
+
+  it('the reconciler clearing does not dirty the design either', () => {
+    state().enterInspect('c0');
+    state().select('c1');
+    expect(state().dirty).toBe(false);
+    expect(state().past.length).toBe(0);
+  });
+});
+
+describe('composition inspect', () => {
+  beforeEach(() => {
+    state().select('m1');
+    enter('m1');
+  });
+
+  it('ends when another member (not the tapped one) is selected', () => {
+    state().select('m2');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('ends when the group is removed', () => {
+    state().removeComposition('c1');
+    expect(inspecting()).toBe(false);
+  });
+
+  it('ends when the group is dissolved', () => {
+    state().ungroupComposition('c1');
+    expect(inspecting()).toBe(false);
+  });
+});
+
+describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
+  const open = () => state().openModularSheet({ mode: 'reconfigure', compositionId: 'c1' });
+  /** What the rig's modular subscriber does (CameraRig): saves the live pose when the sheet opens, unless it opened from inspect. */
+  const rigLike = (live: PendingCameraPose) => (s: ReturnType<typeof state>, previous: ReturnType<typeof state>) => {
+    if (!s.modularSheet || previous.modularSheet) return;
+    if (s.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
+    if (previous.inspect) return;
+    s.setPendingCameraPose(live);
+  };
+  const LIVE: PendingCameraPose = { position: [9, 9, 9], target: [0, 0, 0], fov: 50 };
+
+  function prepare() {
+    useEditorStore.setState({ modularEnabled: true });
+    write({ cameraMode: 'DOLLHOUSE' });
+    state().select('m1');
+    enter('m1');
+    state().markInspectSwitched();
+    state().setInspectReturnPose(RETURN);
+  }
+
+  it('hands back the pre-inspect pose and mode in the same set', () => {
+    prepare();
+    expect(open()).toBe(true);
+    expect(state().inspect).toBeNull();
+    expect(state().modularSheet).not.toBeNull();
+    expect(state().pendingCameraPose).toEqual(RETURN);
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+  });
+
+  it.each(['rig subscribes before the reconciler', 'rig subscribes after the reconciler'])('%s: the pose is the pre-inspect pose', (order) => {
+    // A fresh reconciler beside the module's own, so the order against the rig-like subscriber can be chosen.
+    const unsubscribers: (() => void)[] = [];
+    const rig = vi.fn(rigLike(LIVE));
+    if (order.includes('before')) {
+      unsubscribers.push(useEditorStore.subscribe(rig));
+      unsubscribers.push(installInspectReconciler(useEditorStore));
+    } else {
+      unsubscribers.push(installInspectReconciler(useEditorStore));
+      unsubscribers.push(useEditorStore.subscribe(rig));
+    }
+    try {
+      prepare();
+      rig.mockClear();
+      expect(open()).toBe(true);
+      expect(state().pendingCameraPose).toEqual(RETURN);
+      expect(state().pendingCameraPose).not.toEqual(LIVE);
+      expect(state().cameraMode).toBe('DOLLHOUSE');
+      expect(state().inspect).toBeNull();
+    } finally {
+      unsubscribers.forEach((u) => u());
+    }
+  });
+
+  it('without inspect the rig-like subscriber still saves the live pose', () => {
+    useEditorStore.setState({ modularEnabled: true });
+    const unsubscribe = useEditorStore.subscribe(rigLike(LIVE));
+    try {
+      state().select('m1');
+      open();
+      expect(state().pendingCameraPose).toEqual(LIVE);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('a modular sheet set by a plain write (not openModularSheet) is still a trigger', () => {
+    prepare();
+    write({ modularSheet: { mode: 'new', systemSlug: 'bagley' } });
+    expect(inspecting()).toBe(false);
+    expect(state().cameraMode).toBe('DOLLHOUSE');
+  });
+
+  it('closeModularSheet keeps its drop rule for the plan view and the walkthrough', () => {
+    useEditorStore.setState({ cameraMode: 'FLOOR_PLAN', pendingCameraPose: RETURN });
+    state().closeModularSheet();
+    expect(state().pendingCameraPose).toBeNull();
+    useEditorStore.setState({ cameraMode: 'WALKTHROUGH', pendingCameraPose: RETURN });
+    state().closeModularSheet();
+    expect(state().pendingCameraPose).toBeNull();
+    useEditorStore.setState({ cameraMode: 'ORBIT', pendingCameraPose: RETURN });
+    state().closeModularSheet();
+    expect(state().pendingCameraPose).toEqual(RETURN);
+  });
+});

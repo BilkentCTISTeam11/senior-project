@@ -37,7 +37,7 @@ const pose = () => {
 beforeEach(() => {
   mocks.camera = new PerspectiveCamera();
   mocks.controls = { target: new Vector3(), update: vi.fn(), enabled: true, enableDamping: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  useEditorStore.setState({ modularSheet: null, modularCameraPose: null, cameraRequest: null });
+  useEditorStore.setState({ modularSheet: null, pendingCameraPose: null, cameraRequest: null });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -55,7 +55,7 @@ describe('camera pose across the configurator sheet', () => {
     (mocks.controls as { target: Vector3 }).target.set(1, 0.5, 1);
     const orbited = pose();
     act(() => void useEditorStore.setState({ modularSheet: { mode: 'new', systemSlug: 'bagley' } }));
-    expect(useEditorStore.getState().modularCameraPose).toEqual(orbited);
+    expect(useEditorStore.getState().pendingCameraPose).toEqual({ ...orbited, fov: 50 });
     // The Viewport goes; a new rig starts from the default frame unless a pose is waiting.
     act(() => root.unmount());
     root = createRoot(host);
@@ -64,7 +64,7 @@ describe('camera pose across the configurator sheet', () => {
     act(() => void useEditorStore.setState({ modularSheet: null }));
     mount();
     expect(pose()).toEqual(orbited);
-    expect(useEditorStore.getState().modularCameraPose).toBeNull();
+    expect(useEditorStore.getState().pendingCameraPose).toBeNull();
   });
 
   it('never saves the walkthrough eye pose: the orbit camera is framed afresh after the sheet', () => {
@@ -72,7 +72,7 @@ describe('camera pose across the configurator sheet', () => {
     mount();
     (mocks.camera as PerspectiveCamera).position.set(0.5, 1.6, 0.5);
     act(() => void useEditorStore.setState({ cameraMode: 'ORBIT', modularSheet: { mode: 'new', systemSlug: 'bagley' } }));
-    expect(useEditorStore.getState().modularCameraPose).toBeNull();
+    expect(useEditorStore.getState().pendingCameraPose).toBeNull();
     act(() => root.unmount());
     root = createRoot(host);
     act(() => void useEditorStore.setState({ modularSheet: null }));

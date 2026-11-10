@@ -254,10 +254,29 @@ export type ModularSheetRequest =
   | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft }
   | { mode: 'reconfigure'; compositionId: string };
 
-/** The camera pose saved while the configurator holds the only WebGL canvas (restored when it closes). */
-export interface ModularCameraPose {
+/**
+ * R3 (INS-00): the one camera pose waiting for a consumer. It is the pose saved while the configurator holds the only
+ * WebGL canvas (a rig mount restores it instantly), and the pose inspect mode leaves behind (the camera-mode effect of
+ * the rig flies to it instead of a reset frame).
+ */
+export interface PendingCameraPose {
   position: [number, number, number];
   target: [number, number, number];
+  fov: number;
+}
+
+/**
+ * INS-00 inspect mode (view only; never persisted, never dirty, never in the undo stack). `itemId` is the selected item,
+ * for a modular composition the tapped member (`compositionId` then names the group). `returnPose` is written by the rig
+ * when it enters (INS-3), `null` until then. `switched` is set once the inspect-owned switch to ORBIT has landed.
+ */
+export interface InspectState {
+  itemId: string;
+  kind: 'item' | 'composition';
+  compositionId: string | null;
+  returnPose: PendingCameraPose | null;
+  returnMode: CameraMode;
+  switched: boolean;
 }
 
 /** A group operation's outcome. `guests` is set when the refusal is `CONFIRM_GUESTS`: how many other items would go. */
@@ -346,8 +365,10 @@ export interface EditorState {
   selectedCompositionId: string | null;
   /** The open configurator sheet. While set, editor shortcuts are suspended and the viewport unmounts (EditorShell). */
   modularSheet: ModularSheetRequest | null;
-  /** The camera pose saved before the viewport unmounts for the configurator. */
-  modularCameraPose: ModularCameraPose | null;
+  /** R3: the camera pose waiting for a consumer: the configurator's saved pose, or the pose inspect mode returns to. */
+  pendingCameraPose: PendingCameraPose | null;
+  /** INS-00: the product inspect mode, or null. See `InspectState`, `enterInspect`, `exitInspect` and the reconciler. */
+  inspect: InspectState | null;
   selectedId: string | null;
   selectedCapturedId: string | null;
   /**
@@ -815,7 +836,19 @@ export interface EditorState {
    */
   openModularSheet: (request: ModularSheetRequest) => boolean;
   closeModularSheet: () => void;
-  setModularCameraPose: (pose: ModularCameraPose | null) => void;
+  setPendingCameraPose: (pose: PendingCameraPose | null) => void;
+  /**
+   * INS-00 §3.1: starts inspecting the selected item (or its composition). Refused (false) for a viewer or during an AI
+   * phase (the editing guard), for TOP_DOWN, FLOOR_PLAN and WALKTHROUGH, for an unselected or missing item, and in any
+   * state the reconciler would clear at once. Switches the camera mode to ORBIT, remembering the mode it left.
+   */
+  enterInspect: (itemId: string) => boolean;
+  /** Ends inspect (the × pill, Esc, back). A no-op during an AI phase: the reconciler clears then (R4). */
+  exitInspect: () => void;
+  /** The rig records the live pose it left, on enter (INS-3). */
+  setInspectReturnPose: (pose: PendingCameraPose | null) => void;
+  /** The rig reports that the inspect-owned switch to ORBIT has landed (INS-3). */
+  markInspectSwitched: () => void;
   /**
    * "Odaya yerleştir": mints ids, pins the system revision, finds a free spot, clamps, lays out and commits once. Any local
    * catalogue BLOCK refuses before the quota check; the group counts as one placement; at most 4 groups and 8 modules.
@@ -2836,6 +2869,61 @@ function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boo
   return (...args: never[]) => readOnly() ? fallback : action(...args);
 }
 
+/**
+ * INS-00 §3.4: why the inspect state must end, or null while it holds. One pure function for the reconciler and for
+ * `enterInspect` (which refuses whatever would be cleared at once). The camera-mode trigger only counts once the
+ * inspect-owned switch to ORBIT has landed (`switched`), so the switch itself is not a user's mode change (R4).
+ */
+export function inspectExitReason(
+  s: Pick<EditorState, 'scene' | 'selectedId' | 'selectedCompositionId' | 'cameraMode' | 'modularSheet' | 'sheet' | 'replaceTarget' | 'aiPhase' | 'wallPick' | 'surfacePick'>,
+  inspect: InspectState,
+): string | null {
+  if (!s.scene?.items.some((item) => item.id === inspect.itemId)) return 'item-missing';
+  if (inspect.compositionId !== null && !(s.scene.compositions ?? []).some((c) => c.id === inspect.compositionId)) return 'composition-missing';
+  if (s.selectedId !== inspect.itemId) return 'selection';
+  if (inspect.compositionId !== null && s.selectedCompositionId !== inspect.compositionId) return 'selection';
+  if (s.cameraMode === 'WALKTHROUGH') return 'walkthrough';
+  if (s.modularSheet) return 'modular-sheet';
+  const sheetAllowed =
+    s.sheet === null || s.sheet === 'variant' || (s.sheet === 'catalog' && s.replaceTarget?.kind === 'item' && s.replaceTarget.id === inspect.itemId);
+  if (!sheetAllowed) return 'sheet';
+  if (s.aiPhase !== 'idle') return 'ai-phase';
+  if (s.wallPick || s.surfacePick) return 'pick';
+  if (inspect.switched && s.cameraMode !== 'ORBIT') return 'camera-mode';
+  return null;
+}
+
+/**
+ * The state change that ends inspect: it clears `inspect` and puts the camera mode back, but only while the mode still is
+ * the inspect-owned ORBIT (a mode the user chose since wins). The pose it returns to waits in `pendingCameraPose` for the
+ * rig (R3): when the mode is restored, or when `handOffPose` is set for the configurator's return (§3.4a). The rig's own
+ * fly-back for a same-mode exit is INS-3. Pure; applied with a raw `set` by the reconciler (R4).
+ */
+function inspectClearPatch(
+  s: Pick<EditorState, 'cameraMode'>,
+  inspect: InspectState,
+  handOffPose = false,
+): Pick<EditorState, 'inspect'> & Partial<Pick<EditorState, 'cameraMode' | 'pendingCameraPose'>> {
+  const restoreMode = s.cameraMode === 'ORBIT' && inspect.returnMode !== 'ORBIT';
+  return {
+    inspect: null,
+    ...(restoreMode ? { cameraMode: inspect.returnMode } : {}),
+    ...(inspect.returnPose && (restoreMode || handOffPose) ? { pendingCameraPose: inspect.returnPose } : {}),
+  };
+}
+
+/**
+ * INS-00 §3.4 / R4: the single reconciler. A store subscriber that clears `inspect` with a raw `setState`, not through
+ * `exitInspect` (that one is wrapped by the editing guard and does nothing during an AI phase, which is exactly when the
+ * exit must happen). Exported so the tests can subscribe it before or after another subscriber.
+ */
+export function installInspectReconciler(store: Pick<typeof useEditorStore, 'subscribe' | 'setState'>): () => void {
+  return store.subscribe((state) => {
+    const inspect = state.inspect;
+    if (inspect && inspectExitReason(state, inspect) !== null) store.setState(inspectClearPatch(state, inspect));
+  });
+}
+
 export const useEditorStore = create<EditorState>()((set, get) => {
 const state: EditorState = {
   readOnly: false,
@@ -3015,7 +3103,8 @@ const state: EditorState = {
   modularEnabled: false,
   selectedCompositionId: null,
   modularSheet: null,
-  modularCameraPose: null,
+  pendingCameraPose: null,
+  inspect: null,
   selectedId: null,
   selectedCapturedId: null,
   selectedShell: null,
@@ -3181,7 +3270,8 @@ const state: EditorState = {
       modularBaseline,
       modularEnabled,
       modularSheet: null,
-      modularCameraPose: null,
+      pendingCameraPose: null,
+      inspect: null,
       ...selectionPatch(null),
       hoveredShell: null,
       openingRemoveRequest: null,
@@ -5285,7 +5375,12 @@ const state: EditorState = {
     if (s.draftOpeningId) get().cancelOpeningDraft();
     if (s.structureMove) get().finishStructureMove();
     if (s.cameraMode === 'WALKTHROUGH') get().exitWalkthrough();
+    // INS-00 §3.4a (R3 option b): the configurator hands back the pose from before inspect, and the camera mode comes back,
+    // in the same `set` as the sheet, so the rig's modular subscriber (it skips when `previous.inspect` was set) and the
+    // reconciler see a state with no inspect whatever order they run in.
+    const inspectExit = s.inspect ? inspectClearPatch(s, s.inspect, true) : {};
     set({
+      ...inspectExit,
       openingRemoveRequest: null,
       openingDeleteTarget: null,
       activeOpeningId: null,
@@ -5307,8 +5402,37 @@ const state: EditorState = {
   },
   // A saved camera pose waits for the 3D rig to mount again; with none to consume it (the plan view) it is dropped.
   closeModularSheet: () =>
-    set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { modularCameraPose: null } : {}) })),
-  setModularCameraPose: (modularCameraPose) => set({ modularCameraPose }),
+    set((s) => ({ modularSheet: null, ...(s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'WALKTHROUGH' ? { pendingCameraPose: null } : {}) })),
+  setPendingCameraPose: (pendingCameraPose) => set({ pendingCameraPose }),
+
+  // ───────────── INS-00: product inspect mode ─────────────
+  enterInspect: (itemId) => {
+    const s = get();
+    if (s.inspect?.itemId === itemId) return true;
+    const item = s.scene?.items.find((i) => i.id === itemId);
+    if (!item || s.cameraMode === 'TOP_DOWN' || s.cameraMode === 'FLOOR_PLAN') return false;
+    const composition = compositionOfItem(s.scene, itemId);
+    const next: InspectState = {
+      itemId,
+      kind: composition ? 'composition' : 'item',
+      compositionId: composition?.id ?? null,
+      returnPose: null,
+      returnMode: s.cameraMode,
+      // The mode effect of the rig must not read the switch itself as a user's mode change (R4): `switched` waits for it.
+      switched: s.cameraMode === 'ORBIT',
+    };
+    if (inspectExitReason(s, next) !== null) return false;
+    set({ inspect: next, cameraMode: 'ORBIT' });
+    return true;
+  },
+  exitInspect: () => {
+    const s = get();
+    if (s.inspect) set(inspectClearPatch(s, s.inspect));
+  },
+  setInspectReturnPose: (returnPose) =>
+    set((s) => (s.inspect ? { inspect: { ...s.inspect, returnPose } } : s)),
+  markInspectSwitched: () =>
+    set((s) => (s.inspect && !s.inspect.switched ? { inspect: { ...s.inspect, switched: true } } : s)),
 
   addComposition: (draft, system) => {
     const store = get();
@@ -5484,7 +5608,7 @@ const state: EditorState = {
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
     const fallback =
-      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
+      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
     const lockable = !AI_ACTIONS.has(name) && !AI_LOCK_EXEMPT.has(name);
     Object.assign(state, {
       [name]: guardEditing(action, () => get().readOnly || (lockable && get().aiPhase !== 'idle'), fallback),
@@ -5550,3 +5674,5 @@ function normalizeAngle(a: number): number {
 
 export const selectSelectedItem = (s: EditorState) =>
   s.scene?.items.find((i) => i.id === s.selectedId) ?? null;
+
+installInspectReconciler(useEditorStore);
