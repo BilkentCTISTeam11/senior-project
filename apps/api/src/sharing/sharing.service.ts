@@ -158,6 +158,7 @@ export class SharingService {
         customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+        curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
       },
     };
   }
@@ -227,6 +228,12 @@ export class SharingService {
         flag: this.config.get('ITEM_PARAMS_ENABLED'),
         uses: async () => needs.has('item-host-v1'),
         message: 'This design uses bound items, which are not available yet.',
+      },
+      // CV2-21: layered curtain rails.
+      'curtain-layers-v1': {
+        flag: this.config.get('CURTAIN_LAYERS_ENABLED'),
+        uses: async () => needs.has('curtain-layers-v1'),
+        message: 'This design uses layered curtain rails, which are not available yet.',
       },
     };
     for (const feature of SCENE_CAPABILITIES) {

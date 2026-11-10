@@ -51,6 +51,7 @@ import {
   recessFieldsOf,
   previousAnchorsOf,
   itemParamsBaselineOf,
+  changedRailLayers,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
   type PricedProduct,
@@ -133,6 +134,8 @@ export const SCENE_FEATURE_CHECKS = {
   // CV2-16e0a: `params` and `host` share the one flag and the one check (run once, see `assertFeatures`).
   'item-params-v1': 'assertItemParams',
   'item-host-v1': 'assertItemParams',
+  // CV2-21: layered curtain rails (new or changed layers need the flag; removal-only edits never do).
+  'curtain-layers-v1': 'assertCurtainLayers',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -212,7 +215,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean };
 }
 
 /**
@@ -257,6 +260,7 @@ export class DesignsService {
       customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+      curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
     };
   }
 
@@ -789,6 +793,24 @@ export class DesignsService {
       message: 'Resizing and binding items is not available yet.',
       details: { feature, flag: 'ITEM_PARAMS_ENABLED' },
     });
+  }
+
+  /**
+   * CV2-21 §3.1 (option a): a new or changed rail `layers` (compared by rail id with the stored scene) needs
+   * `CURTAIN_LAYERS_ENABLED`. Flag changes: a new rail with layers, layers on a rail that had none, a grown `layers`, a slot that
+   * newly names an item or a different one, a changed `open`. Not flag changes: unchanged stored layers, and every removal-only
+   * edit (clearing a slot's `itemId` or `open`, dropping a slot, removing `layers`, removing the rail), so a design with stored
+   * layers stays editable and cleanable with the flag off. Details carry the flag name as well as the capability key.
+   */
+  private assertCurtainLayers(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('CURTAIN_LAYERS_ENABLED')) return;
+    if (changedRailLayers(stored.curtainRails, scene.curtainRails)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Layered curtain rails are not available yet.',
+        details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+    }
   }
 
   /**
