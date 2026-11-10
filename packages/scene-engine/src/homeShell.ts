@@ -6,20 +6,23 @@ import { homeStairs, type HomeStair } from './homeStairs';
 import { offsetPolygon } from './offset';
 import {
   closeWithGaps,
+  convexHull,
   differenceMulti,
-  normalisePoly,
+    normalisePoly,
   offsetMulti,
+  offsetRing,
+  polyArea,
   unionMulti,
   type MultiPoly2,
 } from './offsetRing';
-import { ensureCounterClockwise } from './polygon';
+import { ensureCounterClockwise, signedArea } from './polygon';
 
 /**
  * P3-3e C2: the closed home as approximate massing (pure). Everything is in the home frame, metres, +Y up. NOT a survey:
  * the wall thickness is the engine constant `WALL_THICKNESS` and the roof is flat. Stage 1 of the overview draws the
  * shell on top of the baked rooms (`bakeHomeLevels`).
  *
- * Per level (ordered by `sortOrder`, levels without a drawable indoor room get no outline, cap or gaps):
+ * Per level (ordered by floor elevation, then `sortOrder`; levels without a drawable indoor room get no outline, cap or gaps):
  * - `outline`: union of the placed indoor room polygons, each grown by `WALL_THICKNESS` (the walls' outer faces);
  * - `closed`: the outline closed over gaps narrower than `2 * SHELL_CLOSE` with holes under `SHELL_MIN_HOLE_AREA` filled;
  * - `gaps = closed - outline`: prisms with side faces only on the closed boundary;
@@ -42,6 +45,14 @@ const UPPER_OVERLAP = 0.05;
 /** Above this the room counts as reaching into the next level (double height, split stair halls). */
 const TALL_MARGIN = 0.05;
 const GROUND_MARGIN = 3;
+/**
+ * Cap top faces sit this much above the wall tops they meet and the cap's edge faces this much outside the walls' outer
+ * face, so no two faces of the shell and the baked rooms are coplanar (no z-fighting, no renderer polygon offset needed).
+ * `capTopY` / `capBottomY` stay the logical heights; only the cap mesh is lifted.
+ */
+export const SHELL_CAP_LIFT = 0.003;
+/** Rooms with a footprint under this (m2) are left out of the shell (zero-area or collinear polygons). */
+const MIN_ROOM_AREA = 1e-4;
 
 const finite = (n: number) => Number.isFinite(n);
 export const isOutdoorSpace = (s: { kind: string; roomType: string | null }): boolean => s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR';
@@ -77,25 +88,74 @@ function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
   return { space: s, poly, grown: offsetPolygon(poly, WALL_THICKNESS), y0, top: y0 + s.room.ceilingHeight, outdoor: isOutdoorSpace(s) };
 }
 
+/** A zero-area or collinear footprint cannot carry a wall ring; the shell leaves such rooms out. */
+const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
+
 export interface LevelOutline {
-  /** Union of the grown room polygons (or the polygons themselves when even that union failed). */
+  /** Union of the grown room polygons (or the grown polygons as they are, possibly overlapping, when even that union failed). */
   outline: MultiPoly2;
   closed: MultiPoly2;
   gaps: MultiPoly2;
-  /** True when a clipping step threw and the grow-only outline (no closing, no gaps) is returned. */
+  /** True when a clipping step threw: the grow-only outline (no closing, no gaps), or after a failed union the biggest room as `closed`. */
   fallback: boolean;
 }
 
-function outlineOf(grown: readonly Vec2[][]): LevelOutline {
-  if (grown.length === 0) return { outline: [], closed: [], gaps: [], fallback: false };
-  const polys: MultiPoly2 = grown.map((g) => [g]); // one polygon (outer ring only) per room
+/** True when no two non-adjacent edges of the ring properly cross (O(n^2); the caller keeps n small). */
+function ringIsSimple(ring: readonly Vec2[]): boolean {
+  const n = ring.length;
+  const side = (a: Vec2, b: Vec2, c: Vec2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < n; i++) {
+    const p = ring[i]!, q = ring[(i + 1) % n]!;
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const r = ring[j]!, t = ring[(j + 1) % n]!;
+      if (side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * One room's floor polygon grown by the wall thickness, cleaned (a slot narrower than twice the thickness fills in). A room
+ * whose plain mitre offset is a simple ring with every edge still pointing the same way is used as it is (the common case,
+ * and far cheaper); anything else goes through `offsetRing`, which is exact for notches and necks.
+ */
+function grownRoom(poly: readonly Vec2[]): MultiPoly2 {
+  try {
+    if (poly.length <= 120) {
+      const mitre = offsetPolygon(poly, WALL_THICKNESS);
+      const n = poly.length;
+      const forward = poly.every((p, i) => {
+        const q = poly[(i + 1) % n]!, a = mitre[i]!, b = mitre[(i + 1) % n]!;
+        return (q[0] - p[0]) * (b[0] - a[0]) + (q[1] - p[1]) * (b[1] - a[1]) > 1e-9;
+      });
+      if (forward && ringIsSimple(mitre) && mitre.every((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]))) {
+        const clean = normalisePoly([mitre]);
+        if (clean.length > 0) return [clean];
+      }
+    }
+    return offsetRing(poly, WALL_THICKNESS);
+  } catch (e) {
+    shellWarn('room offset failed; the plain mitre offset is used', e);
+    return [normalisePoly([offsetPolygon(poly, WALL_THICKNESS)])].filter((p) => p.length > 0);
+  }
+}
+
+/** `polys`: the rooms' floor polygons in the home frame (indoor, placed). */
+function outlineOf(polys: readonly (readonly Vec2[])[]): LevelOutline {
+  if (polys.length === 0) return { outline: [], closed: [], gaps: [], fallback: false };
+  const parts = polys.map((p) => grownRoom(p)).filter((p) => p.length > 0);
+  if (parts.length === 0) return { outline: [], closed: [], gaps: [], fallback: false };
   let outline: MultiPoly2;
   try {
-    outline = unionMulti(polys.map((p) => [p]));
+    outline = unionMulti(parts);
   } catch (e) {
-    shellWarn('room union failed; the rooms are used as they are', e);
-    const raw = polys.map((p) => normalisePoly(p)).filter((p) => p.length > 0);
-    return { outline: raw, closed: raw, gaps: [], fallback: true };
+    // The rooms may overlap, so they cannot all be the closed outline (the cap would be drawn twice over the overlap):
+    // keep the biggest room as the closed outline and the rooms as they are as the outline. Marked `fallback`.
+    shellWarn('room union failed; the biggest room is the closed outline', e);
+    const raw = parts.flat();
+    const biggest = raw.reduce((a, b) => (polyArea(b) > polyArea(a) ? b : a));
+    return { outline: raw, closed: [biggest], gaps: [], fallback: true };
   }
   try {
     const { closed, gaps } = closeWithGaps(outline, SHELL_CLOSE + CLOSE_MARGIN, SHELL_MIN_HOLE_AREA);
@@ -110,10 +170,12 @@ function outlineOf(grown: readonly Vec2[][]): LevelOutline {
 export function levelOutline(input: Pick<DollhouseInput, 'levels' | 'spaces'>, levelId: string): LevelOutline {
   const level = input.levels.find((l) => l.id === levelId);
   if (!level || !finite(level.elevation)) return outlineOf([]);
-  const grown = input.spaces
+  const polys = input.spaces
     .filter((s) => s.levelId === levelId && isDollhouseDrawable(s, input.levels) && !isOutdoorSpace(s))
-    .map((s) => roomInfo(s, level.elevation).grown);
-  return outlineOf(grown);
+    .map((s) => roomInfo(s, level.elevation))
+    .filter(hasFootprint)
+    .map((r) => r.poly);
+  return outlineOf(polys);
 }
 
 // ───────────────────────────── mesh builder ─────────────────────────────
@@ -214,7 +276,11 @@ function boundaryIntervals(a: Vec2, b: Vec2, edges: readonly Edge[], tol: number
   if (len < 1e-6) return [];
   const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
   const out: [number, number][] = [];
+  const minX = Math.min(a[0], b[0]) - tol, maxX = Math.max(a[0], b[0]) + tol;
+  const minZ = Math.min(a[1], b[1]) - tol, maxZ = Math.max(a[1], b[1]) + tol;
   for (const [c, d] of edges) {
+    // Bounding-box prefilter: an edge within `tol` of the segment has a box that meets the segment's box grown by `tol`.
+    if (Math.max(c[0], d[0]) < minX || Math.min(c[0], d[0]) > maxX || Math.max(c[1], d[1]) < minZ || Math.min(c[1], d[1]) > maxZ) continue;
     const pc = ux * (c[1] - a[1]) - uz * (c[0] - a[0]);
     const pd = ux * (d[1] - a[1]) - uz * (d[0] - a[0]);
     if (Math.abs(pc) > tol || Math.abs(pd) > tol) continue;
@@ -242,18 +308,15 @@ const outwardOf = (a: Vec2, b: Vec2): Vec2 => {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
   return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
 };
-const median = (v: number[]): number => {
-  const s = [...v].sort((x, y) => x - y);
-  const m = s.length >> 1;
-  return s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-};
+/** The lower median: an actual floor height of the level, never the mean of two. */
+const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
 
 // ───────────────────────────── the shell ─────────────────────────────
 
 export interface HomeShellLevel {
   levelId: string;
   sortOrder: number;
-  /** Median floor height of the level's indoor rooms (home frame). */
+  /** Lower median floor height of the level's indoor rooms (home frame). */
   floorY: number;
   /** Underside of the lowest floor slab of the level. */
   baseY: number;
@@ -295,13 +358,17 @@ const trianglesOf = (m: MeshData | null): number => (m ? m.indices.length / 3 : 
 export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions = {}): HomeShell {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const unplaced = input.spaces.filter((s) => !s.placed).length;
-  const levelsSorted = [...input.levels].filter((l) => finite(l.elevation)).sort((a, b) => a.sortOrder - b.sortOrder);
+  // Bottom to top by floor elevation; `sortOrder` only breaks ties (a `sortOrder` that disagrees with the elevations is data noise).
+  const levelsSorted = [...input.levels].filter((l) => finite(l.elevation)).sort((a, b) => a.elevation - b.elevation || a.sortOrder - b.sortOrder);
+  const rankOf = new Map(levelsSorted.map((l, i) => [l.id, i]));
 
   const infos = new Map<string, RoomInfo[]>();
   for (const s of input.spaces) {
     if (!isDollhouseDrawable(s, input.levels)) continue;
+    const info = roomInfo(s, elevationOf.get(s.levelId)!);
+    if (!hasFootprint(info)) continue;
     const list = infos.get(s.levelId) ?? [];
-    list.push(roomInfo(s, elevationOf.get(s.levelId)!));
+    list.push(info);
     infos.set(s.levelId, list);
   }
 
@@ -320,7 +387,7 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
     const indoor = all.filter((r) => !r.outdoor);
     const outdoors = all.filter((r) => r.outdoor);
     if (all.length === 0) continue;
-    const out = outlineOf(indoor.map((r) => r.grown));
+    const out = outlineOf(indoor.map((r) => r.poly));
     const reference = indoor.filter((r) => r.space.kind !== 'STAIR_HALL');
     const floors = (reference.length > 0 ? reference : indoor).map((r) => r.y0);
     work.push({
@@ -328,7 +395,7 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
       indoor,
       outdoors,
       out,
-      floorY: floors.length > 0 ? median(floors) : level.elevation,
+      floorY: floors.length > 0 ? lowerMedian(floors) : level.elevation,
       baseY: indoor.length > 0 ? Math.min(...indoor.map((r) => r.y0)) - WALL_THICKNESS : level.elevation - WALL_THICKNESS,
       maxTop: indoor.length > 0 ? Math.max(...indoor.map((r) => r.top)) : level.elevation,
     });
@@ -338,17 +405,27 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
   const stairs = options.stairs ?? safeStairs(input);
   const levels: HomeShellLevel[] = [];
 
-  work.forEach((w, wi) => {
+  work.forEach((w) => {
     const closedEdges = edgesOf(w.out.closed);
-    const next = work.slice(wi + 1).find(hasShell);
+    // The level that stands on this one: the shell level with the lowest floor clearly above this floor (not simply the next
+    // `sortOrder`, and none for levels at the same height).
+    const next = hasShell(w)
+      ? work.filter((o) => o !== w && hasShell(o) && o.floorY > w.floorY + 0.05).reduce<Work | undefined>((a, o) => (!a || o.floorY < a.floorY ? o : a), undefined)
+      : undefined;
     let approximate = w.out.fallback;
 
-    // Cap: terrace (next level's floor - 0.1) when a smaller level stands on it, else flat at the highest ceiling.
+    // Cap: a terrace (next level's floor - 0.1) when a smaller level stands on it and the bulk of this level (by floor area)
+    // stays below the next floor; else a flat roof at the highest ceiling over the whole outline (split levels whose rooms
+    // reach past the next floor, such as 2.9 m ceilings on 2.8 m spacing, would otherwise lose their roof).
     let capTop = w.maxTop;
     let terrace = false;
-    if (hasShell(w) && next && next.floorY - WALL_THICKNESS - SHELL_CAP_THICKNESS >= w.floorY + 0.5) {
-      capTop = next.floorY - WALL_THICKNESS;
-      terrace = true;
+    if (next && next.floorY - WALL_THICKNESS - SHELL_CAP_THICKNESS >= w.floorY + 0.5) {
+      const total = w.indoor.reduce((sum, r) => sum + Math.abs(signedArea(r.poly)), 0);
+      const low = w.indoor.filter((r) => r.top <= next.floorY + TALL_MARGIN).reduce((sum, r) => sum + Math.abs(signedArea(r.poly)), 0);
+      if (low >= total * 0.5 - 1e-9) {
+        capTop = next.floorY - WALL_THICKNESS;
+        terrace = true;
+      }
     }
     const capBottom = capTop - SHELL_CAP_THICKNESS;
 
@@ -357,7 +434,7 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
       try {
         const tall: MultiPoly2 = w.indoor.filter((r) => r.top > next.floorY + TALL_MARGIN).map((r) => [r.poly]);
         const rings: MultiPoly2 = stairs
-          .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null && levelCrosses(levelsSorted, s.lowerLevelId, s.upperLevelId, w.level.sortOrder))
+          .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null && levelCrosses(rankOf, s.lowerLevelId, s.upperLevelId, w.level.id))
           .flatMap((s) => s.stairwell.map((r) => [r]));
         const upper = offsetMulti(next.out.closed, -UPPER_OVERLAP);
         capRegion = differenceMulti(w.out.closed, upper, tall, rings);
@@ -376,8 +453,10 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
     const outdoor = new Builder();
 
     if (hasShell(w)) {
-      cap.plane(capRegion, capTop, true);
-      sides(cap, capRegion, capBottom, capTop);
+      // Lifted 3 mm over the wall tops and pushed 3 mm out of the walls' outer face (see `SHELL_CAP_LIFT`).
+      const capShape = growRegion(capRegion, SHELL_CAP_LIFT);
+      cap.plane(capShape, capTop + SHELL_CAP_LIFT, true);
+      sides(cap, capShape, capBottom, capTop + SHELL_CAP_LIFT);
 
       // Gaps: side faces only on the edges that lie on the closed boundary.
       for (const poly of w.out.gaps) {
@@ -455,22 +534,31 @@ function safeStairs(input: DollhouseInput): HomeStair[] {
   }
 }
 
-/** Does a stair from `lowerId` to `upperId` pass through the level of `sortOrder` (its floor is below the upper level)? */
-function levelCrosses(levels: readonly { id: string; sortOrder: number }[], lowerId: string, upperId: string, sortOrder: number): boolean {
-  const lo = levels.find((l) => l.id === lowerId);
-  const up = levels.find((l) => l.id === upperId);
-  return !!lo && !!up && lo.sortOrder <= sortOrder && sortOrder < up.sortOrder;
+/** Does a stair from `lowerId` to `upperId` pass through level `levelId` (its rank is from the lower level up to below the upper one)? */
+function levelCrosses(rank: ReadonlyMap<string, number>, lowerId: string, upperId: string, levelId: string): boolean {
+  const lo = rank.get(lowerId), up = rank.get(upperId), here = rank.get(levelId);
+  return lo !== undefined && up !== undefined && here !== undefined && lo <= here && here < up;
 }
 
-/** The lowest closed outline grown by 3 m; courtyards are not carved out of the ground. */
+/** Every ring moved `d` metres away from the region (outer rings out, holes in) by plain mitres; for tiny `d` only. */
+function growRegion(mp: MultiPoly2, d: number): MultiPoly2 {
+  return mp.map((poly) => poly.map((ring) => offsetPolygon(ring, d)));
+}
+
+/**
+ * The ground plate: the convex hull of the lowest closed outline grown by 3 m. A hull grows trivially (one mitre per
+ * vertex) whereas the union of one 3 m quad per edge explodes on outlines with many short edges (round rooms); the plate is
+ * a backdrop, so courtyards are not carved out and notches are filled.
+ */
 function groundRegion(closed: MultiPoly2): MultiPoly2 {
-  const solid: MultiPoly2 = closed.map((p) => [p[0]!]);
-  try {
-    return offsetMulti(solid, GROUND_MARGIN);
-  } catch (e) {
-    shellWarn('ground grow failed; every ring is mitred on its own', e);
-    return solid.map((p) => normalisePoly([offsetPolygon(p[0]!, GROUND_MARGIN)]));
+  const points = closed.flatMap((p) => p[0]!);
+  let hull = convexHull(points);
+  if (hull.length < 3 || Math.abs(signedArea(hull)) < 1e-9) {
+    const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    hull = [[x0, z0], [x1, z0], [x1, z1 + 1e-3], [x0, z1 + 1e-3]];
   }
+  return [[offsetPolygon(hull, GROUND_MARGIN)]];
 }
 
 /** Dark rectangles on the outer face of wall `i` for its WINDOW and DOOR openings that lie on the boundary. */
@@ -484,7 +572,7 @@ function addOpenings(r: RoomInfo, i: number, g0: Vec2, g1: Vec2, out: Vec2, inte
     if (o.wallIndex !== i || (o.type !== 'WINDOW' && o.type !== 'DOOR')) continue;
     const s0 = Math.max(0, o.offset);
     const s1 = Math.min(wallLen, o.offset + o.width);
-    const yLo = r.y0 + o.sillHeight;
+    const yLo = r.y0 + Math.max(0, o.sillHeight); // a negative sill would reach below the floor
     const yHi = Math.min(r.y0 + o.sillHeight + o.height, r.top);
     if (!(s1 - s0 > 0.05) || !(yHi - yLo > 0.05)) continue;
     // Opening ends on the outer face (offset from the inner wall start along the wall, then out by the wall thickness).
@@ -500,18 +588,30 @@ function addOpenings(r: RoomInfo, i: number, g0: Vec2, g1: Vec2, out: Vec2, inte
   }
 }
 
-/** An outdoor space: its slab (top face and edge faces) and a parapet except where it meets the building. */
+/**
+ * An outdoor space: its slab (top face and edge faces) and a parapet except where it meets the building. The parapet is one
+ * wall thickness thick and stands inside the slab edge (its outer face is the slab's edge plane, so it never overhangs the
+ * slab); where it ends in the open it is closed by an end face.
+ */
 function addOutdoor(b: Builder, r: RoomInfo, closedEdges: readonly Edge[]): void {
   const poly = r.poly;
   const n = poly.length;
   b.plane([[poly]], r.y0, true);
   const pTop = r.y0 + SHELL_PARAPET_HEIGHT;
+  // The inner face of the parapet at the polygon's vertices: the polygon shrunk by the wall thickness (mitred).
+  const inner = offsetPolygon(poly, -WALL_THICKNESS);
+  const outs: (Vec2 | null)[] = [];
+  const frees: [number, number][][] = [];
   for (let i = 0; i < n; i++) {
     const p = poly[i]!, q = poly[(i + 1) % n]!;
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (len < 1e-6) continue;
-    const out = outwardOf(p, q);
-    b.wall(p, q, r.y0 - WALL_THICKNESS, r.y0, out);
+    if (len < 1e-6) {
+      outs.push(null);
+      frees.push([]);
+      continue;
+    }
+    outs.push(outwardOf(p, q));
+    b.wall(p, q, r.y0 - WALL_THICKNESS, r.y0, outs[i]!);
     // Where the edge runs along the building (within 15 cm of the closed boundary) there is no parapet: a door opens onto it.
     const free: [number, number][] = [];
     let cursor = 0;
@@ -520,15 +620,40 @@ function addOutdoor(b: Builder, r: RoomInfo, closedEdges: readonly Edge[]): void
       cursor = Math.max(cursor, s1);
     }
     if (cursor < len - 1e-3) free.push([cursor, len]);
-    for (const [s0, s1] of free) {
+    frees.push(free);
+  }
+  for (let i = 0; i < n; i++) {
+    const out = outs[i];
+    if (!out) continue;
+    const p = poly[i]!, q = poly[(i + 1) % n]!;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const prevFree = frees[(i + n - 1) % n]!;
+    const nextFree = frees[(i + 1) % n]!;
+    // A free interval that touches a vertex continues into the neighbouring edge when that edge is free there too.
+    const joinedAtStart = prevFree.length > 0 && prevFree[prevFree.length - 1]![1] >= Math.hypot(poly[i]![0] - poly[(i + n - 1) % n]![0], poly[i]![1] - poly[(i + n - 1) % n]![1]) - 1e-3;
+    const joinedAtEnd = nextFree.length > 0 && nextFree[0]![0] <= 1e-3;
+    for (const [s0, s1] of frees[i]!) {
       const a = along(p, q, s0), c = along(p, q, s1);
-      const a2: Vec2 = s0 <= 1e-6 ? r.grown[i]! : [a[0] + out[0] * WALL_THICKNESS, a[1] + out[1] * WALL_THICKNESS];
-      const c2: Vec2 = s1 >= len - 1e-6 ? r.grown[(i + 1) % n]! : [c[0] + out[0] * WALL_THICKNESS, c[1] + out[1] * WALL_THICKNESS];
-      b.wall(a, c, r.y0, pTop, [-out[0], -out[1]]);
-      b.wall(a2, c2, r.y0, pTop, out);
+      // Round a corner the inner face follows the mitre of the shrunk polygon; an open end is cut square to the edge.
+      const startJoined = s0 <= 1e-6 && joinedAtStart, endJoined = s1 >= len - 1e-6 && joinedAtEnd;
+      const a2: Vec2 = startJoined ? inner[i]! : [a[0] - out[0] * WALL_THICKNESS, a[1] - out[1] * WALL_THICKNESS];
+      const c2: Vec2 = endJoined ? inner[(i + 1) % n]! : [c[0] - out[0] * WALL_THICKNESS, c[1] - out[1] * WALL_THICKNESS];
+      b.wall(a, c, r.y0, pTop, out);
+      b.wall(a2, c2, r.y0, pTop, [-out[0], -out[1]]);
       b.quad([a[0], pTop, a[1]], [c[0], pTop, c[1]], [c2[0], pTop, c2[1]], [a2[0], pTop, a2[1]], [0, 1, 0], [[a[0], a[1]], [c[0], c[1]], [c2[0], c2[1]], [a2[0], a2[1]]]);
+      // End faces where the parapet stops in the open (not where it carries on round the corner).
+      if (!startJoined) endFace(b, a, a2, r.y0, pTop, [-(c[0] - a[0]), -(c[1] - a[1])]);
+      if (!endJoined) endFace(b, c, c2, r.y0, pTop, [c[0] - a[0], c[1] - a[1]]);
     }
   }
+}
+
+/** A vertical face between the outer point `o` and the inner point `i` of a parapet end, facing along `dir` (XZ). */
+function endFace(b: Builder, o: Vec2, i: Vec2, y0: number, y1: number, dir: Vec2): void {
+  const l = Math.hypot(dir[0], dir[1]);
+  const w = Math.hypot(i[0] - o[0], i[1] - o[1]);
+  if (l < 1e-9 || w < 1e-6) return;
+  b.quad([o[0], y0, o[1]], [i[0], y0, i[1]], [i[0], y1, i[1]], [o[0], y1, o[1]], [dir[0] / l, 0, dir[1] / l], [[0, y0], [w, y0], [w, y1], [0, y1]]);
 }
 
 // ───────────────────────────── transforms and baked rooms ─────────────────────────────
@@ -655,7 +780,7 @@ export function bakeHomeLevels(rooms: readonly DollhouseRoomGeometry[], options:
       put(g.slabs, b.side, wallRgb);
     }
     for (const m of p.raisedTops) put(g.slabs, m, tone);
-    if (p.floorHoleSides) put(g.slabs, p.floorHoleSides, tone);
+    if (p.floorHoleSides) put(g.slabs, p.floorHoleSides, wallRgb);
   }
   const merge = (list: ColoredMeshData[]): ColoredMeshData => {
     if (list.length === 0) return { ...EMPTY(), colors: new Float32Array(0) };

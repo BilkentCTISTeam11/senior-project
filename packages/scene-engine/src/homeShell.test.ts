@@ -8,13 +8,15 @@ import {
   HOME_BAKE_COLORS,
   homeShellMeshes,
   levelOutline,
+  SHELL_CAP_LIFT,
   transformMesh,
   upFacingArea,
   type HomeShell,
   type HomeShellLevel,
 } from './homeShell';
+import { offsetPolygon } from './offset';
 import { multiArea, offsetMulti, differenceMulti, type MultiPoly2 } from './offsetRing';
-import { pointInPolygon } from './polygon';
+import { pointInPolygon, signedArea } from './polygon';
 
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 
@@ -37,6 +39,11 @@ const home = (spaces: DollhouseSpace[], levels = 2): DollhouseInput => ({
 });
 const opening = (over: Partial<RoomOpening>): RoomOpening =>
   ({ id: 'o', wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1, swing: 'NONE', ...over }) as RoomOpening;
+/** Height of the cap's top face: the logical `capTopY` plus the anti-z-fighting lift. */
+const capY = (l: HomeShellLevel): number => l.capTopY + SHELL_CAP_LIFT;
+/** Area of the region as the cap mesh draws it: every ring pushed out by the lift. */
+const liftedArea = (mp: MultiPoly2): number =>
+  mp.reduce((s, poly) => s + poly.reduce((a, r, i) => a + (i === 0 ? 1 : -1) * Math.abs(signedArea(offsetPolygon(r, SHELL_CAP_LIFT))), 0), 0);
 const level = (shell: HomeShell, id: string): HomeShellLevel => shell.levels.find((l) => l.levelId === id)!;
 
 function checkMesh(m: MeshData, name = 'mesh'): void {
@@ -148,16 +155,17 @@ describe('homeShellMeshes', () => {
     expect(l.capTopY).toBeCloseTo(2.6, 9);
     expect(l.capBottomY).toBeCloseTo(2.4, 9);
     for (const [name, m] of shellMeshes(shell)) checkMesh(m, name);
-    const normals = flatTriangleNormalsY(l.cap, l.capTopY);
+    const normals = flatTriangleNormalsY(l.cap, capY(l));
     expect(normals.length).toBeGreaterThan(0);
     expect(normals.every((n) => n > 0)).toBe(true);
     // Every vertex of a top-face triangle carries the up normal (the edge faces use their own vertices).
     for (let i = 0; i < l.cap.indices.length; i += 3) {
       const k = [0, 1, 2].map((j) => l.cap.indices[i + j]! * 3);
-      if (!k.every((v) => Math.abs(l.cap.positions[v + 1]! - l.capTopY) < 1e-6)) continue;
+      if (!k.every((v) => Math.abs(l.cap.positions[v + 1]! - capY(l)) < 1e-6)) continue;
       for (const v of k) expect([l.cap.normals[v], l.cap.normals[v + 1], l.cap.normals[v + 2]]).toEqual([0, 1, 0]);
     }
-    expect(upFacingArea(l.cap)).toBeCloseTo(4.2 * 3.2, 4);
+    expect(upFacingArea(l.cap)).toBeCloseTo(liftedArea(l.capRegion), 4);
+    expect(multiArea(l.capRegion)).toBeCloseTo(4.2 * 3.2, 6);
     const g = shell.ground!;
     expect(flatTriangleNormalsY(g, yRange(g)[0]).every((n) => n > 0)).toBe(true);
     for (let i = 0; i < g.normals.length; i += 3) expect([g.normals[i], g.normals[i + 1], g.normals[i + 2]]).toEqual([0, 1, 0]);
@@ -176,7 +184,8 @@ describe('homeShellMeshes', () => {
     for (let i = 0; i < l.gapSides.positions.length; i += 3) xs.add(Math.round(l.gapSides.positions[i]! * 1000) / 1000);
     expect([...xs].sort((a, b) => a - b)).toEqual([4.1, 4.4]);
     // The cap spans the strip.
-    expect(upFacingArea(l.cap)).toBeCloseTo(multiArea(l.closed), 4);
+    expect(upFacingArea(l.cap)).toBeCloseTo(liftedArea(l.closed), 4);
+    expect(multiArea(l.capRegion)).toBeCloseTo(multiArea(l.closed), 6);
   });
 
   it('makes the cap of a lower level the terrace: closed outline minus the shrunk upper outline', () => {
@@ -187,10 +196,11 @@ describe('homeShellMeshes', () => {
     const l0 = level(shell, 'L0');
     const l1 = level(shell, 'L1');
     expect(l0.capTopY).toBeCloseTo(2.8 - 0.1, 9);
-    expect(upFacingArea(l0.cap)).toBeCloseTo(8.2 * 6.2 - 4.1 * 3.1, 4);
+    expect(multiArea(l0.capRegion)).toBeCloseTo(8.2 * 6.2 - 4.1 * 3.1, 4);
+    expect(upFacingArea(l0.cap)).toBeCloseTo(liftedArea(l0.capRegion), 4);
     // The top level's cap is its whole outline at its highest ceiling.
     expect(l1.capTopY).toBeCloseTo(2.8 + 2.6, 9);
-    expect(upFacingArea(l1.cap)).toBeCloseTo(4.2 * 3.2, 4);
+    expect(upFacingArea(l1.cap)).toBeCloseTo(liftedArea(l1.capRegion), 4);
     for (const [name, m] of shellMeshes(shell)) checkMesh(m, name);
   });
 
@@ -201,7 +211,8 @@ describe('homeShellMeshes', () => {
     const stair = { layout: {}, params: {}, lowerLevelId: 'L0', upperLevelId: 'L1', stairwell: [well] } as unknown as HomeStair;
     const without = level(homeShellMeshes(input, { stairs: [] }), 'L0');
     const withWell = level(homeShellMeshes(input, { stairs: [stair] }), 'L0');
-    expect(upFacingArea(withWell.cap)).toBeCloseTo(upFacingArea(without.cap) - 0.95 * 2, 4);
+    expect(multiArea(withWell.capRegion)).toBeCloseTo(multiArea(without.capRegion) - 0.95 * 2, 4);
+    expect(upFacingArea(withWell.cap)).toBeCloseTo(liftedArea(withWell.capRegion), 4);
   });
 
   it('closes the slit above lower rooms with top-ups and leaves no vertical gap on an outline edge', () => {
@@ -221,20 +232,20 @@ describe('homeShellMeshes', () => {
     for (let i = 1; i < l.topUps.normals.length; i += 3) expect(l.topUps.normals[i]).toBe(0);
     // Coverage along the south outline edge (z = -0.1) at x = 2: walls to 2.4, top-up to 2.8, cap side to 3.0.
     const spans: [number, number][] = [[0, 2.4]];
-    const strip = (m: MeshData): [number, number] | null => {
+    const strip = (m: MeshData, z: number): [number, number] | null => {
       let a = Infinity, b = -Infinity;
       for (let i = 0; i < m.positions.length; i += 3) {
-        if (Math.abs(m.positions[i + 2]! + 0.1) < 1e-6 && m.positions[i]! >= -0.2 && m.positions[i]! <= 4.2) {
+        if (Math.abs(m.positions[i + 2]! - z) < 1e-6 && m.positions[i]! >= -0.2 && m.positions[i]! <= 4.2) {
           a = Math.min(a, m.positions[i + 1]!);
           b = Math.max(b, m.positions[i + 1]!);
         }
       }
       return a <= b ? [a, b] : null;
     };
-    spans.push(strip(l.topUps)!, strip(l.cap)!);
+    spans.push(strip(l.topUps, -0.1)!, strip(l.cap, -0.1 - SHELL_CAP_LIFT)!); // the cap's edge faces stand 3 mm outside the wall face
     spans.sort((p, q) => p[0] - q[0]);
     for (let i = 1; i < spans.length; i++) expect(spans[i]![0]).toBeLessThanOrEqual(spans[i - 1]![1] + 1e-6);
-    expect(Math.max(...spans.map((s) => s[1]))).toBeCloseTo(3.0, 6);
+    expect(Math.max(...spans.map((s) => s[1]))).toBeCloseTo(3.0 + SHELL_CAP_LIFT, 6);
   });
 
   it('cuts a double-height room out of the cap of its level', () => {
@@ -248,7 +259,7 @@ describe('homeShellMeshes', () => {
     const centroidInsideB = (m: MeshData) => {
       for (let i = 0; i < m.indices.length; i += 3) {
         const p = [0, 1, 2].map((k) => m.indices[i + k]! * 3);
-        if (Math.abs(m.positions[p[0]! + 1]! - tall.capTopY) > 1e-6) continue;
+        if (Math.abs(m.positions[p[0]! + 1]! - capY(tall)) > 1e-6) continue;
         const cx = (m.positions[p[0]!]! + m.positions[p[1]!]! + m.positions[p[2]!]!) / 3;
         const cz = (m.positions[p[0]! + 2]! + m.positions[p[1]!+ 2]! + m.positions[p[2]! + 2]!) / 3;
         if (pointInPolygon([cx, cz], [[4.02, 0.02], [7.98, 0.02], [7.98, 2.98], [4.02, 2.98]])) return true;
@@ -257,9 +268,13 @@ describe('homeShellMeshes', () => {
     };
     expect(centroidInsideB(tall.cap)).toBe(false);
     expect(centroidInsideB(normal.cap)).toBe(true);
-    expect(upFacingArea(normal.cap) - upFacingArea(tall.cap)).toBeCloseTo(12 - 0.15, 1);
-    // The hole has edge faces too (they face into the hole).
-    expect(tall.cap.indices.length).toBeGreaterThan(normal.cap.indices.length - 100);
+    // The tall room's footprint (4 x 3) is removed from the cap region, less the 0.05 strip the shrunk upper outline took anyway.
+    expect(multiArea(normal.capRegion) - multiArea(tall.capRegion)).toBeCloseTo(12 - 0.15, 6);
+    // (6, 1.5) is inside the room: not covered by any ring-with-holes polygon of the region.
+    const covered = (pt: Vec2, mp: MultiPoly2) => mp.some((poly) => pointInPolygon(pt, poly[0]!) && !poly.slice(1).some((h) => pointInPolygon(pt, h)));
+    expect(covered([6, 1.5], tall.capRegion)).toBe(false);
+    expect(covered([6, 1.5], normal.capRegion)).toBe(true);
+    expect(upFacingArea(normal.cap) - upFacingArea(tall.cap)).toBeCloseTo(liftedArea(normal.capRegion) - liftedArea(tall.capRegion), 4);
   });
 
   it('draws an outdoor space as slab and 1.10 m parapet, outside the outline, with no parapet along the building', () => {
@@ -433,6 +448,274 @@ describe('cap area helper cross-check', () => {
     ]);
     const shell = homeShellMeshes(input);
     const expected: MultiPoly2 = differenceMulti(level(shell, 'L0').closed, offsetMulti(level(shell, 'L1').closed, -0.05));
-    expect(upFacingArea(level(shell, 'L0').cap)).toBeCloseTo(multiArea(expected), 4);
+    expect(multiArea(level(shell, 'L0').capRegion)).toBeCloseTo(multiArea(expected), 6);
+    expect(upFacingArea(level(shell, 'L0').cap)).toBeCloseTo(liftedArea(expected), 4);
+  });
+});
+
+// ───────────────────────────── review fixes (1e0e34cd) ─────────────────────────────
+
+const circle = (r: number, n = 40): Vec2[] => Array.from({ length: n }, (_, i) => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)] as Vec2);
+/** n round rooms (40-gons, r 1.9 m) on a 4.25 m grid: 0.25 m between the grown walls, so the closing joins them. */
+function circleGrid(n: number, levels = 1): DollhouseInput {
+  const cols = Math.ceil(Math.sqrt(n));
+  const spaces: DollhouseSpace[] = [];
+  for (let li = 0; li < levels; li++) {
+    for (let k = 0; k < n; k++) {
+      spaces.push(space(`c${li}-${k}`, { levelId: `L${li}`, x: (k % cols) * 4.25, z: Math.floor(k / cols) * 4.25, room: { floorPolygon: circle(1.9) } }));
+    }
+  }
+  return home(spaces, levels);
+}
+
+describe('many short edges (round rooms)', () => {
+  it.each([16, 60])('finishes the shell of %i round rooms quickly with finite meshes', (n) => {
+    const input = circleGrid(n, 2);
+    const t0 = performance.now();
+    const shell = homeShellMeshes(input);
+    const ms = performance.now() - t0;
+    expect(ms).toBeLessThan(3000);
+    expect(shell.levels).toHaveLength(2);
+    expect(shell.ground).not.toBeNull();
+    expect(Number.isFinite(shell.triangles)).toBe(true);
+    expect(shell.triangles).toBeGreaterThan(0);
+    for (const [name, m] of shellMeshes(shell)) checkMesh(m, name);
+    for (const l of shell.levels) expect(l.approximate).toBe(false);
+    // The plate reaches 3 m past the rooms.
+    const g = shell.ground!;
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 0; i < g.positions.length; i += 3) {
+      minX = Math.min(minX, g.positions[i]!);
+      maxX = Math.max(maxX, g.positions[i]!);
+    }
+    expect(minX).toBeLessThanOrEqual(-1.9 - 0.1 - 3 + 1e-6);
+    const cols = Math.ceil(Math.sqrt(n));
+    expect(maxX).toBeGreaterThanOrEqual((cols - 1) * 4.25 + 2 + 3 - 0.2);
+  });
+
+  it('keeps the ground plate when the level outline is a single 400-gon', () => {
+    const input = home([space('big', { room: { floorPolygon: circle(6, 400) } })], 1);
+    const t0 = performance.now();
+    const shell = homeShellMeshes(input);
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(upFacingArea(shell.ground!)).toBeGreaterThan(Math.PI * 9 * 9 * 0.95);
+    expect(shell.levels[0]!.approximate).toBe(false);
+  });
+});
+
+describe('terrace rule', () => {
+  const split = (upperElevation: number, lowerHeight = 2.6): DollhouseInput => ({
+    levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: upperElevation }],
+    spaces: [
+      space('a', { room: { floorPolygon: rect(4, 3), ceilingHeight: lowerHeight } }),
+      space('b', { levelId: 'L1', x: 1, z: 0.5, room: { floorPolygon: rect(2, 2), ceilingHeight: 2.6 } }),
+    ],
+    connections: [],
+  });
+
+  it('keeps a flat roof over the whole outline on a split level (next floor at 1.5 m, 2.6 m ceilings)', () => {
+    const l0 = level(homeShellMeshes(split(1.5)), 'L0');
+    expect(l0.capTopY).toBeCloseTo(2.6, 9);
+    expect(multiArea(l0.capRegion)).toBeCloseTo(4.2 * 3.2, 6);
+    expect(multiArea(l0.capRegion)).toBeCloseTo(multiArea(l0.closed), 6);
+    // Nothing of the cap lies inside the room under its own ceiling.
+    const [lo] = yRange(l0.cap);
+    expect(lo).toBeGreaterThanOrEqual(2.4 - 1e-9);
+  });
+
+  it('keeps a flat roof when the ceilings (2.9 m) reach past the next floor (2.8 m spacing)', () => {
+    const shell = homeShellMeshes(split(2.8, 2.9));
+    const l0 = level(shell, 'L0');
+    expect(l0.capTopY).toBeCloseTo(2.9, 9);
+    expect(multiArea(l0.capRegion)).toBeCloseTo(multiArea(l0.closed), 6);
+    for (const [name, m] of shellMeshes(shell)) checkMesh(m, name);
+  });
+
+  it('still makes a terrace when the bulk of the level stays below the next floor (one tall room)', () => {
+    // Covered by the double-height test; here the tall room is the smaller part of the level.
+    const input = home([
+      space('a', { room: { floorPolygon: rect(8, 3) } }),
+      space('b', { x: 8, room: { floorPolygon: rect(2, 3), ceilingHeight: 5.4 } }),
+      space('up', { levelId: 'L1', room: { floorPolygon: rect(2, 2) } }),
+    ]);
+    const l0 = level(homeShellMeshes(input), 'L0');
+    expect(l0.capTopY).toBeCloseTo(2.7, 9);
+    expect(multiArea(l0.capRegion)).toBeLessThan(multiArea(l0.closed) - 6 + 1e-6);
+  });
+
+  it('orders levels by elevation, not by sortOrder', () => {
+    const input = split(2.8);
+    const reversed: DollhouseInput = { ...input, levels: [{ id: 'L0', sortOrder: 5, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }] };
+    const shell = homeShellMeshes(reversed);
+    expect(shell.levels.map((l) => l.levelId)).toEqual(['L0', 'L1']);
+    expect(level(shell, 'L0').capTopY).toBeCloseTo(2.7, 9); // terrace kept
+    expect(level(shell, 'L1').capTopY).toBeCloseTo(2.8 + 2.6, 9);
+    expect(multiArea(level(shell, 'L0').capRegion)).toBeLessThan(multiArea(level(shell, 'L0').closed));
+  });
+
+  it('gives no terrace to levels at the same elevation', () => {
+    const input: DollhouseInput = {
+      levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 0 }],
+      spaces: [space('a'), space('b', { levelId: 'L1', x: 0.5 })],
+      connections: [],
+    };
+    const shell = homeShellMeshes(input);
+    for (const l of shell.levels) {
+      expect(l.capTopY).toBeCloseTo(2.6, 9);
+      expect(multiArea(l.capRegion)).toBeCloseTo(multiArea(l.closed), 6);
+    }
+  });
+
+  it('subtracts a stairwell only on the levels the stair passes, by elevation rank', () => {
+    const input = home([space('a', { room: { floorPolygon: rect(8, 6) } }), space('b', { levelId: 'L1', x: 4, room: { floorPolygon: rect(4, 6) } })]);
+    const reversed: DollhouseInput = { ...input, levels: [{ id: 'L0', sortOrder: 9, elevation: 0 }, { id: 'L1', sortOrder: 2, elevation: 2.8 }] };
+    const well: Vec2[] = [[3, 1], [5, 1], [5, 3], [3, 3]];
+    const stair = { layout: {}, params: {}, lowerLevelId: 'L0', upperLevelId: 'L1', stairwell: [well] } as unknown as HomeStair;
+    const a = level(homeShellMeshes(reversed, { stairs: [] }), 'L0');
+    const b = level(homeShellMeshes(reversed, { stairs: [stair] }), 'L0');
+    expect(multiArea(b.capRegion)).toBeCloseTo(multiArea(a.capRegion) - 0.95 * 2, 4);
+  });
+});
+
+describe('z-fighting', () => {
+  it('lifts cap tops 3 mm over every wall top and slab and pushes cap edges 3 mm out of the wall face', () => {
+    const input = home([space('a'), space('b', { x: 4 }), space('up', { levelId: 'L1', room: { floorPolygon: rect(2, 2) } })]);
+    const shell = homeShellMeshes(input);
+    const baked = bakeHomeLevels(homeDollhouseRooms(input).rooms);
+    const upYs = new Set<number>();
+    for (const b of baked) {
+      for (const m of [b.walls, b.slabs]) {
+        for (let i = 0; i < m.indices.length; i += 3) {
+          const k = [0, 1, 2].map((j) => m.indices[i + j]! * 3);
+          if (k.every((v) => m.normals[v + 1]! > 0.5)) k.forEach((v) => upYs.add(Math.round(m.positions[v + 1]! * 1e5) / 1e5));
+        }
+      }
+    }
+    expect(upYs.size).toBeGreaterThan(0);
+    for (const l of shell.levels) {
+      // Every top face of the cap sits at capTopY + lift and clear of all horizontal faces of the rooms.
+      const ys = new Set<number>();
+      for (let i = 0; i < l.cap.indices.length; i += 3) {
+        const k = [0, 1, 2].map((j) => l.cap.indices[i + j]! * 3);
+        if (k.every((v) => l.cap.normals[v + 1]! > 0.5)) k.forEach((v) => ys.add(Math.round(l.cap.positions[v + 1]! * 1e5) / 1e5));
+      }
+      expect([...ys]).toEqual([expect.closeTo(l.capTopY + SHELL_CAP_LIFT, 5)]);
+      for (const y of upYs) expect(Math.abs(y - [...ys][0]!)).toBeGreaterThan(SHELL_CAP_LIFT / 2);
+    }
+    // L0 outline is x -0.1..8.1, z -0.1..3.1: the cap edge faces are 3 mm outside those planes.
+    const l0 = level(shell, 'L0');
+    const xs = new Set<number>(), zs = new Set<number>();
+    for (let i = 0; i < l0.cap.positions.length; i += 3) {
+      xs.add(Math.round(l0.cap.positions[i]! * 1e5) / 1e5);
+      zs.add(Math.round(l0.cap.positions[i + 2]! * 1e5) / 1e5);
+    }
+    for (const v of [-0.1, 3.1]) expect(zs.has(v)).toBe(false);
+    for (const v of [-0.1, 8.1]) expect(xs.has(v)).toBe(false);
+    expect(Math.min(...zs)).toBeCloseTo(-0.1 - SHELL_CAP_LIFT, 5);
+    expect(Math.max(...xs)).toBeCloseTo(8.1 + SHELL_CAP_LIFT, 5);
+  });
+});
+
+describe('outline of a room with a narrow slot', () => {
+  it('cleans the self-intersecting mitre offset: area 13.44, not 13.56, and no crossing edges', () => {
+    // 4 x 3 room with a 0.12 m wide, 1 m deep slot cut into its north edge (z = 3).
+    const slotted: Vec2[] = [[0, 0], [4, 0], [4, 3], [2.06, 3], [2.06, 2], [1.94, 2], [1.94, 3], [0, 3]];
+    const o = levelOutline(home([space('a', { room: { floorPolygon: slotted } })], 1), 'L0');
+    expect(o.fallback).toBe(false);
+    expect(multiArea(o.outline)).toBeCloseTo(4.2 * 3.2, 6);
+    expect(o.outline).toHaveLength(1);
+    expect(o.outline[0]).toHaveLength(1);
+    const ring = o.outline[0]![0]!;
+    const crosses = (p: Vec2, q: Vec2, r: Vec2, s: Vec2) => {
+      const d = (a: Vec2, b: Vec2, c: Vec2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      return d(p, q, r) * d(p, q, s) < -1e-12 && d(r, s, p) * d(r, s, q) < -1e-12;
+    };
+    for (let i = 0; i < ring.length; i++) {
+      for (let j = i + 2; j < ring.length; j++) {
+        if (i === 0 && j === ring.length - 1) continue;
+        expect(crosses(ring[i]!, ring[(i + 1) % ring.length]!, ring[j]!, ring[(j + 1) % ring.length]!)).toBe(false);
+      }
+    }
+  });
+});
+
+describe('smaller review fixes', () => {
+  it('clamps a window with a negative sill to the floor', () => {
+    const l = level(homeShellMeshes(home([space('a', { room: { openings: [opening({ sillHeight: -0.5, height: 1.2 })] } })], 1)), 'L0');
+    expect(yRange(l.windows)[0]).toBeCloseTo(0, 6);
+    expect(yRange(l.windows)[1]).toBeCloseTo(0.7, 6);
+  });
+
+  it('takes the lower median of the floor heights', () => {
+    const input = home([
+      space('a', { elevation: 0 }),
+      space('b', { x: 5, elevation: 0.3 }),
+    ], 1);
+    expect(level(homeShellMeshes(input), 'L0').floorY).toBeCloseTo(0, 9);
+  });
+
+  it('leaves zero-area and collinear rooms out of the shell', () => {
+    const flat = space('flat', { x: 10, room: { floorPolygon: [[0, 0], [2, 0], [4, 0]] } });
+    const input = home([space('a'), flat], 1);
+    const o = levelOutline(input, 'L0');
+    expect(multiArea(o.outline)).toBeCloseTo(4.2 * 3.2, 6);
+    const shell = homeShellMeshes(home([flat], 1));
+    expect(shell.levels).toEqual([]);
+    expect(shell.ground).toBeNull();
+    const withA = homeShellMeshes(input);
+    for (const [name, m] of shellMeshes(withA)) checkMesh(m, name);
+  });
+
+  it('keeps the parapet inside the slab edge and closes its ends', () => {
+    const bal = space('bal', { kind: 'OUTDOOR', x: 1, z: -6, room: { floorPolygon: rect(2, 1.2) } });
+    const m = level(homeShellMeshes(home([space('a'), bal], 1)), 'L0').outdoor;
+    let minX = Infinity, maxX = Infinity * -1, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < m.positions.length; i += 3) {
+      minX = Math.min(minX, m.positions[i]!);
+      maxX = Math.max(maxX, m.positions[i]!);
+      minZ = Math.min(minZ, m.positions[i + 2]!);
+      maxZ = Math.max(maxZ, m.positions[i + 2]!);
+    }
+    // Slab polygon x 1..3, z -6..-4.8: nothing, parapet included, goes beyond it (the slab edge faces are on it).
+    expect(minX).toBeCloseTo(1, 6);
+    expect(maxX).toBeCloseTo(3, 6);
+    expect(minZ).toBeCloseTo(-6, 6);
+    expect(maxZ).toBeCloseTo(-4.8, 6);
+    // Free-standing: a closed parapet ring without end faces: per edge outer + inner + top (6 triangles), the slab edge
+    // faces (8) and the slab top (2).
+    const ring = level(homeShellMeshes(home([space('a'), bal], 1)), 'L0').outdoor;
+    expect(ring.indices.length / 3).toBe(4 * 6 + 8 + 2);
+    // Along the building (north side open): the parapet stops at both ends of that side, each closed by an end face (2 triangles).
+    const attached = level(homeShellMeshes(home([space('a'), space('bal', { kind: 'OUTDOOR', x: 1, z: -1.2, room: { floorPolygon: rect(2, 1.2) } })], 1)), 'L0').outdoor;
+    expect(attached.indices.length / 3).toBe(3 * 6 + 2 * 2 + 8 + 2);
+    let endTriangles = 0;
+    for (let i = 0; i < attached.indices.length; i += 3) {
+      const k = [0, 1, 2].map((j) => attached.indices[i + j]! * 3);
+      const facesNorth = k.every((v) => attached.normals[v]! === 0 && attached.normals[v + 1]! === 0 && attached.normals[v + 2]! === 1);
+      if (facesNorth && k.every((v) => Math.abs(attached.positions[v + 2]!) < 1e-6) && k.some((v) => attached.positions[v + 1]! > 1)) endTriangles++;
+    }
+    expect(endTriangles).toBe(4);
+  });
+
+  it('bakes floorHoleSides with the wall colour', () => {
+    const input = home([space('a')], 1);
+    const rooms = homeDollhouseRooms(input).rooms.map((r) => ({
+      ...r,
+      parts: {
+        ...r.parts,
+        floorHoleSides: {
+          positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+          normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+          uvs: new Float32Array(6),
+          indices: new Uint32Array([0, 1, 2]),
+        },
+      },
+    }));
+    const base = bakeHomeLevels(homeDollhouseRooms(input).rooms)[0]!.slabs;
+    const slabs = bakeHomeLevels(rooms)[0]!.slabs;
+    expect(slabs.positions.length - base.positions.length).toBe(9);
+    const wall = [0xdc, 0xda, 0xd5].map((v) => v / 255);
+    const tail = slabs.colors.slice(base.colors.length);
+    for (let i = 0; i < tail.length; i += 3) expect([tail[i], tail[i + 1], tail[i + 2]]).toEqual(wall.map((v) => expect.closeTo(v, 5)));
   });
 });

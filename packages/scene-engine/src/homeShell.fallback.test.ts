@@ -60,7 +60,8 @@ describe('homeShell fallbacks when polygon-clipping throws', () => {
     const shell = homeShellMeshes(home([space('a'), space('b', { x: 4.5 }), space('up', { levelId: 'L1' })]));
     expect(shell.levels.every((l) => l.approximate)).toBe(true);
     // The cap keeps the whole outline (no terrace cut), still a valid slab.
-    expect(upFacingArea(shell.levels[0]!.cap)).toBeCloseTo(multiArea(shell.levels[0]!.closed), 4);
+    // (the cap mesh is pushed out by 3 mm all round)
+    expect(upFacingArea(shell.levels[0]!.cap)).toBeCloseTo(multiArea(shell.levels[0]!.closed), 0);
     for (const l of shell.levels) for (const m of [l.cap, l.gapSides, l.topUps, l.windows, l.doors, l.outdoor]) finiteMesh(m);
     expect(shell.ground).not.toBeNull();
     finiteMesh(shell.ground!);
@@ -72,7 +73,9 @@ describe('homeShell fallbacks when polygon-clipping throws', () => {
     const input = home([space('a'), space('b', { x: 3 }), space('up', { levelId: 'L1' })]);
     const o = levelOutline(input, 'L0');
     expect(o.fallback).toBe(true);
-    expect(o.outline).toHaveLength(2);
+    expect(o.outline).toHaveLength(2); // the rooms as they are (they overlap by 1 m) ...
+    expect(o.closed).toHaveLength(1); // ... but the closed outline is one room only, never two overlapping polygons
+    expect(multiArea(o.closed)).toBeCloseTo(4.2 * 3.2, 6);
     expect(o.gaps).toEqual([]);
     const shell = homeShellMeshes(input);
     expect(shell.levels).toHaveLength(2);

@@ -3,12 +3,14 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { signedArea } from './polygon';
 import {
   closeRings,
+  convexHull,
   closeWithGaps,
   differenceMulti,
   dropSmallHoles,
   multiArea,
   offsetMulti,
   offsetRing,
+  simplifyRing,
   unionMulti,
   type MultiPoly2,
 } from './offsetRing';
@@ -126,5 +128,56 @@ describe('helpers', () => {
     expect(unionMulti([])).toEqual([]);
     expect(differenceMulti([], [[rect(0, 0, 1, 1)]])).toEqual([]);
     expect(multiArea(differenceMulti([[rect(0, 0, 2, 2)]]))).toBeCloseTo(4, 9);
+  });
+});
+
+describe('single-part union', () => {
+  it('cleans a self-intersecting bow-tie instead of returning it as it is', () => {
+    const bowtie: Vec2[] = [[0, 0], [2, 2], [2, 0], [0, 2]];
+    const out = unionMulti([[[bowtie]]]);
+    expect(out).toHaveLength(2);
+    expect(multiArea(out)).toBeCloseTo(2, 9); // two triangles of area 1; the even-odd area would not say so
+  });
+
+  it('drops the collinear vertices a union leaves at mitred corners (a grown rectangle has four)', () => {
+    expect(offsetRing(rect(0, 0, 4, 3), 0.1)[0]![0]).toHaveLength(4);
+  });
+});
+
+describe('simplifyRing and convexHull', () => {
+  const circle = (r: number, n: number): Vec2[] => Array.from({ length: n }, (_, i) => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)] as Vec2);
+
+  it('leaves rings up to the vertex limit alone and thins bigger ones within the tolerance', () => {
+    const small = circle(2, 100);
+    expect(simplifyRing(small)).toEqual(small);
+    const big = circle(2, 600);
+    const out = simplifyRing(big, 0.02);
+    expect(out.length).toBeLessThan(big.length / 3);
+    expect(out.length).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(multiArea([[out]]) - Math.PI * 4)).toBeLessThan(0.2);
+    // Every input vertex is within the tolerance of the result ring.
+    const dist = (p: Vec2, a: Vec2, b: Vec2) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+    };
+    for (const p of big) expect(Math.min(...out.map((a, i) => dist(p, a, out[(i + 1) % out.length]!)))).toBeLessThanOrEqual(0.02 + 1e-9);
+  });
+
+  it('offsets a 600-gon in a fraction of a second', () => {
+    const t0 = performance.now();
+    const grown = offsetMulti([[circle(5, 600)]], 3);
+    const shrunk = offsetMulti(grown, -3);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(multiArea(grown)).toBeGreaterThan(Math.PI * 7.9 * 7.9);
+    expect(multiArea(grown)).toBeLessThan(Math.PI * 8.1 * 8.1);
+    expect(multiArea(shrunk)).toBeCloseTo(Math.PI * 25, 0);
+  });
+
+  it('builds the counter-clockwise hull of a point cloud', () => {
+    const hull = convexHull([[0, 0], [4, 0], [4, 3], [0, 3], [2, 1], [1, 2], [2, 0], [0, 1.5]]);
+    expect(hull).toHaveLength(4);
+    expect(signedArea(hull)).toBeCloseTo(12, 9);
+    expect(convexHull([[0, 0], [1, 1]])).toHaveLength(2);
   });
 });

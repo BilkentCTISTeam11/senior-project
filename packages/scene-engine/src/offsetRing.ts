@@ -37,11 +37,31 @@ function dedupe(ring: readonly Vec2[]): Vec2[] {
   return out;
 }
 
+/** Removes vertices that lie on the straight line between their neighbours (a union leaves three per mitred corner). */
+function dropCollinear(ring: Vec2[]): Vec2[] {
+  let cur = ring;
+  for (let pass = 0; pass < 2; pass++) {
+    const n = cur.length;
+    if (n < 4) return cur;
+    const keep = cur.filter((p, i) => {
+      const a = cur[(i + n - 1) % n]!, b = cur[(i + 1) % n]!;
+      const ux = p[0] - a[0], uz = p[1] - a[1], vx = b[0] - p[0], vz = b[1] - p[1];
+      const lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz);
+      if (lu < MIN_EDGE || lv < MIN_EDGE) return true;
+      // Straight on (not a spike back): sine of the turn ~ 0 and the direction unchanged.
+      return !(Math.abs(ux * vz - uz * vx) / (lu * lv) < 1e-9 && ux * vx + uz * vz > 0);
+    });
+    if (keep.length === n || keep.length < 3) break;
+    cur = keep;
+  }
+  return cur;
+}
+
 /** Outer ring counter-clockwise, holes clockwise, rings open and deduplicated; degenerate rings dropped. */
 export function normalisePoly(poly: Poly2): Poly2 {
   const out: Poly2 = [];
   poly.forEach((r, i) => {
-    const ring = dedupe(r);
+    const ring = dropCollinear(dedupe(r));
     if (ring.length < 3 || Math.abs(signedArea(ring)) < 1e-12) return;
     const ccw = signedArea(ring) > 0;
     out.push(i === 0 ? (ccw ? ring : ring.slice().reverse()) : ccw ? ring.slice().reverse() : ring);
@@ -90,7 +110,7 @@ function clipRetry(op: (geoms: PcMulti[]) => PcMulti, geoms: PcMulti[]): PcMulti
 export function unionMulti(parts: readonly MultiPoly2[]): MultiPoly2 {
   const geoms = parts.filter((p) => p.length > 0).map(toPcMulti);
   if (geoms.length === 0) return [];
-  if (geoms.length === 1) return fromPc(geoms[0]!);
+  // A single part is cleaned too (pc.union of one geometry resolves its self-intersections).
   return fromPc(clipRetry((g) => pc.union(g[0]!, ...g.slice(1)), geoms));
 }
 
@@ -103,6 +123,81 @@ export function differenceMulti(a: MultiPoly2, ...b: readonly MultiPoly2[]): Mul
 }
 
 const right = (dx: number, dz: number): Vec2 => [dz, -dx];
+
+/** Rings with more vertices than this are simplified before an offset (the union of one quad per edge grows too slow). */
+export const SIMPLIFY_ABOVE = 200;
+/** Douglas-Peucker tolerance (m) of that simplification; far below the 0.15 m closing distance. */
+export const SIMPLIFY_TOLERANCE = 0.02;
+
+function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const l2 = dx * dx + dz * dz;
+  const t = l2 < 1e-18 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz));
+}
+
+/** Douglas-Peucker on the open polyline `pts` (both end points are kept), iterative. */
+function dpOpen(pts: readonly Vec2[], tol: number): Vec2[] {
+  const keep = new Uint8Array(pts.length);
+  keep[0] = 1;
+  keep[pts.length - 1] = 1;
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length > 0) {
+    const [lo, hi] = stack.pop()!;
+    let worst = -1, at = -1;
+    for (let i = lo + 1; i < hi; i++) {
+      const d = distToSegment(pts[i]!, pts[lo]!, pts[hi]!);
+      if (d > worst) {
+        worst = d;
+        at = i;
+      }
+    }
+    if (at >= 0 && worst > tol) {
+      keep[at] = 1;
+      stack.push([lo, at], [at, hi]);
+    }
+  }
+  return pts.filter((_, i) => keep[i] === 1);
+}
+
+/**
+ * Douglas-Peucker simplification of a closed (open-listed) ring: no vertex of the input is farther than `tol` from the
+ * result. Returns the input itself when it has at most `minVertices` points or when the result would degenerate.
+ */
+export function simplifyRing(ring: readonly Vec2[], tol = SIMPLIFY_TOLERANCE, minVertices = SIMPLIFY_ABOVE): Vec2[] {
+  if (ring.length <= minVertices) return ring.map((p) => [p[0], p[1]] as Vec2);
+  // Anchor on vertex 0 and the vertex farthest from it, simplify the two halves separately.
+  let far = 0, best = -1;
+  for (let i = 1; i < ring.length; i++) {
+    const d = Math.hypot(ring[i]![0] - ring[0]![0], ring[i]![1] - ring[0]![1]);
+    if (d > best) {
+      best = d;
+      far = i;
+    }
+  }
+  if (far === 0) return ring.map((p) => [p[0], p[1]] as Vec2);
+  const first = dpOpen(ring.slice(0, far + 1), tol);
+  const second = dpOpen([...ring.slice(far), ring[0]!], tol);
+  const out = [...first.slice(0, -1), ...second.slice(0, -1)].map((p) => [p[0], p[1]] as Vec2);
+  return out.length >= 3 && Math.abs(signedArea(out)) > 1e-9 ? out : ring.map((p) => [p[0], p[1]] as Vec2);
+}
+
+/** Convex hull (counter-clockwise, open ring) of a point cloud by Andrew's monotone chain; fewer than 3 points come back as they are. */
+export function convexHull(points: readonly Vec2[]): Vec2[] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts.map((p) => [p[0], p[1]] as Vec2);
+  const cross = (o: Vec2, a: Vec2, b: Vec2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const build = (list: Vec2[]): Vec2[] => {
+    const h: Vec2[] = [];
+    for (const p of list) {
+      while (h.length >= 2 && cross(h[h.length - 2]!, h[h.length - 1]!, p) <= 0) h.pop();
+      h.push(p);
+    }
+    h.pop();
+    return h;
+  };
+  return [...build(pts), ...build(pts.reverse())].map((p) => [p[0], p[1]] as Vec2);
+}
 
 /** The pieces whose union (grow) or subtraction (shrink) makes the offset of one region-oriented ring. */
 function bandPieces(ring: readonly Vec2[], d: number): MultiPoly2 {
@@ -136,11 +231,12 @@ function bandPieces(ring: readonly Vec2[], d: number): MultiPoly2 {
 /**
  * Grows (`d > 0`) or shrinks (`d < 0`) a multi-polygon by `|d|` with mitre corners (capped at twice the distance as in
  * `offsetPolygon`). Holes move the other way (a grown region's holes shrink). The result is cleaned by the union /
- * difference and may split into several polygons or vanish (empty array). Throws only when polygon-clipping fails on
+ * difference and may split into several polygons or vanish (empty array). Rings with more than `SIMPLIFY_ABOVE` vertices are
+ * first simplified to `SIMPLIFY_TOLERANCE` (the cost of the union grows with edges x edges). Throws only when polygon-clipping fails on
  * every grid; callers fall back (see `levelOutline`).
  */
 export function offsetMulti(mp: MultiPoly2, d: number): MultiPoly2 {
-  const base = mp.map((p) => normalisePoly(p)).filter((p) => p.length > 0);
+  const base = mp.map((p) => normalisePoly(p.map((r) => simplifyRing(r)))).filter((p) => p.length > 0);
   if (d === 0 || base.length === 0) return base;
   const pieces: MultiPoly2 = [];
   for (const poly of base) for (const ring of poly) pieces.push(...bandPieces(ring, d));
