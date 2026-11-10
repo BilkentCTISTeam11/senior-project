@@ -21,9 +21,9 @@ def test_original_48_names_and_prompts_are_exact_prefix():
     prefix = {key: config[key][:48] for key in ('classes', 'prompts')}
     encoded = json.dumps(prefix, separators=(',', ':')).encode()
     assert hashlib.sha256(encoded).hexdigest() == PREFIX_SHA256
-    assert len(config['classes']) == len(config['prompts']) == 65
+    assert len(config['classes']) == len(config['prompts']) == 85
     assert config['classes'][48:58] == NEW_CLASSES
-    assert len(set(config['classes'])) == 65
+    assert len(set(config['classes'])) == 85
 
 
 def test_original_58_names_and_prompts_are_exact_prefix():
@@ -109,8 +109,8 @@ def test_lighting_appended_without_changing_62_class_ids_or_prompts():
     prefix = {key: config[key][:62] for key in ('classes', 'prompts')}
     assert hashlib.sha256(json.dumps(prefix, separators=(',', ':')).encode()).hexdigest() == (
         'cdea9a1cd33c55d5007ae5c4f34ed57308c4603048b4e619c47a6290048d739f')
-    assert config['classes'][62:] == ['linear_light', 'troffer_light', 'ceiling_light']
-    assert config['prompts'][62:] == ['linear batten light fixture',
+    assert config['classes'][62:65] == ['linear_light', 'troffer_light', 'ceiling_light']
+    assert config['prompts'][62:65] == ['linear batten light fixture',
                                     'louvred troffer light fixture', 'flush mount ceiling light']
     source = (SOURCE / 'review.html').read_text()
     for key, alias in [('linear_light', 'lineer armatür floresan çubuk etanj'),

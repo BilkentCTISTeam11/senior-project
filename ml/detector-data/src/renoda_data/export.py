@@ -35,7 +35,20 @@ CLASS_ERAS = [
          class_count=62, prior_count=61, prefix_sha256='0f537053e4394efab74bc6ff88cfbe6f0165403e51bf5bcd40ede14aa6d4c2fa'),
     dict(classes_sha256='d31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930', served_from='2026-11-07T21:47:50Z',
          class_count=65, prior_count=62, prefix_sha256='cdea9a1cd33c55d5007ae5c4f34ed57308c4603048b4e619c47a6290048d739f'),
+    # Era7 (Tier A, 65 -> 85) is unserved until the coordinated snapshot and serving transition.
+    # Unlike earlier eras it also splits nine existing classes (SPLIT_PARENTS), so reviewed frames that
+    # were not re-reviewed under all 85 classes are "stale" (see snapshot_owner).
+    dict(classes_sha256='200deb9b904e38eb421ad0c0c6bdad2c3492b35e210c3df6ed24a81506217a00', served_from=None,
+         class_count=85, prior_count=65, prefix_sha256='d475c2ac14f1a4c1d6724211a148c79c98dd4741b137d5e2aeaf85846ecfe91c'),
 ]
+# Classes whose meaning narrows in era7: a part of each moved to a new child class.
+SPLIT_PARENTS = frozenset({'decoration', 'table', 'cabinet', 'chair', 'armchair', 'television',
+                           'small_appliance', 'curtain', 'radiator'})
+ERA7_INDEX = 5
+
+
+class StaleScopeFrames(ValueError):
+    """strict_scope: a reviewed frame was not re-reviewed under all era7 classes."""
 
 
 class BackupHeader:
@@ -217,16 +230,18 @@ def snapshot_class_era(private, config, tag, codes):
     Files are staged at mode 600 then atomically linked into place (no replacement).
     On failure only this transaction's files are removed, so a retry is safe.
     """
-    if tag not in ('era3', 'era4', 'era5', 'era6'):
+    if tag not in ('era3', 'era4', 'era5', 'era6', 'era7'):
         raise ValueError('UnknownClassEra')
     with offline(), pipeline_lock(private):
         all_classes, digest = latest_classes(require_served=False)
-        era_index = {'era4': 2, 'era5': 3, 'era6': 4}.get(tag)
+        era_index = {'era4': 2, 'era5': 3, 'era6': 4, 'era7': 5}.get(tag)
         if era_index is not None and (era_index >= len(CLASS_ERAS) or
                 digest != CLASS_ERAS[era_index]['classes_sha256']):
             raise ValueError('UnknownClassEra')
         if tag == 'era6' and CLASS_ERAS[3]['served_from'] is None:
             # Also enforce the predecessor gate for an empty home registry.
+            raise ValueError('UnknownClassEra')
+        if tag == 'era7' and CLASS_ERAS[4]['served_from'] is None:
             raise ValueError('UnknownClassEra')
         homes = {meta['code']: data.home(private, meta['code']) for meta in data.all_meta(private)}
         if len(codes) != len(set(codes)) or set(codes) != set(homes):
@@ -234,7 +249,7 @@ def snapshot_class_era(private, config, tag, codes):
         registry_path = private.path('class-eras', tag + '-homes.json')
         if registry_path.exists():
             raise ValueError('EraSnapshotExists')
-        source_tag = {'era4': 'era3', 'era5': 'era4', 'era6': 'era5'}.get(tag)
+        source_tag = {'era4': 'era3', 'era5': 'era4', 'era6': 'era5', 'era7': 'era6'}.get(tag)
         source_hash = read_era_registry(private, source_tag)[1] if source_tag else None
         planned, reviewed_count = [], 0
         timestamp = data.now()
@@ -249,18 +264,18 @@ def snapshot_class_era(private, config, tag, codes):
             frames = record['labels']['frames'] if record is not None else {}
             reviewed = sorted(key for key, frame in frames.items() if frame.get('reviewed') is True)
             reviewed_count += len(reviewed)
-            if tag in ('era4', 'era5', 'era6'):
+            if tag in ('era4', 'era5', 'era6', 'era7'):
                 # Planning resolves every home, including homes without a label record.
                 # The same single read supplies frame IDs and reviewed flags.
                 resolver = {'era4': era3_decision, 'era5': era4_decision,
-                            'era6': era5_decision}[tag]
+                            'era6': era5_decision, 'era7': era6_decision}[tag]
                 decision, prior = resolver(private, root, code, config, all_classes,
                                            label_frame_ids=frames)
                 if decision['registry_sha256'] != source_hash:
                     raise ValueError('EraSnapshotHashMismatch')
                 frozen = {}
                 prior_sizes = {'era4': (40, 48, 58), 'era5': (40, 48, 58, 61),
-                               'era6': (40, 48, 58, 61, 62)}[tag]
+                               'era6': (40, 48, 58, 61, 62), 'era7': (40, 48, 58, 61, 62, 65)}[tag]
                 for frame_id, frame in frames.items():
                     size = len(prior(frame_id))
                     if size not in prior_sizes:
@@ -465,9 +480,40 @@ def era6_decision(private, root, code, config, all_classes, *, label_frame_ids=N
     return dict(decision, rule='frozen_era5_sizes_plus_era6'), exhaustive
 
 
+def era7_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
+    """Latest scope; Tier A additions never widen an already reviewed frame.
+
+    Split-parent staleness is applied per frame in snapshot_owner, from the explicit scope.
+    """
+    era = CLASS_ERAS[ERA7_INDEX]
+    if era['served_from'] is None:
+        raise ValueError('UnknownClassEra')
+    registry, registry_hash = read_era_registry(private, 'era7')
+    source_hash = registry.get('source_registry_sha256')
+    if not isinstance(source_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', source_hash):
+        raise ValueError('InvalidEraSnapshot')
+    decision = dict(era_tag='era7', registry_sha256=registry_hash,
+                    source_registry_sha256=source_hash)
+    if code not in registry['homes']:
+        created_in_era(private, code, era)
+        return dict(decision, rule='created_in_era7'), lambda _: set(all_classes[:era['class_count']])
+    snapshot = read_era_snapshot(private, root, code, 'era7', registry)
+    frozen = snapshot.get('frozen')
+    if (not isinstance(frozen, dict) or any(
+            not isinstance(key, str) or type(size) is not int or size not in (40, 48, 58, 61, 62, 65)
+            for key, size in frozen.items()) or snapshot.get('source_registry_sha256') != source_hash):
+        raise ValueError('InvalidEraSnapshot')
+    if not set(frozen) <= allowed_snapshot_frames(private, root, label_frame_ids):
+        raise ValueError('EraSnapshotFrameMismatch')
+    def exhaustive(frame_id):
+        return set(all_classes[:frozen.get(frame_id, era['class_count'])])
+    return dict(decision, rule='frozen_era6_sizes_plus_era7'), exhaustive
+
+
 def era_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
     """Resolve only the installed latest era, retaining pinned historical resolvers."""
-    resolver = {3: era4_decision, 4: era5_decision, 5: era6_decision}.get(len(CLASS_ERAS))
+    resolver = {3: era4_decision, 4: era5_decision, 5: era6_decision,
+                6: era7_decision}.get(len(CLASS_ERAS))
     if resolver is None:
         raise ValueError('UnknownClassEra')
     return resolver(private, root, code, config, all_classes, label_frame_ids=label_frame_ids)
@@ -504,6 +550,11 @@ def explicit_scope(frame, all_classes):
 def snapshot_owner(private, config, test=False, fold=None):
     all_classes, _ = latest_classes()
     era6 = explicit_scope_enabled()
+    # Era7 split semantics exist once era7 is installed; a frame is rescoped only when its explicit
+    # scope names all era7 classes, every other reviewed frame is stale (split parents ignored).
+    split_era = len(CLASS_ERAS) > ERA7_INDEX
+    strict = config.get('strict_scope', False) is True
+    new_names = set(all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:]) if split_era else set()
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
     if not set(classes) <= set(all_classes):
         raise ValueError('UnknownTrainingClass')
@@ -575,10 +626,18 @@ def snapshot_owner(private, config, test=False, fold=None):
         split = fold.split_of[code] if fold else (
             'val' if test or role == 'calibration' or code in val_codes else 'train')
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
+        stale_frames = rescoped_frames = 0
         for frame_id, frame in labels['frames'].items():
             explicit = explicit_scope(frame, all_classes) if era6 else None
             if frame['reviewed'] is not True:
                 continue
+            stale = False
+            if split_era:
+                stale = not (explicit is not None and set(all_classes) <= explicit)
+                if stale and strict:
+                    raise StaleScopeFrames('StaleScopeFrames')
+                stale_frames += stale
+                rescoped_frames += not stale
             if explicit is not None:
                 scope_stats['frames'] += 1
                 scope_frames[hashlib.sha256(json.dumps(sorted(explicit)).encode()).hexdigest()] += 1
@@ -589,9 +648,13 @@ def snapshot_owner(private, config, test=False, fold=None):
             image_path = private.path(root / 'frames' / fm['file'])
             if image_path.parent != private.path(root / 'frames') or not image_path.is_file():
                 raise ValueError('InvalidOwnerImage')
+            scope = exhaustive(frame_id) | (explicit or set())
+            if stale:
+                # New classes count only where explicitly certified; parents are never negatives here.
+                scope = ((exhaustive(frame_id) - new_names) | (explicit or set())) - SPLIT_PARENTS
             image = dict(file_name=str(image_path), width=width, height=height, source='owner',
                          code=code, site_id=meta['site_id'], frame_id=frame_id,
-                         exhaustive_category_ids=sorted(classes[c] for c in exhaustive(frame_id) | (explicit or set()) if c in classes),
+                         exhaustive_category_ids=sorted(classes[c] for c in scope if c in classes),
                          ignore_regions=[])
             if fold and split != 'train':
                 image['domain'] = 'store-fold-' + split
@@ -608,7 +671,9 @@ def snapshot_owner(private, config, test=False, fold=None):
                 if not box['ignore'] and not box['accepted']:
                     raise ValueError('UnacceptedReviewedBox')
                 x1, y1, x2, y2 = bounds
-                ignored = box['ignore'] or category is None or box['origin'] in config['exclude_origins'] or min(x2 - x1, y2 - y1) < config['min_box_px']
+                ignored = (box['ignore'] or category is None or box['origin'] in config['exclude_origins']
+                           or min(x2 - x1, y2 - y1) < config['min_box_px']
+                           or (stale and box['class'] in SPLIT_PARENTS))
                 if ignored:
                     image['ignore_regions'].append(dict(bbox=bounds, category_id=category))
                     continue
@@ -623,6 +688,8 @@ def snapshot_owner(private, config, test=False, fold=None):
                                         background=instance.startswith('arka_'), instance_id=instance))
             records.append(dict(key=(code, frame_id), split=split, image=image, annotations=annotations,
                                 video_sha256=fm['video_sha256']))
+        if split_era:
+            decision.update(stale_frames=stale_frames, rescoped_frames=rescoped_frames)
     if requested != 'all-finished' and set(requested) != set(metadata):
         raise ValueError('RequestedRecordUnavailable')
     if not test and not val_codes <= set(metadata):
@@ -761,6 +828,15 @@ def write_outputs(private, stage, records, classes, splits=('train', 'val')):
                 class_box_counts=box_counts)
 
 
+def new_class_positives(counts, classes, all_classes):
+    """Positive boxes per era7 class and source (zeros included), so a typo cannot pass silently."""
+    names = [c for c in classes if c in all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:]]
+    sources = sorted({s for per in counts['class_box_counts'].values() for s in per} | {
+        'owner', 'openimages', 'lvis'})
+    return {c: {s: sum(per.get(s, {}).get(c, 0) for per in counts['class_box_counts'].values())
+                for s in sources} for c in names}
+
+
 def check_image_paths(private, config, records):
     for record in records:
         value = Path(record['image']['file_name'])
@@ -786,7 +862,7 @@ def export_dataset(private, name, config_path, test=False):
         fold = folds.load_plan(config['owner']['fold']) if config['owner'].get('fold') else None
         if fold and test:
             raise folds.FoldConfigNotAllowedForTest
-        _, class_hash = latest_classes()
+        all_names, class_hash = latest_classes()
         cache = dict(records=[], dropped={}, related={}) if test else public_meta.cached_public(config_path)
         destination = private.path('eval' if test else 'exports', name)
         if destination.exists():
@@ -817,6 +893,8 @@ def export_dataset(private, name, config_path, test=False):
                 dropped.update({'near_duplicates_' + key: near_counts[key]
                                 for key in ('train_vs_val', 'train_vs_test', 'val_vs_test')})
             stats = dict(counts, dropped=dropped, owner_codes=len(metadata))
+            if len(CLASS_ERAS) > ERA7_INDEX:
+                stats['new_class_positives'] = new_class_positives(counts, config['classes'], all_names)
             private.write_json(stage / 'stats.json', stats)
             codes = fold.fold['split'] if fold else {split: sorted(code for code, meta in metadata.items() if ('val' if test or meta['role'] == 'calibration' or code in config['owner'].get('val_codes', []) else 'train') == split) for split in ('train', 'val')}
             manifest = dict(codes=codes, config_sha256=config_hash, classes_sha256=class_hash,

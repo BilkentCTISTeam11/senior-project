@@ -48,7 +48,7 @@ def parser():
         export.add_argument('--config', required=True)
     era = commands.add_parser('class-era').add_subparsers(dest='era_command', required=True)
     snapshot = era.add_parser('snapshot')
-    snapshot.add_argument('--tag', choices=('era4', 'era5', 'era6'), required=True)
+    snapshot.add_argument('--tag', choices=('era4', 'era5', 'era6', 'era7'), required=True)
     snapshot.add_argument('codes', nargs='+')
     snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
     fold = commands.add_parser('folds').add_subparsers(dest='folds_command', required=True)

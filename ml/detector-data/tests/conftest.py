@@ -50,3 +50,18 @@ def historical_era5(request, monkeypatch, tmp_path):
     path.write_text(json.dumps(config, indent=2) + '\n')
     monkeypatch.setattr(export, 'CLASSES_PATH', path)
     monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:4]))
+
+
+@pytest.fixture(autouse=True)
+def historical_era6(request, monkeypatch, tmp_path):
+    """Era6 certifications run against the historical 65-class file and the first five eras."""
+    if request.module.__name__ not in {'test_class_era6', 'test_exhaustive_scope'}:
+        return
+    from renoda_data import export
+    config = json.loads(export.CLASSES_PATH.read_text())
+    for key in ('classes', 'prompts'):
+        config[key] = config[key][:65]
+    path = tmp_path / 'era6-classes.json'
+    path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + '\n')
+    monkeypatch.setattr(export, 'CLASSES_PATH', path)
+    monkeypatch.setattr(export, 'CLASS_ERAS', copy.deepcopy(export.CLASS_ERAS[:5]))
