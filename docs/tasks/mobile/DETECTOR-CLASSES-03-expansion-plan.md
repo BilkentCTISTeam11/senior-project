@@ -1,6 +1,6 @@
 # DETECTOR-CLASSES-03 — Class expansion plan (era7 proposal)
 
-Status: **owner-approved in full 2026-11-10** ("bütün önerilerini onaylıyorum"): Tier A, Tier B, ceiling C1, the merges, and Step 0. Step 0 is dispatched to M9 (renoda-m9-1a). A catalogue-category heads-up was sent to catalog-v2.
+Status: **owner-approved in full 2026-11-10** ("bütün önerilerini onaylıyorum"): Tier A, Tier B, ceiling C1, the merges, and Step 0. Step 0 is dispatched to M9 (renoda-m9-1a). A catalogue-category heads-up was sent to catalog-v2. 2026-11-10 update: the owner dropped `display_fridge` in the catalog-v2 window (CV2-22). It stays merged into `refrigerator`, so Tier B is 15 classes.
 
 Owner request (2026-11-10): add sockets and switches, split vase from decoration, monitor, computer case, piano
 and large instruments. Cover business spaces too: gym, restaurant, retail, school and others. Handle open
