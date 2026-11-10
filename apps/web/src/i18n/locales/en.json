@@ -6102,6 +6102,8 @@
             "OUTSIDE_HALL": "only {{pct}}% of the suggested stair is inside the area, it does not fit",
             "LAYOUT_UNRECOGNISED": "this layout of {{value}} flights is not a straight, L or U stair",
             "TREAD_CLAMPED": "the tread depth would be {{cm}} cm, pulled to the limit",
+            "TREAD_TOO_SHORT": "the tread depth came out too short ({{cm}} cm)",
+            "WIDTH_IMPLAUSIBLE": "the width is not realistic ({{cm}} cm)",
             "WINDERS_DROPPED": "winders did not fit, a flat landing was used",
             "WIDTH_REDUCED": "width reduced to {{cm}} cm",
             "TREAD_REDUCED": "tread depth shortened",

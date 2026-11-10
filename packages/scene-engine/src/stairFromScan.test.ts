@@ -5,7 +5,9 @@ import { defaultStairParams, stairFits } from './stairDefaults';
 import { STAIR_SHRINK_SPLIT_SPAN, STAIR_SHRINK_TREAD_FLOOR, shrinkStairToFit } from './stairShrinkToFit';
 import {
   STAIR_SCAN_MAX_SKEW_DEG,
+  STAIR_SCAN_MAX_WIDTH,
   STAIR_SCAN_MIN_COVERAGE,
+  STAIR_SCAN_MIN_TREAD,
   hasStairScanObjects,
   stairScanObjectsOf,
   stairScanNotes,
@@ -30,10 +32,14 @@ const box = (width: number, depth: number, height: number, x: number, y: number,
 });
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 const codes = (r: { reasons: { code: string }[] }) => r.reasons.map((x) => x.code);
+/**
+ * An L whose flights are long enough for 16 risers at 2.8 m (tread about 0.21 m, over STAIR_SCAN_MIN_TREAD): the usability gate
+ * refuses the shorter 1.6 m flights the earlier fixtures used (tread 0.157 m). Up along +z (x 0.1..1.1, z 0..2), then along -x.
+ */
+const L_LONG = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.4, 2.1, 1.4, 2, -HALF_PI)];
+const L_LONG_HALL = rect(3.2, 2.5);
 
 describe('stairFromScanObjects: layouts', () => {
-  // Two boxes: up along +z (x 0.1..1.1, z 0..1.6), then along +x (z 1.1..2.1, x 1.1..2.7). 16 risers, 2.8 m.
-  const lBoxes = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
 
   it('a single box is a STRAIGHT stair along its run axis, foot at the lower end, tread from the length', () => {
     const r = stairFromScanObjects({ objects: [box(1, 3.2, 2, 1, 0, 2)], hallPolygon: rect(2, 4), rise: 2 });
@@ -61,7 +67,7 @@ describe('stairFromScanObjects: layouts', () => {
   });
 
   it('two flights at 90 degrees are an L; the turn side follows the heading change', () => {
-    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: rect(2.8, 2.2), rise: 2.8 });
+    const r = stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8 });
     expect(r.flights).toBe(2);
     expect(r.params).toMatchObject({ type: 'L', turn: 'LEFT', width: 1, riserCount: 16, direction: -HALF_PI, version: 2, landing: { kind: 'LANDING' } });
     expect(StairParamsSchema.safeParse(r.params).success).toBe(true);
@@ -69,8 +75,8 @@ describe('stairFromScanObjects: layouts', () => {
     expect(r.params!.origin[1]).toBeCloseTo(0, 6);
     expect(r.riseMismatch).toBe(0);
     // Mirror image: the second flight goes along -x, the turn is RIGHT.
-    const mirrored = [box(1, 1.6, 1.4, 2.2, 0, 0.8), box(1, 1.6, 1.4, 0.9, 1.4, 1.6, HALF_PI)];
-    const m = stairFromScanObjects({ objects: mirrored, hallPolygon: rect(2.8, 2.2), rise: 2.8 });
+    const mirrored = [box(1, 2, 1.4, 2.6, 0, 1), box(1, 2, 1.4, 1.1, 1.4, 2, HALF_PI)];
+    const m = stairFromScanObjects({ objects: mirrored, hallPolygon: L_LONG_HALL, rise: 2.8 });
     expect(m.params).toMatchObject({ type: 'L', turn: 'RIGHT' });
   });
 
@@ -205,12 +211,12 @@ describe('stairFromScanObjects: which boxes count', () => {
 });
 
 describe('stairFromScanObjects: rise, confidence, base', () => {
-  const lBoxes = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
+  const lBoxes = L_LONG;
 
   it('high confidence: aligned, chained, covered and inside the hall', () => {
-    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: rect(2.8, 2.2), rise: 2.8 });
+    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: L_LONG_HALL, rise: 2.8 });
     expect(r.confidence).toBe('high');
-    expect(stairFits(r.params!, rect(2.8, 2.2), 0, 2.8)).toBe(true);
+    expect(stairFits(r.params!, L_LONG_HALL, 0, 2.8)).toBe(true);
   });
 
   it('a flight 30 degrees off the 90 degree grid lowers the confidence', () => {
@@ -224,30 +230,31 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     expect(codes(r)).toContain('OUTSIDE_HALL');
     expect(r.confidence).toBe('low');
     expect(r.params).not.toBeNull();
+    expect(stairFits(r.params!, rect(1.2, 1.2), 0, 2.8)).toBe(false);
   });
 
   it('low coverage of the boxes is medium with its share (the named threshold)', () => {
     // The second box stands far from where the L's second flight would be.
-    const r = stairFromScanObjects({ objects: [lBoxes[0]!, box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI), box(1, 1.6, 1.4, 5, 1.4, 4, -HALF_PI)], hallPolygon: rect(8, 6), rise: 2.8 });
+    const r = stairFromScanObjects({ objects: [lBoxes[0]!, box(1, 2, 1.4, 2.1, 1.4, 2, -HALF_PI), box(1, 2, 1.4, 5, 1.4, 4, -HALF_PI)], hallPolygon: rect(8, 6), rise: 2.8 });
     const cover = r.reasons.find((x) => x.code === 'LOW_COVERAGE');
     expect(cover?.value).toBeLessThan(STAIR_SCAN_MIN_COVERAGE);
   });
 
   it('a chain gap over 0.25 m is medium, never a failure', () => {
-    const r = stairFromScanObjects({ objects: [lBoxes[0]!, box(1, 1.6, 1.4, 1.9, 2.0, 1.6, -HALF_PI)], hallPolygon: rect(2.8, 2.2), rise: 3.4 });
+    const r = stairFromScanObjects({ objects: [lBoxes[0]!, box(1, 2, 1.4, 2.1, 2.0, 2, -HALF_PI)], hallPolygon: L_LONG_HALL, rise: 2.8 });
     expect(r.params).not.toBeNull();
     expect(r.reasons.find((x) => x.code === 'CHAIN_GAP')!.value).toBeCloseTo(0.6, 6);
     expect(r.confidence).toBe('medium');
   });
 
   it('the rise mismatch is always a number; the rise itself is the input, never the box sum', () => {
-    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: rect(2.8, 2.2), rise: 3.2 });
-    expect(r.riseMismatch).toBeCloseTo(0.4, 6);
-    expect(r.params!.riserCount).toBe(18);
+    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: L_LONG_HALL, rise: 2.85 });
+    expect(r.riseMismatch).toBeCloseTo(0.05, 6);
+    expect(r.params!.riserCount).toBe(16);
   });
 
   it('an unknown rise reads the boxes extent (top of the highest minus bottom of the lowest), low, RISE_FROM_BOXES; a rise of 0 or less gives null', () => {
-    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: rect(2.8, 2.2), rise: 0 });
+    const r = stairFromScanObjects({ objects: lBoxes, hallPolygon: L_LONG_HALL, rise: 0 });
     expect(r.reasons).toContainEqual({ code: 'RISE_FROM_BOXES', value: 2.8 });
     expect(r.confidence).toBe('low');
     expect(r.params!.riserCount).toBe(16);
@@ -276,7 +283,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     expect(u.params!.flightGap).toBeCloseTo(0.2, 6);
     expect(u.params!.well).toBeUndefined(); // the 0.25 column does not fit a 0.20 well
     expect(u.params!.origin).not.toEqual([5, 5]); // placement comes from the scan
-    const l = stairFromScanObjects({ objects: [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)], hallPolygon: rect(2.8, 2.2), rise: 2.8, base });
+    const l = stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8, base });
     expect(l.params).toMatchObject({ type: 'L', nosing: 0.03, railings: base.railings });
     expect(l.params!.well).toBeUndefined();
   });
@@ -322,12 +329,14 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       expect(codes(run())).toContain('RISERS_ESTIMATED');
     });
 
-    it('a clamped tread is reported', () => {
-      // A 2.0 m long box with 20 risers (0.10 m each): 2.0 / 19 = 0.105 m, pulled to 0.15 m.
+    it('a clamped tread is reported, and a tread under the usability limit is not offered (TREAD_TOO_SHORT)', () => {
+      // A 2.0 m long box with 20 risers (0.10 m each): 2.0 / 19 = 0.105 m, pulled to 0.15 m: under STAIR_SCAN_MIN_TREAD, so no params.
       const r = stairFromScanObjects({ objects: [box(1, 2, 2, 1, 0, 1)], hallPolygon: rect(2, 4), rise: 2, base: straight(20) });
-      expect(r.params!.riserCount).toBe(20);
-      expect(r.params!.treadDepth).toBe(0.15);
+      expect(r.params).toBeNull();
+      expect(r.confidence).toBe('low');
       expect(r.reasons).toContainEqual({ code: 'TREAD_CLAMPED', value: 0.105 });
+      expect(r.reasons).toContainEqual({ code: 'TREAD_TOO_SHORT', value: 0.15 });
+      expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_TOO_SHORT');
     });
 
     it('a count that makes the riser unbuildable (over 0.25 m) is not kept: the estimate is used and said', () => {
@@ -343,7 +352,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     });
 
     it('an L / U suggestion keeps the base count and its flight split follows it', () => {
-      const l = stairFromScanObjects({ objects: [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)], hallPolygon: rect(2.8, 2.2), rise: 2.8, base: straight(14) });
+      const l = stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8, base: straight(14) });
       expect(l.params).toMatchObject({ type: 'L', riserCount: 14 });
       expect(l.params!.flightSplit).toBeGreaterThanOrEqual(1);
       expect(l.params!.flightSplit).toBeLessThanOrEqual(13);
@@ -362,7 +371,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       });
 
       it('an L suggestion drops them with STEPS_DROPPED (a note the person reads)', () => {
-        const l = stairFromScanObjects({ objects: [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)], hallPolygon: rect(2.8, 2.2), rise: 2.8, base: { ...stepped, riserCount: 14, steps: [...steps, { rise: 0.1 }, { rise: 0.1 }] } });
+        const l = stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8, base: { ...stepped, riserCount: 14, steps: [...steps, { rise: 0.1 }, { rise: 0.1 }] } });
         expect(l.params!.type).toBe('L');
         expect(l.params!.steps).toBeUndefined();
         expect(l.reasons).toContainEqual({ code: 'STEPS_DROPPED' });
@@ -379,20 +388,18 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     });
   });
 
-  it('owner-like hall (rounded copy), no base: the 18-riser stair its three boxes describe does not fit as read; it is shrunk to fit, not high, and says so', () => {
+  it('owner-like hall (rounded copy), no base: the 18-riser stair its three boxes describe only fits with a 0.15 m tread: not offered (TREAD_TOO_SHORT)', () => {
     const r = stairFromScanObjects({
       objects: [box(1.1, 1.6, 1.3, 0.55, 0, 0.8, Math.PI), box(1, 1.7, 1.3, 1.8, 1.3, 1.15, -HALF_PI), box(1.1, 0.6, 0.7, 2.1, 2.2, 0.8, 0)],
       hallPolygon: [[0, 0], [3, 0], [3, 1.6], [0, 1.6]],
       rise: 3.2,
     });
     expect(r.flights).toBe(3);
-    expect(r.params).not.toBeNull();
-    expect(r.params!.riserCount).toBe(18);
-    expect(r.params!.treadDepth).toBe(0.15);
-    expect(codes(r)).toEqual(expect.arrayContaining(['TREAD_CLAMPED', 'WIDTH_REDUCED']));
+    expect(r.params).toBeNull();
+    expect(r.confidence).toBe('low');
+    expect(codes(r)).toEqual(expect.arrayContaining(['TREAD_CLAMPED', 'WIDTH_REDUCED', 'TREAD_TOO_SHORT']));
+    expect(r.reasons).toContainEqual({ code: 'TREAD_TOO_SHORT', value: 0.15 });
     expect(codes(r)).not.toContain('OUTSIDE_HALL');
-    expect(stairFits(r.params!, [[0, 0], [3, 0], [3, 1.6], [0, 1.6]], 0, 3.2)).toBe(true);
-    expect(r.confidence).not.toBe('high');
     expect(r.riseMismatch).toBeGreaterThanOrEqual(0.1);
   });
 
@@ -401,20 +408,29 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     const OBJECTS = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
     const base = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15 };
 
-    it('is an L with winders that fits, with the width reduced, at most medium confidence', () => {
+    it('is an L with winders that only fits with a 0.15 m tread (the editor minimum): not offered, TREAD_TOO_SHORT, the hall "fits" but nothing is suggested', () => {
       const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: HALL, rise: 3.2, base });
-      expect(r.params).toMatchObject({ type: 'L', riserCount: 15, landing: { kind: 'WINDERS' } });
-      expect(r.params!.landing!.winderCount).toBeGreaterThanOrEqual(3);
-      expect(stairFits(r.params!, HALL, 0, 3.2)).toBe(true);
+      expect(r.params).toBeNull();
+      expect(r.confidence).toBe('low');
+      expect(r.reasons).toContainEqual({ code: 'TREAD_TOO_SHORT', value: 0.15 });
       expect(codes(r)).not.toContain('OUTSIDE_HALL');
+      expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_TOO_SHORT');
+      const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
+      expect(s.fits).toBe(true);
+      expect(s.params).toBeNull();
+      expect(s.homeParams).toBeNull();
+    });
+
+    it('a width cut that still leaves a buildable tread is offered (WIDTH_REDUCED stays a note)', () => {
+      // 1 x 3.2 m box, 2 m rise: tread 0.32 m; the hall is 0.07 m too narrow for the width, so the width is cut and the tread stays.
+      const r = stairFromScanObjects({ objects: [box(1, 3.2, 2, 0.5, 0, 1.6)], hallPolygon: rect(0.93, 3.4), rise: 2 });
+      expect(r.params).not.toBeNull();
       const w = r.reasons.find((x) => x.code === 'WIDTH_REDUCED');
       expect(w).toBeDefined();
       expect(w!.value).toBe(r.params!.width);
+      expect(r.params!.treadDepth).toBeGreaterThanOrEqual(STAIR_SCAN_MIN_TREAD);
       expect(r.confidence).not.toBe('high');
       expect(stairScanNotes(r).map((x) => x.code)).toContain('WIDTH_REDUCED');
-      const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
-      expect(s.fits).toBe(true);
-      expect(s.homeParams).not.toBeNull();
     });
 
     it('a hall that is far too small is not shrunk (best placement under 85 % inside): OUTSIDE_HALL stays', () => {
@@ -436,6 +452,55 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       expect(stairFits(r.params!, rect(1.2, 2.9), 0, 2)).toBe(true);
       expect(r.confidence).not.toBe('high');
     });
+  });
+});
+
+describe('stairFromScanObjects: usability gate (tread depth and width of the final suggestion)', () => {
+  it('the limits are named: 0.20 m tread, 1.20 m width', () => {
+    expect(STAIR_SCAN_MIN_TREAD).toBe(0.2);
+    expect(STAIR_SCAN_MAX_WIDTH).toBe(1.2);
+  });
+
+  it('a reading whose tread is under the limit is not offered: null params, TREAD_TOO_SHORT with the tread, low (also through the space suggestion)', () => {
+    // The L_LONG flights, 3.4 m rise: 19 risers, 17 treads over 3 m of walking = 0.176 m (not clamped, still too short).
+    const r = stairFromScanObjects({ objects: L_LONG, hallPolygon: rect(4, 3.5), rise: 3.4 });
+    expect(r.params).toBeNull();
+    expect(r.confidence).toBe('low');
+    expect(r.reasons).toContainEqual({ code: 'TREAD_TOO_SHORT', value: 0.176 });
+    expect(codes(r)).not.toContain('TREAD_CLAMPED');
+    expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_TOO_SHORT');
+    const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: rect(4, 3.5), stairObjects: L_LONG } }, 0, 3.4)!;
+    expect(s.params).toBeNull();
+    expect(s.homeParams).toBeNull();
+    expect(s.fits).toBe(true);
+    // At 2.8 m the same boxes give 0.214 m: offered.
+    expect(stairFromScanObjects({ objects: L_LONG, hallPolygon: L_LONG_HALL, rise: 2.8 }).params!.treadDepth).toBeGreaterThanOrEqual(STAIR_SCAN_MIN_TREAD);
+  });
+
+  it('a too-wide reading is skipped in favour of the next one that passes (here the straight reading of the same boxes)', () => {
+    // A 1.0 m wide flight (up) and a 1.5 m wide one (along +x): read as an L the width is 1.25 m, over the limit while one box is under it.
+    const boxes = [box(1.0, 3.4, 2.2, 0.6, 0, 1.7), box(1.5, 0.9, 0.6, 1.55, 2.2, 2.65, -HALF_PI)];
+    const r = stairFromScanObjects({ objects: boxes, hallPolygon: rect(4, 4), rise: 2.8 });
+    expect(r.params).not.toBeNull();
+    expect(r.params!.type).toBe('STRAIGHT');
+    expect(r.params!.width).toBeLessThanOrEqual(STAIR_SCAN_MAX_WIDTH);
+    expect(codes(r)).not.toContain('WIDTH_IMPLAUSIBLE');
+  });
+
+  it('a width over the limit is fine when every flight box is at least that wide across its run', () => {
+    const r = stairFromScanObjects({ objects: [box(1.3, 3.4, 2.2, 0.75, 0, 1.7), box(1.5, 0.9, 0.6, 1.85, 2.2, 2.65, -HALF_PI)], hallPolygon: rect(4, 4), rise: 2.8 });
+    expect(r.params).toMatchObject({ type: 'L', width: 1.4 });
+    expect(r.confidence).toBe('high');
+    expect(codes(r)).not.toContain('WIDTH_IMPLAUSIBLE');
+  });
+
+  it('when no reading passes the width gate the result is null with WIDTH_IMPLAUSIBLE (value = the width)', () => {
+    // Two antiparallel flights, 1.0 m and 1.5 m wide: a U 1.25 m wide whichever way the axes are read.
+    const r = stairFromScanObjects({ objects: [box(1.0, 2.2, 1.2, 0.5, 0, 1.1), box(1.5, 2.2, 1.2, 1.95, 1.25, 1.1)], hallPolygon: rect(3.4, 3), rise: 2.45 });
+    expect(r.params).toBeNull();
+    expect(r.confidence).toBe('low');
+    expect(r.reasons).toContainEqual({ code: 'WIDTH_IMPLAUSIBLE', value: 1.25 });
+    expect(stairScanNotes(r).map((x) => x.code)).toContain('WIDTH_IMPLAUSIBLE');
   });
 });
 
@@ -503,7 +568,7 @@ describe('stairSuggestionForSpace: room frame to home frame', () => {
   it('moves the origin with spaceToHome and turns the direction by the space rotation; null without stairs boxes', () => {
     const space = {
       x: 10, z: 5, rotationY: HALF_PI, elevation: 0,
-      room: { floorPolygon: rect(2.8, 2.2), stairObjects: [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)] },
+      room: { floorPolygon: L_LONG_HALL, stairObjects: L_LONG },
     };
     const s = stairSuggestionForSpace(space, 0, 2.8)!;
     const home = spaceToHome(space, 0, s.params!.origin);
@@ -519,8 +584,8 @@ describe('stairSuggestionForSpace: room frame to home frame', () => {
 
   it('a suggestion that does not fit the hall is treated like not recognised: no params, no homeParams, fits false, the reason stays', () => {
     const base = { x: 0, z: 0, rotationY: 0, elevation: 0 };
-    const stairObjects = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
-    const fit = stairSuggestionForSpace({ ...base, room: { floorPolygon: rect(2.8, 2.2), stairObjects } }, 0, 2.8)!;
+    const stairObjects = L_LONG;
+    const fit = stairSuggestionForSpace({ ...base, room: { floorPolygon: L_LONG_HALL, stairObjects } }, 0, 2.8)!;
     expect(fit.fits).toBe(true);
     expect(fit.homeParams).not.toBeNull();
     const tight = stairSuggestionForSpace({ ...base, room: { floorPolygon: rect(1.2, 1.2), stairObjects } }, 0, 2.8)!;

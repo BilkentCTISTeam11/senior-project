@@ -75,6 +75,10 @@ export type StairScanReasonCode =
   | 'LAYOUT_UNRECOGNISED'
   /** The tread depth the boxes imply is outside the editor's limits and was clamped (value = the raw depth, m). */
   | 'TREAD_CLAMPED'
+  /** The suggestion's tread depth is below `STAIR_SCAN_MIN_TREAD`: nothing is suggested (value = the tread depth, m). */
+  | 'TREAD_TOO_SHORT'
+  /** The suggestion is wider than `STAIR_SCAN_MAX_WIDTH` while the boxes are not: nothing is suggested (value = the width, m). */
+  | 'WIDTH_IMPLAUSIBLE'
   /** Winders did not fit the riser count: a flat landing was used instead. */
   | 'WINDERS_DROPPED'
   /** The suggestion did not fit the hall by a few cm and was shrunk to fit: the width was cut (value = the new width, m). */
@@ -148,6 +152,10 @@ export const STAIR_SCAN_MIN_INSIDE = 0.9;
 export const STAIR_SCAN_MERGE_OVERLAP = 0.8;
 /** A middle box rising more than this (m) is a winder turn. */
 export const STAIR_SCAN_WINDER_MIN_RISE = 0.3;
+/** A suggestion with a tread depth below this (m) is not offered: the boxes were read wrongly (the editor's own limit is lower). */
+export const STAIR_SCAN_MIN_TREAD = 0.2;
+/** A suggestion wider than this (m) is not offered unless every flight box is at least this wide across its run. */
+export const STAIR_SCAN_MAX_WIDTH = 1.2;
 const AXIS_TOWARD_BONUS = 0.15;
 const AXIS_TIE = 0.05;
 const MIN_ALONG = 0.15;
@@ -353,7 +361,7 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   // the per-flight evidence (`choice` null) is tried first and wins ties.
   const commonReasons = reasons;
   const commonCap = cap;
-  const reading = (choice: readonly (0 | 1)[] | null): { result: StairScanResult; coverage: number; mismatch: number } => {
+  const reading = (choice: readonly (0 | 1)[] | null): { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence } => {
   const reasons: StairScanReason[] = [...commonReasons];
   let cap: StairScanConfidence = commonCap;
   const lower = (c: StairScanConfidence) => {
@@ -646,13 +654,22 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
       lower(a.outside >= STAIR_SCAN_MIN_INSIDE ? 'medium' : 'low');
     }
   }
+  // 9. Usability gate on the final (shrunk) suggestion: an unbuildable-looking reading is not offered, the next-ranked one may be.
+  const tooShort = params.treadDepth < STAIR_SCAN_MIN_TREAD - 1e-9;
+  const tooWide = params.width > STAIR_SCAN_MAX_WIDTH + 1e-9 && !ends.every((i) => runs[i]!.across >= STAIR_SCAN_MAX_WIDTH - 1e-9);
+  if (tooShort || tooWide) {
+    reasons.push(tooShort ? { code: 'TREAD_TOO_SHORT', value: mm(params.treadDepth) } : { code: 'WIDTH_IMPLAUSIBLE', value: mm(params.width) });
+    // `gatedCap`: what the reading would have been without the gate; the best refused reading is the one that fits best (it explains).
+    return { result: { params: null, confidence: 'low', reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, gatedCap: cap };
+  }
   return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError };
   };
 
   const choices: (readonly (0 | 1)[] | null)[] = [null];
   if (n <= 3) for (let mask = 0; mask < 1 << n; mask++) choices.push(Array.from({ length: n }, (_, i) => ((mask >> i) & 1) as 0 | 1));
-  let best: { result: StairScanResult; coverage: number; mismatch: number } | null = null;
-  const score = (r: { result: StairScanResult }) => (r.result.params ? rank[r.result.confidence] : -1);
+  let best: { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence } | null = null;
+  // A reading with params ranks by confidence; one refused by the usability gate ranks below all of them (by what it would have been).
+  const score = (r: { result: StairScanResult; gatedCap?: StairScanConfidence }) => (r.result.params ? rank[r.result.confidence] : r.gatedCap ? -0.9 + rank[r.gatedCap] * 0.1 : -1);
   for (const choice of choices) {
     const r = reading(choice);
     if (!best) best = r;

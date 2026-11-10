@@ -6096,6 +6096,8 @@
             "OUTSIDE_HALL": "önerilen merdivenin %{{pct}} kadarı alanın içinde, sığmıyor",
             "LAYOUT_UNRECOGNISED": "{{value}} kollu bu düzen düz, L veya U olarak tanınmadı",
             "TREAD_CLAMPED": "basamak derinliği {{cm}} cm çıkıyor, sınıra çekildi",
+            "TREAD_TOO_SHORT": "basamak derinliği çok kısa çıktı ({{cm}} cm)",
+            "WIDTH_IMPLAUSIBLE": "genişlik gerçekçi değil ({{cm}} cm)",
             "WINDERS_DROPPED": "dönel basamaklar sığmadı, düz sahanlık kullanıldı",
             "WIDTH_REDUCED": "genişlik {{cm}} cm'ye düşürüldü",
             "TREAD_REDUCED": "basamak derinliği kısaltıldı",

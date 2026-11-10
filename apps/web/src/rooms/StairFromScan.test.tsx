@@ -60,10 +60,12 @@ const HALF_PI = Math.PI / 2;
 const box = (width: number, depth: number, height: number, x: number, y: number, z: number, rotationY = 0) => ({
   category: 'structure.stairs', width, depth, height, position: { x, y, z }, rotationY,
 });
-// An L: up along +z, then along +x; 16 risers over the 2.8 m of the level above.
-const L_BOXES = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
+// An L: up along +z, then along +x; 16 risers over the 2.8 m of the level above, going 0.21 m (the scan refuses a tread under 0.20 m).
+const L_BOXES = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.4, 2.1, 1.4, 2, -HALF_PI)];
+// The same L with 1.6 m flights: the going would be 0.157 m, so nothing is suggested.
+const L_STEEP = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
 const FOUR = [box(1, 1.6, 0.8, 0.6, 0, 0.8), box(1, 1.6, 0.8, 1.9, 0.8, 1.6, -HALF_PI), box(1, 1.6, 0.8, 3, 1.6, 0.8), box(1, 1.6, 0.8, 4.3, 2.4, 1.6, -HALF_PI)];
-const scanned = (objects: unknown[] | undefined, polygon: number[][] = [[0, 0], [2.8, 0], [2.8, 2.2], [0, 2.2]]) =>
+const scanned = (objects: unknown[] | undefined, polygon: number[][] = [[0, 0], [3.2, 0], [3.2, 2.5], [0, 2.5]]) =>
   homeOf([space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: polygon, ...(objects ? { hasCapturedStairs: true, stairObjects: objects } : {}) }), space('s-b', 'l2', 'Bedroom')]);
 const riserCount = () => (q('stair-stepper-riserCount') ?? q('stair-riserCount-value'))?.textContent;
 
@@ -95,7 +97,7 @@ it('replaces the draft in one undo step, shows the checked-line, and the next ed
 });
 
 it('shows the rise mismatch over 10 cm after the press', async () => {
-  const tall = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.8, 1.9, 1.4, 1.6, -HALF_PI)];
+  const tall = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.8, 2.1, 1.4, 2, -HALF_PI)];
   await mount(scanned(tall));
   await click(q('stair-scan-apply'));
   expect(q('stair-scan-applied')).not.toBeNull();
@@ -111,6 +113,14 @@ it('a suggestion that does not fit the hall is not applied: the button is off, t
   await click(q('stair-scan-apply'));
   expect(q('stair-scan-applied')).toBeNull();
   expect(riserCount()).toBe(before);
+});
+
+it('a reading with a tread under 0.20 m is not offered: the button is off and the not-recognised line shows', async () => {
+  await mount(scanned(L_STEEP, [[0, 0], [2.8, 0], [2.8, 2.2], [0, 2.2]]));
+  expect(q('stair-scan-none')!.textContent).toContain('homes.stairs.editor.scan.none');
+  expect((q('stair-scan-apply') as HTMLButtonElement).disabled).toBe(true);
+  await click(q('stair-scan-apply'));
+  expect(q('stair-scan-applied')).toBeNull();
 });
 
 it('an unrecognised layout: the button stays (off) and the reason is shown', async () => {

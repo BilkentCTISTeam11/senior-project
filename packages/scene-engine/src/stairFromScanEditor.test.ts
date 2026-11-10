@@ -12,8 +12,8 @@ const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 const box = (width: number, depth: number, height: number, x: number, y: number, z: number, rotationY = 0): StairScanObject => ({
   category: 'structure.stairs', width, depth, height, position: { x, y, z }, rotationY,
 });
-// An L: up along +z (x 0.1..1.1), then along +x. 16 risers, 2.8 m.
-const L_BOXES = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
+// An L: up along +z (x 0.1..1.1), then along +x. 16 risers, 2.8 m, going 0.21 m (the scan's usability gate refuses under 0.20 m).
+const L_BOXES = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.4, 2.1, 1.4, 2, -HALF_PI)];
 const levels = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }];
 const space = (id: string, levelId: string, poly: Vec2[], over: Record<string, unknown> = {}, roomOver: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
@@ -23,7 +23,7 @@ const space = (id: string, levelId: string, poly: Vec2[], over: Record<string, u
 const ctx = (lower: unknown, upper: unknown = space('b', 'L1', rect(4, 3))): HomePlanInput =>
   ({ levels, spaces: [lower, upper], connections: [] }) as unknown as HomePlanInput;
 const scanned = (over: Record<string, unknown> = {}, objects: StairScanObject[] = L_BOXES) =>
-  space('a', 'L0', rect(2.8, 2.2), over, { hasCapturedStairs: true, stairObjects: objects });
+  space('a', 'L0', rect(3.2, 2.5), over, { hasCapturedStairs: true, stairObjects: objects });
 
 describe('editor: Taramadaki merdivene oturt', () => {
   it('the button shows only when the lower room has flight boxes', () => {

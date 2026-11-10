@@ -51,12 +51,14 @@ const HALF_PI = Math.PI / 2;
 const box = (width: number, depth: number, height: number, x: number, y: number, z: number, rotationY = 0) => ({
   category: 'structure.stairs', width, depth, height, position: { x, y, z }, rotationY,
 });
-// An L: up along +z, then along +x; 16 risers over the 2.8 m of the level above.
-const L_BOXES = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
+// An L: up along +z, then along +x; 16 risers over the 2.8 m of the level above, going 0.21 m (the scan refuses a tread under 0.20 m).
+const L_BOXES = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.4, 2.1, 1.4, 2, -HALF_PI)];
+// The same L with 1.6 m flights: the going would be 0.157 m, so nothing is suggested.
+const L_STEEP = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
 const FOUR = [box(1, 1.6, 0.8, 0.6, 0, 0.8), box(1, 1.6, 0.8, 1.9, 0.8, 1.6, -HALF_PI), box(1, 1.6, 0.8, 3, 1.6, 0.8), box(1, 1.6, 0.8, 4.3, 2.4, 1.6, -HALF_PI)];
 const scannedHome = (objects: unknown[] | undefined) => homeOf({
   spaces: [
-    space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: [[0, 0], [2.8, 0], [2.8, 2.2], [0, 2.2]], ...(objects ? { hasCapturedStairs: true, stairObjects: objects } : {}) }),
+    space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: [[0, 0], [3.2, 0], [3.2, 2.5], [0, 2.5]], ...(objects ? { hasCapturedStairs: true, stairObjects: objects } : {}) }),
     space('s-b', 'l2', 'Bedroom'),
   ],
 });
@@ -89,7 +91,7 @@ describe('Taramadaki merdivene oturt', () => {
   });
 
   it('shows the rise mismatch over 10 cm after the press', async () => {
-    const tall = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.8, 1.9, 1.4, 1.6, -HALF_PI)];
+    const tall = [box(1, 2, 1.4, 0.6, 0, 1), box(1, 2, 1.8, 2.1, 1.4, 2, -HALF_PI)];
     const screen = await open(scannedHome(tall));
     await press(screen, 'stair-scan-apply');
     expect(screen.getByTestId('stair-scan-applied')).toBeTruthy();
@@ -108,6 +110,16 @@ describe('Taramadaki merdivene oturt', () => {
     await press(screen, 'stair-scan-apply');
     expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
     expect(screen.getByTestId('stair-riserCount-value').props.accessibilityValue.text).toBe(before);
+  });
+
+  it('a reading with a tread under 0.20 m is not offered: the button is off and the line says the depth came out too short', async () => {
+    const screen = await open(homeOf({
+      spaces: [space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: [[0, 0], [2.8, 0], [2.8, 2.2], [0, 2.2]], hasCapturedStairs: true, stairObjects: L_STEEP }), space('s-b', 'l2', 'Bedroom')],
+    }));
+    expect(screen.getByTestId('stair-scan-none').props.children).toEqual(expect.stringContaining('Taramadaki merdiven tanınmadı'));
+    expect(screen.getByTestId('stair-scan-none').props.children).toEqual(expect.stringContaining('basamak derinliği çok kısa çıktı (16 cm)'));
+    await press(screen, 'stair-scan-apply');
+    expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
   });
 
   it('an unrecognised layout: the button stays (off) and the reason is shown', async () => {
