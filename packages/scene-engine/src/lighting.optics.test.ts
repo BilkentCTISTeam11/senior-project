@@ -1,0 +1,348 @@
+import { describe, expect, it } from 'vitest';
+import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { DEFAULT_SPOT_PRODUCT_ID, SPOT_ASSET_BY_PRODUCT_ID } from './defaultSpotProduct';
+import {
+  DEFAULT_FIXTURE_COLOR,
+  DEFAULT_FIXTURE_INTENSITY,
+  kelvinToHex,
+  lightBudget,
+  litIdsOf,
+  resolveFixtureLights,
+  SPOT_CHOSEN_COOKIE_RANK,
+  type FixtureDims,
+  type ResolvedFixtureLight,
+} from './lighting';
+import { fluxBoost } from './spotOptics';
+
+const rad = (d: number) => (d * Math.PI) / 180;
+const room: RoomDocument = {
+  schemaVersion: 1,
+  source: 'CONFIGURATOR_POLYGON',
+  originClass: 'C',
+  floorPolygon: [
+    [0, 0],
+    [8, 0],
+    [8, 6],
+    [0, 6],
+  ],
+  ceilingHeight: 2.7,
+  openings: [],
+  capturedObjects: [],
+  raisedAreas: [],
+  ceilingAreas: [],
+};
+
+const SLIM = DEFAULT_SPOT_PRODUCT_ID; // spot-slim-100: spec beams 24, 36, 60, 100; takes OPAL, HONEYCOMB, SPREAD, OVAL, WASH
+const DEEP = Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, a]) => a === 'spot-recd-75')![0]; // no OPAL, no HONEYCOMB, no 100
+const FREE = 'spot-without-spec';
+const dims = (productId: string): FixtureDims => ({
+  productId,
+  fixtureType: 'SPOT',
+  width: 0.1,
+  depth: 0.1,
+  height: 0.035,
+  anchorType: 'CEILING',
+});
+const fixtures = new Map([SLIM, DEEP, FREE].map((id) => [id, dims(id)] as const));
+
+const spot = (
+  id: string,
+  x: number,
+  z: number,
+  productId = SLIM,
+): SceneDocument['items'][number] => ({
+  id,
+  productId,
+  variantId: null,
+  assetVersion: 1,
+  position: { x, y: 2.665, z },
+  rotationY: 0,
+  anchor: 'CEILING',
+  origin: 'MANUAL',
+});
+const sceneOf = (
+  items: SceneDocument['items'],
+  fixturesList: NonNullable<SceneDocument['lighting']['fixtures']> | undefined,
+  extra: Partial<SceneDocument['lighting']> = {},
+): SceneDocument => ({
+  schemaVersion: 1,
+  roomId: 'room',
+  items,
+  floor: { key: 'floor/oak-light' },
+  defaultWall: { key: 'wall/paint-white' },
+  walls: [],
+  openings: [],
+  lighting: {
+    preset: 'DAYLIGHT',
+    fixtureItemId: null,
+    ...(fixturesList ? { fixtures: fixturesList } : {}),
+    ...extra,
+  },
+});
+const resolve = (
+  scene: SceneDocument,
+  tier: 'desktop' | 'touch' = 'desktop',
+  map = fixtures,
+): ResolvedFixtureLight[] =>
+  resolveFixtureLights({
+    room,
+    scene,
+    fixtures: map,
+    defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
+    budget: lightBudget(tier),
+  });
+const one = (entry: Record<string, unknown> | undefined, productId = SLIM) =>
+  resolve(
+    sceneOf(
+      [spot('a', 4, 3, productId)],
+      entry ? [{ itemId: 'a', on: true, intensity: 1, ...entry } as never] : undefined,
+    ),
+  )[0]!;
+const legacyLook = one(undefined);
+
+describe('resolveFixtureLights with beam / optic (CV2-20 20a1)', () => {
+  it('beam 36 on a product that offers it: half-angle 18, penumbra 0.2, flux-aware intensity (14.6 cd)', () => {
+    const light = one({ beam: 36 });
+    expect(light.angle).toBeCloseTo(rad(18), 12);
+    expect(light.penumbra).toBe(0.2);
+    expect(light.intensity).toBeGreaterThan(14.6 * 0.99);
+    expect(light.intensity).toBeLessThan(14.6 * 1.01);
+    expect(light.target).toEqual([4, 0, 3]);
+    expect(light.color).toBe(legacyLook.color);
+  });
+
+  it('beam 100 (CLEAR) is the legacy cone and intensity, key for key', () => {
+    expect(one({ beam: 100 })).toEqual(legacyLook);
+  });
+
+  it('a beam outside the product options, or an optic it does not accept, is ignored: the legacy look', () => {
+    expect(one({ beam: 45 })).toEqual(legacyLook);
+    expect(one({ beam: 45 }, DEEP)).toEqual(one(undefined, DEEP));
+    expect(one({ beam: 36 }, DEEP).angle).toBeCloseTo(rad(18), 12);
+    expect(one({ beam: 100 }, DEEP)).toEqual(one(undefined, DEEP));
+    expect(one({ optic: 'OPAL' }, DEEP)).toEqual(one(undefined, DEEP));
+    expect(one({ optic: 'HONEYCOMB' }, DEEP)).toEqual(one(undefined, DEEP));
+    // A product without a spec takes any beam but no accessory.
+    expect(one({ optic: 'OPAL' }, FREE)).toEqual(one(undefined, FREE));
+    expect(one({ beam: 45 }, FREE).angle).toBeCloseTo(rad(22.5), 12);
+  });
+
+  it('OPAL, SPREAD and HONEYCOMB map through spotOptics', () => {
+    const opal = one({ optic: 'OPAL' });
+    expect(opal.angle).toBeCloseTo(rad(62.5), 12);
+    expect(opal.penumbra).toBe(0.75);
+    expect(opal.intensity).toBeCloseTo(5.4 * 0.8 * fluxBoost(rad(62.5)), 10);
+    const spread = one({ beam: 36, optic: 'SPREAD' });
+    expect(spread.angle).toBeCloseTo(rad(28.8), 12);
+    expect(spread.penumbra).toBe(0.5);
+    const honey = one({ beam: 60, optic: 'HONEYCOMB' });
+    expect(honey.angle).toBeCloseTo(rad(27), 12);
+    expect(honey.penumbra).toBe(0.06);
+    expect(honey.intensity).toBeCloseTo(5.4 * 0.7 * fluxBoost(rad(27)), 10);
+  });
+
+  it('beam wins over the legacy half-angle; an optic alone derives its beam from the legacy half-angle', () => {
+    expect(one({ beam: 24, angle: 80 }).angle).toBeCloseTo(rad(12), 12);
+    expect(one({ optic: 'HONEYCOMB', angle: 30 }).angle).toBeCloseTo(rad(0.9 * 30), 12);
+    // A beam outside the product options falls back to the legacy half-angle (here with a valid optic).
+    expect(one({ beam: 45, optic: 'HONEYCOMB', angle: 30 }).angle).toBeCloseTo(rad(0.9 * 30), 12);
+  });
+
+  it('lumen scale, the brightness override and the colour still apply on top', () => {
+    const light = one({ beam: 60, intensity: 2, colorTemp: 4000 });
+    expect(light.color).toBe(kelvinToHex(4000));
+    expect(light.intensity).toBeCloseTo(5.4 * 2 * fluxBoost(rad(30)), 10);
+  });
+
+  it('OVAL and WASH draw as the bare spot until 20a2 / 20b and carry no cookie field', () => {
+    for (const optic of ['OVAL', 'WASH'] as const) {
+      const light = one({ optic });
+      expect(light).toEqual(legacyLook);
+      expect('cookie' in light).toBe(false);
+    }
+    expect(one({ beam: 36, optic: 'OVAL' })).toEqual(one({ beam: 36 }));
+  });
+
+  it('other fixture types ignore beam and optic', () => {
+    const lamp: FixtureDims = {
+      productId: 'panel',
+      fixtureType: 'PANEL',
+      width: 0.6,
+      depth: 0.6,
+      height: 0.04,
+      anchorType: 'CEILING',
+    };
+    const item = { ...spot('p', 4, 3, 'panel') };
+    const plain = resolve(sceneOf([item], undefined), 'desktop', new Map([['panel', lamp]]));
+    const withLook = resolve(
+      sceneOf([item], [{ itemId: 'p', on: true, intensity: 1, beam: 36, optic: 'OPAL' }]),
+      'desktop',
+      new Map([['panel', lamp]]),
+    );
+    expect(withLook).toEqual(plain);
+  });
+
+  it('a spot entry that is only `on/intensity` or has a stale beam on an off lamp stays untouched', () => {
+    expect(one({ on: true })).toEqual(legacyLook);
+    expect(
+      resolve(sceneOf([spot('a', 4, 3)], [{ itemId: 'a', on: false, intensity: 1, beam: 36 }])),
+    ).toEqual([]);
+  });
+});
+
+describe('slot rank of a chosen OVAL / WASH spot (14.6)', () => {
+  const near = (id: string, x: number, z: number) => spot(id, x, z);
+  // Three spots; the nearest to the centre (4, 3) wins slot 0 by distance when ranks are equal.
+  const items = [near('centre', 4, 3), near('mid', 5.5, 3), near('far', 7.5, 5.5)];
+
+  it('a far OVAL spot takes slot 0 (after chandeliers and pendants, before other spots)', () => {
+    const lights = resolve(
+      sceneOf(items, [{ itemId: 'far', on: true, intensity: 1, optic: 'OVAL' }]),
+    );
+    expect(lights.map((l) => l.itemId)).toEqual(['far', 'centre', 'mid']);
+    expect(lights[0]!.castShadow).toBe(true);
+    expect(SPOT_CHOSEN_COOKIE_RANK).toBe(1.5);
+  });
+
+  it('a chandelier still ranks before it', () => {
+    const chandelier: FixtureDims = {
+      productId: 'chandelier',
+      fixtureType: 'CHANDELIER',
+      width: 1,
+      depth: 1,
+      height: 0.5,
+      anchorType: 'CEILING',
+    };
+    const lights = resolve(
+      sceneOf(
+        [...items, { ...spot('lux', 7.5, 0.5, 'chandelier') }],
+        [{ itemId: 'far', on: true, intensity: 1, optic: 'WASH' }],
+      ),
+      'desktop',
+      new Map([...fixtures, ['chandelier', chandelier]]),
+    );
+    expect(lights.map((l) => l.itemId).slice(0, 2)).toEqual(['lux', 'far']);
+  });
+
+  it('a DEFAULT spot with a WASH keeps rank 2 (14.14.6)', () => {
+    const lights = resolve(
+      sceneOf(items, [{ itemId: 'far', on: true, intensity: 1, optic: 'WASH' }], {
+        defaultSpotIds: ['far'],
+      }),
+    );
+    expect(lights.map((l) => l.itemId)).toEqual(['centre', 'mid', 'far']);
+  });
+
+  it('the legacy fixture item still ranks first; other optics do not change the order', () => {
+    expect(
+      resolve(
+        sceneOf(items, [{ itemId: 'far', on: true, intensity: 1, optic: 'OVAL' }], {
+          fixtureItemId: 'mid',
+        }),
+      ).map((l) => l.itemId)[0],
+    ).toBe('mid');
+    expect(
+      resolve(
+        sceneOf(items, [{ itemId: 'far', on: true, intensity: 1, beam: 36, optic: 'OPAL' }]),
+      ).map((l) => l.itemId),
+    ).toEqual(['centre', 'mid', 'far']);
+  });
+});
+
+describe('mergeSpots with beam / optic (7, 14.6)', () => {
+  // Seven spots, one slot too many: the only mergeable pair is the two at (1, 1) and (1.3, 1); the rest are > 1.5 m from each other.
+  const lone = [
+    spot('l1', 3, 1),
+    spot('l2', 5, 1),
+    spot('l3', 7, 1),
+    spot('l4', 3, 3.5),
+    spot('l5', 5, 3.5),
+    spot('l6', 7, 3.5),
+  ];
+  const pair = (
+    b: Record<string, unknown> | undefined,
+    a: Record<string, unknown> | undefined = undefined,
+    tier: 'desktop' | 'touch' = 'desktop',
+    productId = SLIM,
+  ) => {
+    const entries = [
+      ...(a ? [{ itemId: 'pa', on: true, intensity: 1, ...a }] : []),
+      ...(b ? [{ itemId: 'pb', on: true, intensity: 1, ...b }] : []),
+    ];
+    return resolve(
+      sceneOf(
+        [spot('pa', 1, 1, productId), spot('pb', 1.3, 1, productId), ...lone],
+        entries.length ? (entries as never) : undefined,
+      ),
+      tier,
+    );
+  };
+  const merged = (lights: ResolvedFixtureLight[]) => lights.find((l) => l.members?.includes('pa'));
+
+  it('two legacy spots merge as before', () => {
+    const m = merged(pair(undefined))!;
+    expect([...m.members!].sort()).toEqual(['pa', 'pb']);
+    expect(m.angle).toBeCloseTo(rad(60), 12);
+    expect(m.intensity).toBeCloseTo(5.4 * Math.sqrt(2), 10);
+  });
+
+  it('an explicit CLEAR 100 item with the legacy colour merges with a legacy item; a 36 degree one does not', () => {
+    expect(
+      merged(pair({ beam: 100 }))
+        ?.members?.slice()
+        .sort(),
+    ).toEqual(['pa', 'pb']);
+    const lights = pair({ beam: 36 });
+    expect(merged(lights)).toBeUndefined();
+    // Nothing merged: the cut keeps the first six in slot order and one spot only glows.
+    expect(lights).toHaveLength(6);
+    expect(litIdsOf(lights).size).toBe(6);
+  });
+
+  it('merging needs equal colour too: an explicit item with its own colourTemp does not merge with a legacy one', () => {
+    expect(merged(pair({ beam: 100, colorTemp: 2700 }))).toBeUndefined();
+    expect(
+      merged(pair({ beam: 100, colorTemp: 2700 }, { beam: 100, colorTemp: 2700 }))
+        ?.members?.slice()
+        .sort(),
+    ).toEqual(['pa', 'pb']);
+    // The colour of the merged light is the shared one, not a first-member accident.
+    expect(
+      merged(pair({ beam: 100, colorTemp: 2700 }, { beam: 100, colorTemp: 2700 }))!.color,
+    ).toBe(kelvinToHex(2700));
+  });
+
+  it('equal explicit looks merge; the widening is capped at 75 degrees', () => {
+    // A product without a spec takes the full 150 degree beam (half-angle 75), so the cap is visible.
+    const m = merged(pair({ beam: 150 }, { beam: 150 }, 'desktop', FREE))!;
+    expect([...m.members!].sort()).toEqual(['pa', 'pb']);
+    expect(m.angle).toBeCloseTo(rad(75), 12);
+    const narrow = merged(pair({ beam: 36 }, { beam: 36 }))!;
+    expect(narrow.angle).toBeCloseTo(rad(28), 12);
+  });
+
+  it('a honeycomb pair merges without widening', () => {
+    const m = merged(pair({ beam: 60, optic: 'HONEYCOMB' }, { beam: 60, optic: 'HONEYCOMB' }))!;
+    expect([...m.members!].sort()).toEqual(['pa', 'pb']);
+    expect(m.angle).toBeCloseTo(rad(27), 12);
+  });
+
+  it('different optics do not merge', () => {
+    expect(merged(pair({ optic: 'OPAL' }, { optic: 'SPREAD' }))).toBeUndefined();
+  });
+
+  it('OVAL and WASH never merge, even equal pairs', () => {
+    expect(merged(pair({ optic: 'OVAL' }, { optic: 'OVAL' }))).toBeUndefined();
+    expect(merged(pair({ optic: 'WASH' }, { optic: 'WASH' }))).toBeUndefined();
+  });
+
+  it('merge keys use the stored values, not what the product accepts (the lit set never depends on the product spec)', () => {
+    // 45 degrees is not an option of the slim spot (ignored when drawn), but two spots that both store it still share a key and merge.
+    expect(
+      merged(pair({ beam: 45 }, { beam: 45 }))
+        ?.members?.slice()
+        .sort(),
+    ).toEqual(['pa', 'pb']);
+    expect(merged(pair({ beam: 45 }))).toBeUndefined();
+  });
+});

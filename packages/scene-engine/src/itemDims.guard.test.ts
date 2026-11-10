@@ -48,6 +48,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/cost.ts", "const p = products.get(line.productId)!;", "prices and vendors; configured items are skipped", 2],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.material.productId);", "prices and vendors; configured items are skipped"],
   ["packages/scene-engine/src/defaultSpotProduct.ts", "const lumen = SPOT_LUMEN_BY_PRODUCT_ID[productId];", "default spot lumen (main CV2-16c2 merge)"],
+  ["packages/scene-engine/src/lightSpecs.ts", "return LIGHT_SPEC_BY_PRODUCT_ID[productId];", "a spot product's beam / CCT / accessory options (CV2-20), not an item's size"],
   ["packages/scene-engine/src/defaultSpots.ts", "const dims = fixtures.get(item.productId);", "fixture type for the illuminance estimate (main CV2-16c2 merge)"],
   ["packages/scene-engine/src/defaultSpots.ts", "const mapped = SPOT_LUMEN_BY_PRODUCT_ID[product.productId];", "spot lumen for the illuminance estimate (main CV2-16c2 merge)"],
   ["packages/scene-engine/src/geometricSize.ts", "export function geometricSize(product: ProductWithBounds): GeometricSize {", "definition"],

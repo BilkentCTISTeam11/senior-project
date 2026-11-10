@@ -1,6 +1,14 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
-import { fixtureOn, lumenScale } from './defaultSpotProduct';
+import { fixtureOn, isDefaultSpot, lumenScale } from './defaultSpotProduct';
+import {
+  effectiveLook,
+  legacyHalfAngleDeg,
+  SPOT_MAX_HALF_ANGLE_DEG,
+  spotOptics,
+  storedLookKey,
+  type StoredLook,
+} from './spotOptics';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
@@ -171,6 +179,8 @@ export const SPOT_MERGE_RADIUS_XZ = 1.5;
 export const SPOT_MERGE_DELTA_Y = 0.3;
 /** A merged spot's cone widens by this many degrees (capped at 90°) so the pool covers its members. */
 export const SPOT_MERGE_WIDEN_DEG = 10;
+/** CV2-20 (14.6): the slot rank of a user-chosen OVAL / WASH spot, between PENDANT (1) and SPOT (2). */
+export const SPOT_CHOSEN_COOKIE_RANK = 1.5;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
@@ -392,6 +402,19 @@ interface LightDraft {
   penumbra?: number;
   members?: string[];
   area?: ResolvedFixtureLight['area'];
+  /** CV2-20: what the SPOT's stored fields say (merge key, optic); never part of the resolved output. */
+  look?: SpotLook;
+}
+
+/**
+ * CV2-20 (spec 14.6): the stored `beam` / `optic` of a SPOT, as saved (never the product-constrained values, so the lit set and the
+ * slot order do not depend on what a product accepts, 14.5). `explicit` is false for a legacy entry: it merges exactly as before.
+ */
+interface SpotLook {
+  explicit: boolean;
+  /** `(angle, penumbra, cookie, colour)` of the stored values; two units with an explicit member merge only when these are equal. */
+  key: string;
+  optic?: string;
 }
 
 const below = (position: readonly [number, number, number]): [number, number, number] => [
@@ -428,9 +451,18 @@ export function resolveFixtureLights(input: {
     ];
     return [{ item, dims, override, profile, position }];
   });
+  // CV2-20 (14.6): a user-chosen OVAL / WASH spot ranks 1.5 (after CHANDELIER 0 and PENDANT 1, before SPOT 2); a default spot never does (14.14.6).
+  const rank = (c: (typeof candidates)[number]) =>
+    c.item.id === legacy
+      ? -1
+      : c.dims.fixtureType === 'SPOT' &&
+          (c.override?.optic === 'OVAL' || c.override?.optic === 'WASH') &&
+          !isDefaultSpot(input.scene, c.item)
+        ? SPOT_CHOSEN_COOKIE_RANK
+        : c.profile.shadowRank;
   candidates.sort((a, b) => {
-    const aPriority = a.item.id === legacy ? -1 : a.profile.shadowRank;
-    const bPriority = b.item.id === legacy ? -1 : b.profile.shadowRank;
+    const aPriority = rank(a);
+    const bPriority = rank(b);
     if (aPriority !== bPriority) return aPriority - bPriority;
     const aDistance = (a.position[0] - bounds.cx) ** 2 + (a.position[2] - bounds.cz) ** 2;
     const bDistance = (b.position[0] - bounds.cx) ** 2 + (b.position[2] - bounds.cz) ** 2;
@@ -456,14 +488,37 @@ export function resolveFixtureLights(input: {
         lumenScale(candidate.item.productId, type),
       distance: candidate.profile.distance,
     };
-    if (type === 'SPOT')
+    if (type === 'SPOT') {
+      const override = candidate.override;
+      const look = spotLookOf(override, base.color);
+      // CV2-20 (6.5): the product-constrained values. No `beam` and no `optic` (or both ignored) is the legacy look, byte for byte.
+      const effective = effectiveLook(candidate.item.productId, { beam: override?.beam, optic: override?.optic });
+      if (effective.beam === undefined && effective.optic === undefined)
+        return [
+          {
+            ...base,
+            angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+            target: below(candidate.position),
+            look,
+          },
+        ];
+      // OVAL and WASH have no render before 20a2 / 20b: they draw as the bare spot (CLEAR) until then.
+      const drawn = effective.optic === 'OVAL' || effective.optic === 'WASH' ? undefined : effective.optic;
+      const optics = spotOptics({
+        beamDeg: effective.beam ?? 2 * legacyHalfAngleDeg(override?.angle),
+        optic: drawn ?? 'CLEAR',
+      });
       return [
         {
           ...base,
-          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          intensity: base.intensity * optics.gain,
+          angle: optics.angle,
+          ...(optics.penumbra === SPOT_PENUMBRA ? {} : { penumbra: optics.penumbra }),
           target: below(candidate.position),
+          look,
         },
       ];
+    }
     if (type !== 'PANEL' && type !== 'LINEAR') return [base];
     const { width, depth, height } = candidate.dims;
     // The placed yaw: a wall item faces the wall's inward normal whatever its stored rotation (as the editor draws it).
@@ -532,6 +587,19 @@ export function resolveFixtureLights(input: {
   }));
 }
 
+/** The stored look of a SPOT entry (spec 14.6): `explicit` when it carries a `beam` or an `optic`; the key is over the STORED values. */
+function spotLookOf(
+  override: (StoredLook & { angle?: number }) | undefined,
+  color: string,
+): SpotLook {
+  const explicit = override?.beam !== undefined || override?.optic !== undefined;
+  return {
+    explicit,
+    key: storedLookKey(override, color),
+    ...(override?.optic === undefined ? {} : { optic: override.optic }),
+  };
+}
+
 /**
  * CV2-16a (owner 0b, minimal merge): only while there are more lights than slots, the NEAREST mergeable pair of spot units (a spot or a
  * merged spot) merges, then the next nearest, until the lights fit (or nothing can merge; the cut then applies). Two units may merge
@@ -543,7 +611,10 @@ export function resolveFixtureLights(input: {
 function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined, slots: number): LightDraft[] {
   type Unit = { light: LightDraft; members: LightDraft[] };
   const units: Unit[] = drafts.map((light) => ({ light, members: [light] }));
-  const mergeable = (u: Unit) => u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy);
+  // OVAL and WASH never merge (orientation / wall-bound, 14.6).
+  const cookieOptic = (m: LightDraft) => m.look?.optic === 'OVAL' || m.look?.optic === 'WASH';
+  const mergeable = (u: Unit) =>
+    u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy || cookieOptic(m));
   const centroidOf = (members: readonly LightDraft[]) =>
     [0, 1, 2].map((axis) => members.reduce((sum, m) => sum + m.position[axis]!, 0) / members.length) as [
       number,
@@ -564,6 +635,8 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
         const distance = Math.hypot(a[0] - b[0], a[2] - b[2]);
         if (best && distance >= best.distance) continue;
         const members = [...units[i]!.members, ...units[j]!.members];
+        // CV2-20 (14.6): a pair with an explicit member merges only when every member has the same resolved look; legacy pairs as before.
+        if (members.some((m) => m.look?.explicit) && new Set(members.map((m) => m.look?.key)).size > 1) continue;
         const centroid = centroidOf(members);
         if (!members.every((m) => within(m.position, centroid))) continue;
         best = { i, j, distance, members, centroid };
@@ -574,6 +647,13 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
     const first = members[0]!;
     const meanIntensity = members.reduce((sum, m) => sum + m.intensity, 0) / members.length;
     const widest = Math.max(...members.map((m) => m.angle ?? 0));
+    // CV2-20 (7.3): with an explicit member the widening is capped at 75° and skipped for a honeycomb (hard edge); legacy keeps +10°, 90°.
+    const explicit = members.some((m) => m.look?.explicit);
+    const widened = explicit
+      ? members.some((m) => m.look?.optic === 'HONEYCOMB')
+        ? widest
+        : Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), radians(SPOT_MAX_HALF_ANGLE_DEG))
+      : Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2);
     units[best.i] = {
       members,
       light: {
@@ -581,7 +661,7 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
         position: centroid,
         intensity: meanIntensity * Math.sqrt(members.length),
         distance: Math.max(...members.map((m) => m.distance)),
-        angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
+        angle: widened,
         target: below(centroid),
         members: members.map((m) => m.itemId),
       },

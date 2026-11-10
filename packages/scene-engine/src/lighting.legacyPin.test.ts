@@ -51,7 +51,10 @@ const roomOf = (floorPolygon: [number, number][], ceilingHeight: number): RoomDo
   ceilingAreas: [],
 });
 
-const sceneOf = (items: SceneDocument['items'], lighting: SceneDocument['lighting']): SceneDocument => ({
+const sceneOf = (
+  items: SceneDocument['items'],
+  lighting: SceneDocument['lighting'],
+): SceneDocument => ({
   schemaVersion: 1,
   roomId: 'room',
   items,
@@ -83,7 +86,12 @@ const item = (
   origin: 'MANUAL',
 });
 
-const input = (room: RoomDocument, scene: SceneDocument, fixtures: Map<string, FixtureDims>, tier: DeviceTier) => ({
+const input = (
+  room: RoomDocument,
+  scene: SceneDocument,
+  fixtures: Map<string, FixtureDims>,
+  tier: DeviceTier,
+) => ({
   room,
   scene,
   fixtures,
@@ -104,18 +112,34 @@ describe('legacy pin: the P0 default-spot rooms', () => {
       const inventory = data.inventory;
       const tier = inventory.tier as DeviceTier;
       const room = roomOf(data.roomDoc.floorPolygon, data.roomDoc.ceilingHeight);
-      const items = (inventory.items as { id: string; x: number; y: number; z: number }[]).map((i) =>
-        item(i.id, DEFAULT_SPOT_PRODUCT_ID, i.x, i.y, i.z),
+      const items = (inventory.items as { id: string; x: number; y: number; z: number }[]).map(
+        (i) => item(i.id, DEFAULT_SPOT_PRODUCT_ID, i.x, i.y, i.z),
       );
-      const entry = inventory.defaultSpotFixtureEntry as { on: boolean; intensity: number; colorTemp: number };
+      const entry = inventory.defaultSpotFixtureEntry as {
+        on: boolean;
+        intensity: number;
+        colorTemp: number;
+      };
       const scene = sceneOf(items, {
         preset: 'DAYLIGHT',
         fixtureItemId: null,
-        fixtures: items.map((i) => ({ itemId: i.id, on: entry.on, intensity: entry.intensity, colorTemp: entry.colorTemp })),
+        fixtures: items.map((i) => ({
+          itemId: i.id,
+          on: entry.on,
+          intensity: entry.intensity,
+          colorTemp: entry.colorTemp,
+        })),
         defaultSpotIds: items.map((i) => i.id),
         defaultSpotsOn: true,
       });
-      const lights = resolveFixtureLights(input(room, scene, new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims(DEFAULT_SPOT_PRODUCT_ID)]]), tier));
+      const lights = resolveFixtureLights(
+        input(
+          room,
+          scene,
+          new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims(DEFAULT_SPOT_PRODUCT_ID)]]),
+          tier,
+        ),
+      );
       const measured = inventory.resolvedLights as Record<string, unknown>[];
       expect(
         lights.map((l) => ({
@@ -135,7 +159,9 @@ describe('legacy pin: the P0 default-spot rooms', () => {
       ).toEqual(measured);
       const lit = litIdsOf(lights);
       expect(items.map((i) => i.id).filter((id) => lit.has(id))).toEqual(inventory.litIds);
-      expect(lights.flatMap((l) => (l.members && l.members.length > 1 ? l.members : []))).toEqual(inventory.mergedIds);
+      expect(lights.flatMap((l) => (l.members && l.members.length > 1 ? l.members : []))).toEqual(
+        inventory.mergedIds,
+      );
       expect(items.map((i) => i.id).filter((id) => !lit.has(id))).toEqual(inventory.glowOnlyIds);
     });
   }
@@ -144,7 +170,8 @@ describe('legacy pin: the P0 default-spot rooms', () => {
 /** Synthetic legacy scenes (no `beam`, no `optic`) the P0 rooms do not reach. Deterministic; the golden stores their full output. */
 function goldenScenarios() {
   const productIds = Object.keys(SPOT_ASSET_BY_PRODUCT_ID);
-  const byAsset = (asset: string) => Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, a]) => a === asset)![0];
+  const byAsset = (asset: string) =>
+    Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, a]) => a === asset)![0];
   const lShape = roomOf(
     [
       [0, 0],
@@ -158,7 +185,12 @@ function goldenScenarios() {
   );
   const spotMap = new Map(productIds.map((id) => [id, spotDims(id)]));
   const out: Record<string, unknown> = {};
-  const record = (name: string, room: RoomDocument, scene: SceneDocument, fixtures: Map<string, FixtureDims>) => {
+  const record = (
+    name: string,
+    room: RoomDocument,
+    scene: SceneDocument,
+    fixtures: Map<string, FixtureDims>,
+  ) => {
     for (const tier of ['desktop', 'touch'] as DeviceTier[]) {
       const lights = resolveFixtureLights(input(room, scene, fixtures, tier));
       out[`${name}/${tier}`] = { lights, lit: [...litIdsOf(lights)].sort() };
@@ -166,7 +198,15 @@ function goldenScenarios() {
   };
 
   // 1. Under budget: every mapped product, overrides on angle, colour and brightness, an off lamp, a recessed entry, an angle-less one.
-  const mapped = productIds.map((id, index) => item(`m${String(index).padStart(2, '0')}`, id, 0.5 + (index % 4) * 1.3, 2.68, 0.5 + Math.floor(index / 4) * 0.9));
+  const mapped = productIds.map((id, index) =>
+    item(
+      `m${String(index).padStart(2, '0')}`,
+      id,
+      0.5 + (index % 4) * 1.3,
+      2.68,
+      0.5 + Math.floor(index / 4) * 0.9,
+    ),
+  );
   record(
     'mapped-under-budget',
     lShape,
@@ -186,7 +226,13 @@ function goldenScenarios() {
 
   // 2. Over budget, the legacy merge: 18 spots, mixed colour and angle overrides (the first member's colour wins), a cylinder and a recessed deep one.
   const grid = Array.from({ length: 18 }, (_, index) =>
-    item(`g${String(index).padStart(2, '0')}`, productIds[index % productIds.length]!, 0.4 + (index % 6) * 0.9, 2.68, 0.4 + Math.floor(index / 6) * 0.8),
+    item(
+      `g${String(index).padStart(2, '0')}`,
+      productIds[index % productIds.length]!,
+      0.4 + (index % 6) * 0.9,
+      2.68,
+      0.4 + Math.floor(index / 6) * 0.8,
+    ),
   );
   record(
     'over-budget-merge',
@@ -196,7 +242,15 @@ function goldenScenarios() {
       fixtureItemId: null,
       fixtures: grid.flatMap((g, index) =>
         index % 3 === 0
-          ? [{ itemId: g.id, on: true, intensity: 1, colorTemp: [2700, 3000, 4000, 6500][index % 4]!, ...(index % 2 ? { angle: 25 + index } : {}) }]
+          ? [
+              {
+                itemId: g.id,
+                on: true,
+                intensity: 1,
+                colorTemp: [2700, 3000, 4000, 6500][index % 4]!,
+                ...(index % 2 ? { angle: 25 + index } : {}),
+              },
+            ]
           : [],
       ),
     }),
@@ -205,24 +259,124 @@ function goldenScenarios() {
 
   // 3. Over budget with clusters that cannot all merge (two far groups), legacy fixture item pinned first, unmapped spot product.
   const free = 'spot-unmapped';
-  const far = Array.from({ length: 9 }, (_, index) => item(`f${index}`, free, index < 5 ? 0.5 + index * 0.4 : 5 + (index - 5) * 0.4, 2.7, index < 5 ? 0.6 : 4.5));
+  const far = Array.from({ length: 9 }, (_, index) =>
+    item(
+      `f${index}`,
+      free,
+      index < 5 ? 0.5 + index * 0.4 : 5 + (index - 5) * 0.4,
+      2.7,
+      index < 5 ? 0.6 : 4.5,
+    ),
+  );
   record(
     'over-budget-far-groups',
-    roomOf([[0, 0], [6, 0], [6, 5], [0, 5]], 2.8),
-    sceneOf(far, { preset: 'DAYLIGHT', fixtureItemId: 'f2', fixtures: [{ itemId: 'f0', on: true, intensity: 2, colorTemp: 3000 }] }),
+    roomOf(
+      [
+        [0, 0],
+        [6, 0],
+        [6, 5],
+        [0, 5],
+      ],
+      2.8,
+    ),
+    sceneOf(far, {
+      preset: 'DAYLIGHT',
+      fixtureItemId: 'f2',
+      fixtures: [{ itemId: 'f0', on: true, intensity: 2, colorTemp: 3000 }],
+    }),
     new Map([[free, spotDims(free)]]),
   );
 
   // 4. Every other fixture type next to spots, and the legacy scene fixture.
   const types: [string, FixtureDims][] = [
-    ['chandelier', { productId: 'chandelier', fixtureType: 'CHANDELIER', width: 1, depth: 1, height: 0.65, anchorType: 'CEILING' }],
-    ['pendant', { productId: 'pendant', fixtureType: 'PENDANT', width: 0.4, depth: 0.4, height: 0.5, anchorType: 'CEILING' }],
-    ['floor', { productId: 'floor', fixtureType: 'FLOOR_LAMP', width: 0.4, depth: 0.4, height: 1.72, anchorType: 'FLOOR' }],
-    ['table', { productId: 'table', fixtureType: 'TABLE_LAMP', width: 0.3, depth: 0.3, height: 0.45, anchorType: 'FLOOR' }],
-    ['sconce', { productId: 'sconce', fixtureType: 'SCONCE', width: 0.2, depth: 0.1, height: 0.3, anchorType: 'WALL' }],
-    ['panel', { productId: 'panel', fixtureType: 'PANEL', width: 0.6, depth: 0.6, height: 0.04, anchorType: 'CEILING' }],
-    ['linear', { productId: 'linear', fixtureType: 'LINEAR', width: 1.8, depth: 0.05, height: 0.05, anchorType: 'CEILING' }],
-    ['strip', { productId: 'strip', fixtureType: 'LED_STRIP', width: 2, depth: 0.02, height: 0.02, anchorType: 'WALL' }],
+    [
+      'chandelier',
+      {
+        productId: 'chandelier',
+        fixtureType: 'CHANDELIER',
+        width: 1,
+        depth: 1,
+        height: 0.65,
+        anchorType: 'CEILING',
+      },
+    ],
+    [
+      'pendant',
+      {
+        productId: 'pendant',
+        fixtureType: 'PENDANT',
+        width: 0.4,
+        depth: 0.4,
+        height: 0.5,
+        anchorType: 'CEILING',
+      },
+    ],
+    [
+      'floor',
+      {
+        productId: 'floor',
+        fixtureType: 'FLOOR_LAMP',
+        width: 0.4,
+        depth: 0.4,
+        height: 1.72,
+        anchorType: 'FLOOR',
+      },
+    ],
+    [
+      'table',
+      {
+        productId: 'table',
+        fixtureType: 'TABLE_LAMP',
+        width: 0.3,
+        depth: 0.3,
+        height: 0.45,
+        anchorType: 'FLOOR',
+      },
+    ],
+    [
+      'sconce',
+      {
+        productId: 'sconce',
+        fixtureType: 'SCONCE',
+        width: 0.2,
+        depth: 0.1,
+        height: 0.3,
+        anchorType: 'WALL',
+      },
+    ],
+    [
+      'panel',
+      {
+        productId: 'panel',
+        fixtureType: 'PANEL',
+        width: 0.6,
+        depth: 0.6,
+        height: 0.04,
+        anchorType: 'CEILING',
+      },
+    ],
+    [
+      'linear',
+      {
+        productId: 'linear',
+        fixtureType: 'LINEAR',
+        width: 1.8,
+        depth: 0.05,
+        height: 0.05,
+        anchorType: 'CEILING',
+      },
+    ],
+    [
+      'strip',
+      {
+        productId: 'strip',
+        fixtureType: 'LED_STRIP',
+        width: 2,
+        depth: 0.02,
+        height: 0.02,
+        anchorType: 'WALL',
+      },
+    ],
   ];
   const mixed = [
     item('c1', 'chandelier', 2, 2.0, 1.5),
@@ -239,16 +393,33 @@ function goldenScenarios() {
   record(
     'mixed-types',
     lShape,
-    sceneOf(mixed, { preset: 'WARM_EVENING', fixtureItemId: 'p1', fixtures: [{ itemId: 'c1', on: true, intensity: 1.2, colorTemp: 2700 }, { itemId: 'li', on: true, intensity: 0.8 }] }),
+    sceneOf(mixed, {
+      preset: 'WARM_EVENING',
+      fixtureItemId: 'p1',
+      fixtures: [
+        { itemId: 'c1', on: true, intensity: 1.2, colorTemp: 2700 },
+        { itemId: 'li', on: true, intensity: 0.8 },
+      ],
+    }),
     new Map([...types, ...productIds.map((id) => [id, spotDims(id)] as [string, FixtureDims])]),
   );
 
   // 5. The design-wide default-spot switch off, and a stale entry for a removed item.
-  const ds = [item('d0', DEFAULT_SPOT_PRODUCT_ID, 1, 2.7, 1), item('d1', DEFAULT_SPOT_PRODUCT_ID, 2, 2.7, 1), item('x0', DEFAULT_SPOT_PRODUCT_ID, 3, 2.7, 1)];
+  const ds = [
+    item('d0', DEFAULT_SPOT_PRODUCT_ID, 1, 2.7, 1),
+    item('d1', DEFAULT_SPOT_PRODUCT_ID, 2, 2.7, 1),
+    item('x0', DEFAULT_SPOT_PRODUCT_ID, 3, 2.7, 1),
+  ];
   record(
     'default-spots-switch-off',
     lShape,
-    sceneOf(ds, { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 'gone', on: true, intensity: 1, colorTemp: 3000 }], defaultSpotIds: ['d0', 'd1'], defaultSpotsOn: false }),
+    sceneOf(ds, {
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      fixtures: [{ itemId: 'gone', on: true, intensity: 1, colorTemp: 3000 }],
+      defaultSpotIds: ['d0', 'd1'],
+      defaultSpotsOn: false,
+    }),
     new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims(DEFAULT_SPOT_PRODUCT_ID)]]),
   );
   return out;
@@ -266,10 +437,23 @@ describe('legacy pin: golden full output', () => {
   it('no legacy light carries a field that did not exist before (cookie, optic, beam)', () => {
     const scenarios = goldenScenarios() as Record<string, { lights: Record<string, unknown>[] }>;
     const allowed = new Set([
-      'itemId', 'slot', 'fixtureType', 'position', 'color', 'intensity', 'distance', 'decay', 'castShadow',
-      'angle', 'target', 'penumbra', 'members', 'area',
+      'itemId',
+      'slot',
+      'fixtureType',
+      'position',
+      'color',
+      'intensity',
+      'distance',
+      'decay',
+      'castShadow',
+      'angle',
+      'target',
+      'penumbra',
+      'members',
+      'area',
     ]);
     for (const { lights } of Object.values(scenarios))
-      for (const light of lights) for (const key of Object.keys(light)) expect(allowed.has(key)).toBe(true);
+      for (const light of lights)
+        for (const key of Object.keys(light)) expect(allowed.has(key)).toBe(true);
   });
 });

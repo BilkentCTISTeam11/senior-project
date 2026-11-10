@@ -2,7 +2,7 @@
  * CV2-16c2 §2.1: default ceiling spots for a room created from a template or the configurator. Pure and deterministic, so the
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
-import { type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
+import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
@@ -327,9 +327,28 @@ const spotDims: FixtureDims = {
   anchorType: 'CEILING',
 };
 
+/** A default spot's `lighting.fixtures` entry without its item id. */
+export type DefaultSpotStamp = Omit<FixtureLight, 'itemId'>;
+
+/**
+ * CV2-20 (14.15.4): the `lighting.fixtures` entry of every default spot of a NEW room (one per point, in order), the single source for
+ * both the placement (`withDefaultSpots`) and the merge simulation (`allSpotsLit`), so the layout can never report "all lit" for a
+ * look the placed scene does not have. 20a1 keeps today's entry (`on`, brightness 1, 3000 K, no `beam`, no `optic`): the stamped
+ * beam and wash of P9 arrive with 20f2, which is why `room`, `product` and `look` are already part of the signature and unused here.
+ */
+export function defaultSpotStamps(
+  _room: RoomDocument,
+  points: readonly (readonly [number, number])[],
+  _product: { productId: string },
+  _look?: number,
+): DefaultSpotStamp[] {
+  return points.map(() => ({ on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP }));
+}
+
 /** CV2-16a merge simulation: do all spots get a real light (desktop budget)? */
 function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   if (points.length === 0) return true;
+  const stamps = defaultSpotStamps(room, points, { productId: DEFAULT_SPOT_PRODUCT_ID });
   const items = points.map(([x, z], i) => ({
     id: defaultSpotItemId('spot', i),
     productId: DEFAULT_SPOT_PRODUCT_ID,
@@ -342,7 +361,13 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   }));
   const scene = {
     items,
-    lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+    lighting: {
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      fixtures: items.map((item, i) => ({ itemId: item.id, ...stamps[i]! })),
+      defaultSpotIds: items.map((item) => item.id),
+      defaultSpotsOn: true,
+    },
   } as unknown as SceneDocument;
   const lit = litIdsOf(
     resolveFixtureLights({

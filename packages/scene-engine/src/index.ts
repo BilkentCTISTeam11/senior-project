@@ -12,6 +12,8 @@ export * from './cost';
 export * from './walkthrough';
 export * from './visibility';
 export * from './lighting';
+export * from './spotOptics';
+export * from './lightSpecs';
 export * from './snap';
 export * from './openingCollision';
 export * from './geometricSize';
