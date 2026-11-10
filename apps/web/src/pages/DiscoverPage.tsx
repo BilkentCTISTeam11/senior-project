@@ -1,4 +1,4 @@
-import { BrickWall, MapPin, X } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -54,17 +54,13 @@ export function DiscoverPage() {
   const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
   const [category, setCategory] = useState<string | undefined>();
   const section = useRef<HTMLElement>(null);
-  // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
-  const [mountable, setMountable] = useState(false);
   const categories = useCategoryTree();
   const products = useInfiniteProducts({
     category,
     city: filterCity,
-    mountable: mountable || undefined,
     pageSize: 24,
   });
   const home = useHome();
-  const mountableLoading = mountable && products.isPlaceholderData;
   const cityLoading = Boolean(filterCity) && products.isPlaceholderData;
   // Offset pages can overlap when rows change between requests; show each product once.
   const items = useMemo(() => {
@@ -73,7 +69,7 @@ export function DiscoverPage() {
       .flatMap((page) => page.items)
       .filter((item) => !seen.has(item.id) && !!seen.add(item.id));
   }, [products.data]);
-  const visibleItems = mountableLoading || cityLoading || !products.data ? undefined : items;
+  const visibleItems = cityLoading || !products.data ? undefined : items;
   const clearLocationFilter = () => {
     clearLocation();
     section.current?.querySelector<HTMLButtonElement>('[data-all-products]')?.focus();
@@ -118,7 +114,7 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {!category && !mountable && home.data && home.data.length > 0 && (
+      {!category && home.data && home.data.length > 0 && (
         <HomeModules modules={home.data} />
       )}
 
@@ -126,12 +122,6 @@ export function DiscoverPage() {
         <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
           {t('catalog.all')}
         </Chip>
-        <Chip active={mountable} onClick={() => setMountable((on) => !on)}>
-          <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
-          {t('catalog.mountable')}
-        </Chip>
-        {/* The filter above, the category branches below. */}
-        <span aria-hidden className="my-1.5 w-px shrink-0 bg-ink-200" />
         {categories.data
           ?.filter((c) => c.productCount > 0)
           .map((c) => (
@@ -184,7 +174,7 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {(products.isPending || mountableLoading || cityLoading) && (
+      {(products.isPending || cityLoading) && (
         <p className="text-ink-500">{t('common.loading')}</p>
       )}
       {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
@@ -198,9 +188,7 @@ export function DiscoverPage() {
             </Button>
           </div>
         ) : (
-          <p className="text-ink-500">
-            {mountable ? t('catalog.emptyMountable') : t('catalog.empty')}
-          </p>
+          <p className="text-ink-500">{t('catalog.empty')}</p>
         ))}
       {visibleItems && <ProductGrid products={visibleItems} />}
       {visibleItems && hasNextPage && (

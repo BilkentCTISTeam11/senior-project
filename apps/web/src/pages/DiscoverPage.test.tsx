@@ -121,32 +121,19 @@ const click = (text: string) => {
   return button!;
 };
 
-it('the Montelenebilir chip filters the catalogue together with the category', () => {
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
-    mountable: undefined,
-    category: undefined,
-  });
-  expect(host.textContent).toContain('home-modules');
-  const chip = click('catalog.mountable');
-  expect(chip.getAttribute('aria-pressed')).toBe('true');
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ mountable: true, pageSize: 24 });
-  // A filtered list replaces the curated modules, with its own empty state.
-  expect(host.textContent).not.toContain('home-modules');
-  expect(host.textContent).toContain('catalog.emptyMountable');
-  click('Oturma');
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ mountable: true, category: 'oturma' });
-  click('catalog.mountable');
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
-    mountable: undefined,
-    category: 'oturma',
-  });
-  expect(host.textContent).toContain('catalog.empty');
-  expect(host.textContent).not.toContain('catalog.emptyMountable');
+it('has no Montelenebilir chip: the category chips follow Tümü', () => {
+  const labels = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
+  expect(labels.slice(0, 2)).toEqual(['catalog.all', 'Oturma']);
+  expect(labels).not.toContain('catalog.mountable');
+  expect(mocks.query.mock.lastCall?.[0]).not.toHaveProperty('mountable');
 });
 
-it('puts the chip right after Tümü, ahead of the category chips', () => {
-  const labels = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
-  expect(labels.slice(0, 3)).toEqual(['catalog.all', 'catalog.mountable', 'Oturma']);
+it('a category chip filters the catalogue and hides the curated modules', () => {
+  expect(host.textContent).toContain('home-modules');
+  click('Oturma');
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ category: 'oturma', pageSize: 24 });
+  expect(host.textContent).not.toContain('home-modules');
+  expect(host.textContent).toContain('catalog.empty');
 });
 
 it('replaces the map chip with a visible store banner and summary', () => {
@@ -192,14 +179,12 @@ it('shows a city-specific empty state and can return to all products', () => {
   expect(document.activeElement?.textContent?.trim()).toBe('catalog.all');
 });
 
-it('combines city, category and mountable filters', () => {
+it('combines city and category filters', () => {
   act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
   click('Oturma');
-  click('catalog.mountable');
   expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
     city: 'Ankara',
     category: 'oturma',
-    mountable: true,
   });
 });
 
@@ -217,54 +202,12 @@ it('does not show products from the previous location while the city query loads
 
 // Controlled hook responses model keepPreviousData while the filtered response is delayed.
 // Product links let us observe that stale cards are actually removed, not just covered by loading.
-it('does not show a placeholder empty state, and preserves unfiltered category loading behavior', () => {
+it('preserves unfiltered category loading behavior', () => {
   mocks.isPlaceholderData = true;
   click('Oturma');
   expect(host.textContent).toContain('catalog.empty');
   expect(host.textContent).not.toContain('common.loading');
-  click('catalog.mountable');
-  expect(host.textContent).toContain('common.loading');
-  expect(host.textContent).not.toContain('catalog.empty');
-  click('catalog.mountable');
-  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
-    mountable: undefined,
-    category: 'oturma',
-  });
-  expect(host.textContent).toContain('catalog.empty');
-  expect(host.textContent).not.toContain('common.loading');
 });
-
-it.each([false, true])(
-  'hides placeholder cards and empty state until mountable data arrives (empty: %s)',
-  (empty) => {
-    const render = () =>
-      act(() =>
-        root.render(
-          <MemoryRouter>
-            <DiscoverPage />
-          </MemoryRouter>,
-        ),
-      );
-    mocks.items = [{ id: 'floor-only', name: 'Floor-only bookcase' }];
-    render();
-    expect(host.querySelector('a[href="/products/floor-only"]')).not.toBeNull();
-    mocks.isPlaceholderData = true;
-    const chip = click('catalog.mountable');
-    expect(chip.getAttribute('aria-pressed')).toBe('true');
-    expect(host.querySelector('a[href="/products/floor-only"]')).toBeNull();
-    expect(host.textContent).toContain('common.loading');
-    expect(host.textContent).not.toContain('catalog.emptyMountable');
-    expect(host.textContent).not.toContain('catalog.empty');
-
-    mocks.items = empty ? [] : [{ id: 'wall-tv', name: 'Wall-mountable TV' }];
-    mocks.isPlaceholderData = false;
-    render();
-    expect(host.textContent).not.toContain('common.loading');
-    expect(host.querySelector('a[href="/products/floor-only"]')).toBeNull();
-    expect(host.querySelector('a[href="/products/wall-tv"]') !== null).toBe(!empty);
-    expect(host.textContent!.includes('catalog.emptyMountable')).toBe(empty);
-  },
-);
 
 const renderAgain = () =>
   act(() =>
