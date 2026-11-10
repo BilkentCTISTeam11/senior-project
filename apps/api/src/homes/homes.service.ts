@@ -104,6 +104,8 @@ export interface HomeSpaceView {
   elevation: number;
   /** P3-3: false while a capture upload's `placed: false` space still sits at the home origin (no layout placed it). */
   placed: boolean;
+  /** P4: true while scans place this space; false once the user placed it by hand (the stored `capture_managed`). */
+  captureManaged: boolean;
   /**
    * P3-3d: where the capture put the space before the user placed it by hand; null while the capture still manages it (or never
    * placed it). Sending it back through PUT /homes/:id/placements restores it.
@@ -195,7 +197,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
 
 /** The view of one live space with its room geometry (null = unreadable document); shared with the capture layout's stair seeding. */
 export function homeSpaceView(
-  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed' | 'scanPose'> & {
+  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed' | 'captureManaged' | 'scanPose'> & {
     room: { id: string; name: string; ceilingHeight: number };
   },
   doc: RoomGeometry | null,
@@ -210,6 +212,7 @@ export function homeSpaceView(
     rotationY: s.rotationY,
     elevation: s.elevation,
     placed: s.placed,
+    captureManaged: s.captureManaged,
     scanPose: scanPoseOf(s.scanPose),
     room: {
       id: s.room.id,

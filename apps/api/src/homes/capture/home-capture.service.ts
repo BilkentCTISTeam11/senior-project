@@ -345,7 +345,7 @@ export class HomeCaptureService {
       if (rows.length > 0) {
         const spaces = await tx.homeSpace.findMany({
           where: { homeId, ...LIVE_SPACE },
-          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, scanPose: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
+          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, captureManaged: true, scanPose: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
         });
         // Only the stairs' own rooms are read; the other spaces matter by level and elevation alone (floor mismatch check).
         const ends = new Set(rows.flatMap((r) => [r.spaceAId, r.spaceBId!]));

@@ -791,8 +791,8 @@ describe('homes capture', () => {
       a: await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: a.spaceId } }),
       b: await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: b.spaceId } }),
     });
-    const spaceView = (h: { spaces: { id: string; scanPose: unknown }[] }, id: string) => h.spaces.find((s) => s.id === id)!;
-    expect(spaceView(await home(u, homeId), a.spaceId).scanPose).toBeNull();
+    const spaceView = (h: { spaces: { id: string; scanPose: unknown; captureManaged: boolean }[] }, id: string) => h.spaces.find((s) => s.id === id)!;
+    expect(spaceView(await home(u, homeId), a.spaceId)).toMatchObject({ scanPose: null, captureManaged: true });
 
     // B's pose is sent back unchanged (within 1e-6): not a move, it stays capture-managed; A moves.
     let base = (await home(u, homeId)).updatedAt;
@@ -802,6 +802,10 @@ describe('homes capture', () => {
     expect(r.b).toMatchObject({ x: 4, captureManaged: true, scanPose: null });
     expect(spaceView(res, a.spaceId).scanPose).toEqual({ x: 0, z: 0, rotationY: 0 });
     expect(spaceView(res, b.spaceId).scanPose).toBeNull();
+    // the view carries the flag: A (moved by hand) is no longer scan-managed, B (sent back unchanged) still is, also on GET
+    expect(spaceView(res, a.spaceId).captureManaged).toBe(false);
+    expect(spaceView(res, b.spaceId).captureManaged).toBe(true);
+    expect(spaceView(await home(u, homeId), a.spaceId).captureManaged).toBe(false);
 
     // A second manual move keeps the first scan pose; B moves now too and records its own.
     res = (await put({ baseUpdatedAt: res.updatedAt, spaces: [{ id: a.spaceId, x: 0.2, z: 0.1, rotationY: 0.05 }, { id: b.spaceId, x: 4.1, z: 0, rotationY: 0 }] }).expect(200)).body;
@@ -813,7 +817,7 @@ describe('homes capture', () => {
     // (capture layouts) manage it once more.
     const scan = spaceView(res, a.spaceId).scanPose as { x: number; z: number; rotationY: number };
     res = (await put({ baseUpdatedAt: res.updatedAt, spaces: [{ id: a.spaceId, ...scan }] }).expect(200)).body;
-    expect(res.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0, scanPose: null });
+    expect(res.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0, scanPose: null, captureManaged: true });
     expect((await rows()).a).toMatchObject({ x: 0, z: 0, rotationY: 0, placed: true, captureManaged: true, scanPose: null });
     expect((await rows()).b).toMatchObject({ captureManaged: false, scanPose: { x: 4, z: 0, rotationY: 0 } });
 

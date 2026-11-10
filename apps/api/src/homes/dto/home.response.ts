@@ -87,6 +87,7 @@ export class HomeSpaceResponse implements HomeSpaceView {
   @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
   @ApiProperty({ description: 'Floor offset relative to the level, metres' }) elevation!: number;
   @ApiProperty({ description: 'False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet' }) placed!: boolean;
+  @ApiProperty({ description: 'true while scans place this space; false once the user placed it by hand' }) captureManaged!: boolean;
   @ApiProperty({
     type: ScanPoseResponse,
     nullable: true,

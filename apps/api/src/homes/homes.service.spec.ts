@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Logger, NotFoundException, Unpr
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
-import { HomesService, roomGeometries } from './homes.service';
+import { HomesService, homeSpaceView, roomGeometries } from './homes.service';
 
 const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
 
@@ -43,6 +43,17 @@ describe('HomesService.moveSpace locking (review fix 1/2)', () => {
     expect(service.ensureHomeNow).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('homeSpaceView captureManaged', () => {
+  const space = (captureManaged: boolean) => ({
+    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged, scanPose: null,
+    room: { id: 'r', name: 'Salon', ceilingHeight: 2.6 },
+  });
+  it('exposes the stored flag: true while scans place the space, false once the user placed it by hand', () => {
+    expect(homeSpaceView(space(true), null).captureManaged).toBe(true);
+    expect(homeSpaceView(space(false), null).captureManaged).toBe(false);
   });
 });
 

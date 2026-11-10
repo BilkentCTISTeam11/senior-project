@@ -342,9 +342,9 @@ describe('HomeCaptureService.captureLayout stair seeding (P3-6i i3)', () => {
     tx.homeSpace.findMany
       .mockResolvedValueOnce([space('up', UP, { levelId: 'upper' }), space('low', LOW)]) // layout rows
       .mockResolvedValueOnce([ // seeding: the home's live spaces
-        { id: 'up', levelId: 'upper', kind: 'STAIR_HALL', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: { id: 'room-up', name: 'Merdiven', ceilingHeight: 2.6 } },
-        { id: 'low', levelId: 'ground', kind: 'ROOM', roomType: 'LIVING', x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: { id: 'room-low', name: 'Salon', ceilingHeight: 2.6 } },
-        { id: 'other', levelId: 'ground', kind: 'ROOM', roomType: null, x: 9, z: 9, rotationY: 0, elevation: 0, placed: true, room: { id: 'room-other', name: 'Oda', ceilingHeight: 2.6 } },
+        { id: 'up', levelId: 'upper', kind: 'STAIR_HALL', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, captureManaged: true, room: { id: 'room-up', name: 'Merdiven', ceilingHeight: 2.6 } },
+        { id: 'low', levelId: 'ground', kind: 'ROOM', roomType: 'LIVING', x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, captureManaged: true, room: { id: 'room-low', name: 'Salon', ceilingHeight: 2.6 } },
+        { id: 'other', levelId: 'ground', kind: 'ROOM', roomType: null, x: 9, z: 9, rotationY: 0, elevation: 0, placed: true, captureManaged: true, room: { id: 'room-other', name: 'Oda', ceilingHeight: 2.6 } },
       ])
       .mockResolvedValue([{ levelId: 'ground' }, { levelId: 'upper' }]);
     tx.homeLevel.findMany.mockResolvedValue([

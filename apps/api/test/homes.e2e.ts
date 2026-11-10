@@ -896,7 +896,7 @@ describe('homes', () => {
   /** P3-3d: PUT /homes/:id/placements. */
   describe('P3-3d placements', () => {
     const put = (u: User, homeId: string, body: Record<string, unknown>) => t.http().put(`${api}/homes/${homeId}/placements`).set(bearer(u.accessToken)).send(body);
-    const spaceOf = (h: { spaces: { id: string }[] }, id: string) => h.spaces.find((s) => s.id === id) as unknown as { x: number; z: number; rotationY: number; placed: boolean; scanPose: unknown };
+    const spaceOf = (h: { spaces: { id: string }[] }, id: string) => h.spaces.find((s) => s.id === id) as unknown as { x: number; z: number; rotationY: number; placed: boolean; captureManaged: boolean; scanPose: unknown };
     const pose = (id: string, x: number, z: number, rotationY = 0) => ({ id, x, z, rotationY });
 
     it('moves several spaces in one atomic write, answers the home, and bumps updatedAt', async () => {
@@ -1113,11 +1113,14 @@ describe('homes', () => {
       it('putting a moved space back on its scan pose (within 1e-6, a full turn apart) clears the pose and gives the space back to scans', async () => {
         const { u, a } = await managed();
         let h = await home(u, a.homeId);
+        expect(spaceOf(h, a.spaceId).captureManaged).toBe(true);
         h = (await put(u, a.homeId, { baseUpdatedAt: h.updatedAt, spaces: [pose(a.spaceId, 3, 3, 0.9)] }).expect(200)).body;
         expect(await row(a.spaceId)).toMatchObject({ x: 3, captureManaged: false, scanPose: scan });
+        expect(spaceOf(h, a.spaceId).captureManaged).toBe(false);
+        expect(spaceOf(await home(u, a.homeId), a.spaceId).captureManaged).toBe(false);
         h = (await put(u, a.homeId, { baseUpdatedAt: h.updatedAt, spaces: [pose(a.spaceId, scan.x + 5e-7, scan.z, scan.rotationY + 2 * Math.PI)] }).expect(200)).body;
         expect(await row(a.spaceId)).toMatchObject({ x: scan.x, z: scan.z, rotationY: scan.rotationY, placed: true, captureManaged: true, scanPose: null });
-        expect(spaceOf(h, a.spaceId)).toMatchObject({ x: scan.x, z: scan.z, rotationY: scan.rotationY, scanPose: null });
+        expect(spaceOf(h, a.spaceId)).toMatchObject({ x: scan.x, z: scan.z, rotationY: scan.rotationY, scanPose: null, captureManaged: true });
       });
 
       it('a space that already sits on its scan pose (after a PATCH) is handed back too, and the retry of that write is a no-op', async () => {
