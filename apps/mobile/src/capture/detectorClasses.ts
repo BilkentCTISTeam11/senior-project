@@ -51,20 +51,28 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   // Off until the retrain (fixes C1): every freezer in both 2026-11 home scans was a cabinet or a water dispenser.
   freezer: null,
   room_divider: 'decor.room_divider',
-  glass_door: null,
-  kitchen_units: null,
-  sink: null,
-  decoration: null,
-  tv_upper_module: null,
-  skirting_board: null,
-  security_camera: null,
-  cushion: null,
-  trash_can: null,
-  box: null,
-  vacuum_cleaner: null,
-  air_cooler: null,
-  robot_vacuum: null,
-  smoke_detector: null,
+  // Step 0 (M9-1e): the former null classes. Several catalogue targets have no capture key of their own yet, so they use the closest
+  // existing parent (see docs/tasks/mobile/M9-1e-class-map-step0.md). SURFACE-first keys (decor, electronics) never become live marks.
+  glass_door: 'openings.glass_door',
+  kitchen_units: 'kitchen.base_cabinet',
+  sink: 'bathroom.basin',
+  decoration: 'decor',
+  tv_upper_module: 'storage.wall_unit',
+  skirting_board: 'structure.skirting',
+  security_camera: 'electronics',
+  cushion: 'textiles.cushion',
+  trash_can: 'decor',
+  box: 'decor',
+  vacuum_cleaner: 'appliances',
+  air_cooler: 'climate',
+  robot_vacuum: 'appliances',
+  smoke_detector: 'electronics',
+  // Era 6 (indices 61-64). The model in the field has 61 labels: native resolves a label by NAME (model metadata `labels[index]`
+  // -> this table), so entries the model never outputs are inert and never shift an index.
+  wall_sconce: 'lighting.wall_sconce',
+  linear_light: 'lighting.ceiling',
+  troffer_light: 'lighting.ceiling',
+  ceiling_light: 'lighting.ceiling',
 };
 const duplicates = new Set(["sofa", "armchair", "chair", "table", "bed", "wardrobe", "shelf", "cabinet", "tv_unit", "refrigerator", "oven", "dishwasher", "washing_machine", "dryer", "toilet", "bathtub", "television"]);
 /**
@@ -78,6 +86,14 @@ export const ROOM_PLAN_CATEGORIES: Readonly<Record<string, readonly string[]>> =
   refrigerator: ['refrigerator'], oven: ['oven'], dishwasher: ['dishwasher'], washing_machine: ['washerdryer'], dryer: ['washerdryer'],
   toilet: ['toilet'], bathtub: ['bathtub'], television: ['television'],
 };
+/**
+ * Keys that a detector class may label but that never become a suggestion (native `detectorLabelOnlyKeys`, reason `labelOnly`).
+ * A skirting board is an editor property, not a 60 cm wall box (CV2-00 5b-4); an opening comes from RoomPlan and a detected
+ * `openings.glass_door` is dropped when the scan is saved anyway. Keep in sync with RoomDetectorMath.swift and tools/m9-replay.
+ */
+export const DETECTOR_LABEL_ONLY_KEYS: readonly string[] = ['structure.skirting', 'openings.glass_door'];
+/** Appended after the 61 classes of the model in the field (indices 61-64); unused until a 65-class model ships. */
+export const DETECTOR_ERA6_CLASSES: readonly string[] = ['wall_sconce', 'linear_light', 'troffer_light', 'ceiling_light'];
 /** Minimum max-score for a detected cluster to become a suggestion (M9-1a §7). */
 export const DETECTOR_DEFAULT_THRESHOLD = 0.7;
 /** Thresholds are clamped to [0.5, 1] here and in native: below the 0.5 placement score nothing is fused. */
@@ -111,6 +127,8 @@ export const DETECTOR_KEY_LIMIT_DEFAULT = 6;
 export const DETECTOR_KEY_LIMITS: Readonly<Record<string, number>> = {
   'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
   'utilities.water_dispenser': 2, 'climate.air_conditioner': 4,
+  // M9-1e: keys that now take several classes (vacuums; sinks on a wall; kitchen runs) are capped low until the keys get finer.
+  'appliances': 2, 'kitchen.base_cabinet': 3, 'bathroom.basin': 2,
 };
 /** Overrides only; native applies the default of 6 to every other key. */
 export function detectorKeyLimitsJSON(): string {

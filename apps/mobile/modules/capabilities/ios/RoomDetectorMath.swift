@@ -310,6 +310,7 @@ struct DetectorCluster {
   /// Rules that need no other cluster. The per-class threshold runs here, before any limit slot is taken.
   func reason(manual: [DetectorManualPoint], slots: Int) -> String {
     guard let key = entry.key else { return "unmapped" }
+    if detectorLabelOnlyKeys.contains(key) { return "labelOnly" }
     if entry.roomPlanDuplicate { return "roomPlanDuplicate" }
     if n < 3 { return "observations" }
     if maxScore < entry.markThreshold { return "score" }
@@ -364,6 +365,11 @@ let detectorMergeGap: Float = 0.10
 /// Suggestions per scan (manual marks hold the first slots). 40 → 60 after the 2026-11-08 home scan (16 plants, fixes C1).
 let detectorMarkLimit = 60
 let detectorMirrorKey = "decor.mirror"
+/// Keys a class may label but that never become a suggestion (M9-1e): skirting is an editor property, an opening comes from RoomPlan.
+/// Mirrors `DETECTOR_LABEL_ONLY_KEYS` in detectorClasses.ts and `LABEL_ONLY_KEYS` in tools/m9-replay/replay.py.
+let detectorLabelOnlyKeys: Set<String> = ["structure.skirting", "openings.glass_door"]
+/// The depth shadow observes only keys that can become a mark: SURFACE-first and label-only keys are skipped, so it never logs them as eligible.
+func detectorDepthCandidateAllowed(key: String, anchors: [String]) -> Bool { anchors.first != "SURFACE" && !detectorLabelOnlyKeys.contains(key) }
 let detectorReflectionKey = "decor.wall_art"
 /// Merges same-key wall boxes on one resolved live wall whose local rectangles overlap or lie within 10 cm. Eligible
 /// clusters always join; a fragment that failed only `observations` or `score` joins when the merged n >= 3 and the merged

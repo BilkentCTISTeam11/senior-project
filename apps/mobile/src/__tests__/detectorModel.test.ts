@@ -241,7 +241,7 @@ it.each([true, false])('never blocks capture while the model downloads (__DEV__=
     await expect(startCapture()).resolves.toEqual({ scan: { version: 2 }, rawScan: null });
     const options = native.startCapture.mock.calls[0]![1];
     expect(options).toMatchObject({ detector: 'ane', detectorVersion: 'm42' });
-    expect(JSON.parse(options.detectorClasses)).toHaveLength(61);
+    expect(JSON.parse(options.detectorClasses)).toHaveLength(65);
     void sync;
   } finally {
     Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });

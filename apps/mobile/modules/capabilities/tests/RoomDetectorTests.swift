@@ -133,6 +133,13 @@ struct RoomDetectorTests {
     assert(c.reason(manual: [DetectorManualPoint(key: entry.key!,position: SIMD3(0.49,0,0))],slots: 40) == "manualProximity")
     assert(c.reason(manual: [DetectorManualPoint(key: entry.key!,position: SIMD3(0.51,0,0))],slots: 40) == "eligible")
     c.maxScore = 0.69; assert(c.reason(manual: [],slots: 40) == "score"); c.maxScore = 0.8
+    // M9-1e: label-only keys never become a suggestion, however strong the cluster.
+    for key in ["structure.skirting", "openings.glass_door"] {
+      let labelOnly = RoomDetectorClass(cls: "x", key: key, name: "X", anchors: ["WALL"], roomPlanDuplicate: false)
+      var lc = DetectorCluster(cls: "x", entry: labelOnly, surface: "wall", surfaceId: nil)
+      for _ in 0..<5 { lc.add(point: .zero, size: SIMD2(1, 1), score: 0.95) }
+      assert(lc.reason(manual: [], slots: 40) == "labelOnly")
+    }
     let duplicate = RoomDetectorClass(cls: "chair", key: "seating.chair", name: "Chair", anchors: ["FLOOR"], roomPlanDuplicate: true)
     var d = DetectorCluster(cls: "chair",entry: duplicate,surface: "floor",surfaceId: nil)
     for _ in 0..<40 { d.add(point: .zero,size: .zero,score: 0.9) }
@@ -224,6 +231,12 @@ struct RoomDetectorTests {
       func reasonsFor(_ x: Float, y: Float = 1.5, openings: [RoomOpeningSnapshot], e: RoomDetectorClass = glass) -> String {
         markReasons([wallBox(e, wallA, x: x, y: y)], manual: [], liveWalls: [wallA, wallB], liveOpenings: openings)[0]
       }
+      // M9-1e: a label-only cluster (skirting) takes no global slot, so with limit 1 the mirror after it still marks; the depth shadow skips it.
+      let skirting = RoomDetectorClass(cls: "skirting_board", key: "structure.skirting", name: "Supurgelik", anchors: ["WALL"], roomPlanDuplicate: false)
+      let labelOnlyPlan = markReasons([wallBox(skirting, wallA, x: -1.5, n: 5), wallBox(glass, wallA, x: 1.5, score: 0.95)], manual: [], liveWalls: [wallA, wallB], limit: 1)
+      assert(labelOnlyPlan == ["labelOnly", "eligible"], "labelOnly takes no slot: \(labelOnlyPlan)")
+      assert(!detectorDepthCandidateAllowed(key: "structure.skirting", anchors: ["WALL"]) && !detectorDepthCandidateAllowed(key: "openings.glass_door", anchors: ["WALL"]))
+      assert(!detectorDepthCandidateAllowed(key: "decor", anchors: ["SURFACE"]) && detectorDepthCandidateAllowed(key: "decor.mirror", anchors: ["WALL"]))
       assert(reasonsFor(0.59, openings: [parented]) == "opening")
       assert(reasonsFor(0.61, openings: [parented]) == "eligible")
       assert(reasonsFor(0, y: 2.19, openings: [parented]) == "opening" && reasonsFor(0, y: 2.21, openings: [parented]) == "eligible")

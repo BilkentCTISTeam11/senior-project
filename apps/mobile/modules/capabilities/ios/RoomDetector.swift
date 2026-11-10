@@ -277,7 +277,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
               row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
             }
           }
-          if normal, detection.score >= 0.5, let entry, let key = entry.key, entry.anchors.first != "SURFACE" {
+          if normal, detection.score >= 0.5, let entry, let key = entry.key, detectorDepthCandidateAllowed(key: key, anchors: entry.anchors) {
             let unit = geometry.uprightSize(detection.rect, distance: 1, resolution: resolution, fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
             depthCandidates.append(RoomDepthCandidate(id: index, cls: cls, entry: entry, key: key, score: detection.score, rect: normalised, sizeAtUnit: unit, planePoint: planePoint, clusterIndex: fusedIndex))
           }

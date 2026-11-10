@@ -402,6 +402,19 @@ class ParityWithTypeScript(unittest.TestCase):
         parsed = {m.group(1): re.findall(r"'([a-z_]+)'", m.group(2)) for m in re.finditer(r'([a-z_]+): \[([^\]]*)\]', block)}
         self.assertEqual(parsed, replay.ROOM_PLAN_CATEGORIES)
 
+    def test_label_only_keys_are_never_eligible_in_replay(self):
+        for cls, key in (('skirting_board', 'structure.skirting'), ('glass_door', 'openings.glass_door')):
+            self.assertEqual(clusters([row(cls, key, 'wall', (0, 1, 0), (1, 1), 20, 0.95)])[0].base_reason(), 'labelOnly')
+        self.assertEqual(clusters([row('sink', 'bathroom.basin', 'wall', (0, 1, 0), (1, 1), 20, 0.95)])[0].base_reason(), 'eligible')
+
+    def test_label_only_keys_match_detectorClasses_ts_and_swift(self):
+        ts = (ROOT / 'apps/mobile/src/capture/detectorClasses.ts').read_text()
+        listed = re.search(r'DETECTOR_LABEL_ONLY_KEYS[^=]*=\s*\[(.*?)\]', ts, re.S).group(1)
+        self.assertEqual(set(re.findall(r"'([a-z_.]+)'", listed)), replay.LABEL_ONLY_KEYS)
+        swift = (ROOT / 'apps/mobile/modules/capabilities/ios/RoomDetectorMath.swift').read_text()
+        swift_set = re.search(r'detectorLabelOnlyKeys: Set<String> = \[(.*?)\]', swift).group(1)
+        self.assertEqual(set(re.findall(r'"([a-z_.]+)"', swift_set)), replay.LABEL_ONLY_KEYS)
+
 
 if __name__ == '__main__':
     unittest.main()

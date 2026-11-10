@@ -45,6 +45,8 @@ ROOM_PLAN_CATEGORIES = {
     'refrigerator': ['refrigerator'], 'oven': ['oven'], 'dishwasher': ['dishwasher'], 'washing_machine': ['washerdryer'],
     'dryer': ['washerdryer'], 'toilet': ['toilet'], 'bathtub': ['bathtub'], 'television': ['television'],
 }
+# Mirrors RoomDetectorMath.swift (`detectorLabelOnlyKeys`) and DETECTOR_LABEL_ONLY_KEYS in detectorClasses.ts (parity test).
+LABEL_ONLY_KEYS = {'structure.skirting', 'openings.glass_door'}
 # Mirrors RoomDetectorMath.swift.
 FLAT_KEYS = {'textiles.rug', 'lighting.ceiling', 'lighting.spotlight', 'lighting.track'}
 DEFAULT_MIN_SIZE = (0.10, 0.10)
@@ -91,6 +93,8 @@ class Cluster:
         """`reason()` without the manual-proximity and slot rules (a saved scan has no per-run manual list)."""
         if not self.key:
             return 'unmapped'
+        if self.key in LABEL_ONLY_KEYS:
+            return 'labelOnly'
         if self.room_plan:
             return 'roomPlanDuplicate'
         if self.n < 3:

@@ -42,7 +42,7 @@ it.each([
   setDetectorReadiness(readiness);
   const options = await nativeOptions({ detector: 'gpu' });
   expect(options.detector).toBe('ane');
-  expect(JSON.parse(options.detectorClasses!)).toHaveLength(61);
+  expect(JSON.parse(options.detectorClasses!)).toHaveLength(65);
   if (version) expect(options.detectorVersion).toBe(version);
   else expect(options).not.toHaveProperty('detectorVersion');
 });
