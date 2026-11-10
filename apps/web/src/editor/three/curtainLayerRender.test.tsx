@@ -286,8 +286,10 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
   const curtainMeshes = (id: string) => {
     const meshes: Mesh[] = [];
     groupOf(id).traverse((o) => {
-      const height = ((o as Mesh).geometry as unknown as { parameters?: { height?: number } }).parameters?.height;
-      if ((o as Mesh).isMesh && (o as Mesh).geometry.type === 'BoxGeometry' && height === 2.2) meshes.push(o as Mesh);
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const height = (mesh.geometry as unknown as { parameters?: { height?: number } }).parameters?.height;
+      if (mesh.geometry.type === 'BoxGeometry' && height === 2.2) meshes.push(mesh);
     });
     return meshes;
   };
