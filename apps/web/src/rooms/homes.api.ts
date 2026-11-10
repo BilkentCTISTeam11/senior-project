@@ -47,6 +47,8 @@ export interface HomeSpaceView {
   rotationY: number;
   elevation: number;
   placed: boolean;
+  /** P3-3d: where the capture put the space before a manual placement; null when it was never moved by hand. */
+  scanPose?: { x: number; z: number; rotationY: number } | null;
   room: HomeSpaceRoomView;
 }
 export interface HomeConnectionView {
@@ -231,4 +233,37 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
   if (error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
   if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
   return { kind: 'other' };
+}
+
+// ---- P3-3d manual placement ----------------------------------------------------------------------------------------
+
+export interface PlacementSpaceBody {
+  id: string;
+  x: number;
+  z: number;
+  rotationY: number;
+}
+
+/**
+ * `PUT /homes/:id/placements`: one atomic write of the moved spaces' poses. `baseUpdatedAt` is required (409 HOME_CHANGED when
+ * stale). The server re-bases a moved hall's stairs (409 STAIR_OVERLAP / 422 STAIR_PARAMS roll the whole write back) and answers
+ * the home detail, which the caller puts in the cache (`setQueryData`); sending a space's `scanPose` back restores it.
+ */
+export const savePlacements = (homeId: string, body: { baseUpdatedAt: string; spaces: PlacementSpaceBody[] }) =>
+  api<HomeDetail>(`/homes/${homeId}/placements`, { method: 'PUT', body });
+
+/** Reloads the home now (ignoring the cache), puts it in the cache and returns it; used after a 409 on a placement save. */
+export const refetchHome = (queryClient: QueryClient, homeId: string): Promise<HomeDetail> =>
+  queryClient.fetchQuery({ queryKey: homeKey(homeId), queryFn: () => api<HomeDetail>(`/homes/${homeId}`), staleTime: 0 });
+
+export type PlacementErrorKind = 'changed' | 'stairOverlap' | 'stairParams' | 'gone' | 'other';
+
+/** What a failed placement save means for the panel (the caller refetches on `changed`). */
+export function placementErrorKind(error: unknown): PlacementErrorKind {
+  if (!isApiError(error)) return 'other';
+  if (error.code === 'HOME_CHANGED') return 'changed';
+  if (error.code === 'STAIR_OVERLAP') return 'stairOverlap';
+  if (error.code === 'STAIR_PARAMS') return 'stairParams';
+  if (error.statusCode === 404) return 'gone';
+  return 'other';
 }

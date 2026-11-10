@@ -1,11 +1,15 @@
 import { Minus, Plus, RotateCcw } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { homePlan, rotatePlanPoint, sharedBodySpans, viewBoundsOf, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair } from '@keyif/scene-engine';
+import {
+  homePlan, rotatePlanPoint, sharedBodySpans, viewBoundsOf,
+  type HomePlan, type PlacementPose, type PlacementSnapLine, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls,
+} from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
 import { sharedWallsOf } from './overviewHome';
+import { hitRoom, moveMatrix, movePoint, ROOM_HIT_MARGIN_PX, type DoorChip } from './placementView';
 import { roomTone, TONE_FILL } from './roomTone';
 
 /** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
@@ -20,6 +24,8 @@ const STEP = 1.25;
 const DRAG_THRESHOLD = 4;
 /** Screen-pixel margin around a draggable stair footprint that still starts a stair drag. */
 const STAIR_HIT_MARGIN = 4;
+/** Screen pixels of pointer travel before a press on a room in layout mode becomes a drag (below it, a tap only selects). */
+const MOVE_THRESHOLD = DRAG_THRESHOLD;
 
 export interface Camera {
   scale: number;
@@ -94,7 +100,7 @@ function DoorMarks({ door, project }: { door: PlanDoor; project: (p: Vec2) => Ve
   );
 }
 
-function RoomLabel({ room, project, tag, area, notPlaced }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: boolean; area: string; notPlaced: string }) {
+function RoomLabel({ room, project, tag, area, notPlaced, manual }: { room: PlanRoom; project: (p: Vec2) => Vec2; tag: boolean; area: string; notPlaced: string; manual?: string | null }) {
   if (!room.labelPoint) return null;
   const xs = room.polygon.map((p) => project(p)[0]), ys = room.polygon.map((p) => project(p)[1]);
   const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
@@ -104,6 +110,7 @@ function RoomLabel({ room, project, tag, area, notPlaced }: { room: PlanRoom; pr
   if (showName) lines.push({ key: 'label', text: room.name, size: FONT });
   if (showArea) lines.push({ key: 'area', text: area, size: FONT - 1, muted: true });
   if (tag) lines.push({ key: 'tag', text: notPlaced, size: FONT - 2, muted: true });
+  if (manual) lines.push({ key: 'manual', text: manual, size: FONT - 2, muted: true });
   if (lines.length === 0) return null;
   const [cx, cy] = project(room.labelPoint);
   const lineHeight = FONT * 1.3;
@@ -206,7 +213,49 @@ export function planPointFromClient(
   return unproject([qx, qy]);
 }
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, dragStairId, onStairDrag, onStairRotate }: {
+/** P3-3d: one pointer event of a room gesture in layout mode (`point` = the RAW pointer position in home metres). */
+export interface PlacementGesture {
+  phase: 'start' | 'move' | 'end';
+  spaceId: string;
+  point: Vec2;
+  /** Alt held: snapping is suspended. */
+  alt: boolean;
+  /** Screen pixels per metre at this moment (for the snap radius). */
+  pxPerMetre: number;
+  /** 'end' only: the pointer travelled past the drag threshold (false = a plain tap, which selects). */
+  moved: boolean;
+}
+
+/** P3-3d: a door chip with its text, drawn at the selected room's door. */
+export type PlacementDoorChip = DoorChip & { text: string };
+
+/**
+ * P3-3d layout mode: everything the plan draws and reports while rooms are placed by hand. The caller owns the draft; the SVG draws
+ * `plan` (the draft home's plan with the unplaced strip frozen) and moves ONE room by transform while it is dragged.
+ */
+export interface PlacementLayer {
+  plan: HomePlan;
+  /** Shared walls of the drawn draft home (bodies of the moving room are hidden while it moves). */
+  shared: SharedWalls | undefined;
+  onGesture: (gesture: PlacementGesture) => void;
+  /** The room being dragged: drawn with pose `from` in `plan`, shown at `to`; its riding stairs (connection ids) move with it. */
+  moving: { spaceId: string; from: PlacementPose; to: PlacementPose; stairIds: readonly string[] } | null;
+  snapLines: readonly PlacementSnapLine[];
+  /** Wall segments (home frame) of crossing pairs, drawn red. */
+  crossings: readonly (readonly [Vec2, Vec2])[];
+  doorChips: readonly PlacementDoorChip[];
+  /** Outlines of the neighbouring level, drawn faint. */
+  ghost: readonly (readonly Vec2[])[];
+  /** The shared body whose thickness chips are open: drawn highlighted. */
+  activeBodyId: string | null;
+  /** Rooms that carry the "elle yerleştirildi" line. */
+  manualIds: ReadonlySet<string>;
+  manualText: string;
+  /** A short readout above the plan while dragging (the snap distance). */
+  readout: string | null;
+}
+
+interface HomePlanSvgBase {
   home: HomeDetail;
   levelId: string;
   selectedSpaceId?: string | null;
@@ -224,6 +273,10 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
    * frame. With a turn, `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
    */
   viewAngle?: number;
+}
+
+/** The stair editor's gestures (P3-6h). Never together with layout mode. */
+interface StairGestureProps {
   /** P3-6h: connection id of the stair whose footprint can be dragged; needs `onStairDrag` and a stair of this level. */
   dragStairId?: string;
   /**
@@ -236,9 +289,24 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   onStairDrag?: (point: Vec2, phase: 'start' | 'move' | 'end') => void;
   /** P3-6h: with `dragStairId` set and the plan focused, the R key calls this with 1, Shift+R with -1. */
   onStairRotate?: (dir: 1 | -1) => void;
-}) {
+  placement?: undefined;
+}
+
+/** Layout mode (P3-3d): rooms are selected and dragged; the stair drag is off. */
+interface LayoutGestureProps {
+  placement: PlacementLayer;
+  dragStairId?: undefined;
+  onStairDrag?: undefined;
+  onStairRotate?: undefined;
+}
+
+export type HomePlanSvgProps = HomePlanSvgBase & (StairGestureProps | LayoutGestureProps);
+
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, dragStairId, onStairDrag, onStairRotate, placement }: HomePlanSvgProps) {
   const { t, i18n } = useTranslation();
-  const plan = useMemo(() => homePlan(home, levelId), [home, levelId]);
+  const layout = placement !== undefined;
+  const ownPlan = useMemo(() => (layout ? null : homePlan(home, levelId)), [home, levelId, layout]);
+  const plan = placement ? placement.plan : ownPlan!;
   const level = home.levels.find((l) => l.id === levelId);
   const [camera, setCamera] = useState<Camera>(HOME_CAMERA);
   const hintId = useId();
@@ -248,11 +316,18 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const stairDrag = useRef<{ pointerId: number; pending: Vec2 | null; raf: number | null } | null>(null);
   const [stairDragging, setStairDragging] = useState(false);
   const lastStairPoint = useRef<Vec2 | null>(null);
+  // P3-3d: a room gesture in layout mode (press on a room; it becomes a drag past the threshold).
+  const moveDrag = useRef<{ pointerId: number; spaceId: string; x: number; y: number; moved: boolean; pending: { point: Vec2; alt: boolean; ppm: number } | null; raf: number | null; last: { point: Vec2; alt: boolean; ppm: number } } | null>(null);
+  const [moveDragging, setMoveDragging] = useState(false);
+  const onGestureRef = useRef(placement?.onGesture);
+  useEffect(() => { onGestureRef.current = placement?.onGesture; });
   const onStairDragRef = useRef(onStairDrag);
   useEffect(() => { onStairDragRef.current = onStairDrag; });
   useEffect(() => () => {
     const raf = stairDrag.current?.raf;
     if (raf != null) cancelAnimationFrame(raf);
+    const mraf = moveDrag.current?.raf;
+    if (mraf != null) cancelAnimationFrame(mraf);
   }, []);
 
   // React's onWheel is passive, so ctrl/⌘-wheel (and a trackpad pinch, which sends ctrl+wheel) is a native listener.
@@ -320,8 +395,54 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     return pointNearPolygon(p, dragStair.footprint, margin);
   };
 
+  const screenPxPerMetre = () => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    return rect && rect.width > 0 ? ppm * camera.scale * (rect.width / W) : ppm * camera.scale;
+  };
+  const sendMove = (md: NonNullable<typeof moveDrag.current>, phase: 'move' | 'end') => {
+    const q = md.pending ?? md.last;
+    onGestureRef.current?.({ phase, spaceId: md.spaceId, point: q.point, alt: q.alt, pxPerMetre: q.ppm, moved: md.moved });
+  };
+  const flushRoomMove = () => {
+    const md = moveDrag.current;
+    if (!md) return;
+    if (md.raf !== null) { cancelAnimationFrame(md.raf); md.raf = null; }
+    if (md.pending && md.moved) {
+      sendMove(md, 'move');
+      md.last = md.pending;
+      md.pending = null;
+    }
+  };
+  const endRoomMove = (event?: PointerEvent<SVGSVGElement>) => {
+    const md = moveDrag.current;
+    if (!md) return;
+    flushRoomMove();
+    moveDrag.current = null;
+    setMoveDragging(false);
+    try { svgRef.current?.releasePointerCapture?.(md.pointerId); } catch { /* not captured */ }
+    const p = event ? stairPoint(event) : null;
+    if (p && md.moved) md.last = { point: p, alt: event!.altKey, ppm: md.last.ppm };
+    onGestureRef.current?.({ phase: 'end', spaceId: md.spaceId, point: md.last.point, alt: md.last.alt, pxPerMetre: md.last.ppm, moved: md.moved });
+  };
+
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
+    if (placement) {
+      const p = stairPoint(event);
+      const rect = svgRef.current?.getBoundingClientRect();
+      const margin = rect && rect.width > 0 ? (ROOM_HIT_MARGIN_PX * W) / rect.width / (ppm * camera.scale) : 0;
+      const id = p ? hitRoom(placement.plan, p, selectedSpaceId, margin) : null;
+      if (p && id) {
+        const first = { point: p, alt: event.altKey, ppm: screenPxPerMetre() };
+        moveDrag.current = { pointerId: event.pointerId, spaceId: id, x: event.clientX, y: event.clientY, moved: false, pending: null, raf: null, last: first };
+        drag.current = null;
+        // The click that follows this press must not select a second time or report a plan point.
+        suppressClick.current = true;
+        try { svgRef.current?.setPointerCapture?.(event.pointerId); } catch { /* not capturable */ }
+        onGestureRef.current?.({ phase: 'start', spaceId: id, point: p, alt: event.altKey, pxPerMetre: first.ppm, moved: false });
+        return;
+      }
+    }
     if (dragStair) {
       const p = stairPoint(event);
       if (p && hitsStair(p)) {
@@ -340,6 +461,35 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     suppressClick.current = false;
   };
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const md = moveDrag.current;
+    if (md) {
+      if (event.buttons === 0) {
+        endRoomMove(event);
+        return;
+      }
+      if (!md.moved) {
+        if (Math.hypot(event.clientX - md.x, event.clientY - md.y) < MOVE_THRESHOLD) return;
+        md.moved = true;
+        setMoveDragging(true);
+      }
+      const p = stairPoint(event);
+      if (!p) return;
+      md.pending = { point: p, alt: event.altKey, ppm: screenPxPerMetre() };
+      if (md.raf === null) {
+        md.raf = requestAnimationFrame(() => {
+          const cur = moveDrag.current;
+          if (!cur) return;
+          cur.raf = null;
+          if (cur.pending) {
+            const q = cur.pending;
+            cur.pending = null;
+            cur.last = q;
+            onGestureRef.current?.({ phase: 'move', spaceId: cur.spaceId, point: q.point, alt: q.alt, pxPerMetre: q.ppm, moved: true });
+          }
+        });
+      }
+      return;
+    }
     const sd = stairDrag.current;
     if (sd) {
       if (event.buttons === 0) {
@@ -381,6 +531,10 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     setCamera((c) => clampCamera({ ...c, x: d.camX + dx * unit, y: d.camY + dy * unit }));
   };
   const endDrag = (event?: PointerEvent<SVGSVGElement>) => {
+    if (moveDrag.current) {
+      endRoomMove(event);
+      return;
+    }
     if (stairDrag.current) {
       endStairDrag(event);
       return;
@@ -393,9 +547,13 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   // P3-3f: where two scanned rooms meet, the wall between them is one poche body on the measured inner lines (lighter when the
   // placement is doubtful), solid along the wall with the doors, openings and low windows (open at the plan's cut height) cut out;
   // a stair hall's inferred opening, on the plan of the stair's upper level, is dashed.
-  const shared = sharedWallsOf(home);
-  const sharedBodies = (shared?.bodies ?? []).filter((b) => b.levelId === levelId);
+  const shared = placement ? placement.shared : sharedWallsOf(home);
+  const moving = placement?.moving ?? null;
+  const isMoving = (spaceId: string) => moving !== null && moving.spaceId === spaceId;
+  // While a room is dragged the bodies and openings that touch it are hidden: they would stay behind.
+  const sharedBodies = (shared?.bodies ?? []).filter((b) => b.levelId === levelId && !isMoving(b.a.spaceId) && !isMoving(b.b.spaceId));
   const inferredOpenings = (shared?.inferred ?? []).filter((o) => {
+    if (isMoving(o.spaceId)) return false;
     const connection = home.connections.find((c) => c.id === o.connectionId);
     return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
   });
@@ -407,6 +565,9 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const angle = Number.isFinite(viewAngle) ? viewAngle : 0;
   const fitBounds = fitExtent ?? (angle === 0 ? plan.extent : viewBoundsOf([...plan.rooms.flatMap((r) => r.polygon), ...plan.stairs.flatMap((st) => st.footprint)], angle));
   const { ppm, project, unproject } = fitBounds ? fit(fitBounds, angle) : { ppm: 1, project: (p: Vec2): Vec2 => p, unproject: null };
+  const moveTransform = moving ? moveMatrix(project, moving.from, moving.to) : null;
+  /** Wraps the pieces of the moving room in the transform that carries them from where they were drawn to where the pointer is. */
+  const carried = (on: boolean, node: ReactNode, key?: string) => (on && moveTransform ? <g key={key} data-testid="home-plan-moving" transform={moveTransform}>{node}</g> : node);
   const fmtArea = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const typeOf = (room: PlanRoom) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const entranceOwner = (linkId: string) => {
@@ -425,8 +586,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         aria-label={label}
         aria-describedby={hintId}
         data-testid="home-plan"
-        tabIndex={dragStair ? 0 : undefined}
-        style={stairDragging ? { cursor: 'grabbing' } : undefined}
+        tabIndex={dragStair || placement ? 0 : undefined}
+        style={stairDragging || moveDragging ? { cursor: 'grabbing' } : undefined}
         className="block h-auto w-full touch-none select-none outline-none focus-visible:outline-2 focus-visible:outline-emerald-600"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -446,6 +607,9 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         }}
       >
         <g data-testid="home-plan-camera" transform={cameraTransform(camera)}>
+          {placement?.ghost.map((polygon, i) => (
+            <polygon key={`ghost${i}`} data-testid="home-plan-ghost" points={points(polygon, project)} strokeLinejoin="round" strokeWidth={1.5} strokeDasharray="3 4" className="pointer-events-none fill-none stroke-ink-500/40" aria-hidden />
+          ))}
           {sharedBodies.flatMap((body) => sharedBodySpans(body).map((quad, i) => (
             <polygon
               key={`${body.id}#${i}`}
@@ -453,13 +617,17 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
               data-low={body.confidence === 'low' || undefined}
               points={points(quad, project)}
               strokeWidth={0}
-              className={cn('pointer-events-none', body.confidence === 'low' ? 'fill-ink-950/35' : 'fill-ink-950')}
+              data-active={body.id === placement?.activeBodyId || undefined}
+              className={cn('pointer-events-none', body.id === placement?.activeBodyId ? 'fill-copper-600' : body.confidence === 'low' ? 'fill-ink-950/35' : 'fill-ink-950')}
               aria-hidden
             />
           )))}
           {rooms.map((room) => {
             const selected = room.spaceId === selectedSpaceId;
             const activate = () => onSelect?.(room.spaceId);
+            const isMovingRoom = isMoving(room.spaceId) && moveTransform !== null;
+            // The label of the moving room stays upright and follows the room: its polygon and label point are moved by the same pose change.
+            const shown: PlanRoom = isMovingRoom ? { ...room, polygon: room.polygon.map((p) => movePoint(moving!.from, moving!.to, p)), labelPoint: room.labelPoint ? movePoint(moving!.from, moving!.to, room.labelPoint) : null } : room;
             return (
               <g
                 key={room.spaceId}
@@ -478,23 +646,27 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
                   }
                 }}
               >
-                <polygon
-                  points={points(room.polygon, project)}
-                  strokeLinejoin="round"
-                  strokeWidth={selected || room.overlaps ? 3.5 : 2.5}
-                  strokeDasharray={room.placed ? undefined : DASH}
-                  className={cn(
-                    selected ? 'fill-copper-100' : cn(roomFill(room), 'group-hover:fill-emerald-400/40'),
-                    selected ? 'stroke-copper-600' : room.overlaps ? 'stroke-warning-600' : 'stroke-ink-700 group-hover:stroke-emerald-600',
-                    'group-focus-visible:stroke-emerald-600 group-focus-visible:[stroke-width:4.5px]',
-                  )}
-                />
-                <RoomLabel room={room} project={project} tag={!room.placed} area={t('homes.area', { area: fmtArea(room.area) })} notPlaced={t('homes.plan.notPlaced')} />
+                {carried(isMovingRoom, (
+                  <polygon
+                    points={points(room.polygon, project)}
+                    strokeLinejoin="round"
+                    strokeWidth={selected || room.overlaps ? 3.5 : 2.5}
+                    strokeDasharray={room.placed ? undefined : DASH}
+                    className={cn(
+                      selected ? 'fill-copper-100' : cn(roomFill(room), 'group-hover:fill-emerald-400/40'),
+                      selected ? 'stroke-copper-600' : room.overlaps ? 'stroke-warning-600' : 'stroke-ink-700 group-hover:stroke-emerald-600',
+                      'group-focus-visible:stroke-emerald-600 group-focus-visible:[stroke-width:4.5px]',
+                    )}
+                  />
+                ))}
+                <RoomLabel room={shown} project={project} tag={!room.placed} area={t('homes.area', { area: fmtArea(room.area) })} notPlaced={t('homes.plan.notPlaced')} manual={placement && placement.manualIds.has(room.spaceId) ? placement.manualText : null} />
               </g>
             );
           })}
-          {plan.stairs.map((stair) => (
-            <StairMarks key={stair.connectionId} stair={stair} project={project} text={t(stair.role === 'up' ? 'homes.plan.stairUp' : 'homes.plan.stairDown')} />
+          {plan.stairs.map((stair) => carried(
+            !!moving && moving.stairIds.includes(stair.connectionId),
+            <StairMarks key={stair.connectionId} stair={stair} project={project} text={t(stair.role === 'up' ? 'homes.plan.stairUp' : 'homes.plan.stairDown')} />,
+            stair.connectionId,
           ))}
           {dragStair && (
             <polygon
@@ -511,7 +683,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
           )}
           {plan.walls.map((wall) => {
             const a = project(wall.a), b = project(wall.b);
-            return (
+            return carried(
+              isMoving(wall.spaceId),
               <line
                 key={`${wall.spaceId}-${wall.structureId}`}
                 x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
@@ -520,7 +693,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
                 strokeWidth={Math.max(3, wall.thickness * ppm)}
                 strokeDasharray={wall.hanging ? DASH : undefined}
                 aria-hidden
-              />
+              />,
+              `${wall.spaceId}-${wall.structureId}`,
             );
           })}
           <g className="pointer-events-none">
@@ -533,8 +707,12 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
                 </g>
               );
             })}
-            {plan.doors.map((door) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />)}
+            {plan.doors.map((door) => carried(isMoving(door.spaceId), <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />, `${door.spaceId}-${door.openingId}`))}
             {plan.links.map((link) => {
+              if (moving) {
+                const connection = home.connections.find((c) => c.id === link.id);
+                if (connection && (isMoving(connection.spaceAId) || connection.spaceBId === moving.spaceId)) return null;
+              }
               if (link.kind === 'link') {
                 const a = project(link.a), b = project(link.b);
                 return <circle key={link.id} cx={(a[0] + b[0]) / 2} cy={(a[1] + b[1]) / 2} r={4.5} className="fill-emerald-600 stroke-white" strokeWidth={1.2} aria-hidden />;
@@ -558,11 +736,36 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
               );
             })}
           </g>
+          {placement && (
+            <g className="pointer-events-none" aria-hidden>
+              {placement.crossings.map((seg, i) => {
+                const a = project(seg[0]), b = project(seg[1]);
+                return <line key={`x${i}`} data-testid="home-plan-crossing" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-danger-600" strokeWidth={4} strokeLinecap="round" />;
+              })}
+              {placement.snapLines.map((line, i) => {
+                const a = project(line.a), b = project(line.b);
+                return <line key={`s${i}`} data-testid={`home-plan-snap-${line.kind}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-emerald-500" strokeWidth={2} strokeDasharray="6 4" />;
+              })}
+              {placement.doorChips.map((chip) => {
+                const [cx, cy] = project(chip.at);
+                const width = chip.text.length * 6.4 + 12;
+                return (
+                  <g key={chip.connectionId} data-testid={`home-plan-door-chip-${chip.connectionId}`} data-matched={chip.matched || undefined}>
+                    <rect x={cx - width / 2} y={cy - 22} width={width} height={18} rx={9} className={chip.matched ? 'fill-emerald-600' : 'fill-warning-600'} />
+                    <text x={cx} y={cy - 13} textAnchor="middle" dominantBaseline="central" fontSize={11} className="fill-white">{chip.text}</text>
+                  </g>
+                );
+              })}
+            </g>
+          )}
         </g>
         {!plan.extent && (
           <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-ink-500" fontSize={16}>{t('homes.plan.empty')}</text>
         )}
       </svg>
+      {placement?.readout && (
+        <p data-testid="home-plan-readout" className="pointer-events-none absolute left-2 top-2 rounded-lg bg-ink-950/80 px-2 py-1 text-xs font-medium text-white">{placement.readout}</p>
+      )}
       <div className="absolute right-2 top-2 flex gap-1">
         <button type="button" className={btn} aria-label={t('homes.plan.zoomIn')} aria-disabled={camera.scale >= MAX_ZOOM || undefined} onClick={() => camera.scale < MAX_ZOOM && zoomBy(STEP)}><Plus className="size-4" aria-hidden /></button>
         <button type="button" className={btn} aria-label={t('homes.plan.zoomOut')} aria-disabled={camera.scale <= MIN_ZOOM || undefined} onClick={() => camera.scale > MIN_ZOOM && zoomBy(1 / STEP)}><Minus className="size-4" aria-hidden /></button>

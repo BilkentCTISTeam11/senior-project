@@ -1,4 +1,4 @@
-import { ArrowLeft, DoorOpen, Edit3, MoreHorizontal, X } from 'lucide-react';
+import { ArrowLeft, DoorOpen, Edit3, MapPinned, MoreHorizontal, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import { placementSearch } from '../editor/usePlaceProduct';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
@@ -60,6 +61,10 @@ export function HomeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [stairEdit, setStairEdit] = useState<{ connectionId: string | null } | null>(null);
   const [stairGone, setStairGone] = useState(false);
+  // P3-3d: the layout mode (rooms placed by hand on the plan); `placingDirty` = it holds unsaved changes; `pendingView` = a view switch it asked about.
+  const [placing, setPlacing] = useState(false);
+  const [placingDirty, setPlacingDirty] = useState(false);
+  const [pendingView, setPendingView] = useState<View | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -127,7 +132,8 @@ export function HomeDetailPage() {
   }, [stage, searchParams, setSearchParams, location.state]);
 
   // Moving focus to the panel when it opens keeps a keyboard user from tabbing through the whole plan and list.
-  useEffect(() => { if (selectedRoom) panelRef.current?.focus(); }, [selectedRoom?.spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (Not in the layout mode: there the keyboard stays on the plan, where the arrow keys nudge the selected room.)
+  useEffect(() => { if (selectedRoom && !placing) panelRef.current?.focus(); }, [selectedRoom?.spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (query.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (!home || !plan || !level || !levelId) {
@@ -190,7 +196,14 @@ export function HomeDetailPage() {
         { id: '3d', label: t('homes.dollhouse.tab3d') },
       ]}
       value={view}
-      onChange={(next) => setPickedView(next as View)}
+      onChange={(next) => {
+        // Leaving the plan ends the layout mode; with unsaved changes it asks first.
+        if (placing && next !== 'plan') {
+          if (placingDirty) { setPendingView(next as View); return; }
+          setPlacing(false);
+        }
+        setPickedView(next as View);
+      }}
       label={t('homes.dollhouse.views')}
       idPrefix={VIEWS}
     />
@@ -200,7 +213,28 @@ export function HomeDetailPage() {
       <TabPanel idPrefix={VIEWS} id={view}>
         {view === 'plan' ? (
           <div ref={planRef}>
-            <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+            {placing ? (
+              <HomePlacementPanel
+                home={home}
+                levelId={levelId}
+                viewAngle={viewAngle}
+                selectedSpaceId={selected}
+                onSelect={setSelected}
+                onClose={() => { setPlacing(false); setPlacingDirty(false); }}
+                onDirtyChange={setPlacingDirty}
+              />
+            ) : (
+              <>
+                {plan.rooms.some((r) => !r.invalid && r.polygon.length >= 3) && (
+                  <div className="mb-2 flex justify-end">
+                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => setPlacing(true)}>
+                      <MapPinned className="size-4" aria-hidden />{t('homes.placement.toggle')}
+                    </Button>
+                  </div>
+                )}
+                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+              </>
+            )}
           </div>
         ) : (
           <DollhouseBoundary>
@@ -211,7 +245,7 @@ export function HomeDetailPage() {
         )}
       </TabPanel>
       {stairGone && <Alert tone="danger" className="mt-3">{t('homes.stairs.gone')}</Alert>}
-      {stairCardVisible(home) && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
+      {stairCardVisible(home) && !placing && <StairsCard home={home} onAdd={() => { setStairGone(false); setStairEdit({ connectionId: null }); }} onEdit={(connectionId) => { setStairGone(false); setStairEdit({ connectionId }); }} />}
       <h2 className="mt-5 text-sm font-semibold">{t('homes.roomsHeading')}</h2>
       {plan.rooms.length === 0 ? (
         <p className="mt-2 text-sm text-ink-500">{t('homes.noRooms')}</p>
@@ -280,11 +314,11 @@ export function HomeDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <Button size="sm" variant="secondary" onClick={() => openRename({ kind: 'home', name: home.name })}>
+          <Button size="sm" variant="secondary" disabled={placing} onClick={() => openRename({ kind: 'home', name: home.name })}>
             <Edit3 className="size-4" aria-hidden />{t('homes.renameHome')}
           </Button>
           {levels.length >= 2 && (
-            <Button size="sm" variant="ghost" aria-label={t('homes.renameLevelNamed', { name: level.name })} onClick={() => openRename({ kind: 'level', name: level.name })}>
+            <Button size="sm" variant="ghost" disabled={placing} aria-label={t('homes.renameLevelNamed', { name: level.name })} onClick={() => openRename({ kind: 'level', name: level.name })}>
               <Edit3 className="size-4" aria-hidden />{t('homes.renameLevel')}
             </Button>
           )}
@@ -353,6 +387,18 @@ export function HomeDetailPage() {
       )}
 
       {openDialog}
+      {pendingView && (
+        <PlacementConfirm
+          title={t('homes.placement.discardTitle')}
+          confirm={t('homes.placement.discardConfirm')}
+          cancel={t('homes.placement.keepEditing')}
+          tone="danger"
+          onCancel={() => setPendingView(null)}
+          onConfirm={() => { const next = pendingView; setPendingView(null); setPlacing(false); setPlacingDirty(false); setPickedView(next); }}
+        >
+          <p>{t('homes.placement.discardBody')}</p>
+        </PlacementConfirm>
+      )}
       {stairEdit && (
         <StairEditorPanel
           home={home}

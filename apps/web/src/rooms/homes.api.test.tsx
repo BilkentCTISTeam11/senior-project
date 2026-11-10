@@ -11,7 +11,7 @@ import tr from '../i18n/locales/tr.json';
 
 const apiMock = vi.fn();
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof Client>()), api: (...args: unknown[]) => apiMock(...args) }));
-const { homeRetry, useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, updateSpace, deleteStair, mapStairError } = await import('./homes.api');
+const { homeRetry, useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, updateSpace, deleteStair, mapStairError, savePlacements, placementErrorKind, refetchHome } = await import('./homes.api');
 
 beforeEach(() => apiMock.mockReset().mockResolvedValue({}));
 
@@ -144,4 +144,21 @@ it('maps stair errors', () => {
   expect(mapStairError(qc, 'h1', e(400, 'CONNECTION_INVALID'))).toEqual({ kind: 'invalid' });
   expect(mapStairError(qc, 'h1', e(500, 'X'))).toEqual({ kind: 'other' });
   expect(mapStairError(qc, 'h1', new Error('boom'))).toEqual({ kind: 'other' });
+});
+
+it('P3-3d: savePlacements is one PUT with the base; errors map to what the panel does', async () => {
+  const body = { baseUpdatedAt: 'T', spaces: [{ id: 's1', x: 1, z: 2, rotationY: 0.1 }] };
+  await savePlacements('h1', body);
+  expect(apiMock).toHaveBeenLastCalledWith('/homes/h1/placements', { method: 'PUT', body });
+  const err = (statusCode: number, code: string) => new ApiError({ statusCode, code, message: 'x' });
+  expect(placementErrorKind(err(409, 'HOME_CHANGED'))).toBe('changed');
+  expect(placementErrorKind(err(409, 'STAIR_OVERLAP'))).toBe('stairOverlap');
+  expect(placementErrorKind(err(422, 'STAIR_PARAMS'))).toBe('stairParams');
+  expect(placementErrorKind(err(404, 'NOT_FOUND'))).toBe('gone');
+  expect(placementErrorKind(err(500, 'ERROR'))).toBe('other');
+  expect(placementErrorKind(new Error('net'))).toBe('other');
+  const client = new QueryClient();
+  apiMock.mockResolvedValueOnce({ id: 'h1', updatedAt: 'T2' });
+  await expect(refetchHome(client, 'h1')).resolves.toMatchObject({ updatedAt: 'T2' });
+  expect(client.getQueryData(homeKey('h1'))).toMatchObject({ updatedAt: 'T2' });
 });
