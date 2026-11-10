@@ -34,6 +34,8 @@ export interface HomeSpaceRoomView {
   raisedAreas?: RaisedArea[];
   /** P3-6k: RoomPlan saw a stair in this room (derived by the server); with kind STAIR_HALL it makes the room a stair room. */
   hasCapturedStairs?: boolean;
+  /** P3-6l: the room's scanned stairs boxes (room frame, geometry and category only); the editor suggests a stair from them. */
+  stairObjects?: { category: string; width: number; depth: number; height: number; position: { x: number; y: number; z: number }; rotationY: number }[];
 }
 export interface HomeSpaceView {
   id: string;

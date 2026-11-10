@@ -577,6 +577,13 @@ describe('homes', () => {
     await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects,0,category}', '"stairs"'::jsonb) #- '{capturedObjects,0,rawCategory}' WHERE id = ${legacy.id}`;
     const flags = new Map<string, boolean>((await home(u, a.homeId)).spaces.map((x: { id: string; room: { hasCapturedStairs: boolean } }) => [x.id, x.room.hasCapturedStairs]));
     expect([a.spaceId, withStairs.spaceId, withStep.spaceId, hidden.spaceId, legacy.spaceId].map((id) => flags.get(id))).toEqual([false, true, false, false, true]);
+    // P3-6l: the home read carries the scanned stairs boxes, geometry and category only; nothing for a step, a hidden stair, a sofa or a plain room.
+    type RoomView = { stairObjects: Record<string, unknown>[] };
+    const rooms = new Map<string, RoomView>((await home(u, a.homeId)).spaces.map((x: { id: string; room: RoomView }) => [x.id, x.room]));
+    expect(rooms.get(withStairs.spaceId)!.stairObjects).toEqual([{ category: 'structure.stairs', width: 1, depth: 2, height: 2.4, position: { x: 1, y: 0, z: 1 }, rotationY: 0 }]);
+    // The legacy record (bare label `stairs`) comes out with the resolved category.
+    expect(rooms.get(legacy.spaceId)!.stairObjects).toEqual(rooms.get(withStairs.spaceId)!.stairObjects);
+    expect([a.spaceId, withStep.spaceId, hidden.spaceId].map((id) => rooms.get(id)!.stairObjects)).toEqual([[], [], []]);
     // All four rooms are on level 0; `b` (level 1) is the upper space.
     const stairFrom = (room: { spaceId: string }) => post({ kind: 'STAIR', spaceAId: room.spaceId, spaceBId: b.spaceId });
     await stairFrom(withStairs).expect(201);

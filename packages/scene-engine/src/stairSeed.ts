@@ -9,6 +9,7 @@ import { stairLayout, stairWarnings } from './stairs';
 import { stairWellGeometry } from './stairWellGeometry';
 import { stairwellOpening } from './stairwell';
 import { stairRoomEligible } from './stairRoom';
+import { stairSuggestionForSpace } from './stairFromScan';
 
 /**
  * P3-6i i1: the params a home scan seeds into a STAIR connection (pure). An ESTIMATE, never a survey: the caller labels it
@@ -26,6 +27,10 @@ import { stairRoomEligible } from './stairRoom';
  * L and U need a rise of at least 1.2 m; `stairWarnings` has no non-info warning; the footprint fits the hall (checked
  * here, with a stricter outline test for concave halls); at least 95 % of the stairwell opening lies inside the upper
  * space; the params pass `StairParamsSchema` and stay under `CONNECTION_PARAMS_MAX_BYTES`.
+ *
+ * P3-6l: when the lower room has scanned stairs boxes, `stairFromScanObjects` is tried first; a result that is not low
+ * confidence and passes the fit, schema, riser and upper-opening guards wins (the arrival clearances and the comfort warnings are not
+ * asked of a stair that was seen where it stands); else the shape rules below apply.
  *
  * Rev 3 (reviewer finding: the foot sat against a wall, doors were ignored, nothing checked the top). Every candidate is
  * also tried in the other direction along the hall (the fitted pose turned by pi about its footprint centre), centred
@@ -173,14 +178,16 @@ interface Accepted {
 }
 
 /** Every guard that needs a fitted draft; the parsed params and foot when all pass, else null. */
-function accept(draft: StairParams, c: Ctx): Accepted | null {
+function accept(draft: StairParams, c: Ctx, fromScan = false): Accepted | null {
   const parsed = StairParamsSchema.safeParse(draft);
   if (!parsed.success) return null;
   const p = parsed.data;
   if (JSON.stringify(p).length > CONNECTION_PARAMS_MAX_BYTES) return null;
   const riser = c.rise / p.riserCount;
   if (!(riser >= 0.1 - 1e-9 && riser <= 0.25 + 1e-9)) return null;
-  if (stairWarnings(p, c.lowerY, c.upperY).some((w) => w.severity !== 'info')) return null;
+  // A stair taken from the scan keeps comfort warnings (the scan measured it); only a layout that cannot be built is refused.
+  const refused = (w: { code: string; severity?: string }) => (fromScan ? w.code === 'WINDERS_UNFIT' || w.code === 'RISE_INVALID' || w.code === 'RISER_COUNT' : w.severity !== 'info');
+  if (stairWarnings(p, c.lowerY, c.upperY).some(refused)) return null;
   if (!stairFits(p, c.lowerPolygon, c.lowerY, c.upperY)) return null;
   const layout = stairLayout(p, c.lowerY, c.upperY);
   if (layout.flights.length === 0 && !layout.radial) return null;
@@ -202,16 +209,17 @@ function accept(draft: StairParams, c: Ctx): Accepted | null {
     [footAt[0] - fp[0] * hw - fd[0] * d, footAt[1] - fp[1] * hw - fd[1] * d],
     [footAt[0] + fp[0] * hw - fd[0] * d, footAt[1] + fp[1] * hw - fd[1] * d],
   ];
-  if (shareInside(footRect, c.lowerPolygon) < STAIR_SEED_MIN_CLEARANCE_INSIDE) return null;
+  // A stair taken from the scan stands where it was seen: the arrival clearances (foot, top, doors) are not asked of it.
+  if (!fromScan && shareInside(footRect, c.lowerPolygon) < STAIR_SEED_MIN_CLEARANCE_INSIDE) return null;
   // Top: beyond the last riser edge (and a top landing), walking on in the last flight's direction.
   const td = lastFlight.dir;
   const tl = p.topLanding ?? 0;
   const t0: Vec2 = [topEdge[0][0] + td[0] * tl, topEdge[0][1] + td[1] * tl];
   const t1: Vec2 = [topEdge[1][0] + td[0] * tl, topEdge[1][1] + td[1] * tl];
   const topRect: Vec2[] = [t0, t1, [t1[0] + td[0] * d, t1[1] + td[1] * d], [t0[0] + td[0] * d, t0[1] + td[1] * d]];
-  if (shareInside(topRect, c.upperPolygon) < STAIR_SEED_MIN_CLEARANCE_INSIDE) return null;
+  if (!fromScan && shareInside(topRect, c.upperPolygon) < STAIR_SEED_MIN_CLEARANCE_INSIDE) return null;
   try {
-    for (const door of c.doors) if (mpArea(pc.intersection([ring(layout.footprint)], [ring(door.strip)])) > DOOR_STRIP_OVERLAP_MAX) return null;
+    for (const door of fromScan ? [] : c.doors) if (mpArea(pc.intersection([ring(layout.footprint)], [ring(door.strip)])) > DOOR_STRIP_OVERLAP_MAX) return null;
   } catch {
     return null;
   }
@@ -292,6 +300,12 @@ export function seedStairParams(input: StairSeedInput, ids: { spaceAId: string; 
     if (stairFloorMismatches(input, a, b).length > 0) return null;
     const lowerPolygon = toHome(a, la.elevation);
     const c: Ctx = { rise, lowerY, upperY, lowerPolygon, upperPolygon: toHome(b, lb.elevation), doors: doorStrips(a, lowerPolygon) };
+    // P3-6l: the scanned stairs boxes first, when they give a stair that is not low confidence and passes the same guards.
+    const scan = stairSuggestionForSpace(a, la.elevation, rise);
+    if (scan?.homeParams && scan.confidence !== 'low') {
+      const ok = accept({ ...scan.homeParams, version: 2, railings: railingsFor(scan.homeParams) }, c, true);
+      if (ok) return ok.params;
+    }
     const rect = minAreaRect(c.lowerPolygon);
     if (!(rect.width > 0.05) || !(rect.length > 0)) return null;
     for (const type of candidateTypes(rect.length / rect.width)) {

@@ -1,7 +1,7 @@
 import {
   createStairEditorState, homeStairs, homeViewAngle, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
   stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
-  nudgeFor, stairFootprintCentre, stairSpaceFloorY,
+  nudgeFor, stairFootprintCentre, stairSpaceFloorY, stairEditorHasScan, stairScanFor, stairScanNotes, STAIR_SCAN_RISE_MISMATCH_NOTE,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
@@ -325,6 +325,12 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // A side railing, baluster or newel in or behind a wall: shown next to NO_FIT in Placement, where its auto-wall button is (once, like Align).
   const railInWall = comfort.some((w) => w.code === 'RAILING_IN_WALL');
   const canAutoWall = !readOnly && stairEditorCanUseAutoWall(state);
+  // P3-6l: the lower room's scanned stair boxes suggest a stair; computed for the two rooms only (the style of the draft is kept by the reducer).
+  const hasScan = !readOnly && stairEditorHasScan(state, ctx);
+  const scan = useMemo(() => (hasScan ? stairScanFor(ctx, state.lowerSpaceId, state.upperSpaceId) : null), [hasScan, ctx, state.lowerSpaceId, state.upperSpaceId]);
+  const scanNotes = scan
+    ? stairScanNotes(scan).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
+    : '';
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
   const metres = (n: number) => Math.abs(n).toFixed(2).replace('.', i18n.language === 'tr' ? ',' : '.');
@@ -598,6 +604,15 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('placement.title')}</Text>
           <Text testID="stair-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('placement.help')}</Text>
           <Button testID="stair-fit" variant="secondary" block disabled={!state.lowerSpaceId} onPress={() => dispatch({ type: 'fit' })}>{L('placement.fit')}</Button>
+          {hasScan && <View testID="stair-scan" style={{ gap: spacing[2] }}>
+            <Button testID="stair-scan-apply" variant="secondary" block disabled={busy || !scan?.homeParams} onPress={() => { dispatch({ type: 'applyScan' }); say(L('scan.applied')); }}>{L('scan.button')}</Button>
+            {scan && !scan.homeParams && <Text testID="stair-scan-none" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('scan.none', { reasons: scanNotes })}</Text>}
+            {state.scanApplied && scan?.homeParams && <View testID="stair-scan-applied" style={{ gap: spacing[1] }}>
+              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('scan.applied')}</Text>
+              {scanNotes !== '' && <Text testID="stair-scan-reasons" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{scanNotes}</Text>}
+              {scan.riseMismatch !== undefined && scan.riseMismatch >= STAIR_SCAN_RISE_MISMATCH_NOTE && <Text testID="stair-scan-mismatch" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('scan.mismatch', { cm: Math.round(scan.riseMismatch * 100) })}</Text>}
+            </View>}
+          </View>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
             {move('nudge-left', '←', L('placement.left'), 'left')}
             {move('nudge-right', '→', L('placement.right'), 'right')}

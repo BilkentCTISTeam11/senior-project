@@ -73,6 +73,15 @@ describe('roomGeometries (P3-2g §5.1)', () => {
     }
   });
 
+  it('reads the stairs boxes slim (P3-6l): geometry and the resolved category only, hidden and broken ones skipped', async () => {
+    const box = { category: 'structure.stairs', rawCategory: 'stairs', visible: true, width: 1.1, depth: 1.6, height: 1.3, position: { x: 0.5, y: 0, z: 0.8 }, rotationY: 3.14 };
+    const { geometry, sql } = await read({ stair_objects: [box, { ...box, visible: false }, { ...box, width: 'x' }, { ...box, category: 'seating.sofa', rawCategory: 'sofa' }] });
+    expect(sql).toContain("'position', o->'position'");
+    expect(geometry?.hasCapturedStairs).toBe(true);
+    expect(geometry?.stairObjects).toEqual([{ category: 'structure.stairs', width: 1.1, depth: 1.6, height: 1.3, position: { x: 0.5, y: 0, z: 0.8 }, rotationY: 3.14 }]);
+    expect((await read({ stair_objects: null })).geometry?.stairObjects).toEqual([]);
+  });
+
   it('reads raisedAreas leniently (P3-3c C0)', async () => {
     const area = { id: 'ra', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.15 };
     const ok = await read({ raised_areas: [area] });

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { StairScanObject } from '@keyif/scene-engine';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
   HomeConnectionView,
@@ -48,6 +49,23 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   raisedAreas!: RaisedArea[];
   @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
   hasCapturedStairs!: boolean;
+  @ApiProperty({
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', example: 'structure.stairs' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        height: { type: 'number' },
+        position: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number', description: 'Bottom of the box above the room floor' }, z: { type: 'number' } }, required: ['x', 'y', 'z'] },
+        rotationY: { type: 'number' },
+      },
+      required: ['category', 'width', 'depth', 'height', 'position', 'rotationY'],
+    },
+    description: 'P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable',
+  })
+  stairObjects!: StairScanObject[];
   @ApiProperty({ description: 'True when the stored room document could not be read; geometry and openings are then empty' })
   invalid!: boolean;
 }

@@ -72,6 +72,7 @@ export * from './stairFocus';
 export * from './screenNudge';
 export * from './stairOverlap';
 export * from './stairRoom';
+export * from './stairFromScan';
 export * from './stairFreeSpot';
 export * from './stairFitBest';
 export * from './levelFloor';

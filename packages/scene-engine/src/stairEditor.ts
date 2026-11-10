@@ -38,6 +38,7 @@ import { stairRoomEligible } from './stairRoom';
 import { findFreeStairPose } from './stairFreeSpot';
 import { fitStairBest } from './stairFitBest';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
+import { hasStairScanObjects, stairSuggestionForSpace, type StairScanSuggestion } from './stairFromScan';
 
 /** P3-6g R6: how many preset applications `undo` can walk back. */
 export const STAIR_EDITOR_HISTORY_MAX = 10;
@@ -75,6 +76,8 @@ export interface StairEditorState {
    * `dragEnd` drops it. Not part of the stored or saved data.
    */
   dragStartDraft?: StairParams;
+  /** P3-6l: the draft came from `applyScan` and has not been edited since (the UI shows "Taramadan önerildi, kontrol edin"). Not saved. */
+  scanApplied?: true;
 }
 export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
 export type StairEditorContext = HomePlanInput;
@@ -127,6 +130,8 @@ export type StairEditorAction =
   | { type: 'applyPreset'; id: StairPresetId }
   /** P3-6h: drops `wallSide` and `railings.wallHandrail` so the auto wall detection decides the wall sides (one undo entry). No-op when neither is set. */
   | { type: 'useAutoWall' }
+  /** P3-6l: replaces the draft with the stair suggested from the scanned stairs boxes of the lower room (one undo entry). No-op without a usable suggestion. */
+  | { type: 'applyScan' }
   | { type: 'undo' }
   | { type: 'reset' };
 
@@ -340,7 +345,17 @@ const clampStep = (s: StairStep): StairStep => {
   return out;
 };
 
+/** `scanApplied` survives only the actions that do not edit the draft (the scan itself and drags in progress). */
 export function stairEditorReducer(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
+  const next = reduceStairEditor(state, action, ctx);
+  if (next.scanApplied && next !== state && action.type !== 'applyScan' && action.type !== 'dragStart' && action.type !== 'dragEnd') {
+    const { scanApplied: _s, ...rest } = next;
+    return rest;
+  }
+  return next;
+}
+
+function reduceStairEditor(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
   if (state.readOnly) {
     // Params this reader cannot parse: no edit (not even reset) may replace them. INVALID params may be replaced on purpose.
     if (action.type !== 'replaceWithDefaults' || state.readOnlyReason !== 'INVALID') return state;
@@ -359,6 +374,16 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
       const next = applyStairPreset(state, action.id, ctx);
       if (next === state) return state;
       return { ...next, history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX) };
+    }
+    case 'applyScan': {
+      const suggestion = stairEditorScan(state, ctx);
+      if (!suggestion?.homeParams) return state;
+      return {
+        ...state,
+        draft: withRadialDerived(withV2(suggestion.homeParams)),
+        scanApplied: true,
+        history: [...(state.history ?? []), state.draft].slice(-STAIR_EDITOR_HISTORY_MAX),
+      };
     }
     case 'useAutoWall': {
       if (!stairEditorCanUseAutoWall(state)) return state;
@@ -582,6 +607,12 @@ export function stairEditorReducer(state: StairEditorState, action: StairEditorA
     case 'fit': {
       const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
       if (!poly) return state;
+      // P3-6l: the scan's own placement first, when the lower room has stairs boxes and the stair is of the suggested type and fits there.
+      const scan = stairEditorScan(state, ctx)?.homeParams;
+      if (scan && scan.type === d.type) {
+        const seated: StairParams = { ...d, origin: scan.origin, direction: scan.direction };
+        if (stairFits(seated, poly, lowerY, upperY) && stairEditorOverlapOther({ ...state, draft: seated }, ctx) === null) return withDraft(seated);
+      }
       // P3-6k: the fitted pose, else the other headings / spots (largest share inside the room); keeps clear of other stairs when it can.
       const f = fitStairBest(d, poly, lowerY, upperY, (candidate) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null);
       return withDraft({ ...d, origin: f.origin, direction: f.direction });
@@ -620,6 +651,31 @@ export function applyStairPreset(state: StairEditorState, presetId: string, ctx:
     lowerPolygon: stairSpacePolygon(ctx, state.lowerSpaceId),
   });
   return draft ? { ...state, draft } : state;
+}
+
+/** True when the lower room has scanned stairs boxes (the editor then offers "Taramadaki merdivene oturt"). Cheap: no geometry. */
+export function stairEditorHasScan(state: StairEditorState, ctx: StairEditorContext): boolean {
+  return !state.readOnly && hasStairScanObjects(spaceById(ctx, state.lowerSpaceId));
+}
+
+/**
+ * P3-6l: the stair the scanned boxes of a lower space suggest (home frame in `homeParams`; null `homeParams` = not
+ * recognised, `reasons` say why), or null when the room has no stairs boxes. `base` (the current draft) keeps its style fields.
+ * Pure. The UI memoises it on the context and the two space ids; the reducer calls it fresh.
+ */
+export function stairScanFor(ctx: StairEditorContext, lowerSpaceId: string | null, upperSpaceId: string | null, base?: StairParams): StairScanSuggestion | null {
+  const space = spaceById(ctx, lowerSpaceId);
+  const level = space && ctx.levels.find((l) => l.id === space.levelId);
+  if (!space || !level) return null;
+  const lowerY = stairSpaceFloorY(ctx, lowerSpaceId);
+  const upperY = stairSpaceFloorY(ctx, upperSpaceId);
+  const rise = lowerY !== null && upperY !== null && upperY - lowerY >= 0.1 ? upperY - lowerY : null;
+  return stairSuggestionForSpace(space, level.elevation, rise, base);
+}
+
+/** `stairScanFor` for the editor's spaces and draft; null when the editor is read-only. */
+export function stairEditorScan(state: StairEditorState, ctx: StairEditorContext): StairScanSuggestion | null {
+  return state.readOnly ? null : stairScanFor(ctx, state.lowerSpaceId, state.upperSpaceId, state.draft);
 }
 
 /** True when `useAutoWall` would change the draft (never for radial stairs, which have no wall detection): an explicit `wallSide` or `railings.wallHandrail` is set (so the wall detection is off). */

@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type { Vec2 } from '@keyif/scene-schema';
+import type { HomePlanInput } from './homePlan';
+import { createStairEditorState, stairEditorHasScan, stairEditorReducer, stairEditorScan, stairEditorValidation } from './stairEditor';
+import { seedStairParams } from './stairSeed';
+import { stairFits } from './stairDefaults';
+import type { StairScanObject } from './stairFromScan';
+
+/** P3-6l: the editor action, the selectors, "Alana sığdır" and the seed use the scanned stairs boxes. Synthetic boxes only. */
+const HALF_PI = Math.PI / 2;
+const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
+const box = (width: number, depth: number, height: number, x: number, y: number, z: number, rotationY = 0): StairScanObject => ({
+  category: 'structure.stairs', width, depth, height, position: { x, y, z }, rotationY,
+});
+// An L: up along +z (x 0.1..1.1), then along +x. 16 risers, 2.8 m.
+const L_BOXES = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.4, 1.9, 1.4, 1.6, -HALF_PI)];
+const levels = [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }];
+const space = (id: string, levelId: string, poly: Vec2[], over: Record<string, unknown> = {}, roomOver: Record<string, unknown> = {}) => ({
+  id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
+  room: { id: `r-${id}`, name: id, floorPolygon: poly, ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas: [], invalid: false, ...roomOver },
+  ...over,
+});
+const ctx = (lower: unknown, upper: unknown = space('b', 'L1', rect(4, 3))): HomePlanInput =>
+  ({ levels, spaces: [lower, upper], connections: [] }) as unknown as HomePlanInput;
+const scanned = (over: Record<string, unknown> = {}, objects: StairScanObject[] = L_BOXES) =>
+  space('a', 'L0', rect(2.8, 2.2), over, { hasCapturedStairs: true, stairObjects: objects });
+
+describe('editor: Taramadaki merdivene oturt', () => {
+  it('the button shows only when the lower room has flight boxes', () => {
+    const withBoxes = createStairEditorState(ctx(scanned()), { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    expect(stairEditorHasScan(withBoxes, ctx(scanned()))).toBe(true);
+    const plain = ctx(space('a', 'L0', rect(2.8, 2.2), { kind: 'STAIR_HALL' }));
+    const none = createStairEditorState(plain, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    expect(stairEditorHasScan(none, plain)).toBe(false);
+    expect(stairEditorScan(none, plain)).toBeNull();
+    expect(stairEditorReducer(none, { type: 'applyScan' }, plain)).toBe(none);
+    const low = ctx(scanned({}, [box(1, 1, 0.2, 1, 0, 1)]));
+    expect(stairEditorHasScan(createStairEditorState(low, { lowerSpaceId: 'a', upperSpaceId: 'b' }), low)).toBe(false);
+  });
+
+  it('applyScan replaces the draft in one undo step and flags it; the next edit clears the flag; nothing else changes', () => {
+    const c = ctx(scanned());
+    const st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    const before = st.draft;
+    const next = stairEditorReducer(st, { type: 'applyScan' }, c);
+    expect(next.draft).toMatchObject({ type: 'L', turn: 'LEFT', width: 1, riserCount: 16 });
+    expect(next.scanApplied).toBe(true);
+    expect(next.history).toEqual([before]);
+    expect(next.lowerSpaceId).toBe('a');
+    expect(stairEditorValidation(next, c).ok).toBe(true);
+    const edited = stairEditorReducer(next, { type: 'setWidth', value: 1.1 }, c);
+    expect(edited.scanApplied).toBeUndefined();
+    const undone = stairEditorReducer(next, { type: 'undo' }, c);
+    expect(undone.draft).toEqual(before);
+    expect(undone.scanApplied).toBeUndefined();
+    // A drag in progress keeps the note.
+    expect(stairEditorReducer(next, { type: 'dragStart' }, c).scanApplied).toBe(true);
+  });
+
+  it('a stair the user edited is never changed without the press (nothing runs on its own)', () => {
+    const c = ctx(scanned());
+    let st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    st = stairEditorReducer(st, { type: 'setWidth', value: 1.3 }, c);
+    expect(st.draft.width).toBe(1.3);
+    expect(stairEditorReducer(st, { type: 'nudge', dx: 0.1, dz: 0 }, c).draft.width).toBe(1.3);
+  });
+
+  it('when the layout is not recognised the selector explains and applyScan does nothing', () => {
+    const four = [box(1, 1.6, 0.8, 0.6, 0, 0.8), box(1, 1.6, 0.8, 1.9, 0.8, 1.6, -HALF_PI), box(1, 1.6, 0.8, 3, 1.6, 0.8), box(1, 1.6, 0.8, 4.3, 2.4, 1.6, -HALF_PI)];
+    const c = ctx(scanned({}, four));
+    const st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    const s = stairEditorScan(st, c)!;
+    expect(s.homeParams).toBeNull();
+    expect(s.reasons.map((r) => r.code)).toContain('LAYOUT_UNRECOGNISED');
+    expect(stairEditorReducer(st, { type: 'applyScan' }, c)).toBe(st);
+  });
+
+  it('Alana sığdır seats the stair at the scan placement when the type matches and it fits there; else the usual fit', () => {
+    const c = ctx(scanned());
+    let st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    st = stairEditorReducer(st, { type: 'applyScan' }, c);
+    st = stairEditorReducer(st, { type: 'nudge', dx: 0.3, dz: 0.2 }, c);
+    const fitted = stairEditorReducer(st, { type: 'fit' }, c);
+    expect(fitted.draft.direction).toBeCloseTo(-HALF_PI, 9);
+    expect(fitted.draft.origin[0]).toBeCloseTo(0.6, 6);
+    expect(fitted.draft.origin[1]).toBeCloseTo(0, 6);
+    // A different type: the plain fit decides (not the scan's pose).
+    const straight = stairEditorReducer(createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' }), { type: 'setType', value: 'STRAIGHT' }, c);
+    const plain = stairEditorReducer(straight, { type: 'fit' }, c);
+    expect(plain.draft.origin).not.toEqual([0.6, 0]);
+  });
+});
+
+describe('seed: the scan first', () => {
+  const input = (lower: unknown) => ({ levels, spaces: [lower, space('b', 'L1', (lower as { room: { floorPolygon: Vec2[] } }).room.floorPolygon, { kind: 'STAIR_HALL' }), space('n0', 'L0', rect(3, 3), { x: 20 }), space('n1', 'L1', rect(3, 3), { x: 20 })] }) as never;
+  const ids = { spaceAId: 'a', spaceBId: 'b' };
+
+  it('a hall with flight boxes seeds the stair they describe', () => {
+    const p = seedStairParams(input(scanned()), ids)!;
+    expect(p).not.toBeNull();
+    expect(p).toMatchObject({ type: 'L', turn: 'LEFT', width: 1, riserCount: 16, direction: -HALF_PI });
+    expect(p.railings).toMatchObject({ stairwellGuard: true });
+    expect(stairFits(p, rect(2.8, 2.2), 0, 2.8)).toBe(true);
+  });
+
+  it('a low-confidence scan (does not fit the hall) falls back to the hall-shape seed', () => {
+    const small = space('a', 'L0', rect(1.4, 3.4), {}, { hasCapturedStairs: true, stairObjects: L_BOXES });
+    const p = seedStairParams(input(small), ids);
+    // The scan stair would stick out of a 1.4 m hall; whatever the fallback gives is not the scan's L along +z at x 0.6.
+    expect(p === null || !(p.type === 'L' && Math.abs(p.origin[0] - 0.6) < 1e-6 && Math.abs(p.origin[1]) < 1e-6)).toBe(true);
+  });
+
+  it('a hall without flight boxes still seeds from its shape', () => {
+    const plain = space('a', 'L0', rect(2.6, 4.2), { kind: 'STAIR_HALL' });
+    expect(seedStairParams(input(plain), ids)!.type).toBe('U');
+  });
+});

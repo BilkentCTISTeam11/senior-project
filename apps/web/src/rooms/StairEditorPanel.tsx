@@ -28,6 +28,10 @@ import {
   stairFootprintCentre,
   stairRoomEligible,
   stairSpaceFloorY,
+  stairEditorHasScan,
+  stairScanFor,
+  stairScanNotes,
+  STAIR_SCAN_RISE_MISMATCH_NOTE,
   type StairEditorAction,
   type PlanBounds,
   type StairEditorState,
@@ -157,6 +161,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const validation = useMemo(() => stairEditorValidation(state, home), [state, home]);
   const warnings = useMemo(() => stairEditorWarnings(state, home), [state, home]);
   const placement = useMemo(() => stairEditorPlacement(state, home), [state, home]);
+  // P3-6l: the lower room's scanned stair boxes suggest a stair; computed for the two rooms only (the reducer keeps the draft's style).
+  const hasScan = !stairEditorReadOnly(state) && stairEditorHasScan(state, home);
+  const scan = useMemo(() => (hasScan ? stairScanFor(home, state.lowerSpaceId, state.upperSpaceId) : null), [hasScan, home, state.lowerSpaceId, state.upperSpaceId]);
+  const scanNotes = scan
+    ? stairScanNotes(scan).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
+    : '';
   const duplicate = stairEditorDuplicatePair(state, home);
   const stepsSum = stairEditorStepsSum(state, home);
   const readOnly = stairEditorReadOnly(state);
@@ -666,6 +676,9 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               {view === '3d' && canDrag && <p data-testid="stair-drag-hint-3d" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint3d')}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
+                {hasScan && (
+                  <button type="button" className={tool} data-testid="stair-scan-apply" disabled={busy || !scan?.homeParams} onClick={() => { request({ type: 'applyScan' }); setAnnounce(t('homes.stairs.editor.scan.applied')); }}>{t('homes.stairs.editor.scan.button')}</button>
+                )}
                 <button type="button" className={tool} data-testid="stair-left" aria-label={t('homes.stairs.editor.left')} {...holdLeft}><ArrowLeft className={icon} aria-hidden /></button>
                 <button type="button" className={tool} data-testid="stair-right" aria-label={t('homes.stairs.editor.right')} {...holdRight}><ArrowRight className={icon} aria-hidden /></button>
                 <button type="button" className={tool} data-testid="stair-up" aria-label={t('homes.stairs.editor.up')} {...holdUp}><ArrowUp className={icon} aria-hidden /></button>
@@ -675,6 +688,14 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   <button type="button" className={tool} data-testid="stair-flip" onClick={() => request({ type: 'flip' })}><FlipHorizontal2 className={icon} aria-hidden />{t('homes.stairs.editor.flip')}</button>
                 )}
               </div>
+              {hasScan && scan && !scan.homeParams && <p data-testid="stair-scan-none" className="text-sm text-ink-700">{t('homes.stairs.editor.scan.none', { reasons: scanNotes })}</p>}
+              {state.scanApplied && scan?.homeParams && (
+                <div data-testid="stair-scan-applied" className="space-y-1 text-sm text-ink-700">
+                  <p className="font-semibold text-ink-900">{t('homes.stairs.editor.scan.applied')}</p>
+                  {scanNotes !== '' && <p data-testid="stair-scan-reasons">{scanNotes}</p>}
+                  {scan.riseMismatch !== undefined && scan.riseMismatch >= STAIR_SCAN_RISE_MISMATCH_NOTE && <p data-testid="stair-scan-mismatch">{t('homes.stairs.editor.scan.mismatch', { cm: Math.round(scan.riseMismatch * 100) })}</p>}
+                </div>
+              )}
               <div>
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.warningsHeading')}</h3>
                 {issueCodes.length > 0 && (

@@ -563,6 +563,19 @@ describe('homes capture', () => {
     expect(stairParamsOk(seeded.params)).toBe(true);
   });
 
+  it('P3-6l: a hall with flight boxes seeds the stair they describe instead of the hall-shape stair', async () => {
+    const u = await user();
+    const { homeId, desired, hall } = await seededStairHome(u);
+    expect(stairOf((await layout(u, homeId, desired()).expect(200)).body).params!.type).toBe('U'); // the shape seed
+    // One flight along the hall: 1.0 m wide, 3.2 m long, rising the 2.8 m of the level above.
+    await t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{capturedObjects}', '[{"id":"s1","category":"structure.stairs","rawCategory":"stairs","width":1,"depth":3.2,"height":2.8,"position":{"x":1.2,"y":0,"z":2},"rotationY":0,"visible":true,"userCorrected":false}]'::jsonb) WHERE id = ${hall.room.id}`;
+    const seeded = stairOf((await layout(u, homeId, desired()).expect(200)).body);
+    expect(seeded.source).toBe('CAPTURE');
+    expect(seeded.params).toMatchObject({ type: 'STRAIGHT', width: 1, riserCount: 16 });
+    expect(stairParamsOk(seeded.params)).toBe(true);
+    expect(stairOf(await home(u, homeId)).params).toEqual(seeded.params);
+  });
+
   it('P3-6i i3: an old v1 PATCH on a seeded v2 row is refused with 409 STAIR_VERSION_DOWNGRADE', async () => {
     const u = await user();
     const { homeId, desired } = await seededStairHome(u);

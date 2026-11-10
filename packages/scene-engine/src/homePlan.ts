@@ -11,6 +11,7 @@ import {
 import { pointInPolygon, polygonArea, signedArea } from './polygon';
 import { interiorWallAxis } from './structureOpenings';
 import { homeStairs, planStairsFor, type PlanStair } from './homeStairs';
+import type { StairScanObject } from './stairFromScan';
 
 /**
  * P3-3a home plan geometry (pure). Everything is in the home frame, metres; x maps straight to SVG x and z to SVG y.
@@ -33,6 +34,8 @@ export interface HomePlanRoom {
   raisedAreas?: readonly RaisedArea[];
   /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); derived by the server, absent = no. */
   hasCapturedStairs?: boolean;
+  /** P3-6l: the room's scanned stairs boxes (geometry and category only, room frame); absent = none. */
+  stairObjects?: readonly StairScanObject[];
   invalid: boolean;
 }
 export interface HomePlanSpace {

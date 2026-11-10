@@ -16,7 +16,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { hasCapturedStairs, stairOverlapEntry, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA } from '@keyif/scene-engine';
+import { hasCapturedStairs, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA } from '@keyif/scene-engine';
 import { z } from 'zod';
 import {
   type ConnectionKind,
@@ -73,6 +73,8 @@ export interface HomeSpaceRoomView {
   raisedAreas: RaisedArea[];
   /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); false when none or unreadable. */
   hasCapturedStairs: boolean;
+  /** P3-6l: the room's scanned stairs boxes, geometry and category only (room frame); `[]` when none or unreadable. */
+  stairObjects: StairScanObject[];
   /** True when the stored room document could not be read; geometry and openings are then empty. */
   invalid: boolean;
 }
@@ -144,7 +146,7 @@ const RoomGeometrySchema = z.object({
   raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
-}).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects) }));
+}).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
 export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
@@ -153,7 +155,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
            document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
            document->'raisedAreas' AS raised_areas,
-           (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible')), '[]'::jsonb)
+           (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible', 'width', o->'width', 'depth', o->'depth', 'height', o->'height', 'position', o->'position', 'rotationY', o->'rotationY')), '[]'::jsonb)
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(document->'capturedObjects') = 'array' THEN document->'capturedObjects' ELSE '[]'::jsonb END) AS o
              WHERE jsonb_typeof(o) = 'object' AND lower(COALESCE(o->>'category', '')) LIKE '%stair%') AS stair_objects
       FROM rooms WHERE id = ANY(${roomIds}::text[])`;
@@ -197,6 +199,7 @@ export function homeSpaceView(
       structures: doc?.structures ?? [],
       raisedAreas: doc?.raisedAreas ?? [],
       hasCapturedStairs: doc?.hasCapturedStairs ?? false,
+      stairObjects: doc?.stairObjects ?? [],
       invalid: doc === null,
     },
   };
