@@ -5,6 +5,7 @@ import {
   COOKIE_SPARE_UNITS,
   cookieSlotsAfterMeasure,
   cookieSlotsFor,
+  linkStatusOf,
 } from './cookieBudget';
 
 describe('cookieSlotsFor (spec 14.3: min(table, maxTextures - samplers - 2 spare))', () => {
@@ -99,5 +100,56 @@ describe('cookieSlotsAfterMeasure', () => {
         measurement: measured(13),
       }),
     ).toBe(2);
+  });
+});
+
+describe('linkStatusOf (review R2: the cheap per-change check)', () => {
+  const rig = (statuses: (boolean | null)[], lost = false) => {
+    let uniformReads = 0;
+    const programs = statuses.map((status, index) => ({
+      id: 10 + index,
+      program: { status } as unknown as WebGLProgram,
+    }));
+    const gl = {
+      LINK_STATUS: 1,
+      isContextLost: () => lost,
+      getProgramParameter: (program: { status: boolean | null }, name: number) => {
+        if (name !== 1) uniformReads += 1;
+        return program.status;
+      },
+      getActiveUniform: () => {
+        uniformReads += 1;
+        return null;
+      },
+    };
+    return {
+      renderer: { getContext: () => gl as never, info: { programs } },
+      uniformReads: () => uniformReads,
+    };
+  };
+
+  it('counts failures and unknowns without reading a single uniform (no sampler counting)', () => {
+    const { renderer, uniformReads } = rig([true, false, null, true]);
+    expect(linkStatusOf(renderer)).toEqual({
+      programs: 4,
+      linkFailures: 1,
+      unknown: 1,
+      key: '10,11,12,13',
+    });
+    expect(uniformReads()).toBe(0);
+  });
+
+  it('the key changes when a program is swapped for another with the same count', () => {
+    expect(linkStatusOf(rig([true, true]).renderer)!.key).toBe('10,11');
+    const swapped = rig([true, true]);
+    swapped.renderer.info.programs[1]!.id = 99;
+    expect(linkStatusOf(swapped.renderer)!.key).toBe('10,99');
+  });
+
+  it('is null when the context is lost or there is no program list', () => {
+    expect(linkStatusOf(rig([true], true).renderer)).toBeNull();
+    expect(
+      linkStatusOf({ getContext: () => ({ isContextLost: () => false }) as never, info: {} }),
+    ).toBeNull();
   });
 });

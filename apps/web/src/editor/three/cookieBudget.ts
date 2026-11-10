@@ -91,6 +91,32 @@ export function measurePrograms(renderer: RendererLike): CookieMeasurement | nul
 }
 
 /**
+ * Link status only, no sampler counting (review R2): the cheap per-change check. Returns the failures, the programs whose status is unknown
+ * (null), and a key of the program ids so a swap with the same count is noticed too. `null` when nothing can be read (no list, lost context).
+ */
+export function linkStatusOf(
+  renderer: RendererLike,
+): { programs: number; linkFailures: number; unknown: number; key: string } | null {
+  const programs = renderer.info?.programs as ({ id?: number } & ProgramLike)[] | null | undefined;
+  if (!programs) return null;
+  const gl = renderer.getContext();
+  if (gl.isContextLost()) return null;
+  let linkFailures = 0;
+  let unknown = 0;
+  for (const entry of programs) {
+    const status = gl.getProgramParameter(entry.program, gl.LINK_STATUS) as boolean | null;
+    if (status === null) unknown += 1;
+    else if (!status) linkFailures += 1;
+  }
+  return {
+    programs: programs.length,
+    linkFailures,
+    unknown,
+    key: programs.map((entry, index) => entry.id ?? index).join(','),
+  };
+}
+
+/**
  * The number of maps to keep after measuring a viewport that mounted `mounted` of them: 0 when any program failed to link (cones only), else
  * the table value limited by what the heaviest program leaves free (`maxTextures - (maxSamplers - mounted) - spare`).
  */

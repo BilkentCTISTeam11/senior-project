@@ -97,6 +97,18 @@ describe('createFrameGate', () => {
     expect(calls).toHaveLength(before);
   });
 
+  it('revive undoes dispose (React StrictMode runs the cleanup and then the effect again on the same instance)', async () => {
+    const { gate, loop } = setup('demand');
+    gate.dispose();
+    gate.revive();
+    const task = deferred();
+    gate.pause(task.promise);
+    expect(loop()).toBe('never');
+    task.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop()).toBe('demand');
+  });
+
   it('a pause after a completed one saves the loop afresh', async () => {
     const { gate, loop } = setup('always');
     gate.pause(Promise.resolve());

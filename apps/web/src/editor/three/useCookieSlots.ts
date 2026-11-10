@@ -1,7 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type DeviceTier } from '@keyif/scene-engine';
-import { cookieSlotsAfterMeasure, cookieSlotsFor, measurePrograms } from './cookieBudget';
+import {
+  cookieSlotsAfterMeasure,
+  cookieSlotsFor,
+  linkStatusOf,
+  measurePrograms,
+} from './cookieBudget';
 import { createFrameGate } from './frameGate';
 
 /** Frames to wait after the maps were mounted before the compiled programs are read (the first frames compile them). */
@@ -47,7 +52,7 @@ export function useCookieSlots(tier: DeviceTier, armed: boolean): number {
   const k = armed ? Math.min(table, cap) : 0;
   const frames = useRef(0);
   const measuredFor = useRef(-1);
-  const programCount = useRef(0);
+  const programKey = useRef('');
   const [gate] = useState(() =>
     createFrameGate({
       getLoop: () => get().frameloop,
@@ -55,18 +60,22 @@ export function useCookieSlots(tier: DeviceTier, armed: boolean): number {
       resume: () => get().invalidate(),
     }),
   );
-  useEffect(() => () => gate.dispose(), [gate]);
+  // StrictMode runs the cleanup and then the effect again on the same instance: the gate must come back to life (review R1).
+  useEffect(() => {
+    gate.revive();
+    return () => gate.dispose();
+  }, [gate]);
 
   useFrame(() => {
     if (k <= 0) return;
     const context = gl.getContext?.();
     if (context?.isContextLost()) return; // M4: a lost context is not a link failure; nothing can be measured
-    const programs = gl.info?.programs;
-    // M3: whenever new programs appeared, look at their link status again (cheap), not only once.
-    if (programs && programs.length !== programCount.current) {
-      programCount.current = programs.length;
-      const measurement = measurePrograms(gl as never);
-      if (measurement && measurement.linkFailures > 0) {
+    // M3/R2: whenever the set of programs changed (a new one, or a swap with the same count), look at the link status again: status only, no
+    // sampler counting.
+    const status = linkStatusOf(gl as never);
+    if (status && status.key !== programKey.current) {
+      programKey.current = status.key;
+      if (status.linkFailures > 0) {
         sessionCap = 0;
         setCap(0);
         return;
@@ -99,10 +108,16 @@ export function useCookieSlots(tier: DeviceTier, armed: boolean): number {
       !gl.extensions?.has?.('KHR_parallel_shader_compile')
     )
       return;
+    let compiling: Promise<unknown>;
+    try {
+      compiling = gl.compileAsync(scene, camera);
+    } catch {
+      return; // review R1: a throwing compileAsync must not leave the loop paused (it never was)
+    }
     gate.pause(
-      gl.compileAsync(scene, camera).then(() => {
-        const measurement = measurePrograms(gl as never);
-        if (measurement && measurement.linkFailures > 0) {
+      compiling.then(() => {
+        const status = linkStatusOf(gl as never);
+        if (status && status.linkFailures > 0) {
           sessionCap = 0;
           setCap(0);
         }

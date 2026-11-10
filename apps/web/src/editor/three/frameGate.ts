@@ -12,6 +12,8 @@ export interface FrameGate {
   pause(task: Promise<unknown>): void;
   /** The viewport is gone: nothing is touched any more. */
   dispose(): void;
+  /** Undoes `dispose`: React StrictMode (and Offscreen) runs effect cleanups and then the effects again on the same instance. */
+  revive(): void;
   readonly pending: number;
 }
 
@@ -49,6 +51,9 @@ export function createFrameGate(io: FrameGateIo, forceMs = 5000): FrameGate {
     },
     dispose() {
       disposed = true;
+    },
+    revive() {
+      disposed = false;
     },
     get pending() {
       return pending;

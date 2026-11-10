@@ -8,7 +8,7 @@ import {
   extend,
   type ReconcilerRoot,
 } from '@react-three/fiber';
-import { useEffect } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { PerspectiveCamera } from 'three';
@@ -99,6 +99,7 @@ async function mount(
   tier: 'desktop' | 'touch',
   armed: boolean,
   frameloop: 'demand' | 'always' | 'never' = 'demand',
+  strict = false,
 ) {
   root = createRoot(canvas);
   await root.configure({
@@ -108,7 +109,17 @@ async function mount(
     frameloop,
     events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
   });
-  await act(async () => root!.render(<Probe tier={tier} armed={armed} />));
+  await act(async () =>
+    root!.render(
+      strict ? (
+        <StrictMode>
+          <Probe tier={tier} armed={armed} />
+        </StrictMode>
+      ) : (
+        <Probe tier={tier} armed={armed} />
+      ),
+    ),
+  );
 }
 const store = () => _roots.get(canvas)!.store;
 const frames = async (count: number) => {
@@ -263,5 +274,31 @@ describe('arming later pauses the render loop around compileAsync (review M1)', 
     root = undefined;
     fake.compile.resolve();
     await Promise.resolve();
+  });
+});
+
+describe('a throwing compileAsync and a swap of programs (review R1, R2)', () => {
+  const loopNow = () => store().getState().frameloop;
+
+  it('a compileAsync that throws synchronously leaves the loop alone', async () => {
+    fake.extension = true;
+    fake.compile = null; // the stub then throws on use
+    await mount('touch', false, 'demand');
+    await act(async () => root!.render(<Probe tier="touch" armed />));
+    expect(seen.k).toBe(2);
+    expect(loopNow()).toBe('demand');
+  });
+
+  it('a swap of programs with the same count is noticed (the program ids are compared, not the count)', async () => {
+    await mount('desktop', true);
+    addProgram(true, 13);
+    await frames(3);
+    expect(seen.k).toBe(3);
+    // One program replaced by another, count unchanged, and the new one failed to link.
+    fake.programs.pop();
+    addProgram(false);
+    expect(fake.programs).toHaveLength(1);
+    await frames(6);
+    expect(seen.k).toBe(0);
   });
 });

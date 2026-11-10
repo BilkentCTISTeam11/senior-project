@@ -168,13 +168,18 @@ async function orbitCamera(page: Page, pos: number[], target: number[]) {
  */
 async function settle(page: Page) {
   let previous = '';
+  let previousFrame = -1;
   await expect
     .poll(
       async () => {
         const frame = (await page.locator('canvas').first().screenshot()).toString('base64');
+        // The render loop must still be running: two identical screenshots of a dead loop are not a settled picture.
+        const counter = await page.evaluate(() => (window as any).__root().gl.info.render.frame as number);
+        const advancing = counter > previousFrame;
+        previousFrame = counter;
         const same = frame === previous;
         previous = frame;
-        return same;
+        return same && advancing;
       },
       { intervals: [400], timeout: 30_000 },
     )
