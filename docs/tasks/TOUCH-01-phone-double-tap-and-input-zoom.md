@@ -1,0 +1,57 @@
+# TOUCH-01 Phone double-tap zoom and input focus zoom (site-wide)
+
+Status: approved by the owner 2026-11-10; first PR of the phone-touch series. Branch `fix/phone-touch-zoom` from `origin/main` 7e86d9a3.
+
+## Problem
+
+On phones (iOS Safari first) two things make the whole web app feel broken:
+
+1. Double-tapping anywhere zooms the page, so quick repeated taps (steppers, toggles, list rows) zoom instead of acting.
+2. iOS Safari zooms the page when a text field with a computed font size below 16px receives focus, and does not zoom back out on blur. The zoomed page then scrolls sideways and the layout looks cut off.
+
+## Decision constraints
+
+- Owner decision 2026-10-28 (`docs/tasks/catalog/CV2-13-mobile-editor-gestures.md`, "Owner answers"): page zoom is locked only inside the editor; catalogue and product pages keep two-finger pinch zoom (accessibility). So the viewport meta must not get `maximum-scale` or `user-scalable=no`.
+- Owner approval 2026-11-10: double-tap zoom off on every screen, pinch stays on catalogue/product pages; every text input, select and textarea at least 16px on phones.
+- Open PR #104 (`feature/editor-mobile-gestures`) adds an editor-only lock via `html[data-editor-lock]` in `styles.css`, including an input font rule under `pointer: coarse`. The rules here stay generic and lower in specificity than `html[data-editor-lock] *`, so the later merge of `styles.css` is trivial.
+
+## Audit evidence (read-only audit of origin/main 7e86d9a3)
+
+- Viewport meta `width=device-width, initial-scale=1.0, viewport-fit=cover` (`apps/web/index.html:5`) is correct and stays.
+- No `touch-action` anywhere except canvases and the editor; `styles.css:51-59` only sets height and background.
+- Inputs below 16px: `components/catalog/SearchBar.tsx:105` (`text-[15px]`, `sm:` `text-sm`; `SearchPage` autoFocus :82), `components/ui/Field.tsx` shared `control` 15px (also :43 :174 :243 :274), `admin/styles.ts:16-17` `adminControl` `text-sm`, `admin/modular/ModulesTab.tsx:37` 13px, `SearchPage.tsx:204,219`, `ThreadPage.tsx:187,257`, `VendorConversation.tsx:163`, `ChipsInput.tsx:71`, `AssetRecessControls.tsx:37`, many `pages/vendor/*` inputs (VendorStockPage 156/317, VendorInboxPage 56/62, VendorInquiriesPage 122, VendorProductReviewsPage 139/152, VendorReviewsPage 220, VendorReviewDetailPage 206, VendorAppealPage 218, VendorStoreRatingPage 156, VendorSettingsPage 321, Vendor3dSupportPage 202/282, VendorInquiryDetailPage 245, VendorImportPage 281, VendorReviewAnalyticsPage 55), `vendor/components` AnalyticsParts.tsx:41, VendorDocumentsCard.tsx:70, ReviewParts.tsx:218,248.
+- About 200 `<input|textarea|select>` elements exist, with sizes from 10px to 15px set through Tailwind utilities, so fixing component by component would miss future fields.
+
+## Changes
+
+1. `apps/web/src/styles.css`
+   - In `@layer base`: `html, body, #root { touch-action: manipulation; }` (removes double-tap zoom, keeps pan and pinch); `html { -webkit-tap-highlight-color: transparent; }`; `button, [role='button'] { -webkit-touch-callout: none; }` (not on content links or images, so long-press save/copy keeps working there).
+   - Unlayered (so it beats Tailwind utilities, which live in a layer, without `!important`):
+     `@media (pointer: coarse) { input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]), textarea, select { font-size: max(16px, 1em); } }`.
+     `max()` only raises small fields; there is no input with a larger font in the app (checked), and the selector's specificity (0,1,1 or less) is below `html[data-editor-lock] *`.
+2. `components/ui/Field.tsx` `control` and `components/catalog/SearchBar.tsx` default size: `text-base` (16px) so desktop and phone agree on the shared components. The compact `sm` SearchBar keeps `text-sm` on desktop only; phones get 16px from the media rule.
+3. Not changed: viewport meta, canvases (`touch-none`), checkbox/radio/range/file/color inputs.
+
+## Layout risk and check
+
+Compact fields (h-9/h-10 admin and vendor inputs, `ChipsInput` inline input, `VendorConversation` message row) were sized for 13-15px text. 16px text in a 36px box still fits (line height about 24px), but widths of inline inputs may clip. Screenshots at 390px of the audited pages confirm; any clipping is fixed in the component, not by lowering the font.
+
+## Acceptance
+
+- Computed `touch-action` is `manipulation` on `html`, `body` and `#root`, and on `button`, on touch (coarse pointer) browsers; the viewport meta is unchanged.
+- Every visible `input` (text-like), `textarea` and `select` has computed `font-size >= 16px` on a 390px touch viewport, on public, auth, vendor and admin routes, including an injected field styled `text-[10px]` (proves the rule beats utilities).
+- Desktop (fine pointer) font sizes are unchanged for compact fields.
+- No horizontal overflow or clipped input/button text on the audited pages at 390px.
+
+## Tests
+
+- Playwright `apps/web/e2e/touch-zoom.spec.ts`: projects `mobile` (Chromium, Pixel 7 emulation) and, where the WebKit browser is installed, an iPhone WebKit project via `apps/web/playwright.touch.config.ts`. API calls are answered by `page.route` mocks (no database, no real API), so no scratch DB is needed. Routes: home, search, a product page, login, register/user, one vendor page and one admin page with a mocked session.
+- Existing web unit tests, lint and typecheck.
+
+## Later PRs (not in this change)
+
+- Scroll lock for overlays (bottom sheets, dialogs) so the page behind does not scroll.
+- App-internal zoom lock for panel WebViews and the embedded configurator (approved by the owner; scheduled after PR #104 merges because it reuses #104's `useEditorGestureLock`).
+- Mobile app WebView props.
+- Safe-area handling in landscape.
+- Stepper hit areas (44px).
