@@ -299,7 +299,13 @@ describe('homes capture', () => {
   });
 
   it('checks plan and consent like POST /rooms/capture', async () => {
+    // user_free includes capture since the 2026-10-29 plan change (1f1c9c7b), so the entitlement case uses its own plan.
     const free = await user(null);
+    const noCapture = await t.prisma.planDefinition.create({
+      data: { code: `home-no-capture-${free.id}`, name: 'No capture', audience: 'END_USER', period: 'MONTHLY', price: 1, captureEnabled: false },
+    });
+    plans.push(noCapture.id);
+    await t.prisma.userSubscription.updateMany({ where: { userId: free.id }, data: { planId: noCapture.id } });
     expect((await post(free, body()).expect(403)).body.code).toBe('FEATURE_NOT_IN_PLAN');
     const u = await user();
     expect((await post(u, body({ consent: undefined, consentVersion: undefined })).expect(400)).body.code).toBe('CAPTURE_CONSENT_REQUIRED');

@@ -169,14 +169,18 @@ describe('interior-wall openings from a capture', () => {
     const plain = (await post(u, '/rooms/capture', captureBody()).expect(201)).body as RoomBody;
     const emptyLists = (await post(u, '/rooms/capture', captureBody({ structures: [], structureOpenings: [] })).expect(201)).body as RoomBody;
     const hostOnly = (await post(u, '/rooms/capture', captureBody({ structures: [host] })).expect(201)).body as RoomBody;
-    const keys = ['capturedObjects', 'ceilingAreas', 'ceilingHeight', 'floorPolygon', 'openings', 'originClass', 'raisedAreas', 'schemaVersion', 'source'];
+    const keys = ['capturedObjects', 'ceilingAreas', 'ceilingHeight', 'floorPolygon', 'openings', 'originClass', 'raisedAreas', 'schemaVersion', 'source', 'walls'];
     expect(Object.keys(plain.document).sort()).toEqual(keys);
     expect(Object.keys(emptyLists.document).sort()).toEqual(keys);
     expect(Object.keys(hostOnly.document).sort()).toEqual([...keys, 'structures'].sort());
-    const { openings: plainOpenings, ...plainRest } = plain.document;
-    const { openings: emptyOpenings, ...emptyRest } = emptyLists.document;
+    const { openings: plainOpenings, walls: plainWalls, ...plainRest } = plain.document;
+    const { openings: emptyOpenings, walls: emptyWalls, ...emptyRest } = emptyLists.document;
     expect(emptyRest).toEqual(plainRest);
-    // Only the server-generated opening id differs.
+    // Only the server-generated ids differ: the opening ids, and the wall ids (CV3-01a mints one per floor edge, per room).
+    const wallIds = (walls: unknown) => (walls as { id: string }[]).map((w) => w.id);
+    expect(wallIds(plainWalls)).toHaveLength(polygon.length);
+    expect(wallIds(emptyWalls)).toHaveLength(polygon.length);
+    expect(new Set([...wallIds(plainWalls), ...wallIds(emptyWalls)]).size).toBe(polygon.length * 2);
     expect(emptyOpenings.map(({ id: _id, ...o }) => o)).toEqual(plainOpenings.map(({ id: _id, ...o }) => o));
   });
 
