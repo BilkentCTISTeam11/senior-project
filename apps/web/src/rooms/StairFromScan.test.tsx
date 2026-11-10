@@ -94,12 +94,23 @@ it('replaces the draft in one undo step, shows the checked-line, and the next ed
   expect(q('stair-scan-applied')).toBeNull();
 });
 
-it('shows the reasons for a suggestion that does not fit, and the rise mismatch over 10 cm', async () => {
+it('shows the rise mismatch over 10 cm after the press', async () => {
   const tall = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.8, 1.9, 1.4, 1.6, -HALF_PI)];
-  await mount(scanned(tall, [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]]));
+  await mount(scanned(tall));
   await click(q('stair-scan-apply'));
-  expect(q('stair-scan-reasons')!.textContent).toContain('homes.stairs.editor.scan.reason.OUTSIDE_HALL');
+  expect(q('stair-scan-applied')).not.toBeNull();
   expect(q('stair-scan-mismatch')!.textContent).toBe('homes.stairs.editor.scan.mismatch');
+});
+
+it('a suggestion that does not fit the hall is not applied: the button is off, the not-recognised line explains, the draft stays', async () => {
+  await mount(scanned(L_BOXES, [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]]));
+  const before = riserCount();
+  expect(q('stair-scan-apply')).not.toBeNull();
+  expect((q('stair-scan-apply') as HTMLButtonElement).disabled).toBe(true);
+  expect(q('stair-scan-none')!.textContent).toContain('homes.stairs.editor.scan.none');
+  await click(q('stair-scan-apply'));
+  expect(q('stair-scan-applied')).toBeNull();
+  expect(riserCount()).toBe(before);
 });
 
 it('an unrecognised layout: the button stays (off) and the reason is shown', async () => {

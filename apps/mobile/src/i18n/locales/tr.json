@@ -712,6 +712,8 @@
             "TREAD_CLAMPED": "basamak derinliği {{cm}} cm çıkıyor, sınıra çekildi",
             "WINDERS_DROPPED": "dönel basamaklar sığmadı, düz sahanlık kullanıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
+            "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
+            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
             "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
             "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
             "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"

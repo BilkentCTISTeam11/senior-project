@@ -2,6 +2,7 @@ import pc from 'polygon-clipping';
 import { StairParamsSchema, spaceToHome, toCaptureKey, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners } from './geometry';
 import { polygonArea } from './polygon';
+import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
 import { stairLayout } from './stairs';
@@ -33,12 +34,18 @@ export interface StairScanObject {
   position: { x: number; y: number; z: number };
   rotationY: number;
 }
-/** A raised-floor rectangle of the room (room frame, minimum corner and size). */
+/**
+ * A raised-floor area of the room as stored (room frame): minimum corner and size, plus (LV-4m) the region `polygon` that
+ * goes with a `split` and the height `elevation` of the raised side. Without `elevation` only the rectangle match applies.
+ */
 export interface StairScanArea {
   x: number;
   z: number;
   width: number;
   depth: number;
+  elevation?: number;
+  polygon?: readonly Vec2[];
+  split?: unknown;
 }
 export type StairScanConfidence = 'high' | 'medium' | 'low';
 export type StairScanReasonCode =
@@ -70,6 +77,10 @@ export type StairScanReasonCode =
   /** Winders did not fit the riser count: a flat landing was used instead. */
   | 'WINDERS_DROPPED'
   | 'RISERS_ESTIMATED'
+  /** The current draft's per-step list (STRAIGHT) could not be kept: the suggestion is not STRAIGHT, or observed risers replaced it. */
+  | 'STEPS_DROPPED'
+  /** `evidence.observed` came with riser heights that are too few or hold a bad value (value = how many were given). */
+  | 'EVIDENCE_RISERS_REJECTED'
   /** Observed evidence replaced the input rise (value = the difference, m). */
   | 'EVIDENCE_RISE_USED'
   | 'EVIDENCE_RISERS_USED'
@@ -118,6 +129,10 @@ export const STAIR_SCAN_MAX_SKEW_DEG = 15;
 export const STAIR_SCAN_CHAIN_TOLERANCE = 0.25;
 /** A stairs box matches a raised area when every edge is within this many metres. */
 export const STAIR_SCAN_RAISED_MATCH = 0.1;
+/** A stairs box also counts as a raised platform when at least this share of its footprint lies inside a raised area's outline ... */
+export const STAIR_SCAN_RAISED_INSIDE = 0.7;
+/** ... and its height is within this many metres of that area's elevation. */
+export const STAIR_SCAN_RAISED_HEIGHT_MATCH = 0.1;
 /** The UI shows the rise mismatch from this size on, m. */
 export const STAIR_SCAN_RISE_MISMATCH_NOTE = 0.1;
 /** Footprint share inside the hall below which a suggestion is only low confidence. */
@@ -221,7 +236,18 @@ function matchesRaisedArea(o: StairScanObject, areas: readonly StairScanArea[]):
   const x0 = Math.min(...ring.map((q) => q[0])), x1 = Math.max(...ring.map((q) => q[0]));
   const z0 = Math.min(...ring.map((q) => q[1])), z1 = Math.max(...ring.map((q) => q[1]));
   const t = STAIR_SCAN_RAISED_MATCH + 1e-9;
-  return areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t);
+  if (areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t)) return true;
+  // LV-4m: a split raised side is a polygon; the box is a platform when most of it lies inside the outline at about that height.
+  const area = o.width * o.depth;
+  return areas.some((a) => {
+    if (a.elevation === undefined || !finite(a.elevation) || Math.abs(o.height - a.elevation) > STAIR_SCAN_RAISED_HEIGHT_MATCH + 1e-9) return false;
+    try {
+      const outline = raisedOutline(a);
+      return area > 1e-9 && polygonIntersectionArea(ring, outline) / area >= STAIR_SCAN_RAISED_INSIDE - 1e-9;
+    } catch {
+      return false;
+    }
+  });
 }
 
 interface Run {
@@ -303,9 +329,11 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
         reasons.push({ code: 'EVIDENCE_RISE_USED', value: mm(Math.abs(ev.totalRise - rise)) });
         rise = ev.totalRise;
       }
-      if (ev.riserHeights && ev.riserHeights.length >= STAIR_MIN_RISERS && ev.riserHeights.every((h) => finite(h) && h > 0)) {
-        observedHeights = ev.riserHeights;
-        reasons.push({ code: 'EVIDENCE_RISERS_USED', value: ev.riserHeights.length });
+      if (ev.riserHeights !== undefined) {
+        if (ev.riserHeights.length >= STAIR_MIN_RISERS && ev.riserHeights.every((h) => finite(h) && h > 0)) {
+          observedHeights = ev.riserHeights;
+          reasons.push({ code: 'EVIDENCE_RISERS_USED', value: ev.riserHeights.length });
+        } else reasons.push({ code: 'EVIDENCE_RISERS_REJECTED', value: ev.riserHeights.length });
       }
     }
   }
@@ -454,11 +482,19 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   const L1 = beyondMiddle(0);
   const L2 = n > 1 ? beyondMiddle(lastIdx) : 0;
 
-  // 6. Risers, tread depth, split, gap, landing.
+  // 6. Risers, tread depth, split, gap, landing. The riser count is the user's choice: the current draft's count stays (while its
+  // riser height is buildable), observed evidence may replace it, and only a stair without a usable draft takes the estimate.
+  // A STRAIGHT draft's per-step list stays only for a STRAIGHT suggestion (the steps then also give the riser count).
+  const b = input.base;
   const riseEach = STAIR_TARGET_RISE;
+  const keepSteps = !!b?.steps && b.steps.length > 0 && b.type === 'STRAIGHT' && type === 'STRAIGHT' && !observedHeights;
+  const baseCount = keepSteps ? b!.steps!.length : b?.riserCount;
+  const baseUsable = baseCount !== undefined && Number.isInteger(baseCount) && baseCount >= STAIR_MIN_RISERS && baseCount <= STAIR_MAX_RISERS && (keepSteps || (rise / baseCount >= 0.1 - 1e-9 && rise / baseCount <= 0.25 + 1e-9));
   let riserCount = clamp(Math.round(rise / riseEach), STAIR_MIN_RISERS, STAIR_MAX_RISERS);
   if (observedHeights) riserCount = clamp(observedHeights.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
+  else if (baseUsable) riserCount = baseCount!;
   else reasons.push({ code: 'RISERS_ESTIMATED', value: riserCount });
+  if (b?.steps && !keepSteps) reasons.push({ code: 'STEPS_DROPPED' });
   const riserH = rise / riserCount;
   const h0 = headings[0]!;
   const perp: Vec2 = [h0[1], -h0[0]]; // the left of the first heading
@@ -518,9 +554,9 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     if (landingDepth !== undefined) keep.landingDepth = landingDepth;
     if (flightGap !== undefined) keep.flightGap = flightGap;
   }
-  const b = input.base;
   if (b) for (const k of ['nosing', 'openRisers', 'wallSide'] as const) if (b[k] !== undefined) (keep as Record<string, unknown>)[k] = b[k];
   let params: StairParams = defaultStairParams(type, rise, keep);
+  if (keepSteps) params = { ...params, steps: b!.steps!.map((st) => ({ ...st })) };
   if (landing) params = { ...params, landing: landing.kind === 'WINDERS' && b?.landing?.kind === 'WINDERS' && b.landing.innerRadius !== undefined ? { ...landing, innerRadius: b.landing.innerRadius } : landing };
   if (b && !(b.type === 'SPIRAL' || b.type === 'HELICAL')) {
     if (b.railings !== undefined) params = { ...params, railings: b.railings };
@@ -611,12 +647,14 @@ export function stairScanObjectsOf(objects: readonly unknown[]): StairScanObject
 const INFO_REASONS: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>([
   'LOW_BOX_IGNORED', 'RAISED_AREA_BOX_IGNORED', 'BOXES_MERGED', 'RISERS_ESTIMATED', 'EVIDENCE_NOT_OBSERVED', 'EVIDENCE_RISERS_USED',
 ]);
+const ALWAYS_NOTED: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>(['STEPS_DROPPED', 'EVIDENCE_RISERS_REJECTED']);
 /**
- * The reasons a person should read: none for a high-confidence suggestion (the housekeeping reasons never count), else every
- * reason that is not housekeeping. A suggestion without params always lists its reasons.
+ * The reasons a person should read: for a high-confidence suggestion only `STEPS_DROPPED` and `EVIDENCE_RISERS_REJECTED` (what it
+ * did to the draft or the measurements; the housekeeping reasons never count), else every reason that is not housekeeping. A suggestion without params always lists its reasons.
  */
 export function stairScanNotes(result: Pick<StairScanResult, 'params' | 'confidence' | 'reasons'>): StairScanReason[] {
-  if (result.params && result.confidence === 'high') return [];
+  // Two reasons say what the suggestion did to the person's own draft or measurements: they are shown at any confidence.
+  if (result.params && result.confidence === 'high') return result.reasons.filter((r) => ALWAYS_NOTED.has(r.code));
   return result.reasons.filter((r) => !INFO_REASONS.has(r.code));
 }
 
@@ -641,8 +679,14 @@ export function hasStairScanObjects(space: Pick<StairScanSpace, 'room'> | null |
 }
 
 export interface StairScanSuggestion extends StairScanResult {
-  /** `params` moved into the home frame (the editor and the connection store the home frame). */
+  /**
+   * `params` moved into the home frame (the editor and the connection store the home frame). Null (like `params`) when the
+   * boxes were not recognised OR the suggested stair does not fit the hall (`fits` false, reason OUTSIDE_HALL): the editor
+   * then explains instead of replacing the draft with a stair that stands in the walls.
+   */
   homeParams: StairParams | null;
+  /** False when the recognised stair does not fit the hall; `params` and `homeParams` are then null. */
+  fits: boolean;
 }
 
 /**
@@ -663,11 +707,10 @@ export function stairSuggestionForSpace(
     ...(base ? { base } : {}),
     ...(space.room.raisedAreas ? { raisedAreas: space.room.raisedAreas } : {}),
   });
-  let homeParams: StairParams | null = null;
-  if (result.params) {
-    const h = spaceToHome(space, levelElevation, result.params.origin);
-    homeParams = { ...result.params, origin: [h.x, h.z], direction: result.params.direction + space.rotationY };
-  }
-  return { ...result, homeParams };
+  const fits = !result.reasons.some((r) => r.code === 'OUTSIDE_HALL');
+  if (!result.params || !fits) return { ...result, params: null, homeParams: null, fits };
+  const h = spaceToHome(space, levelElevation, result.params.origin);
+  const homeParams: StairParams = { ...result.params, origin: [h.x, h.z], direction: result.params.direction + space.rotationY };
+  return { ...result, homeParams, fits };
 }
 

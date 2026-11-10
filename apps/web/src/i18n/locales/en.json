@@ -6104,6 +6104,8 @@
             "TREAD_CLAMPED": "the tread depth would be {{cm}} cm, pulled to the limit",
             "WINDERS_DROPPED": "winders did not fit, a flat landing was used",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
+            "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
+            "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
             "EVIDENCE_RISE_USED": "the measured floor-to-floor height was used",
             "EVIDENCE_RISERS_USED": "the measured riser count was used",
             "EVIDENCE_NOT_OBSERVED": "the measurement was not observed, only noted"

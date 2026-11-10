@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Vec2 } from '@keyif/scene-schema';
+import type { StairParams, Vec2 } from '@keyif/scene-schema';
 import type { HomePlanInput } from './homePlan';
-import { createStairEditorState, stairEditorHasScan, stairEditorReducer, stairEditorScan, stairEditorValidation } from './stairEditor';
+import { createStairEditorState, stairEditorHasScan, stairEditorReducer, stairEditorScan, stairEditorValidation, stairScanFor } from './stairEditor';
 import { seedStairParams } from './stairSeed';
 import { stairFits } from './stairDefaults';
 import type { StairScanObject } from './stairFromScan';
@@ -75,6 +75,22 @@ describe('editor: Taramadaki merdivene oturt', () => {
     expect(stairEditorReducer(st, { type: 'applyScan' }, c)).toBe(st);
   });
 
+  it('a suggestion that does not fit the hall: no homeParams, applyScan keeps the draft, the button is still offered; Alana sığdır uses the usual fit', () => {
+    const c = ctx(space('a', 'L0', rect(1.4, 3.4), {}, { hasCapturedStairs: true, stairObjects: L_BOXES }));
+    const st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    expect(stairEditorHasScan(st, c)).toBe(true);
+    const s = stairEditorScan(st, c)!;
+    expect(s.fits).toBe(false);
+    expect(s.homeParams).toBeNull();
+    expect(s.reasons.map((r) => r.code)).toContain('OUTSIDE_HALL');
+    expect(stairScanFor(c, 'a', 'b')!.homeParams).toBeNull();
+    expect(stairEditorReducer(st, { type: 'applyScan' }, c)).toBe(st);
+    // "Alana sığdır" never takes a pose that does not fit: with the type of the (rejected) suggestion it is the plain fit.
+    const L = stairEditorReducer(st, { type: 'setType', value: 'L' }, c);
+    const fitted = stairEditorReducer(L, { type: 'fit' }, c);
+    expect(fitted.draft.origin).not.toEqual([0.6, 0]);
+  });
+
   it('Alana sığdır seats the stair at the scan placement when the type matches and it fits there; else the usual fit', () => {
     const c = ctx(scanned());
     let st = createStairEditorState(c, { lowerSpaceId: 'a', upperSpaceId: 'b' });
@@ -95,12 +111,38 @@ describe('seed: the scan first', () => {
   const input = (lower: unknown) => ({ levels, spaces: [lower, space('b', 'L1', (lower as { room: { floorPolygon: Vec2[] } }).room.floorPolygon, { kind: 'STAIR_HALL' }), space('n0', 'L0', rect(3, 3), { x: 20 }), space('n1', 'L1', rect(3, 3), { x: 20 })] }) as never;
   const ids = { spaceAId: 'a', spaceBId: 'b' };
 
+  // A comfortable L (16 risers, going 0.27 m) with 0.6 m clear in front of the foot (z 0.7) and beyond the top, in a 4.2 x 3.8 hall.
+  const comfy = (dz: number) => [box(1, 2.4, 1.4, 0.6, 0, 1.9 + dz), box(1, 2.4, 1.4, 2.3, 1.4, 3.1 + dz, -HALF_PI)];
+  const roomy = (objects: StairScanObject[], roomOver: Record<string, unknown> = {}) =>
+    space('a', 'L0', rect(4.2, 3.8), {}, { hasCapturedStairs: true, stairObjects: objects, ...roomOver });
+
   it('a hall with flight boxes seeds the stair they describe', () => {
-    const p = seedStairParams(input(scanned()), ids)!;
+    const p = seedStairParams(input(roomy(comfy(0))), ids)!;
     expect(p).not.toBeNull();
     expect(p).toMatchObject({ type: 'L', turn: 'LEFT', width: 1, riserCount: 16, direction: -HALF_PI });
+    expect(p.origin[0]).toBeCloseTo(0.6, 6);
+    expect(p.origin[1]).toBeCloseTo(0.7, 6);
     expect(p.railings).toMatchObject({ stairwellGuard: true });
-    expect(stairFits(p, rect(2.8, 2.2), 0, 2.8)).toBe(true);
+    expect(stairFits(p, rect(4.2, 3.8), 0, 2.8)).toBe(true);
+  });
+
+  const atScan = (p: StairParams | null) => !!p && p.type === 'L' && Math.abs(p.origin[0] - 0.6) < 1e-6 && Math.abs(p.origin[1] - 0.7) < 1e-6;
+
+  it('the scan seed keeps the clearances: a foot against the wall or a door strip in the way fall back to the shape seed', () => {
+    // Foot on the wall (z 0.1): not the 0.6 m the foot needs in front of the first riser.
+    const wall = seedStairParams(input(roomy(comfy(-0.6))), ids);
+    expect(wall === null || !(wall.type === 'L' && Math.abs(wall.origin[0] - 0.6) < 1e-6 && Math.abs(wall.origin[1] - 0.1) < 1e-6)).toBe(true);
+    // A door on the left wall: the footprint (0.1 m off that wall) overlaps the door's 0.6 m strip.
+    const withDoor = seedStairParams(input(roomy(comfy(0), { openings: [{ type: 'DOOR', wallIndex: 3, offset: 1, width: 0.9, height: 2.0, sillHeight: 0 }] })), ids);
+    expect(atScan(withDoor)).toBe(false);
+    // The same hall without the door seeds from the scan, so the door is what changed it.
+    expect(atScan(seedStairParams(input(roomy(comfy(0))), ids))).toBe(true);
+  });
+
+  it('the scan seed keeps the comfort warnings: a stair that is too steep or too short a going falls back', () => {
+    // The first L boxes (16 risers over 1.6 + 1.6 m: going 0.157 m, TREAD_SHORT) are refused even with clear arrival areas.
+    const steep = [box(1, 1.6, 1.4, 0.6, 0, 1.5), box(1, 1.6, 1.4, 1.9, 1.4, 2.3, -HALF_PI)];
+    expect(atScan(seedStairParams(input(roomy(steep)), ids))).toBe(false);
   });
 
   it('a low-confidence scan (does not fit the hall) falls back to the hall-shape seed', () => {

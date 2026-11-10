@@ -88,14 +88,26 @@ describe('Taramadaki merdivene oturt', () => {
     expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
   });
 
-  it('shows the reasons for a suggestion that does not fit and the rise mismatch over 10 cm', async () => {
+  it('shows the rise mismatch over 10 cm after the press', async () => {
     const tall = [box(1, 1.6, 1.4, 0.6, 0, 0.8), box(1, 1.6, 1.8, 1.9, 1.4, 1.6, -HALF_PI)];
-    const screen = await open(homeOf({
-      spaces: [space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]], hasCapturedStairs: true, stairObjects: tall }), space('s-b', 'l2', 'Bedroom')],
-    }));
+    const screen = await open(scannedHome(tall));
     await press(screen, 'stair-scan-apply');
-    expect(screen.getByTestId('stair-scan-reasons').props.children).toEqual(expect.stringContaining('sığmıyor'));
+    expect(screen.getByTestId('stair-scan-applied')).toBeTruthy();
     expect(screen.getByTestId('stair-scan-mismatch').props.children).toBe('Tarama kutularının toplam yüksekliği kat yüksekliğinden 40 cm farklı.');
+  });
+
+  it('a suggestion that does not fit the hall is not applied: the button is off, the not-recognised line gives the reason, the draft stays', async () => {
+    const screen = await open(homeOf({
+      spaces: [space('s-a', 'l1', 'Hall', { kind: 'STAIR_HALL' }, { floorPolygon: [[0, 0], [1.2, 0], [1.2, 1.2], [0, 1.2]], hasCapturedStairs: true, stairObjects: L_BOXES }), space('s-b', 'l2', 'Bedroom')],
+    }));
+    const before = screen.getByTestId('stair-riserCount-value').props.accessibilityValue.text;
+    const apply = screen.getByTestId('stair-scan-apply');
+    expect(apply.props.accessibilityState?.disabled === true || apply.props.disabled === true).toBe(true);
+    expect(screen.getByTestId('stair-scan-none').props.children).toEqual(expect.stringContaining('Taramadaki merdiven tanınmadı'));
+    expect(screen.getByTestId('stair-scan-none').props.children).toEqual(expect.stringContaining('sığmıyor'));
+    await press(screen, 'stair-scan-apply');
+    expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
+    expect(screen.getByTestId('stair-riserCount-value').props.accessibilityValue.text).toBe(before);
   });
 
   it('an unrecognised layout: the button stays (off) and the reason is shown', async () => {
