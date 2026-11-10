@@ -122,6 +122,9 @@ lines), not hit-testable.
   mismatch; `stairWarnings` has no non-info warning; `fits` true (checked by the seed code itself); the stairwell
   opening ≥ 95 % inside the upper space; rise ≥ 1.2 m for L and U.
 - Seed values: stairwell guard and edge height 1.10 m; width 1.00 m when it fits, else the preset's.
+- Clearances (rev 3): a clear rectangle of 0.6 m x stair width in front of the first riser (at least 95 % inside the lower
+  hall) and beyond the top edge (at least 95 % inside the upper space), and the footprint stays off the 0.6 m deep strip in
+  front of a DOOR or OPENING of the lower space (`STAIR_SEED_CLEARANCE`). Owner decision 2026-11-10: 0.6 m (was 0.9 m).
 - A seeded stair is an estimate: the stairs card and the editor show "Tahmini (taramadan)" until the user edits it;
   any later drawing export must label it the same way. Regulation numbers are not asserted by the seed.
 

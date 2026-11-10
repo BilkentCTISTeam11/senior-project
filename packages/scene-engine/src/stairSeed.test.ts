@@ -156,7 +156,7 @@ const share = (r: Vec2[], poly: Vec2[]) => area(pc.intersection([ringOf(r)], [ri
 function clearance(p: StairParams, rise: number, lower: Vec2[], upper: Vec2[]) {
   const l = stairLayout(p, 0, rise);
   const f = l.flights[0]!, last = l.flights[l.flights.length - 1]!;
-  const foot = l.arrow[0]!, hw = p.width / 2, d = 0.9;
+  const foot = l.arrow[0]!, hw = p.width / 2, d = 0.6;
   const footRect: Vec2[] = [
     [foot[0] + f.perp[0] * hw, foot[1] + f.perp[1] * hw], [foot[0] - f.perp[0] * hw, foot[1] - f.perp[1] * hw],
     [foot[0] - f.perp[0] * hw - f.dir[0] * d, foot[1] - f.perp[1] * hw - f.dir[1] * d], [foot[0] + f.perp[0] * hw - f.dir[0] * d, foot[1] + f.perp[1] * hw - f.dir[1] * d],
@@ -165,21 +165,21 @@ function clearance(p: StairParams, rise: number, lower: Vec2[], upper: Vec2[]) {
   const topRect: Vec2[] = [t0, t1, [t1[0] + last.dir[0] * d, t1[1] + last.dir[1] * d], [t0[0] + last.dir[0] * d, t0[1] + last.dir[1] * d]];
   return { layout: l, foot, footShare: share(footRect, lower), topShare: share(topRect, upper) };
 }
-/** The 0.9 m strip in front of a door in the wall `x = x0` (long wall) or `z = z0` (short wall) of an axis-aligned hall, as a rectangle. */
+/** The 0.6 m strip in front of a door in the wall `x = x0` (long wall) or `z = z0` (short wall) of an axis-aligned hall, as a rectangle. */
 const strip = (x0: number, x1: number, z0: number, z1: number): Vec2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 const overlap = (p: StairParams, rise: number, s: Vec2[]) => area(pc.intersection([ringOf(stairLayout(p, 0, rise).footprint)], [ringOf(s)]));
 
 describe('seedStairParams: foot and top clearance', () => {
-  it.each([2.8, 3.0, 3.3])('a 2.4 x 4.8 hall (rise %s, upper hall the same) gets a U with 0.9 m clear at the foot and beyond the top', (rise) => {
+  it.each([2.8, 3.0, 3.3])('a 2.4 x 4.8 hall (rise %s, upper hall the same) gets a U with 0.6 m clear at the foot and beyond the top', (rise) => {
     const hall = rect(2.4, 4.8);
     const p = seedStairParams(scene(hall, { levels: levelsFor(rise) }), ids)!;
     expect(p.type).toBe('U');
     const c = clearance(p, rise, hall, hall);
     expect(c.footShare).toBeGreaterThanOrEqual(0.95);
     expect(c.topShare).toBeGreaterThanOrEqual(0.95);
-    // The foot no longer sits against a short wall: 0.9 m of the hall lies behind it.
-    expect(c.foot[1]).toBeGreaterThanOrEqual(0.9 - 1e-6);
-    expect(c.foot[1]).toBeLessThanOrEqual(4.8 - 0.9 + 1e-6);
+    // The foot no longer sits against a short wall: 0.6 m of the hall lies behind it.
+    expect(c.foot[1]).toBeGreaterThanOrEqual(0.6 - 1e-6);
+    expect(c.foot[1]).toBeLessThanOrEqual(4.8 - 0.6 + 1e-6);
   });
 
   it('a hall with no openings still seeds', () => {
@@ -190,8 +190,18 @@ describe('seedStairParams: foot and top clearance', () => {
     for (const rise of [2.8, 3.0, 3.3]) expect(seedStairParams(scene(rect(3, 3), { levels: levelsFor(rise) }), ids)).toBeNull();
   });
 
-  it('a slot hall 1.8 x 5 is too short for a straight stair with both clearances: no seed', () => {
+  it('a slot hall 1.8 x 5 is still too short for a straight stair with both 0.6 m clearances: no seed', () => {
     expect(seedStairParams(scene(rect(1.8, 5)), ids)).toBeNull();
+  });
+
+  it('a 1.8 x 5.4 slot hall seeds with the 0.6 m clearances (it got no seed with the old 0.9 m ones), both clear rectangles at least 95 % inside', () => {
+    const hall = rect(1.8, 5.4);
+    const p = seedStairParams(scene(hall), ids)!;
+    expect(p).not.toBeNull();
+    expect(p.type).toBe('STRAIGHT');
+    const c = clearance(p, 2.8, hall, hall);
+    expect(c.footShare).toBeGreaterThanOrEqual(0.95);
+    expect(c.topShare).toBeGreaterThanOrEqual(0.95);
   });
 
   it('a slot hall 1.8 x 6.2 gets a STRAIGHT with clear floor at the foot and beyond the top', () => {
@@ -224,16 +234,16 @@ describe('seedStairParams: foot and top clearance', () => {
 
 describe('seedStairParams: doors of the lower hall', () => {
   const hall = rect(2.4, 4.8);
-  it('a door in the short wall at z = 0: the U moves off the door strip, keeps 0.9 m clear and its foot faces the door', () => {
+  it('a door in the short wall at z = 0: the U moves off the door strip, keeps 0.6 m clear and its foot faces the door', () => {
     const p = seedStairParams(scene(hall, { openings: [door(0, 0.75)] }), ids)!;
     expect(p.type).toBe('U');
     const c = clearance(p, 2.8, hall, hall);
     expect(c.footShare).toBeGreaterThanOrEqual(0.95);
     expect(c.topShare).toBeGreaterThanOrEqual(0.95);
-    expect(overlap(p, 2.8, strip(0.75, 1.65, 0, 0.9))).toBeLessThanOrEqual(0.01);
+    expect(overlap(p, 2.8, strip(0.75, 1.65, 0, 0.6))).toBeLessThanOrEqual(0.01);
     // The foot is the end nearer the door.
     expect(c.foot[1]).toBeLessThan(2.4);
-    expect(c.foot[1]).toBeGreaterThanOrEqual(0.9 - 1e-6);
+    expect(c.foot[1]).toBeGreaterThanOrEqual(0.6 - 1e-6);
   });
 
   it('the same door in the short wall at z = 4.8 puts the foot at the other end', () => {
@@ -242,14 +252,14 @@ describe('seedStairParams: doors of the lower hall', () => {
     const c = clearance(p, 2.8, hall, hall);
     expect(c.footShare).toBeGreaterThanOrEqual(0.95);
     expect(c.foot[1]).toBeGreaterThan(2.4);
-    expect(overlap(p, 2.8, strip(0.75, 1.65, 3.9, 4.8))).toBeLessThanOrEqual(0.01);
+    expect(overlap(p, 2.8, strip(0.75, 1.65, 4.2, 4.8))).toBeLessThanOrEqual(0.01);
   });
 
   it('a door in a long wall where the old footprint sat: the stair keeps off its strip (other end) or there is no seed', () => {
-    // wall 1 is x = 2.4, offset 1 = z 1 .. 1.9; its strip is x 1.5 .. 2.4
+    // wall 1 is x = 2.4, offset 1 = z 1 .. 1.9; its strip is x 1.8 .. 2.4
     const p = seedStairParams(scene(hall, { openings: [door(1, 1)] }), ids);
     if (p) {
-      expect(overlap(p, 2.8, strip(1.5, 2.4, 1, 1.9))).toBeLessThanOrEqual(0.01);
+      expect(overlap(p, 2.8, strip(1.8, 2.4, 1, 1.9))).toBeLessThanOrEqual(0.01);
       const c = clearance(p, 2.8, hall, hall);
       expect(c.footShare).toBeGreaterThanOrEqual(0.95);
       expect(c.topShare).toBeGreaterThanOrEqual(0.95);

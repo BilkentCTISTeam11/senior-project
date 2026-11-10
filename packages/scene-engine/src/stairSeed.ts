@@ -27,9 +27,9 @@ import { stairwellOpening } from './stairwell';
  *
  * Rev 3 (reviewer finding: the foot sat against a wall, doors were ignored, nothing checked the top). Every candidate is
  * also tried in the other direction along the hall (the fitted pose turned by pi about its footprint centre), centred
- * along the hall and at the far end of the hall, centred across or against either long wall (each in both directions). New guards: a 0.9 m x width clear rectangle in front of the first riser lies at least
- * 95 % inside the lower hall; a 0.9 m x width rectangle beyond the top edge (after a top landing) lies at least 95 % inside
- * the upper space; the footprint does not overlap (over 0.01 m2) the 0.9 m deep strip in front of a DOOR or OPENING of
+ * along the hall and at the far end of the hall, centred across or against either long wall (each in both directions). New guards: a 0.6 m x width clear rectangle in front of the first riser lies at least
+ * 95 % inside the lower hall; a 0.6 m x width rectangle beyond the top edge (after a top landing) lies at least 95 % inside
+ * the upper space; the footprint does not overlap (over 0.01 m2) the 0.6 m deep strip in front of a DOOR or OPENING of
  * the lower space (windows ignored). Of the accepted candidates of the first type that has any, the one whose foot centre
  * is nearest to a door of the lower space wins (distances compared in 0.1 m steps; ties keep the candidate order:
  * width, turn, then across-centred / either wall, along fitted end / centred / far end, each fitted then turned). Without doors the first accepted candidate wins.
@@ -50,7 +50,7 @@ export const STAIR_SEED_WIDTH = 1.0;
 /** Footprint area (m²) allowed outside the hall polygon (the sampled `stairFits` check can miss a concave notch). */
 const FOOTPRINT_OUTSIDE_MAX = 0.05;
 /** Depth (m) of the clear area in front of the first riser, beyond the top edge, and in front of a door. */
-export const STAIR_SEED_CLEARANCE = 0.9;
+export const STAIR_SEED_CLEARANCE = 0.6;
 /** Share of a clearance rectangle that must lie inside its floor. */
 export const STAIR_SEED_MIN_CLEARANCE_INSIDE = 0.95;
 /** Footprint area (m2) allowed over a door strip. */

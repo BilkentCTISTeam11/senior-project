@@ -478,7 +478,7 @@ describe('homes capture', () => {
 
   it('P3-6i i3: a hall 1 m below its level gets no seed', async () => {
     const u = await user();
-    const big = [[0, 0], [2.4, 0], [2.4, 5], [0, 5]]; // long enough for the 0.9 m foot clearance at a 2.9 m rise
+    const big = [[0, 0], [2.4, 0], [2.4, 5], [0, 5]]; // long enough for the 0.6 m foot clearance at a 2.9 m rise
     const { homeId, desired } = await seededStairHome(u, { lowerElevation: -1, lowerPolygon: big });
     const res = (await layout(u, homeId, desired()).expect(200)).body;
     expect(stairOf(res)).toMatchObject({ source: 'CAPTURE', params: null });
