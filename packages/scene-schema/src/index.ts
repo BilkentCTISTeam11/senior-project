@@ -465,6 +465,13 @@ export type Baseboard = z.infer<typeof BaseboardSchema>;
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
+/**
+ * CV2-20: the optic of a SPOT fixture. `CLEAR` is the bare reflector and is never stored (an absent `optic` means CLEAR); the others
+ * are visual accessories (opal / soft diffuser, honeycomb louvre, spread lens, oval lens, wall-washer). A later snoot needs a new value.
+ */
+export const LightOpticSchema = z.enum(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+export type LightOptic = z.infer<typeof LightOpticSchema>;
+
 /** Optional per-fixture overrides. Omission preserves the exact legacy scene payload. */
 export const FixtureLightSchema = z.object({
   itemId: z.string().min(1),
@@ -473,6 +480,13 @@ export const FixtureLightSchema = z.object({
   colorTemp: z.number().int().min(2000).max(6500).optional(),
   /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
   angle: z.number().min(10).max(90).optional(),
+  /**
+   * CV2-20, SPOT fixtures only: the beam's FULL angle in degrees (10..150). When present it wins over the legacy half-angle `angle`
+   * (the editor removes `angle` when it writes `beam`). Absent on every legacy entry: such a spot renders exactly as before.
+   */
+  beam: z.number().min(10).max(150).optional(),
+  /** CV2-20, SPOT fixtures only: the accessory optic. Absent means CLEAR (a stored `CLEAR` is rejected so there is one spelling). */
+  optic: LightOpticSchema.exclude(['CLEAR']).optional(),
   /**
    * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
    * its light-emitting face shows. Absent means flush below the ceiling, as before.

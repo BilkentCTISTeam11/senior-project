@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSceneDocument } from './index';
+import { LightOpticSchema, parseSceneDocument } from './index';
 
 const legacy = {
   schemaVersion: 1,
@@ -193,6 +193,43 @@ describe('scene lighting fixtures', () => {
         }),
       ).toThrow();
     }
+  });
+});
+
+describe('scene lighting fixtures: CV2-20 beam and optic', () => {
+  const parseFixtures = (fixtures: unknown[]) =>
+    parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures } }).lighting.fixtures;
+
+  it('keeps a full-angle beam 10..150 and rejects it outside', () => {
+    expect(parseFixtures([{ itemId: 'a', beam: 36 }])).toEqual([{ itemId: 'a', on: true, intensity: 1, beam: 36 }]);
+    for (const beam of [10, 150]) expect(parseFixtures([{ itemId: 'a', beam }])?.[0]?.beam).toBe(beam);
+    for (const beam of [9.9, 150.1, 0, -5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => parseFixtures([{ itemId: 'a', beam }])).toThrow();
+  });
+
+  it('accepts every accessory optic and rejects CLEAR and unknown values (absent means CLEAR)', () => {
+    for (const optic of ['OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH'])
+      expect(parseFixtures([{ itemId: 'a', optic }])?.[0]?.optic).toBe(optic);
+    for (const optic of ['CLEAR', 'SNOOT', 'opal', ''])
+      expect(() => parseFixtures([{ itemId: 'a', optic }])).toThrow();
+    expect(LightOpticSchema.options).toEqual(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+  });
+
+  it('leaves absent keys absent and round-trips a legacy entry byte for byte', () => {
+    const legacyEntry = { itemId: 'a', on: true, intensity: 1.5, colorTemp: 2700, angle: 35, recess: 0.04 };
+    const parsed = parseFixtures([legacyEntry]);
+    expect(parsed).toEqual([legacyEntry]);
+    expect('beam' in parsed![0]!).toBe(false);
+    expect('optic' in parsed![0]!).toBe(false);
+    expect(JSON.stringify(parseSceneDocument(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [legacyEntry] } })))).toBe(
+      JSON.stringify(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [legacyEntry] } })),
+    );
+  });
+
+  it('keeps beam, optic and the legacy angle side by side (the editor, not the schema, drops the angle)', () => {
+    expect(parseFixtures([{ itemId: 'a', beam: 24, optic: 'HONEYCOMB', angle: 40 }])).toEqual([
+      { itemId: 'a', on: true, intensity: 1, beam: 24, optic: 'HONEYCOMB', angle: 40 },
+    ]);
   });
 });
 
