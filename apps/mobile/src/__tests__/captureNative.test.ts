@@ -102,7 +102,7 @@ it.each([
   await expect(startCapture()).rejects.toBe(error);
 });
 
-it.each(['off', 'default', 'customSession', 'customSessionRerun', 'customSessionMesh'] as const)(
+it.each(['off', 'default', 'customSession', 'customSessionRerun', 'customSessionMesh', 'level2', 'level3', 'level4'] as const)(
   'passes the DEBUG probe option %s with the unchanged two native arguments', async (probe) => {
     const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
     (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);

@@ -60,3 +60,20 @@ export function legacyCaptureProbe(): CaptureProbe {
     }),
   };
 }
+
+/** LV-1 `level*` summary as it reaches JS (numbers only, no grid). */
+export function levelCaptureProbe(): CaptureProbe {
+  return {
+    ...captureProbe(),
+    setup: 5,
+    level: {
+      version: 1,
+      available: true,
+      stride: 2,
+      interrupted: false,
+      processMs: { p50: 3, p95: 9, max: 14 },
+      registration: { live: { available: true, yawDeg: 0.4, originTranslationCm: [1.2, -0.8], fitDegenerate: false } },
+      coverage: { floor: { fraction: 0.86, areaM2: 31.5 } },
+    },
+  };
+}

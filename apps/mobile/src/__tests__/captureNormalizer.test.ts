@@ -1,4 +1,4 @@
-import { captureProbe } from '../test-utils/captureProbe';
+import { captureProbe, levelCaptureProbe } from '../test-utils/captureProbe';
 import { footprintCorners, openingsOverlap, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, effectiveAnchor, type Vec3 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
@@ -533,6 +533,17 @@ it('ignores the DEBUG probe throughout normalization and upload input', () => {
   scan.probe = captureProbe();
   expect(normalizeCapture(scan)).toEqual(baseline);
   expect(baseline.input).not.toHaveProperty('probe');
+});
+
+it('ignores the LV-1 level probe, even a stray grid, throughout normalization and upload input', () => {
+  const scan = sampleScanV2();
+  const baseline = normalizeCapture(scan);
+  const probe = levelCaptureProbe();
+  scan.probe = { ...probe, level: { ...probe.level!, grid: { ix: [0, 1], iz: [0, 0], upMedianMm: [0, 300] } } };
+  const result = normalizeCapture(scan);
+  expect(result).toEqual(baseline);
+  const text = JSON.stringify(result.input);
+  for (const key of ['"probe"', '"level"', '"grid"', '"upMedianMm"']) expect(text).not.toContain(key);
 });
 
 it('keeps opening confidence aligned through drops, area sorting and the 20 cap', () => {

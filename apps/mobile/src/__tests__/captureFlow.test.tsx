@@ -1022,8 +1022,10 @@ it('selects a DEBUG probe and passes it to capture', async () => {
   expect(screen.getByTestId('capture-probe-off').props.accessibilityState.checked).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-probe-customSessionRerun'));
   expect(screen.getByTestId('capture-probe-customSessionRerun').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-probe-level2'));
+  expect(screen.getByTestId('capture-probe-level2').props.accessibilityState.checked).toBe(true);
   await fireEvent.press(screen.getByTestId('capture-start'));
-  await waitFor(() => expect(native).toHaveBeenCalledWith({ probe: 'customSessionRerun' }));
+  await waitFor(() => expect(native).toHaveBeenCalledWith({ probe: 'level2' }));
 });
 it('hides the probe selector in production', async () => {
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });

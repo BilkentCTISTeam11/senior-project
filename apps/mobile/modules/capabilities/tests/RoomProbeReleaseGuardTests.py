@@ -15,10 +15,15 @@ from MultiRoomProbeReleaseGuardTests import unguarded_probe_lines  # noqa: E402 
 import MultiRoomProbeReleaseGuardTests as base  # noqa: E402
 
 IOS = Path(__file__).resolve().parents[1] / 'ios'
-PROBE_FILES = ['RoomFrameProbe.swift', 'LevelProbeMath.swift']
+PROBE_FILES = ['RoomFrameProbe.swift', 'LevelProbeMath.swift', 'LevelGridMath.swift']
 SYMBOLS = re.compile(
     r'snapshotMesh|depthProbe|DepthHistogram|customSessionMesh|ProbeConsumer|RoomProbeSetup|copyDepth|probeAsync|'
-    r'MeshAccumulator|DepthAccumulator|DepthFrameCopy|MeshAnchorCopy|LevelHistogram|levelCopyPaddedRows|capturePhysFootprint|injectsSession|recordAnchors|rerunIfReady|WeakSession')
+    r'MeshAccumulator|DepthAccumulator|DepthFrameCopy|MeshAnchorCopy|LevelHistogram|levelCopyPaddedRows|capturePhysFootprint|injectsSession|recordAnchors|rerunIfReady|WeakSession|'
+    # LV-1 (LevelGridMath.swift and the level setups of the probe)
+    r'LevelGrid|WallStore|LevelRigid2D|LevelWall|LevelWallOpening|LevelFit|LevelRegistration|levelRegister|levelFit|'
+    r'levelCellKey|levelAngularSpeedDegPerSec|levelAssemble|levelWalls|LevelSurfaceInput|LevelBuildInput|'
+    r'levelScanResultForStorage|levelBridgeCopy|LevelInterruptionTracker|buildLevel|releaseLevel|levelEnabled|'
+    r'recordRestart|level2|level3|level4|probe\.level|levelGrid')
 
 
 def unguarded(text):
@@ -66,11 +71,32 @@ class RoomProbeReleaseGuardTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'snapshotMesh', text)), 2)
         self.assertEqual(unguarded(text), [])
 
+    def test_level_grid_math_logs_nothing(self):
+        # CON-12 exception: grid and wall-store values must never reach the log.
+        text = (IOS / 'LevelGridMath.swift').read_text(encoding='utf-8')
+        self.assertIsNone(re.search(r'\b(NSLog|print|debugPrint|dump|os_log|Logger)\s*\(', text))
+        probe = (IOS / 'RoomFrameProbe.swift').read_text(encoding='utf-8')
+        for line in probe.splitlines():
+            if re.search(r'\bNSLog\b|\bprint\(', line):
+                self.assertIsNone(re.search(r'level|grid|wall', line, re.I), line)
+
+    def test_level_output_key_stays_in_probe(self):
+        # "level" is only added to the probe dictionary inside the debug-only RoomFrameProbe.swift.
+        probe = (IOS / 'RoomFrameProbe.swift').read_text(encoding='utf-8')
+        self.assertIn('value["level"]', probe)
+        for path in sorted(IOS.glob('*.swift')):
+            if path.name not in PROBE_FILES:
+                self.assertNotIn('["level"]', path.read_text(encoding='utf-8'), path.name)
+
     def test_guard_detects_unguarded_references(self):
         self.assertEqual(unguarded('#if DEBUG\nprobe?.snapshotMesh(session: s)\n#endif'), [])
         self.assertEqual(len(unguarded('probe?.snapshotMesh(session: s)')), 1)
         self.assertEqual(len(unguarded('#if DEBUG\n#else\nobserver?.copyDepth(frame)\n#endif')), 1)
         self.assertEqual(len(unguarded('let s: RoomProbeSetup = .customSessionMesh')), 1)
+        self.assertEqual(len(unguarded('var grid = LevelGrid()')), 1)
+        self.assertEqual(len(unguarded('let w = WallStore()')), 1)
+        self.assertEqual(len(unguarded('let s = RoomProbeSetup(rawValue: "level2")')), 1)
+        self.assertEqual(unguarded('#if DEBUG\nlevelFit(store, walls: w)\n#endif'), [])
 
 
 if __name__ == '__main__':

@@ -6,10 +6,21 @@ import RoomPlan
 
 enum RoomProbeSetup: String {
   case off, `default`, customSession, customSessionRerun, customSessionMesh
+  /// LV-1: the 5 cm height grid and wall registration on RoomPlan's default session; the number is the sampling stride.
+  case level2, level3, level4
   var code: Int {
     switch self {
     case .off: return 0; case .default: return 1; case .customSession: return 2
     case .customSessionRerun: return 3; case .customSessionMesh: return 4
+    case .level2: return 5; case .level3: return 6; case .level4: return 7
+    }
+  }
+  var isLevel: Bool { levelStride != nil }
+  /// Depth lattice stride of the level grid (the normal baseline stays 4 px); nil for the other setups.
+  var levelStride: Int? {
+    switch self {
+    case .level2: return 2; case .level3: return 3; case .level4: return 4
+    default: return nil
     }
   }
   /// Setups 2-4 inject an un-run ARSession into RoomCaptureView.
@@ -44,6 +55,24 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   private var meshBase: [String: Any]?
   private var meshUp: [LevelBin] = []
   private var meshDown: [LevelBin] = []
+  // LV-1b. The grid, the pose memory and the level timings are confined to the tap's serial queue and are touched
+  // OUTSIDE `locked {}` (the lock is also taken on main by recordTick/recordSample; the grid work takes ~10 ms).
+  // They are read at Done only through `buildLevel`, which runs on that same queue after `whenIdle`.
+  private var levelGrid: LevelGrid?
+  private var levelTick = 0
+  private var levelPreviousPose: simd_float4x4?
+  private var levelPreviousTimestamp: Double?
+  /// Frame timestamp of the first frame that reached the grid: the zero of the wall store's time buckets.
+  private var levelFirstTimestamp: Double?
+  private var levelProcessMs: [Double] = []
+  private var levelFrameMs: [Double] = []
+  private var levelPoints: [Double] = []
+  private var levelFramesSkippedAfterInterrupt = 0
+  private var levelFootprintPeakMb = 0.0
+  // Shared with main: guarded by `lock`.
+  private var levelTracker = LevelInterruptionTracker()
+  private var levelFootprintStartMb = 0.0
+  private var levelResult: [String: Any]?
   @MainActor private weak var tap: RoomFrameTap?
   private var errors: [[String: Any]] = []
   private var started = false
@@ -52,13 +81,19 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   private var previousFrameTimestamp: Double?
   @MainActor private var timer: Timer?
 
-  init(setup: RoomProbeSetup) { self.setup = setup }
+  init(setup: RoomProbeSetup) {
+    self.setup = setup
+    if setup.isLevel { levelGrid = LevelGrid() }
+  }
+
+  var levelEnabled: Bool { setup.isLevel }
 
   /// Idempotent: a second call neither adds a timer nor resets the re-run state. The session is held weakly.
   @MainActor func start(tap: RoomFrameTap, session: ARSession, scanning: @escaping () -> Bool) {
     guard timer == nil else { return }
     self.tap = tap
     locked { startedAt = CACurrentMediaTime() }
+    if setup.isLevel { let footprint = Self.megabytes(capturePhysFootprint()); locked { levelFootprintStartMb = footprint } }
     recordSecond(rate: tap.effectiveRate, thermal: RoomFrameTap.thermal.rawValue)
     let weakSession = WeakSession(value: session)
     let timer = Timer(timeInterval: 1, repeats: true) { [weak self, weak tap] _ in
@@ -152,6 +187,11 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
         }
       }
       tracking[key, default: 0] += 1
+      if setup.isLevel {
+        var isNormal = false
+        if case .normal = sample.trackingState { isNormal = true }
+        levelTracker.observe(trackingNormal: isNormal, timestamp: sample.timestamp, second: index)
+      }
       value["tracking"] = tracking
       if let previous = previousFrameTimestamp {
         value["maxFrameGapMs"] = max(value["maxFrameGapMs"] as? Double ?? 0,
@@ -168,7 +208,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
       pixelBuffer = ["available": true, "format": CVPixelBufferGetPixelFormatType(frame.capturedImage),
                      "width": CVPixelBufferGetWidth(frame.capturedImage), "height": CVPixelBufferGetHeight(frame.capturedImage)]
     }
-    processDepth()
+    processDepth(sample: frame)
   }
 
   // MARK: LV-0b depth usefulness (channel B)
@@ -205,9 +245,16 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
     }
   }
 
-  /// Runs on the tap's serial queue; the stash is taken (and so dropped) here.
-  private func processDepth() {
-    guard let stash = locked({ () -> DepthFrameCopy? in let value = depthStash; depthStash = nil; return value }) else { return }
+  /// Runs on the tap's serial queue; the stash is taken (and so dropped) here. Level setups also fold the frame into
+  /// the level grid, after (and outside) the lock.
+  private func processDepth(sample: FrameSample) {
+    if setup.isLevel { levelTick += 1 }
+    let taken = locked { () -> (DepthFrameCopy, Bool)? in
+      guard let value = depthStash else { return nil }
+      depthStash = nil
+      return (value, levelTracker.interrupted)
+    }
+    guard let (stash, interrupted) = taken else { return }
     let start = CACurrentMediaTime()
     var local = DepthAccumulator()
     local.accumulate(stash)
@@ -216,6 +263,28 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
       depthAccumulator.merge(local)
       if depthProcessMs.count < 4000 { depthProcessMs.append(milliseconds) }
     }
+    if setup.isLevel, let stride = setup.levelStride {
+      feedLevel(stash, sample: sample, stride: stride, interrupted: interrupted, legacyMs: milliseconds)
+    }
+  }
+
+  /// Tap queue only. Angular speed comes from the camera poses of consecutive accepted frames; after an
+  /// interruption (tracking loss over 2 s or a RoomPlan restart) frames are no longer folded in.
+  private func feedLevel(_ frame: DepthFrameCopy, sample: FrameSample, stride: Int, interrupted: Bool, legacyMs: Double) {
+    var speed = Double.nan
+    if let pose = levelPreviousPose, let timestamp = levelPreviousTimestamp {
+      speed = levelAngularSpeedDegPerSec(from: pose, to: frame.transform, dt: sample.timestamp - timestamp) ?? .nan
+    }
+    levelPreviousPose = frame.transform; levelPreviousTimestamp = sample.timestamp
+    guard !interrupted else { levelFramesSkippedAfterInterrupt += 1; return }
+    // Time buckets run on the frame clock only: zero at the first frame that reaches the grid.
+    if levelFirstTimestamp == nil { levelFirstTimestamp = sample.timestamp }
+    let start = CACurrentMediaTime()
+    let used = levelGrid?.accumulate(frame, stride: stride, tick: levelTick, seconds: max(0, sample.timestamp - (levelFirstTimestamp ?? sample.timestamp)),
+                                     angularSpeed: speed) ?? 0
+    let milliseconds = finite((CACurrentMediaTime() - start) * 1000)
+    if levelProcessMs.count < 4000 { levelProcessMs.append(milliseconds); levelFrameMs.append(finite(milliseconds + legacyMs)); levelPoints.append(Double(used)) }
+    levelFootprintPeakMb = max(levelFootprintPeakMb, Self.megabytes(capturePhysFootprint()))
   }
 
   func recordProcessing(milliseconds: Double) {
@@ -254,6 +323,126 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   @MainActor func didStart(session: ARSession) {
     locked { started = true }
     recordConfiguration(session)
+  }
+
+  /// A second RoomPlan start (the session was restarted): the level result is flagged and frames stop being folded in.
+  @MainActor func recordRestart() {
+    guard setup.isLevel else { return }
+    locked { levelTracker.restart(second: second()) }
+  }
+
+  // MARK: LV-1b level grid and registration (docs/tasks/mobile/LV-1-calibration-capture.md §3.3-3.5)
+
+  /// RoomPlan's surfaces as plain values for `levelWalls` (doors, windows and openings travel as openings).
+  @MainActor static func levelSurfaces(_ room: CapturedRoom) -> (walls: [LevelSurfaceInput], openings: [LevelSurfaceInput]) {
+    func input(_ surface: CapturedRoom.Surface) -> LevelSurfaceInput {
+      LevelSurfaceInput(identifier: surface.identifier.uuidString, parentIdentifier: surface.parentIdentifier?.uuidString,
+                        transform: surface.transform, dimensions: surface.dimensions, curved: surface.curve != nil)
+    }
+    return (room.walls.map(input), (room.doors + room.windows + room.openings).map(input))
+  }
+
+  /// The pure, Sendable input of the build: wall values, the app's live -> processed fit and the processed floor.
+  @MainActor static func levelBuildInput(live liveRoom: CapturedRoom?, liveWalls: [RoomWallSnapshot], processed: CapturedRoom) -> LevelBuildInput {
+    var input = LevelBuildInput()
+    if let liveRoom {
+      let surfaces = levelSurfaces(liveRoom)
+      let converted = levelWalls(walls: surfaces.walls, openings: surfaces.openings)
+      input.liveWalls = converted.walls
+    }
+    let surfaces = levelSurfaces(processed)
+    let converted = levelWalls(walls: surfaces.walls, openings: surfaces.openings)
+    input.processedWalls = converted.walls
+    // The existing live -> processed fit (same convention as reseatMarks): p' = R p + t, translationY as dy.
+    let matches = matchRoomWalls(live: liveWalls, processed: walls(processed))
+    let fit = fitRoomWalls(matches)
+    if let fit {
+      input.liveToProcessed = LevelRigid2D(yaw: fit.yaw, pivot: SIMD2(0, 0), translation: SIMD2(fit.translationX, fit.translationZ))
+      input.liveToProcessedDy = fit.translationY
+    }
+    input.liveToProcessedInfo = ["available": fit != nil, "matchedWalls": matches.count,
+      "byIdentifier": matches.filter { $0.byIdentifier }.count,
+      "yawDeg": (fit?.yaw ?? 0) * 180 / .pi,
+      "translationCm": [(fit?.translationX ?? 0) * 100, (fit?.translationY ?? 0) * 100, (fit?.translationZ ?? 0) * 100],
+      "rmsCm": (fit?.rms ?? 0) * 100]
+    let room = PlacementRoom(processed)
+    let edges = room.edges
+    input.floorY = Double(room.floor)
+    // Only the floor polygon has a meaningful area; the wall-edge fallback does not (coverage fraction is then omitted).
+    let fromFloor = room.polygonSource == "floor"
+    input.floorPolygonSource = fromFloor ? 1 : 2
+    input.floorAreaM2 = fromFloor ? Double(placementPolygonArea(edges.map { $0.0 })) : 0
+    input.insideProcessed = { x, z in placementPolygonContains(simd_float2(Float(x), Float(z)), edges: edges) }
+    return input
+  }
+
+  /// Done, after the tap is idle: converts the walls on main, then builds the level output (registration, histograms,
+  /// coverage, serialized grid) on the tap's serial queue, off main, and calls `completion` on main. The output is kept
+  /// for `result(live:processed:)`. Never throws: a setup without a grid, or a missing tap, still completes.
+  @MainActor func buildLevel(live liveRoom: CapturedRoom?, liveWalls: [RoomWallSnapshot], processed: CapturedRoom,
+                             completion: @escaping @MainActor () -> Void) {
+    guard setup.isLevel else { completion(); return }
+    let input = Self.levelBuildInput(live: liveRoom, liveWalls: liveWalls, processed: processed)
+    let work: @Sendable () -> Void = { [self] in
+      let built = autoreleasepool { assembleLevel(input) }
+      locked { levelResult = built }
+      DispatchQueue.main.async { MainActor.assumeIsolated { completion() } }
+    }
+    if let tap { tap.probeAsync(work) } else { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+  }
+
+  /// Tap queue (or, without a tap, a queue that nothing else uses any more).
+  private func assembleLevel(_ input: LevelBuildInput) -> [String: Any] {
+    let begin = CACurrentMediaTime()
+    func stats(_ values: [Double]) -> [String: Double] {
+      let s = levelDurationStats(values)
+      return ["p50": finite(s.p50), "p95": finite(s.p95), "max": finite(s.max)]
+    }
+    var level: [String: Any] = [:]
+    if let grid = levelGrid { level = levelAssemble(grid: grid, input: input) } else { level["gridDropped"] = true }
+    let footprintAfter = Self.megabytes(capturePhysFootprint())
+    let (interrupted, atSecond, reasonCode, restarts, startMb, duration) = locked {
+      (levelTracker.interrupted, levelTracker.atSecond, levelTracker.reasonCode, levelTracker.restarts, levelFootprintStartMb,
+       finite(max(0, (stoppedAt ?? CACurrentMediaTime()) - startedAt)))
+    }
+    level["version"] = 1
+    level["available"] = levelGrid != nil
+    level["cell"] = levelGridCell
+    level["stride"] = setup.levelStride ?? 0
+    level["normalBaselinePx"] = levelNormalBaselinePx
+    level["interrupted"] = interrupted
+    // Numbers and booleans only (JS whitelist): keys without a value are omitted, never null.
+    // interruptedReason: 0 none, 1 tracking loss over 2 s, 2 RoomPlan restart.
+    if let atSecond { level["interruptedAtSecond"] = atSecond }
+    level["interruptedReason"] = reasonCode
+    level["restarts"] = restarts
+    level["framesSkippedAfterInterrupt"] = levelFramesSkippedAfterInterrupt
+    level["durationSeconds"] = duration
+    level["framesProcessed"] = levelProcessMs.count
+    level["processMs"] = stats(levelProcessMs)
+    level["frameTotalMs"] = stats(levelFrameMs)
+    level["pointsPerFrame"] = stats(levelPoints)
+    level["footprintStartMb"] = startMb
+    level["footprintPeakMb"] = max(levelFootprintPeakMb, footprintAfter)
+    level["footprintAfterMb"] = footprintAfter
+    level["buildMs"] = finite((CACurrentMediaTime() - begin) * 1000)
+    // Validated once here, off main (the grid is integers; the summary was sanitised). If the grid is the problem the
+    // summary survives without it; the main thread then never walks the grid for validity.
+    if !JSONSerialization.isValidJSONObject(level) {
+      level.removeValue(forKey: "grid"); level["gridDropped"] = true
+      if !JSONSerialization.isValidJSONObject(level) { return ["version": 1, "available": false, "invalid": true] }
+    }
+    return level
+  }
+
+  /// Teardown: the grid (tens of MB at the cap) and the kept output are released behind the last consumer.
+  @MainActor func releaseLevel() {
+    guard setup.isLevel else { return }
+    let work: @Sendable () -> Void = { [self] in
+      levelGrid = nil; levelPreviousPose = nil
+      locked { levelResult = nil }
+    }
+    if let tap { tap.probeAsync(work) } else { work() }
   }
 
   /// LV-0a showed `session.configuration` is nil in didStart, so the re-run (setups 3 and 4) waits for the first
@@ -454,12 +643,15 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
         value["durationSeconds"] = min(1, max(0, duration - Double(index)))
         return value
       }
-      return ["setup": setup.code, "durationSeconds": duration, "configurations": configurations,
+      var value: [String: Any] = ["setup": setup.code, "durationSeconds": duration, "configurations": configurations,
               "rerun": rerun, "seconds": seconds, "pixelBuffer": pixelBuffer, "walls": walls, "floors": floors,
               "depth": depthJSON(floorYs: floorYs), "mesh": meshJSON(floorYs: floorYs),
               "outcome": ["started": started, "processingSucceeded": processingSucceeded,
                           "instructionTransitions": instructionTransitions,
                           "deviceTooHot": errors.contains { $0["roomPlanCode"] as? Int == 2 }, "errors": errors]]
+      // The level output was built off main by buildLevel; without it (no Done build) the key says so.
+      if setup.isLevel { value["level"] = levelResult ?? ["version": 1, "available": false] }
+      return value
     }
   }
 

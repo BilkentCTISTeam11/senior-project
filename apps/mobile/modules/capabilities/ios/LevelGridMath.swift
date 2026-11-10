@@ -597,4 +597,434 @@ func levelFit(_ store: WallStore, walls: [LevelWall], maxIterations: Int = level
   return LevelFit(transform: transform, iterations: iterations, converged: converged, fitDegenerate: degenerate,
                   normalSpanDeg: span, before: before, after: after)
 }
+
+// MARK: - LV-1b: surfaces -> walls, interruption, bridge helpers, assembly (additive; no behaviour above changes)
+
+/// A RoomPlan surface as plain values, so the conversion to `LevelWall` is host-testable without RoomPlan.
+struct LevelSurfaceInput {
+  var identifier: String
+  var parentIdentifier: String?
+  var transform: simd_float4x4
+  /// RoomPlan `Surface.dimensions`: x width, y height, z depth.
+  var dimensions: SIMD3<Float>
+  var curved: Bool
+}
+
+private func levelSurfaceFinite(_ s: LevelSurfaceInput) -> Bool {
+  levelFinite(s.transform) && s.dimensions.x.isFinite && s.dimensions.y.isFinite && s.dimensions.x > 0 && s.dimensions.y > 0
+}
+
+/// Walls as XZ segments (centre -/+ half the width along the wall's X axis), floor Y = centre Y - height / 2. Each
+/// opening (door, window, opening) goes to its `parentIdentifier` wall when that is among the walls, else to the nearest
+/// wall whose plane is within 30 cm of the opening's centre and whose span (20 cm slack) contains it; its along and
+/// vertical intervals come from the four corners. Walls and openings with a non-finite pose are dropped; `identifiers`
+/// is parallel to `walls` and `LevelWall.id` is the index.
+func levelWalls(walls: [LevelSurfaceInput], openings: [LevelSurfaceInput]) -> (walls: [LevelWall], identifiers: [String]) {
+  var out: [LevelWall] = [], ids: [String] = []
+  for w in walls where levelSurfaceFinite(w) {
+    let x = SIMD2(Double(w.transform.columns.0.x), Double(w.transform.columns.0.z)), length = simd_length(x)
+    guard length > 1e-6 else { continue }
+    let d = x / length, c = SIMD2(Double(w.transform.columns.3.x), Double(w.transform.columns.3.z)), half = Double(w.dimensions.x) / 2
+    out.append(LevelWall(id: out.count, a: c - d * half, b: c + d * half,
+                         floorY: Double(w.transform.columns.3.y) - Double(w.dimensions.y) / 2, height: Double(w.dimensions.y),
+                         openings: [], curved: w.curved))
+    ids.append(w.identifier)
+  }
+  for o in openings where levelSurfaceFinite(o) {
+    let w = Double(o.dimensions.x) / 2, h = Double(o.dimensions.y) / 2
+    let corners = [(-w, -h), (w, -h), (w, h), (-w, h)].map { o.transform * SIMD4<Float>(Float($0.0), Float($0.1), 0, 1) }
+    let centre = SIMD3(Double(o.transform.columns.3.x), Double(o.transform.columns.3.y), Double(o.transform.columns.3.z))
+    func position(_ wall: LevelWall) -> (along: Double, side: Double, length: Double)? {
+      let v = wall.b - wall.a, length = simd_length(v)
+      guard length > 1e-6 else { return nil }
+      let d = v / length, r = SIMD2(centre.x, centre.z) - wall.a
+      return (simd_dot(r, d), simd_dot(r, SIMD2(-d.y, d.x)), length)
+    }
+    var target: Int?
+    if let parent = o.parentIdentifier, let index = ids.firstIndex(of: parent) { target = index } else {
+      var best = Double.infinity
+      for (i, wall) in out.enumerated() {
+        guard let f = position(wall) else { continue }
+        if abs(f.side) <= 0.3, f.along >= -levelWallSlack, f.along <= f.length + levelWallSlack, abs(f.side) < best {
+          best = abs(f.side); target = i
+        }
+      }
+    }
+    guard let i = target else { continue }
+    let wall = out[i], v = wall.b - wall.a, length = simd_length(v), d = v / length
+    let alongs = corners.map { simd_dot(SIMD2(Double($0.x), Double($0.z)) - wall.a, d) }
+    let heights = corners.map { Double($0.y) - wall.floorY }
+    guard let from = alongs.min(), let to = alongs.max(), let bottom = heights.min(), let top = heights.max(),
+          from.isFinite, to.isFinite, bottom.isFinite, top.isFinite else { continue }
+    out[i].openings.append(LevelWallOpening(from: from, to: to, bottom: bottom, top: top))
+  }
+  return (out, ids)
+}
+
+/// Interruption rule (spec 3.1): a tracking loss longer than 2 s, or a RoomPlan restart. The first one counts; the
+/// caller stops folding frames into the grid from then on (LV-1 never merges across it). Tracking that is still
+/// initialising at scan start (not normal before the first normal sample, often 1-3 s) is not a loss: non-normal time
+/// is ignored until the first normal sample.
+struct LevelInterruptionTracker {
+  static let lossSeconds = 2.0
+  /// `reasonCode` values: 0 none, 1 tracking loss over 2 s, 2 RoomPlan restart.
+  static let reasonNone = 0, reasonTracking = 1, reasonRestart = 2
+  private var lossStart: Double?
+  private var hadNormal = false
+  private(set) var interrupted = false
+  private(set) var atSecond: Int?
+  private(set) var reasonCode = LevelInterruptionTracker.reasonNone
+  private(set) var restarts = 0
+
+  /// One tap sample: tracking state and its frame timestamp (s); `second` is the scan second for the report.
+  mutating func observe(trackingNormal: Bool, timestamp: Double, second: Int) {
+    guard timestamp.isFinite else { return }
+    if trackingNormal {
+      hadNormal = true
+      if let start = lossStart, timestamp - start > Self.lossSeconds { mark(Self.reasonTracking, second: second) }
+      lossStart = nil
+    } else if hadNormal {
+      if let start = lossStart { if timestamp - start > Self.lossSeconds { mark(Self.reasonTracking, second: second) } }
+      else { lossStart = timestamp }
+    }
+  }
+
+  mutating func restart(second: Int) { restarts += 1; mark(Self.reasonRestart, second: second) }
+
+  private mutating func mark(_ code: Int, second: Int) {
+    guard !interrupted else { return }
+    interrupted = true; atSecond = second; reasonCode = code
+  }
+}
+
+// MARK: Sanitizing, bridge split
+
+/// Drops non-finite Float/Double values and counts them: a dictionary key with such a value is omitted, and an array
+/// containing one is omitted whole (its indices carry meaning). Strings, integers and booleans pass through. The
+/// summary the JS bridge sees is numbers and booleans only; the grid has its own -32768 sentinel.
+func levelSanitize(_ value: Any, replaced: inout Int) -> Any? {
+  switch value {
+  case let d as Double: if d.isFinite { return d }; replaced += 1; return nil
+  case let f as Float: if f.isFinite { return f }; replaced += 1; return nil
+  case let dict as [String: Any]:
+    var out: [String: Any] = [:]
+    for (k, v) in dict { if let clean = levelSanitize(v, replaced: &replaced) { out[k] = clean } }
+    return out
+  case let list as [Any]:
+    var out: [Any] = [], dropped = false
+    for v in list { if let clean = levelSanitize(v, replaced: &replaced) { out.append(clean) } else { dropped = true } }
+    return dropped ? nil : out
+  default: return value
+  }
+}
+
+/// The scan result as it may be stored and bridged (spec 3.4): when it is not valid JSON, the offending `probe` and
+/// `detector` keys are removed instead of failing the scan. Each key is judged alone first (so a bad detector does
+/// not cost the probe), then, if the result is still invalid, `probe` and `detector` are dropped one at a time.
+/// Validity is judged with `probe.level.grid` set aside: the grid is integers by construction and was validated
+/// where it was built (off main), so the main thread does not walk its 4 MB again. `valid` is that verdict for the
+/// returned result, so the caller needs no second pass.
+func levelScanResultForStorage(_ result: [String: Any]) -> (result: [String: Any], removed: [String], valid: Bool) {
+  var out = result, removed: [String] = []
+  func valid(_ r: [String: Any]) -> Bool { JSONSerialization.isValidJSONObject(levelBridgeCopy(r)) }
+  guard !valid(out) else { return (out, removed, true) }
+  let keys = ["probe", "detector"]
+  func judged(_ key: String, _ value: Any) -> Any { key == "probe" ? (levelBridgeCopy(["probe": value])["probe"] ?? value) : value }
+  for key in keys {
+    if let v = out[key], !JSONSerialization.isValidJSONObject([key: judged(key, v)]) { out.removeValue(forKey: key); removed.append(key) }
+  }
+  for key in keys where !valid(out) && out[key] != nil {
+    out.removeValue(forKey: key); removed.append(key)
+  }
+  return (out, removed, valid(out))
+}
+
+/// The dictionary that goes to JS: the same result without `probe.level.grid` (the summary stays; the grid is only
+/// in the raw scan on the phone).
+func levelBridgeCopy(_ result: [String: Any]) -> [String: Any] {
+  guard var probe = result["probe"] as? [String: Any], var level = probe["level"] as? [String: Any], level["grid"] != nil else { return result }
+  level.removeValue(forKey: "grid")
+  probe["level"] = level
+  var copy = result
+  copy["probe"] = probe
+  return copy
+}
+
+// MARK: Cell summaries, histograms, levels, coverage
+
+struct LevelCellSummary {
+  /// Absolute cell indices (session frame, 5 cm).
+  var ix: Int, iz: Int
+  var upCount: Int, downCount: Int
+  /// Median height in mm relative to the reference floor Y; nil without samples of that surface.
+  var upMedianMm: Double?, downMedianMm: Double?
+  var rangeCm: Double, downTiltDeg: Double
+}
+
+extension LevelGrid {
+  /// One summary per cell, heights relative to `floorY` (the same shift as `serialized`).
+  func summaries(floorY: Double) -> [LevelCellSummary] {
+    let shift = ((originY ?? 0) - floorY) * 1000
+    func median(_ heights: [Int16]) -> Double? {
+      heights.isEmpty ? nil : levelMedian(heights.map { Double($0) }) + shift
+    }
+    return cells.map { key, c in
+      let index = levelCellIndex(key), n = Double(max(1, c.total))
+      return LevelCellSummary(ix: index.ix, iz: index.iz, upCount: Int(c.upCount), downCount: Int(c.downCount),
+                              upMedianMm: median(c.upHeights), downMedianMm: median(c.downHeights),
+                              rangeCm: Double(c.rangeCmSum) / n,
+                              downTiltDeg: c.downCount > 0 ? Double(c.downTiltDegSum) / Double(c.downCount) : 0)
+    }
+  }
+}
+
+let levelHistogramMaxBins = 600
+let levelHeightBinMm = 20.0
+let levelRangeBinCm = 25.0
+let levelLevelMinCells = 100
+let levelLevelToleranceMm = 50.0
+
+private func levelHistogramRows(_ bins: [Int: Int], unit: Double, key: String) -> [[String: Any]] {
+  var kept = bins.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+  if kept.count > levelHistogramMaxBins { kept = Array(kept.prefix(levelHistogramMaxBins)) }
+  return kept.sorted { $0.key < $1.key }.map { [key: Double($0.key) * unit, "count": $0.value] }
+}
+
+struct LevelHistograms {
+  /// 2 cm bins of the cell medians relative to the processed floor, weighted by the cell's sample count.
+  var up: [Int: Int] = [:], down: [Int: Int] = [:]
+  /// 25 cm bins of the cell's mean camera range; 1 degree bins of the down cells' mean tilt.
+  var range: [Int: Int] = [:], tilt: [Int: Int] = [:]
+}
+
+func levelHistograms(_ cells: [LevelCellSummary]) -> LevelHistograms {
+  var h = LevelHistograms()
+  for c in cells {
+    if c.upCount > 0, let m = c.upMedianMm, m.isFinite { h.up[Int((m / levelHeightBinMm).rounded(.down)), default: 0] += c.upCount }
+    if c.downCount > 0, let m = c.downMedianMm, m.isFinite { h.down[Int((m / levelHeightBinMm).rounded(.down)), default: 0] += c.downCount }
+    if c.rangeCm.isFinite { h.range[Int((c.rangeCm / levelRangeBinCm).rounded(.down)), default: 0] += c.upCount + c.downCount }
+    if c.downCount > 0, c.downTiltDeg.isFinite { h.tilt[Int(c.downTiltDeg.rounded(.down)), default: 0] += c.downCount }
+  }
+  return h
+}
+
+func levelHistogramsJSON(_ h: LevelHistograms) -> [String: Any] {
+  ["binCm": levelHeightBinMm / 10, "rangeBinCm": levelRangeBinCm,
+   "upHeights": levelHistogramRows(h.up, unit: levelHeightBinMm / 10, key: "cm"),
+   "downHeights": levelHistogramRows(h.down, unit: levelHeightBinMm / 10, key: "cm"),
+   "range": levelHistogramRows(h.range, unit: levelRangeBinCm, key: "cm"),
+   "downTilt": levelHistogramRows(h.tilt, unit: 1, key: "deg")]
+}
+
+/// Heaviest up bin within +-10 cm of the processed floor, as its centre in cm (spec 3.3 step 4); nil without one.
+func levelFloorDeltaCm(upHeights: [Int: Int]) -> Double? {
+  let near = upHeights.filter { abs((Double($0.key) + 0.5) * levelHeightBinMm) <= 100 }
+  guard let best = near.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }) else { return nil }
+  return (Double(best.key) + 0.5) * levelHeightBinMm / 10
+}
+
+/// Floor or ceiling levels (mm relative to the processed floor) for the coverage count: cells of `surface` with at
+/// least 3 samples, 2 cm bins, a window of +-2 bins (about 5 cm) scored by cell count; the best window first, then
+/// further ones more than 10 cm from the chosen levels with at least 100 cells (0.25 m2), up to `maxLevels`.
+/// `range` limits where a level may sit (mm relative to the processed floor).
+func levelPickLevels(_ cells: [LevelCellSummary], up: Bool, range: ClosedRange<Double>, maxLevels: Int = 3) -> [Double] {
+  var bins: [Int: Int] = [:]
+  for c in cells {
+    guard let m = up ? c.upMedianMm : c.downMedianMm, (up ? c.upCount : c.downCount) >= 3, m.isFinite, range.contains(m) else { continue }
+    bins[Int((m / levelHeightBinMm).rounded(.down)), default: 0] += 1
+  }
+  func score(_ b: Int) -> Int { (b - 2...b + 2).reduce(0) { $0 + (bins[$1] ?? 0) } }
+  var levels: [Double] = []
+  while levels.count < maxLevels {
+    var best: (bin: Int, score: Int)?
+    for b in bins.keys.sorted() {
+      let centre = (Double(b) + 0.5) * levelHeightBinMm
+      if levels.contains(where: { abs($0 - centre) <= 100 }) { continue }
+      let s = score(b)
+      if best == nil || s > best!.score { best = (b, s) }
+    }
+    guard let pick = best, pick.score >= (levels.isEmpty ? 1 : levelLevelMinCells) else { break }
+    var weighted = 0.0, total = 0.0
+    for b in (pick.bin - 2...pick.bin + 2) { let n = Double(bins[b] ?? 0); weighted += n * (Double(b) + 0.5) * levelHeightBinMm; total += n }
+    levels.append(weighted / total)
+  }
+  return levels
+}
+
+struct LevelCoverage: Equatable {
+  var cells: Int
+  var areaM2: Double
+  var fraction: Double
+}
+
+/// Cells inside the room whose `surface` has at least 3 samples and a median within 5 cm of one of `levels` (mm);
+/// area = cells x 0.0025 m2 over `areaM2` (the processed floor polygon). `inside` takes the cell centre (session frame).
+func levelCoverage(_ cells: [LevelCellSummary], up: Bool, levels: [Double], areaM2: Double, inside: (Double, Double) -> Bool) -> LevelCoverage {
+  guard !levels.isEmpty else { return LevelCoverage(cells: 0, areaM2: 0, fraction: 0) }
+  var count = 0
+  for c in cells {
+    guard let m = up ? c.upMedianMm : c.downMedianMm, (up ? c.upCount : c.downCount) >= 3, m.isFinite,
+          levels.contains(where: { abs($0 - m) <= levelLevelToleranceMm }),
+          inside((Double(c.ix) + 0.5) * levelGridCell, (Double(c.iz) + 0.5) * levelGridCell) else { continue }
+    count += 1
+  }
+  let area = Double(count) * levelGridCell * levelGridCell
+  return LevelCoverage(cells: count, areaM2: area, fraction: areaM2 > 0 ? area / areaM2 : 0)
+}
+
+// MARK: Whole-room buckets and JSON
+
+struct LevelRoomBucket: Equatable {
+  var matched = 0
+  /// RMS and median of the absolute distance to the wall lines (cm): signed distances of different walls do not add.
+  var rmsCm = 0.0, medianAbsCm = 0.0
+}
+
+/// Whole-room matched points split like the per-wall ones: 4 time buckets and 3 angular-speed buckets.
+func levelRoomBuckets(_ store: WallStore, walls: [LevelWall]) -> (byTime: [LevelRoomBucket], bySpeed: [LevelRoomBucket]) {
+  let frames = walls.compactMap { WallFrame($0) }
+  let matches = levelMatch(store, frames: frames, collect: true).matches
+  var time = [[Double]](repeating: [], count: 4), speed = [[Double]](repeating: [], count: 3)
+  for m in matches {
+    let p = store.points[m.point]
+    time[Int(p.timeBucket)].append(abs(m.s)); speed[Int(p.speedBucket)].append(abs(m.s))
+  }
+  func stat(_ v: [Double]) -> LevelRoomBucket {
+    LevelRoomBucket(matched: v.count, rmsCm: v.isEmpty ? 0 : sqrt(v.reduce(0) { $0 + $1 * $1 } / Double(v.count)) * 100,
+                    medianAbsCm: levelMedian(v) * 100)
+  }
+  return (time.map(stat), speed.map(stat))
+}
+
+private func levelBucketJSON(_ b: LevelBucketStat) -> [String: Any] { ["matched": b.matched, "peakCm": b.peakCm, "madCm": b.madCm] }
+private func levelRoomBucketJSON(_ b: LevelRoomBucket) -> [String: Any] { ["matched": b.matched, "rmsCm": b.rmsCm, "medianAbsCm": b.medianAbsCm] }
+
+/// Numbers and booleans only (the probe is whitelisted on the JS side): walls are identified by their index `id`.
+func levelRegistrationJSON(_ r: LevelRegistration, buckets: (byTime: [LevelRoomBucket], bySpeed: [LevelRoomBucket])) -> [String: Any] {
+  ["walls": r.walls.map { w -> [String: Any] in
+     ["id": w.id, "compatible": w.compatible,
+      "matched": w.matched, "matchedFraction": w.matchedFraction, "coarseOffsetCm": w.coarseOffsetCm,
+      "peakCm": w.all.peakCm, "madCm": w.all.madCm,
+      "byTime": w.byTime.map(levelBucketJSON), "bySpeed": w.bySpeed.map(levelBucketJSON)]
+   },
+   "skippedWalls": r.skippedWalls, "compatible": r.compatible, "matched": r.matched, "matchedFraction": r.matchedFraction,
+   "rmsCm": r.rmsCm, "byTime": buckets.byTime.map(levelRoomBucketJSON), "bySpeed": buckets.bySpeed.map(levelRoomBucketJSON)]
+}
+
+/// One fit with its before/after registration. `pivot` in metres, translations in cm; `originTranslationCm` is
+/// `RoomRigidFit`'s convention (p' = R p + t), `translationCm` the shift after rotating about the pivot.
+func levelFitJSON(_ fit: LevelFit, store: WallStore, walls: [LevelWall]) -> [String: Any] {
+  let t = fit.transform
+  return ["available": true, "yawDeg": t.yawDeg, "originTranslationCm": [t.originTranslationCm.x, t.originTranslationCm.y],
+          "translationCm": [t.translationCm.x, t.translationCm.y], "pivot": [t.pivot.x, t.pivot.y],
+          "iterations": fit.iterations, "converged": fit.converged, "fitDegenerate": fit.fitDegenerate,
+          "normalSpanDeg": fit.normalSpanDeg,
+          "before": levelRegistrationJSON(fit.before, buckets: levelRoomBuckets(store, walls: walls)),
+          "after": levelRegistrationJSON(fit.after, buckets: levelRoomBuckets(store.applying(t), walls: walls))]
+}
+
+func levelWallListJSON(_ walls: [LevelWall]) -> [[String: Any]] {
+  walls.map { w in
+    ["id": w.id,
+     "lengthCm": simd_length(w.b - w.a) * 100, "heightCm": w.height * 100, "curved": w.curved, "openings": w.openings.count]
+  }
+}
+
+// MARK: Assembly at Done
+
+struct LevelBuildInput: @unchecked Sendable {
+  var liveWalls: [LevelWall] = []
+  var processedWalls: [LevelWall] = []
+  /// The app's live -> processed fit (`fitRoomWalls`) in `LevelRigid2D` form (pivot 0), its Y translation, and a
+  /// report dictionary for it. nil: no fit, the processed registration runs on the unmoved store.
+  var liveToProcessed: LevelRigid2D?
+  var liveToProcessedDy = 0.0
+  var liveToProcessedInfo: [String: Any] = ["available": false]
+  /// Processed floor Y, floor polygon area and a point-in-polygon test in the processed frame (x, z).
+  /// `floorPolygonSource`: 0 unknown, 1 the floor polygon, 2 wall edges (a fallback whose area is meaningless:
+  /// `floorAreaM2` must then be 0 and the coverage fraction is omitted).
+  var floorY = 0.0
+  var floorAreaM2 = 0.0
+  var floorPolygonSource = 0
+  var insideProcessed: (Double, Double) -> Bool = { _, _ in true }
+  var maxGridBytes = levelGridMaxBytes
+}
+
+/// Everything §3.3-3.5 asks for at Done, from the grid and the walls: registration against live then processed walls,
+/// histograms, vertical check, coverage and the serialized grid. Heavy: call off the main thread. The grid heights are
+/// relative to the processed floor (the session-frame floor is `floorY` minus the fit's Y translation).
+func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
+  func now() -> Double { ProcessInfo.processInfo.systemUptime }
+  let begin = now()
+  var out: [String: Any] = [:]
+  let store = grid.walls
+
+  var registration: [String: Any] = [:]
+  registration["liveWalls"] = levelWallListJSON(input.liveWalls)
+  registration["processedWalls"] = levelWallListJSON(input.processedWalls)
+  if input.liveWalls.isEmpty { registration["live"] = ["available": false] } else {
+    registration["live"] = levelFitJSON(levelFit(store, walls: input.liveWalls), store: store, walls: input.liveWalls)
+  }
+  let chained = input.liveToProcessed.map { store.applying($0, dy: input.liveToProcessedDy) } ?? store
+  var processed: [String: Any] = ["liveToProcessed": input.liveToProcessedInfo]
+  if input.processedWalls.isEmpty { processed["available"] = false } else {
+    var fit = levelFitJSON(levelFit(chained, walls: input.processedWalls), store: chained, walls: input.processedWalls)
+    fit["available"] = true
+    for (k, v) in fit { processed[k] = v }
+  }
+  registration["processed"] = processed
+  let registerMs = (now() - begin) * 1000
+
+  let sessionFloorY = input.floorY - (input.liveToProcessed == nil ? 0 : input.liveToProcessedDy)
+  let gridStart = now()
+  let output = grid.serialized(floorY: sessionFloorY, maxBytes: input.maxGridBytes)
+  let gridBuildMs = (now() - gridStart) * 1000
+
+  let cells = grid.summaries(floorY: sessionFloorY)
+  let histograms = levelHistograms(cells)
+  let toProcessed: (Double, Double) -> Bool = { x, z in
+    if let t = input.liveToProcessed { let p = t.apply(SIMD2(x, z)); return input.insideProcessed(p.x, p.y) }
+    return input.insideProcessed(x, z)
+  }
+  let floorLevels = levelPickLevels(cells, up: true, range: -100...600)
+  let ceilingLevels = levelPickLevels(cells, up: false, range: 1800...4500)
+  let floorCoverage = levelCoverage(cells, up: true, levels: floorLevels, areaM2: input.floorAreaM2, inside: toProcessed)
+  let ceilingCoverage = levelCoverage(cells, up: false, levels: ceilingLevels, areaM2: input.floorAreaM2, inside: toProcessed)
+  func coverageJSON(_ c: LevelCoverage, _ levels: [Double]) -> [String: Any] {
+    var value: [String: Any] = ["levelsCm": levels.map { $0 / 10 }, "cells": c.cells, "areaM2": c.areaM2,
+                                "processedFloorAreaM2": input.floorAreaM2]
+    if input.floorAreaM2 > 0 { value["fraction"] = c.fraction }   // no meaningful denominator: no fraction
+    return value
+  }
+
+  out["registration"] = registration
+  out["histograms"] = levelHistogramsJSON(histograms)
+  var vertical: [String: Any] = [:]
+  if let delta = levelFloorDeltaCm(upHeights: histograms.up) { vertical["floorDeltaCm"] = delta }   // omitted without a floor bin
+  out["verticalCheck"] = vertical
+  out["coverage"] = ["floor": coverageJSON(floorCoverage, floorLevels), "ceiling": coverageJSON(ceilingCoverage, ceilingLevels)]
+  // Cell indices and heights are in the session world frame; `floorPolygonSource`: 0 unknown, 1 floor polygon, 2 wall edges.
+  out["placement"] = ["floorYProcessed": input.floorY, "floorYSession": sessionFloorY, "cell": levelGridCell,
+                      "floorPolygonSource": input.floorPolygonSource, "liveToProcessed": input.liveToProcessedInfo]
+  out["wallStore"] = ["points": store.points.count, "capacity": store.capacity, "capHit": store.capHit,
+                      "capHitByBucket": store.capHitByBucket, "unknownSpeedCount": store.unknownSpeedCount]
+  out["gridStats"] = ["framesUsed": grid.framesUsed, "pointsUsed": grid.pointsUsed, "skippedFrames": grid.skippedFrames,
+                      "rangeDropped": grid.rangeDropped, "validSamples": grid.validSamples, "upSamples": grid.upSamples,
+                      "downSamples": grid.downSamples, "wallSamples": grid.wallSamples, "heightOutOfRange": grid.heightOutOfRange]
+  out["cellCapHit"] = grid.cellCapHit
+  out["cellsTotal"] = output.cellsTotal
+  out["cellsKept"] = output.cellsKept
+  out["gridDropped"] = output.gridDropped
+  out["gridBytes"] = output.gridBytes
+  out["gridBytesMeasured"] = output.gridBytesMeasured
+  out["gridNonFinite"] = output.nonFinite
+  out["gridBuildMs"] = gridBuildMs
+  out["registerMs"] = registerMs
+  var replaced = 0
+  var clean: [String: Any] = [:]
+  for (k, v) in out { if let value = levelSanitize(v, replaced: &replaced) { clean[k] = value } }
+  clean["nonFiniteSummary"] = replaced
+  if let grid = output.grid { clean["grid"] = grid }
+  return clean
+}
 #endif

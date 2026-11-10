@@ -2071,7 +2071,10 @@
       "default": "Varsayılan oturum",
       "customSession": "Özel oturum",
       "customSessionRerun": "Özel oturum + yeniden çalıştır",
-      "customSessionMesh": "Özel oturum + ağ (mesh)"
+      "customSessionMesh": "Özel oturum + ağ (mesh)",
+      "level2": "Kot ızgarası (adım 2)",
+      "level3": "Kot ızgarası (adım 3)",
+      "level4": "Kot ızgarası (adım 4)"
     },
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",

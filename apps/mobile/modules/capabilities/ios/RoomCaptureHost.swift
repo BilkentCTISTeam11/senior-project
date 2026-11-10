@@ -421,16 +421,30 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
             DispatchQueue.main.async { [weak self] in
               guard let self, self.phase == .preview else { return }
               self.detectorResult = snapshot
-              self.completeScan(room, session: session)
+              self.finishPreview(room, session: session)
             }
           }
           return
         }
         #endif
-        self.completeScan(room, session: session)
+        self.finishPreview(room, session: session)
       }
     default: break
     }
+  }
+
+  /// Level setups build their grid output off main (tap queue) before the scan completes; everything else completes at once.
+  private func finishPreview(_ room: CapturedRoom, session: [String: Any]) {
+    #if DEBUG
+    if let probe, probe.levelEnabled {
+      probe.buildLevel(live: frozenLiveRoom, liveWalls: liveWalls, processed: room) { [weak self] in
+        guard let self, self.phase == .preview else { return }
+        self.completeScan(room, session: session)
+      }
+      return
+    }
+    #endif
+    completeScan(room, session: session)
   }
 
   private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
@@ -457,15 +471,28 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
     #endif
+    // Valid JSON is judged once. DEBUG: with the level grid set aside (it was validated off main where it was built);
+    // an invalid probe or detector is removed instead of failing the scan. Release: the plain check, unchanged.
+    let valid: Bool
     #if DEBUG
-    if !JSONSerialization.isValidJSONObject(result) { result.removeValue(forKey: "detector") }
+    let checked = levelScanResultForStorage(result)
+    result = checked.result
+    valid = checked.valid
+    if !checked.removed.isEmpty { NSLog("Room scan debug keys removed (invalid JSON): %ld", checked.removed.count) }
+    #else
+    valid = JSONSerialization.isValidJSONObject(result)
     #endif
-    guard JSONSerialization.isValidJSONObject(result) else {
+    guard valid else {
       end(.failure("PROCESSING_FAILED")); return
     }
+    // The raw scan keeps the full result; the copy that goes to JS never carries the debug height grid.
     let rawScan = try? RoomScanStore.save(ownerKey, json: result)
     if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
-    end(.success(result, rawScan: rawScan))
+    var bridged = result
+    #if DEBUG
+    bridged = levelBridgeCopy(result)
+    #endif
+    end(.success(bridged, rawScan: rawScan))
   }
 
   private func stopFrameSampling() {
@@ -479,7 +506,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   #if DEBUG
   nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, self.phase == .scanning, !self.probeDidStart, let probe = self.probe else { return }
+      guard let self, self.phase == .scanning, let probe = self.probe else { return }
+      // A second start is a RoomPlan restart: the level probe flags it and stops folding frames in.
+      if self.probeDidStart { probe.recordRestart(); return }
       self.probeDidStart = true
       probe.didStart(session: self.captureView.captureSession.arSession)
       let check = DispatchWorkItem { [weak self] in
@@ -628,6 +657,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     #if DEBUG
     detector?.stop(); detector = nil
     detectorOverlay?.stop(); detectorOverlay = nil; detectorManualPoints.removeAll(); detectorResult = nil
+    probe?.releaseLevel()
     #endif
     if let sampler = colorSampler { frameTap.clearColorSampler(sampler) }
     clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil

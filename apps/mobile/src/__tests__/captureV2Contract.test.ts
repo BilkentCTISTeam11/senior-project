@@ -1,4 +1,4 @@
-import { captureProbe, legacyCaptureProbe } from '../test-utils/captureProbe';
+import { captureProbe, legacyCaptureProbe, levelCaptureProbe } from '../test-utils/captureProbe';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { whitelist } from './helpers/captureV2Whitelist';
 
@@ -56,6 +56,12 @@ it('allows only the exact numeric DEBUG probe keys', () => {
   const raw = { ...sampleScanV2(), probe: captureProbe() };
   whitelist(raw);
   expect(JSON.parse(JSON.stringify(raw)).probe).toEqual(raw.probe);
+});
+it('allows the numeric LV-1 level summary but never its grid', () => {
+  whitelist({ ...sampleScanV2(), probe: levelCaptureProbe() });
+  const probe = levelCaptureProbe();
+  const withGrid = { ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, grid: { ix: [0] } } } };
+  expect(() => whitelist(withGrid)).toThrow();
 });
 it.each(['image', 'depthMap', 'pixelBufferBytes'])('rejects extra probe data: %s', (key) => {
   const raw = { ...sampleScanV2(), probe: { ...captureProbe(), [key]: 123 } };

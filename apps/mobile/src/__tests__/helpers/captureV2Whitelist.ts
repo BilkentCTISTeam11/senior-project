@@ -52,7 +52,9 @@ export function whitelist(raw: CaptureResultV2) {
     const probe = raw.probe;
     // LV-0a-era files carry none of the LV-0b keys; a new file has all of them (exact keys).
     const legacy = probe.depth === undefined && probe.mesh === undefined;
-    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(legacy ? [] : ['depth', 'mesh']), ...(probe.floors ? ['floors'] : [])]);
+    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(legacy ? [] : ['depth', 'mesh']), ...(probe.floors ? ['floors'] : []), ...(probe.level ? ['level'] : [])]);
+    // LV-1: the per-cell grid stays in the raw scan on the phone; the bridge copy never carries it.
+    if (probe.level) expect(probe.level).not.toHaveProperty('grid');
     probe.floors?.forEach((floor) => exactKeys(floor, ['y', 'area']));
     probe.configurations.forEach((configuration) => exactKeys(configuration, [
       'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',

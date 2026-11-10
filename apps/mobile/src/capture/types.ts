@@ -193,7 +193,10 @@ export type CaptureWarning =
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
 
 /** Development-only setup; native Release ignores this option. */
-export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun' | 'customSessionMesh';
+export type CaptureProbeSetup =
+  | 'off' | 'default' | 'customSession' | 'customSessionRerun' | 'customSessionMesh'
+  /** LV-1 calibration capture, sampling stride 2, 3 or 4 (docs/tasks/mobile/LV-1-calibration-capture.md). */
+  | 'level2' | 'level3' | 'level4';
 export interface CaptureProbeConfiguration {
   seconds: number;
   available: boolean;
@@ -280,6 +283,16 @@ export interface CaptureProbeMesh {
   floorDeltaCm: number[];
   upLevelsCm: { cm: number; areaM2: number }[];
 }
+/** LV-1 summary as JS receives it (numbers and booleans only; nested shape documented in the LV-1 spec §3.4). */
+export interface CaptureProbeLevel {
+  version: number;
+  available: boolean;
+  stride?: number;
+  interrupted?: boolean;
+  registration?: Record<string, unknown>;
+  coverage?: Record<string, unknown>;
+  [key: string]: unknown;
+}
 export interface CaptureProbe {
   /** DEBUG world-space floor evidence only; never part of review geometry or payload. */
   floors?: { y: number; area: number }[];
@@ -304,6 +317,11 @@ export interface CaptureProbe {
   /** LV-0b; absent in LV-0a-era files. */
   depth?: CaptureProbeDepth;
   mesh?: CaptureProbeMesh;
+  /**
+   * LV-1, `level*` setups only: registration, histograms, cost and coverage numbers. The per-cell `grid` is kept only in
+   * the raw scan on the phone and is stripped natively before the result reaches JS, so it never appears here.
+   */
+  level?: CaptureProbeLevel;
   seconds: CaptureProbeSecond[];
   pixelBuffer: { available: boolean; format: number; width: number; height: number };
   walls: {
