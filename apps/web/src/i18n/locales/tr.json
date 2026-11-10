@@ -2757,6 +2757,10 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "categoryMenu": {
+      "open": "Kategoriler",
+      "seeAll": "Tüm {{name}} ürünleri"
+    },
     "equivalents": {
       "source": "Değiştirme listesi",
       "similar": "Benzer ürünler",

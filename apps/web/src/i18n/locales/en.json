@@ -2757,6 +2757,10 @@
     "bundleContents": "This set includes {{count}} pieces",
     "mountable": "Wall-mountable",
     "breadcrumb": "Category path",
+    "categoryMenu": {
+      "open": "Categories",
+      "seeAll": "All {{name}}"
+    },
     "equivalents": {
       "source": "Replacement list",
       "similar": "Similar products",

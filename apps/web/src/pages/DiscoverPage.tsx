@@ -6,6 +6,7 @@ import { useIsAuthenticated } from '../auth/auth.store';
 import { useAllMapLocations, useInfiniteProducts } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { useHome } from '../catalog/home.api';
+import { CategoryMenu } from '../components/catalog/CategoryMenu';
 import { HomeModules } from '../components/catalog/HomeModules';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
@@ -56,7 +57,12 @@ export function DiscoverPage() {
   const section = useRef<HTMLElement>(null);
   const chipBar = useRef<HTMLDivElement>(null);
   const chipBarReveal = useScrollReveal(chipBar);
+  const [menuOpen, setMenuOpen] = useState(false);
   const categories = useCategoryTree();
+  const topCategories = useMemo(
+    () => (categories.data ?? []).filter((c) => c.productCount > 0),
+    [categories.data],
+  );
   const products = useInfiniteProducts({
     category,
     city: filterCity,
@@ -119,27 +125,38 @@ export function DiscoverPage() {
       {!category && home.data && home.data.length > 0 && <HomeModules modules={home.data} />}
 
       {/* Category bar sticks under the app header: it slides away while scrolling down and comes back on a small
-          scroll up, so the categories stay one flick away on a long feed. */}
+          scroll up, so the categories stay one flick away on a long feed. "Kategoriler" opens the subcategory menu. */}
       <div
         ref={chipBar}
         data-category-bar
         onFocusCapture={chipBarReveal.reveal}
         className={cn(
-          'sticky top-14 z-10 -mx-4 bg-ink-50/95 px-4 py-2 backdrop-blur transition-[transform,opacity] duration-200 motion-reduce:transition-none md:top-[72px] md:-mx-16 md:px-16',
-          !chipBarReveal.shown && 'pointer-events-none -translate-y-full opacity-0',
+          'sticky top-14 z-10 -mx-4 flex items-center gap-2 bg-ink-50/95 px-4 py-2 backdrop-blur transition-[transform,opacity] duration-200 motion-reduce:transition-none md:top-[72px] md:-mx-16 md:px-16',
+          !chipBarReveal.shown && !menuOpen && 'pointer-events-none -translate-y-full opacity-0',
         )}
       >
-        <ChipRow>
+        <CategoryMenu
+          categories={topCategories}
+          selected={category}
+          onSelect={setCategory}
+          onOpenChange={setMenuOpen}
+        />
+        <ChipRow className="mx-0 min-w-0 flex-1 px-0">
           <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
             {t('catalog.all')}
           </Chip>
-          {categories.data
-            ?.filter((c) => c.productCount > 0)
-            .map((c) => (
-              <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
-                {c.name}
+          {topCategories.map((c) => {
+            const sub = c.children.find((child) => child.slug === category);
+            return (
+              <Chip
+                key={c.id}
+                active={category === c.slug || !!sub}
+                onClick={() => setCategory(c.slug)}
+              >
+                {sub ? `${c.name} › ${sub.name}` : c.name}
               </Chip>
-            ))}
+            );
+          })}
         </ChipRow>
       </div>
 

@@ -41,7 +41,7 @@ vi.mock('../geo/location.api', () => ({
 }));
 vi.mock('../catalog/categories.api', () => ({
   useCategoryTree: () => ({
-    data: [{ id: 'oturma', slug: 'oturma', name: 'Oturma', productCount: 3 }],
+    data: [{ id: 'oturma', slug: 'oturma', name: 'Oturma', productCount: 3, children: [] }],
   }),
 }));
 vi.mock('../catalog/home.api', () => ({ useHome: () => ({ data: [{ id: 'module' }] }) }));
@@ -121,9 +121,9 @@ const click = (text: string) => {
   return button!;
 };
 
-it('has no Montelenebilir chip: the category chips follow Tümü', () => {
+it('has no Montelenebilir chip: the Kategoriler menu, then the category chips after Tümü', () => {
   const labels = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
-  expect(labels.slice(0, 2)).toEqual(['catalog.all', 'Oturma']);
+  expect(labels.slice(0, 3)).toEqual(['catalog.categoryMenu.open', 'catalog.all', 'Oturma']);
   expect(labels).not.toContain('catalog.mountable');
   expect(mocks.query.mock.lastCall?.[0]).not.toHaveProperty('mountable');
 });
