@@ -1,6 +1,6 @@
 # Handoff: modular configurator (MOD-*) → Dilara
 
-Written 2026-11-10 by the renoda-modular window, on the owner's decision of the same day. ClickUp:
+Written 2026-11-10 by the renoda-modular window (updated the same day: branch synced with origin/main e2de7645), on the owner's decision of the same day. ClickUp:
 `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). This file contains no secret values; see §8.
 
 ## 1. Goal and scope
@@ -38,8 +38,8 @@ no user sees it. Admin pages (MOD-2) are visible to admins in the `catalog` area
 ## 3. Branches (the worktree shares refs with the other worktrees)
 | Branch | HEAD | vs `origin/main` (e2de7645) | Pushed | Note |
 |---|---|---|---|---|
-| `docs/mod-handoff-dilara` | (this commit) | 1 ahead, 10 behind | **local only** | this handoff doc; made from `37204e23` |
-| `test/mod-env` | 37204e23 | 0 ahead, 10 behind | local only | the branch the local test env runs from; no own commits |
+| `docs/mod-handoff-dilara` | (this commit) | 0 behind (origin/main `e2de7645` merged in), ahead only by this doc | **local only** (push waits for the owner) | this handoff doc; the local test env now runs from this branch |
+| `test/mod-env` | 37204e23 | 0 ahead, 10 behind | local only | earlier test-env branch, no own commits; superseded by the handoff branch, can be deleted |
 | `feature/mod-1a` … `feature/mod-4` | various | 0 ahead (fully merged) | yes | can be deleted after the handoff |
 | `docs/modular-configurator`, `docs/mod-2-3` | 93b59d5d, b7a4ab7d | 0 ahead (merged) | `docs/mod-2-3` local only | spec history, merged |
 
@@ -81,7 +81,7 @@ pnpm --filter @keyif/web exec vitest run
 
 **Isolated stack for Playwright and manual tests.** It runs in two terminals, today the tmux panes `renoda:modular`
 `%62` (API) and `%61` (web). `LAN` is the Mac's current Wi‑Fi address (`ipconfig getifaddr en0`). It changes between
-networks: it was 192.168.1.107 and is now 139.179.235.17.
+networks: it was 192.168.1.107, then 139.179.235.17, and is 192.168.31.205 on 2026-11-10 afternoon.
 ```bash
 # API
 cd apps/api && API_PORT=3301 MODULAR_ENABLED=true WEB_PUBLIC_URL=http://$LAN:5474 \
