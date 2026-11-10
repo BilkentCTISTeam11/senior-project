@@ -1,6 +1,6 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 7 (2026-11-10). Rev 7 replaces the orientation tolerances with the depth contract shared with 66-D (§4).
+Status: SPEC rev 8 (2026-11-10). Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
 - Rev 4 applies the 14 changes the architect required on rev 2.
 - Rev 5 applies the rev 4 re-review fixes R-a and R-b.
 - Rev 6 aligns with the reviewed 66-D spec (`/Users/ulasctmac/projects/renoda-editor-light-66/docs/tasks/66-D-bedding-fit.md`, §5 rev 2), plus CV2-22 rev 3 and 66-A rev 2.
@@ -261,6 +261,7 @@ Split of the work:
   - **mattress W ≤ bed bbox width ≤ mattress W + 0.06** (headboard included), so 66-D's pick by host width selects the matching member (§4.2);
   - mattress centred in X (|x0 + x1| ≤ 0.005);
   - **depth contract** (§4): footboard `bbox.zmax − z1 ≤ 0.01`; headboard depth `hb = z0 − bbox.zmin` in [0.04, 0.08], with the headboard at −Z;
+  - **bbox depth ≥ mattress L + 0.04** (≥ 1.94 for 190 beds, ≥ 2.04 for 200 beds), so the pillow–duvet gap = depth − (0.10 + 0.50 + 1.32) = **depth − 1.92 ≥ 0.02**;
   - **GLB bbox = the asserted dims within 1 mm.** The receipt's outer {w, h, d} is measured from the exported GLB (`glb_stats`) and must match the generator's
     intended dims, because 66-D reads `geometricSize` from the asset bounds.
 - **Budgets.** ≤ 25 000 triangles; base colour 2048, ORM and normal 1024; file ≤ 6 MB.
@@ -273,7 +274,7 @@ Split of the work:
   - Edge: a rolled edge that goes down and under, with seeded ripples.
   - Nothing below the rest plane (min y = 0).
   - **Cover length is fixed at 1.32 m for every member** (pinned in params, asserted per receipt within 1.30-1.35). This leaves room for the pillow zone at the
-    head. On a 190 bed: pillow head edge 2-6 cm inside the mattress (`bbox.zmin + 0.10`, hb 4-8 cm), 0.50 pillows, then a 1-6 cm gap before the duvet (foot edge at `bbox.zmax`, ≤ 1 cm past z1). On a 200 bed the gap is 10 cm more.
+    head. On a 190 bed: pillow head edge 2-6 cm inside the mattress (`bbox.zmin + 0.10`, hb 4-8 cm), 0.50 pillows, then the duvet (foot edge at `bbox.zmax`, ≤ 1 cm past z1). The gap between them is `depth − 1.92`: ≥ 2 cm, because bbox depth ≥ L + 0.04 (§4.1). On a 200 bed it is 10 cm more.
 - **Bedspread** (`yatak-ortusu`).
   - Thickness ≤ 1.2 cm, a full cover of the top with a rolled edge.
   - **Length fixed at 1.90 m for every member** (foot-aligned).
@@ -383,6 +384,7 @@ defaults sha unchanged).
      - 0.6 ≤ H ≤ 1.3;
      - mattress W ≤ bbox width ≤ mattress W + 0.06;
      - depth contract: `bbox.zmax − z1 ≤ 0.01`, `z0 − bbox.zmin` in [0.04, 0.08], headboard at −Z;
+     - bbox depth ≥ mattress L + 0.04 (pillow–duvet gap = depth − 1.92 ≥ 0.02);
    - bedding:
      - duvet and bedspread outer width in [W + 0.02, W + 0.03];
      - the pinned cover length (1.32) or bedspread length (1.90);
@@ -435,6 +437,7 @@ Release dependencies:
     member of the mattress width (pure test, §4.2).
   - **Pillow and throw: fit down only.** Swap to the largest fitting member only when the chosen one does not fit; never upsize.
   - No fitting member: refused with a notice.
+  - **66-D behaviours:** an explicit size choice within the same family is kept, not re-matched. When a bed is replaced and a guest's family is not cached, 66-D falls back to the rigid carry, so a narrower bed then refuses that guest.
   - Replace checks `hostAcceptsGuest`.
 - **Bundles:** `addBundle` is untouched (no pick, no layering). Sets rely on disjoint frozen offsets (§4.3).
 - **Hosts:** bedding is accepted only through a host's soft-host list. A `carriesItems` host such as a desk refuses a duvet.
@@ -560,3 +563,4 @@ None open. The 2026-11-10 answers are in §0a. The exact prices come later (Q5).
 | optional | Step 2 stacks on W0b; pillow gap "6 cm on a 190 bed" | §7, §4.2 |
 | 66-D (rev 6) | GLB bbox = receipt footprint within 1 mm; `addBundle` untouched (disjoint offsets); soft-host-only hosts; orientation contract asserted in B1, ABO exceptions documented; shared-validation merge dependency; v1 limits (no re-pick on drag, no upsize restore) | §4, §4.1, §4.2, §4.3, §4.4.4, §5, §8 |
 | 66-D (rev 7) | Shared depth contract (`BED_HEAD_ZONE_OFFSET` 0.10, foot edge at `bbox.zmax`, B1 footboard ≤ 0.01, hb 0.04-0.08); bbox-based set offsets; bed × family disjointness test; thick-board limit; `cocuk-karyolasi` gets category spots (66-D §5 item 11); stale §12 labels fixed | §4, §4.1, §4.2, §4.3, §4.4.4, §5 |
+| 66-D (rev 8) | B1 bbox depth ≥ mattress L + 0.04 (receipt + recordCheck), pillow–duvet gap = depth − 1.92 ≥ 0.02; 66-D keeps an explicit size choice, and an uncached family uses the rigid carry on bed replace | §4.1, §4.2, §4.4.4, §5 |
