@@ -29,6 +29,10 @@ export interface ProductDimsSource extends ProductWithBounds {
   anchorType: AnchorType;
   allowedAnchors?: AnchorType[];
   carriesItems?: boolean;
+  /** Task 63: soft-host capability of the category (see `ProductDims`). */
+  softHostGuests?: readonly string[];
+  softHostSeatFraction?: number | null;
+  name?: string;
   categorySlug?: string;
   /** Task 61 review (C2): the product's fixture type; tells a rod-hung ceiling item from a flush fixture. */
   fixtureType?: string;
@@ -79,6 +83,8 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     anchorType: source.anchorType,
     allowedAnchors: source.allowedAnchors,
     carriesItems: source.carriesItems ?? false,
+    ...(source.softHostGuests?.length ? { softHostGuests: source.softHostGuests, softHostSeatFraction: source.softHostSeatFraction ?? null } : {}),
+    ...(source.name !== undefined ? { name: source.name } : {}),
     categorySlug: source.categorySlug,
     fixtureType: source.fixtureType,
     ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
