@@ -10,6 +10,7 @@ import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConsentType, type UserFeature } from '../generated/prisma/client';
 import { MeResponseDto } from './dto/me.response';
@@ -72,6 +73,7 @@ export class UsersController {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
+    private readonly objectCrops: ObjectCropsService,
   ) {}
 
   @Get('me')
@@ -153,6 +155,10 @@ export class UsersController {
       where: { userId: user.id, type: ConsentType.CAPTURE, withdrawnAt: null },
       data: { withdrawnAt: new Date() },
     });
+    // M9-3W: withdrawing CAPTURE also removes the object crops and generated 3D models on the server (the phone clears its own
+    // copies). The response stays 204: a failed delete leaves the rows and `generatedModel` fields in place and the retention
+    // sweep finishes it; calling this again is a safe retry (everything is idempotent).
+    await this.objectCrops.purgeUserBestEffort(user.id);
   }
 
   @Post('me/plan')

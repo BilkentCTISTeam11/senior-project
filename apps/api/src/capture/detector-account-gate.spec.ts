@@ -4,8 +4,8 @@ import { DetectorAccountGate } from './detector-account-gate';
 import { DetectorModelService } from './detector-model.service';
 
 const base = { role: Role.END_USER, status: UserStatus.ACTIVE, suspendedUntil: null, deletedAt: null, features: [UserFeature.ROOM_DETECTOR] };
-function gate(user: unknown, captureEnabled = true) {
-  const prisma = { user: { findUnique: vi.fn(async () => user) }, detectorModel: { findFirst: vi.fn(async () => null) } };
+function gate(user: unknown, captureEnabled = true, activeConsents = 1) {
+  const prisma = { user: { findUnique: vi.fn(async () => user) }, userConsent: { count: vi.fn(async () => activeConsents) }, detectorModel: { findFirst: vi.fn(async () => null) } };
   const entitlements = { forUser: vi.fn(async () => ({ captureEnabled })) };
   return { prisma, gate: new DetectorAccountGate(prisma as never, entitlements as never) };
 }
@@ -27,6 +27,12 @@ describe('DetectorAccountGate', () => {
     const g = gate(base, false).gate;
     expect(await g.isAllowed('u')).toBe(false);
     await expect(g.assertAllowed('u', 'CROPS_DISABLED', 'm')).rejects.toMatchObject({ response: { code: 'CROPS_DISABLED' }, status: 404 });
+  });
+  it('refuses an account whose CAPTURE consent was withdrawn (no active row); only an active CAPTURE row counts', async () => {
+    const g = gate(base, true, 0);
+    expect(await g.gate.isAllowed('u')).toBe(false);
+    expect(g.prisma.userConsent.count).toHaveBeenCalledWith({ where: { userId: 'u', type: 'CAPTURE', withdrawnAt: null } });
+    expect(await gate(base, true, 1).gate.isAllowed('u')).toBe(true);
   });
   it('the model endpoint keeps its own codes: DETECTOR_DISABLED from the gate, DETECTOR_NONE without a model', async () => {
     const off = gate({ ...base, features: [] });

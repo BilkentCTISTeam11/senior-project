@@ -214,7 +214,9 @@ describe('ObjectCropsService', () => {
     await put(h);
     const poison = cropStorageKey(USER, ROOM, REF, 0);
     h.storage.delete.mockImplementation(async (key: string) => { if (key === poison) throw new Error('nope'); h.bucket.delete(key); });
-    await expect(h.service.purgeUser(USER)).rejects.toThrow('1 crop objects could not be deleted');
+    const failure = await h.service.purgeUser(USER).catch((e: Error) => e);
+    expect((failure as Error).message).toBe('1 crop objects could not be deleted'); // no account or room id in the message
+    expect((failure as Error).message).not.toContain(USER);
     expect(h.bucket.size).toBe(1);
     expect(h.rows.size).toBe(1);
     expect(h.storage.list).toHaveBeenCalledWith(`u/${USER}/rooms/`);
@@ -257,6 +259,92 @@ describe('ObjectCropsService', () => {
     expect(where.OR[0]).toEqual({ createdAt: { lt: new Date('2026-10-09T00:00:00Z') } });
     expect(JSON.stringify(where)).toContain('ROOM_DETECTOR');
     expect(JSON.stringify(where)).toContain('deletedAt');
+    // M9-3W: a withdrawn, not re-granted CAPTURE consent is a sweep reason too (and never-granted accounts are not).
+    const withdrawn = where.OR.find((c: { user?: { consents?: unknown } }) => c.user?.consents);
+    expect(withdrawn.user.consents).toEqual({ some: { type: 'CAPTURE', withdrawnAt: { not: null } }, none: { type: 'CAPTURE', withdrawnAt: null } });
+  });
+
+  describe('purgeObjectData (M9-3W)', () => {
+    const generated = (result = { objects: 2, cleared: 1, kept: 0, failed: 0 }) => ({ purgeGenerated: vi.fn(async () => result), sweepGenerated: vi.fn(async () => result) });
+    const withGenerated = (g: ReturnType<typeof generated>) => new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, g as never);
+
+    it('purges crops and generated models of the account or of one room and says done', async () => {
+      await put(h);
+      const g = generated();
+      const service = withGenerated(g);
+      expect(await service.purgeObjectData(USER)).toEqual({ purge: 'done', crops: 1, generated: { objects: 2, cleared: 1, kept: 0, failed: 0 } });
+      expect(g.purgeGenerated).toHaveBeenCalledWith(USER, undefined);
+      expect(h.bucket.size + h.rows.size).toBe(0);
+      await service.purgeObjectData(USER, ROOM);
+      expect(g.purgeGenerated).toHaveBeenLastCalledWith(USER, ROOM);
+    });
+
+    it('is idempotent and works without the generated part (the crops-only script)', async () => {
+      expect(await h.service.purgeObjectData(USER)).toEqual({ purge: 'done', crops: 0, generated: { objects: 0, cleared: 0, kept: 0, failed: 0 } });
+      expect(await h.service.purgeObjectData(USER)).toMatchObject({ purge: 'done', crops: 0 });
+    });
+
+    it('a storage failure is pending, keeps the row (the retry marker), still runs the model part, and a retry says done', async () => {
+      await put(h);
+      const g = generated();
+      const service = withGenerated(g);
+      h.storage.delete.mockRejectedValueOnce(new Error('bucket down'));
+      const first = await service.purgeObjectData(USER);
+      expect(first.purge).toBe('pending');
+      expect(g.purgeGenerated).toHaveBeenCalledTimes(1);
+      expect(h.rows.size).toBe(1);
+      expect(await service.purgeObjectData(USER)).toMatchObject({ purge: 'done', crops: 1 });
+      expect(h.rows.size).toBe(0);
+    });
+
+    it('a model failure (failed > 0 or a throw) is pending and the crop part still ran', async () => {
+      await put(h);
+      const failing = generated({ objects: 0, cleared: 0, kept: 0, failed: 1 });
+      expect((await withGenerated(failing).purgeObjectData(USER)).purge).toBe('pending');
+      expect(h.rows.size).toBe(0);
+      const throwing = generated();
+      throwing.purgeGenerated.mockRejectedValueOnce(new Error('db down'));
+      expect((await withGenerated(throwing).purgeObjectData(USER)).purge).toBe('pending');
+    });
+
+    it('best-effort variants never throw, even for a malformed id, and report the outcome', async () => {
+      const service = withGenerated(generated());
+      await expect(service.purgeRoomBestEffort('../x', ROOM)).resolves.toBeUndefined();
+      await expect(service.purgeUserBestEffort('nope')).resolves.toBeUndefined();
+      expect(await service.purgeUserBestEffort(USER)).toEqual({ purge: 'done' });
+    });
+
+    it('concurrent withdrawals of one account share one purge', async () => {
+      const g = generated();
+      const service = withGenerated(g);
+      await Promise.all([service.purgeUserBestEffort(USER), service.purgeUserBestEffort(USER), service.purgeUserBestEffort(USER)]);
+      expect(g.purgeGenerated).toHaveBeenCalledTimes(1);
+      await service.purgeUserBestEffort(USER);
+      expect(g.purgeGenerated).toHaveBeenCalledTimes(2);
+    });
+
+    it('logs counts and never an id', async () => {
+      const service = withGenerated(generated());
+      const log = vi.spyOn((service as unknown as { log: { log: () => void } }).log, 'log');
+      await service.purgeObjectData(USER, ROOM);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(USER);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(ROOM);
+    });
+
+    it('purgeUser and purgeRoom refuse a non-UUID id (it would become part of a bucket prefix)', async () => {
+      await expect(h.service.purgeUser('x/../y')).rejects.toThrow('UUID');
+      await expect(h.service.purgeRoom(USER, '../z')).rejects.toThrow('UUID');
+      expect(h.storage.list).not.toHaveBeenCalled();
+    });
+
+    it('the scheduled sweep also runs the model pass and reports it', async () => {
+      const g = generated({ objects: 1, cleared: 1, kept: 0, failed: 0 });
+      const service = withGenerated(g);
+      h.prisma.$queryRaw.mockResolvedValueOnce([{ locked: true }]);
+      h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([]);
+      expect(await service.sweepExclusive()).toEqual({ removed: 0, failed: 0, generated: { objects: 1, cleared: 1, kept: 0, failed: 0 } });
+      expect(g.sweepGenerated).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('GEN crops (M9-1c2)', () => {

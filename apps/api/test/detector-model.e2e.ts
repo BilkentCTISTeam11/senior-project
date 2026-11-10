@@ -29,14 +29,27 @@ const emails: string[] = [];
 const dir = mkdtempSync(join(tmpdir(), 'detector-e2e-'));
 let previouslyActive: string[] = [];
 
+/** user_free includes capture since 2026-10-29, so "no capture in the plan" needs a plan that really has none. */
+let noCapturePlanId: string | undefined;
+async function withoutCapturePlan(userId: string) {
+  noCapturePlanId ??= (await t.prisma.planDefinition.create({ data: { code: `no-capture-${stamp}`, name: 'No capture', audience: 'END_USER', period: 'MONTHLY', price: 1, captureEnabled: false } })).id;
+  await t.prisma.userSubscription.updateMany({ where: { userId }, data: { planId: noCapturePlanId } });
+}
+
 /** A customer; `flag` sets ROOM_DETECTOR directly, `capture` moves them to the premium plan (capture on). */
 async function customer(options: { flag: boolean; capture: boolean }) {
   const u = await registerUser(t, { name: 'Detector Test' });
   emails.push(u.email);
   const row = await t.prisma.user.findUniqueOrThrow({ where: { email: u.email } });
-  if (options.flag) await t.prisma.user.update({ where: { id: row.id }, data: { features: ['ROOM_DETECTOR'] } });
+  if (options.flag) {
+    await t.prisma.user.update({ where: { id: row.id }, data: { features: ['ROOM_DETECTOR'] } });
+    // M9-3W: the account gate also needs an active CAPTURE consent.
+    await t.prisma.userConsent.create({ data: { userId: row.id, type: 'CAPTURE', textVersion: 3 } });
+  }
   if (options.capture) {
     await t.http().post('/api/v1/users/me/plan').set(bearer(u.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+  } else {
+    await withoutCapturePlan(row.id);
   }
   return { id: row.id, token: u.accessToken };
 }
@@ -255,7 +268,7 @@ describe.skipIf(!PRIVATE_BUCKET)(`register CLI and the download (private bucket 
     await t.http().put(`/api/v1/admin/users/${u.id}/features`).set(bearer(admin)).send({ features: ['ROOM_DETECTOR'] }).expect(200);
     await t.http().get(ROUTE).set(bearer(u.token)).expect(200);
     // Losing capture in the plan works the same way.
-    await t.http().post('/api/v1/users/me/plan').set(bearer(u.token)).send({ planCode: 'user_free' }).expect(201);
+    await withoutCapturePlan(u.id);
     expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(404)).body.code).toBe('DETECTOR_DISABLED');
     await t.http().post('/api/v1/users/me/plan').set(bearer(u.token)).send({ planCode: 'user_premium_monthly' }).expect(201);
     await t.http().get(ROUTE).set(bearer(u.token)).expect(200);

@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
@@ -105,6 +106,24 @@ export class StorageService implements OnModuleInit {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch((err) => {
       this.log.warn({ err, key }, 'delete failed');
     });
+  }
+
+  /** M9-3W: like `delete` but a failure is thrown, so a purge can tell "gone" from "still there" (a missing object is not a failure). */
+  async deleteStrict(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /** M9-3W: every key under `prefix` (all pages). The prefix must end in `/` so it cannot match a sibling. */
+  async listKeys(prefix: string): Promise<string[]> {
+    if (!prefix.endsWith('/') || prefix.startsWith('/') || prefix.includes('..')) throw new Error(`invalid prefix: ${JSON.stringify(prefix)}`);
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const res = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const item of res.Contents ?? []) if (item.Key) keys.push(item.Key);
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
   }
 
   async exists(key: string): Promise<boolean> {

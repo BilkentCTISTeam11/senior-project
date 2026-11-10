@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { isSuspended } from '../auth/account-status';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { Role, UserFeature } from '../generated/prisma/client';
+import { ConsentType, Role, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -25,7 +25,10 @@ export class DetectorAccountGate {
     if (!user || user.deletedAt || user.role !== Role.END_USER || isSuspended(user) || !user.features.includes(UserFeature.ROOM_DETECTOR)) {
       return false;
     }
-    return (await this.entitlements.forUser(userId)).captureEnabled;
+    if (!(await this.entitlements.forUser(userId)).captureEnabled) return false;
+    // M9-3W: a withdrawn CAPTURE consent also closes the model download and the crop upload at once (the purge removed the
+    // data, so a later upload would bring it back). Deleting one's own crops never goes through this gate.
+    return (await this.prisma.userConsent.count({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } })) > 0;
   }
 
   /** Throws a 404 with `code` when the account may not use the detector features. */
