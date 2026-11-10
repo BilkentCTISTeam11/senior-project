@@ -1,5 +1,5 @@
-import { Box, BrickWall, Sofa } from 'lucide-react';
-import { useState } from 'react';
+import { Box, BrickWall, ChevronLeft, ChevronRight, Sofa } from 'lucide-react';
+import { useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
@@ -88,7 +88,8 @@ function SwatchLink({ swatch, current, name }: { swatch: FamilySwatch; current: 
 
 /**
  * Figma "ProductCard" (Web Screens 03/04): flat card — rounded image, name, vendor, price, [3D] badge.
- * Swiping between photographs in-card (FR-CAT-12) is Second Increment; v1 cycles on dot tap.
+ * Swiping between photographs in-card (FR-CAT-12) is Second Increment; v1 cycles on dot tap and on the
+ * previous/next arrows (shown on hover, always on touch screens), wrapping around the dotted photos.
  */
 export function ProductCardView({
   product,
@@ -100,6 +101,16 @@ export function ProductCardView({
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const image = product.images[index] ?? product.images[0];
+  // The arrows step through the same photos as the dots (at most five).
+  const photoCount = Math.min(product.images.length, 5);
+  const step = (e: MouseEvent, delta: number) => {
+    // Inside the card's link: change the photo without opening the product.
+    e.preventDefault();
+    e.stopPropagation();
+    setIndex((i) => (i + delta + photoCount) % photoCount);
+  };
+  const arrow =
+    'absolute top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-ink-950 shadow-sm opacity-0 transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100';
   return (
     <div className={cn('group relative flex flex-col', className)}>
       {/* `contents` keeps this a single real <a> around the card's navigable content without an
@@ -146,6 +157,28 @@ export function ProductCardView({
             <span className="absolute bottom-2 left-2 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
               {t('catalog.bundleBadge', { count: product.bundleItemCount })}
             </span>
+          )}
+          {photoCount > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => step(e, -1)}
+                aria-label={t('common.previous')}
+                data-testid="card-photo-prev"
+                className={cn(arrow, 'left-2')}
+              >
+                <ChevronLeft className="size-4" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => step(e, 1)}
+                aria-label={t('common.nextItem')}
+                data-testid="card-photo-next"
+                className={cn(arrow, 'right-2')}
+              >
+                <ChevronRight className="size-4" aria-hidden />
+              </button>
+            </>
           )}
           {product.images.length > 1 && (
             <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1" aria-hidden>
