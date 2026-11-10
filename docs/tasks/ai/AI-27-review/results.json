@@ -1,0 +1,930 @@
+{
+ "a-place-live": {
+  "calls": [
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 0.21,
+     "z": 4.6,
+     "rotDeg": 90
+    },
+    "sofa": {
+     "x": 2.9,
+     "z": 4.6,
+     "rotDeg": -90
+    },
+    "loveseat": {
+     "x": 1.45,
+     "z": 3.17,
+     "rotDeg": 0
+    },
+    "wing": {
+     "x": 1.63,
+     "z": 2.13,
+     "rotDeg": 0
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 4.6,
+     "rotDeg": 90
+    },
+    "rug": {
+     "x": 2.43,
+     "z": 4.6,
+     "rotDeg": 0
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      2.9,
+      4.6
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 0,
+     "distTv": 2.69,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      1.45,
+      3.17
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 41,
+     "distTv": 1.9,
+     "offCoffeeDeg": 11,
+     "distCoffee": 1.46
+    },
+    "wing": {
+     "at": [
+      1.63,
+      2.13
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 30,
+     "distTv": 2.85,
+     "offCoffeeDeg": 2,
+     "distCoffee": 2.48
+    }
+   },
+   "coffeeOnRugCentreOffset": 0.7,
+   "coffeeFromRoomCentre": 1.92,
+   "coffeeOnTvAxisDx": 1.52,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 1,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 0,
+    "groupCohesion": 1,
+    "groupSatisfied": "5/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 0.3615,
+    "densityRatio": 0.2109
+   },
+   "_ids": {
+    "loveseat": "loveseat",
+    "coffee": "coffee",
+    "wing": "wing",
+    "tvstand": "tvstand",
+    "tv": "tv",
+    "sofa": "sofa",
+    "rug": "rug"
+   }
+  }
+ },
+ "b-full-live": {
+  "calls": [
+   "brief",
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 0.21,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "sofa": {
+     "x": 2.9,
+     "z": 2.8,
+     "rotDeg": -90
+    },
+    "loveseat": {
+     "x": 1.45,
+     "z": 4.23,
+     "rotDeg": 180
+    },
+    "wing": {
+     "x": 1.73,
+     "z": 1.35,
+     "rotDeg": 0
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "rug": {
+     "x": 2.43,
+     "z": 2.8,
+     "rotDeg": -90
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      2.9,
+      2.8
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 0,
+     "distTv": 2.69,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      1.45,
+      4.23
+     ],
+     "rotDeg": 180,
+     "offTvDeg": 41,
+     "distTv": 1.9,
+     "offCoffeeDeg": 11,
+     "distCoffee": 1.46
+    },
+    "wing": {
+     "at": [
+      1.73,
+      1.35
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 46,
+     "distTv": 2.1,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.45
+    }
+   },
+   "coffeeOnRugCentreOffset": 0.7,
+   "coffeeFromRoomCentre": 0.67,
+   "coffeeOnTvAxisDx": 1.52,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.8,
+    "windowFrontItems": 0,
+    "groupCohesion": 0.8,
+    "groupSatisfied": "4/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 0.063,
+    "densityRatio": 0.2076
+   },
+   "_ids": {
+    "tvstand": "ai-0123456789-p1",
+    "tv": "ai-0123456789-p2",
+    "sofa": "ai-0123456789-p3",
+    "coffee": "ai-0123456789-p6",
+    "loveseat": "ai-0123456789-p4",
+    "wing": "ai-0123456789-p5",
+    "rug": "ai-0123456789-p7"
+   }
+  }
+ },
+ "a-place-prompt": {
+  "calls": [
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 0.21,
+     "z": 4.6,
+     "rotDeg": 90
+    },
+    "sofa": {
+     "x": 2.9,
+     "z": 4.6,
+     "rotDeg": -90
+    },
+    "loveseat": {
+     "x": 1.45,
+     "z": 3.17,
+     "rotDeg": 0
+    },
+    "wing": {
+     "x": 1.63,
+     "z": 2.13,
+     "rotDeg": 0
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 4.6,
+     "rotDeg": 90
+    },
+    "rug": {
+     "x": 2.43,
+     "z": 4.6,
+     "rotDeg": 0
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      2.9,
+      4.6
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 0,
+     "distTv": 2.69,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      1.45,
+      3.17
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 41,
+     "distTv": 1.9,
+     "offCoffeeDeg": 11,
+     "distCoffee": 1.46
+    },
+    "wing": {
+     "at": [
+      1.63,
+      2.13
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 30,
+     "distTv": 2.85,
+     "offCoffeeDeg": 2,
+     "distCoffee": 2.48
+    }
+   },
+   "coffeeOnRugCentreOffset": 0.7,
+   "coffeeFromRoomCentre": 1.92,
+   "coffeeOnTvAxisDx": 1.52,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 1,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 0,
+    "groupCohesion": 1,
+    "groupSatisfied": "5/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 0.1797,
+    "densityRatio": 0.2109
+   },
+   "_ids": {
+    "loveseat": "loveseat",
+    "coffee": "coffee",
+    "wing": "wing",
+    "tvstand": "tvstand",
+    "tv": "tv",
+    "sofa": "sofa",
+    "rug": "rug"
+   }
+  }
+ },
+ "b-full-prompt": {
+  "calls": [
+   "brief",
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 0.21,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "sofa": {
+     "x": 2.9,
+     "z": 2.8,
+     "rotDeg": -90
+    },
+    "loveseat": {
+     "x": 1.45,
+     "z": 4.23,
+     "rotDeg": 180
+    },
+    "wing": {
+     "x": 1.73,
+     "z": 1.35,
+     "rotDeg": 0
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "rug": {
+     "x": 2.43,
+     "z": 2.8,
+     "rotDeg": -90
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      2.9,
+      2.8
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 0,
+     "distTv": 2.69,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      1.45,
+      4.23
+     ],
+     "rotDeg": 180,
+     "offTvDeg": 41,
+     "distTv": 1.9,
+     "offCoffeeDeg": 11,
+     "distCoffee": 1.46
+    },
+    "wing": {
+     "at": [
+      1.73,
+      1.35
+     ],
+     "rotDeg": 0,
+     "offTvDeg": 46,
+     "distTv": 2.1,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.45
+    }
+   },
+   "coffeeOnRugCentreOffset": 0.7,
+   "coffeeFromRoomCentre": 0.67,
+   "coffeeOnTvAxisDx": 1.52,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.8,
+    "windowFrontItems": 0,
+    "groupCohesion": 0.8,
+    "groupSatisfied": "4/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 0.063,
+    "densityRatio": 0.2076
+   },
+   "_ids": {
+    "tvstand": "ai-0123456789-p1",
+    "tv": "ai-0123456789-p2",
+    "sofa": "ai-0123456789-p3",
+    "coffee": "ai-0123456789-p6",
+    "rug": "ai-0123456789-p7",
+    "loveseat": "ai-0123456789-p4",
+    "wing": "ai-0123456789-p5"
+   }
+  }
+ },
+ "a-place-designer": {
+  "calls": [
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 2.4,
+     "z": 0.21,
+     "rotDeg": 0
+    },
+    "sofa": {
+     "x": 0.99,
+     "z": 4.8,
+     "rotDeg": 180
+    },
+    "loveseat": {
+     "x": 3.2,
+     "z": 5.12,
+     "rotDeg": -180
+    },
+    "wing": {
+     "x": 4.31,
+     "z": 4.2,
+     "rotDeg": -90
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 3.5,
+     "rotDeg": -29
+    },
+    "rug": {
+     "x": 1.73,
+     "z": 3.5,
+     "rotDeg": -29
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      0.99,
+      4.8
+     ],
+     "rotDeg": 180,
+     "offTvDeg": 17,
+     "distTv": 4.8,
+     "offCoffeeDeg": 29,
+     "distCoffee": 1.5
+    },
+    "loveseat": {
+     "at": [
+      3.2,
+      5.12
+     ],
+     "rotDeg": -180,
+     "offTvDeg": 9,
+     "distTv": 4.98,
+     "offCoffeeDeg": 42,
+     "distCoffee": 2.2
+    },
+    "wing": {
+     "at": [
+      4.31,
+      4.2
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 64,
+     "distTv": 4.42,
+     "offCoffeeDeg": 15,
+     "distCoffee": 2.68
+    }
+   },
+   "coffeeOnRugCentreOffset": 0,
+   "coffeeFromRoomCentre": 0.97,
+   "coffeeOnTvAxisDx": 0.67,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 1,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 1,
+    "groupCohesion": 0.6,
+    "groupSatisfied": "3/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 1.6411,
+    "densityRatio": 0.2106
+   },
+   "_ids": {
+    "loveseat": "loveseat",
+    "coffee": "coffee",
+    "wing": "wing",
+    "tvstand": "tvstand",
+    "tv": "tv",
+    "sofa": "sofa",
+    "rug": "rug"
+   }
+  }
+ },
+ "b-full-designer": {
+  "calls": [
+   "brief",
+   "relations"
+  ],
+  "status": "COMPLETE",
+  "unplaced": [],
+  "retargeted": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 2.4,
+     "z": 0.21,
+     "rotDeg": 0
+    },
+    "sofa": {
+     "x": 0.48,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "loveseat": {
+     "x": 2.4,
+     "z": 5.12,
+     "rotDeg": -180
+    },
+    "wing": {
+     "x": 4.31,
+     "z": 4.2,
+     "rotDeg": -90
+    },
+    "coffee": {
+     "x": 1.65,
+     "z": 2.8,
+     "rotDeg": -90
+    },
+    "rug": {
+     "x": 1.65,
+     "z": 2.8,
+     "rotDeg": -90
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      0.48,
+      2.8
+     ],
+     "rotDeg": 90,
+     "offTvDeg": 53,
+     "distTv": 3.22,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      2.4,
+      5.12
+     ],
+     "rotDeg": -180,
+     "offTvDeg": 0,
+     "distTv": 4.91,
+     "offCoffeeDeg": 18,
+     "distCoffee": 2.44
+    },
+    "wing": {
+     "at": [
+      4.31,
+      4.2
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 64,
+     "distTv": 4.42,
+     "offCoffeeDeg": 28,
+     "distCoffee": 3.01
+    }
+   },
+   "coffeeOnRugCentreOffset": 0,
+   "coffeeFromRoomCentre": 0.75,
+   "coffeeOnTvAxisDx": 0.75,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 1,
+    "groupCohesion": 0.6,
+    "groupSatisfied": "3/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 1.7277,
+    "densityRatio": 0.2106
+   },
+   "_ids": {
+    "sofa": "ai-0123456789-p3",
+    "coffee": "ai-0123456789-p6",
+    "loveseat": "ai-0123456789-p4",
+    "wing": "ai-0123456789-p5",
+    "tvstand": "ai-0123456789-p1",
+    "tv": "ai-0123456789-p2",
+    "rug": "ai-0123456789-p7"
+   }
+  }
+ },
+ "golden": {
+  "items": {
+   "tvstand": {
+    "x": 2.4,
+    "z": 0.21,
+    "rotDeg": 0
+   },
+   "sofa": {
+    "x": 0.48,
+    "z": 2.8,
+    "rotDeg": 90
+   },
+   "loveseat": {
+    "x": 2.4,
+    "z": 5.13,
+    "rotDeg": 180
+   },
+   "wing": {
+    "x": 4.31,
+    "z": 2.8,
+    "rotDeg": -90
+   },
+   "coffee": {
+    "x": 2.4,
+    "z": 2.8,
+    "rotDeg": 90
+   },
+   "rug": {
+    "x": 2.4,
+    "z": 2.8,
+    "rotDeg": 0
+   }
+  },
+  "seats": {
+   "sofa": {
+    "at": [
+     0.48,
+     2.8
+    ],
+    "rotDeg": 90,
+    "offTvDeg": 53,
+    "distTv": 3.23,
+    "offCoffeeDeg": 0,
+    "distCoffee": 1.92
+   },
+   "loveseat": {
+    "at": [
+     2.4,
+     5.13
+    ],
+    "rotDeg": 180,
+    "offTvDeg": 0,
+    "distTv": 4.92,
+    "offCoffeeDeg": 0,
+    "distCoffee": 2.33
+   },
+   "wing": {
+    "at": [
+     4.31,
+     2.8
+    ],
+    "rotDeg": -90,
+    "offTvDeg": 54,
+    "distTv": 3.22,
+    "offCoffeeDeg": 0,
+    "distCoffee": 1.91
+   }
+  },
+  "coffeeOnRugCentreOffset": 0,
+  "coffeeFromRoomCentre": 0,
+  "coffeeOnTvAxisDx": 0,
+  "unreachableOpenings": [
+   "a4e8d389-5b35-415e-ad40-7820ae1adcce"
+  ],
+  "issues": [
+   "BLOCK:OPENING_FRAME_COLLISION[wing]",
+   "WARNING:WALKWAY_CLEARANCE[]"
+  ],
+  "quality": {
+   "floating": 1,
+   "orientationErrors": 0,
+   "walkwayWidthM": 0,
+   "windowFrontItems": 1,
+   "groupCohesion": 0.4,
+   "groupSatisfied": "2/5",
+   "useZoneIntrusions": 0,
+   "relatedExcessGapM": 1.8023,
+   "densityRatio": 0.2068
+  },
+  "_ids": {
+   "loveseat": "loveseat",
+   "coffee": "coffee",
+   "wing": "wing",
+   "tvstand": "tvstand",
+   "tv": "tv",
+   "sofa": "sofa",
+   "rug": "rug"
+  }
+ },
+ "goldenWindowProbes": {
+  "wing removed": {
+   "unreachable": [],
+   "issues": []
+  },
+  "wing at z=1.2": {
+   "unreachable": [],
+   "issues": []
+  },
+  "wing at z=4.4": {
+   "unreachable": [],
+   "issues": []
+  },
+  "wing pulled 0.7m off wall": {
+   "unreachable": [],
+   "issues": []
+  }
+ },
+ "engine-existing-designer": {
+  "status": "COMPLETE",
+  "unplaced": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 2.4,
+     "z": 0.21,
+     "rotDeg": 0
+    },
+    "sofa": {
+     "x": 0.99,
+     "z": 4.8,
+     "rotDeg": 180
+    },
+    "loveseat": {
+     "x": 3.2,
+     "z": 5.12,
+     "rotDeg": -180
+    },
+    "wing": {
+     "x": 4.31,
+     "z": 4.2,
+     "rotDeg": -90
+    },
+    "coffee": {
+     "x": 1.73,
+     "z": 3.5,
+     "rotDeg": -29
+    },
+    "rug": {
+     "x": 1.73,
+     "z": 3.5,
+     "rotDeg": -29
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      0.99,
+      4.8
+     ],
+     "rotDeg": 180,
+     "offTvDeg": 17,
+     "distTv": 4.8,
+     "offCoffeeDeg": 29,
+     "distCoffee": 1.5
+    },
+    "loveseat": {
+     "at": [
+      3.2,
+      5.12
+     ],
+     "rotDeg": -180,
+     "offTvDeg": 9,
+     "distTv": 4.98,
+     "offCoffeeDeg": 42,
+     "distCoffee": 2.2
+    },
+    "wing": {
+     "at": [
+      4.31,
+      4.2
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 64,
+     "distTv": 4.42,
+     "offCoffeeDeg": 15,
+     "distCoffee": 2.68
+    }
+   },
+   "coffeeOnRugCentreOffset": 0,
+   "coffeeFromRoomCentre": 0.97,
+   "coffeeOnTvAxisDx": 0.67,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 1,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 1,
+    "groupCohesion": 0.6,
+    "groupSatisfied": "3/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 1.6411,
+    "densityRatio": 0.2106
+   },
+   "_ids": {
+    "loveseat": "loveseat",
+    "coffee": "coffee",
+    "wing": "wing",
+    "tvstand": "tvstand",
+    "tv": "tv",
+    "sofa": "sofa",
+    "rug": "rug"
+   }
+  }
+ },
+ "engine-empty-designer": {
+  "status": "COMPLETE",
+  "unplaced": [],
+  "metrics": {
+   "items": {
+    "tvstand": {
+     "x": 2.4,
+     "z": 0.21,
+     "rotDeg": 0
+    },
+    "sofa": {
+     "x": 0.48,
+     "z": 2.8,
+     "rotDeg": 90
+    },
+    "loveseat": {
+     "x": 2.4,
+     "z": 5.12,
+     "rotDeg": -180
+    },
+    "wing": {
+     "x": 4.31,
+     "z": 4.2,
+     "rotDeg": -90
+    },
+    "coffee": {
+     "x": 1.65,
+     "z": 2.8,
+     "rotDeg": -90
+    },
+    "rug": {
+     "x": 1.65,
+     "z": 2.8,
+     "rotDeg": -90
+    }
+   },
+   "seats": {
+    "sofa": {
+     "at": [
+      0.48,
+      2.8
+     ],
+     "rotDeg": 90,
+     "offTvDeg": 53,
+     "distTv": 3.22,
+     "offCoffeeDeg": 0,
+     "distCoffee": 1.17
+    },
+    "loveseat": {
+     "at": [
+      2.4,
+      5.12
+     ],
+     "rotDeg": -180,
+     "offTvDeg": 0,
+     "distTv": 4.91,
+     "offCoffeeDeg": 18,
+     "distCoffee": 2.44
+    },
+    "wing": {
+     "at": [
+      4.31,
+      4.2
+     ],
+     "rotDeg": -90,
+     "offTvDeg": 64,
+     "distTv": 4.42,
+     "offCoffeeDeg": 28,
+     "distCoffee": 3.01
+    }
+   },
+   "coffeeOnRugCentreOffset": 0,
+   "coffeeFromRoomCentre": 0.75,
+   "coffeeOnTvAxisDx": 0.75,
+   "unreachableOpenings": [],
+   "issues": [],
+   "quality": {
+    "floating": 0,
+    "orientationErrors": 0,
+    "walkwayWidthM": 0.9,
+    "windowFrontItems": 1,
+    "groupCohesion": 0.6,
+    "groupSatisfied": "3/5",
+    "useZoneIntrusions": 0,
+    "relatedExcessGapM": 1.7277,
+    "densityRatio": 0.2106
+   },
+   "_ids": {
+    "sofa": "sofa",
+    "coffee": "coffee",
+    "loveseat": "loveseat",
+    "wing": "wing",
+    "tvstand": "tvstand",
+    "tv": "tv",
+    "rug": "rug"
+   }
+  }
+ }
+}
