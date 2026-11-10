@@ -8,6 +8,7 @@ import {
   rotateAbout,
   translatePose,
   type HomePlan,
+  type PlacementAlignMove,
   type PlacementDraft,
   type PlacementMove,
   type PlacementPose,
@@ -40,6 +41,9 @@ export const DRAG_SLOP_PT = 6;
 export const POSE_LIMIT = 10_000;
 /** The wall thicknesses a user may pick for a selected shared wall (cm). Never applied automatically. */
 export const THICKNESS_CHOICES_CM = [10, 15, 20, 25, 30] as const;
+/** "Kaymalari duzelt": a proposed move over this many cm at the centroid, or this many degrees, is marked "Buyuk oneri: kontrol edin". */
+export const ALIGN_BIG_MOVE_CM = 15;
+export const ALIGN_BIG_TURN_DEG = 1;
 /** The throttle of the full recompute (shared walls, crossings, doors) while a room is dragged, milliseconds. */
 export const LIVE_THROTTLE_MS = 120;
 
@@ -152,6 +156,16 @@ export function shiftWords(from: PlacementPose, to: PlacementPose, space: Pick<H
   const [right, down] = homeToView(shift.dx, shift.dz, angle);
   return { rightCm: Math.round(right * 100), upCm: Math.round(-down * 100), deg: Math.round(shift.rotationDeg * 10) / 10 };
 }
+
+/** One move of a "Kaymalari duzelt" proposal (a home-frame centroid shift and a turn) in what the user sees: screen directions. */
+export function moveWords(move: Pick<PlacementAlignMove, 'dx' | 'dz' | 'dRotationDeg'>, angle: number): ShiftWords {
+  const [right, down] = homeToView(move.dx, move.dz, angle);
+  return { rightCm: Math.round(right * 100), upCm: Math.round(-down * 100), deg: Math.round(move.dRotationDeg * 10) / 10 };
+}
+
+/** A proposed move that is more than a drift correction: over 15 cm at the centroid or over 1 degree. */
+export const isBigAlignMove = (move: Pick<PlacementAlignMove, 'dx' | 'dz' | 'dRotationDeg'>): boolean =>
+  Math.hypot(move.dx, move.dz) * 100 > ALIGN_BIG_MOVE_CM + 1e-6 || Math.abs(move.dRotationDeg) > ALIGN_BIG_TURN_DEG + 1e-6;
 
 export interface LayoutFeedback {
   /** Rooms the focus room crosses or touches: overlap in cm (0 = the faces only touch). */

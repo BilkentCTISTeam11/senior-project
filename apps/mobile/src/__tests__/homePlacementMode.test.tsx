@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, BackHandler } from 'react-native';
 import type { ReactNode } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { homePlan, sharedWalls } from '@keyif/scene-engine';
+import { homePlan, proposeAlignment, sharedWalls } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import HomeScreen from '../app/homes/[id]';
 import { fitProjection } from '../rooms/HomeFloorPlan';
@@ -27,7 +27,7 @@ jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestu
 // Passes through; one test makes the shared-wall pass fail to see the save prompt.
 jest.mock('@keyif/scene-engine', () => {
   const actual = jest.requireActual('@keyif/scene-engine');
-  return { ...actual, sharedWalls: jest.fn(actual.sharedWalls) };
+  return { ...actual, sharedWalls: jest.fn(actual.sharedWalls), proposeAlignment: jest.fn(actual.proposeAlignment) };
 });
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PUT: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
@@ -55,8 +55,8 @@ const toScreen = (p: Vec2, levelId = 'l1', home = base): Vec2 => {
   const proj = projectionOf(home, levelId);
   return [proj.origin[0] + p[0] * proj.pixelsPerMetre, proj.origin[1] + p[1] * proj.pixelsPerMetre];
 };
-async function tap(p: Vec2, levelId = 'l1') {
-  const at = toScreen(p, levelId);
+async function tap(p: Vec2, levelId = 'l1', home = base) {
+  const at = toScreen(p, levelId, home);
   await act(() => { (lastGestureWith('Tap', 'maxDistance')!.handlers as unknown as Handlers).onEnd!({ x: at[0], y: at[1] }, true); });
 }
 const pan = () => lastGestureWith('Pan', 'manualActivation')!.handlers as unknown as Handlers;
@@ -607,6 +607,8 @@ describe('Kaydet in flight and open prompts (review)', () => {
       // ... and cleared with the screen.
       expect(cleared).toHaveBeenCalledWith(timer);
     } finally {
+      // The spies sit on the fake `setTimeout`: restore them while the fake timers are still installed, then take the real ones back (the other order leaves a stale timer function for the tests after this one).
+      jest.restoreAllMocks();
       jest.useRealTimers();
     }
   });
@@ -663,5 +665,208 @@ describe('409 with the selection or the floor gone (review)', () => {
     await waitFor(() => expect(toast.show).toHaveBeenCalledWith('The home changed elsewhere. Your adjustments to Yatak were dropped; the others were kept. Check them and save again.'));
     expect(screen.getByTestId('placement-level-l2').props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(false);
+  });
+});
+
+describe('Kaymaları düzelt', () => {
+  /** Salon 4 x 3 at the origin, Mutfak 3 x 3 at (x, 0) (no door link), Yatak upstairs, Banyo upstairs at (x, 0) beside Yatak. */
+  const crossing = (x: number, upstairs = false) => placementHome({ connections: [] }, [
+    space('s-a', 'l1', 'Salon', 4, 3), space('s-b', 'l1', 'Mutfak', 3, 3, { x }),
+    space('s-u', 'l2', 'Yatak', 4, 3), ...(upstairs ? [space('s-v', 'l2', 'Banyo', 3, 3, { x })] : []),
+  ]);
+  const run = async (screen: Awaited<ReturnType<typeof enter>>, id = 'placement-align-level') => {
+    await fireEvent.press(screen.getByTestId(id));
+    await waitFor(() => { expect(screen.queryByTestId('placement-align-computing')).toBeNull(); expect(screen.getByTestId('placement-align-summary')).toBeTruthy(); });
+  };
+  const proposeSpy = () => jest.mocked(proposeAlignment);
+  // `restoreAllMocks` (afterEach above) empties a `jest.fn(impl)`: give the real engine back before every test.
+  beforeEach(() => { proposeSpy().mockImplementation(jest.requireActual('@keyif/scene-engine').proposeAlignment); });
+  const hookCards = async (angle: number, home = crossing(3.9)) => {
+    const hook = await renderHook(() => useHomePlacement(home, angle));
+    await act(() => { hook.result.current.enter('l1'); });
+    return hook;
+  };
+
+  it('proposes after the press ("Calculating…" first), applies it as ONE undo step and shows the summary card', async () => {
+    const home3 = crossing(3.9);
+    const screen = await enter(home3);
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+    await fireEvent.press(screen.getByTestId('placement-align-level'));
+    expect(screen.getByTestId('placement-align-computing').props.children).toBe('Calculating…');
+    expect(screen.getByTestId('placement-align-level').props.accessibilityState.disabled).toBe(true);
+    expect(proposeSpy()).not.toHaveBeenCalled(); // not in the press itself
+    await waitFor(() => expect(screen.getByTestId('placement-align-summary')).toBeTruthy());
+    expect(proposeSpy()).toHaveBeenCalledTimes(1);
+    expect(proposeSpy().mock.calls[0]![2]).toMatchObject({ levelIds: ['l1'], pinned: [] });
+    expect(screen.queryByTestId('placement-align-computing')).toBeNull();
+    const textOf = (id: string) => screen.getByTestId(id).props.children;
+    expect(screen.getByText('Mutfak: 21 cm right')).toBeTruthy();
+    expect(screen.getByTestId('placement-align-big-s-b').props.children).toBe('Large proposal: please check');
+    expect(textOf('placement-align-fixed')).toBe('Stayed in place: Salon');
+    expect(textOf('placement-align-count-crossings')).toBe('Crossings 1 → 0');
+    // The draft is the proposal: Mutfak is the moved room, Salon stayed.
+    await tap([5.5, 1.5], 'l1', home3);
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 21 cm right');
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(false);
+    // One undo step takes the whole proposal back; the card goes with it.
+    await fireEvent.press(screen.getByTestId('placement-undo'));
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: none');
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+  });
+  it('saves the proposal like any draft (nothing was written before Kaydet)', async () => {
+    const screen = await enter(crossing(3.9));
+    await run(screen);
+    expect(client.PUT).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+    const body = (jest.mocked(client.PUT).mock.calls[0] as unknown as [string, { body: { spaces: { id: string; x: number }[] } }])[1].body;
+    expect(body.spaces).toHaveLength(1);
+    expect(body.spaces[0]!.id).toBe('s-b');
+    expect(body.spaces[0]!.x).toBeCloseTo(4.11, 3);
+  });
+  it('a small move carries no "large proposal" mark; moving again finds nothing to do', async () => {
+    const screen = await enter(crossing(4.0));
+    await run(screen);
+    expect(screen.getByText('Mutfak: 11 cm right')).toBeTruthy();
+    expect(screen.queryByTestId('placement-align-big-s-b')).toBeNull();
+    // A second press: the moved room is now the user's draft, nothing is left to correct.
+    await fireEvent.press(screen.getByTestId('placement-align-level'));
+    await waitFor(() => expect(screen.getByTestId('placement-align-empty')).toBeTruthy());
+    expect(screen.getByTestId('placement-align-empty').props.children).toBe('No shift to correct was found');
+    await fireEvent.press(screen.getByTestId('placement-undo'));
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true); // the first proposal was the only step
+  });
+  it('says "No shift to correct was found" and makes no undo step when the walls are already in the band', async () => {
+    const screen = await enter();
+    await run(screen);
+    expect(screen.getByTestId('placement-align-empty').props.children).toBe('No shift to correct was found');
+    expect(screen.queryByTestId('placement-align-fixed')).toBeNull();
+    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
+  });
+  it('a pinned room never moves: the proposal moves the other room instead (and the pin is passed to the engine)', async () => {
+    const home3 = crossing(3.9);
+    const screen = await enter(home3);
+    await tap([5.5, 1.5], 'l1', home3);
+    expect(screen.getByTestId('placement-pin').props.value).toBe(false);
+    await fireEvent(screen.getByTestId('placement-pin'), 'valueChange', true);
+    expect(screen.getByTestId('placement-pin').props.value).toBe(true);
+    await run(screen);
+    expect(proposeSpy().mock.calls[0]![2]).toMatchObject({ pinned: ['s-b'] });
+    expect(screen.getByText('Salon: 21 cm left')).toBeTruthy();
+    expect(screen.queryByText(/^Mutfak: /)).toBeNull();
+    expect(screen.getByTestId('placement-align-fixed').props.children).toBe('Stayed in place: Mutfak');
+    // Mutfak is still where it was; unpinning is a plain toggle.
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: none');
+    await fireEvent(screen.getByTestId('placement-pin'), 'valueChange', false);
+    expect(screen.getByTestId('placement-pin').props.value).toBe(false);
+  });
+  it('"Whole home" is a second choice on a home with two floors; "this level" leaves the other floor alone', async () => {
+    const screen = await enter(crossing(3.9, true));
+    await run(screen);
+    expect(proposeSpy().mock.calls[0]![2]).toMatchObject({ levelIds: ['l1'] });
+    expect(screen.getByText('Mutfak: 21 cm right')).toBeTruthy();
+    expect(screen.queryByText(/^Banyo: /)).toBeNull();
+    await run(screen, 'placement-align-home');
+    expect(proposeSpy()).toHaveBeenCalledTimes(2);
+    expect(proposeSpy().mock.calls[1]![2]).not.toHaveProperty('levelIds');
+    expect(screen.getByText('Banyo: 21 cm right')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('placement-undo'));
+    await fireEvent.press(screen.getByTestId('placement-undo'));
+    expect(screen.getByTestId('placement-save').props.accessibilityState.disabled).toBe(true);
+  });
+  it('has no "Whole home" choice on a one-floor home', async () => {
+    const screen = await enter(placementHome({ connections: [], levels: [{ id: 'l1', name: 'Zemin', elevation: 0, sortOrder: 0 }] }, [space('s-a', 'l1', 'Salon', 4, 3), space('s-b', 'l1', 'Mutfak', 3, 3, { x: 3.9 })]));
+    expect(screen.getByTestId('placement-align-level')).toBeTruthy();
+    expect(screen.queryByTestId('placement-align-home')).toBeNull();
+  });
+  it('names the directions through the view angle (a quarter turn makes "right" in the home "down" on screen)', async () => {
+    const { result } = await hookCards(Math.PI / 2);
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await waitFor(() => expect(result.current.panel!.align.summary).not.toBeNull());
+    expect(result.current.panel!.align.summary!.moves[0]).toMatchObject({ id: 's-b', text: 'Mutfak: 21 cm down', big: true });
+  });
+  it('writes the move, kept rooms, counts and every residual in plain words (Turkish, comma decimals)', async () => {
+    await i18n.changeLanguage('tr');
+    const home = crossing(3.9);
+    const { result } = await hookCards(0, home);
+    proposeSpy().mockReturnValueOnce({
+      draft: {}, // the card reads the move list below
+      moves: [{ spaceId: 's-b', dx: 0.06, dz: -0.09, dRotationDeg: 0.1 }, { spaceId: 's-a', dx: 0.16, dz: 0, dRotationDeg: 0 }, { spaceId: 's-u', dx: 0, dz: 0, dRotationDeg: 1.5 }],
+      fixedSpaceIds: ['s-a', 's-u'], before: { crossings: 6, flagged: 0, overlaps: 1 }, after: { crossings: 1, flagged: 0, overlaps: 1 },
+      residual: [
+        { pairKey: 's-a|s-b', spaceIds: ['s-a', 's-b'], wallIndexes: null, d: null, reason: 'NESTED' },
+        { pairKey: 's-a:1|s-b:3', spaceIds: ['s-a', 's-b'], wallIndexes: [1, 3], d: -0.02, reason: 'UNSOLVABLE' },
+        { pairKey: 's-a:2|s-u:0', spaceIds: ['s-a', 's-u'], wallIndexes: [2, 0], d: 0.345, reason: 'THICK' },
+        { pairKey: 'door:c-ab', spaceIds: ['s-a', 's-b'], wallIndexes: null, d: 0.034, reason: 'DOOR_OFFSET' },
+      ],
+      blocked: [{ spaceId: 's-u', connectionId: 'c-x' }],
+    } as unknown as ReturnType<typeof proposeAlignment>);
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await waitFor(() => expect(result.current.panel!.align.summary).not.toBeNull());
+    const summary = result.current.panel!.align.summary!;
+    expect(summary.moves.map((m) => m.text)).toEqual(['Mutfak: 6 cm sağa, 9 cm yukarı · 0,1° döndü', 'Salon: 16 cm sağa', 'Yatak: 1,5° döndü']);
+    expect(summary.moves.map((m) => m.big)).toEqual([false, true, true]);
+    expect(summary.fixedText).toBe('Yerinde kalan: Salon, Yatak');
+    expect(summary.counts.map((c) => c.text)).toEqual(['İç içe geçme 6 → 1']);
+    expect(summary.residual.map((r) => r.text)).toEqual([
+      'Salon ile Mutfak iç içe taranmış: oda düzenleyicide düzeltin',
+      'Salon ile Mutfak arasındaki çakışma kaydırmayla düzelmiyor (oda şekli)',
+      'Salon ile Yatak arası 35 cm: kalın duvar ya da boşluk olabilir',
+      'kapı 3 cm kayık kaldı',
+      'Yatak merdiven çakışacağı için kaydırılmadı',
+    ]);
+  });
+  it('does nothing during a drag, while saving, or twice at once', async () => {
+    const { result } = await hookCards(0);
+    await act(() => { result.current.view!.onSelect('s-b', null); });
+    await act(() => { result.current.view!.onDrag([5.5, 1.5], 'start', 30); });
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await sleep(120);
+    expect(proposeSpy()).not.toHaveBeenCalled();
+    expect(result.current.panel!.align.disabled).toBe(true);
+    await act(() => { result.current.view!.onDrag([5.5, 1.5], 'cancel', 30); });
+    // Two presses in a row: one proposal.
+    await act(() => { result.current.panel!.align.onRun('level'); result.current.panel!.align.onRun('level'); });
+    expect(result.current.panel!.align.computing).toBe(true);
+    await waitFor(() => expect(result.current.panel!.align.summary).not.toBeNull());
+    expect(proposeSpy()).toHaveBeenCalledTimes(1);
+  });
+  it('is disabled while Kaydet is in flight, and the drag and undo stay blocked while it calculates', async () => {
+    let release!: (value: unknown) => void;
+    (client.PUT as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const home3 = crossing(3.9, true);
+    const screen = await enter(home3);
+    await tap([5.5, 1.5], 'l1', home3);
+    await fireEvent.press(screen.getByTestId('placement-nudge-right'));
+    await fireEvent.press(screen.getByTestId('placement-save'));
+    await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('placement-align-level').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('placement-pin').props.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('placement-align-level'));
+    await sleep(120);
+    expect(proposeSpy()).not.toHaveBeenCalled();
+    await act(async () => { release(fail(409, 'STAIR_OVERLAP', { otherId: 'x' })); });
+    await waitFor(() => expect(screen.getByTestId('placement-align-level').props.accessibilityState.disabled).toBe(false));
+  });
+  it('leaving the mode drops the card, the pins and a pending proposal', async () => {
+    const home3 = crossing(3.9);
+    const screen = await enter(home3);
+    await tap([5.5, 1.5], 'l1', home3);
+    await fireEvent(screen.getByTestId('placement-pin'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('placement-align-level'));
+    await fireEvent.press(screen.getByTestId('placement-cancel')); // refused while calculating; no prompt
+    expect(Alert.alert).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('placement-align-summary')).toBeTruthy());
+    answerAlerts('confirm');
+    await fireEvent.press(screen.getByTestId('placement-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('placement-panel')).toBeNull());
+    await fireEvent.press(screen.getByTestId('home-placement-enter'));
+    await waitFor(() => expect(screen.getByTestId('placement-panel')).toBeTruthy());
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+    await tap([5.5, 1.5], 'l1', home3);
+    expect(screen.getByTestId('placement-pin').props.value).toBe(false);
   });
 });

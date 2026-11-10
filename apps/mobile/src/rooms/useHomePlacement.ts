@@ -12,6 +12,7 @@ import {
   placementSnapRadius,
   placementStairRewrites,
   placementUndo,
+  proposeAlignment,
   sharedWalls,
   translatePose,
   viewBoundsOf,
@@ -19,6 +20,8 @@ import {
   type HomePlanConnection,
   type HomePlanInput,
   type HomePlanSpace,
+  type PlacementAlignInput,
+  type PlacementAlignResult,
   type PlacementDoorStatus,
   type PlacementDraft,
   type PlacementPose,
@@ -44,8 +47,10 @@ import {
   ghostLevelOf,
   IDLE_TRANSFORM,
   layoutFeedback,
+  isBigAlignMove,
   layoutWalls,
   LIVE_THROTTLE_MS,
+  moveWords,
   NUDGE_CM,
   NUDGE_LONG_CM,
   nudgedPose,
@@ -114,6 +119,26 @@ interface LiveInfo {
 export type NudgeDirection = 'left' | 'right' | 'up' | 'down';
 export interface PanelLine { key: string; text: string; tone: 'danger' | 'warn' | 'info' }
 export interface PanelWall { id: string; room: string; thicknessCm: number; loadBearing: boolean }
+export type AlignScope = 'level' | 'home';
+/** The card under "Kaymalari duzelt": every text is final (names, directions through the view angle, numbers in the language). */
+export interface AlignSummaryModel {
+  /** Nothing to move: the card says so, and still lists what the proposal found it could not fix. */
+  empty: boolean;
+  moves: { id: string; text: string; big: boolean }[];
+  fixedText: string | null;
+  counts: { key: string; text: string }[];
+  residual: PanelLine[];
+}
+export interface PlacementAlignModel {
+  /** "Hesaplaniyor..." while the proposal runs (after the press, never during a drag). */
+  computing: boolean;
+  /** The buttons do nothing while a room is dragged, a save runs or a prompt is open. */
+  disabled: boolean;
+  /** The "Tum ev" choice: only a home with two floors that have rooms. */
+  showHome: boolean;
+  onRun: (scope: AlignScope) => void;
+  summary: AlignSummaryModel | null;
+}
 export interface PlacementPanelModel {
   levels: { id: string; name: string }[];
   levelId: string | null;
@@ -127,10 +152,14 @@ export interface PlacementPanelModel {
     lines: PanelLine[];
     canRestore: boolean;
     walls: PanelWall[];
+    /** Held in place by "Sabitle": "Kaymalari duzelt" never moves it. */
+    pinned: boolean;
+    onPin: (pinned: boolean) => void;
   };
   bodyId: string | null;
   onBody: (id: string | null) => void;
   onThickness: (bodyId: string, cm: number) => void;
+  align: PlacementAlignModel;
   snapOn: boolean;
   onSnap: (on: boolean) => void;
   canUndo: boolean;
@@ -145,6 +174,8 @@ export interface PlacementPanelModel {
 }
 
 const DEG = Math.PI / 180;
+/** Lets the "Hesaplaniyor..." state paint before the proposal blocks the JS thread. */
+const ALIGN_DELAY_MS = 40;
 
 /** An `Alert` as a promise: true = the confirm button. */
 function ask(title: string, message: string | undefined, confirm: string, cancel: string): Promise<boolean> {
@@ -170,6 +201,12 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [live, setLive] = useState<LiveInfo | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pinned, setPinned, pinnedRef] = useStateRef<readonly string[]>([]);
+  // The last "Kaymalari duzelt" result and the draft it left (the card shows only while that draft is the present one).
+  const [proposal, setProposal] = useState<{ draft: PlacementDraft; result: PlacementAlignResult } | null>(null);
+  const [computing, setComputing] = useState(false);
+  const computingRef = useRef(false);
+  const alignTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // `savingRef`: the PUT is in flight (edits are ignored); `askingRef`: a save or other confirmation is open (a second tap must not stack alerts or PUTs).
   const savingRef = useRef(false);
   const askingRef = useRef(false);
@@ -220,6 +257,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const d = dragRef.current;
     if (d?.timer) clearTimeout(d.timer);
     dragRef.current = null;
+    if (alignTimer.current) clearTimeout(alignTimer.current);
   }, []);
 
   const nameOf = useCallback((id: string) => base?.spaces.find((s) => s.id === id)?.room.name ?? '', [base]);
@@ -234,6 +272,12 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const d = dragRef.current;
     if (d?.timer) clearTimeout(d.timer);
     dragRef.current = null;
+    if (alignTimer.current) clearTimeout(alignTimer.current);
+    alignTimer.current = null;
+    computingRef.current = false;
+    setComputing(false);
+    setProposal(null);
+    setPinned([]);
     setBase(null);
     setHistory(createPlacementHistory());
     setLevelId(null);
@@ -241,7 +285,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     setBodyId(null);
     setDraggingId(null);
     setLive(null);
-  }, [setBase, setHistory, setLevelId, setSelectedId]);
+  }, [setBase, setHistory, setLevelId, setPinned, setSelectedId]);
 
   /** Opens the mode on `startLevelId` (the level tab the plan showed) when that floor has a drawable room, else on the default one. */
   const enter = useCallback((startLevelId?: string | null) => {
@@ -260,6 +304,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
 
   const setLevel = useCallback((id: string) => {
     setLevelId(id);
+    setProposal(null);
     select(null, null);
   }, [select, setLevelId]);
 
@@ -294,7 +339,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const b = baseRef.current;
     if (phase === 'start') {
       const id = selectedRef.current;
-      if (!b || !id || dragRef.current || savingRef.current) return;
+      if (!b || !id || dragRef.current || savingRef.current || computingRef.current) return;
       const space = b.spaces.find((s) => s.id === id);
       const draftNow = historyRef.current.present;
       const pose = space ? poseOfSpace(b, space, draftNow) : null;
@@ -332,7 +377,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   // ── buttons ──
   const applyToSelected = useCallback((change: (space: HomeSpaceView, pose: PlacementPose) => PlacementPose | null, nudge: boolean) => {
     const b = baseRef.current, id = selectedRef.current;
-    if (!b || !id || dragRef.current || savingRef.current) return;
+    if (!b || !id || dragRef.current || savingRef.current || computingRef.current) return;
     const space = b.spaces.find((s) => s.id === id);
     const draftNow = historyRef.current.present;
     const pose = space ? poseOfSpace(b, space, draftNow) : null;
@@ -345,7 +390,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const turn = () => applyToSelected((space, pose) => rotatedPose(space, pose, deltaDeg * DEG), Math.abs(deltaDeg) < 45);
     if (Math.abs(deltaDeg) < 45) { turn(); return; }
     const space = baseRef.current?.spaces.find((s) => s.id === selectedRef.current);
-    if (!space || savingRef.current || askingRef.current) return;
+    if (!space || savingRef.current || askingRef.current || computingRef.current) return;
     askingRef.current = true;
     void ask(t('homes.placement.confirm.layoutTitle'), t('homes.placement.confirm.turnBody', { room: space.room.name }), t('homes.placement.confirm.turn'), t('common.cancel'))
       .then((yes) => { askingRef.current = false; if (yes) turn(); });
@@ -372,14 +417,50 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
   }, [applyToSelected, selectedRef, shared]);
 
   const onUndo = useCallback(() => {
-    if (dragRef.current || savingRef.current) return;
+    if (dragRef.current || savingRef.current || computingRef.current) return;
     setHistory(placementUndo(historyRef.current));
   }, [historyRef, setHistory]);
+
+  // ── Kaymalari duzelt ──
+  const onPin = useCallback((pin: boolean) => {
+    const id = selectedRef.current;
+    if (!id || savingRef.current || computingRef.current) return;
+    const rest = pinnedRef.current.filter((x) => x !== id);
+    setPinned(pin ? [...rest, id] : rest);
+  }, [pinnedRef, selectedRef, setPinned]);
+
+  /** The proposal runs after the press (a short "Hesaplaniyor..." first), never in a gesture: it takes ~30 ms on a desktop. */
+  const runAlign = useCallback((scope: AlignScope) => {
+    const b = baseRef.current;
+    if (!b || dragRef.current || savingRef.current || askingRef.current || computingRef.current) return;
+    const level = levelRef.current;
+    if (scope === 'level' && !level) return;
+    computingRef.current = true;
+    setComputing(true);
+    alignTimer.current = setTimeout(() => {
+      alignTimer.current = null;
+      try {
+        const bNow = baseRef.current;
+        if (!bNow || dragRef.current || savingRef.current) return;
+        const draftNow = historyRef.current.present;
+        const result = proposeAlignment(bNow as unknown as PlacementAlignInput, draftNow, { pinned: pinnedRef.current, ...(scope === 'level' && level ? { levelIds: [level] } : {}) });
+        // One undo step for the whole proposal; nothing is committed when no room moves.
+        const next = result.moves.length > 0 ? placementCommit(historyRef.current, result.draft, { at: Date.now(), nudge: false }) : historyRef.current;
+        if (next !== historyRef.current) setHistory(next);
+        setProposal({ draft: next.present, result });
+      } catch {
+        toast.show(t('common.error'));
+      } finally {
+        computingRef.current = false;
+        setComputing(false);
+      }
+    }, ALIGN_DELAY_MS);
+  }, [baseRef, historyRef, levelRef, pinnedRef, setHistory, t]);
 
   // ── cancel and save ──
   const onCancel = useCallback(() => {
     const b = baseRef.current;
-    if (!b || savingRef.current || askingRef.current) return;
+    if (!b || savingRef.current || askingRef.current || computingRef.current) return;
     if (placementMoved(b.spaces, historyRef.current.present).length === 0) { reset(); return; }
     askingRef.current = true;
     void ask(t('homes.placement.confirm.discardTitle'), undefined, t('homes.placement.confirm.discard'), t('homes.placement.confirm.keep'))
@@ -423,7 +504,7 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
 
   const onSave = useCallback(async () => {
     const b = baseRef.current;
-    if (!b || savingRef.current || askingRef.current || dragRef.current) return;
+    if (!b || savingRef.current || askingRef.current || computingRef.current || dragRef.current) return;
     // Held from the tap to the end, so a second tap during a prompt or the request neither stacks an alert nor sends a second PUT.
     askingRef.current = true;
     try {
@@ -468,14 +549,19 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     const text = String(Number(Math.abs(n).toFixed(digits)));
     return i18n.language.startsWith('tr') ? text.replace('.', ',') : text;
   }, [i18n.language]);
-  const shiftText = useCallback((w: ShiftWords): string => {
+  /** "6 cm sağa, 9 cm yukarı · 0,1° döndü"; null when the shift rounds to nothing. */
+  const shiftParts = useCallback((w: ShiftWords): string | null => {
     const parts: string[] = [];
     if (w.rightCm !== 0) parts.push(t(w.rightCm > 0 ? 'homes.placement.right' : 'homes.placement.left', { cm: num(w.rightCm) }));
     if (w.upCm !== 0) parts.push(t(w.upCm > 0 ? 'homes.placement.up' : 'homes.placement.down', { cm: num(w.upCm) }));
     const turn = Math.abs(w.deg) >= 0.1 ? t('homes.placement.turned', { deg: num(w.deg, 1) }) : null;
-    if (parts.length === 0 && !turn) return t('homes.placement.shiftNone');
-    return t('homes.placement.shiftLead', { parts: [parts.join(', '), turn].filter(Boolean).join(' · ') });
+    if (parts.length === 0 && !turn) return null;
+    return [parts.join(', '), turn].filter(Boolean).join(' · ');
   }, [num, t]);
+  const shiftText = useCallback((w: ShiftWords): string => {
+    const parts = shiftParts(w);
+    return parts ? t('homes.placement.shiftLead', { parts }) : t('homes.placement.shiftNone');
+  }, [shiftParts, t]);
   const doorText = useCallback((list: readonly PlacementDoorStatus[]) => {
     const eligible = list.filter((d) => d.eligible);
     return eligible.map((d) => {
@@ -505,6 +591,32 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     onSelect: select, onDrag,
   } : null), [base, shared, selectedId, bodyId, draggingId, handPlacedIds, crossingIds, levels, levelId, live, readout, transform, select, onDrag]);
 
+  const alignSummary = useMemo<AlignSummaryModel | null>(() => {
+    if (!proposal || proposal.draft !== draft) return null;
+    const { result } = proposal;
+    const a = (key: string, options?: Record<string, unknown>) => t(`homes.placement.align.${key}`, options);
+    const moves = result.moves.map((m) => {
+      const parts = shiftParts(moveWords(m, angle));
+      return { id: m.spaceId, text: parts ? a('moveLine', { room: nameOf(m.spaceId), parts }) : a('moveTiny', { room: nameOf(m.spaceId) }), big: isBigAlignMove(m) };
+    });
+    const counts: { key: string; text: string }[] = [];
+    if (moves.length > 0) {
+      if (result.before.crossings > 0 || result.after.crossings > 0) counts.push({ key: 'crossings', text: a('crossings', { before: result.before.crossings, after: result.after.crossings }) });
+      if (result.before.flagged > 0 || result.after.flagged > 0) counts.push({ key: 'flagged', text: a('flagged', { before: result.before.flagged, after: result.after.flagged }) });
+    }
+    const residual: PanelLine[] = result.residual.map((r) => {
+      const rooms = { a: nameOf(r.spaceIds[0]), b: nameOf(r.spaceIds[1]) };
+      const text = r.reason === 'NESTED' ? a('residualNested', rooms)
+        : r.reason === 'UNSOLVABLE' ? a('residualUnsolvable', rooms)
+          : r.reason === 'THICK' ? a('residualThick', { ...rooms, cm: num((r.d ?? 0) * 100) })
+            : a('residualDoor', { cm: num(Math.abs(r.d ?? 0) * 100) });
+      return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text };
+    });
+    for (const blocked of result.blocked) residual.push({ key: `b-${blocked.spaceId}`, tone: 'warn', text: a('blocked', { room: nameOf(blocked.spaceId) }) });
+    const fixed = result.fixedSpaceIds.map(nameOf).filter(Boolean);
+    return { empty: moves.length === 0, moves, fixedText: moves.length > 0 && fixed.length > 0 ? a('fixed', { rooms: fixed.join(', ') }) : null, counts, residual };
+  }, [angle, draft, nameOf, num, proposal, shiftParts, t]);
+
   const panel = useMemo<PlacementPanelModel | null>(() => {
     if (!base) return null;
     let selected: PlacementPanelModel['selected'] = null;
@@ -522,16 +634,19 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
         lines,
         canRestore: !!selectedSpace.scanPose && !!pose && placementPoseChanged(selectedSpace.scanPose, pose),
         walls: layoutWalls(shared, selectedSpace.id, levelId).map((w) => ({ id: w.id, room: nameOf(w.otherId), thicknessCm: w.thicknessCm, loadBearing: w.loadBearing })),
+        pinned: pinned.includes(selectedSpace.id), onPin,
       };
     }
+    const panelLevels = levels.filter((l) => base.spaces.some((s) => s.levelId === l.id && validRoom(s))).map((l) => ({ id: l.id, name: l.name }));
     return {
-      levels: levels.filter((l) => base.spaces.some((s) => s.levelId === l.id && validRoom(s))).map((l) => ({ id: l.id, name: l.name })),
+      levels: panelLevels,
       levelId, onLevel: setLevel, selected, bodyId, onBody: (id) => setBodyId(id), onThickness,
+      align: { computing, disabled: saving || computing || !!draggingId, showHome: panelLevels.length >= 2, onRun: runAlign, summary: alignSummary },
       snapOn, onSnap: setSnapOn, canUndo: placementCanUndo(history) && !draggingId && !saving, onUndo, hasChanges: moved.length > 0, saving,
       onRotate, onNudge, onRestore, onCancel, onSave: () => { void onSave(); },
     };
-  }, [angle, base, bodyId, doorText, doors, draft, draggingId, feedback, handPlacedIds, history, levelId, levels, live, moved.length, nameOf, num, onCancel, onNudge, onRestore,
-    onRotate, onSave, onThickness, onUndo, poseOfSpace, saving, selectedSpace, setLevel, setSnapOn, shiftText, shared, snapOn, t]);
+  }, [alignSummary, angle, base, bodyId, computing, doorText, doors, draft, draggingId, feedback, handPlacedIds, history, levelId, levels, live, moved.length, nameOf, num, onCancel, onNudge, onPin, onRestore,
+    onRotate, onSave, onThickness, onUndo, pinned, poseOfSpace, runAlign, saving, selectedSpace, setLevel, setSnapOn, shiftText, shared, snapOn, t]);
 
   const canEnter = !!home && home.spaces.filter(validRoom).length >= 2;
   return { active: base !== null, dirty: moved.length > 0, canEnter, enter, discard: reset, displayHome: applied, levelId, fitExtent, view, panel };

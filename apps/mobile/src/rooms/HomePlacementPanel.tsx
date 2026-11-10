@@ -6,7 +6,7 @@ import { colors, radii, spacing, typography } from '../theme';
 import { Button, Chip, ChipRow, IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { NUDGE_CM, NUDGE_LONG_CM, THICKNESS_CHOICES_CM } from './placementLayout';
-import type { NudgeDirection, PlacementPanelModel } from './useHomePlacement';
+import type { AlignSummaryModel, NudgeDirection, PlacementPanelModel } from './useHomePlacement';
 
 /**
  * P3-3d commit 4: the panel under the plan while the phone's layout mode is open: floors, the selected room (shift, warnings, door
@@ -20,6 +20,21 @@ function Note({ children, color = colors.ink[700], testID }: { children: ReactNo
   return <Text testID={testID} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color, fontSize: typography.sizes[13] }}>{children}</Text>;
 }
 
+/** The card under "Kaymaları düzelt": what moved (a large move is marked), what stayed, the counts and what the proposal could not fix. */
+function AlignSummary({ summary, label }: { summary: AlignSummaryModel; label: (key: string, options?: Record<string, unknown>) => string }) {
+  return <View testID="placement-align-summary" style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.card, borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{label('align.summaryTitle')}</Text>
+    {summary.empty && <Note testID="placement-align-empty">{label('align.nothing')}</Note>}
+    {summary.moves.map((move) => <View key={move.id} testID={`placement-align-move-${move.id}`} style={{ gap: 2 }}>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontSize: typography.sizes[14] }}>{move.text}</Text>
+      {move.big && <Note testID={`placement-align-big-${move.id}`} color={colors.warningText}>{label('align.big')}</Note>}
+    </View>)}
+    {summary.fixedText && <Note testID="placement-align-fixed">{summary.fixedText}</Note>}
+    {summary.counts.map((count) => <Note key={count.key} testID={`placement-align-count-${count.key}`}>{count.text}</Note>)}
+    {summary.residual.map((line) => <Note key={line.key} testID={`placement-align-residual-${line.key}`} color={toneColor[line.tone]}>{line.text}</Note>)}
+  </View>;
+}
+
 const nudgeIcon = { left: ArrowLeft, right: ArrowRight, up: ArrowUp, down: ArrowDown } as const;
 
 export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
@@ -28,7 +43,7 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
   // The step of the arrow buttons: 1 cm, or 5 cm without a long press (a long press and the screen reader action still give 5 cm at step 1).
   const [stepCm, setStepCm] = useState<number>(NUDGE_CM);
   const sel = model.selected;
-  const busy = model.saving;
+  const busy = model.saving || model.align.computing;
   const label = (key: string, options?: Record<string, unknown>) => t(`homes.placement.${key}`, options);
   const nudge = (direction: NudgeDirection, key: string) => {
     const Icon = nudgeIcon[direction];
@@ -49,6 +64,15 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
       {model.levels.map((l) => <Chip key={l.id} testID={`placement-level-${l.id}`} accessibilityRole="tab" active={l.id === model.levelId} disabled={busy} onPress={() => model.onLevel(l.id)}>{l.name}</Chip>)}
     </View>}
 
+    <View testID="placement-align" style={{ gap: spacing[2] }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing[2] }}>
+        <Button testID="placement-align-level" size="sm" variant="secondary" disabled={model.align.disabled} onPress={() => model.align.onRun('level')}>{label('align.run')}</Button>
+        {model.align.showHome && <Button testID="placement-align-home" size="sm" variant="secondary" accessibilityLabel={label('align.homeLabel')} disabled={model.align.disabled} onPress={() => model.align.onRun('home')}>{label('align.home')}</Button>}
+      </View>
+      {model.align.computing && <Note testID="placement-align-computing">{label('align.computing')}</Note>}
+      {model.align.summary && <AlignSummary summary={model.align.summary} label={label} />}
+    </View>
+
     {!sel && <Note testID="placement-hint">{label('hint')}</Note>}
     {sel && <View testID="placement-selected" style={{ gap: spacing[3], padding: spacing[3], borderRadius: radii.card, borderWidth: 1, borderColor: colors.copper[500], backgroundColor: colors.copper[100] }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing[2] }}>
@@ -59,6 +83,12 @@ export function HomePlacementPanel({ model }: { model: PlacementPanelModel }) {
       {sel.shiftText && <Text testID="placement-shift" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.medium }}>{sel.shiftText}</Text>}
       {sel.lines.map((line) => <Note key={line.key} testID={`placement-line-${line.key}`} color={toneColor[line.tone]}>{line.text}</Note>)}
       {sel.handPlaced && sel.placed && <Note testID="placement-rescan-note" color={colors.ink[500]}>{label('rescanNote')}</Note>}
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: spacing[3] }}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{label('align.pin')}</Text>
+        <Switch testID="placement-pin" accessibilityLabel={label('align.pin')} accessibilityHint={label('align.pinHint')} value={sel.pinned} disabled={busy} onValueChange={sel.onPin}
+          trackColor={{ false: colors.ink[300], true: colors.emerald[500] }} />
+      </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing[2] }}>
         <Button testID="placement-rotate-left" size="sm" variant="secondary" accessibilityLabel={label('rotateLeft')} disabled={busy} onPress={() => model.onRotate(1)}>{'1° ↺'}</Button>

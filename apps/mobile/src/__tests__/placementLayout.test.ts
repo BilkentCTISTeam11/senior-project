@@ -3,7 +3,7 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { applyPlacementDraft } from '@keyif/scene-engine';
 import { projectPlanPoint, type PlanProjection } from '../rooms/canvasTransform';
 import {
-  bigMoves, bodyHit, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, normalizeAngle, nudgedPose, placementPayload,
+  bigMoves, bodyHit, isBigAlignMove, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, moveWords, normalizeAngle, nudgedPose, placementPayload,
   poseMatrix, reconcileDraft, roomSizePt, rotatedPose, shiftWords, stripPoseOf, thicknessMove, viewToHome,
 } from '../rooms/placementLayout';
 import { placementHome, planInputOf, space } from '../test-utils/placementHome';
@@ -231,5 +231,25 @@ describe('levels', () => {
     expect(ghostLevelOf([levels[0]!], 'l1')).toBeNull();
     expect(ghostLevelOf(levels, 'nope')).toBeNull();
     expect(space('x', 'l1', 'X', 1, 1)).toBeTruthy();
+  });
+});
+
+describe('Kaymaları düzelt moves', () => {
+  it('words a proposed move through the view angle: centimetres right / up on screen and degrees counter-clockwise', () => {
+    expect(moveWords({ dx: 0.06, dz: -0.09, dRotationDeg: 0.14 }, 0)).toEqual({ rightCm: 6, upCm: 9, deg: 0.1 });
+    // A quarter turn of the view: the home's +x runs down the screen.
+    const turned = moveWords({ dx: 0.2, dz: 0, dRotationDeg: -0.26 }, Math.PI / 2);
+    expect(turned.rightCm === 0 || Object.is(turned.rightCm, -0)).toBe(true);
+    expect(turned.upCm).toBe(-20);
+    expect(turned.deg).toBe(-0.3);
+  });
+  it('marks a move over 15 cm at the centroid or over 1 degree, and only those', () => {
+    expect(isBigAlignMove({ dx: 0.15, dz: 0, dRotationDeg: 0 })).toBe(false);
+    expect(isBigAlignMove({ dx: 0.09, dz: 0.13, dRotationDeg: 0 })).toBe(true); // 15.8 cm
+    expect(isBigAlignMove({ dx: 0.1, dz: 0.1, dRotationDeg: 0 })).toBe(false); // 14.1 cm
+    expect(isBigAlignMove({ dx: 0.16, dz: 0, dRotationDeg: 0 })).toBe(true);
+    expect(isBigAlignMove({ dx: 0, dz: -0.2, dRotationDeg: 0 })).toBe(true);
+    expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: 1 })).toBe(false);
+    expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: -1.2 })).toBe(true);
   });
 });
