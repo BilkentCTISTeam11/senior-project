@@ -14,6 +14,7 @@ export * from './visibility';
 export * from './lighting';
 export * from './spotOptics';
 export * from './lightSpecs';
+export * from './washOptics';
 export * from './snap';
 export * from './openingCollision';
 export * from './geometricSize';

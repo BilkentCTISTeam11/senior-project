@@ -676,7 +676,7 @@ The flux law alone keeps total flux but does not light a wall that members lit b
 - Files: `packages/scene-schema/src/index.ts` (`beam`, `optic`, `LightOpticSchema`), new `packages/scene-engine/src/spotOptics.ts` and `lightSpecs.ts` (static map), `lighting.ts` (resolve, merge key, rank), `defaultSpots.ts` (`defaultSpotStamps`), the web store field lists (14.7), and the API mirror test for the static map. No migration, no payload change, no live data.
 
 #### 14.16.8 Notes from the 20a1 review, carried forward
-- 20a2: the WASH gain is implemented in 20a1 as `T × fluxBoost(angle)` with `T = 2`, which differs from the "1.0 × 2.0" of 6.1; 20a2 decides which one holds and pins it with a test, together with the other cookie optics.
+- 20a2 (decided): the WASH gain is `2 × fluxBoost(drawn half-angle)`, i.e. the 6.2 formula with T = 2; the "1.0 × 2.0" of 6.1 reads as that factor 2. Reason: the P2 numbers (11.3, `numbers.mjs` wash) already carry the boost, and only with the ×2 does the raw wall reach E 0.66 at 2.0 m below and 1.5 at 1.5 m below (the cookie then holds the target 1.0). Pinned in `washOptics.test.ts`; 20b keeps it.
 - 20d (editor UI): `SpotAngleInput` (`PlacedItemMesh.tsx:609-628`) must be hidden or replaced by the beam control when the entry carries a `beam`, since `beam` wins over the legacy `angle` it edits.
 
 ## 15. Questions (rev 4)
