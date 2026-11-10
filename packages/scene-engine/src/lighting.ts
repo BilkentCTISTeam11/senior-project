@@ -10,6 +10,7 @@ import {
   type StoredLook,
 } from './spotOptics';
 import { placedItemRotationY } from './geometry';
+import { ovalAim, washGeometry, type WashGeometry } from './washOptics';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
 import type { ParamDims } from './paramQuant';
@@ -388,6 +389,14 @@ export interface ResolvedFixtureLight {
    * front (on a wall: the wall's inward normal). `rotationY` is the placed yaw (`placedItemRotationY`).
    */
   area?: { width: number; height: number; rotationY: number; facing: 'down' | 'room' };
+  /**
+   * CV2-20 20b: this spot wears a cookie (a `SpotLight.map`): `oval` (an elliptical pool, long axis along the item's yaw) or `wash` (a
+   * gradient that evens out the wall it is aimed at). Present only when `resolveFixtureLights` ran with `cookieOptics` and the stored optic is
+   * OVAL, or WASH on a spot within reach of a wall. The renderer draws it only while it has a map to spend (`COOKIE_SLOTS`); otherwise a plain cone.
+   */
+  cookie?: 'oval' | 'wash';
+  /** `wash` only: what the cookie texture is made from (the wall distance and the light height, metres, and the cone's half-angle, radians). */
+  cookieWash?: { distance: number; height: number; halfAngle: number };
 }
 
 interface LightDraft {
@@ -402,6 +411,8 @@ interface LightDraft {
   penumbra?: number;
   members?: string[];
   area?: ResolvedFixtureLight['area'];
+  cookie?: 'oval' | 'wash';
+  cookieWash?: ResolvedFixtureLight['cookieWash'];
   /** CV2-20: what the SPOT's stored fields say (merge key, optic); never part of the resolved output. */
   look?: SpotLook;
 }
@@ -429,6 +440,11 @@ export function resolveFixtureLights(input: {
   fixtures: ReadonlyMap<string, FixtureDims>;
   defaults?: { color?: string; intensity?: number };
   budget: LightBudget;
+  /**
+   * CV2-20 20b: resolve a stored OVAL / WASH into its cookie light (aim, cone, gain, `cookie`). Off (the default) keeps the 20a behaviour:
+   * they draw as the bare spot. The editor turns it on once its renderer can draw cookies (`renderCapabilities.cookieOptics`).
+   */
+  cookieOptics?: boolean;
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
   const legacy = input.scene.lighting.fixtureItemId;
@@ -502,12 +518,44 @@ export function resolveFixtureLights(input: {
             look,
           },
         ];
-      // OVAL and WASH have no render before 20a2 / 20b: they draw as the bare spot (CLEAR) until then.
+      const beamDeg = effective.beam ?? 2 * legacyHalfAngleDeg(override?.angle);
+      // OVAL and WASH draw as the bare spot (CLEAR) unless the renderer can draw cookies (`cookieOptics`); a WASH out of reach of a wall
+      // falls back to CLEAR as well (the stored choice stays, so moving the spot back brings it back).
+      if (input.cookieOptics && (effective.optic === 'OVAL' || effective.optic === 'WASH')) {
+        if (effective.optic === 'OVAL') {
+          const optics = spotOptics({ beamDeg, optic: 'OVAL' });
+          const aim = ovalAim(candidate.position, placedItemRotationY(candidate.item, input.room.floorPolygon));
+          return [
+            {
+              ...base,
+              intensity: base.intensity * optics.gain,
+              angle: optics.angle,
+              ...(optics.penumbra === SPOT_PENUMBRA ? {} : { penumbra: optics.penumbra }),
+              target: aim.target,
+              cookie: 'oval' as const,
+              look,
+            },
+          ];
+        }
+        const wash: WashGeometry | null = washGeometry(input.room, candidate.item, candidate.position);
+        if (wash) {
+          const optics = spotOptics({ beamDeg, optic: 'WASH', wash: { halfAngleDeg: wash.halfAngleDeg } });
+          return [
+            {
+              ...base,
+              intensity: base.intensity * optics.gain,
+              angle: optics.angle,
+              penumbra: optics.penumbra,
+              target: wash.target,
+              cookie: 'wash' as const,
+              cookieWash: { distance: wash.distance, height: candidate.position[1], halfAngle: optics.angle },
+              look,
+            },
+          ];
+        }
+      }
       const drawn = effective.optic === 'OVAL' || effective.optic === 'WASH' ? undefined : effective.optic;
-      const optics = spotOptics({
-        beamDeg: effective.beam ?? 2 * legacyHalfAngleDeg(override?.angle),
-        optic: drawn ?? 'CLEAR',
-      });
+      const optics = spotOptics({ beamDeg, optic: drawn ?? 'CLEAR' });
       return [
         {
           ...base,
@@ -584,6 +632,8 @@ export function resolveFixtureLights(input: {
     ...(light.penumbra !== undefined ? { penumbra: light.penumbra } : {}),
     ...(light.members ? { members: light.members } : {}),
     ...(light.area ? { area: light.area } : {}),
+    ...(light.cookie ? { cookie: light.cookie } : {}),
+    ...(light.cookieWash ? { cookieWash: light.cookieWash } : {}),
   }));
 }
 

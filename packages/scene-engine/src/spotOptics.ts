@@ -37,6 +37,20 @@ export const FLUX_BOOST_MAX = 3;
 /** A CLEAR beam this narrow or narrower (full angle, degrees) gets the tighter edge. */
 export const CLEAR_TIGHT_BEAM_DEG = 40;
 
+/**
+ * The soft edge of a wash cone. 20b finding: with the 0.5 of spec 6.4 three's cone falloff already starts at half the angle, and the top of
+ * the wall (the edge ray of the cone, 42 degrees off the axis of a 45 degree cone) receives 9 % of the light (measured in the editor: the
+ * upper wall read 28 Lp against 98 at the middle). The cone edge is therefore nearly hard and the cookie softens the sides.
+ */
+export const WASH_PENUMBRA = 0.05;
+/**
+ * The soft edge of an oval cone ("cookie edge", spec 6.1): the cookie draws the pool's soft edge, so the cone's own falloff must not eat the
+ * ends of the long axis (measured in the editor with penumbra 0.25: the long semi-axis came out at 0.87 of nominal, the ratio at 1.64 instead of 2).
+ */
+export const OVAL_PENUMBRA = 0.05;
+/** A wash that has no cookie to spend (beyond `COOKIE_SLOTS`) falls back to the plain aimed cone of spec 14.3: penumbra 0.5, no gradient. */
+export const WASH_FALLBACK_PENUMBRA = 0.5;
+
 /** Light transmission of each optic (spec 6.1 "Gain T"). WASH's x2 lifts the lower wall; its cookie shapes the rest (20b). */
 export const OPTIC_TRANSMISSION: Readonly<Record<LightOptic, number>> = Object.freeze({
   CLEAR: 1,
@@ -90,12 +104,12 @@ export function spotOptics(input: SpotOpticsInput): SpotOptics {
       break;
     case 'OVAL':
       halfDeg = h;
-      penumbra = clearPenumbra;
+      penumbra = OVAL_PENUMBRA;
       cookie = 'oval';
       break;
     case 'WASH':
       halfDeg = clamp(input.wash?.halfAngleDeg ?? h, 30, 60);
-      penumbra = 0.5;
+      penumbra = WASH_PENUMBRA;
       cookie = 'wash';
       break;
     default:

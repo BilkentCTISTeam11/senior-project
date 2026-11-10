@@ -12,7 +12,7 @@ import {
   type FixtureDims,
   type ResolvedFixtureLight,
 } from './lighting';
-import { fluxBoost } from './spotOptics';
+import { fluxBoost, OVAL_PENUMBRA, WASH_PENUMBRA } from './spotOptics';
 
 const rad = (d: number) => (d * Math.PI) / 180;
 const room: RoomDocument = {
@@ -391,5 +391,88 @@ describe('mergeSpots with beam / optic (7, 14.6)', () => {
         .sort(),
     ).toEqual(['pa', 'pb']);
     expect(merged(pair({ beam: 45 }))).toBeUndefined();
+  });
+});
+
+describe('cookie optics resolved (CV2-20 20b, cookieOptics on)', () => {
+  const cookieScene = (entry: Record<string, unknown>, x: number, z = 2.5, productId = SLIM) =>
+    sceneOf(
+      [spot('a', x, z, productId)],
+      [{ itemId: 'a', on: true, intensity: 1, ...entry } as never],
+    );
+  const withCookies = (scene: SceneDocument, tier: 'desktop' | 'touch' = 'desktop') =>
+    resolveFixtureLights({
+      room,
+      scene,
+      fixtures,
+      defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
+      budget: lightBudget(tier),
+      cookieOptics: true,
+    });
+
+  it('with the option off (the default) OVAL and WASH stay the bare spot, so nothing changes for old callers', () => {
+    expect(resolve(cookieScene({ optic: 'OVAL' }, 4))).toEqual(
+      [legacyLook].map((l) => ({ ...l, position: [4, 2.645, 2.5], target: [4, 0, 2.5] })),
+    );
+    expect(resolve(cookieScene({ optic: 'WASH' }, 0.5))[0]!.cookie).toBeUndefined();
+  });
+
+  it('OVAL: a cookie light, the half-angle of its beam, 0.85 transmission, the target offset 1e-3 m perpendicular to the item yaw', () => {
+    const [light] = withCookies(cookieScene({ optic: 'OVAL', beam: 60 }, 4));
+    expect(light!.cookie).toBe('oval');
+    expect(light!.cookieWash).toBeUndefined();
+    expect(light!.penumbra).toBe(OVAL_PENUMBRA);
+    expect(light!.angle).toBeCloseTo(rad(30), 12);
+    expect(light!.intensity).toBeCloseTo(5.4 * 0.85 * fluxBoost(rad(30)), 10);
+    // Yaw 0: the long axis is local X, the target moves along -z by 1e-3 (the spike's sign).
+    expect(light!.target![0]).toBeCloseTo(4, 12);
+    expect(light!.target![1]).toBe(0);
+    expect(light!.target![2]).toBeCloseTo(2.5 - 1e-3, 12);
+  });
+
+  it('OVAL follows the item yaw', () => {
+    const scene = sceneOf(
+      [{ ...spot('a', 4, 2.5), rotationY: Math.PI / 2 }],
+      [{ itemId: 'a', on: true, intensity: 1, optic: 'OVAL' } as never],
+    );
+    const [light] = withCookies(scene);
+    expect(light!.target![0]).toBeCloseTo(4 - 1e-3, 12);
+    expect(light!.target![2]).toBeCloseTo(2.5, 12);
+  });
+
+  it('WASH within reach of a wall: aimed at the wall at half height, the wash half-angle, the near-hard wash edge, gain 2 x boost, with its texture inputs', () => {
+    const [light] = withCookies(cookieScene({ optic: 'WASH' }, 0.5));
+    expect(light!.cookie).toBe('wash');
+    expect(light!.target).toEqual([0, 2.645 / 2, 2.5]);
+    expect(light!.penumbra).toBe(WASH_PENUMBRA);
+    expect(light!.angle! * (180 / Math.PI)).toBeGreaterThan(40);
+    expect(light!.angle! * (180 / Math.PI)).toBeLessThan(46);
+    expect(light!.intensity).toBeCloseTo(5.4 * 2 * fluxBoost(light!.angle!), 10);
+    expect(light!.cookieWash).toEqual({ distance: 0.5, height: 2.645, halfAngle: light!.angle });
+  });
+
+  it('WASH out of reach of every wall draws as the bare spot and keeps no cookie (the stored choice stays)', () => {
+    const scene = cookieScene({ optic: 'WASH' }, 4);
+    const [light] = withCookies(scene);
+    expect(light!.cookie).toBeUndefined();
+    expect(light!.cookieWash).toBeUndefined();
+    expect(light!.target).toEqual([4, 0, 2.5]);
+    expect(scene.lighting.fixtures![0]!.optic).toBe('WASH');
+  });
+
+  it('a product that does not accept the optic gets no cookie (6.5)', () => {
+    expect(withCookies(cookieScene({ optic: 'OVAL' }, 4, 2.5, FREE))[0]!.cookie).toBeUndefined();
+  });
+
+  it('other lights never carry cookie fields, and OVAL / WASH still never merge and still rank 1.5', () => {
+    const lights = withCookies(
+      sceneOf(
+        [spot('centre', 4, 3), spot('far', 7.5, 5.5)],
+        [{ itemId: 'far', on: true, intensity: 1, optic: 'OVAL' } as never],
+      ),
+    );
+    expect(lights.map((l) => l.itemId)).toEqual(['far', 'centre']);
+    expect(lights[0]!.cookie).toBe('oval');
+    expect('cookie' in lights[1]!).toBe(false);
   });
 });

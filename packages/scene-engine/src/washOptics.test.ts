@@ -10,7 +10,7 @@ import {
   washGeometry,
   washOptics,
 } from './washOptics';
-import { fluxBoost, OPTIC_TRANSMISSION, spotOptics } from './spotOptics';
+import { fluxBoost, OPTIC_TRANSMISSION, spotOptics, WASH_PENUMBRA } from './spotOptics';
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const rect = (w: number, d: number): RoomDocument => ({
@@ -104,10 +104,10 @@ describe('wash eligibility (spec 6.4)', () => {
     expect(g.distance).toBeCloseTo(Math.hypot(0.3, 0.3), 12);
   });
 
-  it('washOptics wraps the geometry: cookie wash, penumbra 0.5, the geometry half-angle; null when not eligible', () => {
+  it('washOptics wraps the geometry: cookie wash, the near-hard wash edge, the geometry half-angle; null when not eligible', () => {
     const w = washOptics(room, ceiling, [0.5, 2.58, 2.5])!;
     expect(w.optics.cookie).toBe('wash');
-    expect(w.optics.penumbra).toBe(0.5);
+    expect(w.optics.penumbra).toBe(WASH_PENUMBRA);
     expect(deg(w.optics.angle)).toBeCloseTo(w.geometry.halfAngleDeg, 9);
     expect(washOptics(room, ceiling, [3, 2.58, 2.5])).toBeNull();
   });

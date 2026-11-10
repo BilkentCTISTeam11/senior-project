@@ -13,6 +13,8 @@ import {
   OPTIC_TRANSMISSION,
   spotOptics,
   storedLookKey,
+  OVAL_PENUMBRA,
+  WASH_PENUMBRA,
 } from './spotOptics';
 import { LIGHT_SPEC_BY_PRODUCT_ID } from './lightSpecs';
 import { SPOT_ASSET_BY_PRODUCT_ID } from './defaultSpotProduct';
@@ -86,6 +88,7 @@ describe('spotOptics (spec 6.1)', () => {
   it('OVAL and WASH carry their cookie; WASH takes the half-angle of the geometry clamped to 30..60', () => {
     const oval = spotOptics({ beamDeg: 60, optic: 'OVAL' });
     expect(oval.cookie).toBe('oval');
+    expect(oval.penumbra).toBe(OVAL_PENUMBRA); // the cookie draws the soft edge
     expect(deg(oval.angle)).toBeCloseTo(30, 9);
     expect(oval.gain).toBeCloseTo(0.85 * fluxBoost(rad(30)), 12);
     const wash = (halfAngleDeg?: number) =>
@@ -95,7 +98,7 @@ describe('spotOptics (spec 6.1)', () => {
         ...(halfAngleDeg === undefined ? {} : { wash: { halfAngleDeg } }),
       });
     expect(wash().cookie).toBe('wash');
-    expect(wash().penumbra).toBe(0.5);
+    expect(wash().penumbra).toBe(WASH_PENUMBRA);
     expect(deg(wash(45.2).angle)).toBeCloseTo(45.2, 9);
     expect(deg(wash(10).angle)).toBeCloseTo(30, 9);
     expect(deg(wash(89).angle)).toBeCloseTo(60, 9);

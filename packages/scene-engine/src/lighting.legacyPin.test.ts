@@ -91,7 +91,9 @@ const input = (
   scene: SceneDocument,
   fixtures: Map<string, FixtureDims>,
   tier: DeviceTier,
+  cookieOptics = false,
 ) => ({
+  ...(cookieOptics ? { cookieOptics } : {}),
   room,
   scene,
   fixtures,
@@ -168,7 +170,7 @@ describe('legacy pin: the P0 default-spot rooms', () => {
 });
 
 /** Synthetic legacy scenes (no `beam`, no `optic`) the P0 rooms do not reach. Deterministic; the golden stores their full output. */
-function goldenScenarios() {
+function goldenScenarios(cookieOptics = false) {
   const productIds = Object.keys(SPOT_ASSET_BY_PRODUCT_ID);
   const byAsset = (asset: string) =>
     Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, a]) => a === asset)![0];
@@ -192,7 +194,7 @@ function goldenScenarios() {
     fixtures: Map<string, FixtureDims>,
   ) => {
     for (const tier of ['desktop', 'touch'] as DeviceTier[]) {
-      const lights = resolveFixtureLights(input(room, scene, fixtures, tier));
+      const lights = resolveFixtureLights(input(room, scene, fixtures, tier, cookieOptics));
       out[`${name}/${tier}`] = { lights, lit: [...litIdsOf(lights)].sort() };
     }
   };
@@ -432,6 +434,10 @@ describe('legacy pin: golden full output', () => {
       writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
     }
     expect(actual).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf8')));
+  });
+
+  it('CV2-20 20b: turning the cookie render on changes nothing for scenes without an OVAL or WASH', () => {
+    expect(JSON.parse(JSON.stringify(goldenScenarios(true)))).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf8')));
   });
 
   it('no legacy light carries a field that did not exist before (cookie, optic, beam)', () => {
