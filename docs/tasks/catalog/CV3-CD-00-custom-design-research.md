@@ -185,3 +185,14 @@ type.
 - IKEA PAX planning pages (Singapore/Netherlands/Philippines help articles, read via search 2026-11-10)
 - Reform custom sizes: https://help.reformcph.com/en/knowledge/production-of-custom-sizes
 - Not found: Plusform, Kvik, Cubbit, Mycs, Hem, Nordic Knots configurator details; TL/m² workshop rates.
+
+## 6. Owner decisions (2026-11-10)
+- **Q1 order:** accepted — after the kitchen: wardrobe + TV unit + vestiyer ("Dolap sistemleri", class A, with sliding
+  doors; folds into CV3-09) → slatted wood panel (class B) → boiserie / wainscoting → bathroom vanity → small pieces.
+- **Q3 capability:** one CUSTOM_PRODUCTION capability with type tags (`capabilityKinds[]`: kitchen, storage,
+  wall-surface, door); quote requests match on the tag.
+- **Q9 price:** show a "Renoda tahmini, bağlayıcı değildir" range from Renoda reference rates for new types (rates
+  proposed by the orchestrator, approved by the owner, as for the kitchen); switch to vendor rate cards once 2–3 cover
+  the region.
+- **Q6 architect drawings:** stay in CV3-10, after the quote flow (CV3-07/08).
+- Q2 (sliding doors in CV3-09) follows from Q1. Q4, Q5, Q7, Q8, Q10 recommendations stand until a spec revisits them.
