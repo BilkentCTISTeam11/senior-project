@@ -1,9 +1,10 @@
-import { ArrowLeft, DoorOpen, Edit3, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, DoorOpen, Edit3, MoreHorizontal, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan, homeViewAngle } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, homeStairs, homeViewAngle, isDollhouseDrawable, polygonArea } from '@keyif/scene-engine';
+import { spaceToHome } from '@keyif/scene-schema';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -17,8 +18,12 @@ import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
-import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome } from '../rooms/homes.api';
-import { useUpdateRoom } from '../rooms/rooms.api';
+import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
+import {
+  levelsByElevation, mergeStageParams, parseStageParams, stageUp,
+  type OverviewHome, type OverviewState,
+} from '../rooms/overviewStage';
+import { useDesigns, useUpdateRoom } from '../rooms/rooms.api';
 import { useOpenRoom } from '../rooms/useOpenRoom';
 
 type Dialog = { kind: 'home' | 'level' | 'room'; name: string; roomId?: string } | null;
@@ -26,6 +31,36 @@ const TABS = 'home-levels';
 const VIEWS = 'home-view';
 // three.js and R3F load only when the 3D view is first opened (they stay out of the rooms chunk).
 const HomeDollhouse = lazy(() => import('../rooms/HomeDollhouse'));
+const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
+
+type View = 'overview' | 'plan' | '3d';
+
+/**
+ * The overview's home model for the page (ids, level elevations, room boxes and stair ends) without extruding any room: the page
+ * only needs it to read and write the stage in the URL, to name the parent stage and to list the stairs. The overview component
+ * builds its own, with exact boxes, for the camera.
+ */
+function pageOverviewHome(home: HomeDetail, viewAngle: number): OverviewHome {
+  const elevationOf = new Map(home.levels.map((l) => [l.id, l.elevation]));
+  const rooms = home.spaces.filter((s) => isDollhouseDrawable(s, home.levels)).map((s) => {
+    const elevation = elevationOf.get(s.levelId)!;
+    const points = s.room.floorPolygon.map((p) => spaceToHome(s, elevation, [p[0], p[1]]));
+    const y = elevation + s.elevation;
+    return {
+      spaceId: s.id,
+      levelId: s.levelId,
+      box: {
+        minX: Math.min(...points.map((p) => p.x)), maxX: Math.max(...points.map((p) => p.x)),
+        minZ: Math.min(...points.map((p) => p.z)), maxZ: Math.max(...points.map((p) => p.z)),
+        minY: y - 0.1, maxY: y + s.room.ceilingHeight,
+      },
+    };
+  });
+  const stairs = homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels))
+    .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null)
+    .map((s) => ({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId! }));
+  return { levels: home.levels.map((l) => ({ id: l.id, elevation: l.elevation })), rooms, stairs, viewAngle };
+}
 
 /** P3-3b: the web home page — level tabs, the 2D plan, the level's rooms and a panel for the selected room. */
 export function HomeDetailPage() {
@@ -40,7 +75,10 @@ export function HomeDetailPage() {
   const { open, dialog: openDialog, ready: designsReady } = useOpenRoom();
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<'plan' | '3d'>('plan');
+  const [pickedView, setPickedView] = useState<View | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const designs = useDesigns();
   /** P3-6h h2.1: "Sadece bu kat" — the 3D view draws the chosen level alone instead of it and the ones below. */
   const [onlyLevel, setOnlyLevel] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -91,6 +129,21 @@ export function HomeDetailPage() {
     [home, selectedSpace, levelId, plan],
   );
   const selectedRoom = selectedPlan?.rooms.find((r) => r.spaceId === selected && !r.invalid);
+
+  // P3-3e: the overview is the first tab and the default when the home has rooms to draw; its stage lives in the URL.
+  const overviewHome = useMemo(() => (home ? pageOverviewHome(home, viewAngle) : null), [home, viewAngle]);
+  const hasOverview = !!overviewHome && overviewHome.rooms.length > 0;
+  const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
+  const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
+  // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
+  // state (the `place` intent can arrive in it) are kept.
+  const goStage = useCallback((next: OverviewState) => {
+    if (!stage) return;
+    const same = next.stage === stage.stage && next.levelId === stage.levelId && next.spaceId === stage.spaceId;
+    if (same) return;
+    setMenuOpen(false);
+    setSearchParams(mergeStageParams(searchParams, next), { replace: stage.stage === 'room' && next.stage === 'room', state: location.state });
+  }, [stage, searchParams, setSearchParams, location.state]);
 
   // Moving focus to the panel when it opens keeps a keyboard user from tabbing through the whole plan and list.
   useEffect(() => { if (selectedRoom) panelRef.current?.focus(); }, [selectedRoom?.spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,16 +201,23 @@ export function HomeDetailPage() {
   };
 
   const tabItems = levels.map((l) => ({ id: l.id, label: l.name }));
+  const viewTabs = (
+    <Tabs
+      tabs={[
+        ...(hasOverview ? [{ id: 'overview', label: t('homes.overview.tab') }] : []),
+        { id: 'plan', label: t('homes.dollhouse.tabPlan') },
+        { id: '3d', label: t('homes.dollhouse.tab3d') },
+      ]}
+      value={view}
+      onChange={(next) => setPickedView(next as View)}
+      label={t('homes.dollhouse.views')}
+      idPrefix={VIEWS}
+      className="mb-3"
+    />
+  );
   const content = (
     <>
-      <Tabs
-        tabs={[{ id: 'plan', label: t('homes.dollhouse.tabPlan') }, { id: '3d', label: t('homes.dollhouse.tab3d') }]}
-        value={view}
-        onChange={(next) => setView(next as 'plan' | '3d')}
-        label={t('homes.dollhouse.views')}
-        idPrefix={VIEWS}
-        className="mb-3"
-      />
+      {viewTabs}
       <TabPanel idPrefix={VIEWS} id={view}>
         {view === 'plan' ? (
           <div ref={planRef}>
@@ -206,8 +266,33 @@ export function HomeDetailPage() {
     </>
   );
 
+  const overview = view === 'overview' && stage && overviewHome ? (
+    <OverviewTab
+      home={home}
+      overviewHome={overviewHome}
+      stage={stage}
+      goStage={goStage}
+      viewTabs={viewTabs}
+      viewAngle={viewAngle}
+      designs={designs.data}
+      designsReady={designs.isSuccess}
+      openReady={designsReady}
+      menuOpen={menuOpen}
+      setMenuOpen={setMenuOpen}
+      onDesign={open}
+      onRename={(roomId, name) => { setMenuOpen(false); openRename({ kind: 'room', name, roomId }); }}
+    />
+  ) : null;
+
   return (
-    <section className="space-y-4" onKeyDown={(event) => { if (event.key === 'Escape' && selected && !dialog && !stairEdit) closePanel(); }}>
+    <section
+      className="space-y-4"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        if (menuOpen && !dialog) setMenuOpen(false);
+        else if (selected && !dialog && !stairEdit) closePanel();
+      }}
+    >
       <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -237,53 +322,55 @@ export function HomeDetailPage() {
       )}
       {error === 'changed' && !dialog && <Alert tone="danger">{t('homes.changed')}</Alert>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0">
-          {levels.length >= 2 ? (
-            <>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <Tabs tabs={tabItems} value={levelId} onChange={(next) => { setPicked(next); setSelected(null); }} label={t('homes.plan.levels')} idPrefix={TABS} />
-                {view === '3d' && (
-                  <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-700">
-                    <input type="checkbox" role="switch" data-testid="home-only-level" checked={onlyLevel} className="size-4" onChange={(e) => setOnlyLevel(e.target.checked)} />
-                    {t('homes.dollhouse.onlyLevel')}
-                  </label>
-                )}
-              </div>
-              <TabPanel idPrefix={TABS} id={levelId}>{content}</TabPanel>
-            </>
-          ) : content}
-        </div>
-        <aside
-          ref={panelRef}
-          tabIndex={-1}
-          aria-label={t('homes.panel.label')}
-          data-testid="home-room-panel"
-          className="h-fit rounded-xl border border-ink-200 bg-ink-50 p-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 lg:sticky lg:top-4"
-        >
-          {selectedRoom && selectedSpace ? (
-            <>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="truncate text-base font-semibold">{selectedRoom.name}</h2>
-                  <p className="text-xs text-ink-500">{typeOf(selectedRoom)} · {t('homes.area', { area: fmtArea(selectedRoom.area) })}</p>
+      {overview ?? (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0">
+            {levels.length >= 2 ? (
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <Tabs tabs={tabItems} value={levelId} onChange={(next) => { setPicked(next); setSelected(null); }} label={t('homes.plan.levels')} idPrefix={TABS} />
+                  {view === '3d' && (
+                    <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-700">
+                      <input type="checkbox" role="switch" data-testid="home-only-level" checked={onlyLevel} className="size-4" onChange={(e) => setOnlyLevel(e.target.checked)} />
+                      {t('homes.dollhouse.onlyLevel')}
+                    </label>
+                  )}
                 </div>
-                <Button size="sm" variant="ghost" aria-label={t('homes.panel.close')} onClick={closePanel}><X className="size-4" aria-hidden /></Button>
-              </div>
-              <div className="mt-4 flex flex-col gap-2">
-                <Button size="sm" aria-disabled={!designsReady || undefined} onClick={() => open({ id: selectedSpace.room.id, name: selectedRoom.name })}>
-                  <DoorOpen className="size-4" aria-hidden />{t('homes.openInEditor')}
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => openRename({ kind: 'room', name: selectedRoom.name, roomId: selectedSpace.room.id })}>
-                  <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-ink-500">{t('homes.panel.empty')}</p>
-          )}
-        </aside>
-      </div>
+                <TabPanel idPrefix={TABS} id={levelId}>{content}</TabPanel>
+              </>
+            ) : content}
+          </div>
+          <aside
+            ref={panelRef}
+            tabIndex={-1}
+            aria-label={t('homes.panel.label')}
+            data-testid="home-room-panel"
+            className="h-fit rounded-xl border border-ink-200 bg-ink-50 p-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 lg:sticky lg:top-4"
+          >
+            {selectedRoom && selectedSpace ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-semibold">{selectedRoom.name}</h2>
+                    <p className="text-xs text-ink-500">{typeOf(selectedRoom)} · {t('homes.area', { area: fmtArea(selectedRoom.area) })}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" aria-label={t('homes.panel.close')} onClick={closePanel}><X className="size-4" aria-hidden /></Button>
+                </div>
+                <div className="mt-4 flex flex-col gap-2">
+                  <Button size="sm" aria-disabled={!designsReady || undefined} onClick={() => open({ id: selectedSpace.room.id, name: selectedRoom.name })}>
+                    <DoorOpen className="size-4" aria-hidden />{t('homes.openInEditor')}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => openRename({ kind: 'room', name: selectedRoom.name, roomId: selectedSpace.room.id })}>
+                    <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-ink-500">{t('homes.panel.empty')}</p>
+            )}
+          </aside>
+        </div>
+      )}
 
       {openDialog}
       {stairEdit && (
@@ -316,5 +403,158 @@ export function HomeDetailPage() {
         </div>
       )}
     </section>
+  );
+}
+
+interface OverviewTabProps {
+  home: HomeDetail;
+  overviewHome: OverviewHome;
+  stage: OverviewState;
+  goStage: (next: OverviewState) => void;
+  viewTabs: ReactNode;
+  viewAngle: number;
+  designs: { roomId: string; name: string; updatedAt: string }[] | undefined;
+  designsReady: boolean;
+  /** `useOpenRoom().ready`: the designs have loaded, so "no design yet" can be told from "not loaded". */
+  openReady: boolean;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
+  onDesign: (room: { id: string; name: string }) => void;
+  onRename: (roomId: string, name: string) => void;
+}
+
+/**
+ * P3-3e C7: the overview tab — the 3D overview (outside, level, room), the level list outside, the stair chip and the room strip on
+ * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
+ * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
+ */
+function OverviewTab({ home, overviewHome, stage, goStage, viewTabs, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+  const { t, i18n } = useTranslation();
+  const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+  const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
+  const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);
+  const up = stageUp(stage, overviewHome);
+  const drawable = new Set(overviewHome.rooms.map((r) => r.spaceId));
+  const levelRooms = level ? home.spaces.filter((s) => s.levelId === level.id && drawable.has(s.id)) : [];
+  const roomName = (s: HomeDetail['spaces'][number]) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`));
+  const space = stage.stage === 'room' ? home.spaces.find((s) => s.id === stage.spaceId) : undefined;
+  const latest = space ? [...(designs ?? [])].filter((d) => d.roomId === space.room.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
+  // The stairs of this level lead to another level: one chip per other level.
+  const stairTargets = level
+    ? [...new Set((overviewHome.stairs ?? []).flatMap((s) => (s.lowerLevelId === level.id ? [s.upperLevelId] : s.upperLevelId === level.id ? [s.lowerLevelId] : [])))]
+        .map((id) => levelOf(id))
+        .filter((l): l is HomeDetail['levels'][number] => !!l && overviewHome.rooms.some((r) => r.levelId === l.id))
+    : [];
+  const parent = stage.stage === 'room' ? level?.name ?? '' : t('homes.overview.outside');
+  const elevation = (l: { elevation: number }) => t('homes.overview.elevation', { value: fmt(l.elevation) });
+  const chip = 'inline-flex h-9 shrink-0 items-center rounded-full border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+
+  return (
+    <div className="min-w-0" data-testid="home-overview-tab">
+      {viewTabs}
+      <TabPanel idPrefix={VIEWS} id="overview">
+        <div className="mb-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+          {up && (
+            <Button size="sm" variant="ghost" data-testid="overview-back" onClick={() => goStage(up)}>
+              {t('homes.overview.back', { name: parent })}
+            </Button>
+          )}
+          {level && (
+            <p data-testid="overview-header" className="min-w-0 truncate text-sm font-semibold">
+              {level.name}
+              <span className="ml-2 text-xs font-normal text-ink-500">{elevation(level)}</span>
+            </p>
+          )}
+        </div>
+        <DollhouseBoundary>
+          <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
+            <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} />
+          </Suspense>
+        </DollhouseBoundary>
+
+        {stage.stage === 'out' && (
+          <section aria-labelledby="overview-levels-heading" className="mt-3" data-testid="overview-levels">
+            <h2 id="overview-levels-heading" className="text-sm font-semibold">{t('homes.overview.levels')}</h2>
+            <ul className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
+              {levelsByElevation(overviewHome)
+                .filter((l) => overviewHome.rooms.some((r) => r.levelId === l.id))
+                .map((l) => {
+                  const named = levelOf(l.id);
+                  return (
+                    <li key={l.id}>
+                      <button type="button" data-testid={`overview-level-${l.id}`} onClick={() => goStage({ stage: 'level', levelId: l.id, spaceId: null })} className="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600">
+                        <span className="min-w-0 truncate text-sm font-medium">{named?.name}</span>
+                        <span className="shrink-0 text-xs text-ink-500">{elevation(l)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          </section>
+        )}
+
+        {stage.stage === 'level' && level && (
+          <section className="mt-3 space-y-2" data-testid="overview-level-panel">
+            {stairTargets.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {stairTargets.map((target) => (
+                  <button key={target.id} type="button" data-testid="overview-stair-chip" className={chip} onClick={() => goStage({ stage: 'level', levelId: target.id, spaceId: null })}>
+                    {t('homes.overview.stairTo', { name: target.name })}
+                  </button>
+                ))}
+              </div>
+            )}
+            <h2 className="text-sm font-semibold">{t('homes.overview.levelRooms')}</h2>
+            <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-testid="overview-strip">
+              {levelRooms.map((s) => (
+                <li key={s.id}>
+                  <button type="button" className={chip} onClick={() => goStage({ stage: 'room', levelId: s.levelId, spaceId: s.id })}>{roomName(s)}</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {stage.stage === 'room' && space && (
+          <aside
+            aria-label={t('homes.overview.cardLabel')}
+            data-testid="overview-room-card"
+            className="mt-3 rounded-xl border border-ink-200 bg-white p-4 max-lg:sticky max-lg:bottom-2 max-lg:z-10 max-lg:shadow-lg"
+          >
+            <h2 data-testid="overview-room-name" className="truncate text-base font-semibold">{roomName(space)}</h2>
+            <p className="text-xs text-ink-500">
+              {space.roomType ? t(`roomType.${space.roomType}`) : t(`homes.kind.${space.kind}`)} · {t('homes.area', { area: fmt(polygonArea(space.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]))) })}
+            </p>
+            <p data-testid="overview-room-design" className="mt-1 min-h-5 text-sm text-ink-700">{designsReady ? latest?.name ?? t('homes.overview.noDesign') : ''}</p>
+            <div className="mt-3 flex gap-2">
+              <Button className="flex-1" data-testid="overview-design" aria-disabled={!openReady || undefined} onClick={() => onDesign({ id: space.room.id, name: roomName(space) })}>
+                <DoorOpen className="size-4" aria-hidden />{t('homes.overview.design')}
+              </Button>
+              <div className="relative">
+                <Button variant="secondary" aria-label={t('homes.overview.menu')} aria-haspopup="menu" aria-expanded={menuOpen} data-testid="overview-menu" onClick={() => setMenuOpen(!menuOpen)}>
+                  <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+                {menuOpen && (
+                  <div role="menu" className="absolute bottom-full right-0 z-20 mb-2 min-w-48 rounded-xl border border-ink-200 bg-white p-1 shadow-lg">
+                    <button type="button" role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600" onClick={() => onRename(space.room.id, roomName(space))}>
+                      <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            {levelRooms.length > 1 && (
+              <ul className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1" aria-label={t('homes.overview.levelRooms')} data-testid="overview-strip">
+                {levelRooms.filter((s) => s.id !== space.id).map((s) => (
+                  <li key={s.id}>
+                    <button type="button" className={chip} onClick={() => goStage({ stage: 'room', levelId: s.levelId, spaceId: s.id })}>{roomName(s)}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
+      </TabPanel>
+    </div>
   );
 }

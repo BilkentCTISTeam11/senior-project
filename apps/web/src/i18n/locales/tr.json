@@ -6470,6 +6470,24 @@
       "zoomOut": "Uzaklaştır",
       "reset": "Görünümü sıfırla",
       "onlyLevel": "Sadece bu kat"
+    },
+    "overview": {
+      "tab": "Genel bakış",
+      "label": "Ev genel bakışı",
+      "approx": "Yaklaşık, taramadan üretilmiştir",
+      "roofSchematic": "Çatı şematiktir",
+      "unplaced_one": "{{count}} oda henüz yerleştirilmedi",
+      "unplaced_other": "{{count}} oda henüz yerleştirilmedi",
+      "design": "Tasarla",
+      "menu": "Oda işlemleri",
+      "noDesign": "Henüz tasarım yok",
+      "stairTo": "Merdiven → {{name}}",
+      "back": "‹ {{name}}",
+      "outside": "Dış görünüm",
+      "elevation": "Kot {{value}} m",
+      "levels": "Katlar",
+      "levelRooms": "Bu kattaki odalar",
+      "cardLabel": "Seçili oda"
     }
   },
   "configurator": {

@@ -6476,6 +6476,24 @@
       "zoomOut": "Zoom out",
       "reset": "Reset view",
       "onlyLevel": "This floor only"
+    },
+    "overview": {
+      "tab": "Overview",
+      "label": "Home overview",
+      "approx": "Approximate, produced from the scan",
+      "roofSchematic": "The roof is schematic",
+      "unplaced_one": "{{count}} room is not placed yet",
+      "unplaced_other": "{{count}} rooms are not placed yet",
+      "design": "Design",
+      "menu": "Room actions",
+      "noDesign": "No design yet",
+      "stairTo": "Stairs → {{name}}",
+      "back": "‹ {{name}}",
+      "outside": "Outside",
+      "elevation": "Elevation {{value}} m",
+      "levels": "Levels",
+      "levelRooms": "Rooms on this level",
+      "cardLabel": "Selected room"
     }
   },
   "configurator": {

@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   error: undefined as unknown,
   pending: false,
   designsOk: true,
-  designs: [] as { id: string; roomId: string; updatedAt: string }[],
+  designs: [] as { id: string; roomId: string; updatedAt: string; name?: string }[],
   renameHome: undefined as unknown,
   renameLevel: undefined as unknown,
   updateRoom: undefined as unknown,
@@ -47,6 +47,14 @@ vi.mock('../rooms/HomeDollhouse', () => {
     ),
   };
 });
+vi.mock('../rooms/HomeOverview', () => ({
+  default: ({ state, onStateChange, viewAngle }: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; viewAngle?: number }) => (
+    <div data-testid="overview" data-stage={state.stage} data-level={state.levelId ?? ''} data-room={state.spaceId ?? ''} data-angle={String(viewAngle ?? '')}>
+      <button type="button" onClick={() => onStateChange({ stage: 'level', levelId: 'l2', spaceId: null })}>tap-level-l2</button>
+      <button type="button" onClick={() => onStateChange({ stage: 'room', levelId: 'l1', spaceId: 's-b' })}>tap-room-b</button>
+    </div>
+  ),
+}));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const square = [[0, 0], [4, 0], [4, 3], [0, 3]];
@@ -64,7 +72,8 @@ const twoLevels = () => ({
 });
 const oneLevel = () => ({ ...twoLevels(), levels: [level('l1', 'Ground', 0)], spaces: [space('s-a', 'l1', 'Salon')], connections: [] });
 
-async function render(search = '') {
+/** The page opens on the overview; the older tests are about the plan and the classic 3D view, so they start on the Plan tab. */
+async function render(search = '', { overview = false } = {}) {
   const router = createMemoryRouter(
     [
       { path: '/homes/:id', element: <HomeDetailPage /> },
@@ -79,6 +88,7 @@ async function render(search = '') {
   const root = createRoot(element);
   const client = new QueryClient();
   await act(async () => { root.render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>); });
+  if (!overview) await act(async () => { [...element.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent === 'homes.dollhouse.tabPlan')?.click(); });
   return { element, router, client, done: () => { act(() => root.unmount()); element.remove(); } };
 }
 const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
@@ -373,7 +383,7 @@ it('returns focus to the trigger when a rename dialog is cancelled and clears a 
   done();
 });
 
-it('shows the plan first and loads the 3D view only when its tab is opened', async () => {
+it('loads the 3D view only when its tab is opened (the plan tab chosen first)', async () => {
   state.dollhouseLoaded = false;
   const view = await render();
   expect(view.element.querySelector('[data-testid="dollhouse"]')).toBeNull();
@@ -511,5 +521,191 @@ it('a row action opens the editor on that stair', async () => {
   await click(view.element.querySelector('[data-testid="stair-edit-c-a"]'));
   expect(document.querySelector('[data-testid="stair-editor"]')).toBeTruthy();
   expect(document.querySelector('[data-testid="stair-delete"]')).toBeTruthy();
+  view.done();
+});
+
+// -- P3-3e: the overview tab ----------------------------------------------------------------------------------------------
+
+const search = (router: { state: { location: { search: string } } }) => new URLSearchParams(router.state.location.search);
+const overviewOf = (el: Element) => el.querySelector<HTMLElement>('[data-testid="overview"]');
+const tabsOf = (el: Element) => [...el.querySelectorAll('[role="tablist"][aria-label="homes.dollhouse.views"] [role="tab"]')];
+
+it('opens on the overview, the first tab, when the home has rooms to draw: no side panel, no plan', async () => {
+  const view = await render('', { overview: true });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const tabs = tabsOf(view.element);
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['homes.overview.tab', 'homes.dollhouse.tabPlan', 'homes.dollhouse.tab3d']);
+  expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+  expect(overviewOf(view.element)?.getAttribute('data-stage')).toBe('out'); // two levels with rooms: starts outside
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')).toBeNull();
+  expect(view.element.querySelector('[data-testid="home-plan"]')).toBeNull();
+  expect(overviewOf(view.element)?.getAttribute('data-angle')).not.toBe('');
+  // The plan and the classic 3D view are still one tab away, with their panel.
+  await click(tabs[1]!);
+  expect(room(view.element, 's-a')).not.toBeNull();
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')).not.toBeNull();
+  expect(overviewOf(view.element)).toBeNull();
+  view.done();
+});
+
+it('a home without a placed room has no overview tab and opens on the plan', async () => {
+  state.home = { ...twoLevels(), spaces: [space('s-free', 'l1', 'Floating', { placed: false })] };
+  const view = await render('', { overview: true });
+  expect(tabsOf(view.element).map((tab) => tab.textContent)).toEqual(['homes.dollhouse.tabPlan', 'homes.dollhouse.tab3d']);
+  expect(tabsOf(view.element)[0]!.getAttribute('aria-selected')).toBe('true');
+  view.done();
+});
+
+it('reads the stage from the URL: level, room (which names its level) and a stale id falls back to the start', async () => {
+  const cases: [string, string, string, string][] = [
+    ['?stage=level&level=l2', 'level', 'l2', ''],
+    ['?stage=room&room=s-b', 'room', 'l1', 's-b'],
+    ['?stage=room&room=s-bad', 'out', '', ''],
+    ['?stage=level&level=gone', 'out', '', ''],
+    ['?stage=nonsense', 'out', '', ''],
+  ];
+  for (const [query, stage, levelId, roomId] of cases) {
+    const view = await render(query, { overview: true });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const box = overviewOf(view.element)!;
+    expect([box.getAttribute('data-stage'), box.getAttribute('data-level'), box.getAttribute('data-room')]).toEqual([stage, levelId, roomId]);
+    view.done();
+  }
+});
+
+it('writes a stage change to the URL as a new history entry, keeps the other params and the router state', async () => {
+  const view = await render('?place=p-1', { overview: true });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  await click(button(view.element, 'tap-level-l2'));
+  expect(search(view.router).get('stage')).toBe('level');
+  expect(search(view.router).get('level')).toBe('l2');
+  expect(search(view.router).get('place')).toBe('p-1');
+  expect(view.router.state.historyAction).toBe('PUSH');
+  expect(overviewOf(view.element)?.getAttribute('data-level')).toBe('l2');
+  // Browser back goes one stage up.
+  await act(async () => { await view.router.navigate(-1); });
+  expect(search(view.router).get('stage')).toBeNull();
+  expect(overviewOf(view.element)?.getAttribute('data-stage')).toBe('out');
+  view.done();
+});
+
+it('lists the levels outside in elevation order; a tap goes to that level', async () => {
+  const view = await render('', { overview: true });
+  const list = view.element.querySelector('[data-testid="overview-levels"]')!;
+  expect([...list.querySelectorAll('li button')].map((b) => b.textContent)).toEqual(['Ground' + 'homes.overview.elevation', 'First' + 'homes.overview.elevation']);
+  await click(list.querySelector('[data-testid="overview-level-l2"]'));
+  expect(search(view.router).get('stage')).toBe('level');
+  expect(search(view.router).get('level')).toBe('l2');
+  expect(view.element.querySelector('[data-testid="overview-header"]')?.textContent).toContain('First');
+  expect(view.element.querySelector('[data-testid="overview-levels"]')).toBeNull();
+  view.done();
+});
+
+it('the back control goes one stage up (room -> level -> outside) and is absent at the top', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const back = () => view.element.querySelector('[data-testid="overview-back"]');
+  await click(back());
+  expect([search(view.router).get('stage'), search(view.router).get('level'), search(view.router).get('room')]).toEqual(['level', 'l1', null]);
+  expect(view.router.state.historyAction).toBe('PUSH');
+  await click(back());
+  expect([search(view.router).get('stage'), search(view.router).get('level')]).toEqual(['out', null]);
+  expect(back()).toBeNull();
+  view.done();
+  // A one-level home starts on its level: there is no stage above it.
+  state.home = oneLevel();
+  const one = await render('', { overview: true });
+  expect(overviewOf(one.element)?.getAttribute('data-stage')).toBe('room'); // one room: the room stage
+  expect(one.element.querySelector('[data-testid="overview-back"]')).toBeNull();
+  one.done();
+});
+
+it('the room card shows the room, its latest design or "no design yet", and Tasarla opens the editor on the latest design', async () => {
+  state.designs = [{ id: 'd-old', roomId: 'room-s-a', updatedAt: '2026-10-01T00:00:00Z', name: 'Old' }, { id: 'd-new', roomId: 'room-s-a', updatedAt: '2026-11-01T00:00:00Z', name: 'My design' }];
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const card = view.element.querySelector('[data-testid="overview-room-card"]')!;
+  expect(card.querySelector('[data-testid="overview-room-name"]')?.textContent).toBe('Salon');
+  expect(card.textContent).toContain('homes.area');
+  expect(card.querySelector('[data-testid="overview-room-design"]')?.textContent).toBe('My design');
+  expect(view.element.querySelector('[data-testid="home-room-panel"]')).toBeNull();
+  await click(card.querySelector('[data-testid="overview-design"]'));
+  expect(view.router.state.location.pathname).toBe('/editor/d-new');
+  view.done();
+});
+
+it('Tasarla on a room without a design asks for the design name first, then creates it (and QUOTA_EXCEEDED goes to the plans page)', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  expect(view.element.querySelector('[data-testid="overview-room-design"]')?.textContent).toBe('homes.overview.noDesign');
+  await click(view.element.querySelector('[data-testid="overview-design"]'));
+  const dialog = view.element.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector<HTMLInputElement>('input')!.value).toBe('Salon');
+  await click(button(dialog, 'common.save'));
+  expect(state.createDesign).toHaveBeenCalledWith({ roomId: 'room-s-a', name: 'Salon' });
+  expect(view.router.state.location.pathname).toBe('/editor/d-new');
+  view.done();
+  state.createDesign = vi.fn().mockRejectedValue(new ApiError({ statusCode: 402, code: 'QUOTA_EXCEEDED', message: 'x' }));
+  const second = await render('?stage=room&room=s-a', { overview: true });
+  await click(second.element.querySelector('[data-testid="overview-design"]'));
+  await click(button(second.element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(second.router.state.location.pathname).toBe('/plans');
+  second.done();
+});
+
+it('does not open a room before the designs have loaded', async () => {
+  state.designsOk = false;
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  expect(view.element.querySelector('[data-testid="overview-room-design"]')?.textContent).toBe('');
+  const design = view.element.querySelector('[data-testid="overview-design"]')!;
+  expect(design.getAttribute('aria-disabled')).toBe('true');
+  await click(design);
+  expect(view.element.querySelector('[role="dialog"]')).toBeNull();
+  view.done();
+});
+
+it('the strip lists the level\'s other rooms; a chip switches the room and replaces the history entry', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const strip = view.element.querySelector('[data-testid="overview-strip"]')!;
+  expect([...strip.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Bad']); // not the room itself, nor the invalid or unplaced ones
+  await click(strip.querySelector('button'));
+  expect([search(view.router).get('stage'), search(view.router).get('room')]).toEqual(['room', 's-b']);
+  expect(view.router.state.historyAction).toBe('REPLACE');
+  expect(view.element.querySelector('[data-testid="overview-room-name"]')?.textContent).toBe('Bad');
+  expect(overviewOf(view.element)?.getAttribute('data-room')).toBe('s-b');
+  // A tap on a room in the 3D view does the same (replace) from the room stage.
+  await click(button(view.element, 'tap-room-b'));
+  expect(view.router.state.historyAction).toBe('REPLACE');
+  view.done();
+});
+
+it('the "..." menu offers the room rename, which uses the room update', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  expect(view.element.querySelector('[role="menu"]')).toBeNull();
+  await click(view.element.querySelector('[data-testid="overview-menu"]'));
+  await click(view.element.querySelector('[role="menu"] [role="menuitem"]'));
+  expect(view.element.querySelector('[role="menu"]')).toBeNull();
+  await type(view.element.querySelector<HTMLInputElement>('[role="dialog"] input')!, 'Lounge');
+  await click(button(view.element.querySelector('[role="dialog"]')!, 'common.save'));
+  expect(state.updateRoom).toHaveBeenCalledWith({ id: 'room-s-a', input: { name: 'Lounge' } });
+  view.done();
+});
+
+it('the level stage has a stair chip to the other level of the stair', async () => {
+  state.home = { ...twoLevels(), connections: [stairRow('c-a', stairParams)] };
+  const view = await render('?stage=level&level=l1', { overview: true });
+  const chip = view.element.querySelector('[data-testid="overview-stair-chip"]');
+  expect(chip?.textContent).toBe('homes.overview.stairTo');
+  await click(chip);
+  expect([search(view.router).get('stage'), search(view.router).get('level')]).toEqual(['level', 'l2']);
+  expect(view.router.state.historyAction).toBe('PUSH');
+  // The upper level has the chip back down; the room stage has none.
+  expect(view.element.querySelector('[data-testid="overview-stair-chip"]')).not.toBeNull();
+  view.done();
+});
+
+it('the room card fits a phone: one column, no horizontal overflow classes on the page, the strip scrolls on its own', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const card = view.element.querySelector('[data-testid="overview-room-card"]')!;
+  expect(card.className).toContain('max-lg:sticky');
+  expect(card.querySelector('[data-testid="overview-strip"]')?.className).toContain('overflow-x-auto');
+  expect(view.element.querySelector('[data-testid="home-overview-tab"]')?.className).toContain('min-w-0');
   view.done();
 });

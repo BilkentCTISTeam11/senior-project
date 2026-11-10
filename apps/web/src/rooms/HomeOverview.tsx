@@ -1,0 +1,783 @@
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { MoreHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
+import {
+  bakeHomeLevels, homeDollhouseRooms, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
+  type ColoredMeshData, type DollhouseRoomGeometry, type MeshData,
+} from '@keyif/scene-engine';
+import { Button } from '../components/ui/Button';
+import { toGeometry } from '../lib/meshGeometry';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
+import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
+import type { HomeDetail } from './homes.api';
+import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
+import {
+  lerpStageTarget, moveDuration, overviewHomeFrom, stageTarget,
+  type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
+} from './overviewStage';
+
+/**
+ * P3-3e C6: the home overview (outside -> level -> room) as one three.js view. Controlled: `state` says where it is, a tap on a
+ * level or room calls `onStateChange` and the parent decides (the page keeps the stage in the URL, the embed in component
+ * state). The stage model (`overviewStage.ts`) says what every stage looks like; this file draws it and moves between stages with
+ * one animation driver. Lazy-loaded by its parents so three.js stays out of the rooms chunk. Spec: P3-3e section 8.2.
+ */
+const BACKGROUND = '#f7f4ef'; // ink-50: the page behind the canvas; dimmed levels fade towards it.
+const STAIR = '#bdb9b0';
+const CAP = '#cfcbc3';
+const FACADE = '#dcdad5';
+const WINDOW = '#4b5a66';
+const DOOR = '#2b3640';
+const GROUND = '#e4e1d9';
+const GHOST = '#8fb0d6';
+/** A press that moved less than this many pixels is a tap (the dollhouse's floor pick uses the same). */
+const TAP_DELTA = 4;
+const OPEN_ORBIT: OrbitLimits = { minPolar: 0, maxPolar: Math.PI, baseAzimuth: 0, minDistance: 0, maxDistance: Infinity };
+
+export interface HomeOverviewProps {
+  home: HomeDetail;
+  state: OverviewState;
+  onStateChange: (next: OverviewState) => void;
+  /** When set, the room stage shows a small bar with **Tasarla** (the embed uses it; the web page draws its own card). */
+  onDesign?: (spaceId: string) => void;
+  /** The "..." button of that bar. */
+  onMenu?: (spaceId: string) => void;
+  /** Fill the parent's height (embed view) instead of the fixed page height. */
+  fill?: boolean;
+  /** `homeViewAngle`: the default view looks at the home corner-on. */
+  viewAngle?: number;
+}
+
+// -- Geometry and materials -------------------------------------------------------------------------------------------------
+
+type ClosingKind = 'cap' | 'facade' | 'window' | 'door';
+interface LevelVisual {
+  id: string;
+  walls: BufferGeometry | null;
+  slabs: BufferGeometry | null;
+  closing: { kind: ClosingKind; geo: BufferGeometry }[];
+  outdoor: BufferGeometry | null;
+}
+interface Visuals {
+  levels: Map<string, LevelVisual>;
+  ground: BufferGeometry | null;
+  unplaced: number;
+  all: BufferGeometry[];
+}
+type LevelMaterials = Record<'walls' | 'slabs' | ClosingKind, MeshStandardMaterial>;
+
+const plain = (m: MeshData): BufferGeometry | null => (m.indices.length > 0 ? toGeometry(m) : null);
+
+/** The baked mesh with its vertex colours (sRGB hex values, as `HOME_BAKE_COLORS`) turned into the linear working space. */
+function coloured(m: ColoredMeshData): BufferGeometry | null {
+  const g = plain(m);
+  if (!g) return null;
+  const linear = new Float32Array(m.colors.length);
+  const c = new Color();
+  for (let i = 0; i + 2 < m.colors.length; i += 3) {
+    c.setRGB(m.colors[i]!, m.colors[i + 1]!, m.colors[i + 2]!, SRGBColorSpace);
+    linear[i] = c.r;
+    linear[i + 1] = c.g;
+    linear[i + 2] = c.b;
+  }
+  g.setAttribute('color', new BufferAttribute(linear, 3));
+  return g;
+}
+
+function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]): Visuals {
+  const all: BufferGeometry[] = [];
+  const keep = (g: BufferGeometry | null): BufferGeometry | null => {
+    if (g) all.push(g);
+    return g;
+  };
+  const levels = new Map<string, LevelVisual>();
+  const visual = (id: string): LevelVisual => {
+    let v = levels.get(id);
+    if (!v) levels.set(id, (v = { id, walls: null, slabs: null, closing: [], outdoor: null }));
+    return v;
+  };
+  for (const b of bakeHomeLevels(rooms)) {
+    const v = visual(b.levelId);
+    v.walls = keep(coloured(b.walls));
+    v.slabs = keep(coloured(b.slabs));
+  }
+  const shell = homeShellMeshes(home);
+  for (const l of shell.levels) {
+    const v = visual(l.levelId);
+    const parts: [ClosingKind, MeshData][] = [['cap', l.cap], ['facade', l.gapSides], ['facade', l.topUps], ['window', l.windows], ['door', l.doors]];
+    for (const [kind, mesh] of parts) {
+      const geo = keep(plain(mesh));
+      if (geo) v.closing.push({ kind, geo });
+    }
+    v.outdoor = keep(plain(l.outdoor));
+  }
+  return { levels, ground: keep(shell.ground ? plain(shell.ground) : null), unplaced: shell.unplaced, all };
+}
+
+function levelMaterials(): LevelMaterials {
+  const make = (color: string, extra: { vertexColors?: boolean; offset?: boolean; noClip?: boolean } = {}) => {
+    const m = new MeshStandardMaterial({
+      color, side: DoubleSide, vertexColors: extra.vertexColors ?? false,
+      polygonOffset: extra.offset ?? false, polygonOffsetFactor: extra.offset ? 1 : 0, polygonOffsetUnits: extra.offset ? 1 : 0,
+    });
+    if (extra.noClip) m.userData.noClip = true;
+    return m;
+  };
+  // The closing parts (caps, gap faces, windows) sit above the level's own band: they are never clipped to it.
+  return {
+    walls: make('#ffffff', { vertexColors: true }),
+    slabs: make('#ffffff', { vertexColors: true, offset: true }),
+    cap: make(CAP, { noClip: true }),
+    facade: make(FACADE, { noClip: true }),
+    window: make(WINDOW, { noClip: true }),
+    door: make(DOOR, { noClip: true }),
+  };
+}
+
+// -- Looks: how a level's materials follow the stage target ------------------------------------------------------------------
+
+interface Look {
+  dim: number;
+  alpha: number;
+  planes: Plane[] | null;
+  order: number;
+  /** 0..1: how much of the level's closing shell (cap, gap faces, windows, doors) is shown. */
+  closing: number;
+}
+
+const combineDim = (a: number, b: number) => 1 - (1 - a) * (1 - b);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/**
+ * Applies a level's dim (colour towards the background, through the emissive term), alpha (a level sliding away: translucent,
+ * no depth write, drawn in level order) and clip band to every material under `root`. Materials keep their own colour in
+ * `userData.base`, so the dim is idempotent.
+ */
+function look(root: Object3D, o: Look): void {
+  if (typeof root.traverse !== 'function') return;
+  root.traverse((node) => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh) return;
+    const m = mesh.material as MeshStandardMaterial | MeshStandardMaterial[];
+    if (!m || Array.isArray(m) || !m.color) return;
+    const closing = mesh.userData?.closing === true;
+    if (closing) mesh.visible = o.closing > 0.001;
+    const alpha = o.alpha * (closing ? o.closing : 1);
+    const base = ((m.userData.base as Color | undefined) ?? (m.userData.base = m.color.clone())) as Color;
+    m.color.copy(base).multiplyScalar(1 - o.dim);
+    m.emissive.set(BACKGROUND).multiplyScalar(o.dim);
+    const translucent = alpha < 0.999;
+    m.opacity = alpha;
+    m.transparent = translucent;
+    m.depthWrite = !translucent;
+    mesh.renderOrder = translucent ? o.order : 0;
+    m.clippingPlanes = m.userData.noClip ? null : o.planes;
+  });
+}
+
+/** The closing shell of a level: shown for the levels below the chosen one (and everywhere in the out stage), not for it or above. */
+function shellShown(tg: StageTarget, id: string): number {
+  if (tg.capsOn) return 1;
+  const chosen = tg.state.levelId;
+  if (!chosen) return 0;
+  return tg.levelOrder.indexOf(id) < tg.levelOrder.indexOf(chosen) ? 1 : 0;
+}
+
+// -- Scene ------------------------------------------------------------------------------------------------------------------
+
+interface StairVisual {
+  id: string;
+  lowerLevelId: string;
+  upperLevelId: string;
+  main: BufferGeometry | null;
+  upper: BufferGeometry | null;
+  /** The hall rooms the stair connects, drawn as a translucent floor when the level they are on has slid away. */
+  ghosts: { spaceId: string; geo: BufferGeometry; transform: DollhouseRoomGeometry['transform'] }[];
+}
+
+interface LabelData {
+  id: string;
+  name: string;
+  area: number;
+  areaText: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface SceneProps {
+  target: StageTarget;
+  reduced: boolean;
+  bounds: ReturnType<typeof homeDollhouseRooms>['bounds'];
+  levelIds: string[];
+  visuals: Visuals;
+  mats: Map<string, LevelMaterials>;
+  groundMat: MeshStandardMaterial;
+  stairMat: MeshStandardMaterial;
+  ghostMat: MeshStandardMaterial;
+  stairs: StairVisual[];
+  /** The level whose rooms are drawn one by one (cut-away walls, floor picking); null: every level is baked. */
+  renderLevel: string | null;
+  renderRooms: DollhouseRoomGeometry[];
+  geos: Map<string, RoomGeos>;
+  labels: LabelData[];
+  labelEls: MutableRefObject<Map<string, HTMLElement>>;
+  overlayRef: RefObject<HTMLDivElement | null>;
+  scaleRef: RefObject<HTMLDivElement | null>;
+  onPickLevel: (levelId: string) => void;
+  onPickRoom: (spaceId: string) => void;
+  /** The drawn level the camera was held on while leaving for the out stage can be swapped for the baked one now. */
+  onRelease: () => void;
+}
+
+interface Anim {
+  from: StageTarget;
+  to: StageTarget;
+  start: number | null;
+  dur: number;
+  released: boolean;
+}
+
+type PickEvent = { delta?: number; stopPropagation: () => void };
+
+function Scene(props: SceneProps) {
+  const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const size = useThree((s) => s.size);
+  const controls = useRef<ElementRef<typeof OrbitControls>>(null);
+  const objects = useRef(new Map<string, Object3D>());
+  const registry = useRef<Registry>(new Map());
+  const previousWalls = useRef(new Map<string, boolean[]>());
+  const current = useRef<StageTarget>(props.target);
+  const shellFrom = useRef<{ from: StageTarget; to: StageTarget; e: number }>({ from: props.target, to: props.target, e: 1 });
+  const anim = useRef<Anim | null>(null);
+  const raf = useRef<number | null>(null);
+  // The newest props, for the callbacks the animation frames and the controls keep calling.
+  const live = useRef(props);
+  const sizeRef = useRef(size);
+  useLayoutEffect(() => {
+    live.current = props;
+    sizeRef.current = size;
+  });
+
+  const reg = useCallback((key: string) => (node: Object3D | null) => {
+    if (node) objects.current.set(key, node);
+    else objects.current.delete(key);
+  }, []);
+
+  const actualFrame = useCallback((): CameraFrame => {
+    const t = controls.current?.target;
+    return {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: t ? [t.x, t.y, t.z] : current.current.frame.target,
+    };
+  }, [camera]);
+
+  const applyCamera = useCallback((frame: CameraFrame) => {
+    camera.position.set(...frame.position);
+    controls.current?.target.set(...frame.target);
+    controls.current?.update();
+    camera.lookAt(...frame.target);
+  }, [camera]);
+
+  const applyOrbit = useCallback((o: OrbitLimits) => {
+    const c = controls.current;
+    if (!c) return;
+    c.minPolarAngle = o.minPolar;
+    c.maxPolarAngle = o.maxPolar;
+    c.minAzimuthAngle = o.azimuthRange ? o.baseAzimuth + o.azimuthRange[0] : -Infinity;
+    c.maxAzimuthAngle = o.azimuthRange ? o.baseAzimuth + o.azimuthRange[1] : Infinity;
+    c.minDistance = o.minDistance;
+    c.maxDistance = o.maxDistance;
+    c.update();
+  }, []);
+
+  /** Walls by camera angle for the drawn level (the stage says `all` for the outside: none are hidden). */
+  const applyVisibility = useCallback(() => {
+    const all = current.current.wallMode === 'all';
+    for (const room of live.current.renderRooms) {
+      const next = all ? room.walls.map(() => true) : roomWallVisibility(room, camera.position, previousWalls.current.get(room.spaceId) ?? []);
+      previousWalls.current.set(room.spaceId, next);
+      next.forEach((visible, index) => registry.current.get(`${room.spaceId}:${index}`)?.forEach((o) => { o.visible = visible; }));
+    }
+  }, [camera]);
+
+  /** Label positions (screen space, overlapping ones of smaller rooms hidden) and the scale bar, from the camera. */
+  const syncOverlay = useCallback(() => {
+    const l = live.current;
+    const { width, height } = sizeRef.current ?? { width: 0, height: 0 };
+    camera.updateMatrixWorld();
+    if (l.labels.length > 0 && width > 0 && height > 0) {
+      const v = new Vector3();
+      const boxes: LabelBox[] = [];
+      const at = new Map<string, [number, number]>();
+      for (const label of l.labels) {
+        v.set(label.x, label.y, label.z).project(camera);
+        if (v.z < -1 || v.z > 1) continue;
+        const px = (v.x * 0.5 + 0.5) * width;
+        const py = (-v.y * 0.5 + 0.5) * height;
+        at.set(label.id, [px, py]);
+        boxes.push({ id: label.id, x: px, y: py, ...labelSize(Math.max(label.name.length, label.areaText.length)), weight: label.area });
+      }
+      const keep = visibleLabelIds(boxes);
+      for (const label of l.labels) {
+        const el = l.labelEls.current.get(label.id);
+        const p = at.get(label.id);
+        if (!el) continue;
+        if (p && keep.has(label.id)) {
+          el.style.visibility = 'visible';
+          el.style.transform = `translate(${p[0]}px, ${p[1]}px) translate(-50%, -50%)`;
+        } else el.style.visibility = 'hidden';
+      }
+    }
+    const el = l.scaleRef.current;
+    if (el) {
+      // Metres to pixels at the orbit target, along the screen's horizontal: exact there, foreshortened in depth (it is a perspective view).
+      const target = controls.current?.target;
+      const distance = target ? camera.position.distanceTo(target) : NaN;
+      const bar = scaleBar(pixelsPerMetre(distance, (camera as PerspectiveCamera).fov ?? FOV, height));
+      const text = el.firstElementChild as HTMLElement | null;
+      const line = el.lastElementChild as HTMLElement | null;
+      el.style.visibility = bar ? 'visible' : 'hidden';
+      if (bar && text && line && text !== line) {
+        text.textContent = `${bar.metres} m`;
+        line.style.width = `${Math.round(bar.px)}px`;
+      }
+    }
+  }, [camera]);
+
+  const setOverlayOpacity = useCallback((opacity: '0' | '1') => {
+    const el = live.current.overlayRef.current;
+    if (el) el.style.opacity = opacity;
+  }, []);
+
+  /** Sets every level group, material, stair and ghost to `tg`; the closing shell follows `shellFrom` (its own fade). */
+  const applyLook = useCallback((tg: StageTarget) => {
+    current.current = tg;
+    const l = live.current;
+    const { from, to, e } = shellFrom.current;
+    tg.levelOrder.forEach((id, index) => {
+      const s = tg.levels[id];
+      if (!s) return;
+      const shown = s.visible && s.alpha > 0.001;
+      const group = objects.current.get(`level:${id}`);
+      if (group) {
+        group.visible = shown;
+        if (group.position) group.position.y = s.offsetY;
+      }
+      if (!shown) return;
+      const planes = s.clipBand ? [new Plane(new Vector3(0, 1, 0), -s.clipBand[0]), new Plane(new Vector3(0, -1, 0), s.clipBand[1])] : null;
+      const base: Look = { dim: s.dim, alpha: s.alpha, planes, order: index + 1, closing: mix(shellShown(from, id), shellShown(to, id), e) };
+      for (const part of ['baked', 'shell']) {
+        const o = objects.current.get(`${part}:${id}`);
+        if (o) look(o, base);
+      }
+      for (const room of l.renderRooms) {
+        if (room.levelId !== id) continue;
+        const o = objects.current.get(`room:${room.spaceId}`);
+        if (o) look(o, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0) });
+      }
+    });
+    const levelShown = (id: string) => {
+      const s = tg.levels[id];
+      return !!s && s.visible && s.alpha > 0.001;
+    };
+    for (const stair of l.stairs) {
+      const st = tg.stairs.find((x) => x.connectionId === stair.id);
+      const drawn = !!st?.drawn;
+      const main = objects.current.get(`stair-main:${stair.id}`);
+      const upper = objects.current.get(`stair-upper:${stair.id}`);
+      if (main) main.visible = drawn && levelShown(stair.lowerLevelId);
+      if (upper) upper.visible = drawn && levelShown(stair.upperLevelId);
+      for (const g of stair.ghosts) {
+        const o = objects.current.get(`ghost:${stair.id}:${g.spaceId}`);
+        if (o) o.visible = drawn && st?.ghostSpaceId === g.spaceId;
+      }
+    }
+    invalidate();
+  }, [invalidate]);
+
+  const stopMove = useCallback(() => {
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+    raf.current = null;
+    anim.current = null;
+  }, []);
+
+  /** The end of a stage change (or an instant one): exact values, the stage's orbit limits, labels back. */
+  const settle = useCallback((to: StageTarget, camera_?: CameraFrame) => {
+    stopMove();
+    shellFrom.current = { from: to, to, e: 1 };
+    applyCamera(camera_ ?? to.frame);
+    applyLook(to);
+    applyOrbit(to.orbit);
+    applyVisibility();
+    setOverlayOpacity('1');
+    syncOverlay();
+    invalidate();
+    live.current.onRelease();
+  }, [stopMove, applyCamera, applyLook, applyOrbit, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
+
+  const startMove = useCallback((to: StageTarget, dur: number) => {
+    stopMove();
+    const from: StageTarget = { ...current.current, frame: actualFrame() };
+    const a: Anim = { from, to, start: null, dur, released: false };
+    anim.current = a;
+    applyOrbit(OPEN_ORBIT);
+    setOverlayOpacity('0');
+    shellFrom.current = { from, to, e: 0 };
+    applyLook(from);
+    const step = (now: number) => {
+      if (anim.current !== a) return;
+      a.start ??= now;
+      const t = Math.min(1, (now - a.start) / a.dur);
+      const e = easeInOut(t);
+      if (t >= 1) {
+        settle(to);
+        return;
+      }
+      const tg = lerpStageTarget(from, to, e);
+      shellFrom.current = { from, to, e };
+      applyCamera(tg.frame);
+      applyLook(tg);
+      applyVisibility();
+      syncOverlay();
+      if (!a.released && to.state.stage === 'out' && t >= 0.5) {
+        a.released = true;
+        live.current.onRelease();
+      }
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+  }, [stopMove, actualFrame, applyOrbit, setOverlayOpacity, applyLook, applyCamera, applyVisibility, syncOverlay, settle]);
+
+  // Rooms, labels or stairs re-rendered (a level became the drawn one): their materials get the current look at once.
+  useLayoutEffect(() => {
+    applyLook(current.current);
+    applyVisibility();
+    syncOverlay();
+  }, [props.renderLevel, props.renderRooms, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
+
+  // A new stage target: frame it at once on mount, jump under reduced motion, otherwise move. A target for the same stage (the home
+  // reloaded) keeps the camera where the user left it.
+  const mounted = useRef(false);
+  const lastState = useRef<OverviewState>(props.target.state);
+  useLayoutEffect(() => {
+    const to = props.target;
+    const prev = lastState.current;
+    lastState.current = to.state;
+    if (!mounted.current) {
+      mounted.current = true;
+      settle(to);
+      return;
+    }
+    const dur = moveDuration(prev, to.state, live.current.reduced);
+    const unchanged = prev.stage === to.state.stage && prev.levelId === to.state.levelId && prev.spaceId === to.state.spaceId;
+    if (unchanged) settle(to, actualFrame());
+    else if (dur === 0) settle(to);
+    else startMove(to, dur);
+  }, [props.target]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => stopMove, [stopMove]);
+
+  // A drag during a move ends the move where the camera is; the other values jump to their end.
+  const onStart = useCallback(() => {
+    const a = anim.current;
+    if (a) settle(a.to, actualFrame());
+  }, [settle, actualFrame]);
+
+  const onChange = useCallback(() => {
+    const target = controls.current?.target;
+    if (target && !anim.current) {
+      const [x, y, z] = clampTarget([target.x, target.y, target.z], live.current.bounds, 1);
+      if (x !== target.x || y !== target.y || z !== target.z) {
+        camera.position.set(camera.position.x + x - target.x, camera.position.y + y - target.y, camera.position.z + z - target.z);
+        target.set(x, y, z);
+      }
+    }
+    applyVisibility();
+    syncOverlay();
+    invalidate();
+  }, [camera, applyVisibility, syncOverlay, invalidate]);
+
+  // Picks: ignored while a move runs, and only what the stage's target says is pickable.
+  const canPick = (kind: 'levels' | 'rooms') => !anim.current && current.current.pickable.includes(kind);
+  const levelClick = (id: string) => (e: PickEvent) => {
+    const s = current.current.levels[id];
+    if (!canPick('levels') || !s || !s.visible || s.alpha < 0.5 || (e.delta ?? 0) > TAP_DELTA) return;
+    e.stopPropagation();
+    live.current.onPickLevel(id);
+  };
+  const roomPick = useCallback((spaceId: string) => {
+    if (!anim.current && current.current.pickable.includes('rooms')) live.current.onPickRoom(spaceId);
+  }, []);
+
+  const p = props;
+  return (
+    <>
+      <ambientLight intensity={0.9} />
+      <directionalLight position={[6, 10, 4]} intensity={1.6} />
+      <directionalLight position={[-5, 6, -6]} intensity={0.6} />
+      <OrbitControls
+        ref={controls}
+        makeDefault
+        enablePan
+        screenSpacePanning
+        touches={{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
+        enableDamping={!p.reduced}
+        onChange={onChange}
+        onStart={onStart}
+      />
+      {p.visuals.ground && <mesh name="home-ground" geometry={p.visuals.ground} material={p.groundMat} />}
+      {p.levelIds.map((id) => {
+        const v = p.visuals.levels.get(id);
+        const mats = p.mats.get(id);
+        const drawn = p.renderLevel === id;
+        if (!mats) return null;
+        return (
+          <group key={id} name={`level-${id}`} ref={reg(`level:${id}`)}>
+            {v && !drawn && (
+              <group ref={reg(`baked:${id}`)}>
+                {v.walls && <mesh name={`level-walls-${id}`} geometry={v.walls} material={mats.walls} onClick={levelClick(id)} />}
+                {v.slabs && <mesh name={`level-slabs-${id}`} geometry={v.slabs} material={mats.slabs} onClick={levelClick(id)} />}
+              </group>
+            )}
+            {v && (
+              <group ref={reg(`shell:${id}`)}>
+                {v.closing.map((c, i) => <mesh key={i} name={`level-${c.kind}-${id}`} geometry={c.geo} material={mats[c.kind]} userData={{ closing: true }} onClick={levelClick(id)} />)}
+                {v.outdoor && <mesh name={`level-outdoor-${id}`} geometry={v.outdoor} material={mats.cap} onClick={levelClick(id)} />}
+              </group>
+            )}
+            {drawn && p.renderRooms.map((room) => {
+              const g = p.geos.get(room.spaceId);
+              return g ? (
+                <group key={room.spaceId} name={`room-${room.spaceId}`} ref={reg(`room:${room.spaceId}`)}>
+                  <RoomMesh room={room} geos={g} selected={false} highlight={null} onSelect={roomPick} registry={registry} />
+                </group>
+              ) : null;
+            })}
+          </group>
+        );
+      })}
+      {p.stairs.map((s) => (
+        <group key={s.id} name={`stair-${s.id}`}>
+          {s.main && <group ref={reg(`stair-main:${s.id}`)}><mesh name={`stair-main-${s.id}`} geometry={s.main} material={p.stairMat} /></group>}
+          {s.upper && <group ref={reg(`stair-upper:${s.id}`)}><mesh name={`stair-upper-${s.id}`} geometry={s.upper} material={p.stairMat} /></group>}
+          {s.ghosts.map((g) => (
+            <group key={g.spaceId} name={`stair-ghost-${s.id}-${g.spaceId}`} ref={reg(`ghost:${s.id}:${g.spaceId}`)} position={[g.transform.x, g.transform.y, g.transform.z]} rotation={[0, g.transform.rotationY, 0]}>
+              <mesh geometry={g.geo} material={p.ghostMat} />
+            </group>
+          ))}
+        </group>
+      ))}
+    </>
+  );
+}
+
+// -- Component --------------------------------------------------------------------------------------------------------------
+
+export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, fill = false, viewAngle = 0 }: HomeOverviewProps) {
+  const { t, i18n } = useTranslation();
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [failed, setFailed] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const scaleRef = useRef<HTMLDivElement>(null);
+  const labelEls = useRef(new Map<string, HTMLElement>());
+
+  // Rooms are extruded once per saved version of the home; the stairs (and the floor cuts) follow.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const roomsCtx = useMemo(() => homeDollhouseRooms(home), [home.updatedAt]);
+  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx), [home, roomsCtx]);
+
+  const overview = useMemo<OverviewHome>(() => {
+    const derived = new Map(homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels)).map((s) => [s.connectionId, s]));
+    const stairs: OverviewStair[] = dollhouse.stairs.map((s) => {
+      const d = derived.get(s.connectionId);
+      return { connectionId: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, ...(d?.lowerSpaceId ? { lowerSpaceId: d.lowerSpaceId } : {}), ...(d?.upperSpaceId ? { upperSpaceId: d.upperSpaceId } : {}) };
+    });
+    return overviewHomeFrom(dollhouse.rooms, home.levels, stairs, viewAngle);
+  }, [home, dollhouse, viewAngle]);
+
+  const target = useMemo(
+    () => stageTarget(state.stage, overview, state.levelId, state.spaceId),
+    [overview, state.stage, state.levelId, state.spaceId],
+  );
+
+  // The baked levels and the closing shell (one set per saved version of the home), their materials and the stair meshes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const visuals = useMemo(() => buildVisuals(home, dollhouse.rooms), [roomsCtx, dollhouse]);
+  useEffect(() => () => { for (const g of visuals.all) g.dispose(); }, [visuals]);
+  const levelIds = target.levelOrder;
+  const mats = useMemo(() => {
+    const map = new Map<string, LevelMaterials>();
+    for (const id of levelIds) map.set(id, levelMaterials());
+    return map;
+  }, [levelIds]);
+  useEffect(() => () => { for (const set of mats.values()) for (const m of Object.values(set)) m.dispose(); }, [mats]);
+  const fixed = useMemo(() => ({
+    ground: new MeshStandardMaterial({ color: GROUND, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    stair: new MeshStandardMaterial({ color: STAIR, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    ghost: new MeshStandardMaterial({ color: GHOST, side: DoubleSide, transparent: true, opacity: 0.28, depthWrite: false }),
+  }), []);
+  useEffect(() => () => { fixed.ground.dispose(); fixed.stair.dispose(); fixed.ghost.dispose(); }, [fixed]);
+
+  const stairVisuals = useMemo(() => {
+    const geos: BufferGeometry[] = [];
+    const own = (m: MeshData | undefined): BufferGeometry | null => {
+      const g = m ? plain(m) : null;
+      if (g) geos.push(g);
+      return g;
+    };
+    const roomOf = new Map(dollhouse.rooms.map((r) => [r.spaceId, r]));
+    const list: StairVisual[] = dollhouse.stairs.map((s) => {
+      const info = overview.stairs?.find((x) => x.connectionId === s.connectionId);
+      const ghosts: StairVisual['ghosts'] = [];
+      for (const spaceId of [info?.lowerSpaceId, info?.upperSpaceId]) {
+        const room = spaceId ? roomOf.get(spaceId) : undefined;
+        const geo = room ? own(room.parts.floor) : null;
+        if (room && geo) ghosts.push({ spaceId: room.spaceId, geo, transform: room.transform });
+      }
+      return { id: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: own(s.mesh), upper: own(s.meshUpper), ghosts };
+    });
+    return { list, geos };
+  }, [dollhouse, overview]);
+  useEffect(() => () => { for (const g of stairVisuals.geos) g.dispose(); }, [stairVisuals]);
+
+  // The drawn level: the chosen one. When the stage goes out, the camera is still on it for the first half of the move.
+  const levelNow = target.state.levelId;
+  const [seenLevel, setSeenLevel] = useState(levelNow);
+  const [hold, setHold] = useState<string | null>(null);
+  if (levelNow !== seenLevel) {
+    setSeenLevel(levelNow);
+    setHold(levelNow === null && seenLevel !== null && !reduced ? seenLevel : null);
+  }
+  const renderLevel = levelNow ?? hold;
+  const onRelease = useCallback(() => setHold(null), []);
+  const renderRooms = useMemo(() => (renderLevel ? dollhouse.rooms.filter((r) => r.levelId === renderLevel) : []), [dollhouse, renderLevel]);
+  const geos = useMemo(() => new Map(renderRooms.map((r) => [r.spaceId, buildGeos(r)])), [renderRooms]);
+  useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
+
+  // Labels (level and room stages): the room's name (else its type) and net floor area at the room's label point.
+  const fmtArea = useCallback((n: number) => new Intl.NumberFormat(i18n?.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n), [i18n?.resolvedLanguage]);
+  const labels = useMemo<LabelData[]>(() => {
+    const levelId = target.state.levelId;
+    if (target.state.stage === 'out' || !levelId) return [];
+    const floorY = new Map(dollhouse.rooms.map((r) => [r.spaceId, r.transform.y]));
+    return homePlan(home, levelId).rooms
+      .filter((r) => r.placed && !r.invalid && r.labelPoint && floorY.has(r.spaceId))
+      .map((r) => ({
+        id: r.spaceId,
+        name: r.name.trim() || (r.roomType ? t(`roomType.${r.roomType}`) : t(`homes.kind.${r.kind}`)),
+        area: r.area,
+        areaText: t('homes.area', { area: fmtArea(r.area) }),
+        x: r.labelPoint![0],
+        y: floorY.get(r.spaceId)! + 0.05,
+        z: r.labelPoint![1],
+      }));
+  }, [home, dollhouse, target.state.stage, target.state.levelId, t, fmtArea]);
+
+  const onPickLevel = useCallback((levelId: string) => onStateChange({ stage: 'level', levelId, spaceId: null }), [onStateChange]);
+  const onPickRoom = useCallback((spaceId: string) => {
+    const room = overview.rooms.find((r) => r.spaceId === spaceId);
+    if (room) onStateChange({ stage: 'room', levelId: room.levelId, spaceId });
+  }, [overview, onStateChange]);
+  const onError = useCallback(() => setFailed(true), []);
+  const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: target.frame.position }));
+
+  if (failed) {
+    return <div role="alert" data-testid="home-overview-error" className="grid h-64 place-items-center rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-700">{t('homes.dollhouse.unavailable')}</div>;
+  }
+  if (overview.rooms.length === 0) {
+    return <p className="rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
+  }
+  const stage = target.state.stage;
+  const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
+  return (
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
+      <div
+        role="group"
+        aria-label={t('homes.overview.label')}
+        data-testid="home-overview"
+        data-stage={stage}
+        className={fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
+      >
+        <WebglBoundary onError={onError}>
+          <Canvas
+            frameloop="demand"
+            dpr={[1, 1.5]}
+            camera={initialCamera}
+            onCreated={({ gl }) => {
+              gl.localClippingEnabled = true;
+              gl.domElement.addEventListener('webglcontextlost', onError, { once: true });
+            }}
+          >
+            <Scene
+              target={target}
+              reduced={reduced}
+              bounds={roomsCtx.bounds}
+              levelIds={levelIds}
+              visuals={visuals}
+              mats={mats}
+              groundMat={fixed.ground}
+              stairMat={fixed.stair}
+              ghostMat={fixed.ghost}
+              stairs={stairVisuals.list}
+              renderLevel={renderLevel}
+              renderRooms={renderRooms}
+              geos={geos}
+              labels={labels}
+              labelEls={labelEls}
+              overlayRef={overlayRef}
+              scaleRef={scaleRef}
+              onPickLevel={onPickLevel}
+              onPickRoom={onPickRoom}
+              onRelease={onRelease}
+            />
+          </Canvas>
+        </WebglBoundary>
+        <div ref={overlayRef} aria-hidden data-testid="overview-labels" className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150">
+          {labels.map((l) => (
+            <div
+              key={l.id}
+              ref={(el) => { if (el) labelEls.current.set(l.id, el); else labelEls.current.delete(l.id); }}
+              data-testid="overview-label"
+              data-space-id={l.id}
+              className="invisible absolute left-0 top-0 max-w-[9rem] rounded-md bg-white/80 px-1.5 py-0.5 text-center text-[11px] leading-tight text-ink-950 shadow-sm"
+            >
+              <span className="block truncate font-medium">{l.name}</span>
+              <span className="block text-ink-700">{l.areaText}</span>
+            </div>
+          ))}
+        </div>
+        <div className="pointer-events-none absolute left-3 top-3 max-w-[60%] space-y-1 text-[11px] leading-snug text-ink-700">
+          {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}
+          {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.roofSchematic')}</p>}
+          <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
+        </div>
+        {stage !== 'out' && (
+          <div ref={scaleRef} data-testid="overview-scale" aria-hidden className="pointer-events-none invisible absolute right-3 top-3 flex flex-col items-end gap-0.5 text-[11px] text-ink-700">
+            <span />
+            <div className="h-1.5 border-x border-b border-ink-700" />
+          </div>
+        )}
+        {stage === 'room' && target.state.spaceId && onDesign && (
+          <div data-testid="overview-room-bar" className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-xl bg-white p-3 shadow-lg">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{focused?.name}</p>
+              {focused && <p className="text-xs text-ink-500">{focused.areaText}</p>}
+            </div>
+            <Button size="sm" onClick={() => onDesign(target.state.spaceId!)}>{t('homes.overview.design')}</Button>
+            {onMenu && (
+              <Button size="sm" variant="secondary" aria-label={t('homes.overview.menu')} onClick={() => onMenu(target.state.spaceId!)}>
+                <MoreHorizontal className="size-4" aria-hidden />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

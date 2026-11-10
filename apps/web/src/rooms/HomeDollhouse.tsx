@@ -28,7 +28,7 @@ const STEP = 1.25;
 /** The camera azimuth is reported at most this often while the user orbits. */
 export const AZIMUTH_THROTTLE_MS = 100;
 
-interface RoomGeos {
+export interface RoomGeos {
   floor: BufferGeometry;
   floorEdge: BufferGeometry;
   floorBottom: BufferGeometry;
@@ -45,7 +45,7 @@ interface RoomGeos {
 
 const filled = (m: MeshData) => m.indices.length > 0;
 
-function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
+export function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
   const all: BufferGeometry[] = [];
   const make = (m: MeshData) => {
     const g = toGeometry(m);
@@ -86,7 +86,7 @@ function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
   };
 }
 
-type Registry = Map<string, Set<Object3D>>;
+export type Registry = Map<string, Set<Object3D>>;
 
 // Floor-type surfaces are pushed back a little so coincident slab faces do not z-fight.
 const Mat = ({ color, offset = false }: { color: string; offset?: boolean }) => (
@@ -107,7 +107,7 @@ function WallGroup({ id, name, registry, children }: { id: string; name: string;
   return <group ref={ref} name={name}>{children}</group>;
 }
 
-const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight, onSelect, registry }: {
+export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight, onSelect, registry }: {
   room: DollhouseRoomGeometry;
   geos: RoomGeos;
   selected: boolean;
@@ -424,7 +424,7 @@ function Scene({ rooms, stairs, stairGeos, geos, frame, viewAngle, bounds, selec
   );
 }
 
-class WebglBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+export class WebglBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
