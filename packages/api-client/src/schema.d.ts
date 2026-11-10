@@ -5773,7 +5773,7 @@ export interface components {
             /** @description Opening id in room A: openings[] or structureOpenings[] */
             openingAId?: string | null;
             openingBId?: string | null;
-            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height */
+            /** @description Kind-specific: STAIR takes StairParams (scene-schema, P3-6; version 1, 2 or 3, v2 adds landing/well/railings per P3-6e, v3 is only for the radial types SPIRAL and HELICAL and needs `radial` (P3-6f); invalid → 422 STAIR_PARAMS with the field path), every other kind none. Serialised size over 4096 bytes → 400 CONNECTION_INVALID (largest valid STRAIGHT stair: 40 steps with full-precision floats plus full railings, measured 3642 bytes; a U stair with every L/U field is under 1 kB). STAIR takes no openingAId/openingBId (400); the spaces are stored lower → A / upper → B by floor height. P3-6k: the lower space must be a STAIR_HALL or hold a captured stair (422 STAIR_ROOM_NOT_ELIGIBLE, details.spaceId); a stair whose footprint overlaps another STAIR of the home → 409 STAIR_OVERLAP (details.otherId) */
             params?: {
                 [key: string]: unknown;
             } | null;
@@ -6455,6 +6455,8 @@ export interface components {
         HomeSpaceRoomResponse: {
             ceilingHeight: number;
             floorPolygon: number[][];
+            /** @description RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in */
+            hasCapturedStairs: boolean;
             id: string;
             /** @description True when the stored room document could not be read; geometry and openings are then empty */
             invalid: boolean;
@@ -6465,6 +6467,21 @@ export interface components {
             /** @description Raised floor areas (rectangles); empty when none or unreadable */
             raisedAreas: {
                 [key: string]: unknown;
+            }[];
+            /** @description P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable */
+            stairObjects: {
+                /** @example structure.stairs */
+                category: string;
+                depth: number;
+                height: number;
+                position: {
+                    x: number;
+                    /** @description Bottom of the box above the room floor */
+                    y: number;
+                    z: number;
+                };
+                rotationY: number;
+                width: number;
             }[];
             structureOpenings: {
                 [key: string]: unknown;
@@ -8212,7 +8229,7 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2). Omit to keep. */
+            /** @description STAIR only: replaces the StairParams (null clears them); invalid → 422 STAIR_PARAMS; over 4096 bytes → 400 CONNECTION_INVALID; params of an older version than the stored one →  409 STAIR_VERSION_DOWNGRADE (except a switch from SPIRAL/HELICAL to a linear type at version 2); 422 STAIR_ROOM_NOT_ELIGIBLE and 409 STAIR_OVERLAP as on create (checked on every PATCH, so an existing overlapping or ineligible stair must be fixed to be saved). Omit to keep. */
             params?: {
                 [key: string]: unknown;
             } | null;
