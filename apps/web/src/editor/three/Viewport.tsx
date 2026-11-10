@@ -23,6 +23,7 @@ import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 
 /**
@@ -146,6 +147,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />

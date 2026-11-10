@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { isMultiTouchGesture, resetTouchGestureForTests, watchTouchGesture } from './touchGesture';
+import { isMultiTouchGesture, isTouchDown, onSecondFinger, resetTouchGestureForTests, watchTouchGesture } from './touchGesture';
 
 /** A plain event target standing in for the window; jsdom has no PointerEvent, so the events carry its fields. */
 function target() {
@@ -47,5 +47,27 @@ describe('touch gesture tracking (CV3-03c phone test)', () => {
     fire('pointerup', 3);
     fire('pointerdown', 4, 'touch', true);
     expect(isMultiTouchGesture()).toBe(false);
+  });
+
+  it('tells the second-finger listeners about every further finger, never the first, never a mouse (task 65, B3)', () => {
+    const t = new EventTarget();
+    const heard: number[] = [];
+    const stop = onSecondFinger((e) => heard.push(e.pointerId), t as unknown as Window);
+    const fire = (type: string, pointerId: number, pointerType = 'touch', isPrimary = false) =>
+      t.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType, isPrimary }));
+    fire('pointerdown', 1, 'touch', true);
+    expect(isTouchDown(1)).toBe(true);
+    fire('pointerdown', 9, 'mouse', true);
+    expect(heard).toEqual([]);
+    fire('pointerdown', 2);
+    fire('pointerdown', 3);
+    expect(heard).toEqual([2, 3]);
+    fire('pointerup', 2);
+    expect(isTouchDown(2)).toBe(false);
+    // A new gesture starts over; unsubscribed listeners hear nothing.
+    fire('pointerdown', 4, 'touch', true);
+    stop();
+    fire('pointerdown', 5);
+    expect(heard).toEqual([2, 3]);
   });
 });
