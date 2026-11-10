@@ -679,6 +679,7 @@
       "editor": {
         "limitMin": "En az {{value}}",
         "limitMax": "En çok {{value}}",
+        "invalidValue": "Geçersiz değer",
         "typeHint": "Değeri yazmak için seçin",
         "titleNew": "Merdiven ekle",
         "titleEdit": "Merdiveni düzenle",

@@ -128,7 +128,12 @@ export function Stepper({ id, label, value, display, onDec, onInc, invalid, disa
               <output ref={outputRef} role="spinbutton" aria-valuenow={value} aria-valuetext={display} aria-valuemin={min} aria-valuemax={max} aria-readonly={typable ? undefined : 'true'} aria-live="off"
                 tabIndex={typable ? 0 : undefined} data-testid={typable ? `stair-${id}-value` : undefined} title={typable ? t('homes.stairs.editor.typeHint', { defaultValue: 'Değeri yazmak için tıklayın' }) : undefined}
                 className={cn('min-w-16 text-center text-sm font-medium tabular-nums', typable && 'cursor-text rounded-lg px-2 py-3 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600', invalid && 'text-danger-700')} aria-invalid={invalid || undefined}
-                onClick={open} onKeyDown={(e) => { if (typable && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}>{display}</output>
+                onClick={open} onKeyDown={(e) => {
+                  if (!typable) return;
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+                  else if (e.key === 'ArrowUp' && !(max !== undefined && value >= max - 1e-9)) { e.preventDefault(); e.stopPropagation(); stepWith(onInc)(); }
+                  else if (e.key === 'ArrowDown' && !(min !== undefined && value <= min + 1e-9)) { e.preventDefault(); e.stopPropagation(); stepWith(onDec)(); }
+                }}>{display}</output>
             )}
             <button type="button" className={btn} disabled={disabled || (max !== undefined && value >= max - 1e-9)} aria-label={t('homes.stairs.editor.increase', { label })} onClick={stepWith(onInc)}><Plus className="size-4" aria-hidden /></button>
           </span>
@@ -140,7 +145,8 @@ export function Stepper({ id, label, value, display, onDec, onInc, invalid, disa
           </button>
         )}
       </div>
-      {limit && <p role="status" data-testid={`stair-${id}-limit`} className="mt-1 text-right text-xs text-ink-500">{limit}</p>}
+      {/* Always in the DOM (empty until a limit applies): a live region that appears together with its text is not announced. */}
+      <p role="status" aria-live="polite" data-testid={limit ? `stair-${id}-limit` : undefined} className={cn('text-right text-xs text-ink-500', limit && 'mt-1')}>{limit}</p>
       {help && h.open && <p id={h.popId} role="note" data-testid={`stair-help-text-${id}`} className="mt-1 rounded-lg bg-white px-3 py-2 text-xs text-ink-700 shadow-sm ring-1 ring-ink-200">{t(`homes.stairs.editor.help.${help}`)}</p>}
     </div>
   );

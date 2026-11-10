@@ -19,6 +19,12 @@ jest.mock('../ui/Toast', () => ({ ...jest.requireActual('../ui/Toast'), toast: {
 jest.mock('../rooms/pinnedPlan', () => ({ usePinnedPlan: () => ({ pinned: true, showPanel: true, maxWidth: 400 }) }));
 jest.mock('../rooms/HomeFloorPlan', () => ({ HomeFloorPlan: () => null }));
 jest.mock('../panel/PanelWebView', () => ({ PanelWebView: () => null }));
+// Counts the scan computations of the editor (the engine function itself still runs).
+let mockScanCalls = 0;
+jest.mock('@keyif/scene-engine', () => {
+  const actual = jest.requireActual('@keyif/scene-engine');
+  return { ...actual, stairScanFor: (...args: unknown[]) => { mockScanCalls += 1; return actual.stairScanFor(...args); } };
+});
 
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}><SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider></QueryClientProvider>;
@@ -127,5 +133,17 @@ describe('Taramadaki merdivene oturt', () => {
     expect(screen.getByTestId('stair-scan-none').props.children).toEqual(expect.stringContaining('Taramadaki merdiven tanınmadı'));
     expect(screen.getByTestId('stair-scan-apply').props.accessibilityState?.disabled === true || screen.getByTestId('stair-scan-apply').props.disabled === true).toBe(true);
     expect(screen.queryByTestId('stair-scan-applied')).toBeNull();
+  });
+
+  it('the suggestion is computed once for the two rooms: draft changes (steppers, typed values) do not recompute it', async () => {
+    mockScanCalls = 0;
+    const screen = await open(scannedHome(L_BOXES));
+    expect(mockScanCalls).toBeGreaterThan(0);
+    const after = mockScanCalls;
+    await press(screen, 'stair-width-inc');
+    await press(screen, 'stair-riserCount-inc');
+    await press(screen, 'stair-rotate');
+    await press(screen, 'stair-scan-apply');
+    expect(mockScanCalls).toBe(after);
   });
 });

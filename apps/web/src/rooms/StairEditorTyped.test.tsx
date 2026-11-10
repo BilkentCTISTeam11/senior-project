@@ -186,3 +186,29 @@ it('the top header scrolls with the panel (it is inside the scroll area), so the
   expect(scroller.contains(el.querySelector('#stair-editor-title'))).toBe(true);
   expect(el.querySelector('#stair-editor-title')!.closest('.sticky, .fixed')).toBe(scroller);
 });
+
+it('ArrowUp / ArrowDown on the value step like + / − (stopping at the limits)', async () => {
+  await mount(stored);
+  const out = q('stair-width-value')!;
+  await key(out, 'ArrowUp');
+  expect(shown('width')).toBe(`${CM}|95`);
+  await key(out, 'ArrowDown');
+  await key(out, 'ArrowDown');
+  expect(shown('width')).toBe(`${CM}|85`);
+  await typeValue('width', '20');
+  expect(shown('width')).toBe(`${CM}|50`);
+  await key(q('stair-width-value')!, 'ArrowDown');
+  expect(shown('width')).toBe(`${CM}|50`);
+});
+
+it('the limit line is a polite live region that is in the DOM before its text is set, and is empty again after a button press', async () => {
+  await mount(stored);
+  const region = q('stair-stepper-width')!.parentElement!.parentElement!.querySelector<HTMLElement>('[role="status"]')!;
+  expect(region.getAttribute('aria-live')).toBe('polite');
+  expect(region.textContent).toBe('');
+  await typeValue('width', '20');
+  expect(q('stair-stepper-width')!.parentElement!.parentElement!.querySelector('[role="status"]')).toBe(region); // the same element, now with text
+  expect(region.textContent).toBe(`homes.stairs.editor.limitMin|${CM}|50`);
+  await click(stepper('width', 1));
+  expect(region.textContent).toBe('');
+});

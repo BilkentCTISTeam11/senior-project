@@ -682,6 +682,7 @@
       "editor": {
         "limitMin": "At least {{value}}",
         "limitMax": "At most {{value}}",
+        "invalidValue": "Invalid value",
         "typeHint": "Select to type a value",
         "titleNew": "Add staircase",
         "titleEdit": "Edit staircase",

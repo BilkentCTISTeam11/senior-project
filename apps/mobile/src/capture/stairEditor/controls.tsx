@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { InputAccessoryView, Keyboard, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, radii, spacing, typography } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
@@ -30,6 +30,25 @@ export interface StepperEntry {
 }
 export const entryOf = (unit: StepperUnit, value: number, min: number, max: number, step: number, apply: (value: number) => void): StepperEntry => ({ unit, value, min, max, step, apply });
 
+/** `nativeID` of the keyboard accessory bar with a Done button (iOS): the decimal pad has no Done key of its own. */
+export const KEYBOARD_DONE_ID = 'stair-keyboard-done-bar';
+/**
+ * `onPressIn` for the editor's action buttons (Save, Cancel, Delete): the press blurs a focused number field, whose blur applies the
+ * typed value, before `onPress` reads the draft. (A tap does not blur a field on its own: the scroll view keeps taps on buttons.)
+ */
+export const dismissKeyboardOnPressIn = () => { Keyboard.dismiss(); };
+
+/** The bar above the iOS decimal pad with a Done button (rendered once in the editor; every number field points at it). */
+export function StairKeyboardDone() {
+  const { t } = useTranslation();
+  if (Platform.OS !== 'ios') return null;
+  return <InputAccessoryView nativeID={KEYBOARD_DONE_ID}>
+    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', padding: spacing[1], backgroundColor: colors.ink[50], borderTopWidth: 1, borderTopColor: colors.ink[200] }}>
+      <Button testID="stair-keyboard-done" size="sm" variant="ghost" onPress={() => Keyboard.dismiss()}>{t('capture.home.review.done')}</Button>
+    </View>
+  </InputAccessoryView>;
+}
+
 const FIELD_HEIGHT = 44;
 const scaleOf = (unit: StepperUnit) => (unit === 'cm' ? 100 : 1);
 const shownOf = (value: number, unit: StepperUnit) => Number((value * scaleOf(unit)).toFixed(3));
@@ -46,7 +65,8 @@ export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, hel
   const [helpOpen, setHelpOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
-  const [limit, setLimit] = useState<string | null>(null);
+  /** The short line under the stepper: which limit applied, or that the entry was not a number. `value`: the stepper value it belongs to. */
+  const [note, setNote] = useState<{ kind: 'limit' | 'invalid'; text: string; value: number } | null>(null);
   const settled = useRef(true);
   const ro = useContext(StairDisabledContext);
   const dec = canDec && !ro, inc = canInc && !ro;
@@ -55,38 +75,51 @@ export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, hel
     const value = formatTyped(n, comma);
     return unit === 'cm' ? t('homes.stairs.editor.cm', { value }) : unit === 'deg' ? t('homes.stairs.editor.degrees', { value }) : value;
   };
+  // The line goes when the value changes by any other means (a button, undo, a preset): it only describes the entry that set it.
+  const current = entry?.value;
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    if (note && current !== undefined && Math.abs(current - note.value) > EPS) setNote(null);
+  }
   const open = () => {
     if (!entry || ro) return;
     settled.current = false;
-    setLimit(null);
+    setNote(null);
     setText(formatTyped(shownOf(entry.value, entry.unit), comma));
     setEditing(true);
   };
-  /** Submit and blur apply the entry (once); an empty or unparsable one restores the previous value. */
+  /** Submit and blur apply the entry (once); an empty one restores the previous value, an unparsable one too and says so. */
   const finish = () => {
     if (settled.current || !entry) return;
     settled.current = true;
     setEditing(false);
     const scale = scaleOf(entry.unit);
     const result = resolveTyped(text, { min: shownOf(entry.min, entry.unit), max: shownOf(entry.max, entry.unit), step: shownOf(entry.step, entry.unit) });
-    if (!result.ok) { setLimit(null); return; }
+    if (!result.ok) {
+      if (text.trim() === '') { setNote(null); return; }
+      const line = t('homes.stairs.editor.invalidValue', { defaultValue: 'Geçersiz değer' });
+      setNote({ kind: 'invalid', text: line, value: entry.value });
+      announce(line);
+      return;
+    }
     if (result.limit) {
       const bound = result.limit === 'min' ? shownOf(entry.min, entry.unit) : shownOf(entry.max, entry.unit);
       const line = t(result.limit === 'min' ? 'homes.stairs.editor.limitMin' : 'homes.stairs.editor.limitMax', { value: unitText(bound, entry.unit), defaultValue: result.limit === 'min' ? 'En az {{value}}' : 'En çok {{value}}' });
-      setLimit(line);
+      setNote({ kind: 'limit', text: line, value: round3(result.value / scale) });
       announce(line);
-    } else setLimit(null);
+    } else setNote(null);
     const next = round3(result.value / scale);
     if (Math.abs(next - entry.value) > EPS) entry.apply(next);
   };
   /** A button press cancels an open field (the buttons step from the stored value) and clears the limit line. */
-  const stepWith = (change: () => void) => () => { settled.current = true; setEditing(false); setLimit(null); change(); };
+  const stepWith = (change: () => void) => () => { settled.current = true; setEditing(false); setNote(null); change(); };
   return <View testID={`stair-stepper-${id}`} style={{ gap: spacing[1] }}>
   <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{name}</Text>
     <Button testID={`stair-${id}-dec`} size="sm" variant="secondary" disabled={!dec} accessibilityLabel={t('homes.stairs.editor.decrease', { name })} onPress={stepWith(onDec)}>−</Button>
     {editing
-      ? <TextInput testID={`stair-${id}-input`} accessibilityLabel={name} accessibilityValue={{ text: valueText }} value={text} onChangeText={setText} keyboardType="decimal-pad" returnKeyType="done"
+      ? <TextInput testID={`stair-${id}-input`} accessibilityLabel={name} accessibilityValue={{ text: valueText }} value={text} onChangeText={setText} keyboardType="decimal-pad" returnKeyType="done" inputAccessoryViewID={KEYBOARD_DONE_ID}
         autoFocus selectTextOnFocus maxLength={8} onSubmitEditing={finish} onBlur={finish} maxFontSizeMultiplier={MAX_FONT_SCALE}
         style={{ minWidth: 72, minHeight: FIELD_HEIGHT, textAlign: 'center', color: colors.ink[950], fontWeight: typography.weights.semibold, borderWidth: 2, borderColor: colors.copper[600], borderRadius: radii.md, backgroundColor: colors.white, paddingHorizontal: spacing[2] }} />
       : <Pressable testID={`stair-${id}-value-press`} disabled={!entry || ro} accessible={false} onPress={open} style={{ minWidth: 64, minHeight: FIELD_HEIGHT, alignItems: 'center', justifyContent: 'center' }}>
@@ -105,8 +138,8 @@ export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, hel
       <Text style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>?</Text>
     </Pressable>}
   </View>
-  {!!limit && <Text testID={`stair-${id}-limit`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
-    style={{ color: colors.ink[700], fontSize: typography.sizes[14], textAlign: 'right' }}>{limit}</Text>}
+  {!!note && <Text testID={`stair-${id}-${note.kind}`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
+    style={{ color: colors.ink[700], fontSize: typography.sizes[14], textAlign: 'right' }}>{note.text}</Text>}
   {!!help && helpOpen && <Text testID={`stair-help-text-${id}`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
     style={{ color: colors.ink[700], fontSize: typography.sizes[14], padding: spacing[2], borderRadius: radii.md, backgroundColor: colors.white }}>{t(`homes.stairs.editor.help.${help}`)}</Text>}
   </View>;

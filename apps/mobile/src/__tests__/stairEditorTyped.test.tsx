@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Keyboard, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ReactNode } from 'react';
@@ -101,14 +101,51 @@ describe('typed stepper values (P3-6j)', () => {
     expect(valueText(screen, 'riserCount')).toBe('18');
   });
 
-  it('an empty or unparsable entry restores the previous value, with no limit line', async () => {
+  it('an empty entry restores the previous value with no line; text that is not a number restores it and says so', async () => {
     const screen = await open(straight);
     await type(screen, 'width', '');
     expect(valueText(screen, 'width')).toBe('90 cm');
+    expect(screen.queryByTestId('stair-width-invalid')).toBeNull();
     await type(screen, 'width', 'abc');
     expect(valueText(screen, 'width')).toBe('90 cm');
     expect(screen.queryByTestId('stair-width-limit')).toBeNull();
+    expect(screen.getByTestId('stair-width-invalid').props.children).toBe('Geçersiz değer');
+    expect(screen.getByTestId('stair-width-invalid').props.accessibilityLiveRegion).toBe('polite');
     expect(screen.getByTestId('stair-save').props.accessibilityState.disabled).toBe(true); // nothing changed
+  });
+
+  it.each(['abc', '1.2.3', '-', '1,2,3', '--5'])('the entry "%s" is invalid: reverts, shows "Geçersiz değer" and is announced', async (text) => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    const screen = await open(straight);
+    await type(screen, 'width', text);
+    expect(valueText(screen, 'width')).toBe('90 cm');
+    expect(screen.getByTestId('stair-width-invalid').props.children).toBe('Geçersiz değer');
+    expect(announce).toHaveBeenCalledWith('Geçersiz değer', { queue: true });
+    await type(screen, 'width', '100'); // a good entry afterwards clears the line
+    expect(screen.queryByTestId('stair-width-invalid')).toBeNull();
+    expect(valueText(screen, 'width')).toBe('100 cm');
+  });
+
+  it('the limit line (and the invalid line) clears when the value changes by any other means: a button, a preset, undo', async () => {
+    const screen = await open(straight);
+    await type(screen, 'width', '20');
+    expect(screen.getByTestId('stair-width-limit').props.children).toBe('En az 50 cm');
+    await press(screen, 'stair-width-inc');
+    expect(screen.queryByTestId('stair-width-limit')).toBeNull();
+    await type(screen, 'riserCount', '1');
+    expect(valueText(screen, 'riserCount')).toBe('2');
+    expect(screen.getByTestId('stair-riserCount-limit')).toBeTruthy();
+    // a preset re-derives the riser count: the line goes; it stays gone after undo
+    const [preset] = screen.getAllByTestId(/^stair-preset-/);
+    await press(screen, preset!.props.testID as string);
+    expect(valueText(screen, 'riserCount')).not.toBe('2');
+    expect(screen.queryByTestId('stair-riserCount-limit')).toBeNull();
+    await press(screen, 'stair-undo');
+    expect(valueText(screen, 'riserCount')).toBe('2');
+    expect(screen.queryByTestId('stair-riserCount-limit')).toBeNull();
+    // a limit entry that leaves the value where it is keeps its line
+    await type(screen, 'riserCount', '1');
+    expect(screen.getByTestId('stair-riserCount-limit').props.children).toBe('En az 2');
   });
 
   it('blur applies the entry once; a − / + press cancels an open field', async () => {
@@ -120,6 +157,58 @@ describe('typed stepper values (P3-6j)', () => {
     await press(screen, 'stair-width-inc');
     expect(screen.queryByTestId('stair-width-input')).toBeNull();
     expect(valueText(screen, 'width')).toBe('105 cm');
+  });
+
+  it('Save, Cancel and Delete blur a focused field on press-in, so the typed value is applied before onPress', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const screen = await open(straight);
+    await press(screen, 'stair-width-inc'); // a dirty draft: Save is enabled
+    for (const id of ['stair-save', 'stair-cancel', 'stair-delete']) {
+      dismiss.mockClear();
+      await fireEvent(screen.getByTestId(id), 'pressIn');
+      expect(dismiss).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a value typed and then Save pressed (no Done key on the decimal pad): the press-in blur applies it and the save carries it', async () => {
+    const screen = await open(straight);
+    await press(screen, 'stair-riserCount-inc'); // make the draft dirty so Save is enabled
+    await press(screen, 'stair-width-value-press');
+    const input = screen.getByTestId('stair-width-input');
+    await fireEvent.changeText(input, '95');
+    // On a device Keyboard.dismiss() blurs the focused field; the test stands in for it.
+    jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => { fireEvent(input, 'blur'); });
+    await fireEvent(screen.getByTestId('stair-save'), 'pressIn');
+    await press(screen, 'stair-save');
+    await waitFor(() => expect(client.PATCH).toHaveBeenCalledTimes(1));
+    expect(saved().width).toBe(0.95);
+    expect(saved().riserCount).toBe(17);
+  });
+
+  it('Back (top bar) blurs a focused field on touch-start: a typed value makes the draft changed, so closing asks before discarding', async () => {
+    const onClose = jest.fn();
+    const screen = await render(<StairEditor home={homeWith(straight)} connectionId="cs1" onClose={onClose} />, { wrapper });
+    await press(screen, 'stair-width-value-press');
+    const input = screen.getByTestId('stair-width-input');
+    await fireEvent.changeText(input, '95');
+    jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => { fireEvent(input, 'blur'); });
+    const back = screen.getByLabelText(i18n.t('common.back'));
+    await fireEvent(back, 'touchStart');
+    await fireEvent.press(back);
+    expect(screen.getByTestId('stair-discard-dialog')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('the decimal pad has a Done bar on iOS (one accessory, shared by id), whose button dismisses the keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const screen = await open(straight);
+    await press(screen, 'stair-width-value-press');
+    const id = screen.getByTestId('stair-width-input').props.inputAccessoryViewID as string;
+    expect(id).toBeTruthy();
+    const done = screen.getByTestId('stair-keyboard-done');
+    expect(screen.getByText(i18n.t('capture.home.review.done'))).toBeTruthy();
+    await fireEvent.press(done);
+    expect(dismiss).toHaveBeenCalled();
   });
 
   it('goes through the same handler as the buttons: the saved draft is the same', async () => {
@@ -158,8 +247,12 @@ describe('typed stepper values (P3-6j)', () => {
 });
 
 describe('top bar hides on scroll (P3-6j)', () => {
-  const scrollTo = async (screen: Screen, y: number) => {
-    await fireEvent.scroll(screen.getByTestId('stair-editor-scroll'), { nativeEvent: { contentOffset: { y } } });
+  // The bar's `settling` window runs on Date.now(): every scroll below is 400 ms after the previous one (past the slide + 100 ms).
+  let clock = 1_000_000;
+  beforeEach(() => { clock = 1_000_000; jest.spyOn(Date, 'now').mockImplementation(() => clock); });
+  const scrollTo = async (screen: Screen, y: number, sizes: { content: number; layout: number } = { content: 4000, layout: 700 }) => {
+    clock += 400;
+    await fireEvent.scroll(screen.getByTestId('stair-editor-scroll'), { nativeEvent: { contentOffset: { y }, contentSize: { height: sizes.content }, layoutMeasurement: { height: sizes.layout } } });
     await screen.rerender(editor(straight)); // the mock's animated styles are read at render
   };
   const rowHeight = (screen: Screen) => StyleSheet.flatten(screen.getByTestId('stair-top-bar-row').props.style).height as number;
@@ -179,6 +272,34 @@ describe('top bar hides on scroll (P3-6j)', () => {
     expect(rowHeight(screen)).toBe(0);
     await scrollTo(screen, 0);
     expect(rowHeight(screen)).toBe(56);
+  });
+
+  it('ignores the rubber band past the end of the range, and a bounce right after a hide does not bring the bar back', async () => {
+    const screen = await open(straight);
+    const range = { content: 1000, layout: 700 }; // scroll range 300
+    await scrollTo(screen, 200, range);
+    expect(rowHeight(screen)).toBe(0);
+    clock += 100; // inside the settling window: the view grew and clamps its offset
+    await fireEvent.scroll(screen.getByTestId('stair-editor-scroll'), { nativeEvent: { contentOffset: { y: 150 }, contentSize: { height: 1000 }, layoutMeasurement: { height: 756 } } });
+    await screen.rerender(editor(straight));
+    expect(rowHeight(screen)).toBe(0);
+    await scrollTo(screen, 330, range); // pulled past the end: counts as the end of the range, not as a scroll
+    expect(rowHeight(screen)).toBe(0);
+    await scrollTo(screen, 300, range); // the bounce back to the end is not a scroll up
+    expect(rowHeight(screen)).toBe(0);
+    await scrollTo(screen, 290, range);
+    expect(rowHeight(screen)).toBe(56);
+  });
+
+  it('never hides when the scroll range is under two bar rows', async () => {
+    const screen = await open(straight);
+    await scrollTo(screen, 90, { content: 780, layout: 700 }); // range 80
+    expect(rowHeight(screen)).toBe(56);
+    await scrollTo(screen, 40, { content: 810, layout: 700 }); // range 110, still under 112
+    await scrollTo(screen, 108, { content: 810, layout: 700 });
+    expect(rowHeight(screen)).toBe(56);
+    await scrollTo(screen, 150, { content: 850, layout: 700 }); // range 150: hides
+    expect(rowHeight(screen)).toBe(0);
   });
 
   it('animates with a timing unless reduced motion is on', async () => {

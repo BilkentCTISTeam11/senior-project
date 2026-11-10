@@ -148,6 +148,8 @@ export const STAIR_SCAN_RAISED_HEIGHT_MATCH = 0.1;
 export const STAIR_SCAN_RISE_MISMATCH_NOTE = 0.1;
 /** Footprint share inside the hall below which a suggestion is only low confidence. */
 export const STAIR_SCAN_MIN_INSIDE = 0.9;
+/** At most this many of the alternative readings of a scan (best-ranked first) are tried with the costly shrink-to-fit. */
+export const STAIR_SCAN_MAX_SHRUNK_READINGS = 2;
 /** Two boxes are one flight seen twice only when each overlaps the other this much in plan (share of the smaller) AND in height. */
 export const STAIR_SCAN_MERGE_OVERLAP = 0.8;
 /** A middle box rising more than this (m) is a winder turn. */
@@ -361,7 +363,10 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   // the per-flight evidence (`choice` null) is tried first and wins ties.
   const commonReasons = reasons;
   const commonCap = cap;
-  const reading = (choice: readonly (0 | 1)[] | null): { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence } => {
+  // `shrink` false: a reading that does not fit is NOT shrunk here and is flagged `shrinkable` (the shrink is the costly part, so
+  // only the best-ranked of those are read again with `shrink` true, below).
+  type Reading = { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence; shrinkable?: boolean; /** The params before any shrink (JSON): readings with the same key are the same stair. */ key?: string };
+  const reading = (choice: readonly (0 | 1)[] | null, shrink: boolean): Reading => {
   const reasons: StairScanReason[] = [...commonReasons];
   let cap: StairScanConfidence = commonCap;
   const lower = (c: StairScanConfidence) => {
@@ -621,7 +626,8 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     return { degenerate: false, coverage: share, outside };
   };
   let a = assess(params);
-  if (!a.degenerate && a.outside !== null) {
+  const shrinkable = !a.degenerate && a.outside !== null;
+  if (shrink && !a.degenerate && a.outside !== null) {
     const shrunk = shrinkStairToFit(params, input.hallPolygon, 0, rise);
     if (shrunk) {
       const after = assess(shrunk.params);
@@ -660,21 +666,32 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   if (tooShort || tooWide) {
     reasons.push(tooShort ? { code: 'TREAD_TOO_SHORT', value: mm(params.treadDepth) } : { code: 'WIDTH_IMPLAUSIBLE', value: mm(params.width) });
     // `gatedCap`: what the reading would have been without the gate; the best refused reading is the one that fits best (it explains).
-    return { result: { params: null, confidence: 'low', reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, gatedCap: cap };
+    return { result: { params: null, confidence: 'low', reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, gatedCap: cap, shrinkable: !shrink && shrinkable, key: JSON.stringify(params) };
   }
-  return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError };
+  return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, shrinkable: !shrink && shrinkable, key: JSON.stringify(params) };
   };
 
   const choices: (readonly (0 | 1)[] | null)[] = [null];
   if (n <= 3) for (let mask = 0; mask < 1 << n; mask++) choices.push(Array.from({ length: n }, (_, i) => ((mask >> i) & 1) as 0 | 1));
-  let best: { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence } | null = null;
   // A reading with params ranks by confidence; one refused by the usability gate ranks below all of them (by what it would have been).
-  const score = (r: { result: StairScanResult; gatedCap?: StairScanConfidence }) => (r.result.params ? rank[r.result.confidence] : r.gatedCap ? -0.9 + rank[r.gatedCap] * 0.1 : -1);
-  for (const choice of choices) {
-    const r = reading(choice);
-    if (!best) best = r;
-    else if (score(r) !== score(best) ? score(r) > score(best) : Math.abs(r.mismatch - best.mismatch) > 1e-6 ? r.mismatch < best.mismatch : r.coverage > best.coverage + 1e-6) best = r;
-  }
+  const score = (r: Reading) => (r.result.params ? rank[r.result.confidence] : r.gatedCap ? -0.9 + rank[r.gatedCap] * 0.1 : -1);
+  const better = (r: Reading, cur: Reading) => (score(r) !== score(cur) ? score(r) > score(cur) : Math.abs(r.mismatch - cur.mismatch) > 1e-6 ? r.mismatch < cur.mismatch : r.coverage > cur.coverage + 1e-6);
+  // Every reading without the shrink first; then only the best-ranked readings that do not fit (at most `STAIR_SCAN_MAX_SHRUNK_READINGS`
+  // different stairs) are read again with it, and the winner is picked among all of them. The shrink itself only goes on when the
+  // reading's best placement is at least `STAIR_SHRINK_MIN_SHARE` (85 %) inside the hall (a reading standing 35 % inside where the
+  // boxes are can still be 90 % inside once moved, so the share at the scanned placement is not a usable filter); its costly part
+  // is that check, so limiting the readings that reach it is what saves the time.
+  const readings: Reading[] = choices.map((choice) => reading(choice, false));
+  // Readings with the same pre-shrink params are one stair (the per-flight reading is often the same as one of the mask readings):
+  // the cap counts stairs, and every twin of a chosen stair is read again (the shrink is cached, so a twin costs nothing).
+  const ranked = readings.map((r, i) => ({ r, i })).filter(({ r }) => r.shrinkable)
+    .sort((x, y) => (better(x.r, y.r) ? -1 : better(y.r, x.r) ? 1 : x.i - y.i));
+  const chosen = new Set<string | undefined>();
+  for (const { r } of ranked) if (chosen.size < STAIR_SCAN_MAX_SHRUNK_READINGS) chosen.add(r.key);
+  const toShrink = ranked.filter(({ r }) => chosen.has(r.key));
+  for (const { i } of toShrink) readings[i] = reading(choices[i]!, true);
+  let best: Reading | null = null;
+  for (const r of readings) if (!best || better(r, best)) best = r;
   return best!.result;
 }
 

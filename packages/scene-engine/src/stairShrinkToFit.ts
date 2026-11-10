@@ -32,6 +32,16 @@ export const STAIR_SHRINK_WINDER_SPAN = 1;
 /** Step of the translation grid a variant is slid over the hall with, m (the fit tolerance); coarser for a very large hall. */
 export const STAIR_SHRINK_GRID_STEP = 0.02;
 const MAX_GRID_POINTS = 4000;
+/**
+ * Work budget: at most this many variants are slid over the hall before the shrink gives up with null. A slide is cheap (about
+ * 0.03 ms on the test halls, more for a big hall or footprint); the costly part is the share check up front (`fitStairBest`),
+ * so this is a guard, not the saving. The loops below try at most 4 widths x 4 treads x 3 winder counts x 5 splits = 240 variants;
+ * the order is the preference, so the cut-off only drops the most-cut ones.
+ */
+export const STAIR_SHRINK_MAX_VARIANTS = 120;
+/** Results are kept for this many (stair, hall) pairs, so the same suggestion read again (a re-render, a second reading) is free. */
+const CACHE_SIZE = 32;
+const cache = new Map<string, StairShrinkResult | null>();
 
 export interface StairShrinkResult {
   /** The shrunk stair with its fitted origin and direction (same frame as the input). */
@@ -95,8 +105,23 @@ function placeBySliding(p: StairParams, polygon: readonly Vec2[], lowerY: number
   return null;
 }
 
-export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): StairShrinkResult | null {
+/** `maxVariants`: the work budget (variants slid over the hall); the default is `STAIR_SHRINK_MAX_VARIANTS`. */
+export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number = STAIR_SHRINK_MAX_VARIANTS): StairShrinkResult | null {
   if (isRadialStairType(params.type) || polygon.length < 3 || !(upperY - lowerY >= 0.1)) return null;
+  const key = JSON.stringify([params, polygon, lowerY, upperY, maxVariants]);
+  if (cache.has(key)) {
+    const hit = cache.get(key)!;
+    cache.delete(key); // least recently used goes first
+    cache.set(key, hit);
+    return hit;
+  }
+  const result = shrinkUncached(params, polygon, lowerY, upperY, maxVariants);
+  cache.set(key, result);
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  return result;
+}
+
+function shrinkUncached(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, maxVariants: number): StairShrinkResult | null {
   const best = fitStairBest(params, polygon, lowerY, upperY);
   if (best.fits || best.share < STAIR_SHRINK_MIN_SHARE) return null;
 
@@ -114,6 +139,7 @@ export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], 
   const baseWinders = Math.min(4, Math.max(2, Math.round(params.landing?.winderCount ?? 2)));
   const winderCounts = winders ? around(baseWinders, STAIR_SHRINK_WINDER_SPAN, 2, 4) : [baseWinders];
   const baseSplit = Math.round(params.flightSplit ?? params.riserCount / 2);
+  let variants = 0;
 
   for (const width of widths) {
     for (const treadDepth of treads) {
@@ -130,6 +156,8 @@ export function shrinkStairToFit(params: StairParams, polygon: readonly Vec2[], 
           const parsed = StairParamsSchema.safeParse(candidate);
           if (!parsed.success) continue;
           if (Math.abs(polygonArea(stairLayout(parsed.data, lowerY, upperY).footprint as Vec2[])) > hallArea) continue; // cannot fit whatever the pose
+          if (variants >= maxVariants) return null; // out of budget
+          variants += 1;
           const placed = placeBySliding(parsed.data, polygon, lowerY, upperY, hall, from);
           if (placed) return { params: placed, widthReduced: width < params.width - 1e-9, treadReduced: treadDepth < params.treadDepth - 1e-9 };
         }

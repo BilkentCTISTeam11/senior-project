@@ -26,7 +26,7 @@ import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateHomeSpace, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
 import { defaultStairSpaces, isEstimatedStair, isStairRoom, stairContext, stairEligible } from './homeStairList';
-import { cardOf, Choice, entryOf, EPS, Radio, round3, Stepper, StairDisabledContext, type StepperUnit } from './stairEditor/controls';
+import { cardOf, Choice, dismissKeyboardOnPressIn, entryOf, EPS, Radio, round3, StairKeyboardDone, Stepper, StairDisabledContext, type StepperUnit } from './stairEditor/controls';
 import { HidingBar, HidingRow, useHidingBar } from './stairEditor/scrollBar';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
 import { PresetsRow } from './stairEditor/PresetsRow';
@@ -706,14 +706,16 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </Text>)}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 
-        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPress={() => { void save(); }}>{L('save')}</Button>
-        <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPress={requestClose}>{L('cancel')}</Button>
-        {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
+        {/* The three actions blur a focused number field on press-in: its blur applies the typed value before onPress reads the draft. */}
+        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPressIn={dismissKeyboardOnPressIn} onPress={() => { void save(); }}>{L('save')}</Button>
+        <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={requestClose}>{L('cancel')}</Button>
+        {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPressIn={dismissKeyboardOnPressIn} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
       </Animated.ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
       {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
       {hallOf && <HallDialog name={hallOf.room.name} busy={busy} onCancel={() => setHall(null)} onConfirm={() => { void makeHall(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
+      <StairKeyboardDone />
     </View>
     </GestureHandlerRootView>
   </Modal>;

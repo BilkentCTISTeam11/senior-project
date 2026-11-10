@@ -5,11 +5,12 @@ import Animated, { type SharedValue, useAnimatedScrollHandler, useAnimatedStyle,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme';
 import { AppBar } from '../../ui';
-import { barScrollStep } from './barScroll';
+import { BAR_SLIDE_MS, barScrollStep, barSettling } from './barScroll';
+import { dismissKeyboardOnPressIn } from './controls';
 
 /** The AppBar row is 56 pt (its `minHeight`); the safe-area inset above it stays, so content never slides under the status bar. */
 export const BAR_ROW_HEIGHT = 56;
-const SLIDE_MS = 180;
+const SLIDE_MS = BAR_SLIDE_MS;
 
 /**
  * P3-6j: hides the editor's top bar while the person scrolls down and brings it back on a scroll up. Reanimated on the UI
@@ -21,6 +22,7 @@ export function useHidingBar(pinned: boolean) {
   const progress = useSharedValue(1); // 1: shown, 0: hidden
   const shown = useSharedValue(true);
   const anchor = useSharedValue(0);
+  const changedAt = useSharedValue(0); // when the last hide / show started (ms): `settling` runs from there
   const pinnedValue = useSharedValue(pinned);
   const reducedValue = useSharedValue(reduced);
   useEffect(() => {
@@ -31,10 +33,16 @@ export function useHidingBar(pinned: boolean) {
     progress.set(reduced ? 1 : withTiming(1, { duration: SLIDE_MS }));
   }, [pinned, reduced, pinnedValue, reducedValue, shown, progress]);
   const onScroll = useAnimatedScrollHandler((event) => {
-    const next = barScrollStep({ anchor: anchor.get(), shown: shown.get() }, event.contentOffset.y, { pinned: pinnedValue.get(), settling: !shown.get() && progress.get() > 0 });
+    const now = Date.now();
+    // The offset is clamped to the scroll range inside the step (the rubber band past either end is ignored); `contentSize` and
+    // `layoutMeasurement` are always there on a device, the optional access only keeps a bare test event working.
+    const next = barScrollStep({ anchor: anchor.get(), shown: shown.get() }, event.contentOffset.y, {
+      pinned: pinnedValue.get(), settling: barSettling(now, changedAt.get()), contentHeight: event.contentSize?.height, layoutHeight: event.layoutMeasurement?.height,
+    });
     anchor.set(next.anchor);
     if (next.shown === shown.get()) return;
     shown.set(next.shown);
+    changedAt.set(now);
     const target = next.shown ? 1 : 0;
     progress.set(reducedValue.get() ? target : withTiming(target, { duration: SLIDE_MS }));
   });
@@ -71,7 +79,8 @@ export function HidingBar({ style, slideStyle, title, onBack }: {
   const insets = useSafeAreaInsets();
   return <View testID="stair-top-bar" style={{ paddingTop: insets.top, backgroundColor: colors.ink[50] }}>
     <Animated.View testID="stair-top-bar-row" style={[{ overflow: 'hidden' }, style]}>
-      <Animated.View style={[{ height: BAR_ROW_HEIGHT }, slideStyle]}>
+      {/* A touch on the bar (the back button) blurs a focused number field first, so its typed value counts as a change when Back reads the draft. */}
+      <Animated.View onTouchStart={dismissKeyboardOnPressIn} style={[{ height: BAR_ROW_HEIGHT }, slideStyle]}>
         <AppBar title={title} back onBack={onBack} safeArea={false} />
       </Animated.View>
     </Animated.View>
