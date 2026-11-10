@@ -12,7 +12,6 @@ export * from './kinds';
 export * from './quality';
 export * from './groups';
 export * from './density';
-export * from './seatingArchetypes';
 export {
   groupCohesion,
   convexIntersectionArea,

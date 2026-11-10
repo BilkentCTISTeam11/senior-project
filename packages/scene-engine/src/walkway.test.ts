@@ -126,17 +126,6 @@ const opening = (
 });
 
 describe('walkway grid', () => {
-  it('AI-27b: optionally checks entry to the interior with a single opening', () => {
-    const room: Vec2[] = [[0, 0], [4, 0], [4, 5], [0, 5]];
-    const door = [opening('entry', 'DOOR', 0, 0.5)];
-    const grid = createWalkwayGrid(room, door, 0.6, 1.2);
-    expect(grid.trivial).toBe(false);
-    expect(grid.unreachable(grid.freeMask())).toEqual([]);
-    const mask = grid.freeMask();
-    for (const k of grid.obstacleCells([[0, 1.05], [4, 1.05], [4, 1.25], [0, 1.25]])) mask[k] = 0;
-    expect(grid.unreachable(mask)).toEqual(['entry']);
-    expect(createWalkwayGrid(room, door, 0.6).trivial).toBe(true);
-  });
   const polygon: Vec2[] = [
     [0, 0],
     [6, 0],

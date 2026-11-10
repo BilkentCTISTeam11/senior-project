@@ -462,8 +462,7 @@ export function candidateScore(
   if (turnedAway) missedDefault += FACING_VIOLATION_WEIGHT;
   // AI-14 follow-up 1: looking away from the TV's wall weighs in the residual too (1 m per radian), so the seat may leave its
   // exact zone point or neighbour spot to face the wall; it never outranks a violation or a lost member.
-  // Rearrange review (2026-11-10): so does a ring seat off square to its coffee table, so a shifted square pose beats a tilted one.
-  if (facePoint || (r.pair?.rule === 'ring' && target !== undefined && r.pair.target === target.id)) residual += facing / scale;
+  if (facePoint) residual += facing / scale;
   const clearance = validation.clearances.find((c) => c.itemId === item.id);
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
   return [
