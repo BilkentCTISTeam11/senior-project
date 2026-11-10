@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import type * as ReactI18next from 'react-i18next';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type * as EditorApi from './editor.api';
+import { fetchProductsBatch } from './editor.api';
+import { emptyScene } from '@keyif/scene-schema';
+import { buildProposeBody } from './ai/ai.api';
 import { useChatPlacement } from './useChatPlacement';
 import { useAuthStore } from '../auth/auth.store';
 import { useEditorStore } from './editor.store';
 import { useAiStore } from './ai/ai.store';
 
+vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
 vi.mock('react-i18next', async (original) => ({
   ...(await original<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -23,7 +28,7 @@ let form: ReturnType<typeof useAiStore.getState>['form'];
 function Harness({ editable = true }: { editable?: boolean }) {
   const notice = useChatPlacement(designId, editable);
   const location = useLocation();
-  return <p data-state={JSON.stringify(location.state)}>{notice}</p>;
+  return <div data-state={JSON.stringify(location.state)}>{notice}</div>;
 }
 beforeEach(() => {
   host = document.createElement('div');
@@ -41,7 +46,9 @@ beforeEach(() => {
   submit = vi.fn<() => boolean>().mockReturnValue(true);
   form = useAiStore.getState().form;
   vi.spyOn(useAiStore.getState(), 'submit').mockImplementation(submit);
-  useAiStore.setState({ phase: 'idle' });
+  useAiStore.setState({ phase: 'idle', resume: null, resumeBlocked: false, error: null, request: null });
+  vi.mocked(fetchProductsBatch).mockReset();
+  localStorage.clear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -69,7 +76,7 @@ it('consumes a confirmed placement once, pins products in PLACE_ONLY and opens t
     max: null,
   });
   expect(useEditorStore.getState().sheet).toBe('ai');
-  expect(host.querySelector('p')?.dataset.state).toBe('null');
+  expect(host.querySelector('div')?.dataset.state).toBe('null');
 });
 it.each(['wrong-owner', 'wrong-design', 'invalid', 'not-loaded'])(
   'does not submit a %s intent',
@@ -92,5 +99,108 @@ it('preserves an existing pending proposal and never silently supersedes it', as
   await mount({ chatPlacement: { designId, productIds: [productId], userId: 'u1' } });
   expect(submit).not.toHaveBeenCalled();
   expect(useAiStore.getState().form).toBe(form);
-  expect(host.textContent).toBe('assistant.design.blocked');
+  expect(document.body.textContent).toContain('assistant.design.blocked');
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.parentElement).toBe(document.body);
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.className).toContain('z-[60]');
+});
+
+const itemId = 'existing-item';
+const intent = (kind: string, extra: object = {}) => ({ chatPlacement: { kind, designId, userId: 'u1', ...extra } });
+const withItem = () => useEditorStore.setState({ scene: { ...emptyScene('room'), items: [{ id: itemId, productId, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', variantId: null, assetVersion: 1 }] } });
+const fresh = { id: productId, kind: 'OBJECT', width: 1, depth: 1, height: 1, isBundle: false, currentValidatedAsset: { glbUrl: '/asset.glb' } } as EditorApi.EditorProduct;
+const click = async (key: string) => { const button = [...document.body.querySelectorAll('button')].find((entry) => entry.textContent === key); expect(button).toBeDefined(); await act(async () => button!.click()); };
+it('rearranges existing items with no pins and maps consent to allowMoveManual', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'Keep the doorway clear' }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', pins: [], moveConsent: true, brief: 'Keep the doorway clear' });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.allowMoveManual).toBe(true); expect(body.pinnedProductIds).toBeUndefined();
+});
+it('does not rearrange an empty scene', async () => {
+  await mount(intent('rearrange'));
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.nothingToArrange');
+});
+it('replaces an existing item with freshly fetched public product and never calls AI', async () => {
+  withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: true, value: undefined });
+  await mount(intent('replace', { itemId, productId }));
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], { signal: expect.any(AbortSignal) });
+  expect(replace).toHaveBeenCalledWith(itemId, fresh); expect(submit).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.replaced');
+});
+it('ignores a missing target without even fetching a product', async () => {
+  await mount(intent('replace', { itemId, productId }));
+  expect(fetchProductsBatch).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+it('rechecks the target and rejects unplaceable products after fetching', async () => {
+  withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...fresh, isBundle: true }]);
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  expect(replace).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('editor.no3dModel');
+});
+it('discards an unresolved proposal only after confirmation, then runs the original intent once', async () => {
+  useAiStore.setState({ phase: 'review' });
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  await mount(intent('place', { productIds: [productId] }));
+  expect(discard).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
+  await click('assistant.design.showPrevious'); expect(discard).not.toHaveBeenCalled();
+  await click('assistant.design.discardAndStart');
+  expect(discard).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form.pins).toEqual([productId]);
+});
+it.each(['error', 'applied'] as const)('resets terminal %s state and starts the confirmed intent', async (phase) => {
+  useAiStore.setState({ phase }); const reset = vi.spyOn(useAiStore.getState(), 'reset');
+  await mount(intent('place', { productIds: [productId] }));
+  expect(reset).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+});
+it('refreshes a stale resume after a definitive terminal failure before resetting', async () => {
+  useAiStore.setState({ phase: 'error', error: { klass: { kind: 'definitive', action: 'none' } as never, error: null }, resume: { requestKey: 'old' } as never });
+  await mount(intent('place', { productIds: [productId] }));
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('does not edit if another AI proposal starts while the product is loading', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  useAiStore.setState({ phase: 'pending' });
+  await act(async () => resolve([fresh]));
+  expect(replace).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain('assistant.design.discardAndStart');
+});
+it('aborts replacement on logout and ignores its late response', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  const signal = vi.mocked(fetchProductsBatch).mock.calls[0]![1]!.signal;
+  await act(async () => useAuthStore.setState({ principal: null }));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => resolve([fresh])); expect(replace).not.toHaveBeenCalled();
+});
+
+it('does not replay a placement during StrictMode effect remounts', async () => {
+  await act(async () => root.render(<StrictMode><MemoryRouter initialEntries={[{ pathname: `/editor/${designId}`, state: intent('place', { productIds: [productId] }) }]}><Harness /></MemoryRouter></StrictMode>));
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('does not revive a blocked intent after leaving and returning to the same account', async () => {
+  useAiStore.setState({ phase: 'pending' });
+  await mount(intent('place', { productIds: [productId] }));
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')).not.toBeNull();
+  await act(async () => useAuthStore.setState({ principal: null }));
+  await act(async () => useAuthStore.setState({ principal: { id: 'u1', role: 'END_USER', email: 'u@test' } }));
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+it('ignores a replacement whose item was removed while the product loaded', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  useEditorStore.setState({ scene: emptyScene('room') });
+  await act(async () => resolve([fresh]));
+  expect(replace).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
 });

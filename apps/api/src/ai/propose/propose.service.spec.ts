@@ -435,3 +435,26 @@ describe('normaliseBrief', () => {
     expect(normaliseBrief('x'.repeat(2000))).toHaveLength(2000);
   });
 });
+
+describe('chat rearrangement at the placement quota', () => {
+  const filled = { ...scene, items: [{ id: 'existing-item', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const }] };
+  function atQuota() {
+    const h = make({ placementLimit: 1 });
+    h.entitlements.assertUser.mockImplementation(async (_user: string, action: string, total?: number) => {
+      if (action === 'design.place' && (total ?? 0) > 1) throw new QuotaExceededException('design.place', { used: total ?? 0, limit: 1 });
+    });
+    return h;
+  }
+  it('allows zero-pin consented rearrangement when the existing design exactly fills the quota', async () => {
+    const h = atQuota();
+    await h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled }));
+    expect(h.entitlements.assertUser).toHaveBeenCalledWith('u1', 'design.place', 1);
+    expect(h.pipeline.run).toHaveBeenCalledOnce();
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [] }));
+  });
+  it('still refuses a new pinned product beyond the placement quota before any model work', async () => {
+    const h = atQuota();
+    await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled, pinnedProductIds: [uuid(9)] }))).rejects.toBeInstanceOf(QuotaExceededException);
+    expect(h.pipeline.run).not.toHaveBeenCalled();
+  });
+});

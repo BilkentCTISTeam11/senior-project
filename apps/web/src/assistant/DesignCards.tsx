@@ -21,7 +21,11 @@ const product = z.object({
   styleTags: z.array(z.string()).max(10),
   image: z.string().nullable(),
 });
-const placementSchema = z.object({ designId: uuid, products: z.array(product).min(1).max(6) });
+const placementSchema = z.union([
+  z.object({ designId: uuid, kind: z.literal('place').optional(), products: z.array(product).min(1).max(6) }),
+  z.object({ designId: uuid, kind: z.literal('rearrange'), products: z.tuple([]), note: z.string().max(200).optional() }),
+  z.object({ designId: uuid, kind: z.literal('replace'), itemId: z.string().min(1).max(128), product, itemName: z.string().max(160).optional() }),
+]);
 const fitSchema = z.object({
   designId: uuid,
   productId: uuid,
@@ -63,48 +67,7 @@ export function DesignCards({
   return (
     <div className="mt-3 space-y-3 empty:hidden">
       {message.placement && userId && (
-        <section className={cardShell} aria-label={t('assistant.design.placement')}>
-          <div className="flex items-start gap-3">
-            <span className={`${cardChip} bg-emerald-100 text-emerald-600`}>
-              <LayoutGrid aria-hidden className="size-4" />
-            </span>
-            <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.pending')}</p>
-          </div>
-          <ul className="mt-2 space-y-1 text-ink-900">
-            {message.placement.products.map((item) => (
-              <li key={item.id} className="flex items-center gap-2">
-                {safeImage(item.image) && (
-                  <img
-                    alt=""
-                    src={item.image}
-                    loading="lazy"
-                    className="size-8 shrink-0 rounded-md bg-ink-100 object-cover"
-                  />
-                )}
-                <span className="min-w-0">{item.name}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="my-3 text-xs text-ink-700">{t('assistant.design.reviewHint')}</p>
-          <button
-            className={`${ctaPrimary} w-full sm:w-auto`}
-            onClick={() => {
-              const placement = message.placement!;
-              navigate(`/editor/${encodeURIComponent(placement.designId)}`, {
-                state: {
-                  chatPlacement: {
-                    designId: placement.designId,
-                    productIds: placement.products.map((item) => item.id),
-                    userId,
-                  },
-                },
-              });
-              onPlacementConfirmed?.();
-            }}
-          >
-            {t('assistant.design.placement')}
-          </button>
-        </section>
+        <PlacementCard placement={message.placement} userId={userId} onConfirm={onPlacementConfirmed} navigate={navigate} />
       )}
       {message.fit && (
         <section className={cardShell} aria-label={t('assistant.design.fit')}>
@@ -135,6 +98,40 @@ export function DesignCards({
       )}
       {message.budget && <BudgetTable budget={message.budget} />}
     </div>
+  );
+}
+
+function PlacementCard({ placement, userId, onConfirm, navigate }: {
+  placement: Placement; userId: string; onConfirm?: () => void; navigate: ReturnType<typeof useNavigate>;
+}) {
+  const { t } = useTranslation();
+  const label = placement.kind === 'rearrange' ? t('assistant.design.rearrange')
+    : placement.kind === 'replace' ? t('assistant.design.replace', { from: placement.itemName ?? t('assistant.design.item'), to: placement.product.name })
+    : t('assistant.design.placement');
+  const products = placement.kind === 'replace' ? [placement.product] : placement.products;
+  return (
+    <section className={cardShell} aria-label={label}>
+      <div className="flex items-start gap-3">
+        <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><LayoutGrid aria-hidden className="size-4" /></span>
+        <p className="pt-1.5 font-semibold text-ink-950">{placement.kind === 'replace' ? label : t('assistant.design.pending')}</p>
+      </div>
+      <ul className="mt-2 space-y-1 text-ink-900">
+        {products.map((item) => <li key={item.id} className="flex items-center gap-2">
+          {safeImage(item.image) && <img alt="" src={item.image} loading="lazy" className="size-8 shrink-0 rounded-md bg-ink-100 object-cover" />}
+          <span className="min-w-0">{item.name}</span>
+        </li>)}
+      </ul>
+      {placement.kind === 'rearrange' && placement.note && <p className="mt-2 text-sm text-ink-900">{placement.note}</p>}
+      <p className="my-3 text-xs text-ink-700">{t(placement.kind === 'replace' ? 'assistant.design.replaceHint' : 'assistant.design.reviewHint')}</p>
+      <button className={`${ctaPrimary} w-full sm:w-auto`} onClick={() => {
+        const intent = placement.kind === 'replace'
+          ? { kind: 'replace', itemId: placement.itemId, productId: placement.product.id }
+          : placement.kind === 'rearrange' ? { kind: 'rearrange', ...(placement.note ? { note: placement.note } : {}) }
+          : { kind: 'place', productIds: placement.products.map((item) => item.id) };
+        navigate(`/editor/${encodeURIComponent(placement.designId)}`, { state: { chatPlacement: { ...intent, designId: placement.designId, userId } } });
+        onConfirm?.();
+      }}>{label}</button>
+    </section>
   );
 }
 

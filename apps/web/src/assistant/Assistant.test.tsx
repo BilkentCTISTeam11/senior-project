@@ -524,9 +524,27 @@ describe('design tools UI', () => {
     const location = JSON.parse(container.querySelector('output')!.textContent!);
     expect(location).toEqual({
       path: `/editor/${designId}`,
-      state: { chatPlacement: { designId, productIds: [productId], userId: 'u1' } },
+      state: { chatPlacement: { kind: 'place', designId, productIds: [productId], userId: 'u1' } },
     });
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
+  });
+  it.each(['rearrange', 'replace'] as const)('renders an inert %s card and forwards its confirmed discriminated intent', async (kind) => {
+    const confirmed = vi.fn();
+    await mount(<><Assistant designId={designId} onPlacementConfirmed={confirmed} /><LocationProbe /></>);
+    await click('Find comfortable sofas');
+    const payload = kind === 'rearrange'
+      ? { kind, designId, products: [], note: 'Keep windows clear' }
+      : { kind, designId, itemId: 'old-item', itemName: 'Old sofa', product: { ...product, id: productId, name: 'New sofa', image: '/sofa.jpg' } };
+    await emit('placement', payload); await emit('done', { messageId: 'a1' }, true);
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
+    if (kind === 'rearrange') expect(container.textContent).toContain('Keep windows clear');
+    else expect(container.querySelector('img[src="/sofa.jpg"]')).not.toBeNull();
+    await click(kind === 'rearrange' ? 'Arrange existing items' : 'Replace Old sofa with New sofa');
+    expect(confirmed).toHaveBeenCalledOnce();
+    const location = JSON.parse(container.querySelector('output')!.textContent!);
+    expect(location.state.chatPlacement).toEqual({ designId, userId: 'u1', ...(kind === 'rearrange'
+      ? { kind, note: 'Keep windows clear' } : { kind, itemId: 'old-item', productId }) });
   });
   it('opens the editor assistant dialog and sends its design context', async () => {
     const { ToolRail } = await import('../editor/chrome/ToolRail');

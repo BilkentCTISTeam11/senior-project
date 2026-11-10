@@ -21,6 +21,7 @@ const COMPLEX = /(?<![\p{L}\p{N}])(?:(?:tüm|bütün|komple)\s+(?:odayı|oda|sal
 export function scoreChat(text: string, conversationLength = 0, designId?: string, hasImage = false): 'simple' | 'middle' | 'standard' | 'complex' {
   const t = text.toLocaleLowerCase('tr');
   const constraints = [/(fiyat|bütçe|budget|price|₺|tl\b)/, /(boyut|ölçü|geniş|dar|\bcm\b|size)/, /(renk|beyaz|siyah|mavi|colour|color)/, /(stil|modern|klasik|style)/].filter((r) => r.test(t)).length;
+  if (designId && /(düzenle|yerleşim|aynısı|değiştir)/.test(t)) return 'standard';
   if (COMPLEX.test(t)) return 'complex';
   if (hasImage || designId || /(odama|tasarımıma|sığar mı)/.test(t)) return 'standard';
   if (t.length > 400 || constraints >= 2 || /(karşılaştır|kıyasla|compare|oda planı|salon planı|bütçeyi böl)/.test(t)) return 'standard';

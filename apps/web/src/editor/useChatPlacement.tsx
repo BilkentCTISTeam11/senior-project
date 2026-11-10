@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router';
+import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
+import { useAuthStore } from '../auth/auth.store';
+import { useAiStore } from './ai/ai.store';
+import { useEditorStore } from './editor.store';
+import { fetchProductsBatch } from './editor.api';
+
+const context = { designId: z.string().uuid(), userId: z.string().min(1) };
+const intentSchema = z.discriminatedUnion('kind', [
+  z.object({ ...context, kind: z.literal('place'), productIds: z.array(z.string().uuid()).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) }),
+  z.object({ ...context, kind: z.literal('rearrange'), note: z.string().max(200).optional() }),
+  z.object({ ...context, kind: z.literal('replace'), itemId: z.string().min(1).max(128), productId: z.string().uuid() }),
+]);
+type Intent = z.infer<typeof intentSchema>;
+/** Confirmation consumes navigation state once; unresolved work waits for an explicit discard before retry. */
+export function useChatPlacement(designId: string | undefined, editable: boolean) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const userId = useAuthStore((s) => s.principal?.id);
+  const consumed = useRef<string | null>(null);
+  const mounted = useRef(false);
+  const active = useRef<AbortController | null>(null);
+  const pending = useRef<Intent | null>(null);
+  const scope = useRef(`${userId ?? ''}:${designId ?? ''}`);
+  const [blocked, setBlocked] = useState<Intent | null>(null);
+  useEffect(() => {
+    const nextScope = `${userId ?? ''}:${designId ?? ''}`;
+    if (scope.current !== nextScope) { scope.current = nextScope; queueMicrotask(() => { if (mounted.current) setBlocked(null); }); }
+    mounted.current = true;
+    return () => { mounted.current = false; active.current?.abort(); pending.current = null; };
+  }, [designId, userId]);
+
+  const valid = (intent: Intent) => mounted.current && scope.current === `${intent.userId}:${intent.designId}` && editable && useAuthStore.getState().principal?.id === intent.userId
+    && intent.designId === designId && useEditorStore.getState().designId === designId && !useEditorStore.getState().readOnly && Boolean(useEditorStore.getState().scene);
+  const notice = (key: string) => useEditorStore.setState((state) => ({ placementNotice: key, placementNoticeSeq: state.placementNoticeSeq + 1, placementNoticeParams: null }));
+  const unresolved = () => {
+    const ai = useAiStore.getState();
+    return ai.phase === 'pending' || ai.phase === 'review' || Boolean(ai.resume) || ai.resumeBlocked || useEditorStore.getState().aiPhase !== 'idle' && ai.phase !== 'error' && ai.phase !== 'applied';
+  };
+  const block = (intent: Intent) => { useEditorStore.getState().openSheet('ai'); pending.current = intent; setBlocked(intent); };
+  async function execute(intent: Intent) {
+    if (!valid(intent)) return;
+    active.current?.abort();
+    const run = new AbortController(); active.current = run;
+    const ai = useAiStore.getState();
+    if (ai.phase === 'error' && ai.error?.klass.kind === 'definitive' && ai.error.klass.action !== 'retry' && ai.error.klass.action !== 'renew') ai.refreshResume();
+    const editor = useEditorStore.getState();
+    if (unresolved()) { block(intent); return; }
+    pending.current = null; setBlocked(null);
+    if (ai.phase === 'error' || ai.phase === 'applied') ai.reset();
+    if (intent.kind === 'replace') {
+      if (!editor.scene?.items.some((item) => item.id === intent.itemId)) { notice('assistant.design.itemMissing'); return; }
+      try {
+        const products = await fetchProductsBatch([intent.productId], { signal: run.signal });
+        if (run.signal.aborted || !valid(intent)) return;
+        if (unresolved()) { block(intent); return; }
+        const refreshedAi = useAiStore.getState();
+        if (refreshedAi.phase === 'error' || refreshedAi.phase === 'applied') refreshedAi.reset();
+        const current = useEditorStore.getState();
+        if (!current.scene?.items.some((item) => item.id === intent.itemId)) { notice('assistant.design.itemMissing'); return; }
+        const product = products.find((item) => item.id === intent.productId);
+        if (!product || product.kind !== 'OBJECT' || product.isBundle || !product.currentValidatedAsset?.glbUrl || ![product.width, product.depth, product.height].every((n) => Number.isFinite(n) && n > 0)) {
+          notice('editor.no3dModel'); return;
+        }
+        const result = current.replaceItem(intent.itemId, product);
+        notice(result.ok ? 'assistant.design.replaced' : result.reason);
+      } catch { if (!run.signal.aborted && valid(intent)) notice('common.error'); }
+      return;
+    }
+    if (intent.kind === 'rearrange' && !editor.scene?.items.length) { notice('assistant.design.nothingToArrange'); return; }
+    editor.openSheet('ai');
+    const currentAi = useAiStore.getState();
+    const previous = currentAi.form;
+    currentAi.setForm({ mode: 'PLACE_ONLY', pins: intent.kind === 'place' ? intent.productIds : [], moveConsent: intent.kind === 'rearrange',
+      brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : t('assistant.design.brief'), min: null, max: null });
+    if (!currentAi.submit()) {
+      if (unresolved()) { currentAi.setForm(previous); block(intent); }
+      else notice('assistant.design.cannotStart');
+    }
+  }
+  useEffect(() => {
+    const state = location.state as Record<string, unknown> | null;
+    if (!state || !Object.hasOwn(state, 'chatPlacement') || !editable || consumed.current === location.key) return;
+    consumed.current = location.key;
+    const { chatPlacement, chatPlacementNotice: _notice, ...rest } = state;
+    void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: Object.keys(rest).length ? rest : null });
+    const raw = chatPlacement && typeof chatPlacement === 'object' ? chatPlacement as Record<string, unknown> : {};
+    const intent = intentSchema.safeParse({ ...raw, kind: raw.kind ?? 'place' });
+    if (intent.success) queueMicrotask(() => { if (valid(intent.data)) void execute(intent.data); });
+    // Navigation is consumed once. Executing the queued confirmation rechecks the live identity/editor scope.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designId, editable, location, navigate, userId]);
+  if (!blocked || blocked.userId !== userId || blocked.designId !== designId) return null;
+  return createPortal(
+    <div role="status" data-testid="chat-placement-blocked" className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-lg space-y-2 rounded-xl border border-ink-200 bg-white p-4 text-ink-950 shadow-lg">
+      <p>{t('assistant.design.blocked')}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="min-h-11 rounded-lg border px-3 text-sm underline" onClick={() => {
+          if (!pending.current || !valid(pending.current)) return;
+          const ai = useAiStore.getState(); useEditorStore.getState().openSheet('ai');
+          if (ai.resume && ai.phase !== 'pending' && ai.phase !== 'review') ai.fetchResume();
+        }}>{t('assistant.design.showPrevious')}</button>
+        <button type="button" className="min-h-11 rounded-lg border px-3 text-sm underline" onClick={() => {
+          const intent = pending.current; if (!intent || !valid(intent)) return;
+          pending.current = null; setBlocked(null);
+          const ai = useAiStore.getState(); ai.discardResume(); ai.discard();
+          void execute(intent);
+        }}>{t('assistant.design.discardAndStart')}</button>
+      </div>
+    </div>, document.body,
+  );
+}

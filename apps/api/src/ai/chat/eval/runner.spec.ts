@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assertChatEvalConnectedDatabase, assertConfiguredDatabase, assertFreshSharedSpend, chatEvalDatabase, dryRunSummary, estimatedCostUsd, loadScenarios, RunSpend, runLimitMicroUsd } from '../../../../test/live/chat-eval/plan';
+import { assertChatEvalConnectedDatabase, assertConfiguredDatabase, assertFreshSharedSpend, chatEvalDatabase, dryRunSummary, estimatedCostUsd, loadScenarios, scenarioSchema, RunSpend, runLimitMicroUsd } from '../../../../test/live/chat-eval/plan';
 import { cacheByModelTier, renderReport, tierMetrics, type TurnRecord } from '../../../../test/live/chat-eval/report';
 import { gradeTools, gradeTurn } from '../../../../test/live/chat-eval/grading';
 
@@ -81,4 +81,11 @@ describe('P5 chat eval harness safety and reporting', () => {
     expect(readFileSync(resolve(root, 'fixtures/LICENSE.md'), 'utf8')).toContain('CC0');
     expect(readFileSync(resolve(root, 'fixtures/room-style.png')).subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))).toBe(true);
   });
+});
+
+it('recognizes pending edit tools in future eval scenarios and metadata reports', () => {
+  const scenario = { ...loadScenarios()[0]!, expectedTools: ['propose_rearrange', 'propose_replace'] };
+  expect(scenarioSchema.safeParse(scenario).success).toBe(true);
+  const report = renderReport('edits', [{ ...record, tools: scenario.expectedTools }], 1, false);
+  expect(report).toContain('propose_rearrange, propose_replace');
 });

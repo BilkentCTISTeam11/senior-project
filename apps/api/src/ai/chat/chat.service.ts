@@ -101,8 +101,16 @@ export function mapFromHistory(content: unknown): StoreMap | undefined {
   return found;
 }
 
+const placementPayloadSchema = z.union([
+  z.object({ kind: z.literal('place').optional(), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional() }),
+  z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional() }),
+]);
 const designCardSchemas = {
-  placement: z.object({ kind: z.literal('placement'), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  placement: z.union([
+    z.object({ kind: z.literal('placement'), placement: placementPayloadSchema }),
+    z.object({ kind: z.literal('placement'), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  ]),
   fit: z.object({ kind: z.literal('fit'), designId: z.string().uuid(), productId: z.string().uuid(), fits: z.boolean(), reasons: z.array(z.string().max(200)).max(10) }),
   inquiry: z.object({ kind: z.literal('inquiry'), productId: z.string().uuid(), productSlug: z.string().min(1).max(200), productName: z.string().max(160), vendorName: z.string().max(160), body: z.string().min(1).max(2000) }),
   modular: z.object({ kind: z.literal('modular'), systemId: z.string().uuid(), systemSlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(200), systemName: z.string().max(160), url: z.string().max(2500), summary: z.string().max(600) }).refine((card) => {
@@ -138,7 +146,10 @@ export function designCardsFromHistory(content: unknown): DesignCards {
       const budget = designCardSchemas.budget.safeParse(raw);
       const inquiry = designCardSchemas.inquiry.safeParse(raw);
       const modular = designCardSchemas.modular.safeParse(raw);
-      if (placement.success) { const { kind: _kind, ...value } = placement.data; out.placement = value; }
+      if (placement.success) {
+        if ('placement' in placement.data) out.placement = placement.data.placement;
+        else { const { kind: _kind, ...value } = placement.data; out.placement = value; }
+      }
       if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
       if (inquiry.success && (out.inquiries?.length ?? 0) < INQUIRY_CARD_LIMIT) { const { kind: _kind, ...value } = inquiry.data; (out.inquiries ??= []).push(value); }
       if (modular.success) { const { kind: _kind, ...value } = modular.data; out.modular = value; }

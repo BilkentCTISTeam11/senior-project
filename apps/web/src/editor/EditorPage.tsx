@@ -228,7 +228,7 @@ export function EditorPage() {
         saving={save.isPending}
         onSave={saveNow}
         saveError={saveError}
-        placeNotice={chatPlacementNotice ? <p role="status">{chatPlacementNotice}</p> : placeNotice}
+        placeNotice={chatPlacementNotice ?? placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />

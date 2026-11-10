@@ -15,18 +15,22 @@ import { untrustedData } from './tool-data';
 const id = z.string().uuid();
 const designInput = z.object({ designId: id }).strict();
 const fitInput = designInput.extend({ productId: id });
+const rearrangeInput = designInput.extend({ note: z.string().trim().max(200).optional() });
+const replaceInput = designInput.extend({ itemId: z.string().min(1).max(128), productId: id });
 const placementInput = designInput.extend({ productIds: z.array(id).min(1).max(6).refine((ids) => new Set(ids).size === ids.length) });
 const budgetInput = z.object({
   budgetTry: z.number().positive().max(100_000_000).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6),
   roomType: z.enum(ROOM_TYPES),
   categories: z.array(z.enum(CATEGORY_SLUGS)).min(1).max(12).refine((values) => new Set(values).size === values.length).optional(),
 }).strict();
-const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, plan_budget: budgetInput };
+const schemas = { get_my_rooms: z.object({}).strict(), get_my_design: designInput, check_fit: fitInput, propose_placement: placementInput, propose_rearrange: rearrangeInput, propose_replace: replaceInput, plan_budget: budgetInput };
 const descriptions: Record<keyof typeof schemas, string> = {
   get_my_rooms: 'Read the authenticated user\'s rooms and designs, at most 20 rooms and 20 design summaries in total.',
   get_my_design: 'Read an owned design: room dimensions, openings, at most 40 item summaries and its current TRY cost.',
   check_fit: 'Rough size, free-floor and door/walkway check for a public product in an owned design. This is a necessary-condition screen, never a placement guarantee.',
   propose_placement: 'Offer a pending placement confirmation card for 1 to 6 public products in an owned design. This does not change the design or run an AI proposal. The user must confirm in the editor.',
+  propose_rearrange: 'Offer a pending confirmation card to rearrange existing items in an owned design without adding products. Use for tidy or fix-layout requests; no design changes or proposal runs until the user confirms.',
+  propose_replace: 'Offer a pending confirmation card to replace a specific existing design item with a public placeable product. Read get_my_design to obtain itemId and productId; for same as item A use A\'s productId. No replacement runs until the user confirms.',
   plan_budget: 'Split a TRY budget in cents over catalogue category slugs using the existing layer shares. roomType uses the app room-type enum. No purchases or design changes.',
 };
 const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
@@ -44,6 +48,11 @@ const defaults: Partial<Record<(typeof ROOM_TYPES)[number], string[]>> = {
   RETAIL: ['dolap', 'yemek-masasi', 'sandalye', 'ray-spot'],
 };
 const text = (value: string, max = 160) => value.slice(0, max);
+function productCard(p: Awaited<ReturnType<ProductsService['detailForAiById']>>): ProductCard {
+  return { id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
+    vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
+    colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null };
+}
 export interface ChatDesignToolResult { content: string; is_error?: boolean; placement?: Placement; fit?: Fit; budget?: BudgetSplit }
 
 /** Read-only owner-scoped tools; no user identity is ever accepted from a model argument. */
@@ -109,21 +118,38 @@ export class ChatDesignTools {
       }
       const { designId } = designInput.parse({ designId: (parsed.data as { designId: string }).designId });
       const { design, room } = await this.assertOwner(userId, designId);
+      if (name === 'propose_rearrange') {
+        if (!design.scene.items.length) return { content: untrustedData({ error: 'NOTHING_TO_ARRANGE' }), is_error: true };
+        const { note } = rearrangeInput.parse(parsed.data);
+        const placement: Placement = { designId, kind: 'rearrange', products: [], ...(note ? { note } : {}) };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+      }
+      if (name === 'propose_replace') {
+        const { itemId, productId } = replaceInput.parse(parsed.data);
+        const item = design.scene.items.find((candidate) => candidate.id === itemId);
+        if (!item) return { content: untrustedData({ error: 'NOT_FOUND' }), is_error: true };
+        const product = await this.products.detailForAiById(productId);
+        // A bundle expands into independent items, so it cannot replace one item. Require current validated geometry;
+        // the confirmed editor replacement still checks anchor, group and collision constraints.
+        if (product.kind !== 'OBJECT' || product.isBundle || !product.currentValidatedAsset || !product.asset?.glbUrl || !isValidSize(product))
+          return { content: untrustedData({ error: 'PRODUCT_NOT_PLACEABLE' }), is_error: true };
+        const catalogue = await this.designs.catalogFor(design.scene);
+        const itemName = catalogue.priced.get(item.productId)?.name;
+        const placement: Placement = { designId, kind: 'replace', itemId, product: productCard(product), ...(itemName ? { itemName: text(itemName) } : {}) };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+      }
       if (name === 'propose_placement') {
         const { productIds } = placementInput.parse(parsed.data);
         const details = await Promise.all(productIds.map((productId) => this.products.detailForAiById(productId)));
-        const products: ProductCard[] = details.map((p) => ({ id: p.id, slug: p.slug, name: text(p.name), price: p.price, currency: p.currency,
-          vendor: text(p.vendor.companyName), category: text(p.category.name), dimsCm: { width: p.width * 100, depth: p.depth * 100, height: p.height * 100 },
-          colours: p.colours.slice(0, 10).map((v) => text(v, 40)), styleTags: p.styleTags.slice(0, 10).map((v) => text(v, 40)), image: p.images[0]?.url ?? null }));
-        const placement: Placement = { designId, products };
-        return { content: untrustedData({ kind: 'placement', pending: true, ...placement }), placement };
+        const placement: Placement = { designId, kind: 'place', products: details.map(productCard) };
+        return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
       }
       const catalogue = await this.designs.catalogFor(design.scene);
       if (name === 'get_my_design') {
         const bound = roomBounds(room);
         const items = design.scene.items.slice(0, 40).map((item) => {
           const dims = catalogue.dims.get(item.productId);
-          return { name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
+          return { itemId: item.id, productId: item.productId, name: text(catalogue.priced.get(item.productId)?.name ?? 'Unavailable product'), category: text(dims?.categorySlug ?? 'unknown'),
             dimsCm: dims ? { width: dims.width * 100, depth: dims.depth * 100, height: dims.height * 100 } : null };
         });
         return { content: untrustedData({ designId, name: text(design.name), widthM: bound?.width ?? 0, depthM: bound?.depth ?? 0, ceilingM: room.ceilingHeight,

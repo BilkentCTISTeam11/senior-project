@@ -160,14 +160,14 @@ export const PRODUCTS_BATCH_LIMIT = 100;
  * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
  * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
  */
-export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean; signal?: AbortSignal } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true, ...(options.signal ? { signal: options.signal } : {}) }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());

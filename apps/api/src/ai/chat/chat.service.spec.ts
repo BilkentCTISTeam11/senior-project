@@ -432,3 +432,31 @@ it.each(['refused', 'successful'])('restores commerce cards only on a terminal %
   if (ending === 'refused') expect(detail.messages.every((row) => !row.inquiries)).toBe(true);
   else expect(detail.messages.at(-1)?.inquiries).toEqual([inquiry]);
 });
+
+describe('P2b pending edit cards', () => {
+  it.each([
+    { kind: 'place', designId: card.id, products: [card] },
+    { kind: 'rearrange', designId: card.id, products: [], note: 'Koltuğu pencereye çevir' },
+    { kind: 'replace', designId: card.id, itemId: 'existing-item', product: card, itemName: 'Eski koltuk' },
+  ])('streams and restores a validated $kind card without executing an edit', async (placement) => {
+    const h = setup();
+    const name = placement.kind === 'rearrange' ? 'propose_rearrange' : placement.kind === 'replace' ? 'propose_replace' : 'propose_placement';
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('edit', name, { designId: card.id })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    await h.send();
+    expect(h.events).toContainEqual({ event: 'placement', data: placement });
+    const { designCardsFromHistory } = await import('./chat.service');
+    expect(designCardsFromHistory([{ type: 'tool_result', content: untrustedData({ kind: 'placement', placement }) }])).toEqual({ placement });
+    expect(h.tools.execute).toHaveBeenCalledOnce();
+  });
+  it.each(['propose_rearrange', 'propose_replace'])('does not advertise or execute %s at fast tier', async (name) => {
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('edit', name, { designId: card.id })], 'tool_use'));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual({ name });
+    expect(h.tools.execute).not.toHaveBeenCalled();
+    expect(JSON.stringify(h.saved.map((row) => row.content))).toContain('UNKNOWN_TOOL');
+  });
+});

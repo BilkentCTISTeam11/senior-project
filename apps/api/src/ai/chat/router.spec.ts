@@ -69,3 +69,5 @@ it('routes a current photo to standard without classifying the image', () => { e
 
 it.each(['Tüm odalar için fikir', 'komple evrak gerekir mi', 'bütün evler pahalı', 'Tüm salonlar', 'the whole roomba', 'multi stepper'])('does not treat a mere prefix as whole-room planning: %s', (text) => { expect(scoreChat(text)).not.toBe('complex'); });
 it.each(['tüm odayı yenile.', 'Komple salon döşe', 'BÜTÜN EVİ tasarla', '(tüm ev)', 'Whole room makeover', 'multi-step plan', 'adım adım bir ev planı çıkar'])('keeps whole-room planning complex across Turkish case and punctuation: %s', (text) => { expect(scoreChat(text)).toBe('complex'); });
+
+it.each(['şimdi düzenle', 'yerleşimi düzelt', 'ikinci koltuk birincinin aynısı olsun', 'bununla değiştir', 'tüm odayı düzenle'])('routes existing-design edit intent %s to standard', (text) => { expect(scoreChat(text, 0, 'design')).toBe('standard'); });

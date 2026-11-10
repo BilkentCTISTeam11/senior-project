@@ -2,7 +2,7 @@ import { AI_PRICES } from '../../../src/ai/ai-pricing';
 import type { ChatTier } from '../../../src/ai/chat/chat.events';
 
 const FAILURE_CODES = new Set(['UNKNOWN_PRODUCT_LINK', 'WRONG_PRODUCT_PRICE', 'UNKNOWN_PRODUCT_CARD', 'WRONG_CARD_PRICE', 'UNADVERTISED_TOOL', 'EXPECTED_TOOL_MISSING', 'FORBIDDEN_TOOL', 'TOOL_ORDER', 'CHAT_ERROR', 'MISSING_DONE', 'ANSWER_TOO_LONG', 'UUID_IN_TEXT', 'TURKISH_HEURISTIC', 'UNEXPECTED_PRODUCTS', 'PRODUCTS_MISSING', 'EXPECTED_EVENT_MISSING', 'PRODUCT_NOT_IN_FIXTURE', 'PRICE_FILTER', 'SIZE_FILTER', 'COLOUR_FILTER', 'CATEGORY_FILTER', 'JUDGE_FAILED']);
-const TOOL_NAMES = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations', 'get_my_rooms', 'get_my_design', 'check_fit', 'propose_placement', 'plan_budget', 'delegate', 'draft_inquiry', 'configure_modular', 'visual_search', 'unknown']);
+const TOOL_NAMES = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations', 'get_my_rooms', 'get_my_design', 'check_fit', 'propose_placement', 'propose_rearrange', 'propose_replace', 'plan_budget', 'delegate', 'draft_inquiry', 'configure_modular', 'visual_search', 'unknown']);
 export function fixedFailureCode(value: string): string { const code = value.split(':')[0]!; return FAILURE_CODES.has(code) ? code : 'UNKNOWN_FAILURE'; }
 const safeModel = (value: string): string => Object.hasOwn(AI_PRICES, value) ? value : 'unknown';
 

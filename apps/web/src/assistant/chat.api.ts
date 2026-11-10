@@ -45,10 +45,10 @@ export interface ModularSuggestion {
   url: string;
   summary: string;
 }
-export interface Placement {
-  designId: string;
-  products: ProductCard[];
-}
+export type Placement =
+  | { designId: string; kind?: 'place'; products: ProductCard[] }
+  | { designId: string; kind: 'rearrange'; products: []; note?: string }
+  | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string };
 export interface Fit {
   designId: string;
   productId: string;

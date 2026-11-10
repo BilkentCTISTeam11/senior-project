@@ -93,7 +93,9 @@ export class AiProposeService {
     const room = await this.designs.roomDocument(design.roomId);
 
     await this.entitlements.assertUser(userId, 'ai.propose');
-    await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
+    // Rearranging existing items adds no placements; a full design can still be rearranged.
+    const rearrangeOnly = dto.mode === 'PLACE_ONLY' && allowMoveManual && pinnedIds.length === 0;
+    await this.entitlements.assertUser(userId, 'design.place', working.items.length + (rearrangeOnly ? 0 : 1));
     const ent = await this.entitlements.forUser(userId);
     const limit = ent.placementsPerDesign.limit;
     // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
