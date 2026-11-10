@@ -37,3 +37,10 @@ const Phi=5.4*2*Math.PI*(1-Math.cos(50*Math.PI/180)); const Eavg=6*Phi*0.5/20; c
 const mixHex=(h,w)=>{const c=rgb(h).map(x=>x*(1-w)+w);return c};
 const kel=(K)=>{const t=Math.max(2000,Math.min(6500,K))/100;let r,g,b;if(t<=66){r=255;g=99.4708025861*Math.log(t)-161.1195681661;b=t<=19?0:138.5177312231*Math.log(t-10)-305.0447927307}else{r=329.698727446*Math.pow(t-60,-0.1332047592);g=288.1221695283*Math.pow(t-60,-0.0755148492);b=255}const c=v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0');return '#'+c(r)+c(g)+c(b)};
 for (const K of [2700,3000,4000]) for (const w of [0,0.3,0.5]) { const c=mixHex(kel(K),w); const y=Y(c); const f=0.896/y; const floor=aces(c.map(x=>albedo*(E(5.4*f)*x+0.15)/Math.PI)).map(enc).map(Math.round); console.log(K,'w',w,'linear rgb',c.map(x=>x.toFixed(2)).join(','),'Y',y.toFixed(3),'P7 factor',f.toFixed(2),'floor under default spot (with P7) rgb',floor.join(','));}
+// Rev 4 (R7): ceiling bounce b = min(0.25, 0.06 * sum(Phi_i) / A_floor), Phi_i = I_i * 2*pi*(1-cos a_i) (render lumens) over ALL ON fixtures.
+// Ground-only hemisphere (black sky): lights the ceiling underside fully, walls half, floor not at all.
+const flux=(I,a)=>I*2*Math.PI*(1-Math.cos(a*Math.PI/180));
+for (const [name,n,A,f] of [['6 default spots, 20 m2',6,20,1],['same with P7+P8 (x1.16)',6,20,1.16],['10 default spots, 30 m2',10,30,1],['10 default spots, 30 m2, P7+P8',10,30,1.16]]) {
+  const b=Math.min(0.25,0.06*n*flux(5.4*f,50)/A);
+  console.log(name,'b =',b.toFixed(3),'ceiling px night',ceil(0.07+b),'day',ceil(0.15+b),'| wall (half) night',Math.round(enc(aces([1,1,1].map(()=>0.6*(0.07+b/2)/Math.PI))[0])));
+}

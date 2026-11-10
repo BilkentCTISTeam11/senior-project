@@ -1,6 +1,6 @@
 # CV2-20 — Spot light data and optics (beam, CCT, accessories, wall-washer)
 
-Status: SPEC rev 3 (2026-11-10): rev 2 = architect review (APPROVE WITH CHANGES); rev 3 = owner answers (all four brightness problems in scope, recessed default spot) in §14.14. §14 overrides every earlier section where they differ. Base `origin/main` f7a5a02e. Branch `feat/cv2-20-spot-optics`.
+Status: SPEC rev 4 (2026-11-10): rev 2 = architect review (APPROVE WITH CHANGES); rev 3 = owner answers (all four brightness problems in scope, recessed default spot, §14.14); rev 4 = architect review of rev 3, ready for S0 + P0 (§14.15). §14 overrides every earlier section where they differ. Base `origin/main` f7a5a02e. Branch `feat/cv2-20-spot-optics`.
 Scope: ceiling/surface SPOT fixtures only (`FixtureType.SPOT`); PANEL/LINEAR keep their fixed cone/area behaviour.
 Do not implement from this file before the open owner questions of section 0 are answered. Reproducible numbers: `docs/tasks/catalog/CV2-20-scripts/` (section 14.12).
 
@@ -15,9 +15,10 @@ Do not implement from this file before the open owner questions of section 0 are
 7. Owner (2026-11-10, own words): "Işık odanın tavan kısımlarını karanlık bırakıyor, belki gömülü spotta düzelir. Bence varsayılanda da gömülü spot kullanılsın." Decision: the DEFAULT spot becomes a recessed (gömme) spot for NEW placements. The ceiling stays dark whatever the fixture is; what fixes it is in 11.4 and 14.14.
 
 ### Open owner questions (still unanswered)
-- P3/P3b night ambient: may the lamp-scaled bounce fill raise the night (and day) base light, lifting the earlier "no ambient-light increase" decision? (11.3, 11.4)
+- P3 vs P3b (one choice): may a lamp-scaled bounce fill raise the base light (uniform P3, or the ceiling-bounce hemisphere P3b that reintroduces a ground-only hemisphere task 57-A removed), lifting the earlier "no ambient-light increase" decision, at night only or also by day? (11.3, 11.4, 14.15.8)
 - Lumen in the product description text, or only the beam range, CCT range (and later CRI/UGR)? (14.9)
-- An A/B comparison page (before/after renders against the P0 baseline) before any global look change ships: yes or no? (14.11, 14.14.5)
+- Room edits after creation with recessed default spots: for untouched default spots (B) re-layout them with a notice, (A) block the edit as recessed spots do today, or (C) remove the offenders with a notice? (14.15.7; recommendation B for untouched, A for touched)
+- An A/B comparison page (before/after renders against the P0 baseline, showing P3 and P3b) before any global look change ships: yes or no? (14.11, 14.14.5)
 
 Earlier decisions that touch this spec: "no ambient-light increase" (CV2-16c1 §0 `CV2-16c1-spot-product.md:14`, CV2-16c2 `CV2-16c2-default-spots.md:14`);
 a sealed room reads dark on purpose (`lighting.ts:702-709`).
@@ -224,7 +225,7 @@ Today any two over-budget SPOT units within 1.5 m / 0.3 m merge regardless of co
 4. Intensity law of merged units: see 11.3 (P4); until decided keep `√n × mean`.
 5. Overflow that cannot merge is cut by the existing slot order (shadowRank, then distance to centre); the cut items are "glow only" (existing badge `StyleSheets.tsx:1590-1597`).
 
-`allSpotsLit` for the default layout (`defaultSpots.ts:330-352`) is unchanged: default spots carry no optic.
+`allSpotsLit` for the default layout (`defaultSpots.ts:323-352`) must simulate the exact P9-stamped fields and the scene's `look` (rev 4, 14.15.4); the earlier "unchanged, default spots carry no optic" no longer holds.
 
 ## 8. Editor UI (tr/en)
 
@@ -305,12 +306,12 @@ Owner (2026-11-10): the spots "do not light the way I like and are not bright en
 | P1 | Product-true beam, flux-aware intensity (6.1, 6.2) | beam 36°: angle 18°, penumbra 0.2, `I = 14.6`; floor px under the spot ≥ 1.4 × the 100° spot (187 vs 124); pool radius 0.84 ± 0.1 m (px ≤ ambient + 10 at r = 1.3 m) | engine unit + Playwright floor probe at night | NO: only items with explicit `beam`/`optic`. Default spots have no `beam` and the 18 products are 100° or have no stamp (14.7), so P1 and P2 do NOT change default-spot rooms (and therefore will not answer the owner's complaint about them) |
 | P2 | Wall-wash optic (6.4) | spot 0.5 m from a wall: wall px 105..140 (E 0.66..1.0) for drops 0.5..2.0 m below the lamp at night, vs the raw aimed cone 238 at 0.5 m and 71 at 2.0 m | Playwright wall probe, ±25 % of the mean over 0.6–2.3 m height | NO (explicit optic) |
 | P7 | Luminance-neutral colour (item 11): `intensity × (0.896 / Y(kelvinToHex(colorTemp)))` for a light with a `colorTemp` override; the colour itself stays orange | 3000 K ×1.66, 2700 K ×1.81, 4000 K ×1.31, 6500 K ×0.90; default Ø100 spot floor luma proxy 90 → 118 (day) | engine unit (factor per Kelvin) + Playwright floor probe vs P0 | YES: every default spot and every design with a `colorTemp` becomes ≈ 1.7× brighter; gate behind `lighting.look` like P3–P5 |
-| P8 | Less orange colour (owner (b)): partial adaptation, mix the light colour toward white by 0.5 in linear light before use; P7's factor is computed on the mixed colour | 3000 K: linear rgb (1.00,0.44,0.16) → (1.00,0.72,0.58), Y 0.538 → 0.769, P7 factor 1.16; floor under a default spot RGB 121,82,55 → 132,114,104 (a warm white) | engine unit (mix and factor per Kelvin) + Playwright hue probe (R/B ratio of the floor under a default spot ≤ 1.35, today 2.2) | YES (every `colorTemp` light changes hue); behind `lighting.look` |
-| P3b | Ceiling bounce term (11.4): a `HemisphereLight` with black sky and the lamp colour as ground colour, intensity `min(0.25, 0.035 × Σ lit spot intensity / 5.4)` | 6 default spots: +0.21; ceiling (albedo 0.8) night 18 → 66/255, day 39 → 80; the floor is untouched (up-facing faces read the black sky), walls get half | Playwright ceiling probe on the P0 room: night ≥ 55, floor unchanged ± 2 | YES for lit rooms; behind `lighting.look`; needs the owner's answer on the base-light decision |
-| P6b | Spread slot order (owner (d)): inside the SPOT rank, order by farthest-point sampling from the room centre instead of nearest-centre-first, so the 6 slots cover the room and the cut falls on clustered spots, not on those near walls | 10 spots in 5×4 m: the 6 lit ones span ≥ 90 % of the room's floor bounding box (today the 4 outermost are merged or cut) | engine unit on slot order | YES, only over-budget rooms; behind `lighting.look` |
-| P9 | Default distribution (owner (c)): default spots of a NEW room are stamped with explicit fields: `beam 60` for interior spots, `optic WASH` for spots within 0.9 m of an outer wall | interior pool radius 1.49 m (pitch 1.2–1.5 m, so pools overlap evenly instead of flooding); perimeter spots light the walls (P2 numbers) | P0 baseline vs after; Playwright wall and floor probes | NO: explicit fields on new default spots only (they already have fixtures entries, `editor.store.ts:2803`); needs 20a1, 20a2, 20b |
+| P8 | Less orange colour (owner (b)): partial adaptation, mix the light colour toward white by 0.5 in linear light before use (fixture light and body glow colours only, 14.15.11); P7's factor is computed on the mixed colour | 3000 K: linear rgb (1.00,0.44,0.16) → (1.00,0.72,0.58), Y 0.538 → 0.769, P7 factor 1.16; floor under a default spot RGB 121,82,55 → 132,114,104 (a warm white) | engine unit (mix and factor per Kelvin) + Playwright hue probe (R/B ratio of the floor under a default spot ≤ 1.35, today 2.2) | YES (every `colorTemp` light changes hue); behind `lighting.look` |
+| P3b | Ceiling bounce term (11.4; revised in 14.15.8): ground-only `HemisphereLight` at the scene root, intensity `min(0.25, 0.06 × ΣΦ / A_floor)` over the flux of all ON fixtures, ground colour the flux-weighted mean of the P8-mixed colours (luminance-normalised) | 6 default spots in 20 m²: b 0.218, ceiling (albedo 0.8) night 18 → 68, day 39 → 82; with P7 + P8 b 0.25 → 74 / 88; the floor is untouched, walls get half | Playwright ceiling probe on the P0 rooms: night ≥ 60, floor ± 2; intensity 0 without `look`; 57-A probes green | YES for lit rooms; behind `lighting.look`; the owner decides P3 vs P3b as one choice (it reintroduces a ground-only hemisphere that 57-A removed) |
+| P6b | Spread slot order (owner (d)): inside the SPOT rank, order by farthest-point sampling from the room centre instead of nearest-centre-first, so the 6 slots cover the room and the cut falls on clustered spots, not on those near walls (seed, tie-breaks and the separate shadow-caster set: 14.15.9) | 10 spots in 5×4 m: the 6 lit ones span ≥ 90 % of the room's floor bounding box (today the 4 outermost are merged or cut) | engine unit on slot order | YES, only over-budget rooms; behind `lighting.look` |
+| P9 | Default distribution (owner (c); rule in 14.15.3): default spots of a NEW room are stamped with explicit fields: `beam 60`, and `optic WASH` only for non-corner perimeter spots with an inner row behind them (≤ `min(COOKIE_SLOTS(touch), ⌊n/3⌋)` washers, none in rooms under 3 rows/columns) | interior pool radius 1.49 m (pitch 1.2–1.5 m, so pools overlap evenly instead of flooding); washers light the walls (P2 numbers) | P0 baseline vs after: night floor min/avg uniformity not below P0, wall points rise | NO: explicit fields on new default spots only (they already have fixtures entries, `editor.store.ts:2803`); needs 20a1, 20a2, 20b (20f2) |
 | P3 | Lamp bounce fill: `ambient += min(0.18, 0.03 × Σ lit spot intensity / 5.4)` (≈ +0.03 per default-equivalent spot) | night, sealed 5×4 m room, 6 default spots: wall px at 1.2 m ≥ 45 (today 12–18); unlit room unchanged (stays at 0.07, so the sealed-dark decision holds) | Playwright night probe: lit room wall ≥ 45, unlit room ≤ 15 | NIGHT ONLY (rev 2): by day the same +0.18 lifts the sealed-room floor from 30 to 61/255, against the "under 35/255 by day" calibration of task 57-A (`lighting.ts:702-709`; `CV2-20-scripts/default-spot.mjs`). YES for every design with lit lamps; needs the owner to lift "no ambient-light increase" and a design-level switch `lighting.look` (absent = legacy) or an explicit global change |
-| P4 | Flux-conserving merge law (owner (d)): `I = Σ I_i × (1 − cos a_max)/(1 − cos(a_max + 10°))`, capped at 3 × the mean (replaces `mean × √n`) | for 50° members: pair 1.43 (today 1.41), triple 2.14 (1.73), four 2.86 (2.00) × the member intensity | engine unit on `mergeSpots` | YES, only over-budget rooms (> 6 lights); behind `lighting.look` |
+| P4 | Flux-conserving merge law (owner (d)): `I = Σ I_i × (1 − cos a_max)/(1 − cos(a_max + 10°))`, capped at 3 × the mean of the members' original intensities, applied per merge step, widening cap 75° under `look = 2` (14.15.10) (replaces `mean × √n`) | for 50° members: pair 1.43 (today 1.41), triple 2.14 (1.73), four 2.86 (2.00) × the member intensity | engine unit on `mergeSpots` | YES, only over-budget rooms (> 6 lights); behind `lighting.look` |
 | P5 | Distance cut-off for tall rooms: `distance = max(6, 1.4 × y/cos a)` | ceiling 3.4 m: edge factor 0.55 instead of 0.17; 2.6 m rooms stay 6 (unchanged) | engine unit (y = 3.38, a = 50° → 7.4) | YES for ceilings > ≈ 3.0 m; apply only to items with explicit `beam` (decision 5) or behind the switch |
 | P6 | 8 desktop slots (touch stays 6) | +33 % light-loop cost per fragment | frame-time measurement first | YES for scenes with > 6 lights; only if P1–P4 are not enough; needs a perf budget from the owner |
 | — | Tone mapping, exposure, ambient base | unchanged | — | would change every image: NOT proposed |
@@ -364,7 +365,7 @@ See 14.11 for the order spike → 20a1 → 20a2 → 20d → 20b → 20c → 20e.
 - Optics default tuning (6.1) is subjective; the probes pin numbers but the owner must judge the look on real screens (phone and desktop).
 - Over-budget scenes with oval/wash can leave unmergeable lights, so more glow-only spots; the existing badge explains it.
 
-## 14. Rev 2 (architect review) and rev 3 (owner answers) applied (overrides earlier sections)
+## 14. Rev 2 (architect review), rev 3 (owner answers) and rev 4 (architect review of rev 3) applied (overrides earlier sections)
 
 Review verdict: APPROVE WITH CHANGES. Where this section and an earlier one differ, this section wins.
 
@@ -464,13 +465,13 @@ Wash eligibility uses only the room's outer walls, `wallsOf(room.floorPolygon)`;
 
 Verified today:
 - The default is `spot-slim-100`, a surface Ø100 × 35 mm: `DEFAULT_SPOT_PRODUCT_ID = 9b0a658e-…` (`packages/scene-engine/src/defaultSpotProduct.ts:11`; canonical `packages/catalog-manifest/src/object-import.ts:151-155`).
-- The editor fetches it by id in the new-room intent, `fetchProductsBatch([DEFAULT_SPOT_PRODUCT_ID])`, and `usableDefaultSpot` checks id equality, `SPOT`, `CEILING` and a model (`apps/web/src/editor/usePlaceProduct.ts:70-80,138,146`). It places the spots through `store.applyNewRoomDefaults` → `defaultSpotItems` (y from `pinnedY`, `apps/web/src/editor/editor.store.ts:2766-2792,4880`). That is the ONLY creator of default spots (`addDefaultSpots` is called only from `applyNewRoomDefaults`), and it runs only for an empty new room (`defaultSpotsEligible`, `usePlaceProduct.ts:55-67`).
+- The editor fetches it by id in the new-room intent, `fetchProductsBatch([DEFAULT_SPOT_PRODUCT_ID])`, and `usableDefaultSpot` checks id equality, `SPOT`, `CEILING` and a model (`apps/web/src/editor/usePlaceProduct.ts:70-80,138,146`). It places the spots through `store.applyNewRoomDefaults` → `defaultSpotItems` (y from `pinnedY`, `apps/web/src/editor/editor.store.ts:2766-2792,4880`). That is the ONLY creator of default spots (`applyNewRoomDefaults` calls `defaultSpotItems` and `withDefaultSpots` directly; the store action `addDefaultSpots` has no production caller, rev 4 fix 14.15.1), and it runs only for an empty new room (`defaultSpotsEligible`, `usePlaceProduct.ts:55-67`).
 - `isDefaultSpot` compares with that single id (`defaultSpotProduct.ts:17-25`); it drives the design-wide switch, the quota exemption (`exemptDefaultSpotIds`, `packages/scene-engine/src/defaultSpots.ts:508-520`), the lumen (`defaultLumenOf`, `:539`) and the merge simulation (`allSpotsLit`, `:323-352`, positions only).
 - A recessed spot already exists in the code and the frozen seed: 9 products (Family A `spot-rec-80…200`, Family B deep `spot-recd-60…110`), ids in `SPOT_LUMEN_BY_PRODUCT_ID` (`defaultSpotProduct.ts:56-66`), data `object-import.ts:251-275`. The Family A default is `spot-rec-100`: ring Ø100, height 68 mm, depth 65 mm, 1000 lm, id `b1e8c47c-3d84-5252-8890-28d966ba3ac8`. Frozen and pinned by PR #85 (69dfab46), params `tools/catalog-cv216/blender/params-04g.json`, set `packages/catalog-manifest/data/object-set-cv216-04g.json`. Family A (depth ≤ 0.077) fits a flat ceiling (usable 0.08, `CV2-04g-recessed-ceiling-spot.md` §2); Family B needs a drop.
 - Whether the nine recessed products are in the LIVE catalogue cannot be seen from the repo (S3 is a pinned freeze; the go-live is 04g §10.3). `RECESS_ENABLED` is `false` by default (`apps/api/src/config/env.schema.ts:20`) and in the production example (`infra/.env.production.example:31`); the owner's D12 approval turned it on for CV3-06, not for ceiling spots. With the flag off the editor batch hides recessed products for new placement (`apps/api/src/catalog/products.service.ts:404-428`), so the default fetch returns nothing; a saved recessed design renders as a flush spot and writes are guarded (`apps/api/src/sharing/sharing.service.ts:216-219`).
 
 Spec:
-1. New constant `DEFAULT_RECESSED_SPOT_PRODUCT_ID` (= the `spot-rec-100` id) in scene-engine, mirrored from `@keyif/catalog-manifest` with an equality test, exactly like the existing default id (`apps/api/src/catalog/default-spot-product.spec.ts`).
+1. New constants `DEFAULT_RECESSED_SPOT_ASSET_ID` / `DEFAULT_RECESSED_SPOT_PRODUCT_ID` (`uuid5('object:renoda-blender:spot-rec-100:product')`) added in `@keyif/catalog-manifest` next to the slim default (`object-import.ts:151-155`; none exists today), and a literal mirror in scene-engine with an equality test, exactly like the existing default id (`apps/api/src/catalog/default-spot-product.spec.ts`).
 2. `isDefaultSpot` and `defaultLumenOf` accept BOTH ids (`DEFAULT_SPOT_PRODUCT_IDS`). Existing designs with slim default spots keep their switch, exemption, lumen and look unchanged; no stored item is rewritten.
 3. The new-room intent fetches both ids and uses the recessed product when `usableDefaultSpot` passes for it (flag on, available, model present); otherwise it falls back to the slim spot (today's behaviour). The layout (`defaultSpotLayout`) and the 200 lx count are unchanged (same 1000 lm, same Ø100 footprint, hole cap 64 ≥ 36 max spots).
 4. New placements only: the intent runs only for an empty new room, so nothing existing changes, with no `look` involved. The choice of product is part of the new-room defaults, not of the render laws.
@@ -480,7 +481,7 @@ Spec:
 #### 14.14.3 Dark ceiling
 See 11.4. P3b (ceiling-bounce hemisphere) joins P7 and P8 in the look slice 20e; its base-light consequence is an open owner question.
 
-#### 14.14.4 Step order (replaces 14.11)
+#### 14.14.4 Step order (replaces 14.11; superseded by 14.15.12)
 
 | Step | Content | Gate / needs |
 |---|---|---|
@@ -498,25 +499,115 @@ See 11.4. P3b (ceiling-bounce hemisphere) joins P7 and P8 in the look slice 20e;
 Kept open in section 0: P3/P3b night (and day) ambient; lumen in the description; the A/B comparison page.
 
 #### 14.14.6 Amendments to earlier rev 2 rules
-- 14.7 "never from `addDefaultSpots`": the exception is P9. For a NEW room the default spots already receive fixtures entries (`editor.store.ts:2803`, `colorTemp 3000`); `applyNewRoomDefaults` may add `beam`/`optic` to those same entries (no new AI side effect, they are already "existing"). Existing designs never get it.
+- 14.7 "never from `addDefaultSpots`": the exception is P9. For a NEW room the default spots already receive fixtures entries (`editor.store.ts:2803`, `colorTemp 3000`); `defaultSpotItems`/`withDefaultSpots` (not `addDefaultSpots`, 14.15.1) add `beam`/`optic` to those same entries (no new AI side effect, they are already "existing"). Existing designs never get it.
 - 14.6 rank 1.5 for explicit WASH/OVAL applies to user-chosen items only; default-spot washes (P9) keep rank 2 and rely on P6b (spread order) so a room does not spend all slots on the perimeter.
 - Slot-order and merge changes (P4, P6b) and every colour/ambient change (P7, P8, P3b) are render laws of `lighting.look = 2`; absent `look` = today's code path byte for byte (the legacy pin).
 
 #### 14.14.7 What S0 and P0 need
 - Files, S0: throwaway `tools/cv220-spike/index.html` + `spike.mjs` (three 0.186 from the workspace, procedural textures, no assets), a Playwright pixel spec `apps/web/e2e/cv220-spike.spec.ts` (desktop Chromium and WebKit with an iPhone profile), and one temporary artifact page for a real phone (iOS Safari, Android Chrome). Deleted after the report; nothing ships.
 - Files, P0: `apps/web/e2e/cv220-baseline.spec.ts` built on the existing default-spots and lighting specs (`apps/web/e2e/default-spots.spec.ts`, and the canvas-screenshot pixel reader at `apps/web/e2e/lighting.spec.ts:163-192`); a committed `docs/tasks/catalog/CV2-20-baseline.md` with the pixel table. Runs on the e2e stack only (API 3101, web 5274, DB `keyif_catalog_e2e`, Redis DB 6, bucket `keyif-catalog`).
-- Time: S0 ≈ ½ day (desktop 2 h, phone 2 h); P0 ≈ ½–1 day (stable camera and material set, 13 pixel points, night mode).
+- Time: S0 ≈ ½ day (desktop 2 h, phone 2 h); P0 ≈ 1 day with the rev 4 additions (14.15.2: day pass, over-budget room, wall heights, touch run).
 - Not needed: any live data, any production or dev database change, any migration, any import, any flag change, any push. S0 and P0 are measurements; the recessed switch (20f) is the first step that needs a live-config decision.
 
-## 15. Questions (rev 3)
+### 14.15 Rev 4: architect review of rev 3 (verdict: ready for S0 + P0, with these changes)
+
+#### 14.15.1 Fact fixes
+- `addDefaultSpots` (`apps/web/src/editor/editor.store.ts:4871`) has NO production caller. `applyNewRoomDefaults` (`:4880-4901`) calls `defaultSpotItems` (`:2766`) and `withDefaultSpots` (`:2795`) directly. Rev 3 (14.14.2, 14.14.6) said otherwise; P9 stamping goes into `defaultSpotItems`/`withDefaultSpots` (the fixtures entry with `colorTemp 3000` is written in `withDefaultSpots`, `:2803`).
+- No recessed default constant exists in `@keyif/catalog-manifest`: `object-import.ts:151-155` has the slim default only. The spec adds, next to it, `DEFAULT_RECESSED_SPOT_ASSET_ID = 'spot-rec-100'` and `DEFAULT_RECESSED_SPOT_PRODUCT_ID = uuid5('object:renoda-blender:spot-rec-100:product')`; the scene-engine literal (14.14.2 item 1) mirrors it with the equality test.
+- §7's last line ("`allSpotsLit` ... unchanged: default spots carry no optic") is wrong once P9 stamps default spots; replaced by 14.15.4.
+
+#### 14.15.2 R1 P0 scope additions
+In addition to 14.4, the P0 spec records:
+- the R/B ratio of the floor at the under-spot point (today ≈ 2.2; P8 target ≤ 1.35);
+- a day-mode pass of the same points;
+- a second, over-budget room, 6 × 5 m with ≥ 10 default spots (the lux count gives 15): the lit, merged and glow-only item ids (`litIdsOf`, merge `members`), plus floor and wall points;
+- wall points at 0.6, 1.2 and 2.0 m height on a near and on a far wall;
+- one touch run (WebKit with an iPhone profile).
+P0 therefore takes about 1 day.
+
+#### 14.15.3 R2 P9 wash rule (replaces the P9 wording of 11.3)
+- Only a spot that has an inner row behind it may wash (a perimeter spot whose next row inward exists). No wash in a room with fewer than 3 rows or 3 columns. Corner spots never wash.
+- At most `min(COOKIE_SLOTS(touch), ⌊n/3⌋)` washers, `n` = the number of default spots (COOKIE_SLOTS from 14.3); chosen deterministically among the eligible perimeter spots by farthest-point spread along the walls (ties by item id).
+- Interior spots get `beam 60`; washers get `optic WASH` (and `beam 60` as their base).
+- Acceptance (against P0): night floor min/avg uniformity over the 9 floor points not below the P0 value, and the wall points (0.6/1.2/2.0 m, near and far wall) rise.
+
+#### 14.15.4 R3 layout simulation uses the exact stamped fields and the look
+`allSpotsLit` builds a fake scene (`packages/scene-engine/src/defaultSpots.ts:340-346`) whose `lighting` has no `look` and no `fixtures`. With P9 it must simulate with the exact stamped fields, so:
+- one pure `defaultSpotStamps(room, points, product, look)` in scene-engine returns the per-spot `fixtures` entries (`on`, `intensity`, `colorTemp`, `beam`, `optic`) and is used by BOTH the simulation and `defaultSpotItems`/`withDefaultSpots`, so they cannot diverge;
+- the simulated scene carries the `fixtures` entries and `look`;
+- test: for a set of rooms (rectangles, L-shape, over-budget 6 × 5 m), a layout reported `allLit` is all-lit in `resolveFixtureLights` of the PLACED scene (same lit set size, same ids).
+- Note: `allSpotsLit` still uses the slim `DEFAULT_SPOT_DIMS.height` (0.035) for y (`defaultSpots.ts:338`); harmless, merges compare only relative y.
+- Lux estimate: unchanged under washers (`estimateIlluminance` uses lumen × dimmer only, `defaultSpots.ts:548-566`).
+
+#### 14.15.5 R4 split of 20f
+- **20f1** (recessed default for new rooms, 14.14.2 + 14.15.6): depends only on the live go (`RECESS_ENABLED` and the nine products imported); can run any time after S0 and P0.
+- **20f2** (P9 stamping): depends on 20a1, 20a2 and 20b. Decision: washers are ranked by the SPREAD ORDER (P6b) regardless of `look`: the spread order is applied when `look = 2` OR the scene has an explicit WASH on a default spot (a legacy scene has none, so it stays byte-identical). So 20f2 does not wait for 20e.
+
+#### 14.15.6 R5 the recessed default bypasses the ceiling-recess gates
+- `usableDefaultSpot` (`usePlaceProduct.ts:70-80`) additionally requires `ceilingRecessProductRefusal(product) === null` (`editor.store.ts:2390-2397`: a CIRCLE product with no resolved depth, flag off included, is refused).
+- `applyNewRoomDefaults` validates the candidate scene (the recessed spots at their layout points) with the same ceiling rules as every other recessed placement (`recess-clearance`, `recess-margin`, `cutout-limit`, `recess-overlap`, `packages/scene-engine/src/recessCeiling.ts`). Any refusal on any spot means the slim spot for ALL spots, never a mix, plus a console warning (and the same notice-free fallback as today).
+- Unit tests: flag off; depth unresolved; exactly one spot refused; all pass. E2E for both branches (a flag-on API run, or a mocked batch).
+- Test: `defaultSpotIds` can never hold a manually placed `spot-rec-100`: ids are written only by `withDefaultSpots` with generated `${prefix}-ds##` ids; `addItem`, `addBundle`, `replaceItem`, `swapFamilyMember` and copy never add to `defaultSpotIds`, so such an item is not a default spot (`isDefaultSpot` needs the id in the list AND a default product id).
+
+#### 14.15.7 R6 room edits after creation vs recessed default spots (new surface of failure)
+A surface slim spot has none of these; a recessed one does (`roomChangeImpact.ts:40-43,140`, `newRecessDropOffenders`, `packages/scene-engine/src/ceilingCheck.ts:187`, which also blocks the server's room-save gate):
+
+| Case | Rule that fires |
+|---|---|
+| a ceiling area or the ceiling frame is added/moved and its edge crosses a spot | `recess-margin` (`recessCeiling.ts:269`) |
+| a drop is made shallower or removed | `recess-clearance` → `newRecessDropOffenders` blocks the save |
+| a structure (column, partition) is added over a spot | `STRUCTURE_COLLISION` (any anchor) and the recess rules |
+| a wall moves inward so a spot is near or beyond the boundary | `ROOM_BOUNDARY`, `recess-margin` |
+| many spots on one plane after a drop splits the ceiling | `cutout-limit` (64 per plane) |
+
+Behaviour options for untouched default spots: (A) block the edit (today's behaviour for recessed spots; hostile for a default the user never chose); (B) re-run `defaultSpotLayout` for the new room and replace the untouched default spots, with a notice; (C) remove the offending default spots with a notice. Recommendation: B for untouched default spots (still in `defaultSpotIds`, product unchanged, entry equal to its stamp), A for any spot the user touched. One test per case and per chosen behaviour. This is an owner question (section 0).
+
+#### 14.15.8 R7 P3b revised (replaces the P3b row and 11.4 formula)
+- Flux of ALL ON fixtures of ALL types: `Φ_i = I_i × Ω_i` with `I_i` = the resolved intensity (`lumenScale × override.intensity × T`, × the P7 factor when applied), `Ω = 2π(1 − cos a)` for a cone and `4π` for a point light; including glow-only fixtures (their light is real in the room; the bounce must not drop when the 6-slot budget is exceeded).
+- `b = min(0.25, 0.06 × ΣΦ / A_floor)`, `A_floor` = floor polygon area; the factor 0.06 folds utilisation 0.5 and a floor-to-ceiling bounce of 0.12.
+- Ground colour = the flux-weighted mean of the P8-mixed fixture colours, luminance-normalised (Y = 1), sky black.
+- Numbers (`CV2-20-scripts/default-spot.mjs`): 6 default spots in 20 m²: b = 0.218, ceiling night 18 → 68, day 39 → 82; with P7 + P8 (×1.16): b = 0.25 (cap), ceiling 74 / 88; 10 default spots in 30 m²: b = 0.242, ceiling 73 / 86; walls get half (night wall about 35). Probe target: night ceiling ≥ 60 on the P0 rooms.
+- Mount: a `HemisphereLight` at the scene root, position (0, 1, 0) (its direction is the normalised position, `lights_pars_begin.glsl.js:222-231`), always mounted at intensity 0 for the legacy look.
+- Tests: intensity exactly 0 without `look = 2`; the light count and program count equal for `look` absent vs 2 (extend `Lights.cv216.test.tsx:160`); the 57-A sealed-room probes stay green (a sealed room has ΣΦ = 0, so b = 0).
+- Honest statement: P3b reintroduces a (ground-only) hemisphere light that task 57-A removed (`lighting.ts:702-709`: "in place of the old sky-white hemisphere fill"). The owner decides P3 (uniform lamp bounce) vs P3b (ceiling-bounce hemisphere) as ONE choice; the A/B page shows both.
+
+#### 14.15.9 R8 P6b spread order and shadow casters
+- Spread order (farthest-point sampling): the seed is the SPOT nearest the room centre (ties by item id); each next spot is the one farthest from the chosen set (ties by item id).
+- The shadow casters stay the nearest-centre ones, computed separately from the slot order (today `castShadow = slot < interiorShadows`, `lighting.ts:527`, and the web mirrors it as slots, `fixtureLights.ts:127`: both must read a per-light flag instead of the slot index when the order is spread). One unit test pins the slot order and the caster set.
+
+#### 14.15.10 R9 P4 per merge step
+Applied at each pairwise merge step of `mergeSpots`: `I = Σ I_orig × (1 − cos a_max)/(1 − cos a_new)` with `a_max` the widest ORIGINAL member angle and `a_new = min(a_max + 10°, cap)`, capped at 3 × the mean of the members' ORIGINAL intensities (not of an intermediate merged unit). The widening cap under `look = 2` is 75° (matching the 6.1 shadow-fov clamp); legacy keeps 90°.
+
+#### 14.15.11 R10 P8 scope
+P8 mixes only fixture light colours (`resolveFixtureLights` colour) and the fixture body glow emissive colour (`fixtureEmission`, `lighting.ts:622-634`, uses the mixed colour). It does not touch window or sun fill colours (`windowFillLights`, `exteriorLight`) or the CCT chips' swatches. Merge keys use the stored `colorTemp` / the unmixed hex, so they never depend on `look`.
+
+#### 14.15.12 Step order (replaces 14.14.4)
+
+| Step | Content | Gate / needs |
+|---|---|---|
+| S0 | Spike (14.4) | none; throwaway |
+| P0 | Baseline probe with the R1 additions (about 1 day) | e2e stack only |
+| 20a1 | Schema, `spotOptics`, static map, merge key and rank, `stampSpotLook`, `defaultSpotStamps`; legacy pin first | S0 result |
+| 20a2 | Wash eligibility, aim, oval axis, P9 wash rule (pure) | 20a1 |
+| 20d | Editor UI; OVAL/WASH chips gated on the render capability | 20a1, 20a2 |
+| 20b | Cookies, K, measurements | S0, 20a2 |
+| 20f1 | Recessed default for new rooms (14.14.2, 14.15.6) | live go only; after S0 and P0 |
+| 20f2 | P9 stamping and the layout simulation (14.15.3, 14.15.4) | 20a1, 20a2, 20b |
+| 20e | Look slice: P7, P8, P3 or P3b, P4, P6b; A/B (both P3 variants) against P0 first | P0, owner answers |
+| 20c | Optional: table, vendor path, description | 20a1 |
+
+ADR (decision record): P9 stamping is a creation-time decision (explicit per-item fields written when a NEW room gets its default spots); the P4, P6b, P7, P8 and P3b render laws are `look = 2`; both are stamped together on new designs, and a P9 room opened without `look = 2` renders under the legacy laws.
+
+## 15. Questions (rev 4)
 
 For the owner (open ones are listed in section 0):
 1. ANSWERED (rev 3): all four problems are real; the default spot becomes recessed for new placements.
-2. OPEN: P3/P3b base-light decision; lumen in the description; A/B comparison page (section 0).
+2. OPEN: P3 vs P3b base-light decision; lumen in the description; A/B comparison page (section 0).
 3. Do beam and CCT choices also carry no price/SKU (decision 2 names accessories only)? (still unanswered)
 4. Which optics may each product accept (9.1 proposal)? Is 0.9 m the right wall-washer range? (still unanswered)
-5. P7/P8 (brighter and less orange default spots, about 1.7× in luminance) as the first look change, behind `lighting.look`?
-6. Live: when may `RECESS_ENABLED` be turned on and the nine recessed products imported (prerequisite of 20f)? Is it already on in production?
+5. Room edits with recessed default spots: behaviour A, B or C (14.15.7)?
+6. P7/P8 (brighter and less orange default spots, about 1.7× in luminance) as the first look change, behind `lighting.look`?
+7. Live: when may `RECESS_ENABLED` be turned on and the nine recessed products imported (prerequisite of 20f1)? Is it already on in production?
 
 For the architect (answered in 14.13):
 1. New table vs a JSON column on `Product`? (Recommended: table, same pattern as `paramSpec`.)
