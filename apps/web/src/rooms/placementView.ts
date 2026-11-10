@@ -12,6 +12,9 @@ import {
   viewBoundsOf,
   wallsOf,
   type HomePlan,
+  type PlacementAlignMove,
+  type PlacementAlignResidual,
+  type PlacementAlignResidualReason,
   type PlacementDoorStatus,
   type PlacementDraft,
   type PlacementPose,
@@ -298,4 +301,49 @@ export function movedDistance(from: PlacementPose, to: PlacementPose, floorPolyg
   const c = placementPivot(floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   const a = placementToHome(from, c), b = placementToHome(to, c);
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+// ---- "Kaymalari duzelt" (spec section 7) -----------------------------------------------------------------------------------
+
+/** A proposed move over this many metres, or this many degrees, is flagged "Buyuk oneri: kontrol edin". */
+export const ALIGN_BIG_MOVE_M = 0.15;
+export const ALIGN_BIG_TURN_DEG = 1;
+
+export interface AlignMoveView {
+  spaceId: string;
+  /** Rounded parts as in the shift line: centimetres right / down on screen, degrees counter-clockwise (a part that rounds to zero is 0). */
+  parts: { right: number; down: number; deg: number };
+  /** Over `ALIGN_BIG_MOVE_M` or `ALIGN_BIG_TURN_DEG`: the user is asked to check it. */
+  big: boolean;
+}
+
+/** One proposed move as the user sees it: the home-frame shift turned through `viewAngle` like `shiftView`. */
+export function alignMoveView(move: PlacementAlignMove, viewAngle: number): AlignMoveView {
+  const [vx, vz] = rotatePlanPoint([move.dx, move.dz], viewAngle);
+  return {
+    spaceId: move.spaceId,
+    parts: shiftParts({ right: vx * 100, down: vz * 100, deg: move.dRotationDeg }),
+    big: Math.hypot(move.dx, move.dz) > ALIGN_BIG_MOVE_M || Math.abs(move.dRotationDeg) > ALIGN_BIG_TURN_DEG,
+  };
+}
+
+export interface AlignResidualLine {
+  reason: PlacementAlignResidualReason;
+  spaceIds: [string, string];
+  /** THICK: the gap; DOOR_OFFSET: the door offset (at least 1); else null. */
+  cm: number | null;
+}
+
+/** The residuals as lines for the summary: one per room pair and reason (several wall pairs between two rooms say the same thing once). */
+export function alignResidualLines(residual: readonly PlacementAlignResidual[]): AlignResidualLine[] {
+  const seen = new Set<string>();
+  const lines: AlignResidualLine[] = [];
+  for (const r of residual) {
+    const key = `${r.reason}|${r.spaceIds[0]}|${r.spaceIds[1]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const cm = (r.reason === 'THICK' || r.reason === 'DOOR_OFFSET') && r.d !== null ? Math.max(1, Math.round(Math.abs(r.d) * 100)) : null;
+    lines.push({ reason: r.reason, spaceIds: r.spaceIds, cm });
+  }
+  return lines;
 }

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { LocateFixed, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
+import { LocateFixed, Pin, RotateCcw, RotateCw, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker } from 'react-router';
@@ -17,8 +17,10 @@ import {
   placementStairRewrites,
   placementToHome,
   placementUndo,
+  proposeAlignment,
   rotateAbout,
   translatePose,
+  type PlacementAlignResult,
   type PlacementDraft,
   type PlacementHistory,
   type PlacementPose,
@@ -34,6 +36,8 @@ import { cn } from '../lib/cn';
 import { HomePlanSvg, type PlacementDoorChip, type PlacementGesture } from './HomePlanSvg';
 import { homeKey, homesListKey, placementErrorKind, refetchHome, savePlacements, type HomeDetail, type HomeSpaceView } from './homes.api';
 import {
+  alignMoveView,
+  alignResidualLines,
   analysePlacement,
   bodiesOf,
   chipsFromStatuses,
@@ -73,6 +77,13 @@ type Dialog =
   | { kind: 'discard' }
   | { kind: 'turn'; dir: 1 | -1 }
   | { kind: 'save'; crossings: number; far: { id: string; name: string; metres: number }[] };
+
+/** The last "Kaymalari duzelt" answer; it is shown only while the draft is still the one it produced (`at`), any later edit or undo hides it. */
+interface AlignShown {
+  at: PlacementDraft;
+  scope: 'level' | 'home';
+  result: PlacementAlignResult;
+}
 
 interface LiveState {
   spaceId: string;
@@ -191,6 +202,9 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [activeBodyId, setActiveBodyId] = useState<string | null>(null);
   const [live, setLive] = useState<LiveState | null>(null);
+  /** Rooms the user pinned for the alignment proposal: it never moves them. */
+  const [pinned, setPinned] = useState<string[]>([]);
+  const [alignShown, setAlignShown] = useState<AlignShown | null>(null);
   const [throttled, setThrottled] = useState<PlacementDraft | null>(null);
   const gesture = useRef<{ spaceId: string; startPose: PlacementPose; startPoint: Vec2; state: PlacementSnapState | null; moved: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -264,6 +278,28 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     applyTo(selectedSpaceId, (pose) => translatePose(pose, n.dx, n.dz), true);
   };
   const undo = () => { if (!busy && !gesture.current) setHistory((h) => placementUndo(h)); };
+  const togglePin = (id: string) => setPinned((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  /** "Kaymalari duzelt": the proposal becomes the draft in ONE history step; nothing is saved until Kaydet. */
+  const runAlign = (scope: 'level' | 'home') => {
+    if (busy || live !== null || gesture.current) return;
+    setNotice(null);
+    setError(null);
+    let result: PlacementAlignResult;
+    try {
+      const known = new Set(home.spaces.map((s) => s.id));
+      result = proposeAlignment(home, draft, { pinned: pinned.filter((id) => known.has(id)), ...(scope === 'level' ? { levelIds: [levelId] } : {}) });
+    } catch (e) {
+      setError(e);
+      return;
+    }
+    if (result.moves.length === 0) {
+      setAlignShown({ at: draft, scope, result });
+      return;
+    }
+    const next = placementCommit(history, result.draft, { at: Date.now() });
+    setHistory(next);
+    setAlignShown({ at: next.present, scope, result });
+  };
 
   // ---- gestures ----------------------------------------------------------------------------------------------------
   const scheduleAnalysis = (d: PlacementDraft) => {
@@ -382,16 +418,43 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       }
     : null;
 
-  const shiftText = (() => {
-    if (!selectedSpace || !selectedPose || !selectedSpace.placed) return null;
-    const p = shiftParts(shiftView(poseOfSpace(selectedSpace), selectedPose, selectedSpace.room.floorPolygon, viewAngle));
+  /** "6 cm sağa, 9 cm yukarı · 0,1° döndü" from rounded parts (a part that rounds to zero is left out). */
+  const shiftSentence = (p: { right: number; down: number; deg: number }) => {
     const parts: string[] = [];
     if (p.right) parts.push(t(p.right > 0 ? 'homes.placement.moveRight' : 'homes.placement.moveLeft', { cm: Math.abs(p.right) }));
     if (p.down) parts.push(t(p.down > 0 ? 'homes.placement.moveDown' : 'homes.placement.moveUp', { cm: Math.abs(p.down) }));
     let text = parts.join(', ');
     if (p.deg) text += `${text ? ' · ' : ''}${t('homes.placement.turned', { deg: fmtDeg(Math.abs(p.deg)) })}`;
-    return t('homes.placement.shiftLine', { text: text || t('homes.placement.shiftNone') });
+    return text || t('homes.placement.shiftNone');
+  };
+  const shiftText = (() => {
+    if (!selectedSpace || !selectedPose || !selectedSpace.placed) return null;
+    const p = shiftParts(shiftView(poseOfSpace(selectedSpace), selectedPose, selectedSpace.room.floorPolygon, viewAngle));
+    return t('homes.placement.shiftLine', { text: shiftSentence(p) });
   })();
+  const align = alignShown && alignShown.at === draft ? alignShown : null;
+  const alignSummary = align ? (() => {
+    const { result } = align;
+    const nameOf = roomName;
+    const counts = ([['crossings', 'alignCrossings'], ['flagged', 'alignFlagged'], ['overlaps', 'alignOverlaps']] as const)
+      .filter(([k]) => result.before[k] > 0 || result.after[k] > 0)
+      .map(([k, key]) => ({ key: k, text: t(`homes.placement.align.${key}`, { before: result.before[k], after: result.after[k] }) }));
+    const lines = alignResidualLines(result.residual).map((r) => {
+      const a = nameOf(r.spaceIds[0]), b = nameOf(r.spaceIds[1]);
+      const key = r.reason === 'NESTED' ? 'residualNested' : r.reason === 'UNSOLVABLE' ? 'residualUnsolvable' : r.reason === 'THICK' ? 'residualThick' : 'residualDoor';
+      return { key: `${r.reason}|${r.spaceIds.join('|')}`, reason: r.reason, text: t(`homes.placement.align.${key}`, { a, b, ...(r.cm !== null ? { cm: r.cm } : {}) }) };
+    });
+    return {
+      moves: result.moves.map((m) => {
+        const v = alignMoveView(m, viewAngle);
+        return { id: m.spaceId, text: t('homes.placement.align.moveLine', { name: nameOf(m.spaceId), text: shiftSentence(v.parts) }), big: v.big };
+      }),
+      fixed: result.fixedSpaceIds.map(nameOf).filter(Boolean),
+      counts,
+      lines,
+      blocked: result.blocked.map((b) => ({ id: b.spaceId, text: t('homes.placement.align.blocked', { name: nameOf(b.spaceId) }) })),
+    };
+  })() : null;
   const selectedNotes = selectedSpace ? notesOf(analysis.shared, selectedSpace.id) : [];
   const selectedBodies = selectedSpace ? bodiesOf(analysis.shared, selectedSpace.id) : [];
   const canRestore = !!selectedSpace?.scanPose && !!selectedPose && placementPoseChanged(selectedSpace.scanPose, selectedPose);
@@ -503,6 +566,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         <button type="button" className={tool} data-testid="placement-undo" disabled={!placementCanUndo(history) || busy || live !== null} onClick={undo}><Undo2 className="size-4" aria-hidden />{t('homes.placement.undo')}</button>
         <button type="button" className={tool} data-testid="placement-rotate-left" disabled={!selectedSpace || busy} aria-label={t('homes.placement.rotateLeft')} title="[" onClick={() => rotateSelected(ROTATE_STEP, true)}><RotateCcw className="size-4" aria-hidden />1°</button>
         <button type="button" className={tool} data-testid="placement-rotate-right" disabled={!selectedSpace || busy} aria-label={t('homes.placement.rotateRight')} title="]" onClick={() => rotateSelected(-ROTATE_STEP, true)}><RotateCw className="size-4" aria-hidden />1°</button>
+        <button type="button" className={tool} data-testid="placement-align" disabled={busy || live !== null} title={t('homes.placement.align.buttonTitle')} onClick={() => runAlign('level')}><WandSparkles className="size-4" aria-hidden />{t('homes.placement.align.button')}</button>
+        <button type="button" className={tool} data-testid="placement-align-all" disabled={busy || live !== null} aria-label={t('homes.placement.align.buttonAllLabel')} title={t('homes.placement.align.buttonAllLabel')} onClick={() => runAlign('home')}>{t('homes.placement.align.buttonAll')}</button>
         <button type="button" className={tool} data-testid="placement-advanced" aria-expanded={advanced} disabled={!selectedSpace} onClick={() => setAdvanced((v) => !v)}>{t('homes.placement.advanced')}</button>
         {canRestore && <button type="button" className={tool} data-testid="placement-restore-scan" disabled={busy} onClick={() => selectedSpace?.scanPose && applyTo(selectedSpace.id, () => ({ ...selectedSpace.scanPose! }), false)}><LocateFixed className="size-4" aria-hidden />{t('homes.placement.restoreScan')}</button>}
       </div>
@@ -515,6 +580,39 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
 
       {notice && <Alert tone="warning"><span data-testid="placement-notice">{notice}</span></Alert>}
       {errorText && <Alert tone="danger"><span data-testid="placement-error">{errorText}</span></Alert>}
+
+      {align && alignSummary && (
+        <section data-testid="placement-align-summary" role="status" aria-live="polite" className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
+          {align.result.moves.length === 0 ? (
+            <p data-testid="placement-align-none" className="font-medium text-ink-950">{t('homes.placement.align.none')}</p>
+          ) : (
+            <>
+              <h3 className="font-semibold">{t('homes.placement.align.title', { scope: t(align.scope === 'home' ? 'homes.placement.align.scopeHome' : 'homes.placement.align.scopeLevel') })}</h3>
+              <p className="text-xs text-ink-500">{t('homes.placement.align.notSaved')}</p>
+              <ul className="space-y-1" data-testid="placement-align-moves">
+                {alignSummary.moves.map((m) => (
+                  <li key={m.id} data-testid={`placement-align-move-${m.id}`} className="text-ink-700">
+                    {m.text}
+                    {m.big && <span data-testid={`placement-align-big-${m.id}`} className="ml-2 font-medium text-warning-700">{t('homes.placement.align.big')}</span>}
+                  </li>
+                ))}
+              </ul>
+              {alignSummary.fixed.length > 0 && <p data-testid="placement-align-fixed" className="text-ink-700">{t('homes.placement.align.fixed', { names: alignSummary.fixed.join(', ') })}</p>}
+              {alignSummary.counts.length > 0 && (
+                <ul data-testid="placement-align-counts" className="space-y-0.5 text-ink-700">
+                  {alignSummary.counts.map((c) => <li key={c.key} data-testid={`placement-align-count-${c.key}`}>{c.text}</li>)}
+                </ul>
+              )}
+            </>
+          )}
+          {(alignSummary.lines.length > 0 || alignSummary.blocked.length > 0) && (
+            <ul data-testid="placement-align-residual" className="space-y-0.5 text-warning-700">
+              {alignSummary.lines.map((l) => <li key={l.key} data-testid={`placement-align-residual-${l.reason}`}>{l.text}</li>)}
+              {alignSummary.blocked.map((b) => <li key={b.id} data-testid="placement-align-blocked">{b.text}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
 
       <HomePlanSvg
         home={drawn.home}
@@ -547,6 +645,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
           <h3 className="font-semibold">{roomName(selectedSpace.id)}</h3>
           {shiftText && <p data-testid="placement-shift" className="text-ink-700">{shiftText}</p>}
           {selectedChips.length > 0 && <p data-testid="placement-doors" className="text-ink-700">{selectedChips.map((c) => c.text).join(' · ')}</p>}
+          <button type="button" className={cn(tool, pinned.includes(selectedSpace.id) && 'border-emerald-600 bg-emerald-50')} data-testid="placement-pin" aria-pressed={pinned.includes(selectedSpace.id)} disabled={busy} onClick={() => togglePin(selectedSpace.id)}><Pin className="size-4" aria-hidden />{t('homes.placement.align.pin')}</button>
+          {pinned.includes(selectedSpace.id) && <p data-testid="placement-pinned-note" className="text-ink-700">{t('homes.placement.align.pinNote')}</p>}
           {showManual && <p data-testid="placement-manual" className="text-ink-700">{t('homes.placement.manual')}. {t('homes.placement.rescanNote')}</p>}
           {selectedNotes.map((n, i) => {
             const other = roomName(otherOf(n, selectedSpace.id));

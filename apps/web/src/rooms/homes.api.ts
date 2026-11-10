@@ -49,6 +49,8 @@ export interface HomeSpaceView {
   placed: boolean;
   /** P3-3d: where the capture put the space before a manual placement; null when it was never moved by hand. */
   scanPose?: { x: number; z: number; rotationY: number } | null;
+  /** P3-3d: true while scans place the space; false once it was placed by hand (the alignment proposal leaves such a room alone). Absent counts as true. */
+  captureManaged?: boolean;
   room: HomeSpaceRoomView;
 }
 export interface HomeConnectionView {
