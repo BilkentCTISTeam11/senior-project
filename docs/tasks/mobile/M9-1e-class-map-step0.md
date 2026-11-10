@@ -69,3 +69,19 @@ classes against the current 61-label model) are never visited, and nothing in JS
 - `tv_upper_module` -> `storage.wall_unit` has a FLOOR-first anchor; from a steep view the mark can land low. Accepted until a wall-first key exists.
 - Old saved scans replay `glass_door`, `skirting_board` and the other former-null classes as `unmapped` (their logs have no key); only new scans carry the keys.
 - The overlay still draws boxes (score 0.7 or more) for label-only and SURFACE-first classes; they just never become suggestions.
+
+## Follow-ups (2026-11-10)
+
+- **Owner decision on SURFACE-first classes (cushion, decor, electronics, small tabletop items):** both, in order.
+  - **B2 first:** unplaced "find similar" suggestions for SURFACE-first detections (listed in review, no position; the
+    user places them).
+  - **B1 later:** ray-cast onto carrier top faces (RoomPlan table/storage/bed/sofa and clusters), anchor SURFACE with
+    `parentItemId`; soft hosts use seat fractions (kanepe 0.5, berjer 0.44, yatak 0.45) per catalog-v2 CV2-22.
+- **Keys from catalog-v2 CV2-22 (not merged on this branch yet):** box → decor.box, trash_can → decor.waste_bin,
+  vacuum_cleaner → appliances.vacuum, robot_vacuum → appliances.robot_vacuum, security_camera → security.camera,
+  smoke_detector → security.smoke_detector, kitchen_units → kitchen.base_cabinet (never mutfak-modulu, hidden for CV3).
+  Remap after CV2-22 lands; until then the closest parent keys above stay. Kitchen sinks → evye needs a room-context
+  rule. Categories with 0 products in the import manifest (supurge, guvenlik-dedektor, mutfak-dolabi, lavabo, evye, …)
+  abstain until content arrives.
+- **Ceiling type (C1):** vocabulary from CV2-23 (scene.ceilingSystem FLAT | GRID | SLAT | COFFERED | EXPOSED; the scan
+  only proposes, the user confirms). Blocked on data; no M9 work until keyif-41 sends the output contract.
