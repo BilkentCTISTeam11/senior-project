@@ -54,6 +54,16 @@ export function slideSideOf(swing: string, stackHint?: 'LEFT' | 'RIGHT' | null):
   return swing.endsWith('RIGHT') ? 'RIGHT' : swing.endsWith('LEFT') ? 'LEFT' : stackHint === 'RIGHT' ? 'RIGHT' : 'LEFT';
 }
 
+/**
+ * CV2-16g1b-1c (spec section 2.8, 9.10): the face of an INTERIOR wall a sliding leaf is mounted on. Only a SURFACE (barn) leaf has a face
+ * choice, and only on an interior wall: `OUTWARD_*` is face 1 (`interiorWallFaces(host)[1]`), every other swing is face 0. LEFT/RIGHT stays
+ * "seen from face 0" (the along-wall side, as for hinges), whichever face the leaf hangs on. POCKET and IN_FRAME sit in the wall's thickness
+ * and an outer wall has one room face, so for them the answer is always 0.
+ */
+export function slideFaceOf(swing: string, mode: SlideMode | null, interior: boolean): 0 | 1 {
+  return interior && mode === 'SURFACE' && swing.startsWith('OUTWARD') ? 1 : 0;
+}
+
 /** SURFACE and POCKET stack the leaf into the wall beside the hole, so they need free wall there; IN_FRAME and NULL do not. */
 export function slideNeedsRun(mode: SlideMode | null): boolean {
   return mode === 'SURFACE' || mode === 'POCKET';

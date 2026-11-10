@@ -15,6 +15,9 @@ describe('live product shapes are unchanged by the sliding engine (golden from 7
   it('covers the same cases', () => {
     expect(Object.keys(now)).toEqual(Object.keys(golden));
     for (const group of Object.keys(golden)) expect(Object.keys(now[group]!)).toEqual(Object.keys(golden[group]!));
+    // CV2-16g1b-1c: the `interior` / `interiorTight` fit contexts carry `interiorWall: true`; their cases were generated on feat/cv2-16g1b-2-gen (before
+    // 1c, which does not know the key) in a detached worktree, so equality proves the flag changes nothing for hinged, window and NULL-mode shapes.
+    expect(Object.keys(golden.fit!).filter((k) => k.endsWith('/interior') || k.endsWith('/interiorTight')).length).toBeGreaterThan(400);
     expect(Object.keys(golden.fit!).length).toBeGreaterThan(1500);
     expect(Object.keys(golden.validation!).length).toBeGreaterThan(500);
     expect(Object.keys(golden.interior!).length).toBe(100); // interior-wall hinged and NULL-mode sliding doors (review A)

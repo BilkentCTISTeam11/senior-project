@@ -140,6 +140,8 @@ const openingDeltaSource = `/**
 export const OPENING_DEFAULTS_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-openings.json'), 'utf8'))};
 /** CV2-16g2a: the PVC window and balcony door (g2a) price overlay; the g1a bytes above are unchanged. */
 export const OPENING_DEFAULTS_G2A_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-openings-g2a.json'), 'utf8'))};
+/** CV2-16g1b: the sliding door (g1b) price overlay; the g1a bytes above are unchanged. */
+export const OPENING_DEFAULTS_G1B_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-openings-g1b.json'), 'utf8'))};
 /** CV2-16g3a: the curtain (textile set) price overlay; the g1a bytes above are unchanged. */
 export const OPENING_DEFAULTS_G3A_BYTES: string = ${literal(readFileSync(resolve(root, 'data/seed-import-defaults-curtains-g3a.json'), 'utf8'))};
 `;

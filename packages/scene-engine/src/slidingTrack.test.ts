@@ -1,12 +1,20 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { POCKET_PULL_KEEP, SLIDE_RUN_MARGIN, slideRunBeyond, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
+import {
+  POCKET_MIN_WALL_DEPTH,
+  POCKET_PULL_KEEP,
+  SLIDE_RUN_MARGIN,
+  slideRunBeyond,
+  slideStackSpace,
+  SURFACE_RAIL_TOP,
+} from './slidingDoors';
 import {
   barnRailBoxes,
   barnRailSpan,
   barnRailTop,
   openGlazedShare,
+  SLIDE_REFERENCE_WALL_THICKNESS,
   SLIDING_TRACK,
   slideTravel,
   SURFACE_FACE_Z,
@@ -92,15 +100,43 @@ describe('barn rail (spec 2.5, 9.1)', () => {
   });
 });
 
-// The generator part G1b-2 adds tools/catalog-cv216/blender/params-16g-g1b.json with a `slidingTrack` object that mirrors SLIDING_TRACK.
-// Until then this is a placeholder: it checks the file the moment it exists, and a todo marks the missing half.
-describe('params-16g-g1b.json drift (placeholder until G1b-2)', () => {
-  const params = resolve(__dirname, '../../../tools/catalog-cv216/blender/params-16g-g1b.json');
-  it.skipIf(!existsSync(params))('slidingTrack in params-16g-g1b.json equals the engine constants', () => {
-    const track = JSON.parse(readFileSync(params, 'utf8')).slidingTrack;
-    expect(track).toEqual(SLIDING_TRACK);
+// G1b-2: `tools/catalog-cv216/blender/params-16g-g1b.json` carries the rail constants under `slidingTrack` (read by the generator's engine-rail dummy and by
+// the Python tests that the hanger tops stop at the bar underside) and the sliding numbers under `slide`; both are pinned here.
+describe('params-16g-g1b.json drift', () => {
+  const params = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../tools/catalog-cv216/blender/params-16g-g1b.json'), 'utf8'),
+  );
+  it('slidingTrack in params-16g-g1b.json equals the engine constants', () => {
+    expect(params.slidingTrack).toEqual(SLIDING_TRACK);
   });
-  it.todo('G1b-2: params-16g-g1b.json carries slidingTrack, and the Python test asserts the hanger tops stop at the bar underside');
+  it('slide constants equal slidingDoors.ts (run margin, pull keep, reference wall, rail top)', () => {
+    expect(params.slide.runMargin).toBe(SLIDE_RUN_MARGIN);
+    expect(params.slide.pocketPullKeep).toBe(POCKET_PULL_KEEP);
+    expect(params.slide.referenceWallThickness).toBe(SLIDE_REFERENCE_WALL_THICKNESS);
+    expect(params.slide.pocketWallThickness).toBe(POCKET_MIN_WALL_DEPTH);
+    expect(params.slidingTrack.barThickness).toBe(SURFACE_RAIL_TOP);
+    expect(params.slidingTrack.overshoot).toBe(SLIDE_RUN_MARGIN);
+  });
+  it('the 21 products: outer, hole and travel of every barn / pocket / sürme size agree with slideTravel', () => {
+    type Asset = { assetId: string; type: 'barn' | 'cep' | 'surme'; width: number; height: number };
+    const assets = params.assets as Asset[];
+    expect(assets).toHaveLength(21);
+    const barn = params.geometry.barn;
+    const mode = { barn: 'SURFACE', cep: 'POCKET', surme: 'IN_FRAME' } as const;
+    for (const a of assets) {
+      const outerWidth = a.type === 'barn' ? a.width + 2 * barn.overlap : a.width;
+      // the generator's measured travel (receipts) uses the same rule; a SURFACE leaf stands (W + C) / 2 from where it clears the hole
+      const travel = slideTravel(mode[a.type], outerWidth, a.width);
+      if (a.type === 'barn') expect(travel).toBeCloseTo(a.width + barn.overlap);
+      if (a.type === 'cep') expect(travel).toBeCloseTo(a.width - POCKET_PULL_KEEP);
+      if (a.type === 'surme') expect(travel).toBeCloseTo(a.width / 2);
+    }
+    // the rail span never reaches past the stack-space margin of the widest barn
+    for (const a of assets.filter((x) => x.type === 'barn')) {
+      const span = barnRailSpan(a.width, a.width + 2 * barn.overlap);
+      expect(span.minX).toBeCloseTo(-(a.width / 2 + a.width + 2 * barn.overlap + SLIDING_TRACK.overshoot));
+    }
+  });
 });
 
 describe('openGlazedShare (an open sürme)', () => {
