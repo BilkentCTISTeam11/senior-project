@@ -38,7 +38,7 @@ CLASS_ERAS = [
     # Era7 (Tier A, 65 -> 85) is unserved until the coordinated snapshot and serving transition.
     # Unlike earlier eras it also splits nine existing classes (SPLIT_PARENTS), so reviewed frames that
     # were not re-reviewed under all 85 classes are "stale" (see snapshot_owner).
-    dict(classes_sha256='200deb9b904e38eb421ad0c0c6bdad2c3492b35e210c3df6ed24a81506217a00', served_from=None,
+    dict(classes_sha256='200deb9b904e38eb421ad0c0c6bdad2c3492b35e210c3df6ed24a81506217a00', served_from='2026-11-10T10:50:27Z',
          class_count=85, prior_count=65, prefix_sha256='d475c2ac14f1a4c1d6724211a148c79c98dd4741b137d5e2aeaf85846ecfe91c'),
 ]
 # Classes whose meaning narrows in era7: a part of each moved to a new child class.
