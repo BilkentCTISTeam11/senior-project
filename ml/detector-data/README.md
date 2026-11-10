@@ -40,6 +40,7 @@ uv run renoda-data ingest E01 "$HOME/renoda-veri/inbox/capture.mov"
 uv run renoda-data extract E01 --keyframes 60
 uv run renoda-data prelabel E01            # default teachers: dino,owl
 uv run renoda-data refuse E01              # rebuild prelabels from teacher files already on disk
+uv run renoda-data add-pending M01 --tag era7 --teachers dino,owl --dry-run   # era7 suggestions, see below
 uv run renoda-data review E01 --port 8765
 uv run renoda-data status --json
 uv run renoda-data forget E01 --confirm E01
@@ -50,11 +51,12 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The committed `classes.json` contains 65 target keys: the original 48 followed by
+The committed `classes.json` contains 85 target keys: the original 48 followed by
 trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
-small_appliance, smoke_detector, freezer, heater, coat_rack, wall_sconce, linear_light, troffer_light and ceiling_light.
+small_appliance, smoke_detector, freezer, heater, coat_rack, wall_sconce, linear_light, troffer_light and ceiling_light
+(65), then the 20 era7 Tier A classes (see "Tier A extension (era7)").
 `wall_sconce` (aplik / duvar lambası) is appended at zero-based index 61; all earlier
-class IDs and prompts remain unchanged. `configs/full.yaml` uses all 65;
+class IDs and prompts remain unchanged. `configs/full.yaml` uses all 85;
 `configs/pilot-2026-10.yaml` retains the historical 48-class pilot export. `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
@@ -135,6 +137,50 @@ historical scopes even when review flags later change. New lighting positives ma
 be exported explicitly without turning older reviewed frames into negative evidence
 for absent new categories. No public-source class mapping or model metadata is
 silently expanded. No training or shared-service rollout is performed by this code.
+
+### Tier A extension (era7, 65 -> 85)
+
+Spec: `docs/tasks/mobile/DETECTOR-ERA7-TIER-A-SPEC.md` (section 7 amendments are binding). The 20 appended
+classes (indices 65-84) are window, roller_blind, desk, office_chair, monitor, computer_case, printer,
+whiteboard, filing_cabinet, nightstand, side_table, sideboard, worktop, faucet, towel_radiator, socket_switch,
+vase, piano, musical_instrument and speaker. The first 65 names and prompts are byte-identical (the 65-class file
+hash is still `d31849...`). Era7 has `served_from: None`: `latest_classes()` and every export refuse the 85-class
+file until the coordinated snapshot and serving transition (`class-era snapshot --tag era7`, all codes, all
+review services stopped, era6 served first).
+
+**Split parents.** Era7 also narrows nine existing classes (`SPLIT_PARENTS`: decoration, table, cabinet,
+chair, armchair, television, small_appliance, curtain, radiator). A reviewed frame is *rescoped* only when its
+explicit `exhaustive_classes` names all 85 classes; every other reviewed frame is *stale*. On a stale frame the
+parents leave the exhaustive set (they are never negatives there), accepted parent boxes become ignore regions
+carrying the parent category, and the new classes count only where the explicit scope names them. The export
+decision records `stale_frames` and `rescoped_frames` per home next to the pre-subtraction size buckets, and
+`stats.json` gains `new_class_positives` (per new class and source, zeros included). Rescoping a frame needs the
+usual two saves in the review tool (reviewed, then exhaustive false -> true), which writes the 85-name scope.
+
+**`strict_scope`.** Export config flag (default false). When true, the export raises `StaleScopeFrames` if any
+reviewed frame is stale. The final era7 retrain must set it: see `configs/final-2026-11-era7-all60.yaml`
+(`configs/full.yaml` keeps it off; historical configs and `final-2026-11-all60.yaml` are unchanged). Evaluate era7
+runs with `--classes-subset 65` and note that shared-65 is not like-for-like (nine parents are narrower).
+
+**Teacher suggestions: `add-pending`.**
+
+```sh
+uv run renoda-data add-pending M01 --tag era7 --teachers dino,owl --dry-run   # counts only, no teacher run
+uv run renoda-data add-pending M01 --tag era7 --teachers dino,owl
+```
+
+Needs the era7 `classes.json` and a `train` role home with labels. It holds the pipeline lock, refuses while
+`.review.lock` exists (never cleans it), runs the teachers only for indices 65-84 in their own prompt groups (scratch
+output, the home's `teacher-*.json` and `prelabels.json` are untouched), then re-checks the revision, writes a
+byte-identical backup `backups/pre-era7-add-pending-<time>-rev<N>.json` and atomically saves `revision + 1`. New
+boxes are `pending_boxes` (origin teacher, not accepted); existing boxes, `reviewed`, `exhaustive` and
+`exhaustive_classes` are never touched, `finished` becomes false. It is idempotent per frame through
+`applied_class_additions`. Output is counts only (no frame ids, paths or pixels). Back up every `labels.json` and
+`meta.json` and keep a label-hash ledger before the first run. Fold manifest `folds-2026-11-v1` stays frozen
+65-class evidence; era7 fold runs need a new manifest built after the reinspection.
+
+Public maps: `class-map.json` and the live related classes are updated on ai-server, see
+`docs/tasks/mobile/DETECTOR-ERA7-public-map-proposal.md`. Nothing here changes them.
 
 ### Wall-sconce rollout (era5)
 
