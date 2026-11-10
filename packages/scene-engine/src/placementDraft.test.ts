@@ -7,6 +7,7 @@ import {
   placementCanUndo,
   placementCommit,
   placementDraftEquals,
+  placementPoseChanged,
   placementMoved,
   placementPivot,
   placementShift,
@@ -127,6 +128,20 @@ describe('placementMoved', () => {
   });
 });
 
+describe('rotation equality', () => {
+  it('poses a full turn apart (or pi against -pi) are no move, in moved, draft equality and the commit', () => {
+    const a = { x: 1, z: 2, rotationY: Math.PI };
+    expect(placementPoseChanged(a, { ...a, rotationY: -Math.PI })).toBe(false);
+    expect(placementPoseChanged(a, { ...a, rotationY: -Math.PI + 5e-7 })).toBe(false);
+    expect(placementPoseChanged(a, { ...a, rotationY: Math.PI + 2 * Math.PI })).toBe(false);
+    expect(placementPoseChanged({ ...a, rotationY: 0.1 }, { ...a, rotationY: 0.1 + 2 * Math.PI })).toBe(false);
+    expect(placementPoseChanged(a, { ...a, rotationY: Math.PI - 1e-3 })).toBe(true);
+    expect(placementMoved([space('a', a)], { a: { ...a, rotationY: -Math.PI } })).toEqual([]);
+    expect(placementDraftEquals({ a }, { a: { ...a, rotationY: -Math.PI } })).toBe(true);
+    expect(placementCommit(createPlacementHistory({ a }), { a: { ...a, rotationY: a.rotationY - 2 * Math.PI } }, { at: 0 }).past).toHaveLength(0);
+  });
+});
+
 describe('placementStairRewrites / applyPlacementDraft', () => {
   const spaces = [space('hall', { x: 1.5, z: -0.8, rotationY: deg(10) }), space('up'), space('other')];
   const input = { levels: [], spaces, connections: [stairRow('s1')] };
@@ -139,23 +154,37 @@ describe('placementStairRewrites / applyPlacementDraft', () => {
     expect(rewrites[0]!.params).toEqual(rebaseStairParams(straight, { x: 1.5, z: -0.8, rotationY: deg(10) }, NEW));
   });
 
-  it('a moved UPPER space does not move the stair; a no-op does not rewrite; an unplaced lower space is left alone', () => {
+  it('a moved UPPER space does not move the stair; a no-op does not rewrite', () => {
     expect(placementStairRewrites(spaces, { up: { x: 1, z: 1, rotationY: 0 } }, input.connections).rewrites).toEqual([]);
     expect(placementStairRewrites(spaces, { hall: { x: 1.5, z: -0.8, rotationY: deg(10) } }, input.connections).rewrites).toEqual([]);
+    // 2 pi and -pi against pi are no move either
+    expect(placementStairRewrites(spaces, { hall: { x: 1.5, z: -0.8, rotationY: deg(10) + 2 * Math.PI } }, input.connections).rewrites).toEqual([]);
+  });
+
+  it('an unplaced lower space re-bases its stair from the stored pose (the stair was authored against it, (0, 0, 0) for a capture room)', () => {
     const unplaced = [space('hall', { placed: false }), space('up')];
-    expect(placementStairRewrites(unplaced, draft, input.connections).rewrites).toEqual([]);
+    const { rewrites } = placementStairRewrites(unplaced, draft, input.connections);
+    expect(rewrites).toHaveLength(1);
+    expect(rewrites[0]!.params).toEqual(rebaseStairParams(straight, { x: 0, z: 0, rotationY: 0 }, NEW));
+    expect((applyPlacementDraft({ ...input, spaces: unplaced }, draft).connections[0]!.params as StairParams).origin).toEqual(rebaseStairParams(straight, { x: 0, z: 0, rotationY: 0 }, NEW).origin);
+    // dropped exactly at its stored coordinates: placed, but the stair has nothing to follow
+    const same = { hall: { x: 0, z: 0, rotationY: 0 } };
+    expect(placementStairRewrites(unplaced, same, input.connections).rewrites).toEqual([]);
+    expect(applyPlacementDraft({ ...input, spaces: unplaced }, same).spaces[0]).toMatchObject({ placed: true });
   });
 
   it('leaves stairs without params, with unreadable params, or of another kind untouched', () => {
     const rows = [stairRow('a', { params: null }), stairRow('b', { params: { junk: 1 } }), stairRow('c', { spaceBId: null }), stairRow('d', { kind: 'DOOR' }), stairRow('e', { spaceAId: 'other' })];
-    expect(placementStairRewrites(spaces, draft, rows)).toEqual({ rewrites: [], invalid: [] });
+    // the one whose params do not parse is listed (the server logs it), none of them blocks or rewrites
+    expect(placementStairRewrites(spaces, draft, rows)).toEqual({ rewrites: [], invalid: [], unreadable: ['b'] });
+    expect(placementStairRewrites(spaces, { up: { x: 1, z: 1, rotationY: 0 } }, rows)).toEqual({ rewrites: [], invalid: [], unreadable: [] });
   });
 
   it('reports a stair whose re-based origin leaves the valid range, and applyPlacementDraft keeps it as it was', () => {
     const far: StairParams = { ...straight, origin: [9999.9, 0] };
     const rows = [stairRow('far', { params: far })];
     const result = placementStairRewrites(spaces, { hall: { x: 1.5 + 10, z: -0.8, rotationY: deg(10) } }, rows);
-    expect(result).toEqual({ rewrites: [], invalid: ['far'] });
+    expect(result).toEqual({ rewrites: [], invalid: ['far'], unreadable: [] });
     const applied = applyPlacementDraft({ ...input, connections: rows }, { hall: { x: 11.5, z: -0.8, rotationY: deg(10) } });
     expect(applied.connections[0]!.params).toBe(far);
   });
@@ -214,5 +243,59 @@ describe('placement history', () => {
     for (let i = 1; i <= PLACEMENT_HISTORY_CAP + 20; i++) h = placementCommit(h, d(i), { at: i * 1000 });
     expect(h.past).toHaveLength(PLACEMENT_HISTORY_CAP);
     expect(h.past[0]).toEqual(d(21 - 1));
+  });
+
+  it('a coalesced nudge that returns to the step before drops that step, and the next nudge starts a fresh one', () => {
+    let h = createPlacementHistory();
+    h = placementCommit(h, d(1), { at: 0 });
+    h = placementCommit(h, d(1.01), { at: 1000, nudge: true });
+    h = placementCommit(h, d(1.02), { at: 1100, nudge: true });
+    expect(h.past).toHaveLength(2);
+    h = placementCommit(h, d(1), { at: 1200, nudge: true }); // back to where the gesture began
+    expect(h.past).toHaveLength(1);
+    expect(placementDraftEquals(h.present, d(1))).toBe(true);
+    expect(h.nudgedAt).toBeNull();
+    h = placementCommit(h, d(1.01), { at: 1300, nudge: true }); // not coalesced into the older step
+    expect(h.past).toHaveLength(2);
+    expect(placementDraftEquals(placementUndo(h).present, d(1))).toBe(true);
+  });
+
+  describe('with the stored spaces as base', () => {
+    const base = [space('a', { x: 1 }), space('b', { placed: false })];
+    const same = { a: { x: 1, z: 0, rotationY: 0 } };
+
+    it('an entry equal to the stored pose of a placed space is the same as no entry', () => {
+      expect(placementDraftEquals({}, same, 1e-6, base)).toBe(true);
+      expect(placementDraftEquals(same, {}, 1e-6, base)).toBe(true);
+      expect(placementDraftEquals({}, same)).toBe(false);
+      expect(placementDraftEquals({}, { a: { x: 1.01, z: 0, rotationY: 0 } }, 1e-6, base)).toBe(false);
+      expect(placementDraftEquals(same, { a: { x: 1 + 5e-7, z: 0, rotationY: 2 * Math.PI } }, 1e-6, base)).toBe(true);
+    });
+
+    it('an unplaced space always counts (giving it its stored pose places it); unknown ids count too', () => {
+      expect(placementDraftEquals({}, { b: { x: 0, z: 0, rotationY: 0 } }, 1e-6, base)).toBe(false);
+      expect(placementDraftEquals({}, { nope: { x: 0, z: 0, rotationY: 0 } }, 1e-6, base)).toBe(false);
+    });
+
+    it('a commit of no-op entries is no undo step; moving away and back is two steps, and the history keeps its base', () => {
+      let h = createPlacementHistory({}, base);
+      h = placementCommit(h, same, { at: 0 });
+      expect(placementCanUndo(h)).toBe(false);
+      h = placementCommit(h, { a: { x: 1.2, z: 0, rotationY: 0 } }, { at: 10 });
+      h = placementCommit(h, same, { at: 20 });
+      expect(h.past).toHaveLength(2);
+      expect(h.base).toBe(base);
+      expect(placementUndo(h).base).toBe(base);
+      expect(createPlacementHistory().base).toBeUndefined();
+    });
+
+    it('a nudge back onto the stored pose drops the coalesced step', () => {
+      let h = createPlacementHistory({}, base);
+      h = placementCommit(h, { a: { x: 1.01, z: 0, rotationY: 0 } }, { at: 0, nudge: true });
+      expect(h.past).toHaveLength(1);
+      h = placementCommit(h, same, { at: 100, nudge: true });
+      expect(placementDraftEquals(h.present, {}, 1e-6, base)).toBe(true);
+      expect(h.past).toHaveLength(0);
+    });
   });
 });

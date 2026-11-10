@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '../generated/prisma/client';
 import { HomesService, roomGeometries } from './homes.service';
 
 const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
@@ -110,34 +111,47 @@ describe('HomesService.updatePlacements (P3-3d)', () => {
   }
   const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, x: 1, z: 2, rotationY: 0, placed: true, captureManaged: true, scanPose: null, ...extra });
   const BASE = '2026-11-10T10:00:00.000Z';
+  const pose = (id: string, x: number, z: number, rotationY = 0) => ({ id, x, z, rotationY });
 
-  it('rejects a space listed twice before touching the database', async () => {
+  it('rejects a space listed twice and a base that is not a date before touching the database', async () => {
     const { service, tx } = setupPlacements([row('a')]);
-    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 0, z: 0, rotationY: 0 }, { id: 'a', x: 1, z: 1, rotationY: 0 }] }))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('a', 0, 0), pose('a', 1, 1)] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: 'x', spaces: [pose('a', 0, 0)] })).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.home.updateMany).not.toHaveBeenCalled();
+    expect(tx.home.count).not.toHaveBeenCalled();
   });
 
-  it('takes the home lock with the base first, and answers 404 for a space that is not a live space of the home', async () => {
+  it('answers 404 for a home that is not the caller’s and for a space that is not a live space of the home, taking no lock', async () => {
     const { service, tx } = setupPlacements([row('a')]);
-    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'nope', x: 0, z: 0, rotationY: 0 }] })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('nope', 0, 0)] })).rejects.toBeInstanceOf(NotFoundException);
+    tx.home.count.mockResolvedValue(0);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('a', 5, 5)] })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.home.count).toHaveBeenCalledWith({ where: { id: 'home', userId: 'u', deletedAt: null } });
+    expect(tx.home.updateMany).not.toHaveBeenCalled();
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('a real move takes the home lock with the base; a stale base is HOME_CHANGED (409) and nothing is written', async () => {
+    const { service, tx } = setupPlacements([row('a')]);
+    tx.home.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('a', 5, 5)] })).rejects.toBeInstanceOf(ConflictException);
     expect(tx.home.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'home', userId: 'u', updatedAt: new Date(BASE) }) }));
     expect(tx.homeSpace.update).not.toHaveBeenCalled();
   });
 
-  it('a stale base is HOME_CHANGED (409) from the lock and nothing is read', async () => {
-    const { service, tx } = setupPlacements([row('a')]);
-    tx.home.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 5, z: 5, rotationY: 0 }] })).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.homeSpace.findMany).not.toHaveBeenCalled();
+  it('a write that moves nothing takes no lock and writes nothing, with a current or a stale base alike (a retry after a lost response succeeds)', async () => {
+    const { service, tx, get } = setupPlacements([row('a'), row('b', { rotationY: Math.PI })]);
+    tx.home.updateMany.mockResolvedValue({ count: 0 }); // would be 409 if the lock were taken
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('a', 1, 2), pose('b', 1 + 5e-7, 2, -Math.PI)] });
+    expect(tx.home.updateMany).not.toHaveBeenCalled();
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+    expect(tx.homeConnection.findMany).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('writes only real moves: placed, captureManaged false and the scan pose the first time; no-ops are dropped', async () => {
     const { service, tx } = setupPlacements([row('a'), row('b', { x: 4, scanPose: { x: 9, z: 9, rotationY: 0 } }), row('c')]);
-    await service.updatePlacements('u', 'home', {
-      baseUpdatedAt: BASE,
-      spaces: [{ id: 'a', x: 1.2, z: 2, rotationY: 0.1 }, { id: 'b', x: 4.5, z: 2, rotationY: 0 }, { id: 'c', x: 1 + 5e-7, z: 2, rotationY: 0 }],
-    });
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('a', 1.2, 2, 0.1), pose('b', 4.5, 2), pose('c', 1 + 5e-7, 2)] });
     expect(tx.homeSpace.update).toHaveBeenCalledTimes(2);
     expect(tx.homeSpace.update).toHaveBeenCalledWith({
       where: { id: 'a' },
@@ -147,9 +161,28 @@ describe('HomesService.updatePlacements (P3-3d)', () => {
     expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'b' }, data: { x: 4.5, z: 2, rotationY: 0, placed: true, captureManaged: false } });
   });
 
+  it('a space put back on its scan pose gets exactly that pose, no scan pose and captureManaged true again', async () => {
+    const scan = { x: 1, z: 2, rotationY: 0.5 };
+    const { service, tx } = setupPlacements([
+      row('moved', { x: 3, z: 3, rotationY: 0.9, captureManaged: false, scanPose: scan }),
+      row('turns', { x: 3, z: 3, rotationY: 0.9, captureManaged: false, scanPose: scan }),
+      row('here', { x: 1, z: 2, rotationY: 0.5, captureManaged: false, scanPose: scan }),
+      row('elsewhere', { x: 3, z: 3, captureManaged: false, scanPose: scan }),
+    ]);
+    await service.updatePlacements('u', 'home', {
+      baseUpdatedAt: BASE,
+      spaces: [pose('moved', 1 + 5e-7, 2, 0.5), pose('turns', 1, 2, 0.5 + 2 * Math.PI), pose('here', 1, 2, 0.5), pose('elsewhere', 1, 2, 0.6)],
+    });
+    const back = { x: 1, z: 2, rotationY: 0.5, placed: true, captureManaged: true, scanPose: Prisma.DbNull };
+    for (const id of ['moved', 'turns', 'here']) expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id }, data: back });
+    // 0.1 rad off the scan pose: an ordinary move, the scan pose stays
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'elsewhere' }, data: { x: 1, z: 2, rotationY: 0.6, placed: true, captureManaged: false } });
+    expect(tx.homeSpace.update).toHaveBeenCalledTimes(4);
+  });
+
   it('an unplaced space or one the user already placed records no scan pose; an unplaced one at its stored coordinates is placed', async () => {
     const { service, tx } = setupPlacements([row('u1', { placed: false, x: 0, z: 0 }), row('u2', { captureManaged: false })]);
-    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'u1', x: 0, z: 0, rotationY: 0 }, { id: 'u2', x: 3, z: 3, rotationY: 0 }] });
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('u1', 0, 0), pose('u2', 3, 3)] });
     expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { x: 0, z: 0, rotationY: 0, placed: true, captureManaged: false } });
     expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'u2' }, data: { x: 3, z: 3, rotationY: 0, placed: true, captureManaged: false } });
   });
@@ -157,24 +190,67 @@ describe('HomesService.updatePlacements (P3-3d)', () => {
   it('re-bases the stairs of a moved lower space (only origin and direction), none for the upper space', async () => {
     const stairs = [{ id: 's1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: stairParams }];
     const { service, tx } = setupPlacements([row('hall', { x: 0, z: 0 }), row('up', { x: 0, z: 0 })], stairs);
-    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'hall', x: 0.5, z: -0.25, rotationY: 0 }] });
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('hall', 0.5, -0.25)] });
     expect(tx.homeConnection.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { params: { ...stairParams, origin: [1.5, 0.75], direction: 0 } } });
     tx.homeConnection.update.mockClear();
-    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'up', x: 2, z: 2, rotationY: 0 }] });
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('up', 2, 2)] });
+    expect(tx.homeConnection.update).not.toHaveBeenCalled();
+  });
+
+  it('an unplaced lower space re-bases its stair from the stored pose too', async () => {
+    const stairs = [{ id: 's1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: stairParams }];
+    const { service, tx } = setupPlacements([row('hall', { x: 0, z: 0, placed: false }), row('up', { x: 0, z: 0 })], stairs);
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('hall', 0.5, -0.25)] });
+    expect(tx.homeConnection.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { params: { ...stairParams, origin: [1.5, 0.75], direction: 0 } } });
+    tx.homeConnection.update.mockClear();
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('hall', 0, 0)] }); // placed at its stored pose: nothing to follow
     expect(tx.homeConnection.update).not.toHaveBeenCalled();
   });
 
   it('a re-based stair that would leave the valid range is 422 STAIR_PARAMS (the transaction rolls back)', async () => {
     const stairs = [{ id: 's1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: { ...stairParams, origin: [9999.5, 0] } }];
     const { service } = setupPlacements([row('hall', { x: 0, z: 0 }), row('up')], stairs);
-    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'hall', x: 5, z: 0, rotationY: 0 }] })).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('hall', 5, 0)] })).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
-  it('no real move writes nothing but the lock', async () => {
-    const { service, tx, get } = setupPlacements([row('a')]);
-    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 1, z: 2, rotationY: 0 }] });
-    expect(tx.homeSpace.update).not.toHaveBeenCalled();
-    expect(tx.homeConnection.findMany).not.toHaveBeenCalled();
-    expect(get).toHaveBeenCalled();
+  it('logs (ids only) the stairs of a moved lower space whose params do not parse, and still writes', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const stairs = [{ id: 'bad', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: { junk: 1 } }, { id: 'ok', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: stairParams }];
+      const { service, tx } = setupPlacements([row('hall', { x: 0, z: 0 }), row('up')], stairs);
+      await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [pose('hall', 0.5, 0)] });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('bad');
+      expect(String(warn.mock.calls[0]![0])).not.toContain('junk');
+      expect(tx.homeConnection.update).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('HomesService.afterRoomDocument: the scan pose follows an origin shift (P3-3d)', () => {
+  function run(space: Record<string, unknown>, shift: [number, number]) {
+    const tx = { homeSpace: { update: vi.fn() }, homeConnection: { findMany: vi.fn(async () => []), update: vi.fn() } };
+    const service = new HomesService({} as unknown as PrismaService);
+    return { tx, done: service.afterRoomDocument(tx as never, { id: 's', homeId: 'h', x: 1, z: 2, rotationY: 0, ...space } as never, shift, { openings: [], structureOpenings: [] } as never) };
+  }
+
+  it('adds R(scan rotation)(shift), not the live pose’s rotation, to the scan pose', async () => {
+    const { tx, done } = run({ rotationY: Math.PI / 2, scanPose: { x: 10, z: 20, rotationY: 0 } }, [-1, 0]);
+    await done;
+    const data = (tx.homeSpace.update.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    // live: rotation 90 deg turns (-1, 0) into (0, 1); scan: rotation 0 keeps (-1, 0)
+    expect(data).toMatchObject({ x: expect.closeTo(1, 9), z: expect.closeTo(3, 9) });
+    expect(data.scanPose).toEqual({ x: 9, z: 20, rotationY: 0 });
+  });
+
+  it('leaves a space without a scan pose, and a shift of zero, alone', async () => {
+    const none = run({ scanPose: null }, [-1, 0]);
+    await none.done;
+    expect(Object.keys((none.tx.homeSpace.update.mock.calls[0]![0] as { data: object }).data)).not.toContain('scanPose');
+    const zero = run({ scanPose: { x: 1, z: 1, rotationY: 0 } }, [0, 0]);
+    await zero.done;
+    expect(zero.tx.homeSpace.update).not.toHaveBeenCalled();
   });
 });

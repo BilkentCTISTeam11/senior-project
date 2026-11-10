@@ -201,7 +201,9 @@ export class HomeCaptureService {
         if (!level)
           throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space’s levelElevation matches no level of the home or the body.', details: { captureKey: s.captureKey } });
         const p = capturePlacement({ x: s.x!, z: s.z!, rotationY: s.rotationY! }, [row.captureAnchorX, row.captureAnchorZ]);
-        // P3-3d: placing a capture-managed space again forgets the scan pose of an earlier manual placement.
+        // P3-3d: placing a capture-managed space again forgets the scan pose of an earlier manual placement. (Unreachable in normal flow:
+        // a space is capture-managed only while it has no scan pose, since a manual placement clears captureManaged and putting it back on
+        // its scan pose, the only way to hand it back, clears the pose. Kept as a guard for rows edited otherwise.)
         const hasScanPose = (row.scanPose ?? null) !== null;
         const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true, ...(hasScanPose ? { scanPose: Prisma.DbNull } : {}) };
         if (!row.placed || hasScanPose || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spaceToHome, StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
+import { compensateOriginShift, spaceToHome, StairParamsSchema, type Vec2 } from '@keyif/scene-schema';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
 /** P3-2a multi-room capture API (docs/tasks/mobile/P3-2-multi-room-capture.md §5, §8.2). */
@@ -809,24 +809,48 @@ describe('homes capture', () => {
     expect(r.a).toMatchObject({ x: 0.2, scanPose: { x: 0, z: 0, rotationY: 0 } });
     expect(r.b).toMatchObject({ x: 4.1, captureManaged: false, scanPose: { x: 4, z: 0, rotationY: 0 } });
 
-    // "Back to the scan": the same endpoint with the stored pose.
+    // "Back to the scan": the same endpoint with the stored pose. The space is on its scanned pose again: no scan pose, and scans
+    // (capture layouts) manage it once more.
     const scan = spaceView(res, a.spaceId).scanPose as { x: number; z: number; rotationY: number };
     res = (await put({ baseUpdatedAt: res.updatedAt, spaces: [{ id: a.spaceId, ...scan }] }).expect(200)).body;
-    expect(res.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0, scanPose: { x: 0, z: 0, rotationY: 0 } });
+    expect(res.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0, scanPose: null });
+    expect((await rows()).a).toMatchObject({ x: 0, z: 0, rotationY: 0, placed: true, captureManaged: true, scanPose: null });
+    expect((await rows()).b).toMatchObject({ captureManaged: false, scanPose: { x: 4, z: 0, rotationY: 0 } });
 
-    // A layout skips user-edited spaces; once a space is capture-managed again, placing it forgets the scan pose.
+    // A layout skips the user-edited B and places the capture-managed A again.
     const sent = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 }), place(kb, { x: 4 })], connections: [] }).expect(200)).body;
-    expect(sent.skipped).toEqual([{ kind: 'space', ref: ka, code: 'USER_EDITED' }, { kind: 'space', ref: kb, code: 'USER_EDITED' }]);
-    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { captureManaged: true } });
-    const placed = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 })], connections: [] }).expect(200)).body;
-    expect(placed.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 1, scanPose: null });
+    expect(sent.skipped).toEqual([{ kind: 'space', ref: kb, code: 'USER_EDITED' }]);
+    expect(sent.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 1, scanPose: null });
     expect((await rows()).a).toMatchObject({ x: 1, scanPose: null, captureManaged: true });
-    // The same layout again, for a space whose scan pose is set while its placement already matches: it is cleared too.
+    // The layout still forgets a scan pose a capture-managed row carries (a row edited otherwise; a guard, no normal flow gets there).
     await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { scanPose: { x: 9, z: 9, rotationY: 0 } } });
     await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 })], connections: [] }).expect(200);
     expect((await rows()).a.scanPose).toBeNull();
     base = (await home(u, homeId)).updatedAt;
     expect(base).toEqual(expect.any(String));
+  });
+
+  it('P3-3d placements: a room edit that re-anchors the polygon shifts the scan pose with its own rotation, as it shifts the space', async () => {
+    const u = await user();
+    const saved = await save(u, body({ captureKey: randomUUID(), floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], x: 1, z: 2, rotationY: 0.4 }));
+    const scan = { x: 1, z: 2, rotationY: 0.4 };
+    // moved by hand: the live pose turns, the scan pose keeps the scanned rotation
+    const live = { x: 3, z: 3, rotationY: 1.2 };
+    let h = await home(u, saved.homeId);
+    h = (await t.http().put(`${api}/homes/${saved.homeId}/placements`).set(bearer(u.accessToken)).send({ baseUpdatedAt: h.updatedAt, spaces: [{ id: saved.spaceId, ...live }] }).expect(200)).body;
+    expect(h.spaces[0].scanPose).toEqual(scan);
+    // the edit moves the minimum corner from (0, 0) to (-1, 0): the origin shift is (-1, 0)
+    await t.http().patch(`${api}/rooms/${saved.room.id}`).set(bearer(u.accessToken)).send({ floorPolygon: [[-1, 0], [4, 0], [4, 3], [-1, 3]] }).expect(200);
+    const after = (await home(u, saved.homeId)).spaces[0];
+    const expectedLive = compensateOriginShift(live, [0, 0], [-1, 0]);
+    const expectedScan = compensateOriginShift(scan, [0, 0], [-1, 0]);
+    expect(expectedLive.x).not.toBeCloseTo(expectedScan.x, 3); // the two rotations differ, so the two shifts differ
+    expect(after).toMatchObject({ x: expect.closeTo(expectedLive.x, 9), z: expect.closeTo(expectedLive.z, 9), rotationY: 1.2 });
+    expect(after.scanPose).toEqual({ x: expect.closeTo(expectedScan.x, 9), z: expect.closeTo(expectedScan.z, 9), rotationY: 0.4 });
+    // a room without a scan pose is untouched by the hook
+    const other = await save(u, body({ captureKey: randomUUID(), homeId: saved.homeId, floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]] }));
+    await t.http().patch(`${api}/rooms/${other.room.id}`).set(bearer(u.accessToken)).send({ floorPolygon: [[-1, 0], [2, 0], [2, 2], [-1, 2]] }).expect(200);
+    expect((await home(u, saved.homeId)).spaces.find((x: { id: string }) => x.id === other.spaceId).scanPose).toBeNull();
   });
 
   it('P3-3d placements: dragging an unplaced capture room into the plan places it, even at its stored coordinates, and records no scan pose', async () => {

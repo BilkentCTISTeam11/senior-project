@@ -37,6 +37,10 @@ export function placementSnapRadius(pxPerMetre: number): number {
 export const PLACEMENT_SNAP_RELEASE = 1.5;
 /** Two door centres closer than this along the wall count as matched, metres. */
 export const PLACEMENT_DOOR_MATCH = 0.02;
+/** A door snap that would move the room by less than this (m) after being kept off the held distance is not made. */
+export const PLACEMENT_DOOR_MIN_SHIFT = 0.001;
+/** A pair other than the engaged one takes over the snap only when its overlap is at least this many times the engaged pair's. */
+export const PLACEMENT_PAIR_SWITCH_RATIO = 1.2;
 /** Door centres further than this across the wall are not one passage and never snap. */
 export const PLACEMENT_DOOR_ACROSS_MAX = 0.5;
 
@@ -299,6 +303,8 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
   const state: PlacementSnapState = { pairKey: null, distance: null, doorKey: null };
   const snaps: PlacementSnapLine[] = [];
   let pose = input.pose;
+  /** Direction (home frame) of the dragged room's wall of the engaged pair, after step 1; null while no pair is engaged. */
+  let pairDir: Vec2 | null = null;
 
   const finish = (): PlacementSnapResult => ({
     pose,
@@ -315,6 +321,7 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
   if (own) {
     const release = Math.sin((SHARED_PARALLEL_DEG * PLACEMENT_SNAP_RELEASE * Math.PI) / 180);
     let best: Pair | null = null;
+    let previousPair: Pair | null = null;
     for (const other of frames) {
       for (const wa of own.walls) {
         for (const wb of other.walls) {
@@ -323,10 +330,13 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
           const limit = prev?.pairKey === pair.key ? release : SIN_PARALLEL;
           if (pair.sin > limit + EPS) continue;
           if (pair.d < -SHARED_D_HINT_MAX || pair.d > SHARED_D_MAX + radius) continue;
+          if (prev?.pairKey === pair.key) previousPair = pair;
           if (!best || pair.overlap > best.overlap + 1e-6) best = pair;
         }
       }
     }
+    // The pair that was engaged keeps the snap unless another one overlaps at least 20 % more (no flicker between near-equal walls).
+    if (best && previousPair && best !== previousPair && best.overlap < previousPair.overlap * PLACEMENT_PAIR_SWITCH_RATIO) best = previousPair;
     if (best) {
       const pivot = placementToHome(pose, placementPivot(space.room.floorPolygon));
       let next = Math.abs(best.turn) > EPS ? rotateAbout(pose, pivot, best.turn) : pose;
@@ -361,21 +371,34 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
         pose = next;
         const finalFrame = frameOf(space, pose);
         const wa = finalFrame?.walls[best.wa.index];
+        if (wa) pairDir = wa.dir;
         if (wa) snaps.push({ kind, spaceId: best.other.space.id, a: at(wa.start, wa.dir, best.lo), b: at(wa.start, wa.dir, best.hi), distance: d });
       }
     }
   }
 
-  // 2. Doors: the nearest eligible matched door lines up along the wall.
+  // 2. Doors: the nearest eligible matched door lines up along its wall. With a wall pair engaged the shift must not break the
+  // distance it holds: it goes along the door's wall only when that wall is parallel (within 3 degrees) to the pair's wall;
+  // otherwise it is projected onto the pair wall's direction, and when that leaves less than 1 mm the door is left as it is
+  // (its offset is still reported in `doors`).
   const geo = doorGeometry(doors, pose, otherPoseOf).filter((g) => g.eligible);
   if (geo.length > 0) {
     const nearest = geo.reduce((m, g) => (Math.abs(g.along) < Math.abs(m.along) ? g : m));
     const reach = radius * (prev?.doorKey === nearest.pair.connectionId ? PLACEMENT_SNAP_RELEASE : 1);
     if (Math.abs(nearest.along) <= reach) {
-      state.doorKey = nearest.pair.connectionId;
-      if (Math.abs(nearest.along) > EPS) pose = translatePose(pose, nearest.dir[0] * nearest.along, nearest.dir[1] * nearest.along);
-      const centre = placementToHome(pose, nearest.pair.own.centre);
-      snaps.push({ kind: 'door', spaceId: nearest.pair.other.id, a: centre, b: nearest.otherCentre });
+      let shift: Vec2 = [nearest.dir[0] * nearest.along, nearest.dir[1] * nearest.along];
+      let skip = false;
+      if (pairDir && Math.abs(nearest.dir[0] * pairDir[1] - nearest.dir[1] * pairDir[0]) > SIN_PARALLEL) {
+        const along = dot(shift, pairDir);
+        shift = [pairDir[0] * along, pairDir[1] * along];
+        skip = Math.hypot(shift[0], shift[1]) < PLACEMENT_DOOR_MIN_SHIFT;
+      }
+      if (!skip) {
+        state.doorKey = nearest.pair.connectionId;
+        if (Math.abs(nearest.along) > EPS) pose = translatePose(pose, shift[0], shift[1]);
+        const centre = placementToHome(pose, nearest.pair.own.centre);
+        snaps.push({ kind: 'door', spaceId: nearest.pair.other.id, a: centre, b: nearest.otherCentre });
+      }
     }
   }
   return finish();

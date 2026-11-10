@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -16,7 +17,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { hasCapturedStairs, placementMoved, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
+import { hasCapturedStairs, placementMoved, placementPoseChanged, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
 import { z } from 'zod';
 import {
   type ConnectionKind,
@@ -142,6 +143,8 @@ export interface LockedSpace {
   x: number;
   z: number;
   rotationY: number;
+  /** P3-3d: the stored `scan_pose` JSON (see `scanPoseOf`); undefined when the caller did not read it. */
+  scanPose?: unknown;
 }
 
 export const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
@@ -230,6 +233,8 @@ export function homeSpaceView(
  */
 @Injectable()
 export class HomesService {
+  private readonly logger = new Logger(HomesService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   // ───────────────────────── creation and sweep ─────────────────────────
@@ -329,7 +334,7 @@ export class HomesService {
     await tx.home.updateMany({ where: { id: space.homeId }, data: { updatedAt: new Date() } });
     const locked = await tx.homeSpace.findUnique({
       where: { roomId },
-      select: { id: true, homeId: true, x: true, z: true, rotationY: true },
+      select: { id: true, homeId: true, x: true, z: true, rotationY: true, scanPose: true },
     });
     // A concurrent move switched the space to another home between the read and the lock.
     if (!locked || locked.homeId !== space.homeId)
@@ -344,6 +349,9 @@ export class HomesService {
   async afterRoomDocument(tx: Tx, space: LockedSpace, originShift: Vec2, document: RoomDocument): Promise<void> {
     if (originShift[0] !== 0 || originShift[1] !== 0) {
       const moved = compensateOriginShift(space, [0, 0], originShift);
+      // P3-3d: the scan pose is where the scan put the same local origin, so it moves with it: R(its own rotation)(shift) is added.
+      const scan = scanPoseOf(space.scanPose);
+      const scanMoved = scan ? compensateOriginShift(scan, [0, 0], originShift) : null;
       // The capture anchor (P3-2 §5.3) follows the room's local origin, so a later capture layout given in the
       // originally submitted frame still lands on the same home-frame corners.
       await tx.homeSpace.update({
@@ -351,6 +359,7 @@ export class HomesService {
         data: {
           x: moved.x,
           z: moved.z,
+          ...(scanMoved ? { scanPose: { x: scanMoved.x, z: scanMoved.z, rotationY: scanMoved.rotationY } } : {}),
           captureAnchorX: { increment: originShift[0] },
           captureAnchorZ: { increment: originShift[1] },
         },
@@ -558,44 +567,49 @@ export class HomesService {
 
   /**
    * P3-3d: places several spaces by hand in one atomic write (docs/tasks/mobile/P3-3d-manual-placement.md section 6, "Save").
-   * `baseUpdatedAt` is required. Order, all under the home lock: (1) every moved space is updated (`placed`, `captureManaged: false`,
-   * the scan pose kept the first time); (2) every STAIR whose LOWER space moved and was placed before is re-based with the engine's
-   * `placementStairRewrites` (the stair keeps its source); (3) only the overlap rule of the stair checks runs, only for the rewritten
-   * stairs, on the state after (1) and (2); overlaps elsewhere do not block, eligibility is not re-checked.
-   * A pose equal to the stored one within 1e-6 is not a move (it keeps `captureManaged`), but giving an unplaced space any pose
-   * places it. The deltas are computed here from the locked rows; the client sends poses, never deltas.
+   * `baseUpdatedAt` is required. A write that moves nothing (every pose equals the stored one within 1e-6, rotations compared as
+   * angles; an unplaced space always counts) takes no lock and bumps nothing, whatever the base: a retry after a lost response
+   * succeeds. Otherwise, all under the home lock (409 HOME_CHANGED on a stale base): (1) every moved space is updated (`placed`,
+   * `captureManaged: false`, the scan pose kept the first time); a space put back on its scan pose (within 1e-6) gets exactly that
+   * pose, `scanPose: null` and `captureManaged: true` again, since scans manage it once more; (2) every STAIR whose LOWER space
+   * moved, placed before or not, is re-based with the engine's `placementStairRewrites` (the stair keeps its source); (3) only the
+   * overlap rule of the stair checks runs, only for the rewritten stairs and not between two stairs of the same lower space (they
+   * moved rigidly together), on the state after (1) and (2); overlaps elsewhere do not block, eligibility is not re-checked.
+   * The deltas are computed here from the locked rows; the client sends poses, never deltas.
    * Throws 404 (home or space), 409 HOME_CHANGED / STAIR_OVERLAP, 422 STAIR_PARAMS (a re-based stair would leave the valid range).
    */
   async updatePlacements(userId: string, id: string, input: { baseUpdatedAt: string; spaces: { id: string; x: number; z: number; rotationY: number }[] }): Promise<HomeDetailView> {
     if (new Set(input.spaces.map((s) => s.id)).size !== input.spaces.length)
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space is listed twice in spaces.' });
+    if (Number.isNaN(new Date(input.baseUpdatedAt).getTime()))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'baseUpdatedAt is not a date.' });
     return this.prisma.$transaction(async (tx) => {
+      // Early exit before the lock: nothing to write (also with a stale base) answers the current home.
+      if (!(await tx.home.count({ where: { id, userId, deletedAt: null } }))) throw notFound();
+      if ((await placementPlan(tx, id, input.spaces)).writes.length === 0) return this.get(userId, id, tx);
       await this.lock(tx, userId, id, input.baseUpdatedAt);
-      const rows = await tx.homeSpace.findMany({
-        where: { homeId: id, ...LIVE_SPACE },
-        select: { id: true, x: true, z: true, rotationY: true, placed: true, captureManaged: true, scanPose: true },
-      });
-      const known = new Set(rows.map((r) => r.id));
-      const unknown = input.spaces.find((s) => !known.has(s.id));
-      if (unknown) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Space not found.', details: { spaceId: unknown.id } });
-      const draft: Record<string, PlacementPose> = Object.fromEntries(input.spaces.map((s) => [s.id, { x: s.x, z: s.z, rotationY: s.rotationY }]));
-      const moved = placementMoved(rows, draft);
-      if (moved.length === 0) return this.get(userId, id, tx);
+      // The rows are read again under the lock: this is the state the base was checked against.
+      const { rows, draft, writes } = await placementPlan(tx, id, input.spaces);
+      if (writes.length === 0) return this.get(userId, id, tx);
       const byId = new Map(rows.map((r) => [r.id, r]));
-      for (const m of moved) {
+      for (const w of writes) {
         await tx.homeSpace.update({
-          where: { id: m.spaceId },
-          data: { x: m.to.x, z: m.to.z, rotationY: m.to.rotationY, placed: true, captureManaged: false, ...scanPoseToKeep(byId.get(m.spaceId)!) },
+          where: { id: w.spaceId },
+          data: w.restore
+            ? { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: true, scanPose: Prisma.DbNull }
+            : { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: false, ...scanPoseToKeep(byId.get(w.spaceId)!) },
         });
       }
       const stairs = await tx.homeConnection.findMany({ where: { homeId: id, kind: 'STAIR' }, select: { id: true, kind: true, spaceAId: true, spaceBId: true, params: true } });
-      const { rewrites, invalid } = placementStairRewrites(rows, draft, stairs);
+      const { rewrites, invalid, unreadable } = placementStairRewrites(rows, draft, stairs);
       if (invalid.length > 0)
         throw new UnprocessableEntityException({
           code: 'STAIR_PARAMS',
           message: 'A stair would leave the valid range of the home frame after this move.',
           details: { connectionId: invalid[0] },
         });
+      if (unreadable && unreadable.length > 0)
+        this.logger.warn(`Home ${id}: ${unreadable.length} stair(s) of a moved space have params that do not pass StairParamsSchema and were not re-based: ${unreadable.join(', ')}`);
       for (const r of rewrites) await tx.homeConnection.update({ where: { id: r.connectionId }, data: { params: r.params as Prisma.InputJsonValue } });
       if (rewrites.length > 0) await assertRewrittenStairsDoNotOverlap(tx, id, new Set(rewrites.map((r) => r.connectionId)));
       return this.get(userId, id, tx);
@@ -666,6 +680,8 @@ export class HomesService {
           placed: input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? true : space.placed,
           // P3-2 R4/R6: the row keeps its captureKey, but a later capture layout leaves it alone.
           captureManaged: false,
+          // P3-3d: the scan pose is in the old home's frame; it means nothing here.
+          scanPose: Prisma.DbNull,
         },
       });
       await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id } });
@@ -867,7 +883,11 @@ function assertNoStairOverlap(plan: OverlapPlan, stair: OverlapStair, others: re
   }
 }
 
-/** P3-3d: after a placement write, every re-written stair must not overlap another stair of the home (read from the new state). */
+/**
+ * P3-3d: after a placement write, every re-written stair must not overlap another stair of the home (read from the new state).
+ * Two re-written stairs with the same lower space moved together with that space (one rigid move), so their relative position did
+ * not change and an overlap between them is not this write's doing.
+ */
 async function assertRewrittenStairsDoNotOverlap(tx: Tx, homeId: string, rewritten: ReadonlySet<string>): Promise<void> {
   const stairs = await tx.homeConnection.findMany({
     where: { homeId, kind: 'STAIR', spaceBId: { not: null } },
@@ -875,8 +895,48 @@ async function assertRewrittenStairsDoNotOverlap(tx: Tx, homeId: string, rewritt
   });
   const plan = await overlapPlan(tx, homeId);
   for (const stair of stairs) {
-    if (rewritten.has(stair.id)) assertNoStairOverlap(plan, stair, stairs.filter((o) => o.id !== stair.id));
+    if (rewritten.has(stair.id)) assertNoStairOverlap(plan, stair, stairs.filter((o) => o.id !== stair.id && !(rewritten.has(o.id) && o.spaceAId === stair.spaceAId)));
   }
+}
+
+interface PlacementWrite {
+  spaceId: string;
+  to: PlacementPose;
+  /** The pose is the space's scan pose: it goes back to it and to the capture's hands. */
+  restore: boolean;
+}
+
+/**
+ * P3-3d: what `PUT /homes/:id/placements` really writes, from the live rows of the home. The draft is normalised first: a pose equal
+ * to a space's scan pose within 1e-6 (rotation as an angle) becomes exactly that pose. A write is a move (`placementMoved`), or a
+ * restore of a space that already sits on its scan pose (it still has to forget it and be capture-managed again). Throws 404 for a
+ * space that is not a live space of the home.
+ */
+async function placementPlan(
+  tx: Tx,
+  homeId: string,
+  spaces: readonly { id: string; x: number; z: number; rotationY: number }[],
+) {
+  const rows = await tx.homeSpace.findMany({
+    where: { homeId, ...LIVE_SPACE },
+    select: { id: true, x: true, z: true, rotationY: true, placed: true, captureManaged: true, scanPose: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const unknown = spaces.find((s) => !byId.has(s.id));
+  if (unknown) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Space not found.', details: { spaceId: unknown.id } });
+  const restores = new Set<string>();
+  const draft: Record<string, PlacementPose> = {};
+  for (const s of spaces) {
+    const pose: PlacementPose = { x: s.x, z: s.z, rotationY: s.rotationY };
+    const scan = scanPoseOf(byId.get(s.id)!.scanPose);
+    if (scan && !placementPoseChanged(pose, scan)) {
+      restores.add(s.id);
+      draft[s.id] = { x: scan.x, z: scan.z, rotationY: scan.rotationY };
+    } else draft[s.id] = pose;
+  }
+  const writes: PlacementWrite[] = placementMoved(rows, draft).map((m) => ({ spaceId: m.spaceId, to: m.to, restore: restores.has(m.spaceId) }));
+  for (const id of restores) if (!writes.some((w) => w.spaceId === id)) writes.push({ spaceId: id, to: draft[id]!, restore: true });
+  return { rows, draft, writes };
 }
 
 /** P3-3d: the scan pose to remember when a placed, capture-managed space is placed by hand; nothing once it is kept (or when no capture placed it). */

@@ -81,6 +81,9 @@ crossing pairs alone.
 - **Doors:** centre-on-centre along the wall only, for matched DOOR connections only; the across-wall axis follows the
   rule above. Several doors between two rooms: align the nearest, show the others' offset in mm. Hysteresis against
   jitter; snapping can be switched off (and suspended while holding a modifier on web).
+  A door snap never breaks the distance a wall pair holds: when a pair is engaged, the shift goes along the door's wall only if
+  that wall is parallel (within 3°) to the pair's wall; otherwise it is projected onto the pair wall's direction, and below
+  1 mm the door is left (its offset is still shown). The engaged pair keeps the snap unless another overlaps ≥ 20 % more.
 - Snap radius is 0.10 m **and** at most 24 screen px.
 - **Crossings are warned, never refused:** red live state; on save "N uyarı var, yine de kaydet?". Moves over 1 m or
   any ±90° turn ask for confirmation ("Bu bir kayma düzeltmesi değil, yerleşim değişikliği"). ±90° buttons sit under
@@ -98,14 +101,26 @@ crossing pairs alone.
   `{ baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] }`, 1…`HOME_LIMITS.spaces` items, the existing
   `SpaceTransformDto` limits, duplicate ids → 400, a throttle. The server computes each delta from the locked row
   (never trusts a client delta), drops no-op spaces (unchanged within 1e-6) so they keep `captureManaged`.
-- Transaction order: (1) update all spaces; (2) rewrite every STAIR whose **lower** space moved, unless that space was
-  `placed: false` before: `origin' = R(φ)(origin − p0) + p1`, `direction' = direction + φ`, `φ = r1 − r0`, with
-  `R(θ)(x,z) = (x·cosθ + z·sinθ, −x·sinθ + z·cosθ)` as in `spaceToHome`; (3) run only the **overlap** part of the stair
-  checks, and only for rewritten stairs (pre-existing overlaps elsewhere do not block; eligibility is not re-checked).
-  A moved upper space does not move the stair; its stairwell shifts and the existing warnings show.
+- Transaction order: (1) update all spaces; (2) rewrite every STAIR whose **lower** space moved, **placed or not**: the stair
+  was authored against the stored pose of its lower space ((0, 0, 0) for an unplaced capture room), so it is re-based from that
+  pose: `origin' = R(φ)(origin − p0) + p1`, `direction' = direction + φ`, `φ = r1 − r0`, with
+  `R(θ)(x,z) = (x·cosθ + z·sinθ, −x·sinθ + z·cosθ)` as in `spaceToHome`. An unplaced room dropped exactly on its stored pose
+  rewrites nothing. (3) run only the **overlap** part of the stair checks, and only for rewritten stairs (pre-existing
+  overlaps elsewhere do not block; eligibility is not re-checked); two stairs of the same lower space were rewritten by one
+  rigid move, so the pair between them is not checked. A stair of a moved lower space whose stored params do not parse is left
+  as it is and logged (ids only). A moved upper space does not move the stair; its stairwell shifts and the existing warnings
+  show.
+- **No-op write:** poses are compared with rotations as angles (2π and π against −π are no difference). A write that moves
+  nothing answers the current home without taking the lock or bumping `updatedAt`, whether the base is current or stale, so a
+  retry after a lost response succeeds. A stale base with a real move is 409 `HOME_CHANGED`.
 - **Scan pose kept:** a nullable `scan_pose` (x, z, rotationY) column on `home_spaces`, written the first time a
-  capture-managed space is moved by hand (migration named after the latest; capture layouts clear it when they place
-  the space again). "Taramadaki yere dön" per room restores it.
+  capture-managed space is moved by hand (the PUT and the single-space PATCH). "Taramadaki yere dön" per room restores it:
+  a pose equal to the stored `scanPose` within 1e-6 (rotation as an angle) is written as exactly that pose with `scanPose`
+  null and `captureManaged: true`, because the space is back on its scanned pose and scans manage it again. (A capture
+  layout also clears `scanPose` when it places a capture-managed space, but layouts skip `captureManaged: false` rows
+  (`USER_EDITED`), so that path is unreachable in normal flow; it stays as a guard.) The scan pose follows the room: a room
+  edit that re-anchors the polygon shifts it with the same compensation as the space's pose, using the scan pose's own
+  rotation, and moving a room into another home clears it.
 - Response: the home detail view (clients `setQueryData` from it); on 409 the client refetches, keeps the draft only for
   spaces whose base transform is unchanged, and says so; a retry where every moved space already equals the draft is a
   success. OpenAPI + api-client regenerated in the merge worktree.

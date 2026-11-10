@@ -216,6 +216,65 @@ describe('doors', () => {
   });
 });
 
+describe('door snap does not break the held gap', () => {
+  // a: 4 x 3 at the origin, a door on its top wall (wall 0) with its centre at x = 3.0.
+  // b: an L wrapped over a's top-right corner. Its bar (x 0..3 local, z -1..3) faces a's right wall with a gap of 0.20 m (held);
+  // its arm (x -2..0, z -1..-0.2) lies over a's top wall, and the door of b sits on the arm's bottom wall (edge 4), perpendicular
+  // to the held pair, with its centre at x = 3.06 when b is at (4.2, 0): the doors are 60 mm apart ALONG x, i.e. across the gap.
+  const L: Vec2[] = [[-2, -1], [3, -1], [3, 3], [0, 3], [0, -0.2], [-2, -0.2]];
+  const a = space('a', { room: { openings: [door('da', 0, 2.55)] } });
+  const b = space('b', { room: { floorPolygon: L, openings: [door('db', 4, 0.69)] } });
+  const links = [doorLink('c1', 'a', 'da', 'b', 'db')];
+  const gap = (p: PlacementPose) => p.x - 4;
+
+  it('a door on a wall perpendicular to the held pair is not aligned across the gap: the gap, the pair and the offset stay', () => {
+    const r = placementSnap({ space: b, start: pose(4.2, 0), pose: pose(4.2, 0), others: [a], connections: links }, { radius: R });
+    expect(r.state.pairKey).toMatch(/^a:/);
+    expect(r.state.distance).toBe('hold');
+    expect(r.snaps.map((x) => x.kind)).toEqual(['hold']);
+    expect(r.snaps[0]!.distance).toBeCloseTo(0.2, 9);
+    expect(gap(r.pose)).toBeCloseTo(0.2, 9);
+    expect(r.pose.z).toBeCloseTo(0, 9);
+    expect(r.state.doorKey).toBeNull();
+    expect(r.doors[0]).toMatchObject({ connectionId: 'c1', eligible: true, matched: false, offsetMm: 60 });
+  });
+
+  it('the gap also holds while dragging along the wall with the door offset in reach', () => {
+    for (const raw of [pose(4.22, 0.3), pose(4.18, -0.2)]) {
+      const r = placementSnap({ space: b, start: pose(4.2, 0), pose: raw, others: [a], connections: links }, { radius: R });
+      expect(gap(r.pose)).toBeCloseTo(0.2, 9);
+      expect(r.pose.z).toBeCloseTo(raw.z, 9);
+      expect(r.state.doorKey).toBeNull();
+    }
+  });
+});
+
+describe('pair choice keeps the engaged pair', () => {
+  // b (4 x 6) at (4.2, 0): its left wall faces both a (z 0..3) and c (z 3.3..): overlaps 3.0 and c's.
+  const bTall = space('b', { room: { floorPolygon: rect(4, 6) } });
+  const a = space('a');
+  const cOf = (height: number) => space('c', { z: 3.3, room: { floorPolygon: rect(4, height) } });
+  const run = (c: HomePlanSpace, previous: Parameters<typeof placementSnap>[1]['previous']) =>
+    placementSnap({ space: bTall, start: pose(4.2, 0), pose: pose(4.2, 0), others: [a, c], connections: [] }, { radius: R, previous });
+
+  it('without history the larger overlap wins', () => {
+    expect(run(cOf(2.7), null).state.pairKey).toMatch(/^a:/);
+    expect(run(cOf(2.7), null).snaps[0]!.spaceId).toBe('a');
+  });
+
+  it('stays on the engaged pair unless another overlaps at least 20 % more', () => {
+    // c overlaps 2.7 m, a 3.0 m (11 % more): an engaged c is kept
+    const c = cOf(2.7);
+    const onC = placementSnap({ space: bTall, start: pose(4.2, 0), pose: pose(4.2, 0), others: [c], connections: [] }, { radius: R }).state;
+    expect(onC.pairKey).toMatch(/^c:/);
+    expect(run(c, onC).state.pairKey).toBe(onC.pairKey);
+    // c overlaps 2.4 m: a overlaps 25 % more and takes over
+    const small = cOf(2.4);
+    const onSmall = placementSnap({ space: bTall, start: pose(4.2, 0), pose: pose(4.2, 0), others: [small], connections: [] }, { radius: R }).state;
+    expect(run(small, onSmall).state.pairKey).toMatch(/^a:/);
+  });
+});
+
 describe('round trip with sharedWalls (P3-3f)', () => {
   const input = (spaces: HomePlanSpace[]) => ({
     levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }], connections: [] as HomePlanConnection[],

@@ -44,16 +44,45 @@ export interface PlacementConnectionLike {
 
 export const placementPoseOf = (s: PlacementPose): PlacementPose => ({ x: s.x, z: s.z, rotationY: s.rotationY });
 
-/** True when the two poses differ by more than `eps` in x, z or rotation. */
+/**
+ * True when the two poses differ by more than `eps` in x, z or rotation. Rotations are compared as angles: a turn of 2 pi (or
+ * pi against -pi) is no difference.
+ */
 export function placementPoseChanged(a: PlacementPose, b: PlacementPose, eps = PLACEMENT_EPS): boolean {
-  return Math.abs(a.x - b.x) > eps || Math.abs(a.z - b.z) > eps || Math.abs(a.rotationY - b.rotationY) > eps;
+  return (
+    Math.abs(a.x - b.x) > eps ||
+    Math.abs(a.z - b.z) > eps ||
+    Math.abs(placementNormaliseAngle(a.rotationY - b.rotationY)) > eps
+  );
 }
 
-/** Equality of two drafts (same ids, poses equal within `eps`). */
-export function placementDraftEquals(a: PlacementDraft, b: PlacementDraft, eps = PLACEMENT_EPS): boolean {
-  const ka = Object.keys(a);
-  if (ka.length !== Object.keys(b).length) return false;
-  return ka.every((id) => b[id] !== undefined && !placementPoseChanged(a[id]!, b[id]!, eps));
+/**
+ * The draft entry of `id` as it counts: an entry equal to the stored pose of a PLACED space is the same as no entry (it moves
+ * nothing); an unplaced space always counts, because giving it any pose places it. Ids that are not in `base` always count.
+ */
+function placementEffectiveEntry(draft: PlacementDraft, id: string, base: ReadonlyMap<string, PlacementSpaceLike> | undefined, eps: number): PlacementPose | undefined {
+  const pose = draft[id];
+  if (!pose) return undefined;
+  const stored = base?.get(id);
+  if (stored && stored.placed && !placementPoseChanged(placementPoseOf(stored), pose, eps)) return undefined;
+  return pose;
+}
+
+/**
+ * Equality of two drafts (same ids, poses equal within `eps`). With `base` (the stored spaces), an entry that equals the stored pose
+ * of a placed space counts as absent, so {} equals a draft of no-op entries (an unplaced space's entry is a real move).
+ */
+export function placementDraftEquals(a: PlacementDraft, b: PlacementDraft, eps = PLACEMENT_EPS, base?: readonly PlacementSpaceLike[]): boolean {
+  const byId = base ? new Map(base.map((s) => [s.id, s])) : undefined;
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const id of ids) {
+    const pa = placementEffectiveEntry(a, id, byId, eps);
+    const pb = placementEffectiveEntry(b, id, byId, eps);
+    if (pa === undefined || pb === undefined) {
+      if (pa !== pb) return false;
+    } else if (placementPoseChanged(pa, pb, eps)) return false;
+  }
+  return true;
 }
 
 export interface PlacementMove {
@@ -163,33 +192,41 @@ export interface PlacementStairRewrites {
   rewrites: PlacementStairRewrite[];
   /** Stairs whose re-based params no longer pass `StairParamsSchema` (origin out of range): the write must be refused. */
   invalid: string[];
+  /** Stairs of a moved lower space whose stored params do not pass `StairParamsSchema`: left as they are (never blocks). */
+  unreadable?: string[];
 }
 
 /**
- * The STAIR connections a draft rewrites: those whose LOWER space (A) moves and was placed before (a stair of an unplaced room is
- * not drawn and is left alone). A moved UPPER space does not move the stair. Stairs without params, with params that do not parse,
- * or without a second space are left untouched and never block.
+ * The STAIR connections a draft rewrites: those whose LOWER space (A) moves, whether or not it was placed before (the stair was
+ * authored against the stored pose of the room, (0, 0, 0) for an unplaced one, so it is re-based from that pose too; when the draft
+ * gives an unplaced room exactly its stored pose nothing changes and nothing is rewritten). A moved UPPER space does not move the
+ * stair. Stairs without params or without a second space are left untouched and never block; stairs of a moved lower space whose
+ * params do not parse are left untouched and listed in `unreadable` (the server logs them).
  */
 export function placementStairRewrites(
   base: readonly PlacementSpaceLike[],
   draft: PlacementDraft,
   connections: readonly PlacementConnectionLike[],
 ): PlacementStairRewrites {
-  const moved = new Map(placementMoved(base, draft).filter((m) => m.wasPlaced).map((m) => [m.spaceId, m]));
+  const moved = new Map(placementMoved(base, draft).filter((m) => placementPoseChanged(m.from, m.to)).map((m) => [m.spaceId, m]));
   const rewrites: PlacementStairRewrite[] = [];
   const invalid: string[] = [];
-  if (moved.size === 0) return { rewrites, invalid };
+  const unreadable: string[] = [];
+  if (moved.size === 0) return { rewrites, invalid, unreadable };
   for (const c of connections) {
     if (c.kind !== 'STAIR' || c.spaceBId === null) continue;
     const move = moved.get(c.spaceAId);
     if (!move) continue;
     if (c.params === null || c.params === undefined || typeof c.params !== 'object' || Array.isArray(c.params)) continue;
-    if (!StairParamsSchema.safeParse(c.params).success) continue;
+    if (!StairParamsSchema.safeParse(c.params).success) {
+      unreadable.push(c.id);
+      continue;
+    }
     const next = rebaseStairParams(c.params as { origin: [number, number]; direction: number } & Record<string, unknown>, move.from, move.to);
     if (!StairParamsSchema.safeParse(next).success) invalid.push(c.id);
     else rewrites.push({ connectionId: c.id, params: next });
   }
-  return { rewrites, invalid };
+  return { rewrites, invalid, unreadable };
 }
 
 /**
@@ -217,27 +254,38 @@ export function applyPlacementDraft<S extends PlacementSpaceLike, C extends Plac
 /**
  * Undo history of a draft. One step per gesture end; nudges that follow each other within `PLACEMENT_NUDGE_COALESCE_MS` share a step.
  * `at` (a millisecond timestamp) is always passed in, so the module stays pure.
+ *
+ * `base` (the stored spaces, optional) lets the history see that a draft entry equal to the stored pose of a placed space is no
+ * move at all: {} and {a: stored pose of a} are the same draft, so committing the second is not a step.
  */
 export interface PlacementHistory {
   past: PlacementDraft[];
   present: PlacementDraft;
   /** Timestamp of the last nudge commit; null after any other commit. */
   nudgedAt: number | null;
+  base?: readonly PlacementSpaceLike[];
 }
 
-export function createPlacementHistory(initial: PlacementDraft = {}): PlacementHistory {
-  return { past: [], present: initial, nudgedAt: null };
+export function createPlacementHistory(initial: PlacementDraft = {}, base?: readonly PlacementSpaceLike[]): PlacementHistory {
+  return base ? { past: [], present: initial, nudgedAt: null, base } : { past: [], present: initial, nudgedAt: null };
 }
 
-/** Commits `next` as the present draft. An unchanged draft is not a step. */
+/**
+ * Commits `next` as the present draft. An unchanged draft (entries equal to the stored pose count as absent, see `base`) is not a
+ * step. A nudge that follows another within the coalescing window joins its step; when that brings the draft back to the step
+ * before, the step is dropped.
+ */
 export function placementCommit(history: PlacementHistory, next: PlacementDraft, options: { at: number; nudge?: boolean }): PlacementHistory {
-  if (placementDraftEquals(history.present, next)) return history;
+  if (placementDraftEquals(history.present, next, PLACEMENT_EPS, history.base)) return history;
   const nudge = options.nudge === true;
-  if (nudge && history.nudgedAt !== null && options.at - history.nudgedAt <= PLACEMENT_NUDGE_COALESCE_MS && history.past.length > 0)
-    return { past: history.past, present: next, nudgedAt: options.at };
+  if (nudge && history.nudgedAt !== null && options.at - history.nudgedAt <= PLACEMENT_NUDGE_COALESCE_MS && history.past.length > 0) {
+    const before = history.past[history.past.length - 1]!;
+    if (placementDraftEquals(before, next, PLACEMENT_EPS, history.base)) return { ...history, past: history.past.slice(0, -1), present: before, nudgedAt: null };
+    return { ...history, past: history.past, present: next, nudgedAt: options.at };
+  }
   const past = [...history.past, history.present];
   if (past.length > PLACEMENT_HISTORY_CAP) past.splice(0, past.length - PLACEMENT_HISTORY_CAP);
-  return { past, present: next, nudgedAt: nudge ? options.at : null };
+  return { ...history, past, present: next, nudgedAt: nudge ? options.at : null };
 }
 
 export const placementCanUndo = (history: PlacementHistory): boolean => history.past.length > 0;
@@ -245,5 +293,5 @@ export const placementCanUndo = (history: PlacementHistory): boolean => history.
 /** One step back; the history is returned unchanged when there is none. */
 export function placementUndo(history: PlacementHistory): PlacementHistory {
   if (history.past.length === 0) return history;
-  return { past: history.past.slice(0, -1), present: history.past[history.past.length - 1]!, nudgedAt: null };
+  return { ...history, past: history.past.slice(0, -1), present: history.past[history.past.length - 1]!, nudgedAt: null };
 }
