@@ -116,6 +116,24 @@ it('lists protected files with localized dates, sizes and optional counts, and s
   );
   expect(native.roomScanFileURL).toHaveBeenCalledWith(owner.id, first.id);
 });
+it('keeps the list and delete but hides sharing in a Release build (owner decision 2026-11-10)', async () => {
+  const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+  const previous = runtime.__DEV__;
+  runtime.__DEV__ = false;
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  try {
+    const screen = await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId(`raw-scan-${first.id}`)).toBeTruthy());
+    expect(screen.queryByTestId(`raw-scan-share-${first.id}`)).toBeNull();
+    expect(screen.queryByTestId(`raw-scan-share-${second.id}`)).toBeNull();
+    expect(screen.getByTestId(`raw-scan-delete-${first.id}`)).toBeTruthy();
+    expect(screen.getByTestId('raw-scans-delete-all')).toBeTruthy();
+    expect(share).not.toHaveBeenCalled();
+    expect(native.roomScanFileURL).not.toHaveBeenCalled();
+  } finally {
+    runtime.__DEV__ = previous;
+  }
+});
 it('confirms individual deletion, clears the matching review id, and refreshes the list', async () => {
   reviewCapture(sampleScanV2(), true, 'Kept', first.id);
   const screen = await render(<RawScans />, { wrapper });

@@ -31,3 +31,23 @@ describe('dev routes are DEBUG-only', () => {
     for (const m of gated) { expect(m[1]).not.toMatch(/\|\|/); expect(m[1]).not.toMatch(/!\s*__DEV__/); }
   });
 });
+
+describe('raw-scan sharing is test-build-only (owner decision 2026-11-10)', () => {
+  const shareCalls = (text: string) => text.match(/\bShare\.share\s*\(/g) ?? [];
+
+  it('settings/raw-scans.tsx guards the share handler and its button with __DEV__', () => {
+    const src = stripComments(read('settings/raw-scans.tsx'));
+    expect(shareCalls(src)).toHaveLength(1);
+    expect(src).toMatch(/async function share\([^)]*\)\s*\{\s*if\s*\(\s*!\s*__DEV__\s*\|\|/);
+    expect(src).toMatch(/\{\s*__DEV__\s*&&\s*\(\s*<Button[^>]*?testID=\{`raw-scan-share-\$\{scan\.id\}`\}/);
+    // Delete and delete-all stay available in Release.
+    expect(src).not.toMatch(/__DEV__\s*&&[^;]*raw-scan-delete/);
+  });
+
+  it('rooms/capture-review.tsx renders the share button only behind __DEV__', () => {
+    const src = stripComments(read('rooms/capture-review.tsx'));
+    expect(shareCalls(src)).toHaveLength(1);
+    expect(src).toMatch(/\{\s*__DEV__\s*&&[^()]*\(\s*<Button\s+testID="capture-share-raw"/);
+    expect(src).not.toMatch(/\|\|\s*__DEV__|!\s*__DEV__/);
+  });
+});

@@ -181,11 +181,8 @@ it('carries the stored native scan id into review without retaining raw JSON', a
   }
 });
 it.each([1, 2])(
-  'shares v%s as a file URL in production without keeping the raw result in state',
+  'shares v%s as a file URL in a test build without keeping the raw result in state',
   async (version) => {
-    const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
-    const previous = runtime.__DEV__;
-    runtime.__DEV__ = false;
     const url = 'file:///room-scans/account/scan.json';
     const lookup = jest.spyOn(rawScans, 'roomScanFileURL').mockResolvedValue(url);
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
@@ -200,12 +197,27 @@ it.each([1, 2])(
       await act(() => discardCapture());
       expect(useCaptureStore.getState().rawScanId).toBeNull();
     } finally {
-      runtime.__DEV__ = previous;
       lookup.mockRestore();
       share.mockRestore();
     }
   },
 );
+it('hides raw sharing in a Release build even with a stored file id (owner decision 2026-11-10)', async () => {
+  const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+  const previous = runtime.__DEV__;
+  runtime.__DEV__ = false;
+  const lookup = jest.spyOn(rawScans, 'roomScanFileURL');
+  try {
+    reviewCapture(sampleScanV2(), true, 'Raw scan', storedScan.id);
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.queryByTestId('capture-share-raw')).toBeNull();
+    expect(screen.getByTestId('capture-save')).toBeTruthy();
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    runtime.__DEV__ = previous;
+    lookup.mockRestore();
+  }
+});
 it('hides raw sharing without a stored file id', async () => {
   reviewCapture(sampleScanV2(), true, 'No file', null);
   const screen = await renderScreen(CaptureReview);

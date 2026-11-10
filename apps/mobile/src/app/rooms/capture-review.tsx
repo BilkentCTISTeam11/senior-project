@@ -258,7 +258,8 @@ export default function CaptureReview() {
         <ObjectCorrections input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
-        {rawScanId && ownerKey && (
+        {/* Sharing a raw scan hands out room geometry: test builds only (owner decision 2026-11-10). */}
+        {__DEV__ && rawScanId && ownerKey && (
           <Button
             testID="capture-share-raw"
             variant="secondary"
