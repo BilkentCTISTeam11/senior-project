@@ -62,7 +62,7 @@ import { ToolbarButton } from './ToolbarButton';
 import { CurtainLayerChips } from './CurtainLayerChips';
 import { createSlideRig, type SlideRig } from './slidingProduct';
 import { useOpenFraction, useOpenProgress } from './useOpenProgress';
-import { applyCurtainPanels } from './curtainPanels';
+import { applyCurtainPanels, openPanelBoxes } from './curtainPanels';
 import { type SlideMode } from '@keyif/scene-engine';
 export { ToolbarButton };
 import { DropInput } from './DropInput';
@@ -996,7 +996,11 @@ export function Model({
 
   // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
   const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
-  useOpenFraction(layerRender?.open ?? 0, panelApply);
+  // The panels moved: the static shadow maps are redrawn once when the ease settles (a curtain that casts none never asks).
+  const panelsSettled = useCallback(() => {
+    if (castShadows) requestLampShadowRefresh();
+  }, [castShadows]);
+  useOpenFraction(layerRender?.open ?? 0, panelApply, panelsSettled);
   // CV2-21b: applied to this instance's own clone only (never the cached GLTF); undone when the curtain leaves a layered rail.
   const layerOrder = layerRender?.renderOrder;
   const layerScale = layerRender?.foldScale;
@@ -1476,6 +1480,7 @@ export function Draggable({
   // shadow maps once (a hidden curtain casts none).
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(item.id) ?? null);
   const occlusion = layerPlan?.occlusion ?? null;
+  const panelBoxes = layerPlan ? openPanelBoxes(geometricSize(product).width, layerPlan.open) : null;
   const occlusionGroup = useRef<Group>(null);
   useFrame(({ camera }) => {
     const g = occlusionGroup.current;
@@ -1741,10 +1746,21 @@ export function Draggable({
       }}
     >
       {touch && (
-        <mesh ref={hitBox} position={[0, size.height / 2, 0]}>
-          <boxGeometry args={[size.width, size.height, size.depth]} />
-          <meshBasicMaterial visible={false} />
-        </mesh>
+        // CV2-21d: a curtain whose layer is open has two panel boxes (each panel is `1 - open * 0.75` of its half, at its outer edge), so a tap in
+        // the gap goes through to the curtain behind; otherwise the one box, as before.
+        panelBoxes ? (
+          panelBoxes.map((box, p) => (
+            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]}>
+              <boxGeometry args={[box.width, size.height, size.depth]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+          ))
+        ) : (
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]}>
+            <boxGeometry args={[size.width, size.height, size.depth]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+        )
       )}
       <group ref={occlusionGroup} name="item-model">{children}</group>
     </group>

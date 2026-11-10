@@ -263,6 +263,15 @@ describe('role, auto order, prune, split, fold, flag change', () => {
     expect(r.layers).toEqual([{}, {}]);
   });
 
+  it('pruneCurtainLayers drops the open fraction with the curtain, and removing open or the item is not a flag change', () => {
+    const rail = layered(2, ['gone', 'ok']);
+    const withOpen: CurtainRail = { ...rail, layers: [{ itemId: 'gone', open: 1 }, { itemId: 'ok', open: 0.5 }] };
+    const s = sceneOf([withOpen], [hung('ok', 'tul', withOpen, 1)]);
+    const out = pruneCurtainLayers(s, products, (_i, slug) => slug === 'perde');
+    expect(out.curtainRails![0]!.layers).toEqual([{}, { itemId: 'ok', open: 0.5 }]);
+    expect(changedRailLayers([withOpen], out.curtainRails)).toBe(false);
+  });
+
   it('pruneCurtainLayers clears missing and non-curtain slots, keeps unknown products, and is the same object when clean', () => {
     const rail = layered(3, ['gone', 'chair1', 'ok']);
     const s = sceneOf([rail], [

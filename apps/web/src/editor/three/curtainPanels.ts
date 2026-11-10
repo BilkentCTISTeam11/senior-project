@@ -8,11 +8,17 @@
  * (fallback C). Pure three.js, no React; the cost is one union-find pass per mesh, linear in its triangles.
  */
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Object3D } from 'three';
+import { CURTAIN_OPEN_UNCOVER } from '@keyif/scene-engine';
 
-/** Width factor of a panel at `open` = 1 (spec 4.4): `1 - open * 0.75`. */
-export const PANEL_OPEN_SHRINK = 0.75;
+/** The uncovered share at `open` = 1 (spec 4.4, width factor `1 - open * 0.75`): the engine's daylight constant, so the picture and the light agree. */
+export const PANEL_OPEN_SHRINK = CURTAIN_OPEN_UNCOVER;
 /** A mark whose two panel distances differ by less than this is in the pair-centre strip: the sign of its x decides. */
 export const MARK_TIE_METRES = 0.002;
+/** Plausibility limits (a split that breaks them is not trusted: fallback C). */
+export const MARK_MAX_METRES = 0.25;
+export const MARK_MAX_PAIR_SHARE = 0.25;
+export const PANEL_MIN_PAIR_SHARE = 0.25;
+export const PANEL_MAX_RATIO = 3;
 
 export const panelWidthFactor = (open: number): number => 1 - Math.min(1, Math.max(0, open)) * PANEL_OPEN_SHRINK;
 
@@ -75,7 +81,7 @@ function clusterMarks(parts: Component[]): Component[] {
     const k = clusters.get(root);
     if (!k) clusters.set(root, { ...c, triangles: [...c.triangles], xy: [] });
     else {
-      k.triangles.push(...c.triangles);
+      for (let t = 0; t < c.triangles.length; t++) k.triangles.push(c.triangles[t]!);
       k.minX = Math.min(k.minX, c.minX);
       k.maxX = Math.max(k.maxX, c.maxX);
       k.minY = Math.min(k.minY, c.minY);
@@ -170,10 +176,21 @@ export function splitCurtainPanels(scene: Object3D): PanelSplit | null {
     const comps = meshes.map((m) => componentsOf(m));
     if (comps.some((c) => c === null)) return null;
     const all = comps as Component[][];
-    const panelMeshes = all.map((c) => c.length === 2);
-    const markMeshes = all.map((c) => c.length > 2);
-    if (all.some((c, i) => !panelMeshes[i] && !markMeshes[i])) return null; // one component: not splittable
+    // The pair's width: the widest mesh. A two-component mesh is a PANEL mesh only when both components are about half the pair; a small two-component
+    // mesh (two rings) is a mark mesh. One component cannot be split.
+    const extent = (c: Component[]) => Math.max(...c.map((k) => k.maxX)) - Math.min(...c.map((k) => k.minX));
+    const pairWidth = Math.max(...all.map(extent));
+    const panelMeshes = all.map((c) => c.length === 2 && c.every((k) => k.maxX - k.minX >= PANEL_MIN_PAIR_SHARE * pairWidth));
+    const markMeshes = all.map((c, i) => !panelMeshes[i] && c.length >= 2);
+    if (all.some((_c, i) => !panelMeshes[i] && !markMeshes[i])) return null;
     if (!panelMeshes.some(Boolean)) return null;
+    // The two halves of a panel mesh are about the same size (within 3:1 in triangles and in x extent); otherwise this is not a pair.
+    const balanced = (a: number, b: number) => Math.max(a, b) <= PANEL_MAX_RATIO * Math.max(Math.min(a, b), 1e-9);
+    for (let i = 0; i < all.length; i++) {
+      if (!panelMeshes[i]) continue;
+      const [a, b] = all[i]!;
+      if (!balanced(a!.triangles.length, b!.triangles.length) || !balanced(a!.maxX - a!.minX, b!.maxX - b!.minX)) return null;
+    }
     // Left panel = smaller min x, per mesh; the reference panel vertices for the marks are the largest panel mesh's.
     const ordered = all.map((c, i) => (panelMeshes[i] ? ([...c].sort((a, b) => a.minX - b.minX) as Component[]) : c));
     const reference = ordered.reduce<Component[] | null>((best, c, i) => {
@@ -188,34 +205,44 @@ export function splitCurtainPanels(scene: Object3D): PanelSplit | null {
     };
     let marks = 0;
     let ties = 0;
+    const perPanel = [0, 0];
+    // Triangles of each mesh by panel. Panel meshes keep their own two components; mark meshes are sorted mark by mark.
+    const halves: [number[], number[]][] = meshes.map(() => [[], []]);
+    const maxMark = Math.min(MARK_MAX_METRES, MARK_MAX_PAIR_SHARE * pairWidth);
+    for (let i = 0; i < meshes.length; i++) {
+      if (panelMeshes[i]) {
+        halves[i] = [ordered[i]![0]!.triangles, ordered[i]![1]!.triangles];
+        continue;
+      }
+      for (const c of clusterMarks(ordered[i]!)) {
+        // A mark is small: a cluster wider than 25 cm or a quarter of the pair is a mistake in the data, not a ring or carrier.
+        if (c.maxX - c.minX > maxMark) return null;
+        marks++;
+        const d0 = nearest(c, reference[0]!);
+        const d1 = nearest(c, reference[1]!);
+        let panel: 0 | 1 = d0 <= d1 ? 0 : 1;
+        if (Math.abs(d0 - d1) < MARK_TIE_METRES) {
+          ties++;
+          panel = c.cx <= 0 ? 0 : 1;
+        }
+        perPanel[panel]!++;
+        for (let t = 0; t < c.triangles.length; t++) halves[i]![panel].push(c.triangles[t]!);
+      }
+    }
+    // A pair has marks on both panels: all of them on one is a wrong attribution.
+    if (marks >= 2 && (perPanel[0] === 0 || perPanel[1] === 0)) return null;
     let triangles = 0;
     const parts: SplitPart[] = meshes.map((mesh, i) => {
       const source = mesh.geometry.getIndex()!;
-      const groups: [number[], number[]] = [[], []];
-      if (panelMeshes[i]) {
-        groups[0] = ordered[i]![0]!.triangles;
-        groups[1] = ordered[i]![1]!.triangles;
-      } else {
-        for (const c of clusterMarks(ordered[i]!)) {
-          marks++;
-          const d0 = nearest(c, reference[0]!);
-          const d1 = nearest(c, reference[1]!);
-          let panel: 0 | 1 = d0 <= d1 ? 0 : 1;
-          if (Math.abs(d0 - d1) < MARK_TIE_METRES) {
-            ties++;
-            panel = c.cx <= 0 ? 0 : 1;
-          }
-          groups[panel].push(...c.triangles);
-        }
-      }
       triangles += source.count / 3;
-      const geometry = groups.map((tris) => {
+      const geometry = halves[i]!.map((tris) => {
         const out = new (source.array.constructor as { new (n: number): Uint16Array | Uint32Array })(tris.length * 3);
-        tris.forEach((t, k) => {
+        for (let k = 0; k < tris.length; k++) {
+          const t = tris[k]!;
           out[k * 3] = source.array[t]!;
           out[k * 3 + 1] = source.array[t + 1]!;
           out[k * 3 + 2] = source.array[t + 2]!;
-        });
+        }
         const g = new BufferGeometry();
         for (const name of Object.keys(mesh.geometry.attributes)) g.setAttribute(name, mesh.geometry.getAttribute(name));
         g.setIndex(new BufferAttribute(out, 1));
@@ -276,4 +303,17 @@ export function applyCurtainPanels(root: Object3D, source: Object3D): PanelRig {
     }
   });
   return { kind: 'split', panels: groups, set: (open) => groups.forEach((g) => void (g.scale.x = panelWidthFactor(open))) };
+}
+
+/**
+ * CV2-21d: the touch hit boxes of a curtain whose layer is open: one per panel, each `1 - open * 0.75` of its half of the pair, at its outer edge
+ * (x is the box centre, in the item's frame). Null when closed (the single box of the whole pair stays).
+ */
+export function openPanelBoxes(pairWidth: number, open: number): [{ x: number; width: number }, { x: number; width: number }] | null {
+  if (!(open > 0)) return null;
+  const width = (pairWidth / 2) * panelWidthFactor(open);
+  return [
+    { x: -pairWidth / 2 + width / 2, width },
+    { x: pairWidth / 2 - width / 2, width },
+  ];
 }

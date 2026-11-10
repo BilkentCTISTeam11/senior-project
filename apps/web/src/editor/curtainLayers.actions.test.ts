@@ -362,3 +362,26 @@ describe('setCurtainLayerOpen (21d)', () => {
     expect(store().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
   });
 });
+
+describe('the open fraction leaves with its curtain (21d review F1)', () => {
+  it('deleting an open curtain clears the slot AND its open, so the next curtain added there starts closed', () => {
+    const room = roomOf();
+    const rail = railOf('WALL', [{ itemId: 'a', open: 1 }, {}], room);
+    setup({ room, rail, items: [hung(room, rail, 'a', 'tul', 0)] });
+    store().removeItem('a');
+    expect(layers()).toEqual([{}, {}]);
+    const out = store().addCurtainToLayer('r', 0, FON);
+    if (!out.ok) throw new Error(out.reason);
+    expect(layers()![0]).toEqual({ itemId: out.value });
+    expect('open' in layers()![0]!).toBe(false);
+  });
+
+  it('moving a curtain to another rail clears its open; a stale open on a free slot is not inherited', () => {
+    const room = roomOf();
+    const rail = railOf('WALL', [{ itemId: 'a', open: 0.5 }, { open: 1 }], room);
+    setup({ room, rail, items: [hung(room, rail, 'a', 'tul', 0)] });
+    const out = store().addCurtainToLayer('r', 1, FON);
+    if (!out.ok) throw new Error(out.reason);
+    expect(layers()![1]).toEqual({ itemId: out.value });
+  });
+});

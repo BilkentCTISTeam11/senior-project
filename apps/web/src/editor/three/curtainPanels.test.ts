@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, type Object3D } from 'three';
-import { applyCurtainPanels, MARK_TIE_METRES, PANEL_OPEN_SHRINK, panelWidthFactor, splitCurtainPanels } from './curtainPanels';
+import { CURTAIN_OPEN_UNCOVER } from '@keyif/scene-engine';
+import { applyCurtainPanels, MARK_TIE_METRES, openPanelBoxes, PANEL_OPEN_SHRINK, panelWidthFactor, splitCurtainPanels } from './curtainPanels';
 
 const WIDTH = 1.4;
 const OVERLAP = 0.03;
@@ -61,6 +62,25 @@ function pair(carriers = [-0.6, -0.3, 0.3, 0.6]): Group {
 }
 const triangles = (g: BufferGeometry) => g.getIndex()!.count / 3;
 
+/** n grid components of the given x ranges merged into one indexed geometry. */
+function grids(ranges: [number, number][], height = HEIGHT): BufferGeometry {
+  const position: number[] = [];
+  const index: number[] = [];
+  for (const [a, b] of ranges) {
+    const g = new PlaneGeometry(b - a, height, 8, 4);
+    g.translate((a + b) / 2, height / 2, 0);
+    const base = position.length / 3;
+    const pos = g.getAttribute('position').array;
+    for (let i = 0; i < pos.length; i++) position.push(pos[i]!);
+    const idx = g.getIndex()!.array;
+    for (let i = 0; i < idx.length; i++) index.push(idx[i]! + base);
+  }
+  const merged = new BufferGeometry();
+  merged.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  merged.setIndex(new BufferAttribute(new Uint16Array(index), 1));
+  return merged;
+}
+
 describe('splitCurtainPanels', () => {
   it('cuts body and hem into their two panels and every mesh keeps all its triangles on the SAME vertex attributes', () => {
     const scene = pair();
@@ -112,6 +132,82 @@ describe('splitCurtainPanels', () => {
     expect(splitCurtainPanels(scene)).toBe(a);
     expect(scene.children.map((c) => (c as Mesh).geometry)).toEqual(before);
     expect(scene.children).toHaveLength(3);
+  });
+
+  it('rejects implausible splits (fallback C): a four-component body, unbalanced halves, all marks on one panel, a too-wide mark cluster', () => {
+    const body = (g: BufferGeometry, extra: Mesh[] = []) => {
+      const scene = new Group();
+      scene.add(mesh('Velvet', g), ...extra);
+      return scene;
+    };
+    // Four panels in one mesh: not a pair.
+    expect(splitCurtainPanels(body(grids([[-0.7, -0.35], [-0.35, 0], [0, 0.35], [0.35, 0.7]])))).toBeNull();
+    // Halves 6:1 wide: not a pair of panels.
+    expect(splitCurtainPanels(body(grids([[-0.7, 0.5], [0.45, 0.7]])))).toBeNull();
+    // A balanced pair is fine on its own ...
+    const ok = body(grids([[-0.7, 0.015], [-0.015, 0.7]]), [mesh('Carrier', marks([[-0.4, TOP], [0.4, TOP]]))]);
+    expect(splitCurtainPanels(ok)).not.toBeNull();
+    // ... but all its marks on one panel is a wrong attribution.
+    expect(splitCurtainPanels(body(grids([[-0.7, 0.015], [-0.015, 0.7]]), [mesh('Carrier', marks([[-0.6, TOP], [-0.4, TOP], [-0.2, TOP]]))]))).toBeNull();
+    // A "mark" half a metre wide is not a ring or carrier.
+    const bar = new BoxGeometry(0.5, 0.01, 0.01);
+    bar.translate(-0.4, TOP, 0);
+    const small = marks([[0.4, TOP]]);
+    const positions = [...Array.from(bar.getAttribute('position').array), ...Array.from(small.getAttribute('position').array)];
+    const barMarks = new BufferGeometry();
+    barMarks.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    barMarks.setIndex(new BufferAttribute(new Uint16Array([...Array.from(bar.getIndex()!.array), ...Array.from(small.getIndex()!.array, (i) => i + 24)]), 1));
+    expect(splitCurtainPanels(body(grids([[-0.7, 0.015], [-0.015, 0.7]]), [mesh('Carrier', barMarks)]))).toBeNull();
+  });
+
+  it('a small two-component mesh (two carriers) is a mark mesh, never mistaken for a panel mesh', () => {
+    const scene = new Group();
+    scene.add(mesh('Velvet', panels()), mesh('Carrier', marks([[-0.5, TOP], [0.5, TOP]])));
+    const split = splitCurtainPanels(scene)!;
+    expect(split).not.toBeNull();
+    // The carriers went one to each panel (marks), the body stayed a 160 / 160 pair.
+    expect(split.stats.marks).toBe(2);
+    expect(triangles(split.parts[1]!.geometry[0])).toBe(12);
+    expect(triangles(split.parts[1]!.geometry[1])).toBe(12);
+  });
+
+  it('splits quantized geometry (normalized Int16 positions plus node scale and translation, as the mobile derivatives are) like the plain one', () => {
+    const quantize = (geometry: BufferGeometry, m: Mesh, centre: [number, number, number]) => {
+      const pos = geometry.getAttribute('position');
+      let max = 0;
+      for (let i = 0; i < pos.count; i++) max = Math.max(max, Math.abs(pos.getX(i) - centre[0]), Math.abs(pos.getY(i) - centre[1]), Math.abs(pos.getZ(i) - centre[2]));
+      const q = new Int16Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        q[i * 3] = Math.round(((pos.getX(i) - centre[0]) / max) * 32767);
+        q[i * 3 + 1] = Math.round(((pos.getY(i) - centre[1]) / max) * 32767);
+        q[i * 3 + 2] = Math.round(((pos.getZ(i) - centre[2]) / max) * 32767);
+      }
+      const out = new BufferGeometry();
+      out.setAttribute('position', new BufferAttribute(q, 3, true));
+      out.setIndex(geometry.getIndex()!.clone());
+      m.geometry = out;
+      m.scale.set(max, max, max);
+      m.position.set(...centre);
+    };
+    const plain = pair([-0.6, -0.3, 0.3, 0.6]);
+    const quant = pair([-0.6, -0.3, 0.3, 0.6]);
+    for (const m of quant.children as Mesh[]) quantize(m.geometry, m, [0, 1.15, 0]);
+    const a = splitCurtainPanels(plain)!;
+    const b = splitCurtainPanels(quant)!;
+    expect(b).not.toBeNull();
+    expect(b.pivots[0]).toBeCloseTo(a.pivots[0], 3);
+    expect(b.pivots[1]).toBeCloseTo(a.pivots[1], 3);
+    a.parts.forEach((part, i) => {
+      expect(triangles(b.parts[i]!.geometry[0])).toBe(triangles(part.geometry[0]));
+      expect(triangles(b.parts[i]!.geometry[1])).toBe(triangles(part.geometry[1]));
+    });
+    expect(b.stats.marks).toBe(a.stats.marks);
+    // The instance opens the same way: the outer edges stay put.
+    const root = quant.clone(true);
+    const rig = applyCurtainPanels(root, quant);
+    rig.set(1);
+    expect(x(root, 0, 'min')).toBeCloseTo(-WIDTH / 2, 3);
+    expect(x(root, 1, 'max')).toBeCloseTo(WIDTH / 2, 3);
   });
 
   it('does not split what is not exactly a pair: one component, no two-component mesh, a rotated or nested node, no index', () => {
@@ -215,5 +311,21 @@ describe('applyCurtainPanels', () => {
     const a = applyCurtainPanels(source.clone(true), source);
     const b = applyCurtainPanels(source.clone(true), source);
     expect((a.panels![0].children[0] as Mesh).geometry).toBe((b.panels![0].children[0] as Mesh).geometry);
+  });
+});
+
+describe('open constants and touch boxes', () => {
+  it('the panel width factor and the daylight rule share one constant (the picture and the light agree)', () => {
+    expect(PANEL_OPEN_SHRINK).toBe(CURTAIN_OPEN_UNCOVER);
+    expect(panelWidthFactor(1)).toBeCloseTo(1 - CURTAIN_OPEN_UNCOVER, 12);
+  });
+
+  it('openPanelBoxes: none when closed; two boxes at the outer edges, each (1 - open * 0.75) of its half, when open', () => {
+    expect(openPanelBoxes(1.4, 0)).toBeNull();
+    const [a, b] = openPanelBoxes(1.4, 1)!;
+    expect(a.width).toBeCloseTo(0.175, 12);
+    expect(a.x - a.width / 2).toBeCloseTo(-0.7, 12);
+    expect(b.x + b.width / 2).toBeCloseTo(0.7, 12);
+    expect(openPanelBoxes(2.8, 0.5)![0].width).toBeCloseTo(1.4 * 0.625, 12);
   });
 });

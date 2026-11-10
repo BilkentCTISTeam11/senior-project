@@ -23,7 +23,7 @@ materials (`Velvet`/`VelvetHem`/`Carrier`, `Linen`/`LinenHem`/`Tape`, `Sheer`/`S
 
 ## Evidence
 
-- `curtainPanels.test.ts` (8): split of a synthetic G3a-like pair, all triangles kept on the same vertex attributes, pivots at the outer edges, marks by nearest panel and the
+- `curtainPanels.test.ts` (14): split of a synthetic G3a-like pair, all triangles kept on the same vertex attributes, pivots at the outer edges, marks by nearest panel and the
   centre tie (x = 0 left, a hair right is right, the owner panel beats the sign away from a tie), caching, the fallback cases (one component, no two-component mesh,
   rotated, nested, unindexed), panel transforms at open 0 / 0.5 / 1 with the outer edges fixed, fallback C, shared geometry between instances.
 - `curtainPanels.frozen.test.ts` (2, skipped where the freeze folder is absent, `G3A_FREEZE` overrides it): **all 33 primary and all 33 mobile derivatives split exactly, no
@@ -51,6 +51,26 @@ Measured by `curtainPanels.frozen.test.ts` on the 66 real files in Node/jsdom on
   half (about twice the material clones of an unsplit pair).
 - Draw calls: a split pair draws up to six meshes instead of three. With the 21b merged rails and the occlusion skip this is the cost of the open state, only on layered rails.
 - The first curtain of a layered rail splits when its model loads; deferring the split to idle time is possible if the phone measurement shows a hitch.
+
+## Review fixes (21d review)
+
+- **Open leaves with the curtain (F1).** `slotCurtain` and `pruneCurtainLayers` drop `open` together with `itemId`, and a curtain added to a slot never inherits one;
+  removing `open` or the item is not a flag change (`changedRailLayers`). Tests in the engine and the store.
+- **Implausible splits fall back to C (F2).** A two-component mesh is a panel mesh only when both components are at least a quarter of the pair wide (a small two-component
+  mesh, e.g. two carriers, is a mark mesh); the two halves of a panel mesh must be within 3:1 in triangles and in x extent; a mark cluster wider than 25 cm or a quarter of
+  the pair is refused; all marks on one panel (with at least two marks) is refused; a four-component body is no pair. No spread `push` on large arrays. All 66 frozen files
+  still split exactly.
+- **Touch hit boxes follow the open fraction (F3).** A curtain with an open layer has two panel boxes (each `1 - open * 0.75` of its half, at its outer edge), so a tap in the
+  gap reaches the curtain behind (`touch-hit-box`, tested with a raycaster); closed it is the one box as before.
+- **The split stays synchronous (F4):** it runs inside the model's `useMemo` on first use of a URL (1 to 14 ms on this machine, once per URL); an idle-time or worker split would
+  need a loading state for the panels and is not worth it at these costs. Revisit only if the phone measurement shows a hitch.
+- **Shadow maps (F5).** `useOpenFraction` calls `onSettled` once when an ease reaches its target; the model asks `requestLampShadowRefresh()` then (if it casts shadows). The static
+  shadow maps are not refreshed while the panels move. **Sliding doors have the same gap** (`SlideMover` / `useOpenProgress` never refresh the lamp shadow maps when a leaf stops);
+  not changed here.
+- **One constant (F6):** `PANEL_OPEN_SHRINK` is the engine's `CURTAIN_OPEN_UNCOVER`, tested equal, so the picture and the daylight agree.
+- **Re-clone mid-ease (F7):** a new `apply` function (a re-cloned model) gets the current value at once and the ease carries on (hook test).
+- **CI coverage of the quantized path:** a synthetic test builds normalized Int16 positions with node scale and translation (as the mobile derivatives are) and checks the split
+  and the open transforms equal the plain model's; the frozen-file test stays `skipIf` the freeze folder is absent.
 
 ## Limits
 

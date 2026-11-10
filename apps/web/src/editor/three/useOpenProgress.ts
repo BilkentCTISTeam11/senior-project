@@ -53,9 +53,13 @@ export function useOpenProgress(open: boolean, apply: (progress: number) => void
  * `target` over `OPEN_PROGRESS_MS` and each step goes to `apply`. It starts settled at `target`, snaps with reduced motion, re-applies the current
  * value when `apply` changes, and costs nothing while settled.
  */
-export function useOpenFraction(target: number, apply: (fraction: number) => void): void {
+export function useOpenFraction(target: number, apply: (fraction: number) => void, onSettled?: () => void): void {
   const state = useRef({ value: target, target, from: target, startedAt: null as number | null });
   const applyRef = useRef(apply);
+  const settledRef = useRef(onSettled);
+  useLayoutEffect(() => {
+    settledRef.current = onSettled;
+  }, [onSettled]);
   useLayoutEffect(() => {
     applyRef.current = apply;
     apply(state.current.value);
@@ -69,6 +73,7 @@ export function useOpenFraction(target: number, apply: (fraction: number) => voi
     if (prefersReducedMotion()) {
       s.value = target;
       applyRef.current(target);
+      settledRef.current?.();
     }
   }, [target]);
   useFrame(() => {
@@ -78,5 +83,6 @@ export function useOpenFraction(target: number, apply: (fraction: number) => voi
     const p = Math.min(1, (performance.now() - s.startedAt) / OPEN_PROGRESS_MS);
     s.value = p >= 1 ? s.target : s.from + (s.target - s.from) * easeOpenProgress(p);
     applyRef.current(s.value);
+    if (s.value === s.target) settledRef.current?.();
   });
 }

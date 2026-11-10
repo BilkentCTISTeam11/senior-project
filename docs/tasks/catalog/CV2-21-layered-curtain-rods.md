@@ -695,6 +695,10 @@ model ProductCurtainSpec {
     (the pair centre, inside the overlap strip) the tie is broken by the sign of the centre x: `x <= 0` is panel 0, else panel 1. Deterministic.
   - The result is two index arrays per mesh over the **same vertex attributes** (no vertex copy). Memory cost is one extra index buffer per
     mesh and URL. Cost: one union-find pass per mesh, linear in its triangles, measured in `CV2-21d-validation.md`.
+  - **Plausibility (rev 6.1).** A two-component mesh is a panel mesh only if both components are at least a quarter of the pair wide; its halves must be within 3:1
+    in triangles and x extent; a mark cluster wider than 25 cm or a quarter of the pair, or all marks on one panel, is refused. A refused split is fallback C.
+  - **Touch.** A curtain whose layer is open has two touch hit boxes (one per panel, each `1 - open × 0.75` of its half at its outer edge) so a tap in the gap reaches the
+    curtain behind; `open` leaves with the curtain when it leaves its slot.
   - **Fallback C (whole-pair squeeze).** If any panel mesh does not give exactly two components, or a mesh node carries a rotation (the split
     assumes translation and scale, as the G3a pipeline writes), the model is not split: `open` then scales the whole model along x about its
     centre by the same factor.

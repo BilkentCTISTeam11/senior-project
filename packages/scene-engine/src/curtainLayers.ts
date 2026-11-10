@@ -118,7 +118,8 @@ export function pruneCurtainLayers<S extends Pick<SceneDocument, 'items' | 'curt
     changed = true;
     const layers = rail.layers.map((layer) => {
       if (layer.itemId === undefined || !stale(layer.itemId)) return layer;
-      const { itemId: _gone, ...rest } = layer;
+      // The open fraction belongs to the curtain: it leaves with it, so a curtain added to this slot later starts closed.
+      const { itemId: _gone, open: _open, ...rest } = layer;
       return rest;
     });
     return { ...rail, layers };

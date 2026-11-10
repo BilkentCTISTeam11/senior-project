@@ -7,7 +7,7 @@
 import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { type Group, type Mesh, type MeshStandardMaterial, PerspectiveCamera } from 'three';
+import { type Group, type Mesh, type MeshStandardMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { emptyScene, rectangularRoomPolygon, type CurtainRail, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { curtainOnRail, layerFoldScale, railHeight, railLayerStandoff, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
@@ -16,6 +16,7 @@ import { loadScene, product } from '../recessTestKit';
 import { cameraOnRoomSide, CURTAIN_GHOST_ALPHA, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans, layerGhosted, tapBelongsToFront, yieldsTapToFront } from '../curtainLayerRender';
 import { CeilingKornis } from './CeilingKornis';
 import { PlacedItemMesh } from './PlacedItemMesh';
+import { useOpenFraction } from './useOpenProgress';
 import { onLampShadowRefresh } from './lampShadows';
 import { shellFade } from './shellFade';
 import { bracketAlongs, CLIP, clipAlongs, layeredKornisGeometry, layeredWallRailGeometry } from './railLayerGeometry';
@@ -570,6 +571,90 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
       await act(async () => useEditorStore.getState().setCurtainLayerOpen('r', 1, 0));
       await settle();
       expect(panelsOf('front')[0]!.scale.x).toBeCloseTo(1, 6);
+    });
+
+    it('the static shadow maps are asked once when the ease settles, not per frame and not on a model that was already open', async () => {
+      let refreshes = 0;
+      const off = onLampShadowRefresh(() => refreshes++);
+      loadPair([{ itemId: 'back' }, { itemId: 'front', open: 1 }]);
+      await mount();
+      await settle();
+      const atRest = refreshes;
+      await settle();
+      expect(refreshes).toBe(atRest);
+      await act(async () => useEditorStore.getState().setCurtainLayerOpen('r', 1, 0));
+      await settle();
+      const settled = refreshes;
+      expect(settled - atRest).toBe(1);
+      await settle();
+      expect(refreshes).toBe(settled);
+      off();
+    });
+
+    it('the touch hit box follows the open fraction: two panel boxes, so a tap in the gap reaches the curtain behind', async () => {
+      touch.on = true;
+      loadPair([{ itemId: 'back' }, { itemId: 'front', open: 1 }]);
+      await mount();
+      await settle();
+      scene().updateMatrixWorld(true);
+      const boxes = (id: string) => (groupOf(id).children.filter((c) => c.name === 'touch-hit-box') as Mesh[]);
+      expect(boxes('back')).toHaveLength(1);
+      expect(boxes('front')).toHaveLength(2);
+      const all = [...boxes('back'), ...boxes('front')];
+      const firstHit = (x: number) => {
+        const ray = new Raycaster(new Vector3(x, 1.2, 3), new Vector3(0, 0, -1));
+        const hit = ray.intersectObjects(all, false)[0];
+        return hit ? (all.indexOf(hit.object as Mesh) < boxes('back').length ? 'back' : 'front') : null;
+      };
+      // The front curtain's panels gather at the outer edges (x 1.3..1.475 and 2.525..2.7): the middle is the back curtain's.
+      expect(firstHit(2.0)).toBe('back');
+      expect(firstHit(1.4)).toBe('front');
+      expect(firstHit(2.6)).toBe('front');
+      // Closed again: one full-width box, the front curtain takes the middle.
+      await act(async () => useEditorStore.getState().setCurtainLayerOpen('r', 1, 0));
+      await settle();
+      scene().updateMatrixWorld(true);
+      expect(boxes('front')).toHaveLength(1);
+    });
+
+    it('a re-clone of the model in the middle of an ease keeps the current value (no jump back to closed or open)', async () => {
+      const seen: number[] = [];
+      function Probe({ target, apply }: { target: number; apply: (f: number) => void }) {
+        useOpenFraction(target, apply);
+        return null;
+      }
+      // A new function identity is what a re-cloned model hands the hook.
+      const first = (f: number) => void seen.push(f);
+      const second = (f: number) => void seen.push(f);
+      const probeCanvas = document.createElement('canvas');
+      const probeRoot = createRoot(probeCanvas);
+      await probeRoot.configure({
+        gl: { domElement: probeCanvas, xr: { enabled: false, isPresenting: false, setAnimationLoop: () => {}, addEventListener: () => {}, removeEventListener: () => {} }, shadowMap: { enabled: false, type: 0, needsUpdate: false }, render: () => {}, setSize: () => {}, setPixelRatio: () => {}, getPixelRatio: () => 1, dispose: () => {} } as never,
+        camera: new PerspectiveCamera(),
+        size: { width: 100, height: 100, top: 0, left: 0 },
+        frameloop: 'never',
+        events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+      });
+      const real = performance.now;
+      let t = real.call(performance);
+      performance.now = () => t;
+      await act(async () => probeRoot.render(<Probe target={0} apply={first} />));
+      await act(async () => probeRoot.render(<Probe target={1} apply={first} />));
+      const probeAdvance = async () => act(async () => advance(performance.now()));
+      await probeAdvance();
+      t += 150;
+      await probeAdvance();
+      const mid = seen[seen.length - 1]!;
+      expect(mid).toBeGreaterThan(0);
+      expect(mid).toBeLessThan(1);
+      // The re-clone: a new apply function. The current value is applied to it at once, and the ease carries on to the target.
+      await act(async () => probeRoot.render(<Probe target={1} apply={second} />));
+      expect(seen[seen.length - 1]).toBeCloseTo(mid, 12);
+      t += 300;
+      await probeAdvance();
+      expect(seen[seen.length - 1]).toBe(1);
+      performance.now = real;
+      await act(async () => probeRoot.unmount());
     });
 
     it('a model that does not split (one component per mesh) squeezes whole: fallback C', async () => {

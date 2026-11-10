@@ -1059,11 +1059,16 @@ function slotCurtain(scene: SceneDocument, itemId: string, railId: string | null
     changed = true;
     const layers = rail.layers.map((l, k) => {
       if (k === at) {
-        const { itemId: _gone, ...rest } = l;
+        // The open fraction leaves with the curtain (F1): a curtain added to a slot later starts closed.
+        const { itemId: _gone, open: _open, ...rest } = l;
         return rest;
       }
       return l;
-    }).map((l, k) => (k === want ? { ...l, itemId } : l));
+    }).map((l, k) => {
+      if (k !== want) return l;
+      const { open: _stale, ...rest } = l as CurtainRailLayer;
+      return { ...rest, itemId };
+    });
     return { ...rail, layers };
   });
   return changed ? { ...scene, curtainRails } : scene;
