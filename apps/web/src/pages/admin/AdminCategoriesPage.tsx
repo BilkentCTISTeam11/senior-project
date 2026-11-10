@@ -32,7 +32,7 @@ import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const MAX_DEPTH = 2;
-const ROOM_TYPES: RoomType[] = ['LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY', 'OUTDOOR', 'OFFICE', 'RETAIL'];
+const ROOM_TYPES: RoomType[] = ['LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY', 'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE'];
 
 function RoomTypeChips({ value, onChange }: { value: RoomType[]; onChange: (value: RoomType[]) => void }) {
   const { t } = useTranslation();

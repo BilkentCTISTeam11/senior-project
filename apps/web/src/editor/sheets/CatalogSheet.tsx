@@ -12,6 +12,7 @@ import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catal
 import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
+import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
@@ -34,6 +35,11 @@ interface Props {
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
   reference?: EquivalentReference;
+  /**
+   * Task 66-A: the placed host item whose guests are being chosen. Only products it can carry are listed (a soft host:
+   * its guest categories; `carriesItems`: every surface product); in add mode the pick goes on that host (`addOnTop`).
+   */
+  hostFilter?: string;
 }
 
 /** 60-D: the editor catalogue keeps its pages for a while, so a reopen restores them without a refetch burst. */
@@ -72,6 +78,26 @@ function collectSlugs(nodes: CategoryNode[], into = new Set<string>()): Set<stri
   return into;
 }
 
+/**
+ * CV2-22: the category a branch really lists. A new category that is still thin (fewer than 2 cards) is not in the public tree, so a
+ * replace sheet opened on it would be an empty state: it falls back to the nearest ancestor that is in the public tree (found through
+ * the sparse tree's parent links, which hold every node). A leaf that has appeared in the public tree (>= 2 cards) is used directly.
+ * An unknown slug keeps its own scope (a removed branch), and a whole chain of thin ancestors falls back to the full catalogue.
+ */
+export function nearestPublicSlug(
+  slug: string | undefined,
+  publicTree: CategoryNode[] | undefined,
+  sparseTree: CategoryNode[] | undefined,
+): string | undefined {
+  if (!slug || !publicTree || !sparseTree) return slug;
+  if (collectSlugs(publicTree).has(slug)) return slug;
+  const path = findPath(sparseTree, slug);
+  if (!path) return slug;
+  const visible = collectSlugs(publicTree);
+  for (let i = path.length - 2; i >= 0; i--) if (visible.has(path[i]!.slug)) return path[i]!.slug;
+  return undefined;
+}
+
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
  * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
 export function CatalogSheet({
@@ -82,6 +108,7 @@ export function CatalogSheet({
   replaceTarget,
   allowsAnchor,
   reference,
+  hostFilter,
 }: Props) {
   const { t } = useTranslation();
   const tabsId = useId();
@@ -95,24 +122,47 @@ export function CatalogSheet({
   const similarSearch = useDebouncedValue(similarQ, 250);
   // 60-D: navigation (sub-category, search, "Montelenebilir") is remembered per entry point for this tab. A new
   // entry point (another rail branch) starts from its own memory or fresh, so the chip resets with it (U4).
-  const entryKey = catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined);
+  // Task 66-A: an "Üstüne ekle" list is its own entry point (a remembered branch such as sofas would list nothing here).
+  const addingOnTop = mode === 'add' && hostFilter !== undefined;
+  const hostProduct = useEditorStore((st) => {
+    const host = hostFilter ? st.scene?.items.find((i) => i.id === hostFilter) : undefined;
+    return host ? st.products[host.productId] : undefined;
+  });
+  // The memory is per host product too: what a table list remembered (a category, a search) must not empty a sofa's list.
+  const hostKey = hostFilter !== undefined ? `:on:${hostProduct?.id ?? '*'}` : '';
+  const entryKey = addingOnTop
+    ? `add-on-top${hostKey}`
+    : catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined) + hostKey;
   const [navigationState, setNavigation] = useState<NavState>(() => navigationFor(entryKey, branch));
   let navigation = navigationState;
   if (navigationState.key !== entryKey) {
     navigation = navigationFor(entryKey, branch);
     setNavigation(navigation);
   }
-  const category = navigation.slug;
+  const rawCategory = navigation.slug;
   const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
   const mountableOnly = navigation.mountableOnly;
-  const mountable = mode === 'add' && mountableOnly;
+  const mountable = mode === 'add' && !addingOnTop && mountableOnly;
+  // The guest being replaced keeps its own category listed even when its host no longer accepts it (a legacy guest).
+  const ownCategory = useEditorStore((st) => {
+    const target = mode === 'replace' && replaceTarget?.kind === 'item' ? st.scene?.items.find((i) => i.id === replaceTarget.id) : undefined;
+    return target ? st.products[target.productId]?.categorySlug : undefined;
+  });
+  // A soft host (a sofa) takes a few guest categories: the server pages only those, the client filter is the backstop.
+  const hostScope = hostFilter !== undefined ? hostCategoryScope(hostProduct, ownCategory) : null;
   useEffect(() => {
-    writeCatalogNav(entryKey, { slug: category, q, mountableOnly });
-  }, [entryKey, category, q, mountableOnly]);
+    writeCatalogNav(entryKey, { slug: rawCategory, q, mountableOnly });
+  }, [entryKey, rawCategory, q, mountableOnly]);
   const categories = useCategoryTree();
   // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
   const sparseCategories = useCategoryTree({ sparse: true });
+  // CV2-22: a thin new category falls back to its nearest public ancestor; the list waits for the trees that decide it.
+  const category = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
+  const branchPending =
+    Boolean(rawCategory) &&
+    (categories.isPending ||
+      (sparseCategories.isPending && !collectSlugs(categories.data ?? []).has(rawCategory!)));
   const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
@@ -125,19 +175,20 @@ export function CatalogSheet({
   const publicSlugs = collectSlugs(categories.data ?? []);
   const query = {
     q: q || undefined,
-    category,
+    category: hostScope ? hostScope.join(',') : category,
     kind: 'OBJECT' as const, // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
-    allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
+    allowsAnchor: mode === 'replace' ? allowsAnchor : addingOnTop ? ('SURFACE' as const) : undefined,
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
+  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
+  const addOnTop = useEditorStore((s) => s.addOnTop);
   const currentProductId = useEditorStore((s) =>
     mode === 'replace' && replaceTarget?.kind === 'item'
       ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
@@ -152,10 +203,12 @@ export function CatalogSheet({
   const currentFamilyId = useEditorStore((s) =>
     currentProductId ? s.products[currentProductId]?.familyId : undefined,
   );
+  // Task 66-A: only what the host can carry (also in the equivalents view); a bundle never goes on top of something.
   const listable = (p: ProductCard) =>
     p.id !== currentProductId &&
     (mode !== 'replace' || !p.isBundle) &&
-    !(currentFamilyId && p.family?.id === currentFamilyId);
+    !(currentFamilyId && p.family?.id === currentFamilyId) &&
+    (hostFilter === undefined || (!p.isBundle && cardAcceptedBy(hostProduct, p, ownCategory)));
   // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
   const items = uniqueById(allItems.filter(listable));
   // CV2-16c2 + CV3 §9: the counted placements (default spots up to the room's cap, run modules and slotted appliances
@@ -232,7 +285,7 @@ export function CatalogSheet({
     setAdding(productId);
     setNotice(null);
     try {
-      if (!plain && mode === 'add' && modular && useEditorStore.getState().modularEnabled) {
+      if (!plain && mode === 'add' && !addingOnTop && modular && useEditorStore.getState().modularEnabled) {
         rememberModularSlug({ id: modular.systemId, slug: modular.slug });
         setModularChoice({ productId, slug: modular.slug });
         return;
@@ -251,7 +304,18 @@ export function CatalogSheet({
         setNotice(t('editor.placementLimit'));
         return;
       }
-      if (mode === 'replace' && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      if ((mode === 'replace' || addingOnTop) && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      if (addingOnTop && full && hostFilter) {
+        if (!full.asset?.glbUrl) setNotice(t('editor.no3dModel'));
+        else {
+          // Task 66-A: the pick goes on this host; closing returns to the list (`guestListReturn`), which marks the new row.
+          const result = addOnTop(hostFilter, full);
+          // A read-only editor answers undefined; any refusal shows a real message, never a raw code.
+          if (result?.ok) onClose();
+          else setNotice(t(onTopReasonKey(result?.reason)));
+        }
+        return;
+      }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
@@ -465,7 +529,7 @@ export function CatalogSheet({
           </ol>
         </nav>
       )}
-      {!showSimilar && (
+      {!showSimilar && !hostScope && (
         <ChipRow className="mb-3 -mx-5 px-5">
           <Chip active={!category} onClick={() => navigate()}>
             {t('catalog.all')}
@@ -483,7 +547,7 @@ export function CatalogSheet({
           ))}
         </ChipRow>
       )}
-      {mode === 'add' && (
+      {mode === 'add' && !addingOnTop && (
         <div className="mb-3 flex">
           <Chip
             active={mountableOnly}

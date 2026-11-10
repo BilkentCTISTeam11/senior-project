@@ -67,6 +67,7 @@ import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSp
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
 import { requestLampShadowRefresh } from './lampShadows';
+import { isMultiTouchGesture } from './touchGesture';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -904,25 +905,42 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     start: Vector3;
     centre: [number, number];
     moved: boolean;
+    pointerId: number;
+    target: Element;
   } | null>(null);
+  // Task 65 (B3, B5): a second finger cancels a touch drag through the store; the structure goes back (the draft is dropped)
+  // and the pointer is let go.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((store) => {
+        const drag = structureDrag.current;
+        if (!drag || (store.dragging && store.dragPointerId === drag.pointerId)) return;
+        structureDrag.current = null;
+        drag.target.releasePointerCapture?.(drag.pointerId);
+        if (!store.structureMove) store.setStructureDrafts(null);
+      }),
+    [],
+  );
   const floorPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), []);
   const canDragStructure = cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const structureDown = (id: string) => (e: ThreeEvent<PointerEvent>) => {
     // A shared, read-only view never moves anything.
     if (readOnly || pickingStructure || !canDragStructure || e.button !== 0) return;
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    // Task 65 (B5): a second finger (a pinch) never starts a structure drag.
+    if (e.pointerType === 'touch' && isMultiTouchGesture()) return;
     const s = useEditorStore.getState().room?.structures?.find((x) => x.id === id);
     const hit = new Vector3();
     if (!s || !e.ray.intersectPlane(floorPlane, hit)) return;
     e.stopPropagation();
-    structureDrag.current = { id, start: hit, centre: [s.x, s.z], moved: false };
+    structureDrag.current = { id, start: hit, centre: [s.x, s.z], moved: false, pointerId: e.pointerId, target: e.target as Element };
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    useEditorStore.getState().setDragging(true);
+    useEditorStore.getState().setDragging(true, e.pointerId);
   };
   const structureMove = (e: ThreeEvent<PointerEvent>) => {
     const drag = structureDrag.current;
     const hit = new Vector3();
-    if (!drag || !e.ray.intersectPlane(floorPlane, hit)) return;
+    if (!drag || drag.pointerId !== e.pointerId || !e.ray.intersectPlane(floorPlane, hit)) return;
     e.stopPropagation();
     const dx = hit.x - drag.start.x;
     const dz = hit.z - drag.start.z;
@@ -937,11 +955,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   };
   const structureUp = (e: ThreeEvent<PointerEvent>) => {
     const drag = structureDrag.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     structureDrag.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     const store = useEditorStore.getState();
-    store.setDragging(false);
+    store.setDragging(false, e.pointerId);
     if (!drag.moved || !store.structureDrafts) return;
     // Refused drops (outside the room, blocking a door…) go back where they were, with the reason.
     const issues = validateStructures({ ...room, structures: store.structureDrafts });

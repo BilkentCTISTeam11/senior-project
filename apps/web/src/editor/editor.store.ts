@@ -20,6 +20,7 @@ import {
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
+  type Vec2,
   type SceneDocument,
   type StructureOpening,
 } from '@keyif/scene-schema';
@@ -40,12 +41,15 @@ import {
   alongWall,
   backFaceMidpoint,
   BASEBOARD_THICKNESS_MAX,
+  blockedWallSpans,
   BUILTIN_FLOOR_KEY,
   BUILTIN_WALL_KEY,
   NEW_ROOM_SURFACE_PRODUCT_IDS,
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
+  clampFootprintClear,
   clampFootprintToPolygon,
+  convexPolygonsOverlap,
   DEFAULT_BASEBOARD_THICKNESS,
   defaultWallMountHeight,
   findFreeOffsetOnWall,
@@ -97,6 +101,8 @@ import {
   type PreviousSurfaceBindings,
   type ProductDims,
   productDimsOf,
+  productKind,
+  structureCorners,
   hostAcceptsGuest,
   ensureCounterClockwise,
   isRecessGuest,
@@ -151,7 +157,9 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
+import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
+import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
   removalPlan,
@@ -232,6 +240,8 @@ export type Sheet =
   | 'cost'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
+  /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
+  | 'guests'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -407,6 +417,24 @@ export interface EditorState {
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
   replaceTarget: { kind: 'item' | 'captured'; id: string } | null;
+  /**
+   * Task 66-A: set when the catalogue was opened from the "Üzerindekiler" list (replace a row, or "Üstüne ekle"): closing that
+   * catalogue by any route (a finished replace or add, the X, Escape) selects the host and reopens the list. Honoured only
+   * while the catalogue still shows that replacement or add, and cleared by every other sheet or catalogue opening.
+   */
+  guestListReturn: { hostId: string } | null;
+  /** Task 66-A: the host an "Üstüne ekle" catalogue adds to (catalogue add mode with a host filter), else null. */
+  addOnTopHostId: string | null;
+  /** Task 66-A: the guest the list marks as just added (cleared when the list closes). */
+  guestMarkId: string | null;
+  /** Task 66-A: selects `hostId` and opens its "Üzerindekiler" list. */
+  openGuestList: (hostId: string) => void;
+  /** Task 66-A: replaces one row's product through the catalogue; the list reopens on the same host afterwards. */
+  startGuestReplace: (guestId: string) => void;
+  /** Task 66-A: opens the catalogue filtered to what `hostId` accepts; the pick goes through `addOnTop`. */
+  startAddOnTop: (hostId: string) => void;
+  /** Task 66-A: places `product` on `hostId` at the first free spot; refused (nothing added) without room, quota or acceptance. */
+  addOnTop: (hostId: string, product: EditorProduct) => PlacementResult<string>;
   /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
    * draggable), but only PATCHed to the room once the user confirms its position. */
   draftOpeningId: string | null;
@@ -1297,9 +1325,50 @@ function lowestCeilingOver(
 const WALL_RELEASE_STEP = 0.02;
 
 /**
+ * Task 64: the outlines a floor or ceiling footprint must stay clear of: every column and interior wall, built ONCE per call path
+ * (a pointer move). Rugs are exempt exactly as `STRUCTURE_COLLISION` exempts them (kind read from the item's effective dims, which is
+ * what `itemDims` gives validation), so they get none and only the room clamp.
+ */
+function structureObstacles(room: RoomDocument, anchor: PlacedItem['anchor'], product: EditorProduct): Vec2[][] {
+  if (!room.structures?.length || productKind(productDimsOf(product), anchor) === 'rug') return [];
+  return room.structures.map((s) => structureCorners(s));
+}
+
+type FootprintBox = { cx: number; cz: number; width: number; depth: number; rotationY: number };
+
+/** The nearest centre inside the room and clear of `obstacles` (`clampFootprintClear`); `from` keeps the item on the side it came from. */
+function clampClearOfStructures(
+  room: RoomDocument,
+  obstacles: readonly (readonly Vec2[])[],
+  footprint: FootprintBox,
+  from?: { x: number; z: number },
+): { cx: number; cz: number } {
+  return clampFootprintClear(footprint, room.floorPolygon, { obstacles, ...(from ? { from: { cx: from.x, cz: from.z } } : {}) });
+}
+
+/** Whether the footprint overlaps one of `obstacles` the way `STRUCTURE_COLLISION` counts it. */
+function overlapsObstacles(obstacles: readonly (readonly Vec2[])[], footprint: FootprintBox): boolean {
+  if (obstacles.length === 0) return false;
+  const corners = footprintCorners(footprint);
+  return obstacles.some((o) => convexPolygonsOverlap(corners, o));
+}
+
+/** A call that leaves the item where it is (a height edit, a drop without a move) and finds it overlapping a structure: an older design (B5). */
+function staysOnLegacyOverlap(
+  obstacles: readonly (readonly Vec2[])[],
+  footprint: FootprintBox,
+  from: { x: number; z: number } | undefined,
+  target: { x: number; z: number },
+): boolean {
+  if (!from || Math.hypot(from.x - target.x, from.z - target.z) > 1e-9) return false;
+  return overlapsObstacles(obstacles, { ...footprint, cx: from.x, cz: from.z });
+}
+
+/**
  * Where a floor item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
- * snapped to a nearby wall when asked (floor items only), kept inside the room, then set on the
- * local floor — raised areas included, so never a plain `y = 0`.
+ * snapped to a nearby wall when asked (floor items only), kept inside the room and out of columns and interior walls (task 64),
+ * then set on the local floor — raised areas included, so never a plain `y = 0`. `from` (a move, a duplicate) keeps the item on
+ * the side of a structure it came from; wall-to-floor and new items pass none.
  */
 function settleOnFloor(
   room: RoomDocument,
@@ -1307,6 +1376,7 @@ function settleOnFloor(
   product: EditorProduct,
   position: { x: number; y: number; z: number },
   snap: boolean,
+  from?: { x: number; z: number },
 ): { x: number; y: number; z: number } {
   // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
   // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
@@ -1314,6 +1384,10 @@ function settleOnFloor(
   const size = geometricSize(product);
   const rotationY = placedItemRotationY(item, room.floorPolygon);
   let { x, z } = position;
+  const obstacles = structureObstacles(room, item.anchor, product);
+  if (staysOnLegacyOverlap(obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from, position)) {
+    return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
+  }
   if (snap && item.anchor === 'FLOOR') {
     const snapped = snapFootprintToWalls(
       { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
@@ -1326,11 +1400,8 @@ function settleOnFloor(
     x = snapped.cx;
     z = snapped.cz;
   }
-  // Never let a floor item leave the room.
-  const clamped = clampFootprintToPolygon(
-    { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
-    room.floorPolygon,
-  );
+  // Never let a floor item leave the room or rest inside a column or interior wall.
+  const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
   return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
 }
 
@@ -1341,15 +1412,14 @@ function settleOnFloor(
  */
 function wallForNewItem(
   room: RoomDocument,
-  size: { width: number },
+  size: { width: number; depth: number },
   point?: { x: number; z: number },
 ): WallSegment | null {
   const walls = wallsOf(room.floorPolygon);
-  const fits = (wall: WallSegment) => wall.length >= size.width - 1e-6;
+  const usable = (wall: WallSegment) => wallHasRoomFor(wall, room.structures, size);
+  const fits = (wall: WallSegment) => wall.length >= size.width - 1e-6 && usable(wall);
   return (
-    (point
-      ? nearestMountWall(walls, [point.x, point.z], [point.x, point.z], size.width)
-      : null) ??
+    (point ? nearestMountWall(walls, [point.x, point.z], [point.x, point.z], size.width, usable) : null) ??
     walls.find(fits) ??
     null
   );
@@ -1368,9 +1438,11 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
     [cx, cz],
     backFaceMidpoint(cx, cz, item.rotationY, size.depth),
     size.width,
+    (candidate) => wallHasRoomFor(candidate, room.structures, size),
   );
   if (!wall) return null;
-  const { x, z } = wallMountPoint(wall, alongWall(wall, cx, cz), size);
+  // Task 64: a new wall position is moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed).
+  const { x, z } = wallMountPoint(wall, clearAlong(wall, room.structures, size, alongWall(wall, cx, cz)), size);
   const rotationY = normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]));
   const y =
     pinnedHeight(room, { position: { x, y: 0, z }, anchor: 'WALL' }, product) ??
@@ -1619,6 +1691,25 @@ function sheetPatch(
 const isWideViewport = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches === true;
 
+/**
+ * Task 66-A: where closing the catalogue goes back to, or null. The marker counts only while the catalogue still shows
+ * the replacement or add it was set for (a replaced guest that still sits on the host, or an add on that host).
+ */
+function guestListReturnOf(
+  s: Pick<EditorState, 'guestListReturn' | 'replaceTarget' | 'addOnTopHostId' | 'scene' | 'readOnly' | 'selectedId'>,
+): { hostId: string } | null {
+  const marker = s.guestListReturn;
+  if (!marker || s.readOnly || !s.scene || !s.scene.items.some((i) => i.id === marker.hostId)) return null;
+  const target = s.replaceTarget;
+  // Tapping another item while the catalogue is open drops the return: closing it must not pull the selection back.
+  if (s.selectedId !== marker.hostId && s.selectedId !== target?.id) return null;
+  const live =
+    target === null
+      ? s.addOnTopHostId === marker.hostId
+      : target.kind === 'item' && s.scene.items.some((i) => i.id === target.id && i.parentItemId === marker.hostId);
+  return live ? marker : null;
+}
+
 /** The signature of an issue for the before/after comparison of a swap. */
 const issueKey = (issue: { code: string; itemIds: string[] }) =>
   `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
@@ -1696,12 +1787,13 @@ const failGroup = (reason: string, notice: string | null = reason): { ok: false;
 /**
  * One group transform (move, turn, nudge) as ONE commit: `propose` builds the new group record, `relayoutGroup` clamps it into
  * the room and lets `applyCompositionLayout` write the members and the guests on them. `transient` is a mid-drag step
- * (`setDragging(false)` makes the undo entry). A transform that changes nothing commits nothing.
+ * (`setDragging(false)` makes the undo entry). A transform that changes nothing commits nothing. `avoid` (task 64, move and nudge
+ * only; a turn never gets it) stops the group at columns and interior walls.
  */
 function transformGroup(
   target: { itemId: string } | { compositionId: string },
   propose: (comp: Composition, rev: ModularSystemRevPayload) => Composition,
-  options: { transient?: boolean } = {},
+  options: { transient?: boolean; avoid?: boolean } = {},
 ): ModularResult {
   const store = useEditorStore.getState();
   const { scene, room } = store;
@@ -1716,7 +1808,7 @@ function transformGroup(
   let failure: 'layout' | 'outside' | null = null;
   store.commit(
     (s) => {
-      const result = relayoutGroup(s, room, rev, comp, proposed);
+      const result = relayoutGroup(s, room, rev, comp, proposed, options.avoid ? { avoidStructures: 'slide' } : {});
       if (!result.ok) {
         failure = result.reason;
         return s;
@@ -2003,7 +2095,7 @@ export function findDuplicatePlacement(
       const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
       let position: PlacedItem['position'];
       if (item.anchor === 'FLOOR') {
-        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false);
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position);
       } else {
         const clamped = clampFootprintToPolygon(
           { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
@@ -2723,6 +2815,22 @@ export function computeReplacement(
   // The whole replacement is proposed first and refused as a whole: a recess refusal carries its own reason,
   // and nothing is committed (scene, products and history stay as they were).
   if (item.anchor === 'SURFACE') {
+    // Task 66-A: the host decides what it may carry (a vase on a sofa would commit and then raise a BLOCK), the same rule
+    // the host-replace loop below applies to its guests.
+    const hostItem = item.parentItemId ? scene.items.find((i) => i.id === item.parentItemId) : undefined;
+    // A swap within the guest's own category (a colour or size sibling) is never refused for what the host accepts: a
+    // legacy guest whose host no longer allows its category stays swappable (the geometry check below still applies).
+    const sameCategory = current?.categorySlug !== undefined && current.categorySlug === product.categorySlug;
+    if (hostItem && !sameCategory) {
+      const replacementDims = dimsOf(updatedProducts);
+      const guestDims = itemDims(next, replacementDims);
+      const hostDims = itemDims(hostItem, replacementDims);
+      if (!hostAcceptsGuest(hostDims, hostItem.anchor, guestDims))
+        return {
+          ok: false,
+          reason: (isRecessGuest(guestDims) ? recessNoticeKey('recess-host-disabled') : null) ?? 'editor.surface.replaceRefused',
+        };
+    }
     const supported = supportGuestDetailed(room, scene.items, updatedProducts, next);
     if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
     next = supported.item;
@@ -3043,6 +3151,9 @@ const state: EditorState = {
   openingPickFailed: false,
   hoveredWall: null,
   replaceTarget: null,
+  guestListReturn: null,
+  addOnTopHostId: null,
+  guestMarkId: null,
   toolbarPosition: null,
   dirty: false,
   dragging: false,
@@ -3221,6 +3332,9 @@ const state: EditorState = {
       lastChangeAt: null,
       draftOpeningId: null,
       replaceTarget: null,
+      guestListReturn: null,
+      addOnTopHostId: null,
+      guestMarkId: null,
       catalogBranch: null,
       aiPhase: 'idle',
       aiPreview: null,
@@ -3341,7 +3455,7 @@ const state: EditorState = {
     const object =
       room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
     if (object && capturedPermissions(object).replace)
-      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id } }));
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id }, guestListReturn: null, addOnTopHostId: null }));
   },
   replaceCaptured: (id, product, limit = null) => {
     const { room, scene } = get();
@@ -3402,10 +3516,15 @@ const state: EditorState = {
           }
         : s,
     ),
-  openSheet: (sheet, options) =>
+  openSheet: (requested, options) =>
     set((s) => {
+      // Task 66-A: closing a catalogue that was opened from the "Üzerindekiler" list (a finished replace or add, the X,
+      // Escape) goes back to that list on the same host instead of to nothing.
+      // (Not while an AI proposal is pending or under review: only the AI panel and the cost summary may open then.)
+      const back = requested === null && s.sheet === 'catalog' && s.aiPhase === 'idle' ? guestListReturnOf(s) : null;
+      const sheet: Sheet = back ? 'guests' : requested;
       // While a proposal is pending or under review only the AI panel and the cost summary may open.
-      if (s.aiPhase !== 'idle' && sheet !== null && sheet !== 'ai' && sheet !== 'cost') return s;
+      if (s.aiPhase !== 'idle' && requested !== null && requested !== 'ai' && requested !== 'cost') return s;
       // 61-G: opening the floor sheet selects the floor, as a canvas click on it would.
       const target = !s.readOnly && options?.target
         ? options.target
@@ -3422,6 +3541,10 @@ const state: EditorState = {
         wallPick: false,
         hoveredWall: null,
         replaceTarget: null,
+        guestListReturn: null,
+        addOnTopHostId: null,
+        ...(back ? selectionPatch({ item: back.hostId }) : {}),
+        ...(sheet !== 'guests' ? { guestMarkId: null } : {}),
         ...(target ? selectionPatch({ shell: target }) : {}),
         ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
         ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
@@ -3459,7 +3582,7 @@ const state: EditorState = {
   collapseSheetAfterPick: (expected) => {
     if (!isWideViewport() && expected !== null && get().sheet === expected) set({ sheetSnap: 'small' });
   },
-  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
+  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, guestListReturn: null, addOnTopHostId: null, wallPick: false, hoveredWall: null })),
   // B3: "Tüm duvarlar" lets go of a selected wall. 61-G (owner, reverses 58): a wall, Tavan or structure chip always
   // selects that element in 3D, like a canvas click (clearing an item selection). 60-F B1: the ceiling branch comes
   // before the numeric wall index.
@@ -3547,7 +3670,110 @@ const state: EditorState = {
       notifyGroup(CONFIGURE_GROUP);
       return;
     }
-    set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId } }));
+    set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId }, guestListReturn: null, addOnTopHostId: null }));
+  },
+  openGuestList: (hostId) =>
+    set((s) =>
+      s.scene?.items.some((i) => i.id === hostId)
+        ? {
+            placementNotice: null,
+            surfacePick: null,
+            ...sheetPatch(s, 'guests'),
+            replaceTarget: null,
+            catalogBranch: null,
+            wallPick: false,
+            hoveredWall: null,
+            hoveredItemId: null,
+            guestListReturn: null,
+            addOnTopHostId: null,
+            guestMarkId: null,
+            ...selectionPatch({ item: hostId }),
+          }
+        : s,
+    ),
+  startGuestReplace: (guestId) => {
+    const hostId = get().scene?.items.find((i) => i.id === guestId)?.parentItemId;
+    if (!hostId) return;
+    get().startReplace(guestId);
+    if (get().sheet === 'catalog' && get().replaceTarget?.id === guestId) set({ guestListReturn: { hostId } });
+  },
+  startAddOnTop: (hostId) => {
+    if (!get().scene?.items.some((i) => i.id === hostId)) return;
+    set((s) => ({
+      placementNotice: null,
+      surfacePick: null,
+      ...sheetPatch(s, 'catalog', true),
+      catalogBranch: null,
+      catalogSession: s.catalogSession + 1,
+      replaceTarget: null,
+      wallPick: false,
+      hoveredWall: null,
+      hoveredItemId: null,
+      addOnTopHostId: hostId,
+      guestListReturn: { hostId },
+      ...selectionPatch({ item: hostId }),
+    }));
+  },
+  addOnTop: (hostId, product) => {
+    const { room, scene, products, placementLimit: limit } = get();
+    const host = scene?.items.find((i) => i.id === hostId);
+    if (!room || !scene || !host) return { ok: false, reason: 'editor.guests.notFound' };
+    if (!isHostItem(host) || isRunLocked(scene, hostId)) return { ok: false, reason: 'editor.surface.noHost' };
+    // The plan has not loaded yet: refuse quietly rather than guess (as a duplicate does).
+    if (limit === undefined) return { ok: false, reason: 'editor.guests.limitUnknown' };
+    const decision = placeDecision(product, countedPlacements(scene, room), limit);
+    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    if (product.isBundle) return { ok: false, reason: 'editor.surface.bundleRefused' };
+    if (!allowedAnchorsOf(product).includes('SURFACE')) return { ok: false, reason: 'editor.guests.notAccepted' };
+    const flagOff = ceilingRecessProductRefusal(product);
+    if (flagOff) return { ok: false, reason: flagOff };
+    if (product.recessPlacementReason)
+      return { ok: false, reason: recessNoticeKey(product.recessPlacementReason) ?? 'editor.recess.reasons.depth' };
+    // The cache changes only once the add is accepted; every check below reads this local map (authoritative after hydration).
+    const updatedProducts = { ...products, [product.id]: product };
+    const dims = dimsOf(updatedProducts);
+    const guest: PlacedItem = {
+      id: newId(),
+      productId: product.id,
+      variantId: null,
+      assetVersion: product.asset?.version ?? 1,
+      anchor: 'SURFACE',
+      parentItemId: hostId,
+      rotationY: 0,
+      position: { x: 0, y: 0, z: 0 },
+      origin: 'MANUAL',
+    };
+    const hostDims = itemDims(host, dims);
+    const guestDims = itemDims(guest, dims);
+    if (!hostDims || !guestDims || !hostAcceptsGuest(hostDims, host.anchor, guestDims)) {
+      return {
+        ok: false,
+        reason: (isRecessGuest(guestDims) ? recessNoticeKey('recess-host-disabled') : null) ?? 'editor.guests.notAccepted',
+      };
+    }
+    const recessed = isRecessGuest(guestDims);
+    // A sibling whose product is not in the cache has unknown dims: refuse rather than place over it.
+    const siblings = recessed ? [] : siblingDims(scene, hostId, guest.id, dims);
+    const spot = recessed
+      ? recessSpot(scene, updatedProducts, host, guest, room.floorPolygon)
+      : siblings
+        ? onTopSpot(host, hostDims, guest, guestDims, siblings, room.floorPolygon)
+        : null;
+    if (!spot) return { ok: false, reason: recessed ? 'editor.recess.noSpot' : 'editor.guests.noSpot' };
+    const supported = supportGuestDetailed(room, scene.items, updatedProducts, {
+      ...guest,
+      position: spot.position,
+      rotationY: spot.rotationY,
+    });
+    if (!supported.ok) return { ok: false, reason: supported.reason ?? (recessed ? 'editor.recess.noSpot' : 'editor.guests.noSpot') };
+    if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason) get().addProducts([product]);
+    const before = get().scene;
+    get().commit((s) => ({ ...s, items: [...s.items, supported.item] }));
+    // A refused commit (a run lock) adds nothing.
+    if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.guests.noSpot' };
+    set({ guestMarkId: guest.id, hoveredItemId: null });
+    return { ok: true, value: guest.id };
   },
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
@@ -3761,7 +3987,8 @@ const state: EditorState = {
       const along = position
         ? alongWall(wall, position.x, position.z)
         : wall.length / 2 + (scene.items.length % 3) * 0.3;
-      ({ x: cx, z: cz } = wallMountPoint(wall, along, size));
+      // Task 64: moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed), with or without a drop point.
+      ({ x: cx, z: cz } = wallMountPoint(wall, clearAlong(wall, room.structures, size, along), size));
     } else {
       // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
       // so repeated adds do not stack exactly.
@@ -3769,6 +3996,15 @@ const state: EditorState = {
       const zs = room.floorPolygon.map((p) => p[1]);
       cx = position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
       cz = position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+      // Task 64 (B4): a new item dropped on a column or interior wall lands beside it (no `from`: the nearest free position).
+      // Only a drop that overlaps one is moved, so a drop elsewhere keeps exactly the position it always had.
+      const dropped = { cx, cz, width: size.width, depth: size.depth, rotationY: 0 };
+      const obstacles = structureObstacles(room, anchor, product);
+      if (overlapsObstacles(obstacles, dropped)) {
+        const beside = clampClearOfStructures(room, obstacles, dropped);
+        cx = beside.cx;
+        cz = beside.cz;
+      }
     }
     // The local ceiling (task 15's dropped-ceiling areas/whole-room frame, "asma tavan") is read at
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
@@ -4111,7 +4347,7 @@ const state: EditorState = {
       }
       const dx = position.x - member.position.x;
       const dz = position.z - member.position.z;
-      transformGroup({ itemId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { transient: get().dragging });
+      transformGroup({ itemId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { transient: get().dragging, avoid: true });
       return;
     }
     // 57-D review: raised after the commit (which clears the notice), or at the drop mid-drag.
@@ -4136,7 +4372,7 @@ const state: EditorState = {
         }
         if (item && room && item.anchor === 'FLOOR') {
           position = product
-            ? settleOnFloor(room, item, product, position, options?.snap ?? false)
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position)
             : { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // Never let a ceiling item leave the room either (floor/surface items were kept inside by
@@ -4144,23 +4380,47 @@ const state: EditorState = {
         // Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor === 'CEILING') {
           const size = geometricSize(product);
-          const clamped = clampFootprintToPolygon(
-            {
-              cx: position.x,
-              cz: position.z,
-              width: size.width,
-              depth: size.depth,
-              rotationY: placedItemRotationY(item, room.floorPolygon),
-            },
-            room.floorPolygon,
-          );
-          position = { ...position, x: clamped.cx, z: clamped.cz };
+          const footprint = {
+            cx: position.x,
+            cz: position.z,
+            width: size.width,
+            depth: size.depth,
+            rotationY: placedItemRotationY(item, room.floorPolygon),
+          };
+          // Task 64: a ceiling item stops at a column or interior wall too (they reach the ceiling); an older overlap stays put.
+          const obstacles = structureObstacles(room, item.anchor, product);
+          if (!staysOnLegacyOverlap(obstacles, footprint, item.position, position)) {
+            const clamped = clampClearOfStructures(room, obstacles, footprint, item.position);
+            position = { ...position, x: clamped.cx, z: clamped.cz };
+          }
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
         // 54-C: a curtain dragged along a wall snaps onto that wall's nearest curtain rail, in front
         // of the window frame and sill, its top at the rod (`curtainOnRail`).
         const onWall = wallIndex ?? item?.wallIndex;
         const curtainWall = room && onWall !== undefined ? wallsOf(room.floorPolygon)[onWall] : undefined;
+        // Task 64 part B: a wall item slides along its wall but stops at a column or interior wall that touches it (they reach
+        // the floor to the ceiling). It stays on the side it came from; the other side only when the pointer's target is free.
+        // `from` is ignored when the wall changed (the item did not come along this wall). An older overlap stays put.
+        if (room && item && product && item.anchor === 'WALL' && curtainWall && room.structures?.length) {
+          const size = geometricSize(product);
+          const spans = blockedWallSpans(curtainWall, room.structures, size.depth, size.width);
+          if (spans.length) {
+            const sameWall = item.wallIndex === onWall;
+            const fromAlong = sameWall ? alongWall(curtainWall, item.position.x, item.position.z) : undefined;
+            const along = alongWall(curtainWall, position.x, position.z);
+            const min = Math.min(size.width / 2, curtainWall.length / 2);
+            const max = Math.max(curtainWall.length - size.width / 2, curtainWall.length / 2);
+            // An unchanged along position (a height edit, a drop without a move) stays exactly as it is: flush at a face, or an
+            // older overlap (B5). Only a changed position is clamped.
+            const unchanged = fromAlong !== undefined && Math.abs(along - fromAlong) < 1e-9;
+            const clear = unchanged ? null : clampAlongClear(along, spans, min, max, fromAlong);
+            if (clear !== null && Math.abs(clear - along) > 1e-9) {
+              const mount = wallMountPoint(curtainWall, clear, size);
+              position = { ...position, x: mount.x, z: mount.z };
+            }
+          }
+        }
         if (room && item && product && curtainWall && onWall !== undefined && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) {
           const along =
             (position.x - curtainWall.start[0]) * curtainWall.dir[0] +
@@ -5343,6 +5603,7 @@ const state: EditorState = {
       rev,
       comp,
       { ...comp, position: spot.position },
+      { avoidStructures: 'nearest' },
     );
     if (!placed.ok) return failGroup(placed.reason, placed.reason === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
     // Any local catalogue BLOCK refuses BEFORE the quota check (the server does the same, MOD-1a security note).
@@ -5478,7 +5739,7 @@ const state: EditorState = {
   nudgeComposition: (dx, dz, compositionId) => {
     const id = compositionId ?? get().selectedCompositionId;
     if (id === null || !Number.isFinite(dx) || !Number.isFinite(dz)) return { ok: false, reason: 'NOT_FOUND' };
-    return transformGroup({ compositionId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }));
+    return transformGroup({ compositionId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { avoid: true });
   },
 };
   for (const [name, action] of Object.entries(state)) {
@@ -5491,6 +5752,18 @@ const state: EditorState = {
     });
   }
   return state;
+});
+
+// Task 66-A: the "Üzerindekiler" list follows the selection (it is the host). When the selection stops being a host that
+// has guests or can carry (a canvas tap, undo, a delete, a load) the list closes; `sheet === 'guests'` stays truthful.
+useEditorStore.subscribe((s) => {
+  // The return marker lives only while the catalogue it was set for is open on the host or the replaced guest.
+  if (s.guestListReturn && (s.sheet !== 'catalog' || guestListReturnOf(s) === null))
+    useEditorStore.setState({ guestListReturn: null });
+  if (s.sheet !== 'guests') return;
+  const host = s.scene?.items.find((i) => i.id === s.selectedId);
+  if (s.scene && showsGuestList(s.scene, host, host && s.products[host.productId])) return;
+  useEditorStore.setState({ sheet: null, guestMarkId: null });
 });
 
 /**
