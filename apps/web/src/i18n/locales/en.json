@@ -2843,7 +2843,20 @@
     "empty": "You haven't saved any products yet.",
     "browse": "Browse the catalog",
     "added": "Saved to favorites",
-    "removed": "Removed from favorites"
+    "removed": "Removed from favorites",
+    "count_one": "{{count}} product",
+    "count_other": "{{count}} products",
+    "searchPlaceholder": "Search my favorites",
+    "clearSearch": "Clear search",
+    "noMatch": "No favorite matches “{{q}}”.",
+    "noMatchCategory": "No favorites in this category.",
+    "showAll": "Show all favorites",
+    "sorts": {
+      "recent": "Recently added",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "name": "Name: A–Z"
+    }
   },
   "search": {
     "filter": "Filter",

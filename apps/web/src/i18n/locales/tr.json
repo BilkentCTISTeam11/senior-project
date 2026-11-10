@@ -2843,7 +2843,20 @@
     "empty": "Henüz favorilere ürün eklemedin.",
     "browse": "Kataloğa göz at",
     "added": "Favorilere eklendi",
-    "removed": "Favorilerden çıkarıldı"
+    "removed": "Favorilerden çıkarıldı",
+    "count_one": "{{count}} ürün",
+    "count_other": "{{count}} ürün",
+    "searchPlaceholder": "Favorilerimde ara",
+    "clearSearch": "Aramayı temizle",
+    "noMatch": "Favorilerinde “{{q}}” ile eşleşen ürün yok.",
+    "noMatchCategory": "Bu kategoride favori ürünün yok.",
+    "showAll": "Tüm favorileri göster",
+    "sorts": {
+      "recent": "Son eklenen",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "name": "İsim: A–Z"
+    }
   },
   "search": {
     "filter": "Filtre",
