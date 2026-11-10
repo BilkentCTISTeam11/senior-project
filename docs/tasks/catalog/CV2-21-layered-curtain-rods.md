@@ -1,6 +1,6 @@
 # CV2-21: layered curtain rods (korniş up to 3 layers, one curtain per layer)
 
-Status: rev 4 (2026-11-10). The architect review of rev 2 (R1–R12, optional O1–O7) is applied; §10 lists where. Owner answers are in
+Status: rev 5 (2026-11-10). Re-review text fixes N1–N4 and P1–P3 are applied; ready for 21a0 and 21a. Earlier status: rev 4. The architect review of rev 2 (R1–R12, optional O1–O7) is applied; §10 lists where. Owner answers are in
 §8. Base: line refs refreshed against `origin/main` c4bd444f (PR #103), which is merged into this branch. Ready for re-review.
 ClickUp: under z8tj1hpghn (doors, windows, curtains as products bound to openings). Related: z8tj1hpgxy (stretch) and G4 (sold rails).
 Owner request (2026-11-10): "Korniş'i max 3 katmanlı şekilde ayarlayabilmeliyiz, her bir katmana bir adet perde takılabilmeli eğer
@@ -309,7 +309,10 @@ export const CurtainRailSchema = z.object({
     `recess-overlap` and clearance rules see the front tracks too.
   - The editor refuses adding a layer to a ceiling korniş when the new track would cross an existing recessed spot. Message
     (`editor.curtainRail.layers.recessBlocked`): "Yeni katmanın rayı tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın."
-  - Test: a 2→3 layer change over a spot is refused, and with the spot moved it is accepted.
+  - The same refusal applies to switching a 2–3 layer rail from WALL to CEILING when any of its tracks would cross a recessed spot
+    (P1). It uses the same message.
+  - Test: a 2→3 layer change over a spot is refused, and with the spot moved it is accepted. A WALL→CEILING switch of a 2-layer rail
+    over a spot is refused.
 - **Ceiling.** `railLocalCeiling` samples the rod lines of **all** layers (back and front standoffs) and takes the minimum. A dropped
   ceiling edge between the back and front tracks then lowers all of them together: one profile, one height.
   - **O2: consequence.** Going from 1 to 2 or 3 layers can **lower the rod**, when a front line runs under a lower ceiling area (a
@@ -376,7 +379,19 @@ export const CurtainRailSchema = z.object({
 | Remove the rail / switch mount / length / height | As today: curtains go with the rail. A mount switch keeps the layers and re-hangs them at the new pitch. |
 | `addBundle` with ≥ 2 curtains onto one rail | If the rail has layers enabled and enough free layers, the curtains go into layers (auto order) instead of side by side. Otherwise legacy spread, unchanged. |
 
-The flag off hides every layer control, and every action above behaves exactly as today.
+**Flag off (N4).**
+- Every layer control is hidden.
+- Rails **without** `layers` behave exactly as today.
+- Rails **with stored** `layers` keep the data-driven rules:
+  - deleting a curtain clears its slot;
+  - `pruneCurtainLayers` runs;
+  - curtains hang on their slot lines;
+  - a mount switch keeps the layers;
+  - removing the rail works.
+- Adding, duplicating or dragging a curtain onto a layered rail is refused with the `full` message ("Bu kornişin tüm katmanları
+  dolu…"). Such a write would need the flag.
+- Store test: flag off, with a stored 2-layer rail. Delete clears the slot. Add, duplicate and drag onto the rail are refused with
+  `full`. A legacy rail behaves as today.
 
 ### 3.5 Curtain type: "perde türü" (owner Q4: a real field now; DB change)
 
@@ -481,7 +496,12 @@ model ProductCurtainSpec {
 
 **Importer (future curtain imports).**
 
-- **Import (R7).** The G3a textile branch (`apps/worker/src/catalog/opening-descriptors.ts`) carries the type from `params.look`.
+- **Import (R7, type source N3 option a).** One shared constant module, `packages/catalog-manifest/src/curtain-types-g3a.ts`, exports a
+  frozen `modelKey → CurtainType` map of 33 entries. Two consumers use it:
+  - the regeneration test that checks the migration's literals equal the map;
+  - `insertRecord` (via the textile branch of `apps/worker/src/catalog/opening-descriptors.ts`).
+  The type is never read from the frozen sources or receipts, so **no pinned digest changes** (sources, overlay, manifest, upload
+  plan). A model key missing from the map is an import error for a textile record.
   - `apply.ts` adds `product_curtain_specs` to the `ImportTable` union (:283) and to `KIND_INSERT_COLUMNS` (:230).
   - `insertRecord` writes the spec row **before** the final `UPDATE products SET moderated_version=content_version` (:793), so the
     content touch on insert is absorbed and the new product is not queued for review.
@@ -503,10 +523,10 @@ model ProductCurtainSpec {
   `curtain?: CurtainSpecDto | null`, where `CurtainSpecDto` is `{ curtainType: CurtainType }`.
   - Setting it is allowed only for kind OBJECT in the `perde` leaf; otherwise 400 `CURTAIN_TYPE_INVALID`.
   - `curtain: null` removes the row.
-  - The admin PATCH body is the same `CurtainSpecDto | null`.
+  - The admin PATCH body is `{ curtain: CurtainSpecDto | null }`.
   - In the rest of this section `curtainType` means `curtain.curtainType`.
 - **Option (a), R8: a stale row is harmless.** The type is exposed and used **only while the product's leaf is `perde`**.
-  - Responses return `curtainType: null` for any other leaf, and the engine ignores it there.
+  - Responses return `curtain: null` for any other leaf, and the engine ignores it there.
   - A category move away therefore needs no delete. The row is kept and comes back if the product returns to `perde`. This replaces
     rev 2's delete-on-move.
 - **"Required" is checked at activation only** (R8, the same pattern as `IMAGE_REQUIRED`).
@@ -531,7 +551,7 @@ model ProductCurtainSpec {
 
 **Admin.**
 
-- `PATCH /admin/products/:id/curtain-type` (`@AdminAreas('catalog')`): body `{ curtainType: CurtainType | null }`.
+- `PATCH /admin/products/:id/curtain-type` (`@AdminAreas('catalog')`): body `{ curtain: { curtainType } | null }` (`CurtainSpecDto | null`).
 - Audited in the same style as `updateFamilyMember` (`admin-products.controller.ts:212-222`), with action `product.curtain_type_update`
   and before/after values in the metadata.
 - `AdminProductDetailPage.tsx` gets the same select (with "Belirtilmemiş" for null) on `perde` products.
@@ -558,7 +578,7 @@ model ProductCurtainSpec {
    - a `migrate status` that is clean.
    The evidence goes in `CV2-21a0-validation.md`.
 4. Owner go, then `infra/deploy.sh origin/main`.
-5. Post-deploy read-only check: the same counts on live, and `GET /products/:id` of one tül shows `curtainType: "SHEER"`.
+5. Post-deploy read-only check: the same counts on live, and `GET /products/:id` of one tül shows `curtain: { curtainType: "SHEER" }`.
 6. Rollback is the INVERSE lines and needs no data loss beyond the types.
 
 ## 4. Rendering (`apps/web/src/editor/three`)
@@ -566,7 +586,9 @@ model ProductCurtainSpec {
 ### 4.1 Rods and tracks
 
 - **Rails with no `layers`, or with exactly 1 layer, render exactly as today (R5).** The current code path is kept:
-  - the same meshes and names (`kornis-track`, `kornis-bracket`, `rail-bracket`, `curtain-rail-<id>`);
+  - the same meshes and names, confirmed in the code:
+    - `CeilingKornis.tsx:63,65,77`: group `curtain-rail-<id>`, `kornis-track`, `kornis-bracket`;
+    - `RoomShell.tsx`: group `curtain-rail-<id>`, `rail-bracket`;
   - a wall rail keeps 2 brackets at inset `min(0.1, L/4)`;
   - a ceiling korniş keeps clips every ~1 m;
   - `userData.base` stays for the fade.
@@ -757,7 +779,7 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
     - the 1-row mismatch raises;
     - no `content_version` change.
   - API: activating a `perde` product without a type gives 400 while draft, create and edit do not; setting a type on a non-`perde` product
-    gives 400; after a category move away the row is kept and the response shows `curtainType: null`; the admin PATCH keeps moderation
+    gives 400; after a category move away the row is kept and the response shows `curtain: null`; the admin PATCH keeps moderation
     current (R9); the
     admin PATCH is audited; the response shapes are right.
   - Importer re-apply over the 33 is NOOP, and the g3a pins are unchanged.
@@ -868,7 +890,7 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
 No open owner questions remain. Orchestrator-level choices made in this spec:
 
 - the spec-table placement;
-- create-required / update-optional;
+- curtain type required at activation, everything else optional (R8a);
 - `t_BLACKOUT` 0.08;
 - typing the live demo curtains only through a separate admin edit if wanted.
 
@@ -882,7 +904,7 @@ No open owner questions remain. Orchestrator-level choices made in this spec:
 - Per-panel positioning of a pair.
 - Changing the rail-per-opening rule.
 
-## 10. Architect review of rev 2 (applied in rev 3)
+## 10. Architect review items and where they are applied (rev 3–5)
 
 | Item | Where |
 |---|---|
@@ -905,12 +927,19 @@ No open owner questions remain. Orchestrator-level choices made in this spec:
 | O5 split only overlapping stacks; side-by-side curtains stay, silently | §3.2 split; §3.3 `CURTAIN_LAYER_UNASSIGNED` |
 | O6 0/33 guard rationale in the migration header; the rehearsal is the real gate | §3.5 backfill |
 | O7 task 64 clamp order confirmed; layered reach in 21c | §3.3 O7 |
+| N1 §8 wording R8a | §8 |
+| N2 nested `curtain` everywhere | §3.5 API, admin, rollout step 5 |
+| N3 shared modelKey→type constant module, no pinned digest changes | §3.5 Import |
+| N4 flag-off behaviour on layered rails | §3.4 Flag off |
+| P1 recess refusal on a WALL→CEILING switch | §3.3 Recessed spots |
+| P2 mesh names confirmed | §4.1 |
 
 ## Review log
 
 | Rev | Date | Change |
 |---|---|---|
 | 1 | 2026-11-10 | First draft from the owner request; code facts verified on `origin/main` 7e86d9a3 |
-| 4 | 2026-11-10 | Optional review items O2, O4–O7 |
-| 3 | 2026-11-10 | Architect review R1–R12 + O1/O3 (§10); line refs refreshed against `origin/main` c4bd444f |
 | 2 | 2026-11-10 | Owner answers Q1–Q4. New §3.5 and step 21a0 (curtain type table, frozen G3a backfill, triggers, API, vendor and admin, rollout). Role is SHEER/DRAPE/BLACKOUT with a type-first rule. 21d is in scope with the panel-node check first. Daylight gains BLACKOUT. |
+| 3 | 2026-11-10 | Architect review R1–R12 + O1/O3 (§10); line refs refreshed against `origin/main` c4bd444f |
+| 4 | 2026-11-10 | Optional review items O2, O4–O7 |
+| 5 | 2026-11-10 | Re-review text fixes N1–N4 and P1–P3 |
