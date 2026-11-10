@@ -200,3 +200,30 @@ Answered in the two reviews; see §8.
 | C7 | web page: tabs, room card and strip, URL params, strings | C6 |
 | C8 | embed (state-only stage, back handling, `action`) and the phone entry | C4, C6 |
 | C5, C9 | overview-items endpoint; furniture boxes and focused-room models | later (e3) |
+
+## 9. Rev 3 — owner's first look (2026-11-10)
+
+Owner feedback on E27, verbatim intent: in the outside view he cannot tell which step he is in; in the level and room
+views the walls should be cut down so the rooms' contents are fully visible, but not removed (70–80 % of the height
+goes); the ground floor shows a blue "ceiling" that is not needed; after choosing a level he cannot tell whether he is
+on a level or in another view, and needs a clear way to go one step out (level → outside, room → level) and in.
+
+1. **Low walls in stages level and room.** The chosen level's room walls are cut at 25 % of each room's height
+   (min 0.5 m, max 0.8 m above the room floor), every wall, no cut-away by camera angle in these stages. Door and window
+   cut-outs stay as far as they reach. The cut is a horizontal clipping plane on the chosen level's wall materials
+   (structures and raised floors keep their own height up to the same cut); the cut edge reads as a wall top (the
+   materials are double-sided; a slightly darker top band is optional). Stage 'out' keeps full walls. The transition
+   animates the cut height together with the camera (full height → cut on the way in, back on the way out).
+2. **No blue ghost.** The translucent ghost hall of the other level (`GHOST` #8fb0d6) is removed. A stair shows only
+   its own mesh; the "Merdiven → {level}" chip stays as the way to the other level.
+3. **Where am I, and up/down.** One navigation bar, the same on the web page and in the phone embed (inside
+   `HomeOverview`, so the embed gets it too; the web page drops its own duplicate bar parts):
+   - a breadcrumb `Ev › {level name} › {room name}`; the current crumb is bold, earlier crumbs are buttons that go
+     there; the stage is also named in words before it ("Dışarıdan", "Kat", "Oda") so it reads at a glance;
+   - an "out" button (`‹ Ev` / `‹ {level name}`), the same as Back;
+   - a one-line hint for the next step: stage out "Bir kata dokun", level "Bir odaya dokun", room "Tasarla ile
+     düzenle";
+   - stage out also lists the levels as buttons; stage level shows the neighbouring levels as `▲ {upper}` /
+     `▼ {lower}` buttons so levels can be switched without going out;
+   - the bar sits at the top of the canvas, never covers the room card, works at phone width (wraps to two lines),
+     buttons at least 44 px.
