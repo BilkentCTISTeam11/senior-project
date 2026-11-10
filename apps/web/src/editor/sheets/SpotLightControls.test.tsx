@@ -26,6 +26,7 @@ const itemAt = (productId: string, x: number): PlacedItem => ({
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
+  renderCapabilities.cookieOptics = false;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);

@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
+import { type DirectionalLight, type Object3D, type PointLight, type SpotLight, type Texture } from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   exteriorLight,
@@ -28,6 +28,10 @@ import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
 import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
+import { sceneCanWearCookie } from '../lightOptics';
+import { type CookieMap, planCookieElements } from './cookiePlan';
+import { ovalCookie, padCookie, washCookie } from './cookieTextures';
+import { useCookieSlots } from './useCookieSlots';
 import { glassShare, useOpeningGlass } from './glazedOpenings';
 import { doorIsOpen, slideSpecOf } from './slidingProduct';
 import { onLampShadowRefresh } from './lampShadows';
@@ -54,6 +58,9 @@ export function Lights({
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
   const { resolved } = useResolvedLights(room, scene, products, tier);
+  // CV2-20 20b: the spot maps (cookies) of OVAL / WASH. A scene with a spot that can wear one mounts its K padded maps from the first frame.
+  const cookieSlots = useCookieSlots(tier, sceneCanWearCookie(scene, products));
+  const plan = useMemo(() => planCookieElements(resolved, cookieSlots), [resolved, cookieSlots]);
   // CV2-16a: area lights for panel/linear fixtures, desktop only and only when the viewer chose `high`.
   const quality = useEditorStore((s) => s.lightQuality);
   const areaLights = tier === 'desktop' && quality === 'high';
@@ -70,7 +77,7 @@ export function Lights({
         products={products}
         tier={tier}
         budget={budget}
-        resolved={resolved}
+        plan={plan}
         areaLights={areaLights}
       />
       {areaLights && <AreaLights room={room} resolved={resolved} />}
@@ -336,7 +343,7 @@ function InteriorLights({
   products,
   tier,
   budget,
-  resolved,
+  plan,
   areaLights,
 }: {
   room: RoomDocument;
@@ -344,7 +351,8 @@ function InteriorLights({
   products: Record<string, EditorProduct>;
   tier: DeviceTier;
   budget: ReturnType<typeof lightBudget>;
-  resolved: ReturnType<typeof resolveFixtureLights>;
+  /** CV2-20 20b: what each of the six spot elements draws and which map it carries (the identity plan when nothing wears a cookie). */
+  plan: ReturnType<typeof planCookieElements>;
   areaLights: boolean;
 }) {
   const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
@@ -377,7 +385,11 @@ function InteriorLights({
       });
     });
   }, [tier]);
-  const shadowSlots = shadowSlotsOf(resolved, areaLights, budget.interiorShadows);
+  const shadowSlots = shadowSlotsOf(
+    plan.lights.filter((light): light is NonNullable<typeof light> => light !== undefined),
+    areaLights,
+    budget.interiorShadows,
+  );
   const shadowKey = [...shadowSlots].join();
   // A caster that changed (an area light freed its shadow to the next real light): render its map now.
   useEffect(() => {
@@ -396,7 +408,8 @@ function InteriorLights({
           spotRef={(light) => {
             shadowLights.current[slot * 2 + 1] = light;
           }}
-          light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
+          light={drawnAsArea(plan.lights[slot], areaLights) ? undefined : plan.lights[slot]}
+          cookie={plan.maps[slot]}
           park={park}
           budget={budget}
           castsShadow={shadowSlots.has(slot)}
@@ -406,6 +419,9 @@ function InteriorLights({
     </>
   );
 }
+
+/** S0: the shadow camera's near plane of every map-carrying spot (the default 0.5 m leaves a blind zone under the light). */
+const COOKIE_NEAR = 0.05;
 
 type PointLightRef = (instance: PointLight | null) => void;
 type SpotLightRef = (instance: SpotLight | null) => void;
@@ -424,6 +440,7 @@ function FixtureSlot({
   budget,
   castsShadow,
   touch,
+  cookie,
   pointRef,
   spotRef,
 }: {
@@ -433,6 +450,8 @@ function FixtureSlot({
   /** `shadowSlotsOf`: this slot's point/spot light casts the shadow. */
   castsShadow: boolean;
   touch: boolean;
+  /** CV2-20 20b: the map this element's spot carries (a padded white one, or a cookie), `undefined` = none. */
+  cookie?: CookieMap;
   pointRef: PointLightRef;
   spotRef: SpotLightRef;
 }) {
@@ -447,6 +466,9 @@ function FixtureSlot({
     spot.current.target = target.current;
     target.current.updateMatrixWorld();
   }, [targetX, targetY, targetZ]);
+  const map = cookieTexture(cookie);
+  // S0 finding 1 (set in the spot's ref below): a light ignores its cookie for points closer than the shadow camera's near plane along the aim axis (default 0.5 m), which
+  // is exactly the wall point a wash lights 0.25 m below itself. Every map-carrying spot gets near = 0.05; the camera is rebuilt for it.
   return (
     <>
       <pointLight
@@ -468,6 +490,16 @@ function FixtureSlot({
         ref={(instance) => {
           spot.current = instance;
           spotRef(instance);
+          if (!instance) return;
+          // The map is assigned here and not through the `map` prop: R3F turns every texture it assigns to a `map` prop into an sRGB one,
+          // and the GPU would then decode the cookie's weights (measured in the editor: the wall wash came out as weight squared).
+          if (map) {
+            if (instance.map !== map) instance.map = map;
+            if (instance.shadow.camera.near !== COOKIE_NEAR) {
+              instance.shadow.camera.near = COOKIE_NEAR;
+              instance.shadow.camera.updateProjectionMatrix();
+            }
+          } else if (instance.map) instance.map = null;
         }}
         position={isSpot ? light!.position : park}
         intensity={isSpot ? light!.intensity : 0}
@@ -485,4 +517,12 @@ function FixtureSlot({
       <object3D ref={target} position={targetPosition} />
     </>
   );
+}
+
+/** The texture of a planned map, stable while the map does not change. */
+function cookieTexture(cookie: CookieMap | undefined): Texture | undefined {
+  if (!cookie) return undefined;
+  if (cookie.kind === 'oval') return ovalCookie();
+  if (cookie.kind === 'wash') return washCookie(cookie.distance, cookie.height, cookie.halfAngle);
+  return padCookie();
 }

@@ -43,6 +43,7 @@ let root: Root;
 let host: HTMLDivElement;
 let client: QueryClient;
 beforeEach(async () => {
+  renderCapabilities.cookieOptics = false;
   await i18n.changeLanguage('tr');
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width: 768px'), addEventListener() {}, removeEventListener() {} }));

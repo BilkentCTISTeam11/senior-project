@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SPOT_PRODUCT_ID, SPOT_ASSET_BY_PRODUCT_ID } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
 import { beamLabelKey, cctLabelKey, displayBeam, offeredOptics, renderCapabilities, washAvailable } from './lightOptics';
@@ -6,12 +6,18 @@ import { beamLabelKey, cctLabelKey, displayBeam, offeredOptics, renderCapabiliti
 const idOf = (asset: string) => Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, a]) => a === asset)![0];
 const room = { floorPolygon: rectangularRoomPolygon(6, 5) } as RoomDocument;
 
-afterEach(() => {
+/** The shipped value (the render draws cookies since 20b); the tests below set what they need. */
+const SHIPPED = renderCapabilities.cookieOptics;
+beforeEach(() => {
   renderCapabilities.cookieOptics = false;
+});
+afterEach(() => {
+  renderCapabilities.cookieOptics = SHIPPED;
 });
 
 describe('offeredOptics: only what the product accepts, cookie optics only when the render can draw them', () => {
-  it('the render capability is off until 20b: no OVAL or WASH chip', () => {
+  it('with the capability off (before 20b) there is no OVAL or WASH chip; it ships on', () => {
+    expect(SHIPPED).toBe(true);
     expect(renderCapabilities.cookieOptics).toBe(false);
     expect(offeredOptics(DEFAULT_SPOT_PRODUCT_ID)).toEqual(['OPAL', 'SPREAD', 'HONEYCOMB']);
     expect(offeredOptics(idOf('spot-cyl-75'))).toEqual(['OPAL', 'SPREAD', 'HONEYCOMB']);
