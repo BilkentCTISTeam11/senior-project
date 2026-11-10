@@ -1,7 +1,10 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 5 (2026-11-10). The architect approved rev 2 subject to 14 required changes, which rev 4 applies. Rev 5 applies the rev 4 re-review fixes
-R-a and R-b. The review record is in §12. Rev 4 also reflects CV2-22 rev 3 and 66-A rev 2. §0a is the decision log.
+Status: SPEC rev 6 (2026-11-10).
+- Rev 4 applies the 14 changes the architect required on rev 2.
+- Rev 5 applies the rev 4 re-review fixes R-a and R-b.
+- Rev 6 aligns with the reviewed 66-D spec (`/Users/ulasctmac/projects/renoda-editor-light-66/docs/tasks/66-D-bedding-fit.md`, §5 rev 2), plus CV2-22 rev 3 and 66-A rev 2.
+§0a is the decision log; the review record is in §12.
 Docs only. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
 
 ClickUp: z8tj1hpghk (one tree) and z8tj1hpghp (seed and import). Owner request 2026-11-10 (via the editor window): like IKEA Kreativ, a bed carries separate
@@ -144,7 +147,7 @@ Split of the work:
 - **Check in this spec:** CV2-24 step 2 adds one cross-check test. It reads `catalog-cv222-tree-v1.json` and asserts the following for the four leaves:
   - slug, parent `dekorasyon`, sort 10-13, anchors SURFACE/SURFACE, carries false, soft host null;
   - the roles rows from `category-roles-cv222.json`.
-- **Known effect:** SURFACE bedding is also accepted on `carriesItems` hosts (`softHost.ts:41-45`). E5 is a note for 66-D (§5).
+- **Hosts:** 66-D accepts bedding **only via a host's soft-host list** (a desk refuses a duvet). `cocuk-karyolasi` therefore takes bedding only through its v2 soft-host row (§3.1).
 
 ## 3. Soft-host rules v2 (66-B, owned here)
 
@@ -224,7 +227,10 @@ Split of the work:
 ## 4. Assets (66-C)
 - **Axis convention** for every GLB and receipt: **X = bed width, +Z = the foot, −Z = the headboard, Y up**.
 - **Origin** is bottom-centre of the bbox.
-- **ABO beds** use the same orientation; step 1 checks this on 3 beds.
+- **Orientation contract** (66-D): a bed faces +Z, the headboard is at −Z, and the foot is the +Z end of the bed bbox. 66-D's category spots rely on it.
+  - B1 receipts assert it (§4.1).
+  - The step-1 audit records the orientation of every ABO bed. **v1 limit:** an ABO bed with another orientation gets wrong bedding spots (e.g. pillows at the
+    foot). This is documented, not fixed.
 
 ### 4.1 Wave B1 — undressed beds, `gen_bed.py` (new)
 - **Source and identity.**
@@ -246,7 +252,10 @@ Split of the work:
   - the receipt records `mattress {w, l, topY, x0, x1, z0, z1}` (z0 = head end, z1 = foot end, bed-local);
   - `|mattress.topY − 0.45 × H| ≤ 0.01` and `0.6 ≤ H ≤ 1.3`, so H is derived from the mattress top. Example: top 0.52 → H 1.156;
   - **mattress W ≤ bed bbox width ≤ mattress W + 0.06** (headboard included), so 66-D's pick by host width selects the matching member (§4.2);
-  - mattress centred in X (|x0 + x1| ≤ 0.005).
+  - mattress centred in X (|x0 + x1| ≤ 0.005);
+  - **orientation:** the headboard mesh lies at the −Z end (its z-max < mattress z0 + 0.01), and the mattress foot end z1 is within 0.08 of the bbox +Z end;
+  - **GLB bbox = the asserted dims within 1 mm.** The receipt's outer {w, h, d} is measured from the exported GLB (`glb_stats`) and must match the generator's
+    intended dims, because 66-D reads `geometricSize` from the asset bounds.
 - **Budgets.** ≤ 25 000 triangles; base colour 2048, ORM and normal 1024; file ≤ 6 MB.
 - **Prices.** Bands in §6.
 
@@ -269,7 +278,9 @@ Split of the work:
 - **Footprint assertions** (receipt and `recordCheck`):
   - **duvet and bedspread outer width: W + 0.02 ≤ outer ≤ W + 0.03**, where W is the nominal mattress width (a 1.0-1.5 cm rolled edge a side);
   - length ≤ the pinned length + 0.015;
-  - min y = 0 within 1 mm.
+  - min y = 0 within 1 mm;
+  - **GLB bbox = the asserted footprint within 1 mm** (width, length, height measured from the exported GLB). 66-D's pick uses `EditorProduct`s fetched by
+    member id, with `geometricSize` taken from the asset bounds, so the GLB bounds must be the receipt footprints.
   - The bed bbox is between W and W + 0.06, and the 2 cm overhang applies a side. So the matching member always fits, and the next-wider member never does:
     W + 0.10 + 0.02 > W + 0.06 + 0.04.
   - **Pure pick test** (catalog-manifest, from the frozen receipts): run `pickFittingMember` (or its shared pure reference) over every B1 bed × every B2
@@ -329,6 +340,8 @@ overlap the foot-aligned duvet (decision Architect 6).
 - A web unit test runs `addBundle` with these offsets on all six sets in a test room. It asserts all members are placed, every SURFACE member binds to the bed,
   and there is **no `ITEM_OVERLAP` `surface-guests`** issue.
 - A pure fit test asserts that each set's default member footprints are pairwise disjoint.
+- **`addBundle` is untouched by 66-D**: no pick and no layering. The set offsets alone must keep the members fitting and disjoint, which is why the bed and
+  bedding widths in each set match and both tests above are required.
 
 **Bundle step in the delta**
 1. **Same invariants as the API** (§1.3): one vendor (`renoda-studyo`), members are OBJECT products, no member is a bundle, no duplicates, and **every member is
@@ -361,9 +374,11 @@ defaults sha unchanged).
      - seat plane error ≤ 0.01;
      - 0.6 ≤ H ≤ 1.3;
      - mattress W ≤ bbox width ≤ mattress W + 0.06;
+     - orientation (headboard at −Z, foot at the +Z end);
    - bedding:
      - duvet and bedspread outer width in [W + 0.02, W + 0.03];
      - the pinned cover length (1.32) or bedspread length (1.90);
+   - beds and bedding: GLB bbox = receipt outer dims within 1 mm;
      - min y = 0;
    - all records: triangles and file size within budget.
 5. **Mobile.** `mobileGlass: 'identical'`, with 0 glass primitives asserted.
@@ -403,37 +418,32 @@ Release dependencies:
 - **B2** needs CV2-22 W0b + R-CV224 (§3.3) live to import, and **66-D live before ACTIVE**.
 - **B3** needs B1 and B2 ACTIVE.
 
-## 5. Editor work and questions (66-A / 66-D, editor window)
-**66-D (new task; the orchestrator is asking the editor window to open it)**
-- **R1 Width fit.** A scene-engine function `pickFittingMember(family, host, current)` reads the family's member dimensions and runs **before commit, as one
-  undo step**. A member "fits" when its footprint passes the `surfaceSupport` rule on **both host axes** (width and depth, ≤ 2 cm overhang a side) at its
-  category spot.
-  - **Duvet and bedspread: match the width.** On drop, bundle placement, replace and bed replacement (`carryGuests`, `surfacePlacement.ts:36`), take the
-    largest fitting member. With B1 beds (bbox W..W + 0.06) this is exactly the member of the mattress width; the pure test in §4.2 proves it. When the bed is
-    replaced with a narrower or wider one, the guest swaps to the new matching member.
-  - **Pillow and throw: fit down only.** Keep the chosen member while it fits. Swap to the largest fitting member only when the chosen one does not fit (e.g.
-    a 2'li on a 120 bed, a large throw on a berjer). Never upsize.
-  - No fitting member: the item is refused with a notice.
-  - Replace checks `hostAcceptsGuest` (66-A fixes this).
-- **E4 Category spots.** On a bed:
-  - duvet: foot-aligned at the mattress foot end;
-  - bedspread: foot-aligned;
-  - pillow: head zone;
-  - throw: foot.
-  - Not centre-first.
-- **E3 Layering.** There is no stacking rule today. 66-A's `addOnTop` skips sibling overlaps, but tap placement and validation do not.
-  - A **full-cover bedspread** with pillows on it is the documented case: the pillows rest at `seat + bedspread thickness` (≤ 1.2 cm). This is valid, because y
-    stays in the seat range.
-  - The pair needs an `ITEM_OVERLAP` `surface-guests` exemption: a bedding layer order (bedspread/duvet 0, throw 1, pillow 2), like `wallPairLayered`.
-  - Duvet + throw is the same case. Sets avoid it (§4.3).
-  - No nesting.
-- **E5 (note).** Duvet and bedspread are accepted on `carriesItems` hosts (`softHost.ts:41-45`). 66-D may restrict them to soft hosts.
-- **E7 ABO limitation.**
-  - On ABO beds the 0.45 × H plane is approximate.
-  - Their bbox width (headboard included) can exceed mattress + 6 cm, so the pick may choose a wider member than the mattress.
-  - Beds above 1.3 m take no guests.
-  - The audit (§4.5) lists them. The fix (a heightMap seat or a per-product seat and mattress override) is a follow-up.
-- **E8.** The soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions use the editor batch or a server-side filter.
+## 5. Editor work (66-A / 66-D, editor window)
+66-D is specified and reviewed in `/Users/ulasctmac/projects/renoda-editor-light-66/docs/tasks/66-D-bedding-fit.md` (§5 rev 2). This spec's assets are built to its contract:
+
+- **R1 Size pick.** `pickFittingMember` works on `EditorProduct`s fetched by member id, with `geometricSize` from the asset bounds (hence the 1 mm GLB bbox
+  assertion, §4.1, §4.2). A member fits when its footprint passes the `surfaceSupport` rule on **both host axes** at its category spot.
+  - **Duvet and bedspread: match the width** on drop, replace and bed replacement (`carryGuests`, `surfacePlacement.ts:36`). With B1 beds this is exactly the
+    member of the mattress width (pure test, §4.2).
+  - **Pillow and throw: fit down only.** Swap to the largest fitting member only when the chosen one does not fit; never upsize.
+  - No fitting member: refused with a notice.
+  - Replace checks `hostAcceptsGuest`.
+- **Bundles:** `addBundle` is untouched (no pick, no layering). Sets rely on disjoint frozen offsets (§4.3).
+- **Hosts:** bedding is accepted only through a host's soft-host list. A `carriesItems` host such as a desk refuses a duvet.
+- **Category spots** (orientation contract, §4): duvet and bedspread foot-aligned, pillow in the head zone, throw at the foot.
+- **Layering:** an `ITEM_OVERLAP` `surface-guests` exemption between bedding layers (bedspread/duvet 0, throw 1, pillow 2). A pillow on a full-cover bedspread
+  rests at `seat + bedspread thickness` (≤ 1.2 cm), which stays in the seat range. No nesting.
+  - The exemption lives in the **shared validation** (`packages/scene-engine`), so the server picks it up with the editor change.
+  - **Merge dependency:** the 66-D validation change must be on main and deployed with the API before B2 goes ACTIVE. Otherwise server validation still warns.
+- **v1 limits (documented, not fixed):**
+  - dragging a bedding item to another bed does not re-pick its size;
+  - a pillow fitted down (2'li → 1 adet) is not restored to 2'li when the bed is later widened;
+  - an ABO bed with a non-standard orientation gets wrong spots (§4);
+  - on ABO beds the 0.45 × H plane is approximate, and a bbox wider than mattress + 6 cm can make the pick choose a wider member;
+  - beds above 1.3 m take no guests;
+  - dressed ABO beds clip (§4.5).
+  - The audit (§4.5) lists the affected ABO beds; a heightMap seat or a per-product seat/mattress override is a follow-up.
+- **Public cards:** the soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions use the editor batch or a server-side filter.
 
 ## 6. Pricing
 The owner sets the exact prices before the freeze, in `seed-import-defaults-beds-b1.json` and `seed-import-defaults-bedding-b2.json`. Proposed bands (TRY,
@@ -488,7 +498,7 @@ Within a family, the price rises with width.
 |---|---|
 | CV2-22 W0a (generator, `category-roles-cv222.json`, `canonical-leaves-cv222.json`) merged | steps 2 and 5 |
 | CV2-22 W0b (M2 `20261110120100`, M3 `20261110120200`) live | R-CV224 deploy; B2 import |
-| 66-D (`pickFittingMember`, hooks, category spots, layering exemption) live | B2 ACTIVE |
+| 66-D (`pickFittingMember`, hooks, category spots, soft-host-only hosts, layering exemption in shared validation) merged to main and deployed (web + API) | B2 ACTIVE |
 | 66-A ("Üzerindekiler", replace host check) | user flow; not a gate for import |
 
 ## 9. M9 / detector, and out of scope
@@ -518,7 +528,7 @@ None open. The 2026-11-10 answers are in §0a. The exact prices come later (Q5).
 - Tucked top layer inset to ≤ W with a rolled edge.
 - `softHostRulesMerged()`.
 - `cocuk-karyolasi` 70×140 out of scope.
-- E5 as a note to 66-D.
+- E5 resolved by 66-D: bedding is accepted only through soft-host lists.
 
 ## 12. Architect review record (rev 2 → rev 4)
 | # | Required change | Where |
@@ -540,3 +550,4 @@ None open. The 2026-11-10 answers are in §0a. The exact prices come later (Q5).
 | R-a | Outer width of duvet and bedspread in [W + 0.02, W + 0.03]; bed bbox in [W, W + 0.06]; pure bed × family pick test | §4.1, §4.2, §4.4.4 |
 | R-b | Pick semantics: duvet and bedspread match width; pillow and throw fit down only, never upsize; fit checked on both host axes | §5 R1 |
 | optional | Step 2 stacks on W0b; pillow gap "6 cm on a 190 bed" | §7, §4.2 |
+| 66-D (rev 6) | GLB bbox = receipt footprint within 1 mm; `addBundle` untouched (disjoint offsets); soft-host-only hosts; orientation contract asserted in B1, ABO exceptions documented; shared-validation merge dependency; v1 limits (no re-pick on drag, no upsize restore) | §4, §4.1, §4.2, §4.3, §4.4.4, §5, §8 |
