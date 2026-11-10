@@ -16,7 +16,7 @@ import {
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { hasCapturedStairs, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA } from '@keyif/scene-engine';
+import { hasCapturedStairs, placementMoved, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
 import { z } from 'zod';
 import {
   type ConnectionKind,
@@ -79,6 +79,19 @@ export interface HomeSpaceRoomView {
   invalid: boolean;
 }
 
+/** P3-3d: a space's pose in the home frame (metres, radians about +Y). */
+export interface ScanPose {
+  x: number;
+  z: number;
+  rotationY: number;
+}
+const ScanPoseSchema = z.object({ x: z.number().finite(), z: z.number().finite(), rotationY: z.number().finite() });
+/** The stored `scan_pose` JSON as a pose; anything malformed reads as none. */
+export const scanPoseOf = (value: unknown): ScanPose | null => {
+  const parsed = ScanPoseSchema.safeParse(value);
+  return parsed.success ? { x: parsed.data.x, z: parsed.data.z, rotationY: parsed.data.rotationY } : null;
+};
+
 export interface HomeSpaceView {
   id: string;
   levelId: string;
@@ -90,6 +103,11 @@ export interface HomeSpaceView {
   elevation: number;
   /** P3-3: false while a capture upload's `placed: false` space still sits at the home origin (no layout placed it). */
   placed: boolean;
+  /**
+   * P3-3d: where the capture put the space before the user placed it by hand; null while the capture still manages it (or never
+   * placed it). Sending it back through PUT /homes/:id/placements restores it.
+   */
+  scanPose: ScanPose | null;
   room: HomeSpaceRoomView;
 }
 
@@ -174,7 +192,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
 
 /** The view of one live space with its room geometry (null = unreadable document); shared with the capture layout's stair seeding. */
 export function homeSpaceView(
-  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed'> & {
+  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed' | 'scanPose'> & {
     room: { id: string; name: string; ceilingHeight: number };
   },
   doc: RoomGeometry | null,
@@ -189,6 +207,7 @@ export function homeSpaceView(
     rotationY: s.rotationY,
     elevation: s.elevation,
     placed: s.placed,
+    scanPose: scanPoseOf(s.scanPose),
     room: {
       id: s.room.id,
       name: s.room.name,
@@ -525,7 +544,7 @@ export class HomesService {
           ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
           // P3-3: an explicit position is a placement. An edit of levelId/elevation/kind alone keeps placed:false on
           // purpose; P3-3d places such a space manually.
-          ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true } : {}),
+          ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true, ...scanPoseToKeep(space) } : {}),
           // P3-2 R4: a user placement edit takes the space out of the capture layout's hands. A change of kind / roomType alone
           // ("Merdiven odası yap") is not one: layouts never set the kind, so the later scans keep moving the room.
           ...(input.levelId !== undefined || input.x !== undefined || input.z !== undefined || input.rotationY !== undefined || input.elevation !== undefined
@@ -533,6 +552,52 @@ export class HomesService {
             : {}),
         },
       });
+      return this.get(userId, id, tx);
+    });
+  }
+
+  /**
+   * P3-3d: places several spaces by hand in one atomic write (docs/tasks/mobile/P3-3d-manual-placement.md section 6, "Save").
+   * `baseUpdatedAt` is required. Order, all under the home lock: (1) every moved space is updated (`placed`, `captureManaged: false`,
+   * the scan pose kept the first time); (2) every STAIR whose LOWER space moved and was placed before is re-based with the engine's
+   * `placementStairRewrites` (the stair keeps its source); (3) only the overlap rule of the stair checks runs, only for the rewritten
+   * stairs, on the state after (1) and (2); overlaps elsewhere do not block, eligibility is not re-checked.
+   * A pose equal to the stored one within 1e-6 is not a move (it keeps `captureManaged`), but giving an unplaced space any pose
+   * places it. The deltas are computed here from the locked rows; the client sends poses, never deltas.
+   * Throws 404 (home or space), 409 HOME_CHANGED / STAIR_OVERLAP, 422 STAIR_PARAMS (a re-based stair would leave the valid range).
+   */
+  async updatePlacements(userId: string, id: string, input: { baseUpdatedAt: string; spaces: { id: string; x: number; z: number; rotationY: number }[] }): Promise<HomeDetailView> {
+    if (new Set(input.spaces.map((s) => s.id)).size !== input.spaces.length)
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space is listed twice in spaces.' });
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      const rows = await tx.homeSpace.findMany({
+        where: { homeId: id, ...LIVE_SPACE },
+        select: { id: true, x: true, z: true, rotationY: true, placed: true, captureManaged: true, scanPose: true },
+      });
+      const known = new Set(rows.map((r) => r.id));
+      const unknown = input.spaces.find((s) => !known.has(s.id));
+      if (unknown) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Space not found.', details: { spaceId: unknown.id } });
+      const draft: Record<string, PlacementPose> = Object.fromEntries(input.spaces.map((s) => [s.id, { x: s.x, z: s.z, rotationY: s.rotationY }]));
+      const moved = placementMoved(rows, draft);
+      if (moved.length === 0) return this.get(userId, id, tx);
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      for (const m of moved) {
+        await tx.homeSpace.update({
+          where: { id: m.spaceId },
+          data: { x: m.to.x, z: m.to.z, rotationY: m.to.rotationY, placed: true, captureManaged: false, ...scanPoseToKeep(byId.get(m.spaceId)!) },
+        });
+      }
+      const stairs = await tx.homeConnection.findMany({ where: { homeId: id, kind: 'STAIR' }, select: { id: true, kind: true, spaceAId: true, spaceBId: true, params: true } });
+      const { rewrites, invalid } = placementStairRewrites(rows, draft, stairs);
+      if (invalid.length > 0)
+        throw new UnprocessableEntityException({
+          code: 'STAIR_PARAMS',
+          message: 'A stair would leave the valid range of the home frame after this move.',
+          details: { connectionId: invalid[0] },
+        });
+      for (const r of rewrites) await tx.homeConnection.update({ where: { id: r.connectionId }, data: { params: r.params as Prisma.InputJsonValue } });
+      if (rewrites.length > 0) await assertRewrittenStairsDoNotOverlap(tx, id, new Set(rewrites.map((r) => r.connectionId)));
       return this.get(userId, id, tx);
     });
   }
@@ -775,18 +840,49 @@ async function assertStairPlacement(
     select: { id: true, spaceAId: true, spaceBId: true, params: true },
   });
   if (others.length === 0) return;
+  const plan = await overlapPlan(tx, homeId);
+  assertNoStairOverlap(plan, { id: connectionId ?? '__draft__', spaceAId: lowerId, spaceBId: upperId, params }, others);
+}
+
+type OverlapPlan = Parameters<typeof stairOverlapEntry>[0];
+type OverlapStair = { id: string; spaceAId: string; spaceBId: string | null; params: unknown };
+
+/** Levels and live spaces of a home, as `stairOverlapEntry` reads them. */
+async function overlapPlan(tx: Tx, homeId: string): Promise<OverlapPlan> {
   const [levels, homeSpaces] = await Promise.all([
     tx.homeLevel.findMany({ where: { homeId }, select: { id: true, sortOrder: true, elevation: true } }),
     tx.homeSpace.findMany({ where: { homeId, ...LIVE_SPACE }, select: { id: true, levelId: true, elevation: true, placed: true } }),
   ]);
-  const plan = { levels, spaces: homeSpaces };
-  const draft = stairOverlapEntry(plan, { id: connectionId ?? '__draft__', spaceAId: lowerId, spaceBId: upperId, params });
+  return { levels, spaces: homeSpaces };
+}
+
+/** The overlap rule of the stair checks: 409 STAIR_OVERLAP (`details.otherId`) when `stair` overlaps one of `others`. */
+function assertNoStairOverlap(plan: OverlapPlan, stair: OverlapStair, others: readonly OverlapStair[]): void {
+  const draft = stairOverlapEntry(plan, stair);
   if (!draft) return;
   for (const o of others) {
-    const entry = stairOverlapEntry(plan, { id: o.id, spaceAId: o.spaceAId, spaceBId: o.spaceBId, params: o.params });
+    const entry = stairOverlapEntry(plan, o);
     if (entry && stairPairOverlapArea(draft, entry) > STAIR_OVERLAP_MIN_AREA)
       throw new ConflictException({ code: 'STAIR_OVERLAP', message: 'The stair overlaps another stair of the home.', details: { otherId: o.id } });
   }
+}
+
+/** P3-3d: after a placement write, every re-written stair must not overlap another stair of the home (read from the new state). */
+async function assertRewrittenStairsDoNotOverlap(tx: Tx, homeId: string, rewritten: ReadonlySet<string>): Promise<void> {
+  const stairs = await tx.homeConnection.findMany({
+    where: { homeId, kind: 'STAIR', spaceBId: { not: null } },
+    select: { id: true, spaceAId: true, spaceBId: true, params: true },
+  });
+  const plan = await overlapPlan(tx, homeId);
+  for (const stair of stairs) {
+    if (rewritten.has(stair.id)) assertNoStairOverlap(plan, stair, stairs.filter((o) => o.id !== stair.id));
+  }
+}
+
+/** P3-3d: the scan pose to remember when a placed, capture-managed space is placed by hand; nothing once it is kept (or when no capture placed it). */
+function scanPoseToKeep(row: Pick<HomeSpace, 'x' | 'z' | 'rotationY' | 'placed' | 'captureManaged' | 'scanPose'>): { scanPose?: Prisma.InputJsonValue } {
+  if (!row.captureManaged || !row.placed || scanPoseOf(row.scanPose) !== null) return {};
+  return { scanPose: { x: row.x, z: row.z, rotationY: row.rotationY } };
 }
 
 /** P3-6 R7: floor height = level.elevation + space.elevation. Returns [lowerId, upperId]; 422 when they are too close. */

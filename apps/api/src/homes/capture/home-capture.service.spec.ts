@@ -259,6 +259,17 @@ describe('HomeCaptureService.captureLayout (§5.3)', () => {
     expect(tx.homeLevel.deleteMany).not.toHaveBeenCalled();
   });
 
+  it('P3-3d: placing a capture-managed space forgets its scan pose, even when the placement itself is unchanged', async () => {
+    const { service, tx } = setup();
+    tx.homeSpace.findMany
+      .mockResolvedValueOnce([space('a', KEY, { x: 3, scanPose: { x: 1, z: 1, rotationY: 0 } }), space('b', KEY2)])
+      .mockResolvedValueOnce([{ levelId: 'ground' }]);
+    tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: true }]);
+    await service.captureLayout('user', 'home', body({ connections: [] }));
+    expect(tx.homeSpace.update).toHaveBeenCalledTimes(1);
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: expect.objectContaining({ x: 3, placed: true, scanPose: Prisma.DbNull }) });
+  });
+
   it('creates only levels a placed, capture-managed space lands on (no churn for user-edited or unplaced spaces)', async () => {
     const { service, tx } = setup();
     tx.homeSpace.findMany

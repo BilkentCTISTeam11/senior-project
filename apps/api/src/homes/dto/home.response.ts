@@ -9,6 +9,7 @@ import type {
   HomeSpaceRoomView,
   HomeSpaceView,
   HomeSummaryView,
+  ScanPose,
 } from '../homes.service';
 
 export class HomeSummaryResponse implements HomeSummaryView {
@@ -70,6 +71,12 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   invalid!: boolean;
 }
 
+export class ScanPoseResponse implements ScanPose {
+  @ApiProperty() x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+}
+
 export class HomeSpaceResponse implements HomeSpaceView {
   @ApiProperty() id!: string;
   @ApiProperty() levelId!: string;
@@ -80,6 +87,12 @@ export class HomeSpaceResponse implements HomeSpaceView {
   @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
   @ApiProperty({ description: 'Floor offset relative to the level, metres' }) elevation!: number;
   @ApiProperty({ description: 'False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet' }) placed!: boolean;
+  @ApiProperty({
+    type: ScanPoseResponse,
+    nullable: true,
+    description: 'P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it.',
+  })
+  scanPose!: ScanPoseResponse | null;
   @ApiProperty({ type: HomeSpaceRoomResponse }) room!: HomeSpaceRoomResponse;
 }
 

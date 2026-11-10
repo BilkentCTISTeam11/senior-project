@@ -1,5 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsEnum,
   IsInt,
   IsISO8601,
@@ -12,10 +16,12 @@ import {
   Max,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
 import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
 import { OptionalNotNull, Raw } from './optional-fields';
+import { HOME_LIMITS } from '../homes.rules';
 
 const FINITE = { allowNaN: false, allowInfinity: false } as const;
 /** Generous bound on a rotation, radians: finite, and far beyond any meaningful turn. */
@@ -152,4 +158,43 @@ export class UpdateConnectionDto extends BaseUpdatedAtDto {
   @OptionalNotNull()
   @IsUUID()
   spaceBId?: string;
+}
+
+/** One space of `PUT /homes/:id/placements`: its new pose in the home frame. */
+export class PlacementPoseDto {
+  @ApiProperty({ format: 'uuid', description: 'A live space of this home' }) @Raw() @IsUUID() id!: string;
+  @ApiProperty({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET, description: 'Metres, room local frame → home frame' })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  x!: number;
+  @ApiProperty({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  z!: number;
+  @ApiProperty({ description: 'Radians about +Y (positive = counter-clockwise on the plan)', minimum: -MAX_ROTATION, maximum: MAX_ROTATION })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-MAX_ROTATION)
+  @Max(MAX_ROTATION)
+  rotationY!: number;
+}
+
+/** `PUT /homes/:id/placements` (P3-3d): the poses of the rooms the user placed by hand, one atomic write. */
+export class UpdatePlacementsDto {
+  @ApiProperty({ format: 'date-time', description: 'Home updatedAt the client loaded; required; mismatch → 409 HOME_CHANGED' })
+  @Raw()
+  @IsISO8601({ strict: true })
+  baseUpdatedAt!: string;
+
+  @ApiProperty({ type: [PlacementPoseDto], minItems: 1, maxItems: HOME_LIMITS.spaces, description: 'Each id at most once (duplicates → 400). A pose equal to the stored one within 1e-6 is not a move.' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(HOME_LIMITS.spaces)
+  @ValidateNested({ each: true })
+  @Type(() => PlacementPoseDto)
+  spaces!: PlacementPoseDto[];
 }

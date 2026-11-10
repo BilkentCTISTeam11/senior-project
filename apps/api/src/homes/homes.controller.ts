@@ -1,9 +1,23 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdateSpaceDto } from './dto/home.dto';
+import { ErrorResponse } from '../common/error.response';
+import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './dto/home.dto';
 import { HomeDetailResponse, HomeSummaryResponse } from './dto/home.response';
 import { HomesService } from './homes.service';
 
@@ -77,6 +91,28 @@ export class HomesController {
     @Body() dto: UpdateSpaceDto,
   ) {
     return this.homes.updateSpace(user.id, id, spaceId, dto);
+  }
+
+  @Put(':id/placements')
+  @ApiOperation({
+    summary: 'Place several rooms by hand: one atomic write of their poses in the home frame',
+    description:
+      'P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). ' +
+      'The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps ' +
+      'captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose ' +
+      '(scanPose) the first time. A STAIR whose lower space moved (and was placed before) is re-based so it keeps its place in the room ' +
+      '(origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, ' +
+      'only for the re-written stairs. Sending a space’s scanPose back restores it. Answers the home detail.',
+  })
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOkResponse({ type: HomeDetailResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt)' })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId)' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED (stale baseUpdatedAt) or STAIR_OVERLAP (details.otherId): nothing is written' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId)' })
+  @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })
+  updatePlacements(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePlacementsDto) {
+    return this.homes.updatePlacements(user.id, id, dto);
   }
 
   @Post(':id/spaces/move')

@@ -1,7 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { CaptureHomeRoomDto, CaptureLayoutDto } from '../capture/dto/home-capture.dto';
-import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdateSpaceDto } from './home.dto';
+import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './home.dto';
 
 /** The global pipe of `main.ts`: `null`, `""` and booleans must not slip through `enableImplicitConversion`. */
 const pipe = new ValidationPipe({
@@ -113,5 +113,37 @@ describe('home capture DTOs: the same rules', () => {
     expect(await rejected(CaptureLayoutDto, layout({}, side('o-1')))).toBeNull();
     expect(await rejected(CaptureLayoutDto, layout({}, side(null)))).not.toBeNull();
     expect(await rejected(CaptureLayoutDto, layout({}, side(true)))).not.toBeNull();
+  });
+});
+
+describe('UpdatePlacementsDto (P3-3d)', () => {
+  const pose = (extra: Record<string, unknown> = {}) => ({ id: ID, x: 1, z: 2, rotationY: 0.1, ...extra });
+  const body = (extra: Record<string, unknown> = {}) => ({ baseUpdatedAt: '2026-11-10T10:00:00.000Z', spaces: [pose()], ...extra });
+
+  it('accepts a normal body', async () => {
+    expect(await rejected(UpdatePlacementsDto, body())).toBeNull();
+  });
+
+  it('needs baseUpdatedAt (a date), at least one and at most 200 spaces', async () => {
+    expect(await rejected(UpdatePlacementsDto, { spaces: [pose()] })).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ baseUpdatedAt: 'yesterday' }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ baseUpdatedAt: null }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [] }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: Array.from({ length: 200 }, () => pose()) }))).toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: Array.from({ length: 201 }, () => pose()) }))).not.toBeNull();
+  });
+
+  it.each([['x'], ['z'], ['rotationY'], ['id']])('a pose needs %s, and rejects null, "", booleans, numeric strings and out-of-range values', async (field) => {
+    const missing = pose();
+    delete (missing as Record<string, unknown>)[field];
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [missing] }))).not.toBeNull();
+    const bad: unknown[] = field === 'id' ? [null, '', 'nope', 1] : [null, '', true, '1', Number.NaN, 20000, -20000];
+    if (field === 'rotationY') bad.push(5000);
+    for (const value of bad) expect(await rejected(UpdatePlacementsDto, body({ spaces: [pose({ [field]: value })] })), `${field}: ${String(value)}`).not.toBeNull();
+  });
+
+  it('rejects unknown fields (no client delta, no levelId)', async () => {
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [pose({ levelId: ID })] }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ extra: 1 }))).not.toBeNull();
   });
 });

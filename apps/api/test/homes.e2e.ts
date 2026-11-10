@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { emptyScene, RoomDocumentSchema, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { emptyScene, homeToSpace, RoomDocumentSchema, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { rebaseStairParams } from '@keyif/scene-engine';
 import { type Prisma } from '../src/generated/prisma/client';
 import { HomesService } from '../src/homes/homes.service';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
@@ -891,5 +892,180 @@ describe('homes', () => {
       .send({ kind: 'DOOR', spaceAId: b.spaceId, openingAId: b.document.openings[0]!.id }).expect(422);
     expect(res.body.code).toBe('OPENING_UNKNOWN');
     expect((await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body[0].spaceCount).toBe(2);
+  });
+  /** P3-3d: PUT /homes/:id/placements. */
+  describe('P3-3d placements', () => {
+    const put = (u: User, homeId: string, body: Record<string, unknown>) => t.http().put(`${api}/homes/${homeId}/placements`).set(bearer(u.accessToken)).send(body);
+    const spaceOf = (h: { spaces: { id: string }[] }, id: string) => h.spaces.find((s) => s.id === id) as unknown as { x: number; z: number; rotationY: number; placed: boolean; scanPose: unknown };
+    const pose = (id: string, x: number, z: number, rotationY = 0) => ({ id, x, z, rotationY });
+
+    it('moves several spaces in one atomic write, answers the home, and bumps updatedAt', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      const b = await rect(u, 'B');
+      const c = await rect(u, 'C');
+      await move(u, a.homeId, b.id, { x: 5 }, 200);
+      await move(u, a.homeId, c.id, { x: 10 }, 200);
+      const before = await home(u, a.homeId);
+      const res = (await put(u, a.homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(b.spaceId, 5.08, 0.03, 0.01), pose(c.spaceId, 9.9, -0.04, -0.02)] }).expect(200)).body;
+      expect(spaceOf(res, b.spaceId)).toMatchObject({ x: 5.08, z: 0.03, rotationY: 0.01, placed: true });
+      expect(spaceOf(res, c.spaceId)).toMatchObject({ x: 9.9, z: -0.04, rotationY: -0.02, placed: true });
+      expect(spaceOf(res, a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0 });
+      expect(res.updatedAt).not.toBe(before.updatedAt);
+      expect(spaceOf(await home(u, a.homeId), b.spaceId)).toMatchObject({ x: 5.08, z: 0.03 });
+    });
+
+    it('a stale base is 409 HOME_CHANGED and nothing moves; a missing base, a duplicate id and a bad body are 400', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      const b = await rect(u, 'B');
+      await move(u, a.homeId, b.id, { x: 5 }, 200);
+      const base = (await home(u, a.homeId)).updatedAt;
+      await put(u, a.homeId, { baseUpdatedAt: base, spaces: [pose(b.spaceId, 6, 0)] }).expect(200);
+      expect((await put(u, a.homeId, { baseUpdatedAt: base, spaces: [pose(b.spaceId, 7, 0), pose(a.spaceId, 1, 1)] }).expect(409)).body.code).toBe('HOME_CHANGED');
+      const now = await home(u, a.homeId);
+      expect(spaceOf(now, b.spaceId).x).toBe(6);
+      expect(spaceOf(now, a.spaceId)).toMatchObject({ x: 0, z: 0 });
+      const ok = now.updatedAt;
+      await put(u, a.homeId, { spaces: [pose(b.spaceId, 7, 0)] }).expect(400);
+      await put(u, a.homeId, { baseUpdatedAt: ok, spaces: [] }).expect(400);
+      await put(u, a.homeId, { baseUpdatedAt: ok, spaces: [pose(b.spaceId, 7, 0), pose(b.spaceId, 8, 0)] }).expect(400);
+      await put(u, a.homeId, { baseUpdatedAt: ok, spaces: [{ id: b.spaceId, x: 'a', z: 0, rotationY: 0 }] }).expect(400);
+      await put(u, a.homeId, { baseUpdatedAt: ok, spaces: [{ id: b.spaceId, x: 99999, z: 0, rotationY: 0 }] }).expect(400);
+      await put(u, a.homeId, { baseUpdatedAt: ok, spaces: [{ ...pose(b.spaceId, 7, 0), levelId: (await home(u, a.homeId)).levels[0].id }] }).expect(400);
+      await t.http().put(`${api}/homes/${a.homeId}/placements`).send({ baseUpdatedAt: ok, spaces: [pose(b.spaceId, 7, 0)] }).expect(401);
+      expect(spaceOf(await home(u, a.homeId), b.spaceId).x).toBe(6);
+    });
+
+    it('another user’s home and a space of another home are 404 and nothing moves', async () => {
+      const owner = await premium();
+      const other = await premium();
+      const a = await rect(owner, 'A');
+      const mine = await rect(other, 'Mine');
+      const base = (await home(owner, a.homeId)).updatedAt;
+      const foreign = await put(other, a.homeId, { baseUpdatedAt: base, spaces: [pose(a.spaceId, 3, 3)] }).expect(404);
+      expect(foreign.body.code).toBe('NOT_FOUND');
+      // a space of the caller's other home, and a made-up id, inside the caller's own home
+      const own = (await home(other, mine.homeId)).updatedAt;
+      expect((await put(other, mine.homeId, { baseUpdatedAt: own, spaces: [pose(a.spaceId, 3, 3)] }).expect(404)).body).toMatchObject({ code: 'NOT_FOUND', details: { spaceId: a.spaceId } });
+      await put(other, mine.homeId, { baseUpdatedAt: own, spaces: [pose(randomUUID(), 3, 3)] }).expect(404);
+      expect(spaceOf(await home(owner, a.homeId), a.spaceId)).toMatchObject({ x: 0, z: 0 });
+      expect(spaceOf(await home(other, mine.homeId), mine.spaceId)).toMatchObject({ x: 0, z: 0 });
+      // a soft-deleted room's space is not live
+      const gone = await rect(owner, 'Gone');
+      await move(owner, a.homeId, gone.id, { x: 8 }, 200);
+      await t.http().delete(`${api}/rooms/${gone.id}`).set(bearer(owner.accessToken)).expect(204);
+      await put(owner, a.homeId, { baseUpdatedAt: (await home(owner, a.homeId)).updatedAt, spaces: [pose(gone.spaceId, 1, 1)] }).expect(404);
+    });
+
+    /** Two stair halls (ground) share one upper space (level 1); `stairs` are placed in the home frame. */
+    async function halls(u: User, count = 2, origins: Vec2[] = [[0.3, 0.6], [10.3, 0.6]]) {
+      const first = await rect(u, 'Hol 1');
+      const rooms = [first];
+      for (let i = 1; i < count; i++) {
+        const r = await rect(u, `Hol ${i + 1}`);
+        await move(u, first.homeId, r.id, { x: i === 1 ? 10 : 30 }, 200);
+        rooms.push(r);
+      }
+      const up = await rect(u, 'Ust');
+      await move(u, first.homeId, up.id, { x: 0 }, 200);
+      const level = (await t.http().post(`${api}/homes/${first.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
+        .find((l: { elevation: number }) => l.elevation === 2.8);
+      await t.http().patch(`${api}/homes/${first.homeId}/spaces/${up.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
+      const stairs: { id: string; params: Record<string, unknown> }[] = [];
+      for (let i = 0; i < count; i++) {
+        await markStairHall(u, { homeId: first.homeId, spaceId: rooms[i]!.spaceId });
+        const params = { version: 1, type: 'STRAIGHT', origin: origins[i]!, direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.2 };
+        const res = await t.http().post(`${api}/homes/${first.homeId}/connections`).set(bearer(u.accessToken))
+          .send({ kind: 'STAIR', spaceAId: rooms[i]!.spaceId, spaceBId: up.spaceId, params }).expect(201);
+        stairs.push({ id: res.body.connections.at(-1).id, params });
+      }
+      return { homeId: first.homeId, rooms, up, stairs };
+    }
+    const stairOf = (h: { connections: { id: string; params: Record<string, unknown> }[] }, id: string) => h.connections.find((c) => c.id === id)!;
+
+    it('a stair follows its moved lower space with the shared formula (the room frame point stays put), keeps its source, and a moved upper space leaves it', async () => {
+      const u = await premium();
+      const { homeId, rooms, up, stairs } = await halls(u);
+      const before = await home(u, homeId);
+      const old = spaceOf(before, rooms[0]!.spaceId);
+      await t.prisma.homeConnection.update({ where: { id: stairs[0]!.id }, data: { source: 'CAPTURE' } });
+      const next = { x: 0.6, z: -0.25, rotationY: (30 * Math.PI) / 180 };
+      const res = (await put(u, homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(rooms[0]!.spaceId, next.x, next.z, next.rotationY)] }).expect(200)).body;
+      const rewritten = stairOf(res, stairs[0]!.id).params as { origin: [number, number]; direction: number };
+      const expected = rebaseStairParams(stairs[0]!.params as { origin: [number, number]; direction: number }, { x: old.x, z: old.z, rotationY: old.rotationY }, next);
+      expect(rewritten).toMatchObject({ ...expected, origin: [expect.closeTo(expected.origin[0], 9), expect.closeTo(expected.origin[1], 9)] });
+      // independent check against spaceToHome: the origin keeps its room-local position
+      const lo = homeToSpace({ ...old, elevation: 0 }, stairs[0]!.params.origin as Vec2);
+      const ln = homeToSpace({ ...next, elevation: 0 }, rewritten.origin);
+      expect(ln[0]).toBeCloseTo(lo[0], 9);
+      expect(ln[1]).toBeCloseTo(lo[1], 9);
+      expect(rewritten.direction).toBeCloseTo(next.rotationY, 9);
+      expect(spaceToHome({ ...next, elevation: 0 }, 0, lo).x).toBeCloseTo(rewritten.origin[0], 9);
+      expect(await t.prisma.homeConnection.findUniqueOrThrow({ where: { id: stairs[0]!.id } })).toMatchObject({ source: 'CAPTURE' });
+      // the other hall's stair was not touched
+      expect(stairOf(res, stairs[1]!.id).params).toEqual(stairs[1]!.params);
+      // a moved UPPER space leaves every stair where it is
+      const again = (await put(u, homeId, { baseUpdatedAt: res.updatedAt, spaces: [pose(up.spaceId, 1, 1)] }).expect(200)).body;
+      expect(stairOf(again, stairs[0]!.id).params).toEqual(stairOf(res, stairs[0]!.id).params);
+      expect(stairOf(again, stairs[1]!.id).params).toEqual(stairs[1]!.params);
+    });
+
+    it('an unplaced lower space leaves its stair alone; a no-op move rewrites nothing', async () => {
+      const u = await premium();
+      const { homeId, rooms, stairs } = await halls(u);
+      await t.prisma.homeSpace.update({ where: { id: rooms[1]!.spaceId }, data: { placed: false } });
+      const base = (await home(u, homeId)).updatedAt;
+      const res = (await put(u, homeId, { baseUpdatedAt: base, spaces: [pose(rooms[1]!.spaceId, 12, 0), pose(rooms[0]!.spaceId, 0, 0)] }).expect(200)).body;
+      expect(spaceOf(res, rooms[1]!.spaceId)).toMatchObject({ x: 12, placed: true });
+      expect(stairOf(res, stairs[1]!.id).params).toEqual(stairs[1]!.params);
+      expect(stairOf(res, stairs[0]!.id).params).toEqual(stairs[0]!.params);
+    });
+
+    it('a move that makes the rewritten stair overlap another is 409 STAIR_OVERLAP and nothing moves', async () => {
+      const u = await premium();
+      const { homeId, rooms, stairs } = await halls(u, 3, [[0.3, 0.6], [10.3, 0.6], [30.3, 0.6]]);
+      const before = await home(u, homeId);
+      // hall 2 (x = 10) moves 9.9 m left: its stair lands on top of stair 1
+      const res = await put(u, homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(rooms[1]!.spaceId, 0.1, 0), pose(rooms[2]!.spaceId, 31, 0)] }).expect(409);
+      expect(res.body).toMatchObject({ code: 'STAIR_OVERLAP', details: { otherId: stairs[0]!.id } });
+      const after = await home(u, homeId);
+      expect(after.updatedAt).toBe(before.updatedAt);
+      expect(spaceOf(after, rooms[1]!.spaceId).x).toBe(10);
+      expect(spaceOf(after, rooms[2]!.spaceId).x).toBe(30);
+      expect(stairOf(after, stairs[1]!.id).params).toEqual(stairs[1]!.params);
+    });
+
+    it('overlaps elsewhere do not block a rewrite (checked only for the stairs the write re-bases)', async () => {
+      const u = await premium();
+      const { homeId, rooms, stairs } = await halls(u, 3, [[0.3, 0.6], [10.3, 0.6], [30.3, 0.6]]);
+      await t.prisma.$executeRaw`UPDATE home_connections SET params = ${JSON.stringify({ ...stairs[1]!.params, origin: [0.8, 1.0] })}::jsonb WHERE id = ${stairs[1]!.id}`;
+      const base = (await home(u, homeId)).updatedAt;
+      const res = (await put(u, homeId, { baseUpdatedAt: base, spaces: [pose(rooms[2]!.spaceId, 31, 0)] }).expect(200)).body;
+      expect((stairOf(res, stairs[2]!.id).params as { origin: number[] }).origin).toEqual([31.3, 0.6]);
+      expect((stairOf(res, stairs[1]!.id).params as { origin: number[] }).origin).toEqual([0.8, 1.0]);
+    });
+
+    it('a rewrite that would leave the valid range of the home frame is 422 STAIR_PARAMS and nothing moves', async () => {
+      const u = await premium();
+      const { homeId, rooms, stairs } = await halls(u, 2, [[9999, 0.6], [10.3, 0.6]]);
+      const before = await home(u, homeId);
+      const res = await put(u, homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(rooms[0]!.spaceId, 5, 0)] }).expect(422);
+      expect(res.body).toMatchObject({ code: 'STAIR_PARAMS', details: { connectionId: stairs[0]!.id } });
+      const after = await home(u, homeId);
+      expect(spaceOf(after, rooms[0]!.spaceId).x).toBe(0);
+      expect(stairOf(after, stairs[0]!.id).params).toEqual(stairs[0]!.params);
+    });
+
+    it('the single-space PATCH records the scan pose of a capture-managed space the first time too', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { captureManaged: true, x: 1, z: 2, rotationY: 0.5 } });
+      await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ x: 3 }).expect(200);
+      await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send({ x: 4 }).expect(200);
+      const row = await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: a.spaceId } });
+      expect(row).toMatchObject({ x: 4, captureManaged: false, scanPose: { x: 1, z: 2, rotationY: 0.5 } });
+      expect(spaceOf(await home(u, a.homeId), a.spaceId).scanPose).toEqual({ x: 1, z: 2, rotationY: 0.5 });
+    });
   });
 });

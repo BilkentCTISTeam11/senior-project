@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { HomesService, roomGeometries } from './homes.service';
@@ -91,5 +91,90 @@ describe('roomGeometries (P3-2g §5.1)', () => {
     const bad = await read({ raised_areas: [{ id: 'x', width: -1 }] });
     expect(bad.geometry).not.toBeNull();
     expect(bad.geometry?.raisedAreas).toEqual([]);
+  });
+});
+
+describe('HomesService.updatePlacements (P3-3d)', () => {
+  const stairParams = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.2 };
+  function setupPlacements(rows: Record<string, unknown>[], stairs: Record<string, unknown>[] = []) {
+    const tx = {
+      home: { updateMany: vi.fn(async () => ({ count: 1 })), count: vi.fn(async () => 1) },
+      homeSpace: { findMany: vi.fn(async () => rows), update: vi.fn() },
+      homeConnection: { findMany: vi.fn(async () => stairs), update: vi.fn() },
+      homeLevel: { findMany: vi.fn(async () => []) },
+    };
+    const prisma = { $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
+    const service = new HomesService(prisma as unknown as PrismaService);
+    const get = vi.spyOn(service, 'get').mockResolvedValue({ id: 'home' } as never);
+    return { service, tx, get };
+  }
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, x: 1, z: 2, rotationY: 0, placed: true, captureManaged: true, scanPose: null, ...extra });
+  const BASE = '2026-11-10T10:00:00.000Z';
+
+  it('rejects a space listed twice before touching the database', async () => {
+    const { service, tx } = setupPlacements([row('a')]);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 0, z: 0, rotationY: 0 }, { id: 'a', x: 1, z: 1, rotationY: 0 }] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.home.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('takes the home lock with the base first, and answers 404 for a space that is not a live space of the home', async () => {
+    const { service, tx } = setupPlacements([row('a')]);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'nope', x: 0, z: 0, rotationY: 0 }] })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.home.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'home', userId: 'u', updatedAt: new Date(BASE) }) }));
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('a stale base is HOME_CHANGED (409) from the lock and nothing is read', async () => {
+    const { service, tx } = setupPlacements([row('a')]);
+    tx.home.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 5, z: 5, rotationY: 0 }] })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.homeSpace.findMany).not.toHaveBeenCalled();
+  });
+
+  it('writes only real moves: placed, captureManaged false and the scan pose the first time; no-ops are dropped', async () => {
+    const { service, tx } = setupPlacements([row('a'), row('b', { x: 4, scanPose: { x: 9, z: 9, rotationY: 0 } }), row('c')]);
+    await service.updatePlacements('u', 'home', {
+      baseUpdatedAt: BASE,
+      spaces: [{ id: 'a', x: 1.2, z: 2, rotationY: 0.1 }, { id: 'b', x: 4.5, z: 2, rotationY: 0 }, { id: 'c', x: 1 + 5e-7, z: 2, rotationY: 0 }],
+    });
+    expect(tx.homeSpace.update).toHaveBeenCalledTimes(2);
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({
+      where: { id: 'a' },
+      data: { x: 1.2, z: 2, rotationY: 0.1, placed: true, captureManaged: false, scanPose: { x: 1, z: 2, rotationY: 0 } },
+    });
+    // b already has a scan pose: it is kept, not overwritten
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'b' }, data: { x: 4.5, z: 2, rotationY: 0, placed: true, captureManaged: false } });
+  });
+
+  it('an unplaced space or one the user already placed records no scan pose; an unplaced one at its stored coordinates is placed', async () => {
+    const { service, tx } = setupPlacements([row('u1', { placed: false, x: 0, z: 0 }), row('u2', { captureManaged: false })]);
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'u1', x: 0, z: 0, rotationY: 0 }, { id: 'u2', x: 3, z: 3, rotationY: 0 }] });
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { x: 0, z: 0, rotationY: 0, placed: true, captureManaged: false } });
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'u2' }, data: { x: 3, z: 3, rotationY: 0, placed: true, captureManaged: false } });
+  });
+
+  it('re-bases the stairs of a moved lower space (only origin and direction), none for the upper space', async () => {
+    const stairs = [{ id: 's1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: stairParams }];
+    const { service, tx } = setupPlacements([row('hall', { x: 0, z: 0 }), row('up', { x: 0, z: 0 })], stairs);
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'hall', x: 0.5, z: -0.25, rotationY: 0 }] });
+    expect(tx.homeConnection.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { params: { ...stairParams, origin: [1.5, 0.75], direction: 0 } } });
+    tx.homeConnection.update.mockClear();
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'up', x: 2, z: 2, rotationY: 0 }] });
+    expect(tx.homeConnection.update).not.toHaveBeenCalled();
+  });
+
+  it('a re-based stair that would leave the valid range is 422 STAIR_PARAMS (the transaction rolls back)', async () => {
+    const stairs = [{ id: 's1', kind: 'STAIR', spaceAId: 'hall', spaceBId: 'up', params: { ...stairParams, origin: [9999.5, 0] } }];
+    const { service } = setupPlacements([row('hall', { x: 0, z: 0 }), row('up')], stairs);
+    await expect(service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'hall', x: 5, z: 0, rotationY: 0 }] })).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('no real move writes nothing but the lock', async () => {
+    const { service, tx, get } = setupPlacements([row('a')]);
+    await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 1, z: 2, rotationY: 0 }] });
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+    expect(tx.homeConnection.findMany).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalled();
   });
 });

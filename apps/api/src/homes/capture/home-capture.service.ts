@@ -173,7 +173,7 @@ export class HomeCaptureService {
       const keys = [...new Set([...spaceKeys, ...dto.connections.flatMap((c) => [c.a.captureKey, c.b.captureKey])])];
       const rows = keys.length === 0 ? [] : await tx.homeSpace.findMany({
         where: { homeId, captureKey: { in: keys }, ...LIVE_SPACE },
-        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true, placed: true },
+        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true, placed: true, scanPose: true },
       });
       const byKey = new Map(rows.map((r) => [r.captureKey!, r]));
       const missing = keys.find((k) => !byKey.has(k));
@@ -201,8 +201,10 @@ export class HomeCaptureService {
         if (!level)
           throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space’s levelElevation matches no level of the home or the body.', details: { captureKey: s.captureKey } });
         const p = capturePlacement({ x: s.x!, z: s.z!, rotationY: s.rotationY! }, [row.captureAnchorX, row.captureAnchorZ]);
-        const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true };
-        if (!row.placed || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
+        // P3-3d: placing a capture-managed space again forgets the scan pose of an earlier manual placement.
+        const hasScanPose = (row.scanPose ?? null) !== null;
+        const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true, ...(hasScanPose ? { scanPose: Prisma.DbNull } : {}) };
+        if (!row.placed || hasScanPose || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
           await tx.homeSpace.update({ where: { id: row.id }, data: next });
       }
 
@@ -341,7 +343,7 @@ export class HomeCaptureService {
       if (rows.length > 0) {
         const spaces = await tx.homeSpace.findMany({
           where: { homeId, ...LIVE_SPACE },
-          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
+          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, scanPose: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
         });
         // Only the stairs' own rooms are read; the other spaces matter by level and elevation alone (floor mismatch check).
         const ends = new Set(rows.flatMap((r) => [r.spaceAId, r.spaceBId!]));

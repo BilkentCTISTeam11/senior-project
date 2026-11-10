@@ -783,4 +783,64 @@ describe('homes capture', () => {
       .toEqual([{ kind: 'space', ref: solo, code: 'USER_EDITED' }]);
     expect((await post(u, body({ captureKey: solo })).expect(200)).body.homeId).toBe(homeId);
   });
+  it('P3-3d placements: a manual move keeps captureManaged only for untouched spaces, records the scan pose once, restores it, and a layout forgets it', async () => {
+    const u = await user();
+    const { homeId, a, b, ka, kb } = await twoRooms(u); // A at (0, 0), B at (4, 0), both capture-managed
+    const put = (body: Record<string, unknown>) => t.http().put(`${api}/homes/${homeId}/placements`).set(bearer(u.accessToken)).send(body);
+    const rows = async () => ({
+      a: await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: a.spaceId } }),
+      b: await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: b.spaceId } }),
+    });
+    const spaceView = (h: { spaces: { id: string; scanPose: unknown }[] }, id: string) => h.spaces.find((s) => s.id === id)!;
+    expect(spaceView(await home(u, homeId), a.spaceId).scanPose).toBeNull();
+
+    // B's pose is sent back unchanged (within 1e-6): not a move, it stays capture-managed; A moves.
+    let base = (await home(u, homeId)).updatedAt;
+    let res = (await put({ baseUpdatedAt: base, spaces: [{ id: b.spaceId, x: 4 + 5e-7, z: 0, rotationY: 0 }, { id: a.spaceId, x: 0.08, z: -0.03, rotationY: 0.02 }] }).expect(200)).body;
+    let r = await rows();
+    expect(r.a).toMatchObject({ x: 0.08, z: -0.03, rotationY: 0.02, placed: true, captureManaged: false, scanPose: { x: 0, z: 0, rotationY: 0 } });
+    expect(r.b).toMatchObject({ x: 4, captureManaged: true, scanPose: null });
+    expect(spaceView(res, a.spaceId).scanPose).toEqual({ x: 0, z: 0, rotationY: 0 });
+    expect(spaceView(res, b.spaceId).scanPose).toBeNull();
+
+    // A second manual move keeps the first scan pose; B moves now too and records its own.
+    res = (await put({ baseUpdatedAt: res.updatedAt, spaces: [{ id: a.spaceId, x: 0.2, z: 0.1, rotationY: 0.05 }, { id: b.spaceId, x: 4.1, z: 0, rotationY: 0 }] }).expect(200)).body;
+    r = await rows();
+    expect(r.a).toMatchObject({ x: 0.2, scanPose: { x: 0, z: 0, rotationY: 0 } });
+    expect(r.b).toMatchObject({ x: 4.1, captureManaged: false, scanPose: { x: 4, z: 0, rotationY: 0 } });
+
+    // "Back to the scan": the same endpoint with the stored pose.
+    const scan = spaceView(res, a.spaceId).scanPose as { x: number; z: number; rotationY: number };
+    res = (await put({ baseUpdatedAt: res.updatedAt, spaces: [{ id: a.spaceId, ...scan }] }).expect(200)).body;
+    expect(res.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 0, z: 0, rotationY: 0, scanPose: { x: 0, z: 0, rotationY: 0 } });
+
+    // A layout skips user-edited spaces; once a space is capture-managed again, placing it forgets the scan pose.
+    const sent = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 }), place(kb, { x: 4 })], connections: [] }).expect(200)).body;
+    expect(sent.skipped).toEqual([{ kind: 'space', ref: ka, code: 'USER_EDITED' }, { kind: 'space', ref: kb, code: 'USER_EDITED' }]);
+    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { captureManaged: true } });
+    const placed = (await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 })], connections: [] }).expect(200)).body;
+    expect(placed.spaces.find((s: { id: string }) => s.id === a.spaceId)).toMatchObject({ x: 1, scanPose: null });
+    expect((await rows()).a).toMatchObject({ x: 1, scanPose: null, captureManaged: true });
+    // The same layout again, for a space whose scan pose is set while its placement already matches: it is cleared too.
+    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { scanPose: { x: 9, z: 9, rotationY: 0 } } });
+    await layout(u, homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(ka, { x: 1 })], connections: [] }).expect(200);
+    expect((await rows()).a.scanPose).toBeNull();
+    base = (await home(u, homeId)).updatedAt;
+    expect(base).toEqual(expect.any(String));
+  });
+
+  it('P3-3d placements: dragging an unplaced capture room into the plan places it, even at its stored coordinates, and records no scan pose', async () => {
+    const u = await user();
+    const { homeId, a } = await twoRooms(u);
+    const k3 = randomUUID();
+    const c = await save(u, body({ captureKey: k3, homeId, placed: false, x: undefined, z: undefined, rotationY: undefined, elevation: undefined }));
+    expect(await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: c.spaceId } })).toMatchObject({ placed: false, x: 0, z: 0, captureManaged: true });
+    const base = (await home(u, homeId)).updatedAt;
+    const res = (await t.http().put(`${api}/homes/${homeId}/placements`).set(bearer(u.accessToken))
+      .send({ baseUpdatedAt: base, spaces: [{ id: c.spaceId, x: 0, z: 0, rotationY: 0 }, { id: a.spaceId, x: 0, z: 0, rotationY: 0 }] }).expect(200)).body;
+    expect(await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: c.spaceId } })).toMatchObject({ placed: true, captureManaged: false, scanPose: null });
+    // A was sent unchanged: still capture-managed.
+    expect(await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: a.spaceId } })).toMatchObject({ captureManaged: true, scanPose: null });
+    expect(res.spaces.find((s: { id: string }) => s.id === c.spaceId)).toMatchObject({ placed: true, scanPose: null });
+  });
 });

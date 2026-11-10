@@ -1559,6 +1559,9 @@ model HomeSpace {
   /// placed it yet; any write of x, z or rotationY (capture layout, PATCH, move) sets it true. An unplaced space's x/z may
   /// drift from the origin through afterRoomDocument origin compensation; clients must use `placed`, never the position.
   placed Boolean @default(true) @map("placed")
+  /// P3-3d: where the capture put this space ({x, z, rotationY}) before the user placed it by hand; written the first time a
+  /// placed, capture-managed space is moved manually, cleared when a capture layout places the space again. Lets the user restore it.
+  scanPose Json? @map("scan_pose")
   /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
   /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
   captureAnchorX Float   @default(0) @map("capture_anchor_x")
