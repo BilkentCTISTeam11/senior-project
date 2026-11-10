@@ -258,6 +258,21 @@ describe('M4: focus and announcements', () => {
     expect(focused.closest('[data-module-row]')!.getAttribute('data-module-row')).toBe(neighbour);
   });
 
+  it('the X deselects and moves focus to the editor menu (never body); Değiştir announces a dialog popup', async () => {
+    const sink = q(0.9);
+    s().select(sink);
+    await render(
+      <>
+        <button data-editor-menu-trigger>Menu</button>
+        <KitchenMemberToolbar item={item(sink)} />
+      </>,
+    );
+    expect(byLabel('Değiştir').getAttribute('aria-haspopup')).toBe('dialog');
+    await click(byLabel('Seçimi bırak'));
+    expect(s().selectedId).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector('[data-editor-menu-trigger]'));
+  });
+
   it('the toolbar’s Sil is the Delete key’s path: a module that takes more with it asks first', async () => {
     const sink = q(0.9);
     const spy = vi.fn();

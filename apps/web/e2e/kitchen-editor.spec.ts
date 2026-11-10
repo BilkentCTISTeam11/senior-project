@@ -295,7 +295,7 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await expect(toolbar).toBeVisible();
   await expect(toolbar.getByRole('button', { name: 'Yanına eklenecek modülü seç' })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: 'Seçimi bırak' })).toBeVisible();
-  await toolbar.getByRole('button', { name: 'Değiştir' }).click();
+  await toolbar.getByRole('button', { name: 'Değiştir', exact: true }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('tablist')).toBeVisible();
   await expect(picker.getByTestId('kitchen-module-done')).toHaveCount(0);
@@ -303,19 +303,19 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await expect(picker).toBeHidden();
   // Replace: pick another available base card; the member keeps its place, one undo step restores it.
   const memberId = await store<string>(page, 'return s.getState().selectedId');
-  const before = await store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`);
+  const replacedFrom = await store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`);
   const steps2 = await store<number>(page, 'return s.getState().past.length');
-  await toolbar.getByRole('button', { name: 'Değiştir' }).click();
-  await expect(picker.locator(`[data-testid="kitchen-module-card-${before}"]`)).toHaveAttribute('aria-current', 'true');
+  await toolbar.getByRole('button', { name: 'Değiştir', exact: true }).click();
+  await expect(picker.locator(`[data-testid="kitchen-module-card-${replacedFrom}"]`)).toHaveAttribute('aria-current', 'true');
   await picker.getByTestId('kitchen-module-grid').locator('button:not([aria-disabled="true"]):not([aria-current="true"])').first().click();
   await expect(picker).toBeHidden();
   const after = await store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`);
-  expect(after).not.toBe(before);
+  expect(after).not.toBe(replacedFrom);
   expect(await store(page, 'return s.getState().selectedId')).toBe(memberId);
   expect(await store<number>(page, 'return s.getState().past.length')).toBe(steps2 + 1);
   expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
   await page.keyboard.press('Control+z');
-  await expect.poll(() => store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`)).toBe(before);
+  await expect.poll(() => store<string>(page, `return s.getState().scene.items.find((i) => i.id === ${JSON.stringify(memberId)}).productId`)).toBe(replacedFrom);
   // The X deselects.
   await toolbar.getByRole('button', { name: 'Seçimi bırak' }).click();
   await expect.poll(() => store(page, 'return s.getState().selectedId')).toBeNull();

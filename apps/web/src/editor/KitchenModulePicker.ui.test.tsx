@@ -16,6 +16,8 @@ import { editorKeydown } from './editorShortcuts';
 import { glyphModelOf } from './kitchenCardGlyph';
 import { KitchenModulePicker } from './KitchenModulePicker';
 import { KitchenAddModule, KitchenTargetList } from './KitchenTargetList';
+import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { KitchenMemberToolbar } from './KitchenMemberToolbar';
 import { moduleCards } from './kitchenModuleCards';
 import { KitchenSheet } from './KitchenSheet';
 import { selectedInsertPoint } from './kitchenTargetUi';
@@ -421,10 +423,10 @@ describe('close and Esc', () => {
 
 /** CV3-05a6 F3: the replace-mode picker opened by a selected member's "Değiştir". */
 describe('replace mode', () => {
-  const open = async (id = sinkMember().id) => {
+  const open = async (id = sinkMember().id, extra?: React.ReactNode) => {
     act(() => void s().select(id));
     act(() => s().openKitchenModulePicker(true, id));
-    await render();
+    await render(extra ? <><KitchenModulePicker />{extra}</> : <KitchenModulePicker />);
     return id;
   };
 
@@ -437,7 +439,8 @@ describe('replace mode', () => {
     expect(own.getAttribute('aria-current')).toBe('true');
     expect(own.hasAttribute('aria-disabled')).toBe(false);
     expect(own.textContent).toContain('Seçili');
-    expect(nameOf(own)).toContain('Seçili');
+    // One cue for a screen reader: aria-current; the visible "Seçili" is not repeated in the name.
+    expect(nameOf(own)).not.toContain('Seçili');
     expect(container.querySelector('[data-testid="kitchen-module-done"]')).toBeNull();
   });
 
@@ -471,11 +474,11 @@ describe('replace mode', () => {
     expect(s().scene).toBe(before);
   });
 
-  it('a card the reducer refuses shows its reason (kind: a wall unit for a base module); the tap reports it and changes nothing', async () => {
+  it('a card the reducer refuses shows its reason (kind: a wall corner unit for a base module); the tap reports it and changes nothing', async () => {
     vi.useFakeTimers();
     const id = await open();
-    await click(tab('wall'));
-    const c = card('ust-dolap');
+    await click(tab('corner'));
+    const c = card('kose-ust');
     expect(c.getAttribute('aria-disabled')).toBe('true');
     const reason = document.getElementById(c.getAttribute('aria-describedby')!)!;
     expect(reason.textContent).toBe(tr.editor.kitchen.refuse.kind);
@@ -490,14 +493,44 @@ describe('replace mode', () => {
   it('the preview writes nothing: opening and switching tabs leaves scene, history and notices as they were', async () => {
     await open();
     const before = { scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty, notice: s().runNotice };
-    await click(tab('wall'));
+    await click(tab('tall'));
     await click(tab('corner'));
     await click(tab('base'));
     expect({ scene: s().scene, past: s().past.length, future: s().future.length, dirty: s().dirty, notice: s().runNotice }).toEqual(before);
   });
 
+  it('a freshly loaded design (member-only templates, idle catalogue) loads the palette, shows loading, then every card of the line', async () => {
+    const id = sinkMember().id;
+    const full = { templates, products: s().products };
+    const memberOnly = new Map([...templates].filter(([k]) => k === 'tpl-evye-alti'));
+    useEditorStore.setState({ templates: memberOnly, kitchenCatalog: { status: 'idle', lineId: null } });
+    let finish: () => void = () => undefined;
+    const load = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          useEditorStore.setState({ kitchenCatalog: { status: 'loading', lineId: null } });
+          finish = () => {
+            useEditorStore.setState({ ...full, kitchenCatalog: { status: 'ready', lineId: LINE_ID } });
+            resolve(true);
+          };
+        }),
+    );
+    useEditorStore.setState({ loadKitchenCatalog: load as never });
+    act(() => void s().select(id));
+    act(() => s().openKitchenModulePicker(true, id));
+    await render();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="kitchen-module-loading"]')).not.toBeNull();
+    expect(cardsShown()).toHaveLength(0); // no partial list that grows later
+    await act(async () => finish());
+    expect(container.querySelector('[data-testid="kitchen-module-loading"]')).toBeNull();
+    expect(card('firin-alti')).not.toBeNull();
+    expect(card('evye-alti').getAttribute('aria-current')).toBe('true');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it('a template of another line is refused in the picker; the line comes from the member, not the catalogue state', async () => {
-    useEditorStore.setState({ kitchenCatalog: { status: 'idle', lineId: null } });
+    useEditorStore.setState({ kitchenCatalog: { status: 'ready', lineId: null } });
     const other = new Map(templates);
     other.set('tpl-firin-alti', { ...templates.get('tpl-firin-alti')!, lineId: 'line-other' });
     useEditorStore.setState({ templates: other });
@@ -519,9 +552,97 @@ describe('replace mode', () => {
     expect(s().kitchenModuleReplaceId).toBeNull();
   });
 
+  it('select(otherMember) while open closes the picker and clears the replace target', async () => {
+    const id = await open();
+    const other = s().scene!.items.find((i) => i.runId !== undefined && i.id !== id)!.id;
+    act(() => void s().select(other));
+    expect(s().kitchenModulePicker).toBe(false);
+    expect(s().kitchenModuleReplaceId).toBeNull();
+  });
+
+  it('a base member sees only the tabs a base module can take (kind-refused tabs are hidden, the own tab stays)', async () => {
+    await open();
+    expect(tab('base')).not.toBeNull();
+    expect(tab('wall')).toBeNull(); // every wall unit is refused by kind for a base module
+    expect(tab('tall')).not.toBeNull(); // a tall unit is not refused by kind (it may still not fit: reason on the card)
+  });
+
+  it('the corner tab, when shown, gives every unavailable card its own reason (spoken on a tap, nothing changes)', async () => {
+    vi.useFakeTimers();
+    await open();
+    await click(tab('corner')); // some corner cards are not kind-refused, so the tab stays
+    const refused = cardsShown().filter((b) => b.getAttribute('aria-disabled') === 'true');
+    for (const b of refused) expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).not.toBe('');
+    const before = { scene: s().scene, past: s().past.length };
+    if (refused[0]) {
+      await click(refused[0]);
+      await act(async () => void vi.advanceTimersByTime(500));
+      expect(text('kitchen-module-live')).not.toBe('');
+    }
+    expect({ scene: s().scene, past: s().past.length }).toEqual(before);
+  });
+
+  it('a cross-line card has its own refusal text (tr and en)', () => {
+    expect(tr.editor.kitchen.refuse.otherLine).not.toBe(tr.editor.kitchen.refuse.config);
+    expect(en.editor.kitchen.refuse.otherLine).not.toBe(en.editor.kitchen.refuse.config);
+    expect(en.editor.kitchen.modulePicker.current).toBe('Selected');
+  });
+
+  it('the replace announcement reaches KitchenAnnouncer ("… ile değiştirildi")', async () => {
+    vi.useFakeTimers();
+    const id = await open(undefined, <KitchenAnnouncer />);
+    await click(card('firin-alti'));
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(s().selectedId).toBe(id);
+    expect(container.textContent).toContain('tpl-firin-alti ile değiştirildi');
+  });
+
+  it('focus after a replace is on the toolbar "Değiştir" when the opener was body (iOS), and never on body', async () => {
+    const id = sinkMember().id;
+    await open(id, <KitchenMemberToolbar item={s().scene!.items.find((i) => i.id === id)!} />);
+    const opener = container.querySelector<HTMLButtonElement>('[data-replace-trigger]')!;
+    expect(opener.getAttribute('aria-haspopup')).toBe('dialog');
+    (document.activeElement as HTMLElement | null)?.blur();
+    await click(card('firin-alti'));
+    await act(async () => void (await Promise.resolve()));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('focus after a replace falls back to the editor menu when the toolbar is not mounted', async () => {
+    await open();
+    const menu = document.createElement('button');
+    menu.setAttribute('data-editor-menu-trigger', '');
+    document.body.append(menu);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await click(card('firin-alti'));
+    await act(async () => void (await Promise.resolve()));
+    expect(document.activeElement).toBe(menu);
+    menu.remove();
+  });
+
+  it('a commit refused after a passing preview (a race) is spoken once, by the picker only', async () => {
+    vi.useFakeTimers();
+    await open();
+    const real = s().changeModuleTemplate;
+    const refusal = { key: 'editor.kitchen.refuse.occupied' };
+    useEditorStore.setState({
+      changeModuleTemplate: ((id: string, p: string, o?: { preview?: boolean }) => {
+        if (o?.preview) return real(id, p, o);
+        useEditorStore.setState({ runNotice: { seq: 99, refusal } as never });
+        return { ok: false, refusal };
+      }) as never,
+    });
+    await click(card('firin-alti'));
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(s().runNotice).toBeNull();
+    expect(text('kitchen-module-live')).toContain(tr.editor.kitchen.refuse.occupied);
+    useEditorStore.setState({ changeModuleTemplate: real });
+  });
+
   it('axe: the replace-mode picker (with the "Seçili" card and refused cards) has no violations', async () => {
     await open();
-    await click(tab('wall'));
+    await click(tab('corner'));
     await click(tab('base'));
     const results = await axe(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);

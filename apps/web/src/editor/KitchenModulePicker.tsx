@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { cn } from '../lib/cn';
+import { focusEditorMenu } from './capturedAccessibility';
 import { useEditorStore } from './editor.store';
 import { PRESS } from './KitchenControls';
 import { KitchenModuleGlyph } from './KitchenModuleGlyph';
@@ -29,6 +30,14 @@ import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 
 export const MODULE_CARD_MIN_PX = 150;
 
+/** The toolbar's "Değiştir" (the replace opener) while it is mounted, else the editor menu: never `body`. */
+function focusAfterReplace() {
+  if (typeof document === 'undefined' || (document.activeElement && document.activeElement !== document.body)) return;
+  const opener = document.querySelector<HTMLElement>('[data-testid="kitchen-member-toolbar"] [data-replace-trigger]');
+  if (opener?.isConnected) opener.focus();
+  else focusEditorMenu();
+}
+
 export function KitchenModulePicker() {
   const { t, i18n } = useTranslation();
   const ids = useId();
@@ -40,9 +49,13 @@ export function KitchenModulePicker() {
   const replaceId = useEditorStore((s) => s.kitchenModuleReplaceId);
   const member = useEditorStore((s) => (replaceId ? s.scene?.items.find((i) => i.id === replaceId) : undefined));
   const replacing = replaceId !== null;
-  // Replace mode takes its line from the member's own template (the catalogue may not be loaded) and needs no catalogue status.
+  // Replace mode takes its line from the member's own template. The palette (the cards) still comes from the catalogue load, so
+  // the real status counts: on a freshly opened design it is idle until this picker (or the kitchen sheet) loads it (review B1).
   const lineId = replacing ? (member ? (templates.get(member.productId)?.lineId ?? null) : null) : catalogLineId;
-  const status = replacing ? 'ready' : catalogStatus;
+  const status = catalogStatus;
+  useEffect(() => {
+    if (replacing && catalogStatus === 'idle') void useEditorStore.getState().loadKitchenCatalog();
+  }, [replacing, catalogStatus]);
   const selectedRun = useEditorStore((s) => s.scene?.items.find((i) => i.id === (replaceId ?? s.selectedId) && i.runId !== undefined)?.runId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const room = useEditorStore((s) => s.room);
@@ -68,24 +81,35 @@ export function KitchenModulePicker() {
   const currentId = replacing ? member?.productId : undefined;
   // In replace mode the static reason ("any run takes it") is ignored: only the reducer's preview speaks.
   const base = useMemo<ModuleCardData[]>(() => (replacing ? data.map((c) => (c.reason === null ? c : { ...c, reason: null })) : data), [replacing, data]);
-  const tabs = useMemo(() => MODULE_GROUPS.map((g) => g.key).filter((key) => base.some((c) => c.group === key)), [base]);
+  // Replace mode: the reducer's own dry run for every card, memoised on the (frozen) scene; writes nothing (a preview posts no
+  // notice, only reads the live scene, and a run drag cannot happen under the modal picker). `kind` marks a card whose type can
+  // never replace this member (a wall unit for a base module): its tab is hidden (review S3), from the same refusal.
+  const previews = useMemo(() => {
+    const map = new Map<string, { reason: 'refused'; text: string; kind: boolean }>();
+    if (!replaceId || !member) return map;
+    for (const c of base) {
+      if (c.id === currentId) continue;
+      const r = useEditorStore.getState().changeModuleTemplate(replaceId, c.id, { preview: true });
+      if (!r.ok) map.set(c.id, { reason: 'refused', text: kitchenRefusalText(t, r.refusal), kind: r.refusal.key === 'editor.kitchen.refuse.kind' });
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scene` is the frozen scene the cards read; `t` follows the language
+  }, [scene, replaceId, base, currentId, member, t]);
+  const tabs = useMemo(
+    () =>
+      MODULE_GROUPS.map((g) => g.key).filter((key) => {
+        const inGroup = base.filter((c) => c.group === key);
+        if (inGroup.length === 0) return false;
+        // Replace mode keeps the member's own tab and every tab with a card the kind rule lets through.
+        return !replacing || inGroup.some((c) => c.id === currentId || !previews.get(c.id)?.kind);
+      }),
+    [base, replacing, currentId, previews],
+  );
   // The selected tab lives in the store while the kitchen sheet is open (a new session opens on the first tab).
   const chosenTab = useEditorStore((s) => s.kitchenModuleTab);
   const setChosenTab = (key: string) => useEditorStore.getState().setKitchenModuleTab(key);
   const memberGroup = currentId ? base.find((c) => c.id === currentId)?.group : undefined;
   const tab = chosenTab && tabs.includes(chosenTab) ? chosenTab : memberGroup && tabs.includes(memberGroup) ? memberGroup : (tabs[0] ?? 'base');
-  // Replace mode: the reducer's own dry run for each card of the visible tab, memoised on the (frozen) scene; writes nothing.
-  const previews = useMemo(() => {
-    const map = new Map<string, { reason: 'refused'; text: string }>();
-    if (!replaceId || !member) return map;
-    for (const c of base) {
-      if (c.group !== tab || c.id === currentId) continue;
-      const r = useEditorStore.getState().changeModuleTemplate(replaceId, c.id, { preview: true });
-      if (!r.ok) map.set(c.id, { reason: 'refused', text: kitchenRefusalText(t, r.refusal) });
-    }
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scene` is the frozen scene the cards read; `t` follows the language
-  }, [scene, replaceId, base, tab, currentId, member, t]);
   const cards = useMemo<ModuleCardData[]>(
     () =>
       base.map((c) => {
@@ -175,12 +199,19 @@ export function KitchenModulePicker() {
       return;
     }
     if (replaceId) {
-      const r = useEditorStore.getState().changeModuleTemplate(replaceId, c.id);
+      const store = useEditorStore.getState();
+      // A dry run first: a refusal is then reported here only (a commit would also post a notice the shell announcer speaks).
+      const pv = store.changeModuleTemplate(replaceId, c.id, { preview: true });
+      const r = pv.ok ? store.changeModuleTemplate(replaceId, c.id) : pv;
       if (r.ok) {
-        // One undo step; the picker closes first, then the region of the shell speaks. Focus returns to the opener ("Değiştir").
+        // One undo step; the picker closes first, then the region of the shell speaks. Focus returns to the opener ("Değiştir"),
+        // else (iOS: a tap focuses nothing, the opener was `body`) to the toolbar's button or the menu (review S1).
         close();
         useEditorStore.getState().announceRun('editor.kitchen.modulePicker.replaced', { name: c.name });
+        queueMicrotask(focusAfterReplace);
       } else {
+        // Only a race (the scene changed after the preview) refuses a commit: its notice is dropped, this region speaks once (S4).
+        if (pv.ok) useEditorStore.setState({ runNotice: null });
         const text = kitchenRefusalText(t, r.refusal);
         setBlocked((b) => ({ scene, map: new Map([...(b.scene === scene ? b.map : []), [c.id, { reason: 'refused' as const, text }]]) }));
         say(`${c.name}. ${text}`);
@@ -203,7 +234,8 @@ export function KitchenModulePicker() {
     }
   };
 
-  const loading = (status === 'loading' || status === 'idle') && cards.length === 0;
+  // Replace mode waits for the palette (no partial list that grows); the insert picker keeps what it already has.
+  const loading = (status === 'loading' || status === 'idle') && (replacing || cards.length === 0);
   const price = (c: ModuleCardData) => (c.priceKurus === null ? null : displayTry(c.priceKurus, TOTAL_STEP_TRY));
   return (
     <div
@@ -269,7 +301,7 @@ export function KitchenModulePicker() {
           )}
           {!loading && status === 'unavailable' && <p className="text-[13px] text-ink-700">{t('editor.kitchen.unavailable')}</p>}
           {!loading && status === 'ready' && cards.length === 0 && <p className="text-[13px] text-ink-700" data-testid="kitchen-module-empty">{t('editor.kitchen.modulePicker.empty')}</p>}
-          {list.length > 0 && (
+          {!loading && list.length > 0 && (
             <>
               <p id={`${ids}-hint`} className="text-xs text-ink-700">
                 {t(replacing ? 'editor.kitchen.modulePicker.replaceHint' : 'editor.kitchen.modulePicker.hint')}
@@ -292,7 +324,6 @@ export function KitchenModulePicker() {
                   const lira = price(c);
                   const disabled = c.reason !== null;
                   const current = c.id === currentId;
-                  const currentLabelId = `${ids}-c-${c.id}`;
                   return (
                     <li key={c.id} role="listitem" className="flex">
                       <button
@@ -302,7 +333,7 @@ export function KitchenModulePicker() {
                         type="button"
                         aria-disabled={disabled || undefined}
                         aria-current={current ? 'true' : undefined}
-                        aria-labelledby={[nameId, current ? currentLabelId : null, sizeId, lira !== null ? priceId : null].filter(Boolean).join(' ')}
+                        aria-labelledby={[nameId, sizeId, lira !== null ? priceId : null].filter(Boolean).join(' ')}
                         aria-describedby={disabled ? reasonId : undefined}
                         tabIndex={index === stop ? 0 : -1}
                         data-testid={`kitchen-module-card-${c.id}`}
@@ -343,7 +374,7 @@ export function KitchenModulePicker() {
                           </>
                         )}
                         {current && (
-                          <span id={currentLabelId} className="flex items-center gap-1 text-xs font-medium text-emerald-700">
+                          <span className="flex items-center gap-1 text-xs font-medium text-emerald-700">
                             <Check className="size-3.5 shrink-0" aria-hidden />
                             {t('editor.kitchen.modulePicker.current')}
                           </span>

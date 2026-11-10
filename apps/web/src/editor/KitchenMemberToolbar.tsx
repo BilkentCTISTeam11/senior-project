@@ -1,8 +1,8 @@
 /**
  * CV3-05a §6.2 (05a3) — the toolbar of a selected run member while run editing is on: ◀ ▶ swap with the neighbour on
- * that side of the screen (never on a corner module), "Değiştir" replaces it (opens the module picker in replace mode), "Ayarla" opens the module
- * sheet, Sil removes it with the close-up. Rotate, height, mount and Replace stay hidden (the type changes in the
- * module sheet, within the line).
+ * that side of the screen (never on a corner module), "Değiştir" replaces it (opens the module picker in replace mode, within
+ * the module's own line), "Ayarla" opens the module sheet (size and options), Sil removes it with the close-up, and the X
+ * deselects. Rotate, height and mount stay hidden.
  */
 import { useId } from 'react';
 import { ChevronLeft, ChevronRight, Repeat2, SlidersHorizontal, Trash2 } from 'lucide-react';
@@ -31,7 +31,7 @@ export function screenStep(item: PlacedItem, side: -1 | 1): 1 | -1 {
  * the button is described by (not only a `title`, which touch and most screen readers never show), and a press still goes to
  * the store, which refuses with the same reason and has it announced.
  */
-function Button({ label, onClick, disabled, reason, danger, children }: { label: string; onClick: () => void; disabled?: boolean; reason?: string; danger?: boolean; children: React.ReactNode }) {
+function Button({ label, onClick, disabled, reason, danger, extra, children }: { label: string; extra?: React.ButtonHTMLAttributes<HTMLButtonElement> & { 'data-replace-trigger'?: boolean }; onClick: () => void; disabled?: boolean; reason?: string; danger?: boolean; children: React.ReactNode }) {
   const reasonId = useId();
   return (
     <>
@@ -41,6 +41,7 @@ function Button({ label, onClick, disabled, reason, danger, children }: { label:
         title={reason ?? label}
         aria-disabled={disabled || undefined}
         aria-describedby={disabled && reason ? reasonId : undefined}
+        {...extra}
         onClick={onClick}
         className={`flex size-11 items-center justify-center rounded-md ${danger ? 'text-danger-600 hover:bg-danger-50' : 'text-ink-700 hover:bg-ink-100'} ${disabled ? 'opacity-40' : ''}`}
       >
@@ -70,7 +71,7 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
           <ChevronRight className="size-5" aria-hidden />
         </Button>
         {/* CV3-05a6 F3: with a module selected the toolbar replaces it (adding stays on the sheet's "Modül ekle"). */}
-        <Button label={t('editor.replace')} onClick={() => useEditorStore.getState().openKitchenModulePicker(true, item.id)}>
+        <Button label={t('editor.replace')} extra={{ 'aria-haspopup': 'dialog', 'data-replace-trigger': true }} onClick={() => useEditorStore.getState().openKitchenModulePicker(true, item.id)}>
           <Repeat2 className="size-5" aria-hidden />
         </Button>
         <Button label={t('editor.kitchen.module.adjust')} onClick={() => useEditorStore.getState().openKitchenModule(item.id)}>

@@ -383,7 +383,7 @@ describe('module actions (§5.2)', () => {
     const before = s().scene;
     const r = s().changeModuleTemplate(id, 'tpl-firin-alti') as { ok: boolean; refusal?: { key: string } };
     expect(r.ok).toBe(false);
-    expect(r.refusal!.key).toBe('editor.kitchen.refuse.config');
+    expect(r.refusal!.key).toBe('editor.kitchen.refuse.otherLine');
     expect(s().scene).toBe(before);
     expect((s().changeModuleTemplate(id, 'tpl-firin-alti', { preview: true }) as { ok: boolean }).ok).toBe(false);
   });

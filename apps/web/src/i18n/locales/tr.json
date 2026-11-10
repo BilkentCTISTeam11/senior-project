@@ -4243,6 +4243,7 @@
         "cornerSwap": "Köşe modülünün yeri değiştirilemez; köşe türünü Dizi sekmesinden değiştir.",
         "noNeighbour": "Bu yönde bitişik modül yok.",
         "kind": "Bu modül bu diziye eklenemez (alt ve üst dolaplar ayrı dizilerdedir).",
+        "otherLine": "Bu modül başka bir mutfak serisine ait; aynı seriden bir modül seçin.",
         "noWall": "Diziyi bağlayacak uygun duvar yok.",
         "block": "Bu değişiklik yapılamadı: {{reason}}",
         "nothing": "Değiştirilecek bir şey yok.",

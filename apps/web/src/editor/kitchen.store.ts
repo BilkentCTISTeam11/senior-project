@@ -845,7 +845,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (!role || role.entry.lineStatus !== 'ACTIVE' || !role.entry.available) return bail('editor.kitchen.unavailable');
       if (!runKindAccepts(l.run.kind, role.entry.moduleType)) return bail('editor.kitchen.refuse.kind');
       // CV3-05a6: a module is replaced within its own line (never a mixed-line kitchen).
-      if (role.entry.lineId !== e.templates.get(m.item.productId)?.lineId) return bail('editor.kitchen.refuse.config');
+      if (role.entry.lineId !== e.templates.get(m.item.productId)?.lineId) return bail('editor.kitchen.refuse.otherLine');
       const look = lookOf([m.item]);
       const params = role.payload.params;
       const height = inRange(m.height, params.height) ? m.height : undefined;

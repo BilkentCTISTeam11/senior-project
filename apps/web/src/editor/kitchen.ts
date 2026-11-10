@@ -169,7 +169,7 @@ export const KITCHEN_REFUSAL_KEYS: readonly string[] = [
   'editor.kitchen.limit.modules',
   ...['empty', 'tooMany', 'notAdjacent', 'faceMixed', 'hasRun', 'unknownWall'].map((k) => `editor.kitchen.chain.${k}`),
   ...[
-    'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind',
+    'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind', 'otherLine',
     'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice',
   ].map((k) => `editor.kitchen.refuse.${k}`),
 ];
