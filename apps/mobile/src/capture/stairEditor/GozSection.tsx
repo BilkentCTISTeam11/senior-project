@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
-import { cardOf, Choice, EPS, round3, SectionBox, Stepper, SwitchRow } from './controls';
+import { cardOf, Choice, entryOf, EPS, round3, SectionBox, Stepper, SwitchRow } from './controls';
 import { WellOptionPicture, type WellOptionMode } from './StairDiagrams';
 
 const pic = (mode: WellOptionMode) => (color: string) => <WellOptionPicture mode={mode} color={color} />;
@@ -21,7 +21,7 @@ export function GozSection({ view, dispatch }: Props) {
   const cm = (m: number) => t('homes.stairs.editor.cm', { value: Math.round(m * 100) });
   const n = (id: string, name: string, text: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction) =>
     <Stepper id={id} name={name} valueText={text} canDec={value > min + EPS} canInc={value < max - EPS}
-      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} />;
+      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} entry={entryOf('cm', value, min, max, step, (v) => dispatch(set(v)))} />;
   const colHi = Math.min(0.4, round3(gap - 0.001));
   const infill = w.infill;
   /** One card choice: the well mode with the infill kind folded in (as on the web). */

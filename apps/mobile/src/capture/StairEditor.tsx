@@ -6,8 +6,9 @@ import {
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { Component, lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, type ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
 import type { PanelHandle } from '../panel/handle';
@@ -18,13 +19,15 @@ import { usePlanScrollLock } from '../rooms/planScrollLock';
 import { ConfirmDialog } from '../rooms/RoomDialogs';
 import { colors, radii, spacing, typography } from '../theme';
 import { announce } from '../ui/announce';
+import { useScreenReaderEnabled } from '../ui/useScreenReaderEnabled';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { AppBar, Button, toast } from '../ui';
+import { Button, toast } from '../ui';
 import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateHomeSpace, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
 import { defaultStairSpaces, isEstimatedStair, stairContext, stairEligible } from './homeStairList';
-import { cardOf, Choice, EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
+import { cardOf, Choice, entryOf, EPS, Radio, round3, Stepper, StairDisabledContext, type StepperUnit } from './stairEditor/controls';
+import { HidingBar, useHidingBar } from './stairEditor/scrollBar';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { GozSection } from './stairEditor/GozSection';
@@ -168,6 +171,9 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const removing = useRef(false);
+  // P3-6j: the top bar hides on a scroll down and returns on a scroll up; a dialog or a screen reader keeps it shown.
+  const screenReader = useScreenReaderEnabled();
+  const bar = useHidingBar(screenReader === true || confirmDelete || confirmDiscard || align !== null);
   /** The notes summary row jumps here: the ScrollView and the y of the `stair-warnings` box inside its content. */
   const scrollRef = useRef<ScrollView | null>(null);
   const notesY = useRef<number | null>(null);
@@ -431,9 +437,10 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   }
 
   const widthM = d.width;
-  const stepper = (id: string, name: string, valueText: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, disabled = false, help?: string) =>
+  const stepper = (id: string, name: string, valueText: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, disabled = false, help?: string, unit: StepperUnit = 'cm') =>
     <Stepper key={id} id={id} name={name} help={help} valueText={valueText} canDec={!disabled && value > min + EPS} canInc={!disabled && value < max - EPS}
-      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} />;
+      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))}
+      {...(disabled ? {} : { entry: entryOf(unit, value, min, max, step, (v) => dispatch(set(v))) })} />;
   const cm = (m: number) => L('cm', { value: Math.round(m * 100) });
   const riserCm = rise && rise.rise >= 0.1 && !hasSteps ? Math.round((rise.rise / d.riserCount) * 1000) / 10 : null;
 
@@ -479,14 +486,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={requestClose}>
     <GestureHandlerRootView style={{ flex: 1 }}>
     <View testID="stair-editor" accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.ink[50] }}>
-      <AppBar title={L(isNew ? 'titleNew' : 'titleEdit')} back onBack={requestClose} />
+      <HidingBar style={bar.barStyle} slideStyle={bar.slideStyle} title={L(isNew ? 'titleNew' : 'titleEdit')} onBack={requestClose} />
       {showPanel && <View testID="stair-plan-panel" style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
         <View style={{ width: '100%', maxWidth: planMaxWidth }}>{planView}</View>
       </View>}
       {showPanel && notesSummary && <View style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
         <View style={{ width: '100%', maxWidth: planMaxWidth }}>{notesSummary}</View>
       </View>}
-      <ScrollView ref={scrollRef} testID="stair-editor-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
+      <Animated.ScrollView ref={scrollRef} testID="stair-editor-scroll" onScroll={bar.onScroll} scrollEventThrottle={16} automaticallyAdjustKeyboardInsets scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
         {!showPanel && notesSummary}
         {!showPanel && planView}
         {estimated && <Text testID="stair-estimated-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('estimatedNote')}</Text>}
@@ -512,11 +519,11 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         <View testID="stair-measurements" style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('measurements')}</Text>
           {!radial && stepper('width', L('width'), cm(widthM), 0.5, 3, widthM, 0.05, (v) => ({ type: 'setWidth', value: v }), false, 'width')}
-          {!hasSteps && stepper('riserCount', L('riserCount'), L('count', { count: d.riserCount }), 2, 40, d.riserCount, 1, (v) => ({ type: 'setRiserCount', value: v }), false, 'riserCount')}
+          {!hasSteps && stepper('riserCount', L('riserCount'), L('count', { count: d.riserCount }), 2, 40, d.riserCount, 1, (v) => ({ type: 'setRiserCount', value: v }), false, 'riserCount', 'count')}
           {!hasSteps && !radial && stepper('treadDepth', L('treadDepth'), cm(d.treadDepth), 0.15, 0.5, d.treadDepth, 0.01, (v) => ({ type: 'setTreadDepth', value: v }), false, 'treadDepth')}
           {hasSteps && <Text testID="stair-steps-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('stepsMode', { count: d.steps!.length })}</Text>}
           {d.type !== 'STRAIGHT' && !radial && <>
-            {stepper('flightSplit', L('flightSplit'), L('count', { count: d.flightSplit ?? 1 }), 1, d.riserCount - 1, d.flightSplit ?? 1, 1, (v) => ({ type: 'setFlightSplit', value: v }))}
+            {stepper('flightSplit', L('flightSplit'), L('count', { count: d.flightSplit ?? 1 }), 1, d.riserCount - 1, d.flightSplit ?? 1, 1, (v) => ({ type: 'setFlightSplit', value: v }), false, undefined, 'count')}
             {stepper('landingDepth', L('landingDepth'), cm(d.landingDepth ?? d.width), 0.5, 3, d.landingDepth ?? d.width, 0.05, (v) => ({ type: 'setLandingDepth', value: v }))}
             <View testID="stair-turn" accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('turn')}</Text>
@@ -570,14 +577,17 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
               return <View key={i} testID={`stair-step-${i}`} style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.md, borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
                 <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('steps.stepN', { n })}</Text>
                 <Stepper id={`step-${i}-rise`} name={name('rise')} valueText={L('cm', { value: cmText(step.rise) })} canDec={step.rise > 0.05 + EPS} canInc={step.rise < 0.4 - EPS}
-                  onDec={() => dispatch({ type: 'editStep', index: i, patch: { rise: round3(step.rise - 0.005) } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { rise: round3(step.rise + 0.005) } })} />
+                  onDec={() => dispatch({ type: 'editStep', index: i, patch: { rise: round3(step.rise - 0.005) } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { rise: round3(step.rise + 0.005) } })}
+                  entry={entryOf('cm', step.rise, 0.05, 0.4, 0.005, (v) => dispatch({ type: 'editStep', index: i, patch: { rise: v } }))} />
                 {going === undefined
                   ? <Button testID={`stair-step-${i}-going-add`} size="sm" variant="secondary" onPress={() => dispatch({ type: 'editStep', index: i, patch: { going: d.treadDepth } })}>{name('going')}</Button>
                   : <Stepper id={`step-${i}-going`} name={name('going')} valueText={L('cm', { value: cmText(going) })} canDec={going > 0.15 + EPS} canInc={going < 0.6 - EPS}
-                    onDec={() => dispatch({ type: 'editStep', index: i, patch: { going: round3(going - 0.01) } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { going: round3(going + 0.01) } })} />}
+                    onDec={() => dispatch({ type: 'editStep', index: i, patch: { going: round3(going - 0.01) } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { going: round3(going + 0.01) } })}
+                    entry={entryOf('cm', going, 0.15, 0.6, 0.01, (v) => dispatch({ type: 'editStep', index: i, patch: { going: v } }))} />}
                 {last && going !== undefined && <Button testID={`stair-step-${i}-going-clear`} size="sm" variant="ghost" onPress={() => dispatch({ type: 'editStep', index: i, patch: { going: null } })}>{L('steps.noGoing')}</Button>}
                 {!last && <Stepper id={`step-${i}-flat`} name={name('flat')} valueText={flat > 0 ? L('cm', { value: cmText(flat) }) : L('steps.none')} canDec={flat > 0} canInc={flat < 10 - EPS}
-                  onDec={() => dispatch({ type: 'editStep', index: i, patch: { flatAfter: flat - 0.05 > 0.001 ? round3(flat - 0.05) : null } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { flatAfter: round3(flat + 0.05) } })} />}
+                  onDec={() => dispatch({ type: 'editStep', index: i, patch: { flatAfter: flat - 0.05 > 0.001 ? round3(flat - 0.05) : null } })} onInc={() => dispatch({ type: 'editStep', index: i, patch: { flatAfter: round3(flat + 0.05) } })}
+                  entry={entryOf('cm', flat, 0, 10, 0.05, (v) => dispatch({ type: 'editStep', index: i, patch: { flatAfter: v > 0.001 ? v : null } }))} />}
                 <Button testID={`stair-step-${i}-remove`} size="sm" variant="dangerOutline" disabled={d.steps!.length <= 1} accessibilityLabel={L('steps.remove', { n })} onPress={() => dispatch({ type: 'removeStep', index: i })}>{L('steps.remove', { n })}</Button>
               </View>;
             })}
@@ -619,7 +629,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPress={() => { void save(); }}>{L('save')}</Button>
         <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPress={requestClose}>{L('cancel')}</Button>
         {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
-      </ScrollView>
+      </Animated.ScrollView>
       {confirmDelete && <ConfirmDialog title={t('homes.stairs.deleteConfirm')} onConfirm={remove} onClose={() => setConfirmDelete(false)} />}
       {alignOf && <AlignDialog name={alignOf.room.name} others={alignOthers} busy={busy} onCancel={() => setAlign(null)} onConfirm={() => { void alignSpace(); }} />}
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}

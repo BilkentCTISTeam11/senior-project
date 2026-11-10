@@ -139,7 +139,9 @@ export function reanimatedMock() {
     if (typeof props.testID === 'string') animatedPropsLog.set(props.testID, props.animatedProps);
     return React.createElement(component as never, { ...props, ref });
   });
-  const Animated = { createAnimatedComponent, View };
+  const { ScrollView } = jest.requireActual<typeof ReactNative>('react-native');
+  // The real `Animated.ScrollView` takes the handler of `useAnimatedScrollHandler` as `onScroll`; here it is a plain ScrollView.
+  const Animated = { createAnimatedComponent, View, ScrollView };
   return {
     __esModule: true,
     default: Animated,
@@ -150,6 +152,9 @@ export function reanimatedMock() {
       ref.current ??= sharedValue(initial);
       return ref.current;
     },
+    /** P3-6j: the scroll handler gets the event's `nativeEvent` (as the UI-thread one does); a test calls it with `fireEvent.scroll`. */
+    useAnimatedScrollHandler: (handler: ((event: { contentOffset: { y: number } }) => void) | { onScroll?: (event: { contentOffset: { y: number } }) => void }) =>
+      (event: { nativeEvent: { contentOffset: { y: number } } }) => (typeof handler === 'function' ? handler(event.nativeEvent) : handler.onScroll?.(event.nativeEvent)),
     useAnimatedProps: <T,>(worklet: () => T) => worklet(),
     useAnimatedStyle: <T,>(worklet: () => T) => worklet(),
     withSpring: <T,>(target: T) => { animationLog.push({ kind: 'spring', target }); return target; },

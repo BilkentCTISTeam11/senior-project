@@ -3,7 +3,7 @@ import type { NormalizedStairParams } from '@keyif/scene-schema';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { spacing } from '../../theme';
-import { cardOf, Choice, EPS, round3, SectionBox, Stepper, SwitchRow } from './controls';
+import { cardOf, Choice, entryOf, EPS, round3, SectionBox, Stepper, SwitchRow, type StepperUnit } from './controls';
 import { Text } from 'react-native';
 import { colors, typography } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
@@ -25,9 +25,9 @@ export function KorkulukSection({ view, dispatch }: Props) {
   const anatomyType = view.type === 'STRAIGHT' || view.type === 'L' || view.type === 'U' ? view.type : null; // no diagram for the curved stairs
   // STRAIGHT has no well: the two sides are the left and the right one (inner = left, as the railings code reads it).
   const sideLabel = (s: 'inner' | 'outer') => (curved ? L(`korkuluk.${s}`) : view.type === 'STRAIGHT' ? L(`korkuluk.${s === 'inner' ? 'leftSide' : 'rightSide'}`) : L(`korkuluk.${s === 'inner' ? 'innerSide' : 'outerSide'}`));
-  const n = (id: string, name: string, text: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, help?: string) =>
+  const n = (id: string, name: string, text: string, min: number, max: number, value: number, step: number, set: (v: number) => StairEditorAction, help?: string, unit: StepperUnit = 'cm') =>
     <Stepper id={id} name={name} help={help} valueText={text} canDec={value > min + EPS} canInc={value < max - EPS}
-      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} />;
+      onDec={() => dispatch(set(round3(value - step)))} onInc={() => dispatch(set(round3(value + step)))} entry={entryOf(unit, value, min, max, step, (v) => dispatch(set(v)))} />;
   const side = (s: 'inner' | 'outer') => {
     const v = r[s];
     return <View key={s} testID={`stair-rail-${s}`} style={{ gap: spacing[2] }}>

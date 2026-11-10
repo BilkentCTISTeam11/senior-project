@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { adj, cardOf, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
+import { adj, cardOf, Check, cm, entryOf, Radios, Section, Stepper, type SectionProps } from './controls';
 import { RailingAnatomy, RailingOptionPicture, type RailingOptionKind } from './StairDiagrams';
 
 const pic = (kind: RailingOptionKind) => <RailingOptionPicture kind={kind} className="h-12 w-auto" />;
@@ -38,16 +38,19 @@ export function KorkulukSection({ d, v, request, disabled }: SectionProps) {
             {s.kind !== 'NONE' && (
               <>
                 <Stepper id={`rail-${side}-height`} label={e('railHeight')} value={s.height} display={cmv(s.height)} disabled={disabled} min={0.9} max={1.3}
-                  onDec={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, -1) })} onInc={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, 1) })} />
+                  onDec={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, -1) })} onInc={() => request({ type: 'setRailingSide', side, height: adj(s.height, 0.05, 1) })}
+                  entry={entryOf('cm', 0.9, 1.3, 0.05, (height) => request({ type: 'setRailingSide', side, height }))} />
                 <Stepper id={`rail-${side}-spacing`} label={e('railSpacing')} value={s.spacing} display={cmv(s.spacing)} disabled={disabled} min={0.08} max={0.15} help="railSpacing"
-                  onDec={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, -1) })} onInc={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, 1) })} />
+                  onDec={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, -1) })} onInc={() => request({ type: 'setRailingSide', side, spacing: adj(s.spacing, 0.01, 1) })}
+                  entry={entryOf('cm', 0.08, 0.15, 0.01, (spacing) => request({ type: 'setRailingSide', side, spacing }))} />
               </>
             )}
           </fieldset>
         );
       })}
       <Stepper id="edgeHeight" label={e('edgeHeight')} value={r.edgeHeight} display={cmv(r.edgeHeight)} disabled={disabled} min={1.1} max={1.3} help="edgeHeight"
-        onDec={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, -1) })} onInc={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, 1) })} />
+        onDec={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, -1) })} onInc={() => request({ type: 'setEdgeHeight', value: adj(r.edgeHeight, 0.05, 1) })}
+        entry={entryOf('cm', 1.1, 1.3, 0.05, (value) => request({ type: 'setEdgeHeight', value }))} />
       {!curved && (
         <>
           <div className="flex items-center gap-3 text-xs text-ink-500">{pic('WALL')}<span>{e('wallHandrailNote')}</span></div>

@@ -39,7 +39,7 @@ import { cn } from '../lib/cn';
 import { useHoldRepeat } from '../lib/useHoldRepeat';
 import { DollhouseBoundary } from './DollhouseBoundary';
 import { HomePlanSvg } from './HomePlanSvg';
-import { adj, cardOf, cm, Radios, Stepper } from './stairEditor/controls';
+import { adj, cardOf, cm, entryOf, Radios, Stepper } from './stairEditor/controls';
 import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
@@ -524,12 +524,15 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
 
               <div className="space-y-2" aria-label={t('homes.stairs.editor.measurements')} role="group">
                 {!radial && <Stepper id="width" label={t('homes.stairs.editor.width')} value={d.width} display={t('homes.stairs.editor.cm', { value: cm(d.width) })} invalid={invalidField('width')} help="width"
-                  onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })} />}
+                  onDec={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, -1) })} onInc={() => request({ type: 'setWidth', value: adj(d.width, STEP.width, 1) })}
+                  entry={entryOf('cm', 0.5, 3, STEP.width, (value) => request({ type: 'setWidth', value }))} />}
                 <Stepper id="riserCount" label={t('homes.stairs.editor.riserCount')} value={showSteps ? rows.length : d.riserCount} display={String(showSteps ? rows.length : d.riserCount)} disabled={showSteps} invalid={invalidField('riserCount')} help="riserCount"
-                  onDec={() => request({ type: 'setRiserCount', value: d.riserCount - STEP.riser })} onInc={() => request({ type: 'setRiserCount', value: d.riserCount + STEP.riser })} />
+                  onDec={() => request({ type: 'setRiserCount', value: d.riserCount - STEP.riser })} onInc={() => request({ type: 'setRiserCount', value: d.riserCount + STEP.riser })}
+                  entry={entryOf('count', 2, 40, STEP.riser, (value) => request({ type: 'setRiserCount', value }))} />
                 {!showSteps && !radial && (
                   <Stepper id="treadDepth" label={t('homes.stairs.editor.treadDepth')} value={d.treadDepth} display={t('homes.stairs.editor.cm', { value: cm(d.treadDepth) })} invalid={invalidField('treadDepth')} help="treadDepth"
-                    onDec={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, -1) })} onInc={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, 1) })} />
+                    onDec={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, -1) })} onInc={() => request({ type: 'setTreadDepth', value: adj(d.treadDepth, STEP.tread, 1) })}
+                    entry={entryOf('cm', 0.15, 0.5, STEP.tread, (value) => request({ type: 'setTreadDepth', value }))} />
                 )}
                 {d.type !== 'STRAIGHT' && !radial && (
                   <>
@@ -542,9 +545,11 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                       </span>
                     </div>
                     <Stepper id="flightSplit" label={t('homes.stairs.editor.flightSplit')} value={d.flightSplit ?? 1} display={String(d.flightSplit ?? 1)} invalid={invalidField('flightSplit')}
-                      onDec={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) - STEP.split })} onInc={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) + STEP.split })} />
+                      onDec={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) - STEP.split })} onInc={() => request({ type: 'setFlightSplit', value: (d.flightSplit ?? 1) + STEP.split })}
+                      entry={entryOf('count', 1, d.riserCount - 1, STEP.split, (value) => request({ type: 'setFlightSplit', value }))} />
                     <Stepper id="landingDepth" label={t('homes.stairs.editor.landingDepth')} value={d.landingDepth ?? d.width} display={t('homes.stairs.editor.cm', { value: cm(d.landingDepth ?? d.width) })} invalid={invalidField('landingDepth')}
-                      onDec={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, -1) })} onInc={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, 1) })} />
+                      onDec={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, -1) })} onInc={() => request({ type: 'setLandingDepth', value: adj(d.landingDepth ?? d.width, STEP.landing, 1) })}
+                      entry={entryOf('cm', 0.5, 3, STEP.landing, (value) => request({ type: 'setLandingDepth', value }))} />
                   </>
                 )}
                 {rise && rise.rise > 0 && (

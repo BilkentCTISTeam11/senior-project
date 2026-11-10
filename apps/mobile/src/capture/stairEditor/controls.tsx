@@ -1,9 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, radii, spacing, typography } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { Button } from '../../ui';
+import { announce } from '../../ui/announce';
+import { formatTyped, resolveTyped } from './typedValue';
 import { Drawing, type DrawingId } from './drawings';
 
 /** The picture card of a drawing id: `homes.stairs.editor.card.<id>.name` / `.hint` (same keys as the web). */
@@ -17,31 +19,94 @@ export const StairDisabledContext = createContext(false);
 export const EPS = 1e-9;
 export const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** `help` is a key under `homes.stairs.editor.help`: a "?" button shows its one-sentence explanation under the stepper. */
-export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, help }: {
-  id: string; name: string; valueText: string; canDec: boolean; canInc: boolean; onDec: () => void; onInc: () => void; help?: string;
+/** What a stepper needs to take a typed value (P3-6j): the value, its limits and step in the model unit, and the unit shown. */
+export type StepperUnit = 'cm' | 'deg' | 'count';
+export interface StepperEntry {
+  value: number; min: number; max: number; step: number;
+  /** `cm`: the model is in metres; `deg` and `count`: shown as they are. */
+  unit: StepperUnit;
+  /** The same handler the − / + buttons end up in, given the new value in the model unit. */
+  apply: (value: number) => void;
+}
+export const entryOf = (unit: StepperUnit, value: number, min: number, max: number, step: number, apply: (value: number) => void): StepperEntry => ({ unit, value, min, max, step, apply });
+
+const FIELD_HEIGHT = 44;
+const scaleOf = (unit: StepperUnit) => (unit === 'cm' ? 100 : 1);
+const shownOf = (value: number, unit: StepperUnit) => Number((value * scaleOf(unit)).toFixed(3));
+
+/**
+ * `help` is a key under `homes.stairs.editor.help`: a "?" button shows its one-sentence explanation under the stepper.
+ * `entry` (P3-6j): a tap on the value opens a numeric field; Turkish comma and dot both work, the value is rounded to the step,
+ * clamped to the limits (a line says which one applied) and applied through the same handler as the buttons.
+ */
+export function Stepper({ id, name, valueText, canDec, canInc, onDec, onInc, help, entry }: {
+  id: string; name: string; valueText: string; canDec: boolean; canInc: boolean; onDec: () => void; onInc: () => void; help?: string; entry?: StepperEntry;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const [limit, setLimit] = useState<string | null>(null);
+  const settled = useRef(true);
   const ro = useContext(StairDisabledContext);
   const dec = canDec && !ro, inc = canInc && !ro;
+  const comma = i18n.language === 'tr';
+  const unitText = (n: number, unit: StepperUnit) => {
+    const value = formatTyped(n, comma);
+    return unit === 'cm' ? t('homes.stairs.editor.cm', { value }) : unit === 'deg' ? t('homes.stairs.editor.degrees', { value }) : value;
+  };
+  const open = () => {
+    if (!entry || ro) return;
+    settled.current = false;
+    setLimit(null);
+    setText(formatTyped(shownOf(entry.value, entry.unit), comma));
+    setEditing(true);
+  };
+  /** Submit and blur apply the entry (once); an empty or unparsable one restores the previous value. */
+  const finish = () => {
+    if (settled.current || !entry) return;
+    settled.current = true;
+    setEditing(false);
+    const scale = scaleOf(entry.unit);
+    const result = resolveTyped(text, { min: shownOf(entry.min, entry.unit), max: shownOf(entry.max, entry.unit), step: shownOf(entry.step, entry.unit) });
+    if (!result.ok) { setLimit(null); return; }
+    if (result.limit) {
+      const bound = result.limit === 'min' ? shownOf(entry.min, entry.unit) : shownOf(entry.max, entry.unit);
+      const line = t(result.limit === 'min' ? 'homes.stairs.editor.limitMin' : 'homes.stairs.editor.limitMax', { value: unitText(bound, entry.unit), defaultValue: result.limit === 'min' ? 'En az {{value}}' : 'En çok {{value}}' });
+      setLimit(line);
+      announce(line);
+    } else setLimit(null);
+    const next = round3(result.value / scale);
+    if (Math.abs(next - entry.value) > EPS) entry.apply(next);
+  };
+  /** A button press cancels an open field (the buttons step from the stored value) and clears the limit line. */
+  const stepWith = (change: () => void) => () => { settled.current = true; setEditing(false); setLimit(null); change(); };
   return <View testID={`stair-stepper-${id}`} style={{ gap: spacing[1] }}>
   <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950] }}>{name}</Text>
-    <Button testID={`stair-${id}-dec`} size="sm" variant="secondary" disabled={!dec} accessibilityLabel={t('homes.stairs.editor.decrease', { name })} onPress={onDec}>−</Button>
-    <Text testID={`stair-${id}-value`} accessible accessibilityRole="adjustable" accessibilityLabel={name} accessibilityValue={{ text: valueText }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'increment' && inc) onInc();
-        if (event.nativeEvent.actionName === 'decrement' && dec) onDec();
-      }}
-      maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ minWidth: 64, textAlign: 'center', color: colors.ink[950], fontWeight: typography.weights.semibold }}>{valueText}</Text>
-    <Button testID={`stair-${id}-inc`} size="sm" variant="secondary" disabled={!inc} accessibilityLabel={t('homes.stairs.editor.increase', { name })} onPress={onInc}>+</Button>
+    <Button testID={`stair-${id}-dec`} size="sm" variant="secondary" disabled={!dec} accessibilityLabel={t('homes.stairs.editor.decrease', { name })} onPress={stepWith(onDec)}>−</Button>
+    {editing
+      ? <TextInput testID={`stair-${id}-input`} accessibilityLabel={name} accessibilityValue={{ text: valueText }} value={text} onChangeText={setText} keyboardType="decimal-pad" returnKeyType="done"
+        autoFocus selectTextOnFocus maxLength={8} onSubmitEditing={finish} onBlur={finish} maxFontSizeMultiplier={MAX_FONT_SCALE}
+        style={{ minWidth: 72, minHeight: FIELD_HEIGHT, textAlign: 'center', color: colors.ink[950], fontWeight: typography.weights.semibold, borderWidth: 2, borderColor: colors.copper[600], borderRadius: radii.md, backgroundColor: colors.white, paddingHorizontal: spacing[2] }} />
+      : <Pressable testID={`stair-${id}-value-press`} disabled={!entry || ro} accessible={false} onPress={open} style={{ minWidth: 64, minHeight: FIELD_HEIGHT, alignItems: 'center', justifyContent: 'center' }}>
+        <Text testID={`stair-${id}-value`} accessible accessibilityRole="adjustable" accessibilityLabel={name} accessibilityValue={{ text: valueText }}
+          accessibilityHint={entry && !ro ? t('homes.stairs.editor.typeHint', { defaultValue: 'Değeri yazmak için dokunun' }) : undefined}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'increment' && inc) stepWith(onInc)();
+            if (event.nativeEvent.actionName === 'decrement' && dec) stepWith(onDec)();
+          }}
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ minWidth: 64, textAlign: 'center', color: colors.ink[950], fontWeight: typography.weights.semibold }}>{valueText}</Text>
+      </Pressable>}
+    <Button testID={`stair-${id}-inc`} size="sm" variant="secondary" disabled={!inc} accessibilityLabel={t('homes.stairs.editor.increase', { name })} onPress={stepWith(onInc)}>+</Button>
     {!!help && <Pressable testID={`stair-help-${id}`} accessibilityRole="button" accessibilityLabel={t('homes.stairs.editor.helpLabel', { label: name })} accessibilityState={{ expanded: helpOpen }}
       hitSlop={0} onPress={() => setHelpOpen((v) => !v)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>?</Text>
     </Pressable>}
   </View>
+  {!!limit && <Text testID={`stair-${id}-limit`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
+    style={{ color: colors.ink[700], fontSize: typography.sizes[14], textAlign: 'right' }}>{limit}</Text>}
   {!!help && helpOpen && <Text testID={`stair-help-text-${id}`} accessibilityRole="text" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
     style={{ color: colors.ink[700], fontSize: typography.sizes[14], padding: spacing[2], borderRadius: radii.md, backgroundColor: colors.white }}>{t(`homes.stairs.editor.help.${help}`)}</Text>}
   </View>;

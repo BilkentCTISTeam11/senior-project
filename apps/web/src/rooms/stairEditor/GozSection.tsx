@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { adj, cardOf, Check, cm, Radios, Section, Stepper, type SectionProps } from './controls';
+import { adj, cardOf, Check, cm, entryOf, Radios, Section, Stepper, type SectionProps } from './controls';
 import { WellOptionPicture, type WellOptionMode } from './StairDiagrams';
 
 const pic = (mode: WellOptionMode) => <WellOptionPicture mode={mode} className="h-12 w-auto" />;
@@ -40,7 +40,8 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
             options={[{ value: 'SQUARE', label: e('SQUARE') }, { value: 'ROUND', label: e('ROUND') }]}
             onChange={(shape) => request({ type: 'setColumn', shape })} />
           <Stepper id="columnSize" label={e('columnSize')} value={col.size} display={cmv(col.size)} disabled={disabled} min={0.1} max={Math.min(0.4, Math.round(((d.flightGap ?? 0) - 0.001) * 1000) / 1000)}
-            onDec={() => request({ type: 'setColumn', size: adj(col.size, 0.01, -1) })} onInc={() => request({ type: 'setColumn', size: adj(col.size, 0.01, 1) })} />
+            onDec={() => request({ type: 'setColumn', size: adj(col.size, 0.01, -1) })} onInc={() => request({ type: 'setColumn', size: adj(col.size, 0.01, 1) })}
+            entry={entryOf('cm', 0.1, Math.min(0.4, Math.round(((d.flightGap ?? 0) - 0.001) * 1000) / 1000), 0.01, (size) => request({ type: 'setColumn', size }))} />
         </>
       )}
       {well.mode === 'INFILL' && inf && (
@@ -48,7 +49,8 @@ export function GozSection({ d, v, request, disabled: readOnly }: SectionProps) 
           {inf.kind === 'LOW_WALL' && (
             <>
               <Stepper id="infillHeight" label={e('infillHeight')} value={inf.height ?? 0.9} display={cmv(inf.height ?? 0.9)} disabled={disabled} min={0.3} max={1.2}
-                onDec={() => request({ type: 'setInfill', height: adj(inf.height ?? 0.9, 0.05, -1) })} onInc={() => request({ type: 'setInfill', height: adj(inf.height ?? 0.9, 0.05, 1) })} />
+                onDec={() => request({ type: 'setInfill', height: adj(inf.height ?? 0.9, 0.05, -1) })} onInc={() => request({ type: 'setInfill', height: adj(inf.height ?? 0.9, 0.05, 1) })}
+                entry={entryOf('cm', 0.3, 1.2, 0.05, (height) => request({ type: 'setInfill', height }))} />
               <Check id="infill-handrail" label={e('handrailOnTop')} checked={inf.handrailOnTop ?? false} disabled={disabled}
                 onChange={(handrailOnTop) => request({ type: 'setInfill', handrailOnTop })} />
             </>
