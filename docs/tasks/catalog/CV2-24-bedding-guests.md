@@ -1,6 +1,6 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B categories + soft-host rules, 66-C assets)
 
-Status: SPEC rev 1 (2026-11-10). Docs only, not yet architect-reviewed. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
+Status: SPEC rev 2 (2026-11-10): owner answers recorded in §0a; they override the options and recommendations elsewhere. Docs only, not yet architect-reviewed. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
 ClickUp: z8tj1hpghk (one tree) and z8tj1hpghp (seed and import). Owner request 2026-11-10 (via the editor window): like IKEA Kreativ, a bed
 carries separate bedding products that the user can select, replace or remove.
 Split: **66-A** editor UI ("Üzerindekiler" list, engine rules) belongs to the editor window and is NOT in this spec. **66-B** (categories and
@@ -14,6 +14,25 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
 3. The "Üzerindekiler" list is done by the editor window (66-A).
 4. A dressed bed can be added in one step as a **SET** through the existing bundle mechanism (price = sum of the parts). After it is placed,
    each part can be replaced.
+
+## 0a. Owner answers (2026-11-10, rev 2): decisions
+| # | Decision | Effect in this spec |
+|---|---|---|
+| S1 | The four leaves are **flat under `dekorasyon`, next to `kirlent`** (no group) | §2.1 as written; the `yatak-tekstili` alternative is dropped |
+| S2 | Undressed beds in **six sizes 90×190, 100×200, 120×200, 140×190, 160×200, 180×200**: 8 families × 6 = **48 beds** | §4.1 as written |
+| Q2 | `yorgan-nevresim` is **one product (duvet + cover) per mattress width** 90/100/120/140/160/180; `yatak-ortusu` follows the same per-width rule. **The editor auto-picks the fitting size** (E6 becomes a 66-A requirement) | §4.2: the per-width members are the plan (yorgan-nevresim 48, yatak-ortusu 24, bedding total 93); the sales-size fallback is dropped |
+| Q3 | **Yes**: `battaniye` also goes on `kanepe`, `moduler-kanepe`, `koltuk` and `berjer`; `cocuk-karyolasi` takes bedding | §3.1: the four sofa/armchair hosts are in the v2 file (v1 guests + `battaniye`, fraction unchanged) |
+| Q4 | **Tucked look in v1** (`drapeM` = 0, `bottom-centre` origin, no gate or engine change). The overhanging drape (E1/E2, `rest-plane` origin) is **round 2** | §4.2 and §4.5: no `rest-plane` rule in v1 |
+| Q5 | The owner sets the exact prices later; the §4.1 and §6 bands stay proposals | The price overlays are filled with the owner's figures before the freeze |
+
+**Dependency on CV2-22 (orchestrator agrees in principle; the CV2-22 author is told by the orchestrator, rev 2 in progress there):**
+- The four leaf rows are folded into CV2-22's frozen `catalog-cv222-tree-v1.json`. CV2-22's generator must accept SURFACE anchors and `dekorasyon` as an
+  existing-root parent, and its counts grow by 4 leaves, 4 rules and 4 gated slugs.
+- CV2-24 step 2 then adds only:
+  - the roles and canonical-leaf overlay rows (if CV2-22 does not generate them from the frozen file);
+  - the `textiles.throw` → `battaniye` mapping;
+  - the separate `catalog_soft_host_v2` migration, dated after CV2-22's M2.
+- If CV2-22 is not merged when 66-B must ship, use the standalone fallback in §2.2.
 
 ## 1. Verified facts (origin/main c4bd444f; file:line)
 
@@ -136,12 +155,16 @@ soft-host rules) and **66-C** (assets, import, sets) are here. Section 5 lists t
     "yatak":            { "from": { "guests": ["kirlent"], "seatFraction": 0.45 },
                           "to":   { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 } },
     "cocuk-karyolasi":  { "from": null,
-                          "to":   { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 } }
+                          "to":   { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 } },
+    "kanepe":           { "from": { "guests": ["kirlent"], "seatFraction": 0.5 },  "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 } },
+    "moduler-kanepe":   { "from": { "guests": ["kirlent"], "seatFraction": 0.5 },  "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 } },
+    "koltuk":           { "from": { "guests": ["kirlent"], "seatFraction": 0.5 },  "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 } },
+    "berjer":           { "from": { "guests": ["kirlent"], "seatFraction": 0.44 }, "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.44 } }
   }
 }
 ```
-- If the owner agrees to Q3 (a throw on sofas), add `kanepe`, `moduler-kanepe`, `koltuk` and `berjer` with `from` = their v1 value and `to` = v1 guests +
-  `battaniye`, with the fraction unchanged.
+- Owner Q3 (rev 2): a throw also goes on sofas and armchairs. The fractions are unchanged.
+- The B2 throw has to look right on a seat as well. The fit matrix (§4.6) adds one ABO `kanepe` and one ABO `koltuk`.
 - `ranza` and `besik` are excluded: a bunk bed has two decks with no single seat plane, and crib bedding (60×120) is a separate size class.
 - The seat fraction stays 0.45. Its meaning stays "the mattress top". Every bedding item rests on that plane (section 3.3).
 
@@ -405,7 +428,7 @@ Order: 0 → (1 ∥ 2 ∥ 3) → 4 (needs 3's bed builder) → 5 → 6 → 7 →
 - Re-categorising ABO decorative pillows.
 - Changes to dressed ABO beds.
 
-## 10. Owner questions (Turkish, with recommendations)
+## 10. Owner questions (Turkish, with recommendations): ANSWERED 2026-11-10, see §0a (S1 düz liste; S2/Q2 altı ölçü; Q3 evet; Q4 sıkıştırılmış görünüm; Q5 fiyatlar sonra)
 - **S1 — Kategori yeri.** Dört yeni kategori "Tekstil ve Dekor" altında, Kırlent'in yanında düz liste olsun (öneri). Alternatif: aynı kökte tek bir
   "Yatak Tekstili" grubu, dördü onun altında; mobilde tek çip olur ama alt kategoriler oradan seçilemez.
 - **S2 — Kaç çıplak yatak.** Öneri: 4 stil (bazalı kapitone, ahşap, metal, döşemeli) × 8 renk ailesi × 6 ölçü (90×190, 100×200, 120×200, 140×190,
