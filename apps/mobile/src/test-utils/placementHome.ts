@@ -9,7 +9,7 @@ export const rect = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
 const door = (id: string, wallIndex: number, offset: number) => ({ id, wallIndex, type: 'DOOR', width: 0.9, height: 2.05, sillHeight: 0, offset, swing: 'NONE' });
 
 export const space = (id: string, levelId: string, name: string, w: number, d: number, extra: Record<string, unknown> = {}, room: Record<string, unknown> = {}) => ({
-  id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true, scanPose: null,
+  id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true, captureManaged: true, scanPose: null,
   room: { id: `r-${id}`, name, invalid: false, ceilingHeight: 2.6, floorPolygon: rect(w, d), openings: [], structures: [], structureOpenings: [], ...room },
   ...extra,
 });

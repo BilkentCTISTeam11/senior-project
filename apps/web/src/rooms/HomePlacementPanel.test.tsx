@@ -905,6 +905,9 @@ it('the throttle timer is cleared when the panel unmounts mid-drag', async () =>
 // ---- "Kaymalari duzelt" (spec section 7) ------------------------------------------------------------------------------------
 
 const alignText = (id: string) => q(id)?.textContent ?? '';
+/** The proposal runs in a 0 ms timer after the press (so "Hesaplanıyor…" can paint): let it run. */
+const flushTimers = async () => { await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); }); };
+const runAlign = async (id: string) => { await click(q(id)); await flushTimers(); };
 const roomPose = (x: number) => ({ x, z: 0, rotationY: 0 });
 /** B only 5 cm from A (the band is 11 to 29 cm): the solver moves B right by about 6 cm; A, the larger-or-first room, stays. */
 const tightHome = () => makeHome({ bX: 4.05 });
@@ -913,7 +916,7 @@ it('Kaymalari duzelt turns the proposal into the draft in ONE undo step; Kaydet 
   const h = tightHome();
   await mount(h);
   expect(q('placement-align')).not.toBeNull();
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(api.save).not.toHaveBeenCalled();
   // This level only: the engine is asked for the level of the plan.
   expect(align.calls).toHaveLength(1);
@@ -931,7 +934,7 @@ it('Kaymalari duzelt turns the proposal into the draft in ONE undo step; Kaydet 
   expect((q('placement-undo') as HTMLButtonElement).disabled).toBe(true);
   expect(q('placement-align-summary')).toBeNull();
   // Again, then save: ONE put with only the moved room.
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   api.save.mockResolvedValue({ ...h, updatedAt: 'u2' });
   await click(saveButton());
   expect(api.save).toHaveBeenCalledTimes(1);
@@ -941,7 +944,7 @@ it('Kaymalari duzelt turns the proposal into the draft in ONE undo step; Kaydet 
 
 it('"Tüm ev" asks the engine for every level', async () => {
   await mount(tightHome());
-  await click(q('placement-align-all'));
+  await runAlign('placement-align-all');
   expect(align.calls).toHaveLength(1);
   expect(align.calls[0]![2]).not.toHaveProperty('levelIds');
   expect(alignText('placement-align-summary')).toContain('homes.placement.align.scopeHome');
@@ -955,7 +958,7 @@ it('a pinned room is passed in the options and never moves: the neighbour moves 
   await click(pin);
   expect(pin.getAttribute('aria-pressed')).toBe('true');
   expect(q('placement-pinned-note')).not.toBeNull();
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(align.calls[0]![2]).toMatchObject({ pinned: ['b'] });
   api.save.mockResolvedValue({ ...h, updatedAt: 'u2' });
   await click(saveButton());
@@ -965,7 +968,7 @@ it('a pinned room is passed in the options and never moves: the neighbour moves 
 
 it('with nothing to fix it says so and changes nothing', async () => {
   await mount(makeHome());
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(alignText('placement-align-none')).toBe('homes.placement.align.none');
   expect(saveButton().disabled).toBe(true);
   expect((q('placement-undo') as HTMLButtonElement).disabled).toBe(true);
@@ -975,12 +978,12 @@ it('with nothing to fix it says so and changes nothing', async () => {
 it('a big real proposal (over 15 cm) is highlighted, a small one is not', async () => {
   // B overlaps A by 6 cm: it has to move 17 cm.
   await mount(makeHome({ bX: 3.94 }));
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(q('placement-align-big-b')?.textContent).toBe('homes.placement.align.big');
   act(() => root?.unmount());
   host?.remove();
   await mount(tightHome());
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(q('placement-align-move-b')).not.toBeNull();
   expect(q('placement-align-big-b')).toBeNull();
 });
@@ -1002,12 +1005,14 @@ it('the summary: moves through the view angle, fixed rooms, before to after, eve
       { pairKey: 'a|c', spaceIds: ['a', 'c'], wallIndexes: null, d: null, reason: 'NESTED' },
       { pairKey: 'b:1|c:3', spaceIds: ['b', 'c'], wallIndexes: [1, 3], d: 0.01, reason: 'UNSOLVABLE' },
       { pairKey: 'door:c1', spaceIds: ['a', 'b'], wallIndexes: null, d: -0.034, reason: 'DOOR_OFFSET' },
+      { pairKey: 'a:0|c:2', spaceIds: ['a', 'c'], wallIndexes: [0, 2], d: 0.02, reason: 'BOTH_FIXED' },
+      { pairKey: 'b:0|c:2', spaceIds: ['b', 'c'], wallIndexes: [0, 2], d: 0.02, reason: 'LIMIT' },
     ],
     blocked: [{ spaceId: 'c', connectionId: 'st1' }],
   });
   // Turned half a circle: the screen's right is the home's left.
   await mount(h, Math.PI);
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   const b = alignText('placement-align-move-b');
   expect(b).toContain('homes.placement.moveLeft');
   expect(b).toContain('homes.placement.moveDown');
@@ -1028,12 +1033,103 @@ it('the summary: moves through the view angle, fixed rooms, before to after, eve
   expect(alignText('placement-align-residual-THICK')).toContain('"cm":31');
   expect(alignText('placement-align-residual-DOOR_OFFSET')).toContain('"cm":3}');
   expect(alignText('placement-align-blocked')).toContain('homes.placement.align.blocked');
+  // Both-fixed and limit have their own words, with the room names.
+  expect(alignText('placement-align-residual-BOTH_FIXED')).toContain('homes.placement.align.residualBothFixed{"a":"a","b":"c"}');
+  expect(alignText('placement-align-residual-LIMIT')).toContain('homes.placement.align.residualLimit{"a":"b","b":"c"}');
+  expect(alignText('placement-align-residual-DOOR_OFFSET')).toContain('homes.placement.align.residualDoor{"a":"a","b":"b","cm":3}');
 });
 
 it('a change after the proposal hides its summary', async () => {
   await mount(tightHome(), 0, 'b');
-  await click(q('placement-align'));
+  await runAlign('placement-align');
   expect(q('placement-align-summary')).not.toBeNull();
   await press('ArrowRight');
+  expect(q('placement-align-summary')).toBeNull();
+});
+
+/** The timers of the pending proposal, run by hand: the order of "paint Hesaplanıyor…" and "solve" does not depend on the machine. */
+const withFakeTimers = async (body: () => Promise<void>) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await body();
+  } finally {
+    vi.useRealTimers();
+  }
+};
+const runPendingTimers = async () => { await act(async () => { vi.advanceTimersByTime(5); }); };
+
+it('the proposal runs after the press, not in the click: "Hesaplanıyor…" shows first, the buttons and edits wait, then the summary', () => withFakeTimers(async () => {
+  await mount(tightHome(), 0, 'b');
+  await click(q('placement-align'));
+  expect(align.calls).toHaveLength(0);
+  expect(alignText('placement-align-computing')).toBe('homes.placement.align.computing');
+  for (const id of ['placement-align', 'placement-align-all', 'placement-undo', 'placement-rotate-left', 'placement-pin', 'placement-cancel', 'placement-save']) expect((q(id) as HTMLButtonElement).disabled, id).toBe(true);
+  // A second press while it waits does nothing; the arrow keys do not edit the draft either.
+  await click(q('placement-align'));
+  await press('ArrowRight');
+  expect(vi.getTimerCount()).toBe(1);
+  await runPendingTimers();
+  expect(align.calls).toHaveLength(1);
+  expect(q('placement-align-computing')).toBeNull();
+  expect(q('placement-align-summary')).not.toBeNull();
+  expect((q('placement-align') as HTMLButtonElement).disabled).toBe(false);
+  // The arrow key was ignored: the only move in the proposal is the solver's (B moves right by the 6 cm the gap lacked).
+  expect(alignText('placement-align-move-b')).toContain('homes.placement.moveRight');
+  expect(alignText('placement-align-move-b')).toContain('\\"cm\\":6');
+}));
+
+it('unmounting while the proposal is pending clears the timer: it never runs', () => withFakeTimers(async () => {
+  await mount(tightHome(), 0, 'b');
+  await click(q('placement-align'));
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => root?.unmount());
+  root = undefined;
+  expect(vi.getTimerCount()).toBe(0);
+  vi.advanceTimersByTime(50);
+  expect(align.calls).toHaveLength(0);
+}));
+
+it('a plan that changes under the pending proposal cancels it and says so', () => withFakeTimers(async () => {
+  const h = tightHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-align'));
+  // Another version of the plan arrives before the timer runs: the proposal was for the old one.
+  await rerender({ ...h, updatedAt: 'u2' } as HomeDetail);
+  await runPendingTimers();
+  expect(align.calls).toHaveLength(0);
+  expect(q('placement-align-computing')).toBeNull();
+  expect(q('placement-align-summary')).toBeNull();
+  expect(q('placement-notice')?.textContent).toBe('homes.placement.align.cancelled');
+  // With a draft, the reload tells its own story and the cancellation does not overwrite it.
+  await press('ArrowRight');
+  await click(q('placement-align'));
+  await rerender({ ...h, updatedAt: 'u3' } as HomeDetail);
+  await runPendingTimers();
+  expect(align.calls).toHaveLength(0);
+  expect(q('placement-notice')?.textContent).toContain('homes.placement.reloaded');
+}));
+
+it('"Tüm ev" is offered only when two floors have rooms', async () => {
+  await mount(tightHome());
+  expect(q('placement-align-all')).not.toBeNull();
+  act(() => root?.unmount());
+  host?.remove();
+  const oneFloor = { ...tightHome(), spaces: tightHome().spaces.filter((s) => s.levelId === 'l0') } as HomeDetail;
+  await mount(oneFloor);
+  expect(q('placement-align')).not.toBeNull();
+  expect(q('placement-align-all')).toBeNull();
+});
+
+it('a saved layout clears the pins', async () => {
+  const h = tightHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-pin'));
+  expect(q('placement-pin')?.getAttribute('aria-pressed')).toBe('true');
+  await runAlign('placement-align');
+  api.save.mockResolvedValue({ ...h, updatedAt: 'u2' });
+  await click(saveButton());
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalled();
+  expect(q('placement-pin')?.getAttribute('aria-pressed')).toBe('false');
   expect(q('placement-align-summary')).toBeNull();
 });

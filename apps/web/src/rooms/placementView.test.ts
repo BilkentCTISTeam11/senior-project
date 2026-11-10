@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { homePlan, placementPivot, placementToHome, rotatePlanPoint, sharedWalls, type PlacementPose } from '@keyif/scene-engine';
+import { ALIGN_BIG_MOVE_M, ALIGN_BIG_TURN_DEG, homePlan, placementPivot, placementToHome, rotatePlanPoint, sharedWalls, type PlacementAlignResidual, type PlacementAlignResidualReason, type PlacementPose } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { fit } from './HomePlanSvg';
 import type { HomeDetail } from './homes.api';
 import { pruneDraft } from './HomePlacementPanel';
 import {
+  ALIGN_RESIDUAL_KEY,
+  alignMoveView,
+  alignResidualLines,
   displayPose,
   frozenStripPlan,
   ghostLevelId,
@@ -217,5 +220,42 @@ describe('normaliseRotation', () => {
     expect(normaliseRotation(Math.PI)).toBe(Math.PI);
     expect(normaliseRotation(-Math.PI)).toBe(Math.PI);
     expect(normaliseRotation(2 * Math.PI)).toBe(0);
+  });
+});
+
+describe('"Kaymalari duzelt" helpers', () => {
+  const residual = (reason: PlacementAlignResidualReason, d: number | null, a = 'a', b = 'b', pairKey = `${a}:1|${b}:3`): PlacementAlignResidual => ({ pairKey, spaceIds: [a, b], wallIndexes: d === null ? null : [1, 3], d, reason });
+
+  it('the big-move flag uses the engine thresholds (15 cm at the centroid, 1 degree)', () => {
+    expect(alignMoveView({ spaceId: 'x', dx: ALIGN_BIG_MOVE_M, dz: 0, dRotationDeg: 0 }, 0).big).toBe(false);
+    expect(alignMoveView({ spaceId: 'x', dx: ALIGN_BIG_MOVE_M + 0.001, dz: 0, dRotationDeg: 0 }, 0).big).toBe(true);
+    expect(alignMoveView({ spaceId: 'x', dx: 0, dz: 0, dRotationDeg: ALIGN_BIG_TURN_DEG }, 0).big).toBe(false);
+    expect(alignMoveView({ spaceId: 'x', dx: 0, dz: 0, dRotationDeg: -ALIGN_BIG_TURN_DEG - 0.01 }, 0).big).toBe(true);
+  });
+
+  it('every residual reason has its own text key', () => {
+    const reasons: PlacementAlignResidualReason[] = ['NESTED', 'THICK', 'UNSOLVABLE', 'BOTH_FIXED', 'LIMIT', 'DOOR_OFFSET'];
+    expect(Object.keys(ALIGN_RESIDUAL_KEY).sort()).toEqual([...reasons].sort());
+    expect(new Set(Object.values(ALIGN_RESIDUAL_KEY)).size).toBe(reasons.length);
+    expect(ALIGN_RESIDUAL_KEY.BOTH_FIXED).toBe('residualBothFixed');
+    expect(ALIGN_RESIDUAL_KEY.LIMIT).toBe('residualLimit');
+  });
+
+  it('residual lines: one per room pair and reason; cm only for a gap and a door offset (at least 1)', () => {
+    const lines = alignResidualLines([
+      residual('THICK', 0.314),
+      residual('THICK', 0.32, 'a', 'b', 'a:2|b:0'),
+      residual('DOOR_OFFSET', -0.004, 'a', 'b', 'door:k'),
+      residual('BOTH_FIXED', -0.02),
+      residual('LIMIT', -0.3, 'b', 'c', 'b:1|c:3'),
+      residual('UNSOLVABLE', -0.2, 'b', 'c', 'b:2|c:0'),
+    ]);
+    expect(lines).toEqual([
+      { reason: 'THICK', spaceIds: ['a', 'b'], cm: 31 },
+      { reason: 'DOOR_OFFSET', spaceIds: ['a', 'b'], cm: 1 },
+      { reason: 'BOTH_FIXED', spaceIds: ['a', 'b'], cm: null },
+      { reason: 'LIMIT', spaceIds: ['b', 'c'], cm: null },
+      { reason: 'UNSOLVABLE', spaceIds: ['b', 'c'], cm: null },
+    ]);
   });
 });

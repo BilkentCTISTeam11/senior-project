@@ -40,6 +40,21 @@ const poseAfter = (input: PlacementAlignInput, draft: PlacementDraft, id: string
 };
 const bodiesOf = (input: PlacementAlignInput, draft: PlacementDraft) => sharedWalls(applyPlacementDraft(input, draft));
 
+/** Rooms of 3 x 3 m on a grid of `cols` columns with 3 to 9 cm scan gaps that vary along each row and column, plus small offsets. */
+function scanGrid(levelId: string, n: number, cols: number, tag: string): PlacementAlignSpace[] {
+  const gx = (k: number) => 0.03 + 0.012 * ((k * 7) % 5);
+  const gz = (k: number) => 0.04 + 0.01 * ((k * 3) % 4);
+  const out: PlacementAlignSpace[] = [];
+  for (let i = 0; i < n; i++) {
+    const col = i % cols, row = Math.floor(i / cols);
+    let x = col * 3, z = row * 3;
+    for (let k = 0; k < col; k++) x += gx(k);
+    for (let k = 0; k < row; k++) z += gz(k);
+    out.push(space(`${tag}${String(i).padStart(3, '0')}`, { levelId, x: x + 0.01 * ((row * 5) % 3), z: z + 0.01 * ((col * 5) % 3), room: { floorPolygon: rect(3, 3) } }));
+  }
+  return out;
+}
+
 // ───────────────────────── a rounded, nameless copy of the ground floor of a scanned home ─────────────────────────
 
 /**
@@ -94,8 +109,8 @@ describe('proposeAlignment: the scanned ground floor', () => {
     }
   });
 
-  it('keeps the living room (largest) and the hand-placed stair hall where they are', () => {
-    expect(result.fixedSpaceIds).toEqual(['c', 'd']);
+  it('anchors only the living room (largest); the hand-placed stair hall may move but costs 25 times more, so it stays', () => {
+    expect(result.fixedSpaceIds).toEqual(['c']);
     expect(result.draft['c']).toBeUndefined();
     expect(result.draft['d']).toBeUndefined();
     expect(result.moves.map((m) => m.spaceId)).toEqual(['a', 'b', 'e', 'f']);
@@ -145,10 +160,13 @@ describe('proposeAlignment: the scanned ground floor', () => {
     const settled = proposeAlignment(applyPlacementDraft(input, result.draft));
     expect(settled.moves.filter((m) => Math.hypot(m.dx, m.dz) > 0.001 || Math.abs(m.dRotationDeg) > 0.01)).toEqual([]);
     expect(settled.after).toEqual(result.after);
-    // Handing the proposal back as the user's draft fixes those rooms: a second press is a no-op.
+    // Handing the proposal back as the user's draft does NOT fix those rooms (only the anchor and pinned rooms are fixed): they carry
+    // the heavy weight, the second press re-solves around them and, with nothing left to fix, moves nothing.
     const again = proposeAlignment(input, result.draft);
+    expect(again.fixedSpaceIds).toEqual(['c']);
     expect(again.moves).toEqual([]);
     expect(again.draft).toEqual(result.draft);
+    expect(again.residual.map((r) => [r.reason, r.pairKey])).toEqual(result.residual.map((r) => [r.reason, r.pairKey]));
   });
 
   it('reports the shift of each moved room at its centroid, in the plan frame', () => {
@@ -196,14 +214,82 @@ describe('proposeAlignment: pairs and rules', () => {
     expect(r.moves[0]!.dx).toBeCloseTo(-0.16, 3);
   });
 
-  it('keeps the draft rooms where the user put them and then no longer anchors the largest room', () => {
+  it('does not fix a draft room: the anchor (the larger room) stays and the draft room moves when the wall needs it', () => {
     const b = space('b', { x: 4.03, room: { floorPolygon: rect(3, 3) } });
     const draft = { b: { x: 4.03, z: 0, rotationY: 0 } };
     const r = proposeAlignment(home([a, b]), draft);
+    expect(r.fixedSpaceIds).toEqual(['a']);
+    expect(r.moves.map((m) => m.spaceId)).toEqual(['b']);
+    expect(r.moves[0]!.dx).toBeCloseTo(0.08, 3);
+    expect(r.draft['b']!.x).toBeCloseTo(4.11, 3);
+    expect(r.draft['a']).toBeUndefined();
+  });
+
+  it('a pinned draft room is fixed (and no room is the anchor of its level): the other room moves', () => {
+    const b = space('b', { x: 4.03, room: { floorPolygon: rect(3, 3) } });
+    const draft = { b: { x: 4.03, z: 0, rotationY: 0 } };
+    const r = proposeAlignment(home([a, b]), draft, { pinned: ['b'] });
     expect(r.fixedSpaceIds).toEqual(['b']);
     expect(r.moves.map((m) => m.spaceId)).toEqual(['a']);
     expect(r.draft['b']).toEqual(draft.b);
     expect(r.draft['a']!.x).toBeCloseTo(-0.08, 3);
+  });
+
+  it('moves a hand-placed room (captureManaged false) 25 times less than a free one, but still moves it', () => {
+    const big = space('big', { room: { floorPolygon: rect(8, 6) }, x: 0, z: 20 });
+    const b = space('b', { x: 4.03, room: { floorPolygon: rect(3, 3) } });
+    const hand = space('b', { x: 4.03, captureManaged: false, room: { floorPolygon: rect(3, 3) } });
+    const even = proposeAlignment(home([a, b, big]));
+    const weighted = proposeAlignment(home([a, hand, big]));
+    expect(even.fixedSpaceIds).toEqual(['big']);
+    expect(weighted.fixedSpaceIds).toEqual(['big']);
+    expect(Math.abs(even.moves.find((m) => m.spaceId === 'b')!.dx)).toBeCloseTo(0.04, 3);
+    expect(Math.abs(weighted.moves.find((m) => m.spaceId === 'b')!.dx)).toBeCloseTo(0.08 / 26, 3);
+    expect(Math.abs(weighted.moves.find((m) => m.spaceId === 'a')!.dx)).toBeCloseTo((0.08 * 25) / 26, 3);
+    // The same with the room in the draft.
+    const inDraft = proposeAlignment(home([a, b, big]), { b: { x: 4.03, z: 0, rotationY: 0 } });
+    expect(Math.abs(inDraft.moves.find((m) => m.spaceId === 'b')!.dx)).toBeCloseTo(0.08 / 26, 3);
+  });
+
+  it('pressing again after dragging a room into its neighbour solves the crossing around the drag', () => {
+    // The anchor a (6 x 4) with b and c to its right, 3 cm gaps.
+    const anchor = space('a', { room: { floorPolygon: rect(6, 4) } });
+    const b = space('b', { x: 6.03, room: { floorPolygon: rect(3, 4) } });
+    const c = space('c', { x: 9.06, room: { floorPolygon: rect(3, 4) } });
+    const input = home([anchor, b, c]);
+    const first = proposeAlignment(input);
+    expect(first.fixedSpaceIds).toEqual(['a']);
+    expect(first.after.crossings).toBe(0);
+    expect(first.residual).toEqual([]);
+    // The user drags c 20 cm into b (a crossing of b and c) on top of the proposal.
+    const dragged: PlacementDraft = { ...first.draft, c: { ...first.draft['c']!, x: first.draft['c']!.x - 0.2 } };
+    const crossing = (draft: PlacementDraft) => sharedWalls(applyPlacementDraft(input, draft)).notes.filter((n) => n.kind === 'CROSSING');
+    expect(crossing(dragged).map((n) => [n.a.spaceId, n.b.spaceId].sort())).toEqual([['b', 'c']]);
+    const again = proposeAlignment(input, dragged);
+    expect(again.fixedSpaceIds).toEqual(['a']);
+    expect(again.moves.length).toBeGreaterThan(0);
+    expect(again.after.crossings).toBe(0);
+    expect(again.residual).toEqual([]);
+    expect(crossing(again.draft)).toEqual([]);
+    const sw = bodiesOf(input, again.draft);
+    expect(sw.bodies).toHaveLength(2);
+    for (const body of sw.bodies) {
+      expect(body.thickness).toBeGreaterThanOrEqual(0.1);
+      expect(body.thickness).toBeLessThanOrEqual(0.3);
+    }
+    // The anchor did not move and the proposal is a draft of finite poses.
+    expect(again.draft['a']).toBeUndefined();
+  });
+
+  it('drops draft entries with a non-finite number (they are not poses): the room is then solved like any other', () => {
+    const b = space('b', { x: 4.03, room: { floorPolygon: rect(3, 3) } });
+    const draft = { b: { x: Number.NaN, z: 0, rotationY: 0 }, c: { x: 1, z: Number.POSITIVE_INFINITY, rotationY: 0 }, d: { x: 1, z: 1, rotationY: Number.NaN } };
+    const r = proposeAlignment(home([a, b]), draft);
+    expect(r.moves.map((m) => m.spaceId)).toEqual(['b']);
+    expect(Object.keys(r.draft)).toEqual(['b']);
+    expect(Number.isFinite(r.draft['b']!.x)).toBe(true);
+    // Nothing moves: the returned draft is the finite part of the input draft.
+    expect(proposeAlignment(home([a]), draft).draft).toEqual({});
   });
 
   it('moves two free rooms by half each when neither is the anchor', () => {
@@ -229,11 +315,34 @@ describe('proposeAlignment: pairs and rules', () => {
     expect(Math.abs(r.moves.find((m) => m.spaceId === 'b')!.dRotationDeg)).toBeLessThanOrEqual(3 + 1e-9);
   });
 
-  it('a pair that would need more than the rotation limit is left as UNSOLVABLE (the nearest allowed turn is not offered as a fix)', () => {
-    // A 4.5 degree skew over 3 m cannot be removed with 3 degrees of turn for the free room alone while the anchor is fixed.
+  it('a pair that would need more than the rotation limit is left as LIMIT (the nearest allowed turn is not offered as a fix)', () => {
+    // A 4.5 degree skew over 3 m cannot be removed with 1 degree of turn for the free room alone while the anchor is fixed.
     const b = space('b', { x: 4.1, rotationY: deg(4.5), room: { floorPolygon: rect(3, 3) } });
     const r = proposeAlignment(home([a, b]), {}, { maxRotationDeg: 1 });
-    expect(r.residual.some((x) => x.reason === 'UNSOLVABLE')).toBe(true);
+    expect(r.residual.map((x) => x.reason)).toEqual(['LIMIT']);
+    expect(r.residual[0]!.pairKey).toBe('a:1|b:3');
+  });
+
+  it('two pinned rooms (or a pinned room and the anchor of another level) that are too close are BOTH_FIXED: nothing moves', () => {
+    const b = space('b', { x: 4.03, room: { floorPolygon: rect(3, 3) } });
+    const r = proposeAlignment(home([a, b]), {}, { pinned: ['a', 'b'] });
+    expect(r.moves).toEqual([]);
+    expect(r.fixedSpaceIds).toEqual(['a', 'b']);
+    expect(r.residual).toHaveLength(1);
+    expect(r.residual[0]).toMatchObject({ reason: 'BOTH_FIXED', pairKey: 'a:1|b:3', spaceIds: ['a', 'b'] });
+    // Only one pinned: the other is free, so it is not BOTH_FIXED (it moves instead).
+    expect(proposeAlignment(home([a, b]), {}, { pinned: ['a'] }).residual).toEqual([]);
+  });
+
+  it('a pair squeezed between two pinned rooms is UNSOLVABLE (a conflict), not a limit and not both-fixed', () => {
+    // pinned p (left) and q (right) leave a 6.2 m span for two 3 m rooms and three gaps of at least 0.11 m: it cannot hold.
+    const p = space('p', { room: { floorPolygon: rect(3, 3) } });
+    const m = space('m', { x: 3.04, room: { floorPolygon: rect(3, 3) } });
+    const n = space('n', { x: 6.08, room: { floorPolygon: rect(3, 3) } });
+    const q = space('q', { x: 9.12, room: { floorPolygon: rect(3, 3) } });
+    const r = proposeAlignment(home([p, m, n, q]), {}, { pinned: ['p', 'q'] });
+    expect(r.residual.length).toBeGreaterThan(0);
+    for (const x of r.residual) expect(x.reason).toBe('UNSOLVABLE');
   });
 
   it('ignores rooms on other levels and honours `levelIds`', () => {
@@ -279,13 +388,7 @@ describe('proposeAlignment: pairs and rules', () => {
   });
 
   it('is fast: thirty rooms on one level', () => {
-    const rooms: PlacementAlignSpace[] = [];
-    for (let i = 0; i < 30; i++) {
-      const col = i % 6, row = Math.floor(i / 6);
-      // 3 x 3 m rooms on a grid with 3 to 9 cm scan gaps and small offsets.
-      rooms.push(space(`r${String(i).padStart(2, '0')}`, { x: col * (3 + 0.03 + 0.012 * ((i * 7) % 5)), z: row * (3 + 0.04 + 0.01 * ((i * 3) % 4)) + 0.01 * ((i * 5) % 3), room: { floorPolygon: rect(3, 3) } }));
-    }
-    const input = home(rooms);
+    const input = home(scanGrid('L0', 30, 6, 'r'));
     const t0 = performance.now();
     const r = proposeAlignment(input);
     const ms = performance.now() - t0;
@@ -294,6 +397,61 @@ describe('proposeAlignment: pairs and rules', () => {
     expect(r.after.flagged).toBe(0);
     expect(ms).toBeLessThan(1500); // measured 8 to 27 ms on a loaded laptop; the spec asks for 150 ms on a desktop, so only a loose bound here
     expect(r.residual).toEqual([]);
+  });
+});
+
+// ───────────────────────── cost ─────────────────────────
+
+describe('proposeAlignment: cost', () => {
+  const manyLevels = Array.from({ length: 8 }, (_, i) => ({ id: `L${i}`, sortOrder: i, elevation: i * 2.8 }));
+
+  it('8 levels of 25 rooms with a third of them pinned: solved per component, nothing left but the pinned pairs', () => {
+    const spaces = manyLevels.flatMap((l) => scanGrid(l.id, 25, 5, l.id));
+    // The first 8 rooms of every level (rows 0 and 1 of the grid) are pinned; the rest can all be pushed away from them.
+    const pinned = spaces.filter((_, i) => i % 25 < 8).map((s) => s.id);
+    const input: PlacementAlignInput = { levels: manyLevels, spaces, connections: [] };
+    proposeAlignment(input, {}, { pinned }); // warm-up
+    const t0 = performance.now();
+    const r = proposeAlignment(input, {}, { pinned });
+    const ms = performance.now() - t0;
+    // Spec: under 300 ms on this machine (measured 20 to 40 ms); a generous ceiling here.
+    expect(ms).toBeLessThan(600);
+    expect(r.moves.length).toBe(spaces.length - pinned.length);
+    expect(r.fixedSpaceIds).toEqual([...pinned].sort());
+    // What stays are the pinned rooms' own pairs (both ends fixed); every free room is in the band.
+    expect(r.residual.length).toBeGreaterThan(0);
+    for (const x of r.residual) {
+      expect(x.reason).toBe('BOTH_FIXED');
+      expect(pinned).toContain(x.spaceIds[0]);
+      expect(pinned).toContain(x.spaceIds[1]);
+    }
+    // The order of the rooms and connections in the input does not change the answer (components are solved by smallest room id).
+    expect(proposeAlignment({ ...input, spaces: [...spaces].reverse() }, {}, { pinned })).toEqual(r);
+  });
+
+  it('200 rooms on one level (one big component): in the band, nothing left over', () => {
+    const input = home(scanGrid('L0', 200, 14, 'b'));
+    proposeAlignment(input); // warm-up
+    const t0 = performance.now();
+    const r = proposeAlignment(input);
+    const ms = performance.now() - t0;
+    // Spec: under 600 ms on this machine (measured 150 to 220 ms); a generous ceiling here.
+    expect(ms).toBeLessThan(1500);
+    expect(r.moves.length).toBe(199);
+    expect(r.fixedSpaceIds).toEqual(['b000']);
+    expect(r.residual).toEqual([]);
+    expect(r.after).toEqual({ crossings: 0, flagged: 0, overlaps: 0 });
+  });
+
+  it('a one-level home full of conflicts stops giving up groups one at a time and ends in bounded time', () => {
+    const input = home(scanGrid('L0', 200, 14, 'b'));
+    const pinned = input.spaces.filter((_, i) => i % 7 === 3).map((s) => s.id);
+    const t0 = performance.now();
+    const r = proposeAlignment(input, {}, { pinned });
+    const ms = performance.now() - t0;
+    expect(ms).toBeLessThan(3000); // measured 300 to 400 ms: the work budget of a component, not the number of conflicts, bounds it
+    expect(r.residual.length).toBeGreaterThan(0);
+    for (const x of r.residual) expect(['BOTH_FIXED', 'UNSOLVABLE', 'LIMIT', 'NESTED']).toContain(x.reason);
   });
 });
 
@@ -333,7 +491,8 @@ describe('proposeAlignment: stairs ride their lower space', () => {
     expect(r.blocked).toEqual([{ spaceId: 'b', connectionId: 'sb' }]);
     expect(r.moves.find((m) => m.spaceId === 'b')).toBeUndefined();
     expect(r.draft['b']).toBeUndefined();
-    expect(r.residual.some((x) => x.reason === 'UNSOLVABLE')).toBe(true);
+    // b is held back, so a pair that it still needs to move for has two fixed rooms (pinned a, held-back b).
+    expect(r.residual.map((x) => x.reason)).toEqual(['BOTH_FIXED']);
     // Without the other stair the same move is fine.
     expect(proposeAlignment(home([a, b, far, upB, upFar], [own])).blocked).toEqual([]);
   });

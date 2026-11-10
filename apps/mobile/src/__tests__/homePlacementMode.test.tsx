@@ -726,17 +726,26 @@ describe('Kaymaları düzelt', () => {
     expect(body.spaces[0]!.id).toBe('s-b');
     expect(body.spaces[0]!.x).toBeCloseTo(4.11, 3);
   });
-  it('a small move carries no "large proposal" mark; moving again finds nothing to do', async () => {
-    const screen = await enter(crossing(4.0));
+  it('a small move carries no "large proposal" mark; pressing again finds nothing, and after a nudge it solves around the nudge', async () => {
+    const home4 = crossing(4.0);
+    const screen = await enter(home4);
     await run(screen);
     expect(screen.getByText('Mutfak: 11 cm right')).toBeTruthy();
     expect(screen.queryByTestId('placement-align-big-s-b')).toBeNull();
-    // A second press: the moved room is now the user's draft, nothing is left to correct.
+    // A second press: the walls are in the band, nothing is left to correct.
     await fireEvent.press(screen.getByTestId('placement-align-level'));
     await waitFor(() => expect(screen.getByTestId('placement-align-empty')).toBeTruthy());
     expect(screen.getByTestId('placement-align-empty').props.children).toBe('No shift to correct was found');
-    await fireEvent.press(screen.getByTestId('placement-undo'));
-    expect(screen.getByTestId('placement-undo').props.accessibilityState.disabled).toBe(true); // the first proposal was the only step
+    // The user tweaks the moved room (3 cm back toward Salon: the gap is too narrow again). The room is NOT frozen by having been moved:
+    // the next press solves around the tweak (Salon is the anchor) and puts the room back into the band.
+    await tap([5.5, 1.5], 'l1', home4);
+    for (let i = 0; i < 3; i++) await fireEvent.press(screen.getByTestId('placement-nudge-left'));
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+    await run(screen);
+    expect(screen.getByText('Mutfak: 3 cm right')).toBeTruthy();
+    expect(screen.getByTestId('placement-align-fixed').props.children).toBe('Stayed in place: Salon');
+    await tap([5.5, 1.5], 'l1', home4);
+    expect(screen.getByTestId('placement-shift').props.children).toBe('Shift: 11 cm right');
   });
   it('says "No shift to correct was found" and makes no undo step when the walls are already in the band', async () => {
     const screen = await enter();
@@ -801,6 +810,8 @@ describe('Kaymaları düzelt', () => {
         { pairKey: 's-a:1|s-b:3', spaceIds: ['s-a', 's-b'], wallIndexes: [1, 3], d: -0.02, reason: 'UNSOLVABLE' },
         { pairKey: 's-a:2|s-u:0', spaceIds: ['s-a', 's-u'], wallIndexes: [2, 0], d: 0.345, reason: 'THICK' },
         { pairKey: 'door:c-ab', spaceIds: ['s-a', 's-b'], wallIndexes: null, d: 0.034, reason: 'DOOR_OFFSET' },
+        { pairKey: 's-a:0|s-u:2', spaceIds: ['s-a', 's-u'], wallIndexes: [0, 2], d: 0.02, reason: 'BOTH_FIXED' },
+        { pairKey: 's-b:0|s-u:2', spaceIds: ['s-b', 's-u'], wallIndexes: [0, 2], d: 0.02, reason: 'LIMIT' },
       ],
       blocked: [{ spaceId: 's-u', connectionId: 'c-x' }],
     } as unknown as ReturnType<typeof proposeAlignment>);
@@ -810,12 +821,14 @@ describe('Kaymaları düzelt', () => {
     expect(summary.moves.map((m) => m.text)).toEqual(['Mutfak: 6 cm sağa, 9 cm yukarı · 0,1° döndü', 'Salon: 16 cm sağa', 'Yatak: 1,5° döndü']);
     expect(summary.moves.map((m) => m.big)).toEqual([false, true, true]);
     expect(summary.fixedText).toBe('Yerinde kalan: Salon, Yatak');
-    expect(summary.counts.map((c) => c.text)).toEqual(['İç içe geçme 6 → 1']);
+    expect(summary.counts.map((c) => c.text)).toEqual(['Çakışan duvar 6 → 1']);
     expect(summary.residual.map((r) => r.text)).toEqual([
       'Salon ile Mutfak iç içe taranmış: oda düzenleyicide düzeltin',
       'Salon ile Mutfak arasındaki çakışma kaydırmayla düzelmiyor (oda şekli)',
       'Salon ile Yatak arası 35 cm: kalın duvar ya da boşluk olabilir',
-      'kapı 3 cm kayık kaldı',
+      'Salon ile Mutfak arasındaki kapı 3 cm kayık kaldı',
+      'Salon ile Yatak sabit olduğu için aradaki çakışma kalıyor',
+      'Mutfak ile Yatak için gereken kayma sınırı aşıyor',
       'Yatak merdiven çakışacağı için kaydırılmadı',
     ]);
   });
@@ -833,6 +846,46 @@ describe('Kaymaları düzelt', () => {
     expect(result.current.panel!.align.computing).toBe(true);
     await waitFor(() => expect(result.current.panel!.align.summary).not.toBeNull());
     expect(proposeSpy()).toHaveBeenCalledTimes(1);
+  });
+  it('leaving the mode or the screen while a proposal is pending: it never runs and nothing is said', async () => {
+    const { result, unmount } = await hookCards(0);
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    expect(result.current.panel!.align.computing).toBe(true);
+    await act(() => { result.current.discard(); });
+    await sleep(120);
+    expect(proposeSpy()).not.toHaveBeenCalled();
+    expect(toast.show).not.toHaveBeenCalled();
+    expect(result.current.panel).toBeNull();
+    await act(() => { result.current.enter('l1'); });
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await unmount();
+    await sleep(120);
+    expect(proposeSpy()).not.toHaveBeenCalled();
+    expect(toast.show).not.toHaveBeenCalled();
+  });
+  it('a proposal whose floor changed while it waited is cancelled and the user is told', async () => {
+    const { result } = await hookCards(0, crossing(3.9, true));
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await act(() => { result.current.panel!.onLevel('l2'); });
+    await sleep(120);
+    expect(proposeSpy()).not.toHaveBeenCalled();
+    expect(toast.show).toHaveBeenCalledWith('The calculation was cancelled because the plan changed meanwhile. Press Fix the shifts again.');
+    expect(result.current.panel!.align.computing).toBe(false);
+    expect(result.current.panel!.align.summary).toBeNull();
+    // A new press on the new floor works.
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await waitFor(() => expect(proposeSpy()).toHaveBeenCalledTimes(1));
+  });
+  it('hands the engine the hand-placed flag of every room (a room placed by hand earlier is heavy, not frozen)', async () => {
+    const home = placementHome({ connections: [] }, [space('s-a', 'l1', 'Salon', 4, 3), space('s-b', 'l1', 'Mutfak', 3, 3, { x: 3.9, captureManaged: false })]);
+    const { result } = await hookCards(0, home);
+    await act(() => { result.current.panel!.align.onRun('level'); });
+    await waitFor(() => expect(result.current.panel!.align.summary).not.toBeNull());
+    const input = proposeSpy().mock.calls[0]![0];
+    expect(input.spaces.map((x) => [x.id, x.captureManaged])).toEqual([['s-a', true], ['s-b', false]]);
+    // Salon (the larger room) is the anchor; the hand-placed Mutfak is not fixed and still has to move.
+    expect(result.current.panel!.align.summary!.moves.map((m) => m.id)).toEqual(['s-b']);
+    expect(result.current.panel!.align.summary!.fixedText).toBe('Stayed in place: Salon');
   });
   it('is disabled while Kaydet is in flight, and the drag and undo stay blocked while it calculates', async () => {
     let release!: (value: unknown) => void;

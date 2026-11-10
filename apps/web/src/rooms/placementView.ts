@@ -1,4 +1,6 @@
 import {
+  ALIGN_BIG_MOVE_M,
+  ALIGN_BIG_TURN_DEG,
   applyPlacementDraft,
   ensureCounterClockwise,
   placementDoorSegments,
@@ -305,15 +307,21 @@ export function movedDistance(from: PlacementPose, to: PlacementPose, floorPolyg
 
 // ---- "Kaymalari duzelt" (spec section 7) -----------------------------------------------------------------------------------
 
-/** A proposed move over this many metres, or this many degrees, is flagged "Buyuk oneri: kontrol edin". */
-export const ALIGN_BIG_MOVE_M = 0.15;
-export const ALIGN_BIG_TURN_DEG = 1;
+/** The `homes.placement.align.*` key of the plain-word text of each residual reason (a missing reason is a compile error). */
+export const ALIGN_RESIDUAL_KEY: Record<PlacementAlignResidualReason, string> = {
+  NESTED: 'residualNested',
+  UNSOLVABLE: 'residualUnsolvable',
+  BOTH_FIXED: 'residualBothFixed',
+  LIMIT: 'residualLimit',
+  THICK: 'residualThick',
+  DOOR_OFFSET: 'residualDoor',
+};
 
 export interface AlignMoveView {
   spaceId: string;
   /** Rounded parts as in the shift line: centimetres right / down on screen, degrees counter-clockwise (a part that rounds to zero is 0). */
   parts: { right: number; down: number; deg: number };
-  /** Over `ALIGN_BIG_MOVE_M` or `ALIGN_BIG_TURN_DEG`: the user is asked to check it. */
+  /** Over the engine's `ALIGN_BIG_MOVE_M` or `ALIGN_BIG_TURN_DEG`: the user is asked to check it. */
   big: boolean;
 }
 

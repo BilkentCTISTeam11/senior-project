@@ -6106,6 +6106,7 @@
         "pin": "Sabitle",
         "pinNote": "Sabit oda kayma önerisinde yerinde kalır.",
         "none": "Düzeltilecek kayma bulunamadı",
+        "computing": "Hesaplanıyor…",
         "scopeLevel": "bu kat",
         "scopeHome": "tüm ev",
         "title": "Kayma önerisi ({{scope}})",
@@ -6113,14 +6114,17 @@
         "moveLine": "{{name}}: {{text}}",
         "big": "Büyük öneri: kontrol edin",
         "fixed": "Yerinde kalan: {{names}}",
-        "alignCrossings": "İç içe geçme {{before}} → {{after}}",
+        "alignCrossings": "Çakışan duvar {{before}} → {{after}}",
         "alignFlagged": "Sınırda duvar aralığı {{before}} → {{after}}",
         "alignOverlaps": "İç içe taranmış oda çifti {{before}} → {{after}}",
         "residualNested": "{{a}} ile {{b}} iç içe taranmış: oda düzenleyicide düzeltin",
         "residualUnsolvable": "{{a}} ile {{b}} arasındaki çakışma kaydırmayla düzelmiyor (oda şekli)",
+        "residualBothFixed": "{{a}} ile {{b}} sabit olduğu için aradaki çakışma kalıyor",
+        "residualLimit": "{{a}} ile {{b}} için gereken kayma sınırı aşıyor",
         "residualThick": "{{a}} ile {{b}} arası {{cm}} cm: kalın duvar ya da boşluk olabilir",
         "residualDoor": "{{a}} ile {{b}} arasındaki kapı {{cm}} cm kayık kaldı",
-        "blocked": "{{name}} merdiven çakışacağı için kaydırılmadı"
+        "blocked": "{{name}} merdiven çakışacağı için kaydırılmadı",
+        "cancelled": "Hesaplama iptal edildi: plan arada değişti. Kaymaları düzelt'e yeniden basın."
       },
       "errors": {
         "stairOverlap": "Bu yerleşim bir merdiveni başka bir merdivenle çakıştırıyor; odayı biraz kaydırın.",

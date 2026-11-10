@@ -151,22 +151,48 @@ A button in the layout mode (web and phone) that **proposes** a draft; nothing i
 - **Engine** `packages/scene-engine/src/placementAlign.ts`: `proposeAlignment(input, draft, options)` →
   `{ draft, moves: [{ spaceId, dx, dz, dRotationDeg }], fixedSpaceIds, before: { crossings, flagged }, after: {…},
   residual: [{ pairKey, d, reason }] }`.
-  - Unknowns: per placed room a translation and a rotation of at most ±3°; per level the room with the largest floor
-    area is fixed (unless the user has moved or pinned another; the user can pin rooms in the panel).
+  - Unknowns: per free room a translation and a rotation of at most ±3° (about its centroid). **Hard-fixed** (no unknowns)
+    are only: rooms the user **pinned** (a pin toggle on the selected room), rooms held back for a stair (below), and,
+    on a level where nobody is pinned, the room with the largest floor area (the **anchor**). Everything else may move,
+    including the rooms already in the draft (moved by hand or by an earlier proposal) and rooms with
+    `captureManaged === false` (placed by hand in an earlier session): they carry a heavy movement weight (25 times the
+    normal translation and rotation cost, `PLACEMENT_ALIGN_HAND_WEIGHT`), so the solver prefers to move the others but
+    can still move them when the walls need it. Pressing the button again after a manual tweak therefore re-solves
+    around the tweak instead of treating every moved room as frozen. (This replaces the first rule, "the draft, hand-placed
+    and pinned rooms are fixed", which made a second press a no-op and ignored a crossing the user had just made.)
   - Constraints per adjacent wall pair found the same way as `sharedWalls` (parallel within 5° for the search, facing,
     overlapping): the inner-face distance at **both ends** of the overlap within [0.11, 0.29] m; pairs that start over
     0.30 m (thick-wall hint) or under −0.30 m (nested scans such as Stairs/Corridor) are not constrained and are
     reported as residuals; cross-level pairs are ignored.
-  - Objective: least total movement (cm² plus a rotation weight), solved with a small deterministic iterative method
-    (projected Gauss–Seidel on the pair constraints, at most 200 sweeps, then a rotation pass); no new dependency.
+  - Objective: least total movement (cm² plus a rotation weight, times the heavy weight above for draft and hand-placed
+    rooms), solved with a small deterministic iterative method (projected Gauss–Seidel on the pair constraints, 200 sweeps
+    per linearisation, more for a big component); no new dependency. Draft entries with a non-finite number are dropped.
+  - Conflicts: when the constraints of a component cannot all hold, the least evidenced violated one (a door counts 1 m,
+    a wall its overlap) is given up and the rest solved again (warm start). What stays outside the band is a residual, with
+    one of these reasons, each in plain words on both clients: `NESTED` (scanned inside each other), `THICK` (gap over
+    30 cm), `BOTH_FIXED` (both rooms pinned, anchor or held back: "X ile Y sabit olduğu için aradaki çakışma kalıyor"),
+    `LIMIT` (the pair alone needs more than the 1.5 m shift or the rotation limit: "X ile Y için gereken kayma sınırı
+    aşıyor"), `UNSOLVABLE` (it fits alone but not with the other constraints, or the room shapes: "kaydırmayla düzelmiyor
+    (oda şekli)") and `DOOR_OFFSET` ("X ile Y arasındaki kapı N cm kayık kaldı").
   - Matched DOOR connections: their centres along the wall stay within the matching tolerance (constraint, not
     objective).
-  - Stairs ride their lower space as in §6; a proposal that makes stairs overlap is dropped for that room (reported).
-  - Bounded cost: 30 rooms on a level under 150 ms on a desktop.
+  - Stairs ride their lower space as in §6; a proposal that makes stairs overlap is dropped for that room (reported): that
+    room is held back, which makes it hard-fixed for the rest of the solve (the only fixed rule beyond pins and the anchor).
+  - Bounded cost: the free rooms are split into connected components (rooms linked by a wall pair or a door; pinned rooms
+    and anchors cut the graph) and each is solved on its own, in order of its smallest room id; a stair hold-back
+    re-solves only the components that held that room; at most 40 groups are given up one at a time per component
+    (`PLACEMENT_ALIGN_MAX_DROPS`), then all violated groups at once; a per-component work budget
+    (`PLACEMENT_ALIGN_WORK_BUDGET`) bounds a home full of conflicts. Measured here: 30 rooms on a level 8–27 ms; 8 levels
+    of 25 rooms with a third pinned 20–40 ms (target under 300 ms); 200 rooms on one level about 170 ms (target under
+    600 ms); a deliberately conflicting 200-room level about 400 ms. Tests assert generous ceilings.
   - Test on a synthetic copy of the Evim ground floor (rounded, no names): the result matches the feasibility solve
     within 2 cm (Storage ≈ (+6, +9) cm, Bathroom ≈ (−2, +3), Study ≈ (−7, 0), Corridor ≈ (−5, +1)), no crossings left
     except the nested and notched cases.
 - **Clients:** "Kaymaları düzelt" in the panel (per level, or whole home) → the proposal becomes the draft in one undo
   step; a summary lists each room's shift ("Storage: 6 cm sağa, 9 cm yukarı") and the residuals in plain words
-  ("Stairs ile Corridor iç içe taranmış: oda düzenleyicide düzeltin"). Pinned rooms (a pin toggle on the selected room)
-  never move. The user reviews, adjusts, then saves as usual.
+  ("Stairs ile Corridor iç içe taranmış: oda düzenleyicide düzeltin"). Pinned rooms never move (a pin toggle on the
+  selected room; pins are cleared after Kaydet). The user reviews, adjusts, then saves as usual.
+  - The proposal runs after the press, outside the click (a "Hesaplanıyor…" state first, on both clients); editing,
+    undo, save and cancel wait while it runs; if the plan changed under it, it is cancelled and the user is told.
+  - "Tüm ev" is offered only when two floors have rooms. A "big proposal: check it" mark uses the engine's
+    `ALIGN_BIG_MOVE_M` (15 cm at the centroid) and `ALIGN_BIG_TURN_DEG` (1°) on both clients.

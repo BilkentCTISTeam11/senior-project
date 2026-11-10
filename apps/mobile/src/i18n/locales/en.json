@@ -699,9 +699,12 @@
         "flagged": "Very narrow wall gaps {{before}} → {{after}}",
         "residualNested": "{{a}} and {{b}} were scanned inside each other: fix it in the room editor",
         "residualUnsolvable": "The overlap between {{a}} and {{b}} cannot be fixed by shifting (room shape)",
+        "residualBothFixed": "{{a}} and {{b}} are both fixed, so the overlap between them stays",
+        "residualLimit": "The shift needed for {{a}} and {{b}} is beyond the limit",
         "residualThick": "{{a}} and {{b}} are {{cm}} cm apart: may be a thick wall or a gap",
-        "residualDoor": "door still {{cm}} cm off",
-        "blocked": "{{room}} was not moved because its staircase would overlap"
+        "residualDoor": "The door between {{a}} and {{b}} stayed {{cm}} cm off",
+        "blocked": "{{room}} was not moved because its staircase would overlap",
+        "cancelled": "The calculation was cancelled because the plan changed meanwhile. Press Fix the shifts again."
       },
       "restore": "Back to the scanned position",
       "undo": "Undo",

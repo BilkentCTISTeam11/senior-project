@@ -6112,6 +6112,7 @@
         "pin": "Pin",
         "pinNote": "A pinned room stays where it is in the drift proposal.",
         "none": "No drift to fix was found",
+        "computing": "Calculating…",
         "scopeLevel": "this level",
         "scopeHome": "whole home",
         "title": "Drift proposal ({{scope}})",
@@ -6124,9 +6125,12 @@
         "alignOverlaps": "Rooms scanned inside each other {{before}} → {{after}}",
         "residualNested": "{{a}} and {{b}} were scanned inside each other: fix it in the room editor",
         "residualUnsolvable": "The overlap between {{a}} and {{b}} cannot be fixed by shifting (room shape)",
+        "residualBothFixed": "{{a}} and {{b}} are both fixed, so the overlap between them stays",
+        "residualLimit": "The shift needed for {{a}} and {{b}} is beyond the limit",
         "residualThick": "{{a}} and {{b}} are {{cm}} cm apart: this may be a thick wall or a void",
         "residualDoor": "The door between {{a}} and {{b}} stayed {{cm}} cm off",
-        "blocked": "{{name}} was not moved because its stair would overlap another"
+        "blocked": "{{name}} was not moved because its stair would overlap another",
+        "cancelled": "The calculation was cancelled because the plan changed meanwhile. Press Fix drift again."
       },
       "errors": {
         "stairOverlap": "This placement makes a stair overlap another stair; move the room a little.",

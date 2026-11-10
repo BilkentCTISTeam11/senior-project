@@ -1,10 +1,10 @@
-import { homePlan, placementToHome, sharedWalls, type DollhouseInput, type PlacementDraft } from '@keyif/scene-engine';
+import { ALIGN_BIG_MOVE_M, ALIGN_BIG_TURN_DEG, homePlan, placementToHome, proposeAlignment, sharedWalls, type DollhouseInput, type PlacementAlignResidualReason, type PlacementDraft } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { applyPlacementDraft } from '@keyif/scene-engine';
 import { projectPlanPoint, type PlanProjection } from '../rooms/canvasTransform';
 import {
-  bigMoves, bodyHit, isBigAlignMove, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, moveWords, normalizeAngle, nudgedPose, placementPayload,
-  poseMatrix, reconcileDraft, roomSizePt, rotatedPose, shiftWords, stripPoseOf, thicknessMove, viewToHome,
+  ALIGN_RESIDUAL_KEY, bigMoves, bodyHit, isBigAlignMove, clampPose, crossingWarnings, currentPose, ghostLevelOf, hitMarginPt, homeToView, layoutFeedback, layoutHit, layoutWalls, moveWords, normalizeAngle, nudgedPose, placementPayload,
+  placementAlignInput, poseMatrix, reconcileDraft, roomSizePt, rotatedPose, shiftWords, stripPoseOf, thicknessMove, viewToHome,
 } from '../rooms/placementLayout';
 import { placementHome, planInputOf, space } from '../test-utils/placementHome';
 
@@ -251,5 +251,31 @@ describe('Kaymaları düzelt moves', () => {
     expect(isBigAlignMove({ dx: 0, dz: -0.2, dRotationDeg: 0 })).toBe(true);
     expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: 1 })).toBe(false);
     expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: -1.2 })).toBe(true);
+  });
+  it('uses the engine thresholds, the same numbers the web uses', () => {
+    expect(isBigAlignMove({ dx: ALIGN_BIG_MOVE_M, dz: 0, dRotationDeg: 0 })).toBe(false);
+    expect(isBigAlignMove({ dx: ALIGN_BIG_MOVE_M + 0.001, dz: 0, dRotationDeg: 0 })).toBe(true);
+    expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: ALIGN_BIG_TURN_DEG })).toBe(false);
+    expect(isBigAlignMove({ dx: 0, dz: 0, dRotationDeg: ALIGN_BIG_TURN_DEG + 0.01 })).toBe(true);
+  });
+  it('has its own text key for every residual reason', () => {
+    const reasons: PlacementAlignResidualReason[] = ['NESTED', 'THICK', 'UNSOLVABLE', 'BOTH_FIXED', 'LIMIT', 'DOOR_OFFSET'];
+    expect(Object.keys(ALIGN_RESIDUAL_KEY).sort()).toEqual([...reasons].sort());
+    expect(new Set(Object.values(ALIGN_RESIDUAL_KEY)).size).toBe(reasons.length);
+  });
+});
+
+describe('placementAlignInput', () => {
+  it('carries captureManaged per space, polygons as point pairs and the levels and connections of the home', () => {
+    const hand = placementHome({}, [space('s-a', 'l1', 'Salon', 4, 3), space('s-b', 'l1', 'Mutfak', 3, 3, { x: 4.03, captureManaged: false })]);
+    const input = placementAlignInput(hand);
+    expect(input.spaces.map((s) => [s.id, s.captureManaged])).toEqual([['s-a', true], ['s-b', false]]);
+    expect(input.spaces[0]!.room.floorPolygon).toEqual([[0, 0], [4, 0], [4, 3], [0, 3]]);
+    expect(input.levels).toBe(hand.levels);
+    expect(input.connections).toBe(hand.connections);
+    // The engine takes it as it is: a hand-placed room (heavy) is not the anchor but the larger room is, and the gap is closed.
+    const result = proposeAlignment(input);
+    expect(result.fixedSpaceIds).toEqual(['s-a']);
+    expect(result.moves.map((m) => m.spaceId)).toEqual(['s-b']);
   });
 });

@@ -20,7 +20,6 @@ import {
   type HomePlanConnection,
   type HomePlanInput,
   type HomePlanSpace,
-  type PlacementAlignInput,
   type PlacementAlignResult,
   type PlacementDoorStatus,
   type PlacementDraft,
@@ -39,6 +38,7 @@ import { queryClient } from '../api/queryClient';
 import { fetchHome, homeKey, placementsWriteError, putHomePlacements, type HomeDetail, type HomeSpaceView } from '../capture/homeCapture.api';
 import { toast } from '../ui';
 import {
+  ALIGN_RESIDUAL_KEY,
   bigMoves,
   clampPose,
   crossingWarnings,
@@ -54,6 +54,7 @@ import {
   NUDGE_CM,
   NUDGE_LONG_CM,
   nudgedPose,
+  placementAlignInput,
   placementPayload,
   reconcileDraft,
   rotatedPose,
@@ -429,23 +430,29 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     setPinned(pin ? [...rest, id] : rest);
   }, [pinnedRef, selectedRef, setPinned]);
 
-  /** The proposal runs after the press (a short "Hesaplaniyor..." first), never in a gesture: it takes ~30 ms on a desktop. */
+  /**
+   * The proposal runs after the press (a short "Hesaplaniyor..." first), never in a gesture: it takes ~30 ms on a desktop. If the
+   * plan, the draft, the floor or the pins changed under it, or a drag or save started, it is cancelled and the user is told.
+   */
   const runAlign = useCallback((scope: AlignScope) => {
     const b = baseRef.current;
     if (!b || dragRef.current || savingRef.current || askingRef.current || computingRef.current) return;
     const level = levelRef.current;
     if (scope === 'level' && !level) return;
+    const started = { base: b, history: historyRef.current, level, pinned: pinnedRef.current };
     computingRef.current = true;
     setComputing(true);
     alignTimer.current = setTimeout(() => {
       alignTimer.current = null;
       try {
         const bNow = baseRef.current;
-        if (!bNow || dragRef.current || savingRef.current) return;
-        const draftNow = historyRef.current.present;
-        const result = proposeAlignment(bNow as unknown as PlacementAlignInput, draftNow, { pinned: pinnedRef.current, ...(scope === 'level' && level ? { levelIds: [level] } : {}) });
+        if (!bNow || dragRef.current || savingRef.current || bNow !== started.base || historyRef.current !== started.history || levelRef.current !== started.level || pinnedRef.current !== started.pinned) {
+          toast.show(t('homes.placement.align.cancelled'));
+          return;
+        }
+        const result = proposeAlignment(placementAlignInput(bNow), started.history.present, { pinned: started.pinned, ...(scope === 'level' && level ? { levelIds: [level] } : {}) });
         // One undo step for the whole proposal; nothing is committed when no room moves.
-        const next = result.moves.length > 0 ? placementCommit(historyRef.current, result.draft, { at: Date.now(), nudge: false }) : historyRef.current;
+        const next = result.moves.length > 0 ? placementCommit(started.history, result.draft, { at: Date.now(), nudge: false }) : started.history;
         if (next !== historyRef.current) setHistory(next);
         setProposal({ draft: next.present, result });
       } catch {
@@ -606,11 +613,9 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
     }
     const residual: PanelLine[] = result.residual.map((r) => {
       const rooms = { a: nameOf(r.spaceIds[0]), b: nameOf(r.spaceIds[1]) };
-      const text = r.reason === 'NESTED' ? a('residualNested', rooms)
-        : r.reason === 'UNSOLVABLE' ? a('residualUnsolvable', rooms)
-          : r.reason === 'THICK' ? a('residualThick', { ...rooms, cm: num((r.d ?? 0) * 100) })
-            : a('residualDoor', { cm: num(Math.abs(r.d ?? 0) * 100) });
-      return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text };
+      // THICK: the gap; DOOR_OFFSET: how far the doors are off (at least 1 cm); the other texts have no number.
+      const cm = r.reason === 'DOOR_OFFSET' ? num(Math.max(1, Math.abs(r.d ?? 0) * 100)) : num(Math.abs(r.d ?? 0) * 100);
+      return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text: a(ALIGN_RESIDUAL_KEY[r.reason], { ...rooms, cm }) };
     });
     for (const blocked of result.blocked) residual.push({ key: `b-${blocked.spaceId}`, tone: 'warn', text: a('blocked', { room: nameOf(blocked.spaceId) }) });
     const fixed = result.fixedSpaceIds.map(nameOf).filter(Boolean);

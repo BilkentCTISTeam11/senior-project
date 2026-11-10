@@ -1,4 +1,6 @@
 import {
+  ALIGN_BIG_MOVE_M,
+  ALIGN_BIG_TURN_DEG,
   placementMoved,
   placementPivot,
   placementPoseChanged,
@@ -8,7 +10,10 @@ import {
   rotateAbout,
   translatePose,
   type HomePlan,
+  type PlacementAlignInput,
   type PlacementAlignMove,
+  type PlacementAlignResidualReason,
+  type PlacementAlignSpace,
   type PlacementDraft,
   type PlacementMove,
   type PlacementPose,
@@ -41,9 +46,6 @@ export const DRAG_SLOP_PT = 6;
 export const POSE_LIMIT = 10_000;
 /** The wall thicknesses a user may pick for a selected shared wall (cm). Never applied automatically. */
 export const THICKNESS_CHOICES_CM = [10, 15, 20, 25, 30] as const;
-/** "Kaymalari duzelt": a proposed move over this many cm at the centroid, or this many degrees, is marked "Buyuk oneri: kontrol edin". */
-export const ALIGN_BIG_MOVE_CM = 15;
-export const ALIGN_BIG_TURN_DEG = 1;
 /** The throttle of the full recompute (shared walls, crossings, doors) while a room is dragged, milliseconds. */
 export const LIVE_THROTTLE_MS = 120;
 
@@ -163,9 +165,44 @@ export function moveWords(move: Pick<PlacementAlignMove, 'dx' | 'dz' | 'dRotatio
   return { rightCm: Math.round(right * 100), upCm: Math.round(-down * 100), deg: Math.round(move.dRotationDeg * 10) / 10 };
 }
 
-/** A proposed move that is more than a drift correction: over 15 cm at the centroid or over 1 degree. */
+/** A proposed move that is more than a drift correction: over the engine's `ALIGN_BIG_MOVE_M` at the centroid or over `ALIGN_BIG_TURN_DEG`. */
 export const isBigAlignMove = (move: Pick<PlacementAlignMove, 'dx' | 'dz' | 'dRotationDeg'>): boolean =>
-  Math.hypot(move.dx, move.dz) * 100 > ALIGN_BIG_MOVE_CM + 1e-6 || Math.abs(move.dRotationDeg) > ALIGN_BIG_TURN_DEG + 1e-6;
+  Math.hypot(move.dx, move.dz) > ALIGN_BIG_MOVE_M + 1e-8 || Math.abs(move.dRotationDeg) > ALIGN_BIG_TURN_DEG + 1e-6;
+
+/** The `homes.placement.align.*` key of the plain-word text of each residual reason (a missing reason is a compile error). */
+export const ALIGN_RESIDUAL_KEY: Record<PlacementAlignResidualReason, string> = {
+  NESTED: 'residualNested',
+  UNSOLVABLE: 'residualUnsolvable',
+  BOTH_FIXED: 'residualBothFixed',
+  LIMIT: 'residualLimit',
+  THICK: 'residualThick',
+  DOOR_OFFSET: 'residualDoor',
+};
+
+/**
+ * The engine input of "Kaymalari duzelt" from the home as the API sent it. `captureManaged` (false = placed by hand earlier: the engine
+ * moves such a room only at a heavy cost) is read from the typed space, so a client without it does not compile. The room's JSON blobs
+ * (openings, structures, raised areas) are typed loosely by the generated client and validated by the API: only those are narrowed.
+ */
+export function placementAlignInput(home: Pick<HomeDetail, 'levels' | 'spaces' | 'connections'>): PlacementAlignInput {
+  type AlignRoom = PlacementAlignSpace['room'];
+  return {
+    levels: home.levels,
+    connections: home.connections,
+    spaces: home.spaces.map((s): PlacementAlignSpace => ({
+      ...s,
+      captureManaged: s.captureManaged,
+      room: {
+        ...s.room,
+        floorPolygon: s.room.floorPolygon.map((p): [number, number] => [p[0]!, p[1]!]),
+        openings: s.room.openings as unknown as AlignRoom['openings'],
+        structureOpenings: s.room.structureOpenings as unknown as AlignRoom['structureOpenings'],
+        structures: s.room.structures as unknown as AlignRoom['structures'],
+        raisedAreas: s.room.raisedAreas as unknown as AlignRoom['raisedAreas'],
+      },
+    })),
+  };
+}
 
 export interface LayoutFeedback {
   /** Rooms the focus room crosses or touches: overlap in cm (0 = the faces only touch). */

@@ -33,9 +33,12 @@ import { polygonIntersectionArea, stairOverlapEntry, stairOverlaps, type StairOv
  *
  * Model (home frame, metres, per solved level):
  * - Unknowns per free room: a translation (tx, tz) and a rotation phi about the room's centroid (`placementPivot`, moving with
- *   the room), |phi| <= `PLACEMENT_ALIGN_MAX_ROTATION_DEG`. Fixed rooms have no unknowns: the draft's rooms (the user placed them),
- *   `options.pinned`, rooms with `captureManaged === false` (placed by hand earlier), rooms held back for a stair, and, on a level
- *   where the user pinned or moved nobody (draft / pinned), the room with the largest floor area.
+ *   the room), |phi| <= `PLACEMENT_ALIGN_MAX_ROTATION_DEG`. Only three kinds of room have no unknowns (hard-fixed): the rooms in
+ *   `options.pinned`, rooms held back for a stair, and, on a level where nobody is pinned, the room with the largest floor area
+ *   (the anchor). Everything else may move, including the rooms already in the draft (moved by hand or proposed earlier) and the
+ *   rooms with `captureManaged === false` (placed by hand earlier): those carry a heavy movement weight
+ *   (`PLACEMENT_ALIGN_HAND_WEIGHT` times the normal cost), so the solver prefers to move the others but still moves them when the
+ *   walls need it. Pressing again after a manual tweak therefore solves around the tweak instead of ignoring it.
  * - Wall pairs are found like `sharedWalls` (anti-parallel, overlapping by min(0.6 m, half the shorter wall)) but parallel within
  *   `PLACEMENT_ALIGN_SEARCH_PARALLEL_DEG` (5 degrees). Same level only. The stations are the two ends of the overlap on the
  *   lower-id room's wall, fixed at the poses the call starts from. With the inner-face distance d of the pair:
@@ -48,12 +51,20 @@ import { polygonIntersectionArea, stairOverlapEntry, stairOverlaps, type StairOv
  *   matched (a constraint, not part of the objective).
  * - Objective: least squares of the movement, metres^2 for the translation plus `ROTATION_WEIGHT * phi^2` for the rotation (1
  *   degree weighs like 5 cm). Solved by re-linearised dual coordinate ascent (Hildreth, i.e. projected Gauss-Seidel on the
- *   constraint rows): at most `PLACEMENT_ALIGN_MAX_SWEEPS` sweeps per linearisation, a few linearisations. No dependency.
- * - Conflicts: when the constraints cannot all hold (pinned rooms, rotation limit, a notch) the least evidenced violated one (a
- *   door counts 1 m, a wall its overlap) is given up and the rest solved again; what ends outside the band is a residual
- *   `UNSOLVABLE`.
+ *   constraint rows): at most `sweepsFor(rooms)` sweeps per linearisation, a few linearisations. No dependency.
+ * - Cost: the free rooms are split into connected components (rooms linked by a wall pair or a door, hard-fixed rooms cut the
+ *   graph) and each component is solved on its own, in order of its smallest room id. Giving up a conflicting group re-solves the
+ *   component warm (same multipliers, same linearisation point); at most `PLACEMENT_ALIGN_MAX_DROPS` groups are given up one at a
+ *   time, after that every violated group of the round is given up at once and the next solve is accepted as it is.
+ * - Conflicts: when the constraints of a component cannot all hold (fixed rooms, rotation limit, a notch) the least evidenced
+ *   violated group (a door counts 1 m, a wall its overlap) is given up and the rest solved again. A wall pair given up is
+ *   classified by solving it alone: still violated alone = the movement limit (translation clamp `MAX_TRANSLATION` or the rotation
+ *   limit) is the reason (`LIMIT`); satisfied alone = it conflicts with other constraints or the room shapes (`UNSOLVABLE`). A pair
+ *   outside the band whose two rooms are both hard-fixed is `BOTH_FIXED`. A pair outside the band that was never given up (the
+ *   bulk round after the drop budget) is `UNSOLVABLE` unless it was classified `LIMIT` the same way.
  * - Stairs ride their LOWER space (`applyPlacementDraft`). A proposal that makes a stair overlap another stair, or whose re-based
- *   params would be invalid, is not offered for that room: it stays put, is listed in `blocked`, and the rest is solved again.
+ *   params would be invalid, is not offered for that room: it stays put (hard-fixed from then on), is listed in `blocked`, and the
+ *   rest is solved again (only the components that held that room).
  */
 
 export const PLACEMENT_ALIGN_MAX_ROTATION_DEG = 3;
@@ -69,6 +80,15 @@ export const PLACEMENT_ALIGN_MAX_LINEARISATIONS = 6;
 /** A room that moves less than this (m) and turns less than `PLACEMENT_ALIGN_MIN_TURN_DEG` is left out of the proposal. */
 export const PLACEMENT_ALIGN_MIN_MOVE = 0.001;
 export const PLACEMENT_ALIGN_MIN_TURN_DEG = 0.01;
+/** A room already in the draft, or placed by hand earlier, costs this many times more to move than a free one. */
+export const PLACEMENT_ALIGN_HAND_WEIGHT = 25;
+/** Conflicting groups given up one at a time per component; then all the violated ones at once. */
+export const PLACEMENT_ALIGN_MAX_DROPS = 40;
+/** Inequality visits (sweeps x inequalities) one component may spend in the main solve before it gives up all violated groups at once. */
+export const PLACEMENT_ALIGN_WORK_BUDGET = 30_000_000;
+/** A proposed move over this many metres at the centroid, or this many degrees, is marked "check it" by the clients. */
+export const ALIGN_BIG_MOVE_M = 0.15;
+export const ALIGN_BIG_TURN_DEG = 1;
 
 /** Cost of a rotation of 1 rad against 1 m of translation, squared. */
 const ROTATION_WEIGHT = 9;
@@ -83,7 +103,7 @@ const MAX_TRANSLATION = 1.5;
 const EPS = 1e-3;
 
 export interface PlacementAlignSpace extends DollhouseSpace {
-  /** false = the room was placed by hand earlier: it counts as the user's and stays where it is. Absent = true. */
+  /** false = the room was placed by hand earlier: it moves only at `PLACEMENT_ALIGN_HAND_WEIGHT` times the cost. Absent = true. */
   captureManaged?: boolean;
 }
 
@@ -94,7 +114,7 @@ export interface PlacementAlignInput {
 }
 
 export interface PlacementAlignOptions {
-  /** Spaces the user pinned: they never move. */
+  /** Spaces the user pinned: the only rooms (besides the anchor of a level with no pinned room) that never move. */
   pinned?: readonly string[];
   /** Solve only these levels (default: every level of the home). */
   levelIds?: readonly string[];
@@ -120,7 +140,7 @@ export interface PlacementAlignStats {
   overlaps: number;
 }
 
-export type PlacementAlignResidualReason = 'NESTED' | 'THICK' | 'UNSOLVABLE' | 'DOOR_OFFSET';
+export type PlacementAlignResidualReason = 'NESTED' | 'THICK' | 'UNSOLVABLE' | 'BOTH_FIXED' | 'LIMIT' | 'DOOR_OFFSET';
 
 export interface PlacementAlignResidual {
   /**
@@ -139,8 +159,10 @@ export interface PlacementAlignResidual {
   d: number | null;
   /**
    * NESTED: rooms scanned inside each other (or walls lying over each other by more than 30 cm), not touched. THICK: a gap over
-   * 30 cm (thick wall, shaft, void), not touched. UNSOLVABLE: a pair the solver could not bring into the band. DOOR_OFFSET: two
-   * doors that were lined up (within 2 cm) and no longer are.
+   * 30 cm (thick wall, shaft, void), not touched. UNSOLVABLE: a pair that could be brought into the band on its own but not
+   * together with the other constraints (a notch, the room shape). BOTH_FIXED: both rooms are hard-fixed (pinned, the anchor, held
+   * back for a stair), so nothing can move. LIMIT: the shift (over 1.5 m) or the turn (over the limit) it needs is out of range.
+   * DOOR_OFFSET: two doors that were lined up (within 2 cm) and no longer are.
    */
   reason: PlacementAlignResidualReason;
 }
@@ -152,11 +174,11 @@ export interface PlacementAlignBlocked {
 }
 
 export interface PlacementAlignResult {
-  /** The user's draft plus the proposed poses (only rooms that move); give it to `applyPlacementDraft`. Equal to the input draft when nothing moves. */
+  /** The user's draft plus the proposed poses (only rooms that move); give it to `applyPlacementDraft`. Equal to the (finite part of the) input draft when nothing moves. */
   draft: PlacementDraft;
   /** The rooms the proposal moves, sorted by space id. */
   moves: PlacementAlignMove[];
-  /** Rooms that did not move by rule (draft, pinned, hand-placed, held back, the anchor of a level), sorted. */
+  /** Rooms that had no unknowns (pinned, held back for a stair, the anchor of a level with no pinned room), sorted. */
   fixedSpaceIds: string[];
   before: PlacementAlignStats;
   after: PlacementAlignStats;
@@ -181,8 +203,11 @@ interface Room {
   /** Room-local pivot (`placementPivot` of the stored polygon, as the UI uses). */
   pivot: Vec2;
   area: number;
+  /** Hard-fixed: no unknowns. */
   fixed: boolean;
-  /** First unknown of the room (3: tx, tz, phi); -1 for a fixed room. */
+  /** In the draft or placed by hand earlier: movable, at `PLACEMENT_ALIGN_HAND_WEIGHT` times the cost. */
+  hand: boolean;
+  /** First unknown of the room inside its component (3: tx, tz, phi); -1 for a fixed room. Set when the component is solved. */
   v: number;
 }
 
@@ -198,7 +223,7 @@ function roomOf(space: PlacementAlignSpace): Room | null {
   if (walls.some((w) => !Number.isFinite(w.length) || w.length <= 0)) return null;
   const pose0 = { x: space.x, z: space.z, rotationY: space.rotationY };
   const pivot = placementPivot(ccw);
-  return { id: space.id, space, levelId: space.levelId, local: ccw, walls, pose0, c0: placementToHome(pose0, pivot), pivot, area: polygonArea(ccw), fixed: false, v: -1 };
+  return { id: space.id, space, levelId: space.levelId, local: ccw, walls, pose0, c0: placementToHome(pose0, pivot), pivot, area: polygonArea(ccw), fixed: false, hand: false, v: -1 };
 }
 
 /** The rooms `sharedWalls` would consider on the solved levels, id-sorted. */
@@ -392,37 +417,63 @@ interface Inequality {
   q: number;
 }
 
+/** A slot that takes part in no sweep (an inactive row, an unbounded side): keeps the multipliers aligned between solves. */
+const STUB: Inequality = { vars: [], a: [], rhs: 0, q: 0 };
+
+/** Sweeps per linearisation for a component of `rooms` rooms: long chains of rooms need more sweeps to carry a correction along. */
+const sweepsFor = (rooms: number) => Math.min(PLACEMENT_ALIGN_MAX_SWEEPS * 6, PLACEMENT_ALIGN_MAX_SWEEPS + 8 * rooms);
+
+interface Warm {
+  /** The linearisation point the next solve starts from. */
+  x: Float64Array;
+  /** The multipliers of the inequalities, slot per row side and per rotation limit (stable between solves). */
+  lambda: Float64Array | null;
+  /** Inequality visits the component may still spend on sweeps (`PLACEMENT_ALIGN_WORK_BUDGET`); sweeps stop when it is used up. */
+  work: { left: number };
+}
+
 /**
- * Minimises sum(y^2 / winv) / 2 over the stacked unknowns y (the TOTAL movement) subject to the rows linearised at `x` and the
- * rotation limits, by dual coordinate ascent. `lambda` carries over between linearisations (same rows, same order) as a warm start.
+ * Minimises sum(y^2 / winv) / 2 over the stacked unknowns y (the TOTAL movement) subject to the active rows linearised at `x` and the
+ * rotation limits, by dual coordinate ascent. `warm.lambda` carries over (same rows, same slots) as a warm start.
  */
-function solveStep(rows: readonly Row[], x: Float64Array, winv: Float64Array, phiMax: number, lambda: { v: Float64Array | null }): Float64Array {
+function solveStep(rows: readonly Row[], active: ReadonlySet<string>, x: Float64Array, winv: Float64Array, phiMax: number, sweeps: number, warm: Warm): Float64Array {
   const ineq: Inequality[] = [];
+  const used = new Set<number>();
   const push = (vars: number[], a: number[], rhs: number) => {
     let q = 0;
     for (let i = 0; i < vars.length; i++) q += a[i]! * a[i]! * winv[vars[i]!]!;
     ineq.push({ vars, a, rhs, q });
   };
   for (const row of rows) {
+    if (!active.has(row.group)) {
+      ineq.push(STUB, STUB);
+      continue;
+    }
+    for (const v of row.vars) used.add(v);
     const g = gradientOf(row.fn, row.vars, x);
     const val = row.fn(x);
     let ax = 0;
     for (let i = 0; i < g.length; i++) ax += g[i]! * x[row.vars[i]!]!;
     if (Number.isFinite(row.hi)) push(row.vars, g, row.hi - val + ax);
+    else ineq.push(STUB);
     if (Number.isFinite(row.lo)) push(row.vars, g.map((c) => -c), -(row.lo - val + ax));
+    else ineq.push(STUB);
   }
   for (let v = 2; v < x.length; v += 3) {
-    push([v], [1], phiMax);
-    push([v], [-1], phiMax);
+    if (used.has(v)) {
+      push([v], [1], phiMax);
+      push([v], [-1], phiMax);
+    } else ineq.push(STUB, STUB);
   }
-  const lam = lambda.v && lambda.v.length === ineq.length ? lambda.v : new Float64Array(ineq.length);
+  const lam = warm.lambda && warm.lambda.length === ineq.length ? warm.lambda : new Float64Array(ineq.length);
   const y = new Float64Array(x.length);
   for (let k = 0; k < ineq.length; k++) {
     const c = ineq[k]!;
     if (lam[k] === 0) continue;
     for (let i = 0; i < c.vars.length; i++) y[c.vars[i]!]! -= winv[c.vars[i]!]! * c.a[i]! * lam[k]!;
   }
-  for (let sweep = 0; sweep < PLACEMENT_ALIGN_MAX_SWEEPS; sweep++) {
+  for (let sweep = 0; sweep < sweeps && warm.work.left > 0; sweep++) {
+    warm.work.left -= ineq.length;
     let change = 0;
     for (let k = 0; k < ineq.length; k++) {
       const c = ineq[k]!;
@@ -438,7 +489,7 @@ function solveStep(rows: readonly Row[], x: Float64Array, winv: Float64Array, ph
     }
     if (change < 1e-10) break;
   }
-  lambda.v = lam;
+  warm.lambda = lam;
   for (let v = 0; v < y.length; v++) {
     const limit = v % 3 === 2 ? phiMax : MAX_TRANSLATION;
     y[v] = Math.max(-limit, Math.min(limit, y[v]!));
@@ -446,24 +497,25 @@ function solveStep(rows: readonly Row[], x: Float64Array, winv: Float64Array, ph
   return y;
 }
 
-function solve(rows: readonly Row[], n: number, winv: Float64Array, phiMax: number): Float64Array {
-  let x: Float64Array = new Float64Array(3 * n);
-  if (rows.length === 0) return x;
-  const lambda: { v: Float64Array | null } = { v: null };
+/** Re-linearises a few times from `warm.x`; leaves the result in `warm.x`. */
+function solveActive(rows: readonly Row[], active: ReadonlySet<string>, winv: Float64Array, phiMax: number, sweeps: number, warm: Warm): Float64Array {
+  let x = warm.x;
   for (let it = 0; it < PLACEMENT_ALIGN_MAX_LINEARISATIONS; it++) {
-    const y = solveStep(rows, x, winv, phiMax, lambda);
+    const y = solveStep(rows, active, x, winv, phiMax, sweeps, warm);
     let step = 0;
     for (let v = 0; v < y.length; v++) step = Math.max(step, Math.abs(y[v]! - x[v]!) * (v % 3 === 2 ? 3 : 1));
     x = y;
     if (step < 1e-7) break;
   }
+  warm.x = x;
   return x;
 }
 
-/** The groups whose rows are off their bounds by more than their tolerance at `x`. */
-function violatedGroups(rows: readonly Row[], x: Float64Array): Set<string> {
+/** The active groups whose rows are off their bounds by more than their tolerance at `x`. */
+function violatedGroups(rows: readonly Row[], active: ReadonlySet<string>, x: Float64Array): Set<string> {
   const out = new Set<string>();
   for (const row of rows) {
+    if (!active.has(row.group)) continue;
     const v = row.fn(x);
     if (Math.max(row.lo - v, v - row.hi, 0) > row.tol) out.add(row.group);
   }
@@ -474,48 +526,114 @@ interface Group {
   key: string;
   /** The evidence behind the constraint (metres); the smallest violated group is given up first. */
   weight: number;
+  /** A wall pair (classified when it is given up) or a door. */
+  wall: boolean;
   rows: Row[];
 }
 
-/** Builds the rows of the pairs and doors, solves, gives up conflicting groups until the rest hold. Returns the unknowns. */
-function solveRooms(pairs: readonly Pair[], doors: readonly DoorLink[], n: number, phiMax: number): Float64Array {
-  if (n === 0) return new Float64Array(0);
-  const winv = new Float64Array(3 * n);
-  for (let i = 0; i < n; i++) {
-    winv[3 * i] = 1;
-    winv[3 * i + 1] = 1;
-    winv[3 * i + 2] = 1 / ROTATION_WEIGHT;
-  }
-  const varsOf = (a: Room, b: Room) => [...(a.v >= 0 ? [a.v, a.v + 1, a.v + 2] : []), ...(b.v >= 0 ? [b.v, b.v + 1, b.v + 2] : [])];
-  const groups: Group[] = [];
+/** A pair or a door before it has unknowns: `rows` builds its constraint rows over the unknowns `vars` of its free rooms. */
+interface Spec {
+  key: string;
+  weight: number;
+  wall: boolean;
+  a: Room;
+  b: Room;
+  rows: (vars: number[]) => Row[];
+}
+
+type GivenUp = 'LIMIT' | 'UNSOLVABLE';
+
+interface ComponentResult {
+  /** The pose of each free room of the component. */
+  poses: Map<string, PlacementPose>;
+  /** Wall pairs given up, with the reason. */
+  givenUp: Map<string, GivenUp>;
+}
+
+function specsOf(pairs: readonly Pair[], doors: readonly DoorLink[]): Spec[] {
+  const out: Spec[] = [];
   for (const p of pairs) {
-    const vars = varsOf(p.a, p.b);
-    if (vars.length === 0 || p.kind === 'nested') continue; // both fixed: nothing to solve (a residual if outside the band)
-    const dAt = (u: number) => (x: Float64Array) => pairDistance(p, u, poseUnder(p.a, x), poseUnder(p.b, x));
-    const dLo = dAt(p.lo), dHi = dAt(p.hi);
-    const rows: Row[] = [
-      { group: p.key, vars, fn: dLo, lo: PLACEMENT_ALIGN_BAND_MIN, hi: p.kind === 'band' ? PLACEMENT_ALIGN_BAND_MAX : Infinity, tol: TOL_WALL },
-      { group: p.key, vars, fn: dHi, lo: PLACEMENT_ALIGN_BAND_MIN, hi: p.kind === 'band' ? PLACEMENT_ALIGN_BAND_MAX : Infinity, tol: TOL_WALL },
-    ];
-    if (p.kind === 'band') rows.push({ group: p.key, vars, fn: (x) => dLo(x) - dHi(x), lo: -PLACEMENT_ALIGN_VARY_MAX, hi: PLACEMENT_ALIGN_VARY_MAX, tol: TOL_WALL });
-    groups.push({ key: p.key, weight: p.overlap, rows });
+    if (p.kind === 'nested') continue; // not constrained (a residual)
+    out.push({
+      key: p.key, weight: p.overlap, wall: true, a: p.a, b: p.b,
+      rows: (vars) => {
+        const dAt = (u: number) => (x: Float64Array) => pairDistance(p, u, poseUnder(p.a, x), poseUnder(p.b, x));
+        const dLo = dAt(p.lo), dHi = dAt(p.hi);
+        const hi = p.kind === 'band' ? PLACEMENT_ALIGN_BAND_MAX : Infinity;
+        const rows: Row[] = [
+          { group: p.key, vars, fn: dLo, lo: PLACEMENT_ALIGN_BAND_MIN, hi, tol: TOL_WALL },
+          { group: p.key, vars, fn: dHi, lo: PLACEMENT_ALIGN_BAND_MIN, hi, tol: TOL_WALL },
+        ];
+        if (p.kind === 'band') rows.push({ group: p.key, vars, fn: (x) => dLo(x) - dHi(x), lo: -PLACEMENT_ALIGN_VARY_MAX, hi: PLACEMENT_ALIGN_VARY_MAX, tol: TOL_WALL });
+        return rows;
+      },
+    });
   }
   for (const d of doors) {
-    const vars = varsOf(d.a, d.b);
-    if (vars.length === 0) continue;
-    const fn = (x: Float64Array) => doorAlong(d, poseUnder(d.a, x), poseUnder(d.b, x));
-    groups.push({ key: d.key, weight: 1, rows: [{ group: d.key, vars, fn, lo: -DOOR_BOUND, hi: DOOR_BOUND, tol: TOL_DOOR }] });
+    out.push({
+      key: d.key, weight: 1, wall: false, a: d.a, b: d.b,
+      rows: (vars) => [{ group: d.key, vars, fn: (x) => doorAlong(d, poseUnder(d.a, x), poseUnder(d.b, x)), lo: -DOOR_BOUND, hi: DOOR_BOUND, tol: TOL_DOOR }],
+    });
   }
-  let active = groups;
+  return out;
+}
+
+/**
+ * Solves one connected component of free rooms (`rooms`, id-sorted; gets its unknowns numbered here) under its pairs and doors,
+ * giving up conflicting groups until the rest hold (see the module comment). Returns the poses and why pairs were given up.
+ */
+function solveComponent(rooms: readonly Room[], specs: readonly Spec[], phiMax: number): ComponentResult {
+  rooms.forEach((r, i) => { r.v = 3 * i; });
+  const n = rooms.length;
+  const winv = new Float64Array(3 * n);
+  rooms.forEach((r, i) => {
+    const w = r.hand ? 1 / PLACEMENT_ALIGN_HAND_WEIGHT : 1;
+    winv[3 * i] = w;
+    winv[3 * i + 1] = w;
+    winv[3 * i + 2] = w / ROTATION_WEIGHT;
+  });
+  const varsOf = (a: Room, b: Room) => [...(a.v >= 0 ? [a.v, a.v + 1, a.v + 2] : []), ...(b.v >= 0 ? [b.v, b.v + 1, b.v + 2] : [])];
+  const groups: Group[] = [];
+  for (const s of specs) {
+    const vars = varsOf(s.a, s.b);
+    if (vars.length > 0) groups.push({ key: s.key, weight: s.weight, wall: s.wall, rows: s.rows(vars) });
+  }
+  const rows = groups.flatMap((g) => g.rows);
+  const sweeps = sweepsFor(n);
+  const active = new Set(groups.map((g) => g.key));
+  const givenUp = new Map<string, GivenUp>();
+  const warm: Warm = { x: new Float64Array(3 * n), lambda: null, work: { left: PLACEMENT_ALIGN_WORK_BUDGET } };
+
+  // Alone: still violated = the movement limits are the reason; satisfied = a conflict with the other constraints.
+  const classify = (g: Group): GivenUp => {
+    const alone = new Set([g.key]);
+    const x = solveActive(g.rows, alone, winv, phiMax, sweeps, { x: new Float64Array(3 * n), lambda: null, work: { left: PLACEMENT_ALIGN_WORK_BUDGET } });
+    return violatedGroups(g.rows, alone, x).size > 0 ? 'LIMIT' : 'UNSOLVABLE';
+  };
+
+  let x = solveActive(rows, active, winv, phiMax, sweeps, warm);
+  let drops = 0;
   for (;;) {
-    const rows = active.flatMap((g) => g.rows);
-    const x = solve(rows, n, winv, phiMax);
-    const violated = violatedGroups(rows, x);
-    if (violated.size === 0) return x;
-    const victim = active.filter((g) => violated.has(g.key)).sort((p, q) => p.weight - q.weight || byId(p.key, q.key))[0]!;
-    active = active.filter((g) => g !== victim);
-    if (active.length === 0) return new Float64Array(3 * n);
+    const violated = violatedGroups(rows, active, x);
+    if (violated.size === 0) break;
+    const bulk = drops >= PLACEMENT_ALIGN_MAX_DROPS || warm.work.left <= 0;
+    const candidates = groups.filter((g) => violated.has(g.key)).sort((p, q) => p.weight - q.weight || byId(p.key, q.key));
+    const victims = bulk ? candidates : candidates.slice(0, 1);
+    for (const g of victims) {
+      active.delete(g.key);
+      if (g.wall) givenUp.set(g.key, classify(g));
+    }
+    drops += victims.length;
+    if (warm.lambda) {
+      // The slots of the given-up rows stay (stubs from now on); their multipliers must not linger.
+      rows.forEach((row, i) => { if (!active.has(row.group)) { warm.lambda![2 * i] = 0; warm.lambda![2 * i + 1] = 0; } });
+    }
+    x = solveActive(rows, active, winv, phiMax, sweeps, warm);
+    if (bulk) break; // accepted as it is: what is still off shows as a residual
   }
+  const poses = new Map<string, PlacementPose>();
+  for (const r of rooms) poses.set(r.id, poseUnder(r, x));
+  return { poses, givenUp };
 }
 
 // ───────────────────────── stats and stairs ─────────────────────────
@@ -584,11 +702,48 @@ function badStairRooms(working: PlacementAlignInput, trial: PlacementDraft, befo
 
 // ───────────────────────── the proposal ─────────────────────────
 
+const finitePose = (p: PlacementPose | undefined): p is PlacementPose => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.rotationY);
+
+/** Connected components of the free rooms: rooms linked by a pair or a door with two free ends. Id-ordered by their smallest room. */
+function componentsOf(rooms: readonly Room[], specs: readonly Spec[]): { rooms: Room[]; specs: Spec[] }[] {
+  const free = rooms.filter((r) => !r.fixed);
+  const index = new Map(free.map((r, i) => [r.id, i]));
+  const parent = free.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]!]!;
+      i = parent[i]!;
+    }
+    return i;
+  };
+  for (const s of specs) {
+    const ia = index.get(s.a.id), ib = index.get(s.b.id);
+    if (ia === undefined || ib === undefined) continue;
+    const ra = find(ia), rb = find(ib);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); // the smaller index (the smaller id) stays the root
+  }
+  const byRoot = new Map<number, { rooms: Room[]; specs: Spec[] }>();
+  free.forEach((r, i) => {
+    const root = find(i);
+    let c = byRoot.get(root);
+    if (!c) byRoot.set(root, (c = { rooms: [], specs: [] }));
+    c.rooms.push(r);
+  });
+  for (const s of specs) {
+    const i = index.get(s.a.id) ?? index.get(s.b.id);
+    if (i !== undefined) byRoot.get(find(i))!.specs.push(s);
+  }
+  return [...byRoot.values()].filter((c) => c.specs.length > 0);
+}
+
 /**
  * Proposes a draft that brings the shared walls of neighbouring rooms into the band with the least movement. `draft` is what the
- * user already has: it is laid over `input` first and its rooms stay where they are. See the module comment for the rules.
+ * user already has: it is laid over `input` first; its rooms are movable at a heavy cost, pinned rooms are not (see the module
+ * comment for the rules). Draft entries with a non-finite number are dropped.
  */
-export function proposeAlignment(input: PlacementAlignInput, draft: PlacementDraft = {}, options: PlacementAlignOptions = {}): PlacementAlignResult {
+export function proposeAlignment(input: PlacementAlignInput, rawDraft: PlacementDraft = {}, options: PlacementAlignOptions = {}): PlacementAlignResult {
+  const draft: Record<string, PlacementPose> = {};
+  for (const [id, pose] of Object.entries(rawDraft)) if (finitePose(pose)) draft[id] = pose;
   const working = applyPlacementDraft(input, draft);
   const levelFilter = options.levelIds ? new Set(options.levelIds) : null;
   const levelIds = new Set(working.levels.filter((l) => !levelFilter || levelFilter.has(l.id)).map((l) => l.id));
@@ -600,35 +755,42 @@ export function proposeAlignment(input: PlacementAlignInput, draft: PlacementDra
   const levels = [...new Set(rooms.map((r) => r.levelId))].sort(byId);
   const pairs = levels.flatMap((l) => findPairs(rooms.filter((r) => r.levelId === l))).sort((p, q) => byId(p.key, q.key));
   const doors = matchedDoors(working.connections, byRoom);
+  const specs = specsOf(pairs, doors);
 
   const pinned = new Set(options.pinned ?? []);
-  const userMoved = new Set(Object.keys(draft));
+  for (const r of rooms) r.hand = r.id in draft || r.space.captureManaged === false;
+  // A level where nobody is pinned is anchored by its largest room.
+  const pinnedLevels = new Set(rooms.filter((r) => pinned.has(r.id)).map((r) => r.levelId));
+  const anchor = new Map<string, Room>();
+  for (const r of rooms) {
+    if (pinnedLevels.has(r.levelId)) continue;
+    const cur = anchor.get(r.levelId);
+    if (!cur || r.area > cur.area + 1e-9) anchor.set(r.levelId, r);
+  }
   const stairsBefore = working.connections.some((c) => c.kind === 'STAIR') ? stairHitsOf(working) : new Map<string, StairOverlapHit>();
   const blocked = new Map<string, PlacementAlignBlocked>();
+  const solved = new Map<string, ComponentResult>(); // by the ids of a component: a stair round re-solves only what changed
   let kept = new Map<string, PlacementPose>();
+  let givenUp: Map<string, GivenUp>;
   // Each round holds back at least one more lower space of a stair connection (a finite set), so the loop ends.
   for (;;) {
-    // Fixed rooms; on a level where the user pinned or moved nobody, the largest room is the anchor.
-    const userLevels = new Set(rooms.filter((r) => pinned.has(r.id) || userMoved.has(r.id)).map((r) => r.levelId));
-    const anchor = new Map<string, Room>();
     for (const r of rooms) {
-      if (userLevels.has(r.levelId)) continue;
-      const cur = anchor.get(r.levelId);
-      if (!cur || r.area > cur.area + 1e-9) anchor.set(r.levelId, r);
+      r.fixed = pinned.has(r.id) || blocked.has(r.id) || anchor.get(r.levelId) === r;
+      r.v = -1;
     }
-    let n = 0;
-    for (const r of rooms) {
-      r.fixed = pinned.has(r.id) || userMoved.has(r.id) || blocked.has(r.id) || r.space.captureManaged === false || anchor.get(r.levelId) === r;
-      r.v = r.fixed ? -1 : 3 * n++;
-    }
-    const x = solveRooms(pairs, doors, n, phiMax);
     kept = new Map();
-    for (const r of rooms) {
-      if (r.v < 0) continue;
-      const pose = poseUnder(r, x);
-      const shift = placementShift(r.pose0, pose, r.pivot);
-      if (Math.hypot(shift.dx, shift.dz) < PLACEMENT_ALIGN_MIN_MOVE && Math.abs(shift.rotationDeg) < PLACEMENT_ALIGN_MIN_TURN_DEG) continue;
-      kept.set(r.id, pose);
+    givenUp = new Map();
+    for (const c of componentsOf(rooms, specs)) {
+      const key = c.rooms.map((r) => r.id).join('|');
+      let result = solved.get(key);
+      if (!result) solved.set(key, (result = solveComponent(c.rooms, c.specs, phiMax)));
+      for (const [id, why] of result.givenUp) givenUp.set(id, why);
+      for (const r of c.rooms) {
+        const pose = result.poses.get(r.id)!;
+        const shift = placementShift(r.pose0, pose, r.pivot);
+        if (Math.hypot(shift.dx, shift.dz) < PLACEMENT_ALIGN_MIN_MOVE && Math.abs(shift.rotationDeg) < PLACEMENT_ALIGN_MIN_TURN_DEG) continue;
+        kept.set(r.id, pose);
+      }
     }
     // Stairs ride their lower room: what would make stairs overlap, or invalidate a stair, is not offered.
     const trial: Record<string, PlacementPose> = { ...draft };
@@ -662,7 +824,9 @@ export function proposeAlignment(input: PlacementAlignInput, draft: PlacementDra
       residual.push(item('NESTED'));
       nestedSpaces.add(`${p.a.id}|${p.b.id}`);
     } else if (p.kind === 'thick') residual.push(item('THICK'));
-    else if (Math.min(dLo, dHi) < SHARED_D_FLAG_MAX - 1e-6 || Math.max(dLo, dHi) > SHARED_D_MAX + 1e-6 || Math.abs(dLo - dHi) > SHARED_D_VARY_MAX + 1e-6) residual.push(item('UNSOLVABLE'));
+    else if (Math.min(dLo, dHi) < SHARED_D_FLAG_MAX - 1e-6 || Math.max(dLo, dHi) > SHARED_D_MAX + 1e-6 || Math.abs(dLo - dHi) > SHARED_D_VARY_MAX + 1e-6) {
+      residual.push(item(p.a.fixed && p.b.fixed ? 'BOTH_FIXED' : (givenUp.get(p.key) ?? 'UNSOLVABLE')));
+    }
   }
   for (const key of roomOverlaps(proposed, levelIds)) {
     if (nestedSpaces.has(key)) continue;
