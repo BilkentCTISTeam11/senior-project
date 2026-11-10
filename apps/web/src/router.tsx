@@ -2,6 +2,7 @@ import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { SharePage } from './pages/SharePage';
+import { PrivacyPage } from './pages/legal/PrivacyPage';
 import { InvitePage } from './pages/InvitePage';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
@@ -101,6 +102,9 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  */
 export const router = createBrowserRouter([
   { path: '/share/:token', Component: SharePage },
+  // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
+  { path: '/privacy', Component: PrivacyPage },
+  { path: '/privacy/v/:version', Component: PrivacyPage },
   {
     path: '/embed/product/:slug',
     lazy: async () => ({
@@ -217,7 +221,6 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
-      { path: 'privacy', element: <PlaceholderPage titleKey="profile.privacy" /> },
       { path: 'support', element: <PlaceholderPage titleKey="profile.help" /> },
       { path: '*', Component: NotFoundPage },
     ],

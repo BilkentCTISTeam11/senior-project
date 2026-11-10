@@ -5794,5 +5794,18 @@
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
       "compose-unavailable": "Bu düzen odaya aktarılamıyor."
     }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Taslak — avukat onayı bekleniyor",
+      "version": "Sürüm {{version}}",
+      "effective": "Yürürlük tarihi: {{date}}",
+      "effectivePending": "Yürürlük tarihi: [YÜRÜRLÜK TARİHİ]",
+      "versions": "Sürümler",
+      "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
+      "notFoundTitle": "Bu sürüm bulunamadı",
+      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
+      "currentLink": "Güncel aydınlatma metnini aç"
+    }
   }
 }

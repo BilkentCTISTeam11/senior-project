@@ -12,13 +12,17 @@ izin kaydına yazılır. İngilizce karşılıkları aynı sürümle `en.json`'a
 
 ---
 
-## T1 — KVKK aydınlatma metni (`PRIVACY:v1:tr`, `/privacy` adresinde yayımlanır)
+## T1 — KVKK aydınlatma metni (`PRIVACY:v1:tr`, `/privacy` adresinde yayımlanır; kaynak: `packages/legal/documents/privacy/tr/v1.md`, bu bölüm onunla aynı tutulur)
 **TASLAK — avukat onayı gerekir.**
 
-**Veri sorumlusu:** [Şirket unvanı / ad soyad], [adres], [MERSİS no], [KEP / e-posta].
+**Veri sorumlusu:** [VERİ SORUMLUSU AD SOYAD] (şahıs işletmesi), [ADRES], [E-POSTA].
 
 Bu metin, 6698 sayılı Kanun'un 10. maddesi uyarınca seni bilgilendirmek içindir. Bir onay metni değildir.
 Yürürlük tarihi: [tarih]. Önceki sürümler: `/privacy/v/<sürüm>`.
+
+Nesne tanıma, nesne fotoğrafları ve 3B model üretimi isteğe bağlıdır ve **üç ayrı izin** olarak sorulur. Bu özellikler
+şimdilik yalnızca Renoda'nın belirlediği test hesaplarında ve yalnızca izin verdiysen çalışır. 3B model üretimi için
+yurt dışındaki hizmet (fal.ai) şimdilik yalnızca Renoda ekibinin test hesaplarında kullanılır.
 
 **1. Hangi verileri işliyoruz?**
 - **Hesap:** ad, e-posta, şifrenin özeti, dil, hesap türü, plan.
@@ -52,7 +56,7 @@ Yürürlük tarihi: [tarih]. Önceki sürümler: `/privacy/v/<sürüm>`.
   üretimin kalitesini kontrol etmek için görür. Bu iş için operatör bilgisayarına geçici kopya alınabilir; kopya en fazla
   [30] gün tutulur.
 - **Cloudflare, Inc.:** ağ geçişi ve özel dosya deposu (R2). [veri yeri: ...]
-- **fal.ai (ABD):** 3B üretim, yalnızca izin verirsen.
+- **fal.ai (ABD):** 3B üretim, yalnızca izin verirsen. Şimdilik yalnızca Renoda ekibinin test hesapları için.
 - [Anthropic (ABD), yapay zekâ asistanı: kapsam ayrıca yazılacak.]
 - [E-posta hizmeti: ...]
 - **Yetkili kamu kurumları:** yalnızca kanunun gerektirdiği hâllerde.

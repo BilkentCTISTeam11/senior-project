@@ -5800,5 +5800,18 @@
       "from-unknown": "This product is not part of this system; started from the first layout.",
       "compose-unavailable": "This layout cannot be carried to a room."
     }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Draft — awaiting lawyer approval",
+      "version": "Version {{version}}",
+      "effective": "Effective: {{date}}",
+      "effectivePending": "Effective: [EFFECTIVE DATE]",
+      "versions": "Versions",
+      "onlyTurkish": "This text is currently published in Turkish only.",
+      "notFoundTitle": "This version was not found",
+      "notFoundBody": "The privacy notice version you asked for does not exist.",
+      "currentLink": "Open the current privacy notice"
+    }
   }
 }
