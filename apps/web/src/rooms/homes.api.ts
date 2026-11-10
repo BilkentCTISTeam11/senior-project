@@ -81,8 +81,18 @@ export const homeKey = (id: string) => ['homes', id] as const;
 export const useHomes = (enabled = true) =>
   useQuery({ queryKey: homesListKey, queryFn: () => api<HomeSummary[]>('/homes'), staleTime: 60_000, enabled });
 
-/** `options.retry: false` (P3-6i, the room editor): a failed read means "no home data", never a retry storm. */
-export const useHome = (id: string | undefined, enabled = true, options: { retry?: false } = {}) =>
+/**
+ * P3-6i retry rule for a read that only decorates the editor: one retry for a network error or a 5xx, none for an answer
+ * that will not change (401, 403, 404 and the other 4xx).
+ */
+export const homeRetry = (failureCount: number, error: unknown): boolean => {
+  if (failureCount >= 1) return false;
+  if (isApiError(error)) return error.statusCode >= 500;
+  return true;
+};
+
+/** `options.retry` (P3-6i, the room editor): a failed read means "no home data", never a retry storm (see `homeRetry`). */
+export const useHome = (id: string | undefined, enabled = true, options: { retry?: false | typeof homeRetry } = {}) =>
   useQuery({
     queryKey: homeKey(id ?? ''),
     queryFn: () => api<HomeDetail>(`/homes/${id}`),

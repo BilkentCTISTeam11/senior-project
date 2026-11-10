@@ -669,6 +669,7 @@
       "warnings_other": "{{count}} warnings",
       "noParams": "Measurements not entered",
       "enterParams": "Enter measurements",
+      "estimated": "Estimated (from scan)",
       "rowActions": "Actions for the staircase {{name}}",
       "edit": "Edit",
       "delete": "Delete",
@@ -679,6 +680,7 @@
       "editor": {
         "titleNew": "Add staircase",
         "titleEdit": "Edit staircase",
+        "estimatedNote": "Estimated staircase (from the scan). Check the measurements and save to make it yours.",
         "lowerSpace": "Lower floor space",
         "upperSpace": "Upper floor space",
         "excluded_one": "{{count}} space is not listed because it is not placed or can't be opened.",

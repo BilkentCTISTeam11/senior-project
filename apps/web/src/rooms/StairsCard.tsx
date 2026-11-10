@@ -16,6 +16,11 @@ export function canAddStair(home: HomeDetail): boolean {
   return levels.size >= 2;
 }
 
+/** A stair the scan layout seeded (`source` CAPTURE) with measurements is an estimate until the user saves it (a PATCH turns it USER). */
+export function isEstimatedStair(c: Pick<HomeDetail['connections'][number], 'kind' | 'source' | 'params'>): boolean {
+  return c.kind === 'STAIR' && c.source === 'CAPTURE' && c.params !== null;
+}
+
 export function StairsCard({ home, onAdd, onEdit }: { home: HomeDetail; onAdd: () => void; onEdit: (connectionId: string) => void }) {
   const { t } = useTranslation();
   const allowed = canAddStair(home);
@@ -44,7 +49,7 @@ export function StairsCard({ home, onAdd, onEdit }: { home: HomeDetail; onAdd: (
                   <span className="block truncate text-sm font-medium">{rowLabel}</span>
                   <span className="block text-xs text-ink-500">
                     {parsed?.success
-                      ? [t(`homes.stairs.type.${parsed.data.type}`), t('homes.stairs.summary', { count: parsed.data.steps?.length ?? parsed.data.riserCount, width: Math.round(parsed.data.width * 100) }), count > 0 ? t('homes.stairs.warningCount', { count }) : ''].filter(Boolean).join(' · ')
+                      ? [t(`homes.stairs.type.${parsed.data.type}`), t('homes.stairs.summary', { count: parsed.data.steps?.length ?? parsed.data.riserCount, width: Math.round(parsed.data.width * 100) }), count > 0 ? t('homes.stairs.warningCount', { count }) : '', isEstimatedStair(c) ? t('homes.stairs.estimated') : ''].filter(Boolean).join(' · ')
                       : t('homes.stairs.noParams')}
                   </span>
                 </span>

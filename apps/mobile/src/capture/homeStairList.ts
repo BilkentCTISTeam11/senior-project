@@ -25,6 +25,9 @@ export function defaultStairSpaces(home: HomeDetail): { lowerSpaceId: string | n
   return { lowerSpaceId: pick(levels[0]?.spaces), upperSpaceId: pick(levels[1]?.spaces) };
 }
 
+/** A stair the scan layout seeded (`source` CAPTURE) with measurements is an estimate until the user saves it (a PATCH turns it USER). */
+export const isEstimatedStair = (c: { kind: string; source?: string; params: unknown }): boolean => c.kind === 'STAIR' && c.source === 'CAPTURE' && c.params !== null && c.params !== undefined;
+
 export interface StairRow {
   id: string;
   lowerName: string | null;
@@ -34,6 +37,8 @@ export interface StairRow {
   riserCount: number | null;
   widthCm: number | null;
   warnings: number;
+  /** `isEstimatedStair`: shown as "Tahmini (taramadan)". */
+  seeded: boolean;
 }
 /** STAIR connections as card rows, in a stable order (lower floor, then id) that a PATCH re-ordering A/B does not change. */
 export function stairRows(home: HomeDetail): StairRow[] {
@@ -50,7 +55,7 @@ export function stairRows(home: HomeDetail): StairRow[] {
       row: {
         id: c.id, lowerName: name(c.spaceAId), upperName: name(c.spaceBId), hasParams: parsed.success,
         type: parsed.success ? parsed.data.type : null, riserCount: parsed.success ? (parsed.data.steps?.length ?? parsed.data.riserCount) : null,
-        widthCm: parsed.success ? Math.round(parsed.data.width * 100) : null, warnings,
+        widthCm: parsed.success ? Math.round(parsed.data.width * 100) : null, warnings, seeded: isEstimatedStair(c),
       } satisfies StairRow,
       y: lowerY ?? 0,
     };

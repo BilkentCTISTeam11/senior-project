@@ -182,6 +182,20 @@ describe('RoomShell of the lower room (ceiling rings)', () => {
     expect(areaXZ(geometryOf(meshNamed(root, 'shell-ceiling')[0]!))).toBeCloseTo(12 - 0.04, 3);
   });
 
+  it('warns (dev only) when recess holes leave the ceiling uncut over a stair, and stays quiet otherwise', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      render(lower(), v);
+      expect(warn).not.toHaveBeenCalled();
+      holes.feed = new Map([['flat', { planeY: 2.6, outline: rectangularRoomPolygon(4, 3), innerHoles: [], holes: [{ polygon: [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]] }] }]]);
+      render(lower(), v);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('[stairwell]');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('disposes the cut ceiling geometries on unmount', () => {
     const root = render(lower(), v);
     const spies = [geometryOf(meshNamed(root, 'shell-ceiling')[0]!), geometryOf(meshNamed(root, 'shell-ceiling-hole-sides')[0]!)].map((g) => vi.spyOn(g, 'dispose'));

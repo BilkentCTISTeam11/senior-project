@@ -2,15 +2,12 @@ import { findFreeOffsetOnWall, openingsOverlap, wallsOf } from '@keyif/scene-eng
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { RoomView } from '../rooms/rooms.api';
-import { homeKey } from '../rooms/homes.api';
 import { useEditorStore } from './editor.store';
 
 /** Refresh saved truth while keeping a pending opening on its surviving wall. Returns cancellation. */
 export async function refreshRoom(qc: QueryClient, roomId: string): Promise<boolean> {
   const result = await api<RoomView>(`/rooms/${roomId}`);
   qc.setQueryData(['room', roomId], result);
-  // P3-6i: the room's home (stairs, stairwell) follows the saved room; the editor draws them only while the polygons agree.
-  if (result.homeId) void qc.invalidateQueries({ queryKey: homeKey(result.homeId) });
   const store = useEditorStore.getState();
   const oldRoom = store.room;
   const draft = oldRoom?.openings.find((o) => o.id === store.draftOpeningId);

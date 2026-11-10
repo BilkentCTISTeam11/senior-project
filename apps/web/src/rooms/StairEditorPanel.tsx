@@ -44,6 +44,7 @@ import { GozSection } from './stairEditor/GozSection';
 import { KorkulukSection } from './stairEditor/KorkulukSection';
 import { MerdivenSection } from './stairEditor/MerdivenSection';
 import { SpiralSection } from './stairEditor/SpiralSection';
+import { isEstimatedStair } from './StairsCard';
 import { PresetsRow } from './stairEditor/PresetsRow';
 import { YonetmelikSection } from './stairEditor/YonetmelikSection';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
@@ -167,9 +168,15 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const placement = useMemo(() => stairEditorPlacement(state, home), [state, home]);
   const duplicate = stairEditorDuplicatePair(state, home);
   const stepsSum = stairEditorStepsSum(state, home);
-  const payload = stairEditorSavePayload(state, home);
-  const dirty = stairEditorDirty(state);
   const readOnly = stairEditorReadOnly(state);
+  // A scan-seeded stair (CAPTURE with measurements) can be saved as it is: the PATCH turns it into the user's own (source USER).
+  // The engine's payload is null while nothing changed, so the unedited estimate builds its own (same params, same spaces).
+  const estimated = !!connection && isEstimatedStair(connection) && !readOnly;
+  const dirty = stairEditorDirty(state) || estimated;
+  const payload = stairEditorSavePayload(state, home)
+    ?? (estimated && state.lowerSpaceId && state.upperSpaceId && stairEditorValidation(state, home).ok
+      ? { params: state.draft, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }
+      : null);
   const v2 = useMemo(() => stairEditorV2View(state), [state]);
   const compliance = useMemo(() => stairEditorCompliance(state, home, { hasLift }), [state, home, hasLift]);
   const conflicted = conflictBase !== null && conflictBase === home.updatedAt;
@@ -459,6 +466,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 </Button>
               </div>
             </div>
+          )}
+
+          {estimated && (
+            <Alert tone="info" className="mt-3">
+              <span data-testid="stair-estimated">{t('homes.stairs.editor.estimatedNote')}</span>
+            </Alert>
           )}
 
           {error && error.kind !== 'gone' && (

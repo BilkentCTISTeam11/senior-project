@@ -39,6 +39,7 @@ import {
   applyStairwellCut,
   cutCeilingForStairwell,
   EMPTY_ROOM_STAIR_VIEW,
+  stairwellWarn,
   type RoomStairView,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
@@ -637,6 +638,11 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     document.documentElement.dataset.ceilingHoles = String(holeCount);
     return () => void delete document.documentElement.dataset.ceilingHoles;
   }, [holeCount]);
+  // P3-6i: dev-only, like the engine's stairwell fallbacks: the ceiling stays uncut over a stair because recess holes own it.
+  const ceilingRingCount = stairView.ceilingRings.length;
+  useEffect(() => {
+    if (import.meta.env.DEV && holeCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
+  }, [holeCount, ceilingRingCount]);
   // P3-6i: the lower room's ceiling under a stair. All or nothing (dropped area, frame, slope: inside the engine; recess holes: here).
   const ceilingCut = useMemo(
     () => (holeCount > 0 ? null : cutCeilingForStairwell(room, stairView.ceilingRings)),
@@ -1019,6 +1025,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const cornerAlphas = useRef<number[]>([]);
   const wallVisibility = useRef<boolean[]>(walls.map(() => true));
   const floorMesh = useRef<Mesh | null>(null);
+  const floorHoleSidesMesh = useRef<Mesh | null>(null);
   const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
   const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
   const droppedCeilingTopMeshes = useRef<(Mesh | null)[]>([]);
@@ -1037,6 +1044,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     const cam = camera.position;
     floorVisibility.current = surfaceVisible(cam.y, 0, 'above', floorVisibility.current);
     if (floorMesh.current) floorMesh.current.visible = floorVisibility.current;
+    // P3-6i: the stairwell's hole sides belong to the floor; they go with it when the camera is below.
+    if (floorHoleSidesMesh.current) floorHoleSidesMesh.current.visible = floorVisibility.current;
     raisedTopMeshes.current.forEach((mesh) => {
       if (mesh) mesh.visible = floorVisibility.current;
     });
@@ -1155,7 +1164,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
       </mesh>
       {floorHoleSidesGeo && (
-        <mesh name="shell-floor-hole-sides" geometry={floorHoleSidesGeo} receiveShadow raycast={() => null}>
+        <mesh ref={floorHoleSidesMesh} name="shell-floor-hole-sides" geometry={floorHoleSidesGeo} receiveShadow raycast={() => null}>
           <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} side={DoubleSide} />
         </mesh>
       )}

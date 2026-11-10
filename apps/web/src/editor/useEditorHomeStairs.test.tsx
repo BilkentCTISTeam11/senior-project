@@ -5,9 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_ROOM_STAIR_VIEW, type RoomStairView } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { useEditorHomeStairs } from './useEditorHomeStairs';
+import type { CostSummary } from '@keyif/scene-engine';
+import { editorHomeStairsCacheSize, resetEditorHomeStairsCache, useEditorHomeStairs } from './useEditorHomeStairs';
 import { useEditorStore } from './editor.store';
-import { rect, testHome } from './homeStairsTestKit';
+import { rect, STRAIGHT, testHome } from './homeStairsTestKit';
 
 // A plain function behind the spy: the spy only counts calls (vitest keeps every rejection a mock returns).
 const home = vi.hoisted(() => ({ calls: [] as string[], reply: (() => Promise.resolve(undefined)) as () => Promise<unknown> }));
@@ -25,19 +26,24 @@ function Probe() {
   useEffect(() => { latest = view; });
   return null;
 }
-async function mount(roomView: Record<string, unknown>, livePolygon = rect(3, 3)) {
+async function mount(roomView: Record<string, unknown> | null, livePolygon = rect(3, 3), settle = true) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  qc.setQueryData(['room', 'r1'], { id: 'r1', ...roomView });
+  if (roomView) qc.setQueryData(['room', 'r1'], { id: 'r1', ...roomView });
   useEditorStore.setState({ roomId: 'r1', room: roomDoc(livePolygon) });
   const container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
   // The query resolves, then the view is computed in a timer after the paint.
-  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  if (settle) await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 }
+const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 
-beforeEach(() => { home.calls = []; });
+beforeEach(() => {
+  home.calls = [];
+  resetEditorHomeStairsCache();
+  useEditorStore.setState({ publicCost: null });
+});
 afterEach(async () => { await act(async () => root.unmount()); qc.clear(); document.body.innerHTML = ''; });
 
 describe('useEditorHomeStairs (P3-6i)', () => {
@@ -84,5 +90,78 @@ describe('useEditorHomeStairs (P3-6i)', () => {
     home.reply = () => Promise.resolve(testHome());
     await mount({ homeId: 'h1', spaceId: 'nope' });
     expect(latest).toBe(EMPTY_ROOM_STAIR_VIEW);
+  });
+
+  it('the public share view (publicCost set) sends no request at all: no room, no home, no stairs', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    useEditorStore.setState({ publicCost: {} as CostSummary });
+    await mount(null);
+    expect(home.calls).toEqual([]);
+    expect(latest).toBe(EMPTY_ROOM_STAIR_VIEW);
+    await act(async () => root.unmount());
+    // Even with the room already in the cache (a visitor who is also the owner) the home is not read.
+    await mount({ homeId: 'h1', spaceId: 'b' });
+    expect(home.calls).toEqual([]);
+    expect(latest).toBe(EMPTY_ROOM_STAIR_VIEW);
+    root = createRoot(document.createElement('div')); // afterEach unmounts it
+  });
+
+  it('the authenticated editor (publicCost null) does fetch the room', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    await mount(null);
+    expect(home.calls).toContain('/rooms/r1');
+  });
+
+  it('a refetch that changed nothing stair-related keeps the SAME view object; a real change replaces it', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    await mount({ homeId: 'h1', spaceId: 'b' });
+    const first = latest;
+    expect(first.stairs).toHaveLength(1);
+    // A room PATCH elsewhere bumps the home's updatedAt; the stairs are the same.
+    home.reply = () => Promise.resolve(testHome({ updatedAt: '2026-11-10T01:00:00.000Z' }));
+    await act(async () => { await qc.invalidateQueries({ queryKey: ['homes', 'h1'] }); });
+    await settled();
+    expect(home.calls.filter((c) => c === '/homes/h1')).toHaveLength(2);
+    expect(latest).toBe(first);
+    // The stair itself changes: a new object.
+    home.reply = () => Promise.resolve(testHome({ updatedAt: '2026-11-10T02:00:00.000Z', params: { ...STRAIGHT, riserCount: 15 } }));
+    await act(async () => { await qc.invalidateQueries({ queryKey: ['homes', 'h1'] }); });
+    await settled();
+    expect(latest).not.toBe(first);
+    expect(latest.stairs).toHaveLength(1);
+  });
+
+  it('a fresh mount (2D/3D toggle) gets the remembered view on its very first render, no empty tick', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    await mount({ homeId: 'h1', spaceId: 'b' });
+    const first = latest;
+    await act(async () => root.unmount());
+    latest = EMPTY_ROOM_STAIR_VIEW;
+    await mount({ homeId: 'h1', spaceId: 'b' }, rect(3, 3), false);
+    expect(latest).toBe(first);
+  });
+
+  it('two mounted hooks (plan and viewport) share one view object', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    await mount({ homeId: 'h1', spaceId: 'b' });
+    const seen: RoomStairView[] = [];
+    function Second() {
+      const view = useEditorHomeStairs();
+      useEffect(() => { seen.push(view); });
+      return null;
+    }
+    await act(async () => root.render(<QueryClientProvider client={qc}><Probe /><Second /></QueryClientProvider>));
+    expect(seen.at(-1)).toBe(latest);
+    expect(latest.stairs).toHaveLength(1);
+  });
+
+  it('keeps at most 8 remembered views', async () => {
+    home.reply = () => Promise.resolve(testHome());
+    for (let i = 0; i < 10; i++) {
+      await mount({ homeId: `h${i}`, spaceId: 'b' });
+      await act(async () => root.unmount());
+    }
+    expect(editorHomeStairsCacheSize()).toBe(8);
+    root = createRoot(document.createElement('div'));
   });
 });

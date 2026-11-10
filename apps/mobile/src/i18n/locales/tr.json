@@ -666,6 +666,7 @@
       "warnings_other": "{{count}} uyarı",
       "noParams": "Ölçüler girilmedi",
       "enterParams": "Ölçüleri gir",
+      "estimated": "Tahmini (taramadan)",
       "rowActions": "{{name}} merdiveni için işlemler",
       "edit": "Düzenle",
       "delete": "Sil",
@@ -676,6 +677,7 @@
       "editor": {
         "titleNew": "Merdiven ekle",
         "titleEdit": "Merdiveni düzenle",
+        "estimatedNote": "Tahmini merdiven (taramadan). Ölçüleri kontrol edip kaydedince senin merdivenin olur.",
         "lowerSpace": "Alt kat alanı",
         "upperSpace": "Üst kat alanı",
         "excluded_one": "{{count}} alan yerleşmediği veya açılamadığı için listelenmiyor.",

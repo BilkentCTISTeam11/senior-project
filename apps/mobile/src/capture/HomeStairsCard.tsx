@@ -26,7 +26,7 @@ export function HomeStairsCard({ home }: { home: HomeDetail }) {
   const unknown = t('homes.stairs.unknownSpace');
   const title = (row: StairRow) => t('homes.stairs.row', { lower: row.lowerName ?? unknown, upper: row.upperName ?? unknown });
   const detail = (row: StairRow) => row.hasParams && row.type
-    ? [t(`homes.stairs.types.${row.type}`), t('homes.stairs.summary', { count: row.riserCount ?? 0, width: row.widthCm ?? 0 }), row.warnings > 0 ? t('homes.stairs.warnings', { count: row.warnings }) : null].filter(Boolean).join(' · ')
+    ? [t(`homes.stairs.types.${row.type}`), t('homes.stairs.summary', { count: row.riserCount ?? 0, width: row.widthCm ?? 0 }), row.warnings > 0 ? t('homes.stairs.warnings', { count: row.warnings }) : null, row.seeded ? t('homes.stairs.estimated') : null].filter(Boolean).join(' · ')
     : t('homes.stairs.noParams');
 
   async function confirmDelete(row: StairRow) {

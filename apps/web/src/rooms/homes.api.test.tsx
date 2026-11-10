@@ -11,7 +11,7 @@ import tr from '../i18n/locales/tr.json';
 
 const apiMock = vi.fn();
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof Client>()), api: (...args: unknown[]) => apiMock(...args) }));
-const { useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, updateSpace, deleteStair, mapStairError } = await import('./homes.api');
+const { homeRetry, useHome, useHomes, handleHomeChanged, homeKey, homesListKey, invalidateAfterHomeRename, renameHome, renameHomeLevel, addStair, updateStair, updateSpace, deleteStair, mapStairError } = await import('./homes.api');
 
 beforeEach(() => apiMock.mockReset().mockResolvedValue({}));
 
@@ -62,6 +62,28 @@ it('useHomes calls /homes, useHome(id) calls /homes/:id, useHome(id, false) does
   apiMock.mockClear();
   await mountHook(() => { useHome('h1', false); });
   expect(apiMock).not.toHaveBeenCalled();
+});
+it('homeRetry: one retry for a network error or a 5xx; none for 401, 403, 404, other 4xx or a second failure', () => {
+  const e = (statusCode: number) => new ApiError({ statusCode, code: 'X', message: 'x' });
+  expect(homeRetry(0, new TypeError('Failed to fetch'))).toBe(true);
+  expect(homeRetry(0, e(500))).toBe(true);
+  expect(homeRetry(0, e(503))).toBe(true);
+  for (const status of [400, 401, 403, 404, 409]) expect(homeRetry(0, e(status))).toBe(false);
+  expect(homeRetry(1, new TypeError('Failed to fetch'))).toBe(false);
+  expect(homeRetry(1, e(500))).toBe(false);
+});
+it('a room write refreshes the homes prefix (the editor relies on it instead of refreshRoom)', async () => {
+  const { useUpdateRoom } = await import('./rooms.api');
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, 'invalidateQueries');
+  let mutate!: ReturnType<typeof useUpdateRoom>['mutateAsync'];
+  const Probe = (): ReactNode => { mutate = useUpdateRoom().mutateAsync; return null; };
+  const element = document.createElement('div');
+  const root = createRoot(element);
+  await act(async () => { root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>); });
+  await act(async () => { await mutate({ id: 'r1', input: { name: 'x' } }); });
+  expect(spy.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(['homes']);
+  act(() => root.unmount());
 });
 it.each([['tr', tr, '1 oda', '3 oda', '1 oda · 2 kat'], ['en', en, '1 room', '3 rooms', '1 room · 2 levels']] as const)(
   'resolves the homes count and meta strings in %s',

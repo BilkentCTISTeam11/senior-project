@@ -23,7 +23,7 @@ import { AppBar, Button, toast } from '../ui';
 import {
   addStair, deleteStair, fetchHome, homeKey, stairWriteError, updateHomeSpace, updateStair, type HomeDetail, type HomeSpaceView,
 } from './homeCapture.api';
-import { defaultStairSpaces, stairContext, stairEligible } from './homeStairList';
+import { defaultStairSpaces, isEstimatedStair, stairContext, stairEligible } from './homeStairList';
 import { cardOf, Choice, EPS, Radio, round3, Stepper, StairDisabledContext } from './stairEditor/controls';
 import { editorFitExtent, stairFootprintOn } from './stairEditor/fitExtent';
 import { PresetsRow } from './stairEditor/PresetsRow';
@@ -303,7 +303,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
     : [];
   const v2 = stairEditorV2View(state);
   const compliance = stairEditorCompliance(state, ctx, { hasLift });
-  const payload = stairEditorSavePayload(state, ctx);
+  // A scan-seeded stair (CAPTURE with measurements) can be saved as it is: the PATCH turns it into the user's own (source USER).
+  // The engine's payload is null while nothing changed, so the unedited estimate builds its own (same params, same spaces).
+  const storedRow = state.connectionId ? home.connections.find((c) => c.id === state.connectionId && c.kind === 'STAIR') : undefined;
+  const estimated = !!storedRow && isEstimatedStair(storedRow) && !readOnly;
+  const payload = stairEditorSavePayload(state, ctx)
+    ?? (estimated && state.lowerSpaceId && state.upperSpaceId && validation.ok
+      ? { params: state.draft, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }
+      : null);
   const duplicate = stairEditorDuplicatePair(state, ctx);
   const excluded = home.spaces.filter((s) => !stairEligible(s)).length;
   const hasSteps = d.steps !== undefined;
@@ -482,6 +489,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
       <ScrollView ref={scrollRef} testID="stair-editor-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }}>
         {!showPanel && notesSummary}
         {!showPanel && planView}
+        {estimated && <Text testID="stair-estimated-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('estimatedNote')}</Text>}
         {readOnly && <View testID="stair-readonly-banner" accessibilityRole="alert" style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.md, backgroundColor: colors.copper[100] }}>
           <Text testID="stair-readonly-text" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L(`v2.readOnly.${readOnly.reason}`)}</Text>
           {readOnly.reason === 'INVALID' && <Button testID="stair-replace-defaults" variant="secondary" onPress={() => dispatch({ type: 'replaceWithDefaults' })}>{L('v2.readOnly.replace')}</Button>}
@@ -608,7 +616,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </Text>)}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 
-        <Button testID="stair-save" block loading={busy} disabled={!payload || !stairEditorDirty(state)} onPress={() => { void save(); }}>{L('save')}</Button>
+        <Button testID="stair-save" block loading={busy} disabled={!payload || !(stairEditorDirty(state) || estimated)} onPress={() => { void save(); }}>{L('save')}</Button>
         <Button testID="stair-cancel" block variant="secondary" disabled={busy} onPress={requestClose}>{L('cancel')}</Button>
         {!isNew && <Button testID="stair-delete" block variant="dangerOutline" disabled={busy} onPress={() => setConfirmDelete(true)}>{L('delete')}</Button>}
       </ScrollView>
