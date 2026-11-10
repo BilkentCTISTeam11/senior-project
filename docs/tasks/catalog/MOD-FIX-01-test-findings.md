@@ -1,6 +1,8 @@
 # MOD-FIX-01 — fixes for the 2026-11-10 manual test findings
 
-Status: rev 2 (architect review applied 2026-11-10)
+Status: implemented 2026-11-10 — d92758d0 (A), a49d5829 (B), 762ca352 (E), b9e42a52 (C+D), 5eef1bed (review follow-ups).
+Deviations: engine clamp tests live in `compositionGroup.test.ts`; EN fallback `placement.sofa` is lower-case ("modular sofa", mid-sentence); EN `chooseComposition` has `_one`/`_other`.
+Rev 2 (architect review applied 2026-11-10).
 Branch: `fix/mod-findings` (local, from `test/mod-env-dilara`; only the fix commits go to the PR, rebased on `origin/main`).
 Source: `MOD-manual-test-2026-11-10.md` § Findings, root causes from task 67.
 
