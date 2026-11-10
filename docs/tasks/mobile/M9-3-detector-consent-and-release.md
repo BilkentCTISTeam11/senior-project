@@ -409,6 +409,11 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
 - **Q6. fal.ai during the test phase:** (a) continue for the team with T3b + the lawyer's basis *(rec.)*; (b) pause GEN
   until the lawyer answers; (c) MATCH only.
 
+**Owner answers (2026-11-10, M9 window):** Q1 (a) flagged test accounts with consent. Q2 (a) three separate consents.
+Q5 (b) the owner as a sole trader is the data controller (name, address and contact are placeholders in the texts until he
+fills them in; the lawyer is still to be named). Q6 (a) fal.ai continues for team test accounts only, with T3b. Q3 and Q4
+not asked yet; working defaults are the recommendations (runtime download; boxes stay after withdrawal, pending L7).
+
 ## 11. Acceptance tests (summary; per-phase tests in §6.4, §7, §8.4)
 1. **Migrations** apply on empty and dev-copy DBs, and old rows read the same.
 2. **Grant:** stores version, hash and locale; repeats are idempotent; 400 / 409 / 403 as in §3.2.
