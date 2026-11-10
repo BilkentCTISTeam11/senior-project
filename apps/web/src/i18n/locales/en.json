@@ -2738,6 +2738,17 @@
     "noStoresInCity": "No stores in {{city}} yet — showing all products.",
     "home": {
       "explore": "Explore"
+    },
+    "filters": {
+      "showMore": "{{count}} more",
+      "showLess": "Show less",
+      "open": "Filter",
+      "clearAll": "Clear filters",
+      "remove": "Remove the {{label}} filter",
+      "done": "Show results",
+      "price": "{{min}} – {{max}} TRY",
+      "priceFrom": "{{min}} TRY and up",
+      "priceTo": "Up to {{max}} TRY"
     }
   },
   "catalog": {

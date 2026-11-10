@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type * as CatalogApi from '../catalog/catalog.api';
 import type { ProductQuery } from '../catalog/catalog.api';
 import { useLocationStore } from '../geo/location.store';
 import { DiscoverPage } from './DiscoverPage';
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   /** Further pages the mocked infinite query still has (each a list of items). */
   morePages: [] as { id: string; name: string }[][],
   isPlaceholderData: false,
+  /** Filter options for the left column (the separate facet query). */
+  facets: { colours: ['bej', 'ekru'], materials: [], styles: [], cities: [] },
   hasNextPage: false,
   fetchNextPage: vi.fn(),
   /** Cities that have a store (useAvailableCities); undefined = still loading. */
@@ -22,7 +25,10 @@ const mocks = vi.hoisted(() => ({
     { id: 'i1', city: 'İstanbul' },
   ] as { id: string; city: string }[],
 }));
-vi.mock('../catalog/catalog.api', () => ({
+vi.mock('../catalog/catalog.api', async (importOriginal) => ({
+  // The URL helpers (fromSearchParams / toSearchParams) stay real.
+  ...(await importOriginal<typeof CatalogApi>()),
+  useProducts: () => ({ data: { facets: mocks.facets } }),
   useAllMapLocations: () => ({ data: mocks.mapLocations, isPending: false }),
   useInfiniteProducts: (query: ProductQuery) => {
     mocks.query(query);
@@ -65,6 +71,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { city?: string }) => (values?.city ? `${key}:${values.city}` : key),
   }),
+  // The real catalog.api (kept for its URL helpers) loads the i18n setup, which registers this plugin.
+  initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -297,4 +305,34 @@ it('keeps the category in the URL, so a link to "/" (the logo) returns to the un
 
   click('Oturma');
   expect(router.state.location.search).toBe('?category=oturma');
+});
+
+it('the left filters live in the URL; a new category drops the colour picks and a chip removes one', () => {
+  act(() => root.unmount());
+  root = createRoot(host);
+  const router = createMemoryRouter([{ path: '/', element: <DiscoverPage /> }], {
+    initialEntries: ['/?category=oturma&colour=bej,ekru&sort=price_asc'],
+  });
+  act(() => root.render(<RouterProvider router={router} />));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
+    category: 'oturma',
+    colour: ['bej', 'ekru'],
+    sort: 'price_asc',
+  });
+  const chips = () =>
+    [...host.querySelectorAll('[data-active-filters] button[aria-label]')].map(
+      (b) => b.textContent,
+    );
+  expect(chips()).toEqual(['bej', 'ekru']);
+
+  act(() =>
+    host.querySelector<HTMLButtonElement>('[data-active-filters] button[aria-label]')!.click(),
+  );
+  expect(new URLSearchParams(router.state.location.search).get('colour')).toBe('ekru');
+
+  click('catalog.all');
+  const params = new URLSearchParams(router.state.location.search);
+  expect(params.get('category')).toBeNull();
+  expect(params.get('colour')).toBeNull();
+  expect(params.get('sort')).toBe('price_asc');
 });

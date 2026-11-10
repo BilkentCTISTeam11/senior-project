@@ -2738,6 +2738,17 @@
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
+    },
+    "filters": {
+      "showMore": "{{count}} seçenek daha",
+      "showLess": "Daha az göster",
+      "open": "Filtrele",
+      "clearAll": "Filtreleri temizle",
+      "remove": "{{label}} filtresini kaldır",
+      "done": "Sonuçları gör",
+      "price": "{{min}} – {{max}} TL",
+      "priceFrom": "{{min}} TL ve üzeri",
+      "priceTo": "{{max}} TL ve altı"
     }
   },
   "catalog": {
