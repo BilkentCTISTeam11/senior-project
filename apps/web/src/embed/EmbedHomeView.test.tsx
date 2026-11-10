@@ -474,6 +474,14 @@ it('overview: a home with drawable rooms opens the overview (no level tabs, no c
   expect(messages(postMessage)).toEqual([{ type: 'ready' }]);
 });
 
+it('overview: the embed draws no bar of its own around the overview (the overview has the navigation bar) and does not steal focus', async () => {
+  state.home = stairHome;
+  const { container } = await render('/embed/home/h1?v=2');
+  for (const id of ['overview-bar', 'overview-back', 'overview-header', 'overview-levels']) expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull();
+  expect(state.overviewProps.at(-1)!.focusNav).toBeUndefined();
+  expect(container.querySelector('[data-testid="embed-home-overview"] > div')?.className).toContain('flex-1'); // the overview fills the screen
+});
+
 it('overview: a one-room home opens on its room stage and Back there closes (nothing above the initial stage)', async () => {
   state.home = { ...stairHome, spaces: [sp('sa', 'l1')], levels: [stairHome.levels[0]!], connections: [] };
   const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };

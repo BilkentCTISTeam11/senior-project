@@ -76,9 +76,7 @@ export interface OrbitLimits {
   /** Radians from +Y (three's polar angle). */
   minPolar: number;
   maxPolar: number;
-  /** Radians relative to `baseAzimuth`; absent = free orbit. */
-  azimuthRange?: [number, number];
-  /** Azimuth of the frame's camera (atan2(dx, dz) from target to position), the origin of `azimuthRange`. */
+  /** Azimuth of the frame's camera (atan2(dx, dz) from target to position). The orbit is free around the vertical axis in every stage (owner, 2026-11-10: no azimuth limit). */
   baseAzimuth: number;
   minDistance: number;
   maxDistance: number;
@@ -104,7 +102,14 @@ export interface StageTarget {
   /** 0..1 colour dim per room (the other rooms of the level in the room stage); 0 for every other room. */
   roomDim: Record<string, number>;
   capsOn: boolean;
+  /** Every stage shows all walls (rev 3: the level and room stages cut them low instead, see `wallCut`); `cutaway` is no longer produced. */
   wallMode: 'all' | 'cutaway';
+  /**
+   * Rev 3 (spec section 9): per room, the home-frame y (metres) above which its walls are clipped. A room whose walls stand at full
+   * height has its top there (`box.maxY`); the rooms of the chosen level in the level and room stages are cut low
+   * (`lowWallCut`). Interpolated per room with the stage move, so the walls sink on the way in and rise on the way out.
+   */
+  wallCut: Record<string, number>;
   orbit: OrbitLimits;
   pickable: readonly OverviewPickable[];
   stairs: StairStageState[];
@@ -123,8 +128,10 @@ export const SLIDE_FACTOR = 1.2;
 /** Camera elevation above the horizon (radians) in the level and room stages. */
 export const LEVEL_ELEVATION = (55 * Math.PI) / 180;
 export const ROOM_ELEVATION = (50 * Math.PI) / 180;
-/** Orbit around the level, radians each side of the frame azimuth. */
-export const LEVEL_AZIMUTH_RANGE = Math.PI / 3;
+/** Low walls (rev 3): a quarter of the room's height, at least 0.5 m and at most 0.8 m above its floor. */
+export const WALL_CUT_SHARE = 0.25;
+export const WALL_CUT_MIN = 0.5;
+export const WALL_CUT_MAX = 0.8;
 /** Room zoom-out limit relative to the room box fit distance. */
 export const ROOM_ZOOM_OUT = 1.5;
 
@@ -217,6 +224,17 @@ export function orbitPose(frame: DollhouseFrame, elevation: number, viewAngle = 
 
 function azimuthOf(pose: CameraFrame): number {
   return Math.atan2(pose.position[0] - pose.target[0], pose.position[2] - pose.target[2]);
+}
+
+/** The height above the floor at which a room of height `height` is cut: `clamp(0.25 x height, 0.5, 0.8)`, never above the room's top. */
+export function lowWallHeight(height: number): number {
+  return Math.min(Math.max(0, height), Math.min(WALL_CUT_MAX, Math.max(WALL_CUT_MIN, WALL_CUT_SHARE * height)));
+}
+
+/** The room's wall cut as a home-frame y: its floor (the box starts 0.1 m under it, as `roomBoxOf`) plus `lowWallHeight`. */
+function lowCutY(box: OverviewBox): number {
+  const floor = box.minY + 0.1;
+  return floor + lowWallHeight(box.maxY - floor);
 }
 
 // -- State ----------------------------------------------------------------------------------------------------------------
@@ -341,7 +359,8 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
 
   const levels: Record<string, LevelStageState> = {};
   const roomDim: Record<string, number> = {};
-  for (const r of home.rooms) roomDim[r.spaceId] = 0;
+  const wallCut: Record<string, number> = {};
+  for (const r of home.rooms) { roomDim[r.spaceId] = 0; wallCut[r.spaceId] = r.box.maxY; }
 
   if (state.stage === 'out') {
     for (const l of sorted) levels[l.id] = { offsetY: 0, dim: 0, alpha: 1, visible: true };
@@ -349,7 +368,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     const pose = orbitPose(frame, OUT_ELEVATION, viewAngle);
     const d = fitDistance(frame);
     return {
-      state, frame: pose, levels, levelOrder, roomDim, capsOn: true, wallMode: 'all',
+      state, frame: pose, levels, levelOrder, roomDim, capsOn: true, wallMode: 'all', wallCut,
       orbit: { minPolar: 20 * DEG, maxPolar: 85 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.4, maxDistance: d * 2.5 },
       pickable: ['levels'], stairs: stairStates(home, levels),
     };
@@ -366,16 +385,16 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     }
   });
 
+  // The level and room stages: low walls on the chosen level's rooms.
+  for (const r of home.rooms) if (r.levelId === chosen) wallCut[r.spaceId] = lowCutY(r.box);
+
   if (state.stage === 'level') {
     const frame = frameOfBox(levelBox(home, chosen));
     const pose = orbitPose(frame, LEVEL_ELEVATION, viewAngle);
     const d = fitDistance(frame);
     return {
-      state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'cutaway',
-      orbit: {
-        minPolar: 25 * DEG, maxPolar: 70 * DEG, azimuthRange: [-LEVEL_AZIMUTH_RANGE, LEVEL_AZIMUTH_RANGE], baseAzimuth: azimuthOf(pose),
-        minDistance: d * 0.35, maxDistance: d * 1.8,
-      },
+      state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
+      orbit: { minPolar: 25 * DEG, maxPolar: 70 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.35, maxDistance: d * 1.8 },
       pickable: ['rooms'], stairs: stairStates(home, levels),
     };
   }
@@ -386,7 +405,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
   const pose = orbitPose(frame, ROOM_ELEVATION, viewAngle);
   const d = fitDistance(frame);
   return {
-    state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'cutaway',
+    state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
     orbit: { minPolar: 20 * DEG, maxPolar: 75 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.3, maxDistance: d * ROOM_ZOOM_OUT },
     pickable: ['rooms'], stairs: stairStates(home, levels),
   };
@@ -408,7 +427,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * Blend of two targets; `t` is already eased (0 = a, 1 = b; the endpoints return `a` and `b` themselves). Camera, offsets,
- * dims and alphas interpolate; a level stays visible while either end shows it; clip bands, caps, wall mode, orbit limits
+ * dims, alphas and the wall cut heights interpolate; a level stays visible while either end shows it; clip bands, caps, wall mode, orbit limits
  * and pickability do not interpolate: the orbit limits and pickability of `b` apply only at t = 1 (a's before, none are
  * pickable while moving), caps are on only if both ends have them on, and walls are all shown only if both ends show all.
  */
@@ -425,6 +444,8 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
   }
   const roomDim: Record<string, number> = {};
   for (const id of new Set([...Object.keys(a.roomDim), ...Object.keys(b.roomDim)])) roomDim[id] = mix(a.roomDim[id] ?? 0, b.roomDim[id] ?? 0, t);
+  const wallCut: Record<string, number> = {};
+  for (const id of new Set([...Object.keys(a.wallCut), ...Object.keys(b.wallCut)])) wallCut[id] = mix(a.wallCut[id] ?? b.wallCut[id]!, b.wallCut[id] ?? a.wallCut[id]!, t);
   const stairIds = new Set([...a.stairs.map((s) => s.connectionId), ...b.stairs.map((s) => s.connectionId)]);
   const stairs: StairStageState[] = [];
   for (const id of stairIds) {
@@ -441,6 +462,7 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     roomDim,
     capsOn: a.capsOn && b.capsOn,
     wallMode: a.wallMode === 'all' && b.wallMode === 'all' ? 'all' : 'cutaway',
+    wallCut,
     orbit: a.orbit,
     pickable: [],
     stairs,

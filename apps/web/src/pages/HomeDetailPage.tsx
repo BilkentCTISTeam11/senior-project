@@ -20,7 +20,7 @@ import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import {
-  levelsByElevation, mergeStageParams, parseStageParams, stageUp,
+  mergeStageParams, parseStageParams,
   type OverviewHome, type OverviewState,
 } from '../rooms/overviewStage';
 import { useDesigns, useUpdateRoom } from '../rooms/rooms.api';
@@ -404,7 +404,7 @@ interface OverviewTabProps {
 }
 
 /**
- * P3-3e C7: the overview tab — the 3D overview (outside, level, room), the level list outside, the stair chip and the room strip on
+ * P3-3e C7: the overview tab — the 3D overview (outside, level, room; its navigation bar is inside it), the stair chip and the room strip on
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
@@ -413,7 +413,6 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
   const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);
-  const up = stageUp(stage, overviewHome);
   const drawable = new Set(overviewHome.rooms.map((r) => r.spaceId));
   const levelRooms = level ? home.spaces.filter((s) => s.levelId === level.id && drawable.has(s.id)) : [];
   const roomName = (s: HomeDetail['spaces'][number]) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`));
@@ -426,19 +425,16 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
         .filter((l): l is HomeDetail['levels'][number] => !!l && overviewHome.rooms.some((r) => r.levelId === l.id))
     : [];
   const announce = stage.stage === 'out' ? t('homes.overview.announceOut') : stage.stage === 'level' ? t('homes.overview.announceLevel', { name: level?.name ?? '' }) : t('homes.overview.announceRoom', { name: space ? roomName(space) : '' });
-  const parent = stage.stage === 'room' ? level?.name ?? '' : t('homes.overview.outside');
-  const elevation = (l: { elevation: number }) => t('homes.overview.elevation', { value: fmt(l.elevation) });
-  const headerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
-  // A stage change moves focus to the bar (outside, level) or the room card: the control that was used (a level row, a chip) is gone
-  // or no longer the point. Not on the first render, and not when the tab was opened (focus stays on the tab).
+  // A stage change moves focus to the navigation bar (outside, level: `HomeOverview` does it, `focusNav`) or the room card: the control
+  // that was used (a level button, a chip) is gone or no longer the point. Not on the first render, and not when the tab was opened.
   const stageKey = `${stage.stage}|${stage.levelId}|${stage.spaceId}`;
   const seenKey = useRef(stageKey);
   useEffect(() => {
     if (seenKey.current === stageKey) return;
     seenKey.current = stageKey;
-    (stage.stage === 'room' ? cardRef.current ?? headerRef.current : headerRef.current)?.focus();
+    if (stage.stage === 'room') cardRef.current?.focus();
   }, [stageKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The menu closed without anything taking the focus (Escape, a second press on the button): it goes back to the button.
   const wasOpen = useRef(menuOpen);
@@ -453,45 +449,13 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
       <TabPanel idPrefix={VIEWS} id="overview">
         {/* Announces where the overview is (the 3D view says nothing to a screen reader). */}
         <p role="status" aria-live="polite" data-testid="overview-announce" className="sr-only">{announce}</p>
-        <div ref={headerRef} tabIndex={-1} className="mb-2 mt-3 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 outline-none" data-testid="overview-bar">
-          {up && (
-            <Button size="sm" variant="ghost" className="min-h-11" data-testid="overview-back" aria-label={t('homes.overview.backLabel', { name: parent })} onClick={() => goStage(up)}>
-              <span aria-hidden>{t('homes.overview.back', { name: parent })}</span>
-            </Button>
-          )}
-          {level && (
-            <p data-testid="overview-header" className="min-w-0 truncate text-sm font-semibold">
-              {level.name}
-              <span className="ml-2 text-xs font-normal text-ink-500">{elevation(level)}</span>
-            </p>
-          )}
+        <div className="mt-3">
+          <DollhouseBoundary>
+            <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav />
+            </Suspense>
+          </DollhouseBoundary>
         </div>
-        <DollhouseBoundary>
-          <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-            <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} />
-          </Suspense>
-        </DollhouseBoundary>
-
-        {stage.stage === 'out' && (
-          <section aria-labelledby="overview-levels-heading" className="mt-3" data-testid="overview-levels">
-            <h2 id="overview-levels-heading" className="text-sm font-semibold">{t('homes.overview.levels')}</h2>
-            <ul className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
-              {levelsByElevation(overviewHome)
-                .filter((l) => overviewHome.rooms.some((r) => r.levelId === l.id))
-                .map((l) => {
-                  const named = levelOf(l.id);
-                  return (
-                    <li key={l.id}>
-                      <button type="button" data-testid={`overview-level-${l.id}`} onClick={() => goStage({ stage: 'level', levelId: l.id, spaceId: null })} className="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600">
-                        <span className="min-w-0 truncate text-sm font-medium">{named?.name}</span>
-                        <span className="shrink-0 text-xs text-ink-500">{elevation(l)}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-            </ul>
-          </section>
-        )}
 
         {stage.stage === 'level' && level && (
           <section className="mt-3 space-y-2" data-testid="overview-level-panel">

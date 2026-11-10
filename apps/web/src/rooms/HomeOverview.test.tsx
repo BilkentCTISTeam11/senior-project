@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry, Group, type Plane } from 'three';
+import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry, Group, Plane, Vector3 } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { homeDollhouseRooms } from '@keyif/scene-engine';
-import HomeOverview, { levelClipPlanes, look, setTranslucent } from './HomeOverview';
+import HomeOverview, { levelClipPlanes, look, roomCutPlane, setTranslucent } from './HomeOverview';
 import type { HomeDetail } from './homes.api';
 import { pageOverviewHome } from './overviewHome';
 import { overviewHomeFrom, stageTarget, type OverviewState } from './overviewStage';
@@ -60,9 +60,11 @@ async function render(state: OverviewState, h = home(), extra: Record<string, un
   element = document.createElement('div');
   document.body.appendChild(element);
   root = createRoot(element);
+  extras = extra;
   await act(async () => { root!.render(ui(state, h, extra)); });
 }
-const rerender = async (state: OverviewState, h = home()) => { await act(async () => { root!.render(ui(state, h)); }); };
+let extras: Record<string, unknown> = {};
+const rerender = async (state: OverviewState, h = home()) => { await act(async () => { root!.render(ui(state, h, extras)); }); };
 const click = async (selector: string) => { await act(async () => { element.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); };
 
 /** The pose the stage model gives for a state of `home()`. */
@@ -355,4 +357,197 @@ it('levelClipPlanes shifts the band by the level offset and mutates one pair per
   expect(b[0].distanceToPoint({ x: 0, y: 2, z: 0 } as never)).toBeCloseTo(0); // the floor moved up by 2
   expect(b[1].distanceToPoint({ x: 0, y: 5, z: 0 } as never)).toBeCloseTo(0);
   expect(levelClipPlanes(cache, 'l2', [0, 3], 0)).not.toBe(a);
+});
+
+// -- Rev 3: low walls, no ghost hall, one navigation bar, free orbit -------------------------------------------------------------
+
+const ROOM_A: OverviewState = { stage: 'room', levelId: 'l1', spaceId: 's-a' };
+const q = (testid: string) => element.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+const text = (testid: string) => q(testid)?.textContent;
+const crumbs = () => [...element.querySelectorAll('[data-testid="overview-crumbs"] li')].map((li) => li.textContent);
+const clickEl = async (el: Element | null) => { await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); };
+
+it('roomCutPlane keeps y <= the cut (floors stay), shifts with the level offset, and is null while the walls stand at full height', () => {
+  const cache = new Map<string, Plane>();
+  const plane = roomCutPlane(cache, 'a', 0.65, 2.6, 0)!;
+  expect(plane.distanceToPoint(new Vector3(0, 0, 0))).toBeCloseTo(0.65); // the floor: inside
+  expect(plane.distanceToPoint(new Vector3(0, 0.65, 0))).toBeCloseTo(0);
+  expect(plane.distanceToPoint(new Vector3(0, 2.6, 0))).toBeLessThan(0); // the upper wall: clipped
+  expect(roomCutPlane(cache, 'a', 0.65, 2.6, 3)).toBe(plane); // one plane per room, mutated
+  expect(plane.distanceToPoint(new Vector3(0, 3.65, 0))).toBeCloseTo(0);
+  expect(roomCutPlane(cache, 'a', 2.6, 2.6, 0)).toBeNull(); // full height: nothing to clip
+  expect(roomCutPlane(cache, 'a', undefined, 2.6, 0)).toBeNull();
+  expect(cache.size).toBe(1);
+});
+
+it('look() adds the room cut plane to the room\'s materials only, next to the level band, and leaves other roots unclipped', () => {
+  const room = meshOf();
+  const other = meshOf();
+  const cut = new Plane(new Vector3(0, -1, 0), 0.65);
+  look(room.root, { ...opaqueLook, cut });
+  expect(room.material.clippingPlanes).toEqual([cut]);
+  const band = [new Plane(new Vector3(0, 1, 0), 0), new Plane(new Vector3(0, -1, 0), 3)] as [Plane, Plane];
+  look(room.root, { ...opaqueLook, planes: band, cut });
+  expect(room.material.clippingPlanes).toEqual([...band, cut]);
+  look(other.root, opaqueLook); // another level's or the stairs' materials: no cut
+  expect(other.material.clippingPlanes).toBeNull();
+  look(room.root, { ...opaqueLook, cut: null }); // back to full walls
+  expect(room.material.clippingPlanes).toBeNull();
+  // The closing shell parts keep their own rule: never clipped.
+  const closing = meshOf();
+  closing.material.userData.noClip = true;
+  look(closing.root, { ...opaqueLook, planes: band, cut });
+  expect(closing.material.clippingPlanes).toBeNull();
+});
+
+it('the stage target cuts the chosen level low and leaves the other levels at full height (what the scene reads per room)', () => {
+  const t = targetOf(LEVEL1);
+  const h = home();
+  const rooms = homeDollhouseRooms(h).rooms;
+  const a = rooms.find((r) => r.spaceId === 's-a')!;
+  const c = rooms.find((r) => r.spaceId === 's-c')!;
+  expect(t.wallCut['s-a']).toBeCloseTo(a.transform.y + 0.65); // 2.6 m ceiling: a quarter
+  expect(t.wallCut['s-c']).toBeCloseTo(c.transform.y + c.height);
+  expect(targetOf(OUT).wallCut['s-a']).toBeCloseTo(a.transform.y + a.height);
+});
+
+it('draws no ghost hall: a stair shows only its own mesh, at the level stage too', async () => {
+  const h = home();
+  (h as unknown as { connections: unknown[] }).connections = [{
+    id: 'c1', kind: 'STAIR', spaceAId: 's-a', spaceBId: 's-c', openingAId: null, openingBId: null, stale: false, source: 'USER',
+    params: { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 17, treadDepth: 0.27 },
+  }];
+  await render(LEVEL1, h);
+  expect(element.querySelector('[name^="stair-ghost"]')).toBeNull();
+  expect(element.querySelector('[name^="stair-c1"]')).not.toBeNull(); // the stair itself is there
+  await rerender(OUT, h);
+  expect(element.querySelector('[name^="stair-ghost"]')).toBeNull();
+});
+
+it('frees the orbit around the vertical axis in every stage (no azimuth limit)', async () => {
+  const controls = () => ctl.props as { minAzimuthAngle?: number; maxAzimuthAngle?: number };
+  const limits = () => { const c = ctl.api as unknown as { minAzimuthAngle?: number; maxAzimuthAngle?: number }; return [c.minAzimuthAngle, c.maxAzimuthAngle]; };
+  await render(LEVEL1);
+  expect(limits()).toEqual([-Infinity, Infinity]);
+  await rerender(ROOM_A);
+  expect(limits()).toEqual([-Infinity, Infinity]);
+  await rerender(OUT);
+  expect(limits()).toEqual([-Infinity, Infinity]);
+  expect(controls().minAzimuthAngle).toBeUndefined(); // not passed as a prop that could clamp it
+});
+
+it('navigation bar, outside: the stage word, the one-crumb breadcrumb, the hint, no out button, the levels as buttons (top level first)', async () => {
+  await render(OUT);
+  const nav = q('overview-nav')!;
+  expect(nav.tagName).toBe('NAV');
+  expect(text('overview-stage')).toBe('homes.overview.stageOut');
+  expect(crumbs()).toEqual(['homes.overview.home']);
+  expect(element.querySelector('[data-testid="overview-crumb-home"] [aria-current="step"]')).not.toBeNull();
+  expect(text('overview-hint')).toBe('homes.overview.hintOut');
+  expect(q('overview-back')).toBeNull();
+  const levels = [...element.querySelectorAll('[data-testid="overview-levels"] button')];
+  expect(levels.map((b) => b.textContent)).toEqual(['First', 'Ground']);
+  await clickEl(q('overview-level-l2'));
+  expect(onStateChange).toHaveBeenLastCalledWith({ stage: 'level', levelId: 'l2', spaceId: null });
+  expect(q('overview-neighbours')).toBeNull();
+});
+
+it('navigation bar, level: stage word, crumbs Ev > level, the out button, the hint and the neighbour level buttons', async () => {
+  await render(LEVEL1);
+  expect(text('overview-stage')).toBe('homes.overview.stageLevel');
+  expect(crumbs()).toEqual(['homes.overview.home', '›Ground']);
+  expect(element.querySelector('[data-testid="overview-crumb-level"] [aria-current="step"]')?.textContent).toBe('Ground');
+  expect(element.querySelector('[data-testid="overview-crumb-home"] button')).not.toBeNull(); // an earlier crumb is a button
+  expect(text('overview-hint')).toBe('homes.overview.hintLevel');
+  const back = q('overview-back')!;
+  expect(back.textContent).toBe('homes.overview.back:homes.overview.home');
+  expect(back.getAttribute('aria-label')).toBe('homes.overview.backLabel:homes.overview.home');
+  expect(q('overview-levels')).toBeNull();
+  // Ground is the lowest level: only the way up.
+  expect(text('overview-level-up')).toBe('homes.overview.levelUp:First');
+  expect(q('overview-level-up')!.getAttribute('aria-label')).toBe('homes.overview.levelUpLabel:First');
+  expect(q('overview-level-down')).toBeNull();
+  await clickEl(q('overview-level-up'));
+  expect(onStateChange).toHaveBeenLastCalledWith({ stage: 'level', levelId: 'l2', spaceId: null });
+  await clickEl(back);
+  expect(onStateChange).toHaveBeenLastCalledWith(OUT);
+  await clickEl(element.querySelector('[data-testid="overview-crumb-home"] button'));
+  expect(onStateChange).toHaveBeenLastCalledWith(OUT);
+  // The upper level has the way down only.
+  await rerender({ stage: 'level', levelId: 'l2', spaceId: null });
+  expect(q('overview-level-up')).toBeNull();
+  expect(text('overview-level-down')).toBe('homes.overview.levelDown:Ground');
+  await clickEl(q('overview-level-down'));
+  expect(onStateChange).toHaveBeenLastCalledWith({ stage: 'level', levelId: 'l1', spaceId: null });
+});
+
+it('navigation bar, room: crumbs Ev > level > room with earlier crumbs as buttons, the out button goes to the level, the hint names Tasarla', async () => {
+  await render(ROOM_A);
+  expect(text('overview-stage')).toBe('homes.overview.stageRoom');
+  expect(crumbs()).toEqual(['homes.overview.home', '›Ground', '›s-a']);
+  expect(element.querySelector('[data-testid="overview-crumb-room"] button')).toBeNull();
+  expect(element.querySelector('[data-testid="overview-crumb-room"] [aria-current="step"]')?.textContent).toBe('s-a');
+  expect(text('overview-hint')).toBe('homes.overview.hintRoom');
+  expect(q('overview-back')!.textContent).toBe('homes.overview.back:Ground'); // one step out: the level
+  expect(q('overview-levels')).toBeNull();
+  expect(q('overview-neighbours')).toBeNull();
+  await clickEl(q('overview-back'));
+  expect(onStateChange).toHaveBeenLastCalledWith(LEVEL1);
+  await clickEl(element.querySelector('[data-testid="overview-crumb-level"] button'));
+  expect(onStateChange).toHaveBeenLastCalledWith(LEVEL1);
+  await clickEl(element.querySelector('[data-testid="overview-crumb-home"] button'));
+  expect(onStateChange).toHaveBeenLastCalledWith(OUT);
+});
+
+it('navigation bar: nothing above the starting stage of a one-level home (no out button, plain crumbs); the same bar in the embed (fill)', async () => {
+  const oneLevel = { ...home([space('s-a', 'l1'), space('s-b', 'l1', { x: 6 })]), levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }] } as HomeDetail;
+  await render(LEVEL1, oneLevel, { fill: true });
+  expect(q('overview-back')).toBeNull();
+  expect(element.querySelector('[data-testid="overview-crumbs"] button')).toBeNull();
+  expect(crumbs()).toEqual(['homes.overview.home', '›Ground']);
+  expect(q('overview-level-up')).toBeNull();
+  expect(q('overview-nav')).not.toBeNull();
+  // A room of that home: the level crumb and the out button still lead to the level.
+  await rerender(ROOM_A, oneLevel);
+  expect(q('overview-back')!.textContent).toBe('homes.overview.back:Ground');
+  expect(element.querySelector('[data-testid="overview-crumb-home"] button')).toBeNull();
+  expect(element.querySelector('[data-testid="overview-crumb-level"] button')).not.toBeNull();
+});
+
+it('navigation bar sits at the top of the canvas container, away from the room bar at the bottom, wraps, and its buttons are at least 44 px', async () => {
+  await render(ROOM_A, home(), { onDesign: vi.fn(), onMenu: vi.fn() });
+  const container = q('home-overview')!;
+  const top = q('overview-top')!;
+  expect(container.contains(top)).toBe(true);
+  expect(top.className).toContain('top-0');
+  expect(top.className).toContain('pointer-events-none'); // the canvas stays draggable around the bar
+  expect(q('overview-nav')!.className).toContain('pointer-events-auto');
+  expect(top.contains(q('overview-nav'))).toBe(true);
+  expect(top.contains(q('overview-room-bar'))).toBe(false);
+  expect(q('overview-room-bar')!.className).toContain('bottom-3');
+  expect(element.querySelector('[data-testid="canvas"]')!.contains(q('overview-nav'))).toBe(false); // HTML over the canvas, not in the scene
+  expect(q('overview-crumbs')!.className).toContain('flex-wrap');
+  for (const b of q('overview-nav')!.querySelectorAll('button')) expect(b.className).toContain('min-h-11');
+  await rerender(OUT);
+  for (const b of q('overview-nav')!.querySelectorAll('button')) expect(b.className).toContain('min-h-11');
+  await rerender(LEVEL1);
+  for (const b of q('overview-nav')!.querySelectorAll('button')) expect(b.className).toContain('min-h-11');
+});
+
+it('with focusNav a change to the outside or a level focuses the bar (not the first render, not the room stage)', async () => {
+  await render(OUT, home(), { focusNav: true });
+  expect(document.activeElement).toBe(document.body);
+  await rerender(LEVEL1);
+  expect(document.activeElement).toBe(q('overview-nav'));
+  (document.activeElement as HTMLElement).blur();
+  await rerender(ROOM_A);
+  expect(document.activeElement).toBe(document.body);
+  await rerender(OUT);
+  expect(document.activeElement).toBe(q('overview-nav'));
+});
+
+it('without focusNav (the embed) the bar never takes the focus', async () => {
+  await render(OUT);
+  await rerender(LEVEL1);
+  expect(document.activeElement).toBe(document.body);
 });

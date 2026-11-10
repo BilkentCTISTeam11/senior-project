@@ -17,7 +17,7 @@ import type { HomeDetail } from './homes.api';
 import { overviewRooms } from './overviewHome';
 import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
-  lerpStageTarget, moveDuration, overviewHomeFrom, stageTarget,
+  initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
 } from './overviewStage';
 
@@ -34,7 +34,6 @@ const FACADE = '#dcdad5';
 const WINDOW = '#4b5a66';
 const DOOR = '#2b3640';
 const GROUND = '#e4e1d9';
-const GHOST = '#8fb0d6';
 /** A press that moved less than this many pixels is a tap (the dollhouse's floor pick uses the same). */
 const TAP_DELTA = 4;
 /** The click of a press that stopped a move is ignored when it comes within this many ms. */
@@ -45,6 +44,8 @@ export interface HomeOverviewProps {
   home: HomeDetail;
   state: OverviewState;
   onStateChange: (next: OverviewState) => void;
+  /** Move focus to the navigation bar when the stage changes to the outside or a level (the page does; its room card takes the focus in the room stage). */
+  focusNav?: boolean;
   /** When set, the room stage shows a small bar with **Tasarla** (the embed uses it; the web page draws its own card). */
   onDesign?: (spaceId: string) => void;
   /** The "..." button of that bar. */
@@ -150,6 +151,8 @@ export interface Look {
   order: number;
   /** 0..1: how much of the level's closing shell (cap, gap faces, windows, doors) is shown. */
   closing: number;
+  /** Extra clip planes added to `planes` (the low-wall cut of a room); null or absent: none. */
+  cut?: Plane | null;
 }
 
 const combineDim = (a: number, b: number) => 1 - (1 - a) * (1 - b);
@@ -190,7 +193,7 @@ export function look(root: Object3D, o: Look): void {
     m.opacity = alpha;
     setTranslucent(m, translucent);
     mesh.renderOrder = translucent ? o.order : 0;
-    m.clippingPlanes = m.userData.noClip ? null : o.planes;
+    m.clippingPlanes = m.userData.noClip ? null : o.cut ? (o.planes ? [...o.planes, o.cut] : [o.cut]) : o.planes;
   });
 }
 
@@ -204,6 +207,19 @@ export function levelClipPlanes(cache: Map<string, [Plane, Plane]>, id: string, 
   pair[0].constant = -(band[0] + offsetY);
   pair[1].constant = band[1] + offsetY;
   return pair;
+}
+
+/**
+ * The wall cut plane of a room (keeps y <= `cutY` in the home frame, so floors and low parts stay) for a level group sitting `offsetY`
+ * above its own frame. One plane per room in `cache`, mutated every frame of a move. Null when the cut is at (or above) the room's top:
+ * the walls stand at full height and nothing needs clipping.
+ */
+export function roomCutPlane(cache: Map<string, Plane>, id: string, cutY: number | undefined, top: number, offsetY: number): Plane | null {
+  if (cutY === undefined || !(cutY < top - 1e-3)) return null;
+  let plane = cache.get(id);
+  if (!plane) cache.set(id, (plane = new Plane(new Vector3(0, -1, 0), 0)));
+  plane.constant = cutY + offsetY;
+  return plane;
 }
 
 /** The closing shell of a level: shown for the levels below the chosen one (and everywhere in the out stage), not for it or above. */
@@ -222,8 +238,6 @@ interface StairVisual {
   upperLevelId: string;
   main: BufferGeometry | null;
   upper: BufferGeometry | null;
-  /** The hall rooms the stair connects, drawn as a translucent floor when the level they are on has slid away. */
-  ghosts: { spaceId: string; geo: BufferGeometry; transform: DollhouseRoomGeometry['transform'] }[];
 }
 
 interface LabelData {
@@ -245,7 +259,6 @@ interface SceneProps {
   mats: Map<string, LevelMaterials>;
   groundMat: MeshStandardMaterial;
   stairMat: MeshStandardMaterial;
-  ghostMat: MeshStandardMaterial;
   stairs: StairVisual[];
   /** The level whose rooms are drawn one by one (cut-away walls, floor picking); null: every level is baked. */
   renderLevel: string | null;
@@ -284,6 +297,8 @@ function Scene(props: SceneProps) {
   const anim = useRef<Anim | null>(null);
   // One pair of clip planes per level, mutated every frame (a slide shifts the band with the level's group).
   const clipPlanes = useRef(new Map<string, [Plane, Plane]>());
+  // One wall cut plane per room of the drawn level (rev 3: low walls), mutated every frame of a move.
+  const cutPlanes = useRef(new Map<string, Plane>());
   const raf = useRef<number | null>(null);
   // The newest props, for the callbacks the animation frames and the controls keep calling.
   const live = useRef(props);
@@ -318,8 +333,9 @@ function Scene(props: SceneProps) {
     if (!c) return;
     c.minPolarAngle = o.minPolar;
     c.maxPolarAngle = o.maxPolar;
-    c.minAzimuthAngle = o.azimuthRange ? o.baseAzimuth + o.azimuthRange[0] : -Infinity;
-    c.maxAzimuthAngle = o.azimuthRange ? o.baseAzimuth + o.azimuthRange[1] : Infinity;
+    // Free 360 degree orbit in every stage (owner, 2026-11-10): no azimuth limit.
+    c.minAzimuthAngle = -Infinity;
+    c.maxAzimuthAngle = Infinity;
     c.minDistance = o.minDistance;
     c.maxDistance = o.maxDistance;
   }, []);
@@ -393,7 +409,7 @@ function Scene(props: SceneProps) {
     if (el) el.style.opacity = opacity;
   }, []);
 
-  /** Sets every level group, material, stair and ghost to `tg`; the closing shell follows `shellFrom` (its own fade). */
+  /** Sets every level group, material and stair to `tg`; the closing shell follows `shellFrom` (its own fade). */
   const applyLook = useCallback((tg: StageTarget) => {
     current.current = tg;
     const l = live.current;
@@ -418,7 +434,10 @@ function Scene(props: SceneProps) {
       for (const room of l.renderRooms) {
         if (room.levelId !== id) continue;
         const o = objects.current.get(`room:${room.spaceId}`);
-        if (o) look(o, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0) });
+        // Low walls: the room's own materials are clipped above the cut (floors and the rest below it stay). Other levels' materials and
+        // the stairs have their own materials and never get this plane.
+        const cut = roomCutPlane(cutPlanes.current, room.spaceId, tg.wallCut[room.spaceId], room.transform.y + room.height, s.offsetY);
+        if (o) look(o, { ...base, dim: combineDim(s.dim, tg.roomDim[room.spaceId] ?? 0), cut });
       }
     });
     const levelShown = (id: string) => {
@@ -432,10 +451,6 @@ function Scene(props: SceneProps) {
       const upper = objects.current.get(`stair-upper:${stair.id}`);
       if (main) main.visible = drawn && levelShown(stair.lowerLevelId);
       if (upper) upper.visible = drawn && levelShown(stair.upperLevelId);
-      for (const g of stair.ghosts) {
-        const o = objects.current.get(`ghost:${stair.id}:${g.spaceId}`);
-        if (o) o.visible = drawn && st?.ghostSpaceId === g.spaceId;
-      }
     }
     invalidate();
   }, [invalidate]);
@@ -638,11 +653,6 @@ function Scene(props: SceneProps) {
         <group key={s.id} name={`stair-${s.id}`}>
           {s.main && <group ref={reg(`stair-main:${s.id}`)}><mesh name={`stair-main-${s.id}`} geometry={s.main} material={p.stairMat} /></group>}
           {s.upper && <group ref={reg(`stair-upper:${s.id}`)}><mesh name={`stair-upper-${s.id}`} geometry={s.upper} material={p.stairMat} /></group>}
-          {s.ghosts.map((g) => (
-            <group key={g.spaceId} name={`stair-ghost-${s.id}-${g.spaceId}`} ref={reg(`ghost:${s.id}:${g.spaceId}`)} position={[g.transform.x, g.transform.y, g.transform.z]} rotation={[0, g.transform.rotationY, 0]}>
-              <mesh geometry={g.geo} material={p.ghostMat} />
-            </group>
-          ))}
         </group>
       ))}
     </>
@@ -666,9 +676,118 @@ function OverlayLabel({ label, register }: { label: LabelData; register: (id: st
   );
 }
 
+// -- Navigation bar ---------------------------------------------------------------------------------------------------------------
+
+interface NavLevel {
+  id: string;
+  name: string;
+}
+
+interface OverviewNavProps {
+  state: OverviewState;
+  /** The levels that have a drawable room, lowest first. */
+  levels: NavLevel[];
+  roomName: string;
+  up: OverviewState | null;
+  /** The home opens above the outside (one level or one room): there is no "Ev" to go to. */
+  homeReachable: boolean;
+  levelReachable: boolean;
+  focusOnChange: boolean;
+  onStateChange: (next: OverviewState) => void;
+}
+
+const navButton = 'inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+const levelChip = 'inline-flex min-h-11 items-center rounded-full border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+
+/**
+ * Rev 3 navigation bar, one for the page and the phone embed: the stage in words, the breadcrumb Ev > level > room (earlier crumbs are
+ * buttons), an out button, a one-line hint, the level buttons outside and the neighbour levels in the level stage. It is HTML over the
+ * canvas, at its top, so it never covers the room card at the bottom.
+ */
+function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachable, focusOnChange, onStateChange }: OverviewNavProps) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLElement>(null);
+  const key = `${state.stage}|${state.levelId}|${state.spaceId}`;
+  const seen = useRef(key);
+  // A stage change to the outside or a level moves focus here (the control that was used is gone); not on the first render.
+  useEffect(() => {
+    if (seen.current === key) return;
+    seen.current = key;
+    if (focusOnChange && state.stage !== 'room') ref.current?.focus();
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const level = levels.find((l) => l.id === state.levelId);
+  const index = level ? levels.indexOf(level) : -1;
+  const upper = index >= 0 ? levels[index + 1] : undefined;
+  const lower = index > 0 ? levels[index - 1] : undefined;
+  const goLevel = (id: string) => onStateChange({ stage: 'level', levelId: id, spaceId: null });
+  const parent = state.stage === 'room' ? level?.name ?? '' : t('homes.overview.home');
+  const crumbs: { id: string; label: string; go: (() => void) | null }[] = [
+    { id: 'home', label: t('homes.overview.home'), go: state.stage !== 'out' && homeReachable ? () => onStateChange({ stage: 'out', levelId: null, spaceId: null }) : null },
+  ];
+  if (state.stage !== 'out' && level) crumbs.push({ id: 'level', label: level.name, go: state.stage === 'room' && levelReachable ? () => goLevel(level.id) : null });
+  if (state.stage === 'room') crumbs.push({ id: 'room', label: roomName, go: null });
+  const stageWord = t(state.stage === 'out' ? 'homes.overview.stageOut' : state.stage === 'level' ? 'homes.overview.stageLevel' : 'homes.overview.stageRoom');
+  const hint = t(state.stage === 'out' ? 'homes.overview.hintOut' : state.stage === 'level' ? 'homes.overview.hintLevel' : 'homes.overview.hintRoom');
+  return (
+    <nav
+      ref={ref}
+      tabIndex={-1}
+      aria-label={t('homes.overview.navLabel')}
+      data-testid="overview-nav"
+      className="pointer-events-auto max-w-full rounded-xl bg-white/90 p-1.5 shadow-sm ring-1 ring-ink-200 outline-none backdrop-blur-sm"
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        {up && (
+          <button type="button" data-testid="overview-back" className={`${navButton} border border-ink-200 bg-white`} aria-label={t('homes.overview.backLabel', { name: parent })} onClick={() => onStateChange(up)}>
+            <span aria-hidden>{t('homes.overview.back', { name: parent })}</span>
+          </button>
+        )}
+        <span data-testid="overview-stage" className="rounded-full bg-ink-950 px-2.5 py-1 text-xs font-semibold text-white">{stageWord}</span>
+        <ol data-testid="overview-crumbs" className="flex min-w-0 flex-wrap items-center gap-x-0.5 text-sm">
+          {crumbs.map((c, i) => {
+            const current = i === crumbs.length - 1;
+            return (
+              <li key={c.id} className="flex min-w-0 items-center gap-0.5" data-testid={`overview-crumb-${c.id}`}>
+                {i > 0 && <span aria-hidden className="text-ink-400">›</span>}
+                {c.go ? (
+                  <button type="button" className={navButton} onClick={c.go}>{c.label}</button>
+                ) : (
+                  <span className={`truncate px-1.5 ${current ? 'font-semibold text-ink-950' : 'text-ink-700'}`} {...(current ? { 'aria-current': 'step' as const } : {})}>{c.label}</span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <p data-testid="overview-hint" className="px-1.5 pb-0.5 text-xs text-ink-700">{hint}</p>
+      {state.stage === 'out' && levels.length > 0 && (
+        <div role="group" aria-label={t('homes.overview.levels')} data-testid="overview-levels" className="flex flex-wrap gap-1.5 pt-1">
+          {[...levels].reverse().map((l) => (
+            <button key={l.id} type="button" data-testid={`overview-level-${l.id}`} className={levelChip} onClick={() => goLevel(l.id)}>{l.name}</button>
+          ))}
+        </div>
+      )}
+      {state.stage === 'level' && (upper || lower) && (
+        <div role="group" aria-label={t('homes.overview.levels')} data-testid="overview-neighbours" className="flex flex-wrap gap-1.5 pt-1">
+          {upper && (
+            <button type="button" data-testid="overview-level-up" className={levelChip} aria-label={t('homes.overview.levelUpLabel', { name: upper.name })} onClick={() => goLevel(upper.id)}>
+              <span aria-hidden>{t('homes.overview.levelUp', { name: upper.name })}</span>
+            </button>
+          )}
+          {lower && (
+            <button type="button" data-testid="overview-level-down" className={levelChip} aria-label={t('homes.overview.levelDownLabel', { name: lower.name })} onClick={() => goLevel(lower.id)}>
+              <span aria-hidden>{t('homes.overview.levelDown', { name: lower.name })}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </nav>
+  );
+}
+
 // -- Component --------------------------------------------------------------------------------------------------------------
 
-export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, fill = false, viewAngle = 0 }: HomeOverviewProps) {
+export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0 }: HomeOverviewProps) {
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -715,9 +834,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const fixed = useMemo(() => ({
     ground: new MeshStandardMaterial({ color: GROUND, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     stair: new MeshStandardMaterial({ color: STAIR, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-    ghost: new MeshStandardMaterial({ color: GHOST, side: DoubleSide, transparent: true, opacity: 0.28, depthWrite: false }),
   }), []);
-  useEffect(() => () => { fixed.ground.dispose(); fixed.stair.dispose(); fixed.ghost.dispose(); }, [fixed]);
+  useEffect(() => () => { fixed.ground.dispose(); fixed.stair.dispose(); }, [fixed]);
 
   const stairVisuals = useMemo(() => {
     const geos: BufferGeometry[] = [];
@@ -726,19 +844,12 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
       if (g) geos.push(g);
       return g;
     };
-    const roomOf = new Map(dollhouse.rooms.map((r) => [r.spaceId, r]));
-    const list: StairVisual[] = dollhouse.stairs.map((s) => {
-      const info = overview.stairs?.find((x) => x.connectionId === s.connectionId);
-      const ghosts: StairVisual['ghosts'] = [];
-      for (const spaceId of [info?.lowerSpaceId, info?.upperSpaceId]) {
-        const room = spaceId ? roomOf.get(spaceId) : undefined;
-        const geo = room ? own(room.parts.floor) : null;
-        if (room && geo) ghosts.push({ spaceId: room.spaceId, geo, transform: room.transform });
-      }
-      return { id: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: own(s.mesh), upper: own(s.meshUpper), ghosts };
-    });
+    // A stair shows only its own mesh (no ghost hall of the other level, rev 3); the "Stairs ->" chip is the way to the other level.
+    const list: StairVisual[] = dollhouse.stairs.map((s) => ({
+      id: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: own(s.mesh), upper: own(s.meshUpper),
+    }));
     return { list, geos };
-  }, [dollhouse, overview]);
+  }, [dollhouse]);
   useEffect(() => () => { for (const g of stairVisuals.geos) g.dispose(); }, [stairVisuals]);
 
   // The drawn level: the chosen one. When the stage goes out, the camera is still on it for the first half of the move.
@@ -789,6 +900,12 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     return <p className="rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
   }
   const stage = target.state.stage;
+  const navLevels: NavLevel[] = levelsByElevation(overview)
+    .filter((l) => overview.rooms.some((r) => r.levelId === l.id))
+    .map((l) => ({ id: l.id, name: home.levels.find((x) => x.id === l.id)?.name ?? '' }));
+  const navSpace = stage === 'room' ? home.spaces.find((s) => s.id === target.state.spaceId) : undefined;
+  const navRoomName = navSpace ? navSpace.room.name.trim() || (navSpace.roomType ? t(`roomType.${navSpace.roomType}`) : t(`homes.kind.${navSpace.kind}`)) : '';
+  const initial = initialStage(overview);
   const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
@@ -818,7 +935,6 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               mats={mats}
               groundMat={fixed.ground}
               stairMat={fixed.stair}
-              ghostMat={fixed.ghost}
               stairs={stairVisuals.list}
               renderLevel={renderLevel}
               renderRooms={renderRooms}
@@ -838,17 +954,31 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
             <OverlayLabel key={l.id} label={l} register={registerLabel} />
           ))}
         </div>
-        <div className="pointer-events-none absolute left-3 top-3 max-w-[60%] space-y-1 text-[11px] leading-snug text-ink-700">
-          {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}
-          {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.roofSchematic')}</p>}
-          <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
-        </div>
-        {stage !== 'out' && (
-          <div ref={scaleRef} data-testid="overview-scale" aria-hidden className="pointer-events-none invisible absolute right-3 top-3 flex flex-col items-end gap-0.5 text-[11px] text-ink-700">
-            <span />
-            <div className="h-1.5 border-x border-b border-ink-700" />
+        <div data-testid="overview-top" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 p-2">
+          <OverviewNav
+            state={target.state}
+            levels={navLevels}
+            roomName={navRoomName}
+            up={stageUp(target.state, overview)}
+            homeReachable={initial === 'out'}
+            levelReachable={initial !== 'room'}
+            focusOnChange={focusNav}
+            onStateChange={onStateChange}
+          />
+          <div className="flex items-start justify-between gap-2 px-1 text-[11px] leading-snug text-ink-700">
+            <div className="max-w-[60%] space-y-1">
+              {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}
+              {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.roofSchematic')}</p>}
+              <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
+            </div>
+            {stage !== 'out' && (
+              <div ref={scaleRef} data-testid="overview-scale" aria-hidden className="invisible flex flex-col items-end gap-0.5">
+                <span />
+                <div className="h-1.5 border-x border-b border-ink-700" />
+              </div>
+            )}
           </div>
-        )}
+        </div>
         {stage === 'room' && target.state.spaceId && onDesign && (
           <div data-testid="overview-room-bar" className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-xl bg-white p-3 shadow-lg">
             <div className="min-w-0 flex-1">

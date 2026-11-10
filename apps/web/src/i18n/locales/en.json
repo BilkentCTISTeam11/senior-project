@@ -6497,7 +6497,19 @@
       "elevation": "Elevation {{value}} m",
       "levels": "Levels",
       "levelRooms": "Rooms on this level",
-      "cardLabel": "Selected room"
+      "cardLabel": "Selected room",
+      "navLabel": "Home navigation",
+      "stageOut": "From outside",
+      "stageLevel": "Level",
+      "stageRoom": "Room",
+      "home": "Home",
+      "hintOut": "Tap a level",
+      "hintLevel": "Tap a room",
+      "hintRoom": "Edit with Design",
+      "levelUp": "▲ {{name}}",
+      "levelDown": "▼ {{name}}",
+      "levelUpLabel": "Go to the level above: {{name}}",
+      "levelDownLabel": "Go to the level below: {{name}}"
     }
   },
   "configurator": {

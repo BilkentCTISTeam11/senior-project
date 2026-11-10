@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { isometricPosition, lerpFrame } from './dollhouseView';
 import {
-  defaultLevelId, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, mergeStageParams, moveDuration,
+  defaultLevelId, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, lowWallHeight, mergeStageParams, moveDuration,
   normalizeState, orbitPose, overviewHomeFrom, parseStageParams, ROOM_TO_ROOM_MS, roomBoxOf, stageParams, stageTarget, stageUp, STAGE_MS,
   type OverviewBox, type OverviewHome, type OverviewState,
 } from './overviewStage';
@@ -33,10 +33,12 @@ describe('stageTarget out', () => {
     for (const id of ['L0', 'L1', 'L2']) expect(t.levels[id]).toEqual({ offsetY: 0, dim: 0, alpha: 1, visible: true });
     expect(t.capsOn).toBe(true);
     expect(t.wallMode).toBe('all');
+    // Full walls: every room's cut is its top.
+    for (const r of rooms) expect(t.wallCut[r.spaceId]).toBeCloseTo(r.box.maxY);
     expect(t.pickable).toEqual(['levels']);
     expect(t.orbit.minPolar).toBeCloseTo((20 * Math.PI) / 180);
     expect(t.orbit.maxPolar).toBeCloseTo((85 * Math.PI) / 180);
-    expect(t.orbit.azimuthRange).toBeUndefined();
+    expect('azimuthRange' in t.orbit).toBe(false);
     expect(Object.values(t.roomDim).every((d) => d === 0)).toBe(true);
   });
   it('frames the whole home isometrically, like the dollhouse', () => {
@@ -75,10 +77,30 @@ describe('stageTarget level', () => {
     expect(t.levels.L2!.clipBand).toBeUndefined();
     expect(t.levels.L1!.clipBand).toBeUndefined();
   });
-  it('turns caps off, cuts walls away by camera angle and picks rooms', () => {
+  it('turns caps off, shows every wall (no cut-away by camera angle) and picks rooms', () => {
     expect(t.capsOn).toBe(false);
-    expect(t.wallMode).toBe('cutaway');
+    expect(t.wallMode).toBe('all');
     expect(t.pickable).toEqual(['rooms']);
+  });
+  it('cuts the walls of the chosen level low (a quarter of the height, 0.5 to 0.8 m) and leaves every other level at full height', () => {
+    // 2.6 m rooms: 0.25 x 2.6 = 0.65 m above the floor (y 2.8 on level L1).
+    expect(t.wallCut.a1).toBeCloseTo(2.8 + 0.65);
+    expect(t.wallCut.b1).toBeCloseTo(2.8 + 0.65);
+    for (const id of ['a0', 'b0', 'a2', 'b2']) expect(t.wallCut[id]).toBeCloseTo(rooms.find((r) => r.spaceId === id)!.box.maxY);
+  });
+  it('clamps the low wall height: 0.5 m for low rooms, 0.8 m for tall ones, never above the room top', () => {
+    expect(lowWallHeight(2.0)).toBe(0.5);
+    expect(lowWallHeight(2.6)).toBeCloseTo(0.65);
+    expect(lowWallHeight(4)).toBe(0.8);
+    expect(lowWallHeight(6)).toBe(0.8);
+    expect(lowWallHeight(0.3)).toBeCloseTo(0.3);
+    const tall: OverviewHome = { levels: [levels[0]!], rooms: [{ spaceId: 't', levelId: 'L0', box: box(0, 0, 4, 3, 0, 4.5) }, { spaceId: 'u', levelId: 'L0', box: box(4, 0, 8, 3, 0, 2.0) }] };
+    const x = stageTarget('level', tall, 'L0');
+    expect(x.wallCut.t).toBeCloseTo(0.8);
+    expect(x.wallCut.u).toBeCloseTo(0.5);
+  });
+  it('orbits freely around the vertical axis (no azimuth limit) within polar 25-70 degrees', () => {
+    expect('azimuthRange' in t.orbit).toBe(false);
   });
   it('looks down at 55 degrees at the level box from its isometric side', () => {
     const [tx, ty, tz] = t.frame.target;
@@ -90,9 +112,7 @@ describe('stageTarget level', () => {
     expect(dx).toBeGreaterThan(0);
     expect(dz).toBeGreaterThan(0);
   });
-  it('orbits within 60 degrees of the frame azimuth and polar 25-70 degrees', () => {
-    expect(t.orbit.azimuthRange![0]).toBeCloseTo(-Math.PI / 3);
-    expect(t.orbit.azimuthRange![1]).toBeCloseTo(Math.PI / 3);
+  it('looks from polar 25-70 degrees around the frame azimuth', () => {
     expect(t.orbit.minPolar).toBeCloseTo((25 * Math.PI) / 180);
     expect(t.orbit.maxPolar).toBeCloseTo((70 * Math.PI) / 180);
     expect(t.orbit.baseAzimuth).toBeCloseTo(Math.PI / 4);
@@ -134,7 +154,8 @@ describe('stageTarget room', () => {
     expect(t.state).toEqual({ stage: 'room', levelId: 'L1', spaceId: 'b1' });
     expect(t.levels).toEqual(lvl.levels);
     expect(t.capsOn).toBe(false);
-    expect(t.wallMode).toBe('cutaway');
+    expect(t.wallMode).toBe('all');
+    expect(t.wallCut).toEqual(lvl.wallCut);
     expect(t.pickable).toEqual(['rooms']);
   });
   it('dims the other rooms of the level only', () => {
@@ -152,7 +173,7 @@ describe('stageTarget room', () => {
     const d = Math.hypot(...t.frame.position.map((v, i) => v - t.frame.target[i]!) as [number, number, number]);
     expect(t.orbit.maxDistance).toBeCloseTo(d * 1.5);
     expect(t.orbit.minDistance).toBeLessThan(d);
-    expect(t.orbit.azimuthRange).toBeUndefined();
+    expect('azimuthRange' in t.orbit).toBe(false);
     expect(t.orbit.minPolar).toBeLessThan(Math.PI / 2 - (50 * Math.PI) / 180);
     expect(t.orbit.maxPolar).toBeGreaterThan(Math.PI / 2 - (50 * Math.PI) / 180);
   });
@@ -205,8 +226,17 @@ describe('lerpStageTarget', () => {
     expect(lerpStageTarget(out, level, 1).orbit).toBe(level.orbit);
     expect(m.pickable).toEqual([]);
     expect(m.capsOn).toBe(false);
-    expect(m.wallMode).toBe('cutaway');
+    expect(m.wallMode).toBe('all');
     expect(lerpStageTarget(out, out, 0.5)).toMatchObject({ capsOn: true, wallMode: 'all' });
+  });
+  it('interpolates the wall cut per room: full height outside, low on the chosen level, halfway at the midpoint', () => {
+    expect(lerpStageTarget(out, level, 0.5).wallCut.a1).toBeCloseTo((out.wallCut.a1! + level.wallCut.a1!) / 2);
+    expect(lerpStageTarget(out, level, 0.5).wallCut.a1).toBeLessThan(out.wallCut.a1!);
+    expect(lerpStageTarget(level, out, 0.25).wallCut.a1).toBeGreaterThan(level.wallCut.a1!);
+    expect(lerpStageTarget(out, level, 0.5).wallCut.a0).toBeCloseTo(out.wallCut.a0!); // other levels stay full
+    const other = stageTarget('level', home, 'L0');
+    expect(lerpStageTarget(level, other, 0.5).wallCut.a0).toBeCloseTo((level.wallCut.a0! + other.wallCut.a0!) / 2);
+    expect(Object.keys(lerpStageTarget(out, level, 0.5).wallCut).sort()).toEqual(rooms.map((r) => r.spaceId).sort());
   });
   it('interpolates the room dims and the stair ghost', () => {
     const m = lerpStageTarget(level, room, 0.5);

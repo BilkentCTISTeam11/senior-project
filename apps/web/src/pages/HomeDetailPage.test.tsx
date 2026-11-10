@@ -48,8 +48,11 @@ vi.mock('../rooms/HomeDollhouse', () => {
   };
 });
 vi.mock('../rooms/HomeOverview', () => ({
-  default: ({ state, onStateChange, viewAngle }: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; viewAngle?: number }) => (
-    <div data-testid="overview" data-stage={state.stage} data-level={state.levelId ?? ''} data-room={state.spaceId ?? ''} data-angle={String(viewAngle ?? '')}>
+  default: ({ state, onStateChange, viewAngle, focusNav }: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; viewAngle?: number; focusNav?: boolean }) => (
+    <div data-testid="overview" data-stage={state.stage} data-level={state.levelId ?? ''} data-room={state.spaceId ?? ''} data-angle={String(viewAngle ?? '')} data-focus-nav={String(!!focusNav)}>
+      {/* The navigation bar lives in HomeOverview (its own tests); these stand for its out, level-crumb and level buttons. */}
+      <button type="button" onClick={() => onStateChange({ stage: 'out', levelId: null, spaceId: null })}>nav-out</button>
+      <button type="button" onClick={() => onStateChange({ stage: 'level', levelId: 'l1', spaceId: null })}>nav-level-l1</button>
       <button type="button" onClick={() => onStateChange({ stage: 'level', levelId: 'l2', spaceId: null })}>tap-level-l2</button>
       <button type="button" onClick={() => onStateChange({ stage: 'room', levelId: 'l1', spaceId: 's-b' })}>tap-room-b</button>
     </div>
@@ -589,34 +592,35 @@ it('writes a stage change to the URL as a new history entry, keeps the other par
   view.done();
 });
 
-it('lists the levels outside in elevation order; a tap goes to that level', async () => {
+it('the page draws no navigation bar of its own (HomeOverview has it): no back button, header or level list; a level change goes to the URL', async () => {
   const view = await render('', { overview: true });
-  const list = view.element.querySelector('[data-testid="overview-levels"]')!;
-  expect([...list.querySelectorAll('li button')].map((b) => b.textContent)).toEqual(['Ground' + 'homes.overview.elevation', 'First' + 'homes.overview.elevation']);
-  await click(list.querySelector('[data-testid="overview-level-l2"]'));
+  const bar = () => ['overview-bar', 'overview-back', 'overview-header', 'overview-levels'].map((id) => view.element.querySelector(`[data-testid="${id}"]`));
+  expect(bar()).toEqual([null, null, null, null]);
+  expect(view.element.querySelector('[data-testid="overview"]')?.getAttribute('data-focus-nav')).toBe('true'); // the bar takes the focus on a stage change
+  await click(button(view.element, 'tap-level-l2'));
   expect(search(view.router).get('stage')).toBe('level');
   expect(search(view.router).get('level')).toBe('l2');
-  expect(view.element.querySelector('[data-testid="overview-header"]')?.textContent).toContain('First');
-  expect(view.element.querySelector('[data-testid="overview-levels"]')).toBeNull();
+  expect(bar()).toEqual([null, null, null, null]);
   view.done();
 });
 
-it('the back control goes one stage up (room -> level -> outside) and is absent at the top', async () => {
+it('going out from the bar of the overview (room -> level -> outside) is a history entry each, and a one-level home has nothing above its level', async () => {
   const view = await render('?stage=room&room=s-a', { overview: true });
-  const back = () => view.element.querySelector('[data-testid="overview-back"]');
-  await click(back());
+  await click(button(view.element, 'nav-level-l1'));
   expect([search(view.router).get('stage'), search(view.router).get('level'), search(view.router).get('room')]).toEqual(['level', 'l1', null]);
   expect(view.router.state.historyAction).toBe('PUSH');
-  await click(back());
+  await click(button(view.element, 'nav-out'));
   expect([search(view.router).get('stage'), search(view.router).get('level')]).toEqual(['out', null]);
-  expect(back()).toBeNull();
+  expect(view.router.state.historyAction).toBe('PUSH');
   view.done();
-  // A one-level home starts on its level: there is no stage above it.
+  // A one-level home starts on its level: the page's stage never goes above it, whatever the URL says.
   state.home = oneLevel();
   const one = await render('', { overview: true });
   expect(overviewOf(one.element)?.getAttribute('data-stage')).toBe('room'); // one room: the room stage
-  expect(one.element.querySelector('[data-testid="overview-back"]')).toBeNull();
   one.done();
+  const forced = await render('?stage=out', { overview: true });
+  expect(overviewOf(forced.element)?.getAttribute('data-stage')).toBe('room');
+  forced.done();
 });
 
 it('the room card shows the room, its latest design or "no design yet", and Tasarla opens the editor on the latest design', async () => {
@@ -720,47 +724,43 @@ it('the room card fits a phone: one column, only the action row sticks, the stri
   view.done();
 });
 
-it('touch targets: the chips and the back button are at least 44 px tall', async () => {
+it('touch targets: the strip chips are at least 44 px tall (the bar buttons are checked with HomeOverview)', async () => {
   const view = await render('?stage=level&level=l1', { overview: true });
   for (const chip of view.element.querySelectorAll('[data-testid="overview-strip"] button')) expect(chip.className).toContain('min-h-11');
-  await click(view.element.querySelector('[data-testid="overview-strip"] button'));
-  expect(view.element.querySelector('[data-testid="overview-back"]')?.className).toContain('min-h-11');
   view.done();
 });
 
-it('the back button is named for its target without the chevron, and a live region announces the stage', async () => {
+it('a live region announces the stage', async () => {
   const view = await render('?stage=room&room=s-a', { overview: true });
-  const back = view.element.querySelector('[data-testid="overview-back"]')!;
-  expect(back.getAttribute('aria-label')).toBe('homes.overview.backLabel');
-  expect(back.querySelector('[aria-hidden="true"]')).not.toBeNull();
   const live = view.element.querySelector('[data-testid="overview-announce"]')!;
   expect(live.getAttribute('role')).toBe('status');
   expect(live.getAttribute('aria-live')).toBe('polite');
   expect(live.textContent).toBe('homes.overview.announceRoom');
-  await click(back);
+  await click(button(view.element, 'nav-level-l1'));
   expect(view.element.querySelector('[data-testid="overview-announce"]')?.textContent).toBe('homes.overview.announceLevel');
-  await click(view.element.querySelector('[data-testid="overview-back"]'));
+  await click(button(view.element, 'nav-out'));
   expect(view.element.querySelector('[data-testid="overview-announce"]')?.textContent).toBe('homes.overview.announceOut');
   view.done();
 });
 
-it('the view tabs stay mounted over a stage change, and focus moves to the bar or the card (not on the first render)', async () => {
+it('the view tabs stay mounted over a stage change, and focus moves to the card in the room stage (the bar does it outside and on a level; not on the first render)', async () => {
   const view = await render('', { overview: true });
   const tab = tabsOf(view.element)[0] as HTMLElement;
   // First render: nothing grabbed the focus.
   expect(view.element.contains(document.activeElement) && document.activeElement !== document.body).toBe(false);
   tab.focus();
-  await click(view.element.querySelector('[data-testid="overview-level-l2"]'));
+  await click(button(view.element, 'tap-level-l2'));
   expect(tabsOf(view.element)[0]).toBe(tab); // the same node: the tabs are not remounted by the stage change
-  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-bar"]'));
+  expect(document.activeElement).toBe(tab); // a level: the page leaves the focus to the bar inside the overview
   // A room: the card takes the focus; a chip to another room keeps it there.
   await act(async () => { view.router.navigate('/homes/h1?stage=room&room=s-a'); });
   expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-room-card"]'));
   await click(view.element.querySelector('[data-testid="overview-strip"] button'));
   expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-room-card"]'));
-  // Back up: the bar.
-  await click(view.element.querySelector('[data-testid="overview-back"]'));
-  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-bar"]'));
+  // Back up: the page does not take the focus (the bar inside the overview does).
+  (document.activeElement as HTMLElement).blur();
+  await click(button(view.element, 'nav-level-l1'));
+  expect(document.activeElement).toBe(document.body);
   // Switching the view keeps the focus on the tab that was used.
   const plan = tabsOf(view.element)[1] as HTMLElement;
   plan.focus();

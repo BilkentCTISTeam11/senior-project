@@ -227,3 +227,5 @@ on a level or in another view, and needs a clear way to go one step out (level �
      `▼ {lower}` buttons so levels can be switched without going out;
    - the bar sits at the top of the canvas, never covers the room card, works at phone width (wraps to two lines),
      buttons at least 44 px.
+4. **Free 360° orbit in every stage** (owner 2026-11-10): no azimuth limit in out, level or room (`azimuthRange` is gone from the
+   stage targets, the controls get ±Infinity); the polar and zoom limits stay.

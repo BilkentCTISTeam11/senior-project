@@ -6491,7 +6491,19 @@
       "elevation": "Kot {{value}} m",
       "levels": "Katlar",
       "levelRooms": "Bu kattaki odalar",
-      "cardLabel": "Seçili oda"
+      "cardLabel": "Seçili oda",
+      "navLabel": "Ev gezinmesi",
+      "stageOut": "Dışarıdan",
+      "stageLevel": "Kat",
+      "stageRoom": "Oda",
+      "home": "Ev",
+      "hintOut": "Bir kata dokun",
+      "hintLevel": "Bir odaya dokun",
+      "hintRoom": "Tasarla ile düzenle",
+      "levelUp": "▲ {{name}}",
+      "levelDown": "▼ {{name}}",
+      "levelUpLabel": "Üst kata git: {{name}}",
+      "levelDownLabel": "Alt kata git: {{name}}"
     }
   },
   "configurator": {
