@@ -59,6 +59,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     ? mode
     : null;
 
+  // CV2-19 B: every persisted edit ends in `setRoom(serverDocument)` with a fresh `floorPolygon` array of the same values; keyed on the
+  // reference, `bounds` changed and the effect below re-framed the camera on each toolbar change. So `bounds` is memoised on a value
+  // key: the polygon rounded to 1e-4, the ceiling height and the room id (a room or design switch re-frames even for the same polygon).
+  const roomId = useEditorStore((s) => s.roomId);
+  const boundsKey = `${roomId ?? ''}|${room.ceilingHeight}|${room.floorPolygon
+    .map((p) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`)
+    .join(';')}`;
   const bounds = useMemo(() => {
     const xs = room.floorPolygon.map((p) => p[0]);
     const zs = room.floorPolygon.map((p) => p[1]);
@@ -75,11 +82,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       cz: (minZ + maxZ) / 2,
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
-    // Keyed on the shape fields alone, not `room` itself: an openings-only update (adding, moving,
-    // or confirming a door/window) spreads a new `room` object but keeps the same `floorPolygon`
-    // reference, so this must not recompute for that — recomputing re-triggers the reset-camera
-    // effect below (bounds is one of its deps) and snaps the camera away mid-drag.
-  }, [room.floorPolygon, room.ceilingHeight]);
+    // Keyed on `boundsKey` (values, not references): an openings-only or round-trip update must not recompute this, because bounds is
+    // a dep of the reset-camera effect below and would snap the camera away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundsKey]);
   const aspect = size.width / Math.max(size.height, 1);
   const targetBox = useMemo(() => ({ ...bounds, ceilingHeight: room.ceilingHeight }), [bounds, room.ceilingHeight]);
   // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
@@ -345,10 +351,49 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     mutableCamera.current = camera;
   }, [camera]);
+  // MOD-3 §3.4: the Viewport is unmounted while the configurator sheet is open. The pose is read the moment the sheet opens (the
+  // store notifies subscribers synchronously, before React unmounts this rig) and put back when the rig mounts again.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((state, previous) => {
+        if (!state.modularSheet || previous.modularSheet) return;
+        // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
+        if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
+        const pose = currentPose();
+        state.setModularCameraPose({ position: pose.position, target: pose.target });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   useEffect(() => {
+    const saved = useEditorStore.getState().modularCameraPose;
+    if (saved && initialFrame.current) {
+      const restore = () => {
+        initialFrame.current = false;
+        useEditorStore.getState().setModularCameraPose(null);
+        applyPose({ position: saved.position, target: saved.target, fov: DEFAULT_FOV });
+        publishZoomLimits();
+      };
+      if (controls.current) {
+        restore();
+        return;
+      }
+      // The controls attach a frame late on some mounts: try again on the next frame, then frame the room as usual.
+      const id = requestAnimationFrame(() => {
+        if (controls.current && initialFrame.current) restore();
+        else frame('reset');
+      });
+      return () => cancelAnimationFrame(id);
+    }
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, elevationWall, bounds, lightingMode]);
+  }, [mode, elevationWall, bounds]);
+  // CV2-19 B (owner): opening or closing the lighting sheet keeps the camera where it is, so no lighting frame was made and nothing
+  // moved: the phone snap effect below must not reframe either (it would fly the camera at the first snap change). The sun handle stays
+  // reachable by orbiting; `maxDistance` still allows the zoom-out the lighting frame needed.
+  useEffect(() => {
+    if (lightingMode) userMovedSinceFrame.current = true;
+  }, [lightingMode]);
   // 60-C: a phone lighting sheet that settles at another height reframes into the new visible area, unless the user
   // has moved the camera since the last lighting frame. Opening and closing the panel are the effect above.
   const seenLightingSnap = useRef(phoneLightingSnap);

@@ -141,7 +141,8 @@ export function resolveProfile(
 
 /**
  * `live-rehearsal` mode and flag allowlist (spec 4.11), checked before any input is read: `plan`, `report`, `apply`, `rollback` (without
- * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk`, `--kind attach`, (CV2-16b1a) `--kind surface` or (CV2-16c1) `--kind object`. Everything else is `unexpected_target`:
+ * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk`, `--kind attach`, (CV2-16b1a) `--kind surface` or (CV2-16c1) `--kind object`; (CV2-17) `plan`, `apply`, `revert`
+ * with `--kind slug-refold` (the CLI keeps `revert` to that kind). Everything else is `unexpected_target`:
  * `upload`, `probe`, `local-seed`, `generate`, `stage`, `verify`, `cleanup-demo-objects`, `--purge-objects`, `--assets`, `--metadata`, the seed kind.
  * Other profiles are not restricted here.
  */
@@ -153,12 +154,18 @@ export const REHEARSAL_MODES: readonly string[] = Object.freeze([
   'deactivate',
   'reactivate',
   'snapshot',
+  // CV2-17: `revert --kind slug-refold` (the CLI refuses `revert` for every other kind).
+  'revert',
 ]);
 export const REHEARSAL_KINDS: readonly string[] = Object.freeze([
   'bulk',
   'attach',
   'surface',
   'object',
+  // CV2-17: the slug refold is rehearsed on the restored live copy before the live run.
+  'slug-refold',
+  // CV2-16g1a: `--delta openings` (seed kind) is rehearsed on the restored copy; a plain `--kind seed` rehearsal stays refused.
+  'opening-delta',
 ]);
 export const REHEARSAL_REFUSED_FLAGS: readonly string[] = Object.freeze([
   '--purge-objects',

@@ -55,6 +55,8 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'catalog_source_families',
     // CV2-16b1a: the spec row of a SURFACE product (ON DELETE CASCADE; ignored by the surface rollback, never deleted explicitly).
     'product_surface_specs',
+    // CV2-16d1-lite: the spec row of a seed door/window (ON DELETE CASCADE; ignored by the rollback, never deleted explicitly).
+    'product_opening_specs',
   ],
   assets_3d: ['catalog_source_models'],
   // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
@@ -192,6 +194,9 @@ export async function rollback(
     // CV2-16c1 rev 5 §11.10 item 3: the size families of an object batch first, before `anchorsWithSiblings`; every member id handled
     // there (removed or retained) is left out of the generic loop below.
     const families = object ? await rollbackObjectFamilies(client, refs, input.batchId) : null;
+    // CV2-16g1a: the opening delta's size families (SEED batch, source `renoda-fixture`) go before any product of the batch.
+    const openingFamilies =
+      !object && !surface ? await rollbackOpeningFamilies(client, refs, input.batchId) : null;
     const products = await client.query(
       'SELECT p.id,p.product_id FROM catalog_source_products p JOIN products t ON t.id=p.product_id WHERE p.batch_id=$1 ORDER BY p.product_id FOR UPDATE OF t',
       [input.batchId],
@@ -230,6 +235,8 @@ export async function rollback(
           'product_images',
           // CV2-16b1a: a surface product's own spec row goes with it (ON DELETE CASCADE).
           ...(surface ? ['product_surface_specs', 'product_variants'] : []),
+          // CV2-16d1-lite: a seed door/window's own spec row goes with it (ON DELETE CASCADE); without this every door is retained.
+          'product_opening_specs',
         ])) ||
         (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
         (surface &&
@@ -307,13 +314,25 @@ export async function rollback(
       : {};
     // A retained family keeps the batch APPLIED even when it has no own product (security re-review #5). An object batch always records its
     // family outcome (re-review #1: the detached product ids), also when it becomes ROLLED_BACK.
-    const keepApplied = retained.length > 0 || (families?.familiesRetained.length ?? 0) > 0;
+    const keepApplied =
+      retained.length > 0 ||
+      (families?.familiesRetained.length ?? 0) > 0 ||
+      (openingFamilies?.retained.length ?? 0) > 0;
+    // A seed batch without opening families keeps the exact result shape of before.
+    const openingResult = openingFamilies?.touched
+      ? {
+          openingFamiliesRemoved: openingFamilies.removed,
+          openingFamiliesRetained: openingFamilies.retained,
+        }
+      : {};
     if (keepApplied || families)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
         [
           b.id,
-          JSON.stringify({ rollback: { removed, retained, anchorHasSiblings, ...familyResult } }),
+          JSON.stringify({
+            rollback: { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult },
+          }),
         ],
       );
     if (!keepApplied)
@@ -321,8 +340,68 @@ export async function rollback(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
       );
-    return { removed, retained, anchorHasSiblings, ...familyResult };
+    return { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult };
   });
+}
+/**
+ * CV2-16g1a: removes the opening delta's size families created by this batch (`catalog_source_families` rows with source `renoda-fixture`):
+ * provenance row, then the members, then the family. A family any of whose members is referenced beyond the importer's own rows (a saved
+ * scene, a favourite, ...) is kept whole, so the generic loop below retains those products through their family membership.
+ */
+async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
+  const removed: string[] = [];
+  const retained: string[] = [];
+  const rows = await client.query(
+    "SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 AND source='renoda-fixture' ORDER BY id FOR UPDATE",
+    [batchId],
+  );
+  for (const family of rows.rows) {
+    // Fail closed: every member must be a product of the delta itself (it has a `renoda-fixture` source product). A foreign member someone added
+    // to the family is never detached or left behind by this rollback; the operator resolves it first.
+    const members = (
+      await client.query(
+        `SELECT m.product_id, (sp.id IS NOT NULL) AS own
+           FROM product_family_members m
+           LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id AND sp.source='renoda-fixture'
+          WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF m`,
+        [family.family_id],
+      )
+    ).rows as { product_id: string; own: boolean }[];
+    if (members.some((m) => !m.own)) throw new Error('opening_family_foreign_member');
+    const ids = members.map((m) => m.product_id);
+    const inScenes = await scenesReferencing(client, ids);
+    let keep = false;
+    for (const id of ids)
+      if (
+        inScenes.has(id) ||
+        (await referenced(client, refs, 'products', id, [
+          'catalog_source_products',
+          'catalog_source_models',
+          'catalog_source_families',
+          'product_family_members',
+          'assets_3d',
+          'product_images',
+          'product_opening_specs',
+        ])) ||
+        (await childReferenced(client, refs, 'assets_3d', id)) ||
+        (await childReferenced(client, refs, 'product_images', id))
+      ) {
+        keep = true;
+        break;
+      }
+    if (keep) {
+      retained.push(family.family_id as string);
+      continue;
+    }
+    await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
+    await client.query(
+      'DELETE FROM product_family_members WHERE family_id=$1 AND product_id=ANY($2::text[])',
+      [family.family_id, ids],
+    );
+    await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
+    removed.push(family.family_id as string);
+  }
+  return { removed, retained, touched: rows.rowCount! > 0 };
 }
 /**
  * CV2-16c1 rev 5 §11.10 items 1 and 3: the family-first step of an object batch's rollback. Per `catalog_source_families` row of the batch,
@@ -644,7 +723,9 @@ export async function changeStatus(
       "SELECT kind,counts FROM catalog_import_batches WHERE ref_batch_id=$1 AND kind IN ('DEACTIVATE','REACTIVATE') ORDER BY created_at,id",
       [b.id],
     );
-    const pending = new Set<string>();
+    // CV2-16d1: a batch created hidden (`counts.initialStatus = 'INACTIVE'`, the opening delta's canary/batch 2) starts with all its
+    // products pending, so `reactivate` is the ACTIVE flip; a later `deactivate` + `reactivate` pair still replays from the events.
+    const pending = new Set<string>(b.counts?.initialStatus === 'INACTIVE' ? boundIds : []);
     for (const e of events.rows)
       for (const id of (e.counts?.productIds ?? []) as string[])
         if (e.kind === 'DEACTIVATE') pending.add(id);

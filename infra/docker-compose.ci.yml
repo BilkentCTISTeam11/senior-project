@@ -1,0 +1,21 @@
+# CI-only override. Always combined with the base file and an explicit project name:
+#
+#   docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3
+#
+# Why it exists: the base file is the developers' local stack (project `keyif`, host ports 5432/6379/9000/9001). A CI job
+# on a self-hosted machine that is also somebody's dev box must never attach to, recreate or share volumes with it. With
+# `-p keyif-ci` containers, networks and volumes (keyif-ci_*) are separate, and these host ports collide with nothing.
+# Ports are bound to loopback only. The s3 console (9001) is not published; mailpit is not started by CI.
+# `!override` replaces the base file's port lists instead of appending to them (needs Docker Compose >= 2.24).
+name: keyif-ci
+
+services:
+  postgres:
+    ports: !override
+      - '127.0.0.1:55432:5432'
+  valkey:
+    ports: !override
+      - '127.0.0.1:56379:6379'
+  s3:
+    ports: !override
+      - '127.0.0.1:59000:9000'

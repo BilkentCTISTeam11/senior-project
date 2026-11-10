@@ -1,0 +1,147 @@
+{
+ "batch": "batch-36",
+ "scores": [
+  {
+   "id": "j6f589f90",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 5,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Everything requested present; both nightstands sit at the foot of the bed, not at its sides."
+  },
+  {
+   "id": "jc46d465a",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 2,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "FLOATING_ITEM",
+    "CRAMPED"
+   ],
+   "comment": "Only dining table and chairs; whole kitchen unplaced, chairs scattered near the doors."
+  },
+  {
+   "id": "je3217702",
+   "styleCoherence": 1,
+   "overall": 1,
+   "placementSense": 1,
+   "briefFidelity": 3,
+   "issues": [
+    "BLOCKS_DOOR",
+    "WRONG_STYLE",
+    "MISSING_ESSENTIAL",
+    "ODD_PRICE_BALANCE",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Sofa blocks door, burgundy/charcoal vs light calm brief, no TV unit or coffee table."
+  },
+  {
+   "id": "jabc7c50b",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 4,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa, desk with chair and lamp, wardrobe, curtain all sensible; only the AC missing."
+  },
+  {
+   "id": "jf441b181",
+   "styleCoherence": 3,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "ODD_PRICE_BALANCE"
+   ],
+   "comment": "Complete set, but total far below luxury band and sofa is 5 m from TV; display cabinet missing."
+  },
+  {
+   "id": "j5d1de412",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "All items present; reading corner is not separate, lamp and coffee table loosely related."
+  },
+  {
+   "id": "jd665aaaa",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "CRAMPED"
+   ],
+   "comment": "Table is only 2 m for 8 seats, chairs crammed; console far from table."
+  },
+  {
+   "id": "j92397a80",
+   "styleCoherence": 2,
+   "overall": 2,
+   "placementSense": 2,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "WRONG_STYLE"
+   ],
+   "comment": "Sofa, rug, lights, pool table etc. absent without listing; light oak floor vs dark walnut."
+  },
+  {
+   "id": "ja7b3e892",
+   "styleCoherence": 5,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa, rug, coffee table facing TV; calm light palette; lamp a bit isolated."
+  },
+  {
+   "id": "j246722ed",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 2,
+   "briefFidelity": 2,
+   "issues": [
+    "FLOATING_ITEM",
+    "CRAMPED",
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Chairs in a diagonal line away from desks, desks piled in a corner; most requested items absent."
+  },
+  {
+   "id": "ja16fdd91",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa facing TV on rug, lamp beside sofa; all requested items placed in a modest room."
+  },
+  {
+   "id": "j27abbb91",
+   "styleCoherence": 2,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "ODD_PRICE_BALANCE",
+    "WRONG_STYLE"
+   ],
+   "comment": "No industrial/premium feel, total well under the band; guest chairs not facing the desk."
+  }
+ ]
+}

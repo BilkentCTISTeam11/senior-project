@@ -15,12 +15,13 @@ beforeEach(() => {
   config.BLENDER_MODE = 'local';
   config.WORKER_TMP_DIR = tmpdir();
   vi.mocked(execFile).mockImplementation(((command: string, args: string[], _options: object, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+    if (command === 'docker' && args[0] === 'rm') { callback(null, '', ''); return; }
     const mount = command === 'docker' ? args[args.indexOf('-v') + 1]!.split(':/work')[0]! : undefined;
     const local = (path: string) => mount ? join(mount, basename(path)) : path;
     void (async () => {
       python = await readFile(local(args[args.indexOf('--python') + 1]!), 'utf8');
       expect(await readFile(local(args[args.indexOf('--') + 1]!))).toEqual(Buffer.from('glb'));
-      await writeFile(local(args[args.indexOf('--') + 2]!), Buffer.from('usdz'));
+      await writeFile(local(args[args.indexOf('--') + 2]!), Buffer.from([80,75,3,4]));
       callback(null, '', '');
     })().catch((error: Error) => callback(error, '', ''));
   }) as never);
@@ -28,9 +29,9 @@ beforeEach(() => {
 
 describe('GLB to USDZ Blender invocation', () => {
   it('runs local Blender in an empty scene, preserving metres and Y-up', async () => {
-    expect(await glbToUsdz(Buffer.from('glb'))).toEqual(Buffer.from('usdz'));
+    expect(await glbToUsdz(Buffer.from('glb'))).toEqual(Buffer.from([80,75,3,4]));
     expect(execFile).toHaveBeenCalledWith('blender', [
-      '--background', '--python', expect.stringMatching(/\/convert.py$/), '--',
+      '--background', '--python-exit-code', '1', '--python', expect.stringMatching(/\/convert.py$/), '--',
       expect.stringMatching(/\/model.glb$/), expect.stringMatching(/\/model.usdz$/),
     ], { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }, expect.any(Function));
     expect(python).toContain('bpy.ops.wm.read_factory_settings(use_empty=True)');
@@ -48,8 +49,8 @@ describe('GLB to USDZ Blender invocation', () => {
     config.BLENDER_MODE = 'docker';
     await glbToUsdz(Buffer.from('glb'));
     expect(execFile).toHaveBeenCalledWith('docker', [
-      'run', '--rm', '--network', 'none', '-v', expect.stringMatching(/:\/work$/),
-      'keyif-blender:test', 'blender', '--background', '--python', '/work/convert.py', '--', '/work/model.glb', '/work/model.usdz',
+      'run', '--rm', '--name', expect.stringMatching(/^keyif-blender-/), '--network', 'none', '-v', expect.stringMatching(/:\/work$/),
+      'keyif-blender:test', 'blender', '--background', '--python-exit-code', '1', '--python', '/work/convert.py', '--', '/work/model.glb', '/work/model.usdz',
     ], { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 }, expect.any(Function));
     expect(python).toContain("options['meters_per_unit'] = 1.0");
   });

@@ -1,27 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../api/client';
-import { fetchProductsBatch, PRODUCTS_BATCH_LIMIT } from './editor.api';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-vi.mock('../api/client', () => ({ api: vi.fn() }));
+const api = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
+vi.mock('../api/client', () => ({ api, isApiError: () => false }));
+vi.mock('./editor.store', () => ({ useEditorStore: { getState: () => ({}) } }));
+vi.mock('../components/ui/Toast', () => ({ showToast: vi.fn() }));
 
-describe('fetchProductsBatch', () => {
-  beforeEach(() => {
-    vi.mocked(api).mockImplementation(async (path: string) => {
-      const ids = decodeURIComponent(path.split('ids=')[1] ?? '').split(',');
-      return ids.map((id) => ({ id, asset: null, assetVersions: [] })) as never;
-    });
-  });
+import { fetchProductsBatch } from './editor.api';
 
-  it('splits more ids than the endpoint answers into several requests and keeps every product', async () => {
-    const ids = Array.from({ length: PRODUCTS_BATCH_LIMIT * 2 + 63 }, (_, i) => `p${i}`);
-    const products = await fetchProductsBatch(ids);
-    expect(api).toHaveBeenCalledTimes(3);
-    expect(products.map((p) => p.id)).toEqual(ids);
-  });
+beforeEach(() => api.mockClear());
 
-  it('makes no request for an empty list', async () => {
-    vi.mocked(api).mockClear();
-    expect(await fetchProductsBatch([])).toEqual([]);
-    expect(api).not.toHaveBeenCalled();
-  });
+/** CV2-04g §9.1: the server hides recessed ceiling spots from new placement by default; saved-design ids ask for `placement=saved`. */
+it('new placement (default) sends no placement parameter; the saved-design load sends placement=saved', async () => {
+  await fetchProductsBatch(['a', 'b']);
+  expect((api.mock.calls[0] as unknown[])[0]).toBe('/products/batch?ids=a%2Cb');
+  await fetchProductsBatch(['a', 'b'], { saved: true });
+  expect((api.mock.calls[1] as unknown[])[0]).toBe('/products/batch?ids=a%2Cb&placement=saved');
 });

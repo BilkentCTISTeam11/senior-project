@@ -155,3 +155,116 @@ export const CompositionSchema = z
   })
   .strict();
 export type Composition = z.infer<typeof CompositionSchema>;
+
+// ───────────────────────────── ?compose= codec (MOD-3 §2.3) ─────────────────────────────
+
+/** The raw `?compose=` parameter is refused above this many characters, before anything is decoded. */
+export const COMPOSE_PARAM_MAX = 2048;
+
+/** A configurator draft in chain order: system, revision, group finish and `[moduleKey, finishKey?]` per module. */
+export const ComposeDraftSchema = z
+  .object({
+    s: z.string().uuid(),
+    r: z.number().int().min(1).max(999_999_999),
+    f: ModularOptionIdSchema,
+    m: z
+      .array(z.union([z.tuple([ModularOptionIdSchema]), z.tuple([ModularOptionIdSchema, ModularOptionIdSchema])]))
+      .min(1)
+      .max(MODULAR_LIMITS.maxModules),
+  })
+  .strict();
+export type ComposeDraft = z.infer<typeof ComposeDraftSchema>;
+
+export type ComposeDecodeResult =
+  | { ok: true; draft: ComposeDraft }
+  | { ok: false; reason: 'too-long' | 'encoding' | 'schema' };
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
+
+/** Pure-TS base64url (no padding): the codec must not depend on `atob`/`btoa`, which Hermes may lack. */
+function base64urlEncode(bytes: readonly number[]): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i]! << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]!;
+    if (i + 1 < bytes.length) out += B64[(n >> 6) & 63]!;
+    if (i + 2 < bytes.length) out += B64[n & 63]!;
+  }
+  return out;
+}
+
+/** Null for a bad alphabet or a length that no byte string produces (`length % 4 === 1`). */
+function base64urlDecode(raw: string): number[] | null {
+  if (raw.length % 4 === 1) return null;
+  const bytes: number[] = [];
+  let acc = 0;
+  let bits = 0;
+  for (const ch of raw) {
+    const v = B64_INDEX.get(ch);
+    if (v === undefined) return null;
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 255);
+      acc &= (1 << bits) - 1;
+    }
+  }
+  return bytes;
+}
+
+/** Strict UTF-8 (no overlongs, surrogates, truncation or code points above U+10FFFF); null when invalid. */
+function utf8Decode(bytes: readonly number[]): string | null {
+  let out = '';
+  for (let i = 0; i < bytes.length; ) {
+    const b = bytes[i]!;
+    let need = 0;
+    let cp: number;
+    let min = 0;
+    if (b < 0x80) cp = b;
+    else if (b >= 0xc2 && b <= 0xdf) [need, cp, min] = [1, b & 0x1f, 0x80];
+    else if (b >= 0xe0 && b <= 0xef) [need, cp, min] = [2, b & 0x0f, 0x800];
+    else if (b >= 0xf0 && b <= 0xf4) [need, cp, min] = [3, b & 0x07, 0x10000];
+    else return null;
+    for (let k = 1; k <= need; k++) {
+      const c = bytes[i + k];
+      if (c === undefined || (c & 0xc0) !== 0x80) return null;
+      cp = (cp << 6) | (c & 0x3f);
+    }
+    if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return null;
+    out += String.fromCodePoint(cp);
+    i += need + 1;
+  }
+  return out;
+}
+
+/**
+ * The draft as base64url JSON (no padding). The input is parsed with `ComposeDraftSchema` first (throws a `ZodError`
+ * on an invalid draft), so the output is always ASCII and always decodes.
+ */
+export function encodeComposeDraft(d: ComposeDraft): string {
+  const v = ComposeDraftSchema.parse(d);
+  const json = JSON.stringify({ s: v.s, r: v.r, f: v.f, m: v.m });
+  return base64urlEncode([...json].map((c) => c.charCodeAt(0)));
+}
+
+/**
+ * Decodes a `?compose=` parameter. Untrusted: the length cap is checked first, then the alphabet, UTF-8 and JSON
+ * (all in pure TS), then a `.strict()` schema (keys are `ConfigOptionId`s). `s` still has to be resolved through the
+ * ACTIVE public read.
+ */
+export function decodeComposeDraft(raw: string): ComposeDecodeResult {
+  if (raw.length > COMPOSE_PARAM_MAX) return { ok: false, reason: 'too-long' };
+  const bytes = raw ? base64urlDecode(raw) : null;
+  const text = bytes && utf8Decode(bytes);
+  if (!text) return { ok: false, reason: 'encoding' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: 'encoding' };
+  }
+  const result = ComposeDraftSchema.safeParse(parsed);
+  return result.success ? { ok: true, draft: result.data } : { ok: false, reason: 'schema' };
+}

@@ -19,27 +19,48 @@ function detectLocation(): Promise<GeolocationPosition> {
 /** Header "deliver to" style location display (FR-MAP-04): auto-detects a region once, manual override anytime. */
 export function LocationPicker({ className }: { className?: string }) {
   const { t } = useTranslation();
-  const { city, district, source, autoAttempted, setLocation, markAutoAttempted } = useLocationStore();
+  const { city, district, source, autoAttempted, setLocation, markAutoAttempted } =
+    useLocationStore();
   const [open, setOpen] = useState(false);
   const [detecting, setDetecting] = useState(false);
+  const [feedback, setFeedback] = useState<'denied' | 'unavailable' | 'unresolved' | null>(null);
+  const geolocationAvailable = Boolean(navigator.geolocation);
   const cities = useAvailableCities();
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const detectRequest = useRef(0);
 
-  const detect = async () => {
-    if (!navigator.geolocation) {
+  const detect = async (manual = false) => {
+    const requestId = ++detectRequest.current;
+    if (!geolocationAvailable) {
+      setFeedback('unavailable');
       markAutoAttempted();
       return;
     }
+    setFeedback(null);
     setDetecting(true);
     try {
       const position = await detectLocation();
+      if (requestId !== detectRequest.current) return;
       const result = await reverseGeocode(position.coords.latitude, position.coords.longitude);
-      if (result.city) setLocation(result.city, result.district, 'auto');
-    } catch {
-      // Denied or unavailable — leave it to manual selection.
+      if (requestId !== detectRequest.current) return;
+      if (result.city) {
+        setLocation(result.city, result.district, 'auto');
+        if (manual) {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      } else {
+        setFeedback('unresolved');
+      }
+    } catch (error) {
+      if (requestId !== detectRequest.current) return;
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error ? Number(error.code) : null;
+      setFeedback(code === 1 ? 'denied' : 'unavailable');
     } finally {
       markAutoAttempted();
-      setDetecting(false);
+      if (requestId === detectRequest.current) setDetecting(false);
     }
   };
 
@@ -56,7 +77,10 @@ export function LocationPicker({ className }: { className?: string }) {
       if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
@@ -71,29 +95,38 @@ export function LocationPicker({ className }: { className?: string }) {
   return (
     <div ref={root} className={cn('relative', className)}>
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-busy={detecting}
         className="flex h-10 items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-medium text-ink-950 transition-colors hover:bg-ink-100"
       >
         <MapPin className="size-4 shrink-0 text-emerald-600" aria-hidden />
-        <span className="max-w-[160px] truncate">{detecting ? t('location.detecting') : label}</span>
+        <span className="max-w-[160px] truncate">
+          {detecting ? t('location.detecting') : label}
+        </span>
         <ChevronDown className="size-3.5 shrink-0 text-ink-500" aria-hidden />
       </button>
       {open && (
         <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-2xl bg-ink-50 p-2 shadow-[0_6px_18px_rgba(26,23,20,0.16)]">
-          {!!navigator.geolocation && (
+          {geolocationAvailable && (
             <button
               type="button"
               onClick={() => {
-                setOpen(false);
-                void detect();
+                void detect(true);
               }}
+              disabled={detecting}
               className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-ink-100"
             >
               <LocateFixed className="size-4" aria-hidden />
               {t('location.detect')}
             </button>
+          )}
+          {(feedback ?? (!geolocationAvailable ? 'unavailable' : null)) && (
+            <p role="alert" className="px-2.5 py-1.5 text-xs text-danger-600">
+              {t(`location.${feedback ?? 'unavailable'}`)}
+            </p>
           )}
           <p className="mt-1 px-2.5 text-xs text-ink-500">{t('location.pickCity')}</p>
           <ul className="mt-1 max-h-64 overflow-y-auto">
@@ -102,8 +135,12 @@ export function LocationPicker({ className }: { className?: string }) {
                 <button
                   type="button"
                   onClick={() => {
+                    detectRequest.current += 1;
+                    setDetecting(false);
+                    setFeedback(null);
                     setLocation(c, null, 'manual');
                     setOpen(false);
+                    trigger.current?.focus();
                   }}
                   className={cn(
                     'flex h-9 w-full items-center rounded-lg px-2.5 text-left text-sm hover:bg-ink-100',
@@ -114,7 +151,9 @@ export function LocationPicker({ className }: { className?: string }) {
                 </button>
               </li>
             ))}
-            {cities.isPending && <li className="px-2.5 py-2 text-sm text-ink-500">{t('common.loading')}</li>}
+            {cities.isPending && (
+              <li className="px-2.5 py-2 text-sm text-ink-500">{t('common.loading')}</li>
+            )}
           </ul>
         </div>
       )}

@@ -3,17 +3,18 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
+import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
 import { runCostLines, type RunCostLine } from './runs/runCost';
 
 export type { RunCostLine } from './runs/runCost';
 
 export interface PricedProduct {
-  surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
+  surface?: PricedSurface;
   /** Set for an active door/window product (task 50-A); only those can fill an opening. */
   opening?: { openingType: 'DOOR' | 'WINDOW' };
   productId: string;
@@ -24,6 +25,19 @@ export interface PricedProduct {
   variants: { id: string; name: string; priceDelta: number }[];
   /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
   configTemplate?: { lineId: string };
+  /**
+   * CV2-16e0b: the pricing slice of the product's `product_param_specs` row. Plumbing only: `summarizeCost` does not read it
+   * until 16e0c (a params item is priced as a piece exactly as before).
+   */
+  paramSpec?: PricedParamSpec;
+}
+
+/** The pricing facts of a param spec (spec 4.1). */
+export interface PricedParamSpec {
+  priceUnit: ParamPriceUnit;
+  basePrice: number;
+  minBillable: number;
+  revision: number;
 }
 
 export interface CostLine {
@@ -58,6 +72,13 @@ export interface SurfaceCostLine {
   unitPrice: number;
   total: number;
   vendorId: string;
+  /** CV2-18: effective waste percent applied to `area` (0 for paint). `summarizeCost` always sets it; optional because stored legacy snapshots (inquiry, share) lack it, so readers use `?? 0`. */
+  wastePct?: number;
+  /** CV2-18: where the percent comes from (tooltip); only on M2 lines with waste. */
+  wasteSource?: 'vendor' | 'category';
+  /** CV2-18: whole packs billed and the pack size (m²); only when pack rounding applied. */
+  packs?: number;
+  packM2?: number;
 }
 /**
  * CV3-01b §7: a configured module, listed for a quote ("Ölçüye özel (fiyat teklifle)"): built from the catalogue snapshot
@@ -95,6 +116,19 @@ export interface CostSummary {
    *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one), and configured items whose
    *  product is not a template of the snapshot (CV3-01b §7). */
   unpriced: string[];
+}
+
+
+/**
+ * CV2-16d0c (spec §2.6): the price of one door/window product fitted into an opening, in one place. A door or window is a fixed-size
+ * product, sold by the piece: its list price plus the variant's price difference. 16d3 and 16e0 add per-metre and per-m² units here
+ * (curtains by width) without touching the caller. Same arithmetic as before the extraction.
+ */
+export function openingLinePrice(
+  product: Pick<PricedProduct, 'price'>,
+  variant?: { priceDelta: number } | null,
+): { unitPrice: number; unit: 'PIECE' } {
+  return { unitPrice: round2(product.price + (variant?.priceDelta ?? 0)), unit: 'PIECE' };
 }
 
 /**
@@ -174,7 +208,7 @@ export function summarizeCost(
         productId: p.productId,
         name: p.name,
         variantName: variant?.name ?? null,
-        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        unitPrice: openingLinePrice(p, variant).unitPrice,
         vendorId: p.vendor.id,
       });
     }
@@ -212,6 +246,7 @@ export function summarizeCost(
         unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
         total: 0,
         vendorId: p.vendor.id,
+        wastePct: 0,
       };
       line.area +=
         ref.structureId !== undefined
@@ -229,10 +264,20 @@ export function summarizeCost(
   for (const line of surfaceLines) {
     const p = products.get(line.productId)!;
     const spec = p.surface!;
-    line.quantity =
-      spec.priceUnit === 'M2'
-        ? Math.ceil(line.area * 100 - 1e-9) / 100
-        : Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
+    if (spec.priceUnit === 'M2') {
+      // CV2-18 §2.4: waste on the summed net area, then whole packs when the product has a pack size.
+      line.wastePct = effectiveWastePct(spec);
+      if (line.wastePct > 0) line.wasteSource = wasteSource(spec);
+      const gross = line.area * (1 + line.wastePct / 100);
+      const pack = spec.packM2 != null && spec.packM2 > 0 ? spec.packM2 : null;
+      if (pack) {
+        line.packs = Math.ceil(gross / pack - 1e-9);
+        line.packM2 = pack;
+        line.quantity = round2(line.packs * pack);
+      } else line.quantity = Math.ceil(gross * 100 - 1e-9) / 100;
+    } else
+      line.quantity =
+        Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
     line.total = round2(line.quantity * line.unitPrice);
     const v = byVendor.get(line.vendorId) ?? {
       vendorId: p.vendor.id,

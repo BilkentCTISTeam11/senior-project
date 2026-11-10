@@ -14,6 +14,12 @@ export default defineConfig({
   // object set and the CV2-16 overlays).
   // `slug-refold` (CV2-17) is the refold planner: importer-only (it embeds the frozen surface sets through `surface-import`).
   // `tr-fold` (CV2-17) is the shared Turkish slug fold: the API loads it, so it has zero imports and embeds nothing.
+  // `opening-delta` (CV2-16d1) is the opening seed-delta verifier and price overlay: importer-only (it embeds the seed data through `seed-import`).
+  // `opening-g1a` (CV2-16g1a) is the G1a door tables, copy, prices, families and sources builder: pure, embeds nothing (the inspector and the sources script load it).
+  // `opening-g2a` (CV2-16g2a) is the G2a PVC window and balcony door tables, copy, prices, families and sources builder: pure like `opening-g1a`.
+  // `opening-g3a` (CV2-16g3a) is the G3a curtain tables, copy, prices, families and sources builder: pure like `opening-g1a`.
+  // `opening-sets` (CV2-16g3a) is the pure set registry (`OPENING_SETS`): g1a doors, g2a PVC windows and balcony doors and g3a curtains; the inspector, importer and wrapper select a set through it.
+  // `new-room-defaults` (CV2-19 C) derives the three new-room default product ids; its own entry keeps `dist/index.*` under its size cap.
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
   entry: [
     'src/index.ts',
@@ -28,6 +34,12 @@ export default defineConfig({
     'src/object-import.ts',
     'src/tr-fold.ts',
     'src/slug-refold.ts',
+    'src/opening-delta.ts',
+    'src/opening-g1a.ts',
+    'src/opening-g2a.ts',
+    'src/opening-g3a.ts',
+    'src/opening-sets.ts',
+    'src/new-room-defaults.ts',
   ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and

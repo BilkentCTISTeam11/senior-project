@@ -1,0 +1,14 @@
+{"batch":"batch-18","scores":[
+{"id":"jec4091ac","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Düzen derli, perdeler pencerede; akvaryum ve şömine yok, açıklama yok, parlak renkler doğrulanamıyor."},
+{"id":"j0aca3cd3","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Berjerler TV ile aynı duvarda, ona sırtı dönük; istenen ~25 parçadan yarısı yok."},
+{"id":"jfe9c6207","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED"],"comment":"10 kişilik masa 1.8 m; sandalyeler eğik ve sıkışık, masa kuzeye yapışık."},
+{"id":"j1efd756d","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer/sehpa dağınık, kanepe görünmüyor, berjer kapıya yakın; loft parçalarının çoğu yok."},
+{"id":"jcd255c73","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Bordo duvar, kömür tavan, loş ışık; sakin açık ton istenmişti. TV ve sehpa yok."},
+{"id":"jc484cf47","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer/sehpa dağınık, kanepe görünmüyor; loft parçalarının çoğu yok."},
+{"id":"j2cc45d52","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Koltuklar masalardan ayrı, çapraz sıra halinde; 40+ parçadan az sayıda yerleşmiş."},
+{"id":"j7e3d7690","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Kanepe TV'ye bakıyor, okuma köşesi tamam; sehpa ortada ve halıdan uzak."},
+{"id":"jaf6306c9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak, komodinler, gardırop, şifonyer, perde yerli yerinde; talimat sızdırma yok."},
+{"id":"je65a394c","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa düzeni iyi; kitaplık seçilmemiş, monitör ve yazıcı bulunamamış."},
+{"id":"j36eea752","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm parçalar var; kanepe pencerenin önüne gelmiş, TV karşıda."},
+{"id":"j4fa38a1f","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenen tüm yatak odası parçaları var; şifonyer kapı kenarında, yoksa düzen makul."}
+]}

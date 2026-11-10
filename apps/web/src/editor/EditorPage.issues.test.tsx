@@ -25,6 +25,7 @@ vi.mock('./EditorShell', () => ({
     return null;
   },
 }));
+vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
 vi.mock('./useEditorDeepLink', () => ({ useEditorDeepLink: () => undefined }));
 vi.mock('./usePlaceProduct', () => ({ useEditorIntents: () => ({ spotsAdded: 0, dismissSpots: () => undefined }) }));
 vi.mock('./editor.api', async (importOriginal) => ({

@@ -21,6 +21,7 @@ import {
   noReservedOptionKeys,
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
+import { PARAM_MAX_M } from './paramSpec';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -314,6 +315,45 @@ export const PlacedItemSlotSchema = z
 export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
 
 /**
+ * CV2-16e0a: the chosen size of a stretchable product (the value, not intent: a clamp or snap is persisted here).
+ * Absent = the product's default size, exactly as before. Exclusive with `config`.
+ */
+export const PlacedItemParamsSchema = z
+  .object({
+    width: z.number().positive().max(PARAM_MAX_M.width).optional(),
+    depth: z.number().positive().max(PARAM_MAX_M.depth).optional(),
+    height: z.number().positive().max(PARAM_MAX_M.height).optional(),
+    open: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+export type PlacedItemParams = z.infer<typeof PlacedItemParamsSchema>;
+
+/**
+ * CV2-16e0a: what a placed item is bound to (intent; `position`/`rotationY`/`wallIndex` stay as the cache). An `ITEM` host is not in the
+ * union; it is added later (CV3 worktops) together with its own capability key. Exclusive with `runId`, `slot`, `compositionId`, `parentItemId`.
+ */
+export const PlacedItemHostSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('RAIL'), railId: z.string().min(1).max(64) }).strict(),
+  z
+    .object({
+      kind: z.literal('OPENING'),
+      openingId: z.string().min(1).max(64),
+      place: z.enum(['BELOW', 'ABOVE', 'FILL']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('WALL'),
+      wallIndex: z.number().int().nonnegative(),
+      from: z.number().finite().min(0),
+      to: z.number().finite().min(0),
+    })
+    .strict()
+    .refine((host) => host.to > host.from, { message: 'to must be greater than from', path: ['to'] }),
+]);
+export type PlacedItemHost = z.infer<typeof PlacedItemHostSchema>;
+
+/**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
  * therefore not stored. Dimensions come from the product record, never from here,
  * except for a configured module (CV3 `config`).
@@ -345,6 +385,10 @@ export const PlacedItemSchema = z.object({
   runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
   /** MOD-1a: the composition (`SceneDocument.compositions`) this item is a member of; cross-item rules are `validateScene`. */
   compositionId: z.string().min(1).max(64).optional(),
+  /** CV2-16e0a: the chosen size of a stretchable product; absent = the product's default size. Exclusive with `config`. */
+  params: PlacedItemParamsSchema.optional(),
+  /** CV2-16e0a: the host (rail, opening, wall span) this item is bound to; exclusive with run, slot, composition and surface parent. */
+  host: PlacedItemHostSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -642,4 +686,5 @@ export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
 export * from './capabilities';
+export * from './paramSpec';
 export * from './configTemplates';

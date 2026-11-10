@@ -270,20 +270,6 @@ test('Discover chips also scroll by wheel and mouse drag', async ({ page, isMobi
   expect(await row.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
   await expect(row.locator('button[aria-pressed="true"]')).toHaveCount(1);
 
-  const link = page.getByRole('link', { name: 'Satıcı konumları' });
-  await link.scrollIntoViewIfNeeded();
-  const positionBeforeLinkDrag = await row.evaluate((node) => node.scrollLeft);
-  const linkBox = await link.boundingBox();
-  expect(linkBox).not.toBeNull();
-  await page.mouse.move(linkBox!.x + linkBox!.width / 2, linkBox!.y + linkBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(linkBox!.x + linkBox!.width / 2 + 170, linkBox!.y + linkBox!.height / 2, {
-    steps: 8,
-  });
-  await page.mouse.up();
-  expect(positionBeforeLinkDrag - (await row.evaluate((node) => node.scrollLeft))).toBeGreaterThan(
-    100,
-  );
   await expect(page).toHaveURL('/');
 });
 

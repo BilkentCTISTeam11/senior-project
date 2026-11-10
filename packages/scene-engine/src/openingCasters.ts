@@ -27,14 +27,15 @@ const MIN_HOLE = 0.02;
  * whole opening that would block every ray through the glass. With `fullLeaf` (a shut door) one
  * solid box fills the opening instead; `glassHole` (a shut door product with a glass pane, the
  * union bounds of its glass meshes) cuts a rectangular hole into that leaf, so only the pane's
- * share of the sunlight comes through.
+ * share of the sunlight comes through. CV2-16g1b-1b-render: `bare` (an OPEN SURFACE or POCKET sliding door: the hole is frame-less, the leaf stands
+ * aside) casts nothing when the leaf is not full.
  *
  * Returned in world space, for a shadow-only caster that does not fade with its wall.
  */
 export function openingFrameCaster(
   opening: Pick<RoomOpening, 'type' | 'offset' | 'width' | 'height' | 'sillHeight'>,
   wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>,
-  options: { fullLeaf?: boolean; glassHole?: OpeningRect | null } = {},
+  options: { fullLeaf?: boolean; glassHole?: OpeningRect | null; bare?: boolean } = {},
 ): MeshData {
   const w = opening.width;
   const h = opening.height;
@@ -44,7 +45,9 @@ export function openingFrameCaster(
   // centre, z into the room from the wall plane.
   const boxes: Box[] = options.fullLeaf
     ? leafBoxes(w, h, D, options.glassHole ?? null)
-    : [
+    : options.bare
+      ? []
+      : [
         { center: [-(w / 2 - F / 2), 0, D / 2], size: [F, h, D] },
         { center: [w / 2 - F / 2, 0, D / 2], size: [F, h, D] },
         { center: [0, h / 2 - F / 2, D / 2], size: [w, F, D] },

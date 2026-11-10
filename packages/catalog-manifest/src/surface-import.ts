@@ -854,6 +854,10 @@ export function staticSurfaceBlock(
   if (structure) return structure;
   for (const field of ['colorMapUrl', 'normalMapUrl', 'roughnessMapUrl'])
     if (Object.hasOwn(record.spec, field)) return `spec_invalid:${field}`;
+  // CV2-18: the importer writes NULL for the vendor waste override and the pack size (the apply path has no column for a value),
+  // so a record that sets either is refused at the gate instead of being silently dropped.
+  for (const field of ['wastePct', 'packM2'])
+    if (Object.hasOwn(record.spec, field)) return `spec_unsupported:${field}`;
   const problem = surfaceSpecProblem(specWithUrls(record, SURFACE_PLACEHOLDER_BASE), true);
   if (problem) return `spec_invalid:${problem.field}`;
   let unit: string;

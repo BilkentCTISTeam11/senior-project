@@ -1,9 +1,10 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { railAt } from './curtainRails';
+import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
 import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
+import type { ParamDims } from './paramQuant';
 
 export type FixtureType =
   | 'NONE'
@@ -18,7 +19,7 @@ export type FixtureType =
   | 'LINEAR';
 export type DeviceTier = 'desktop' | 'touch';
 
-export interface FixtureDims {
+export interface FixtureDims extends ParamDims {
   productId: string;
   fixtureType: FixtureType;
   width: number;
@@ -719,7 +720,7 @@ export function interiorBaseIntensity(mode: ExteriorMode): number {
 export const WINDOW_FILL_GAIN = 3;
 /** The facing factor's floor: the shaded side still sees the sky. Also used for a sun near the zenith. */
 export const WINDOW_FILL_MIN_FACING = 0.25;
-/** A window with a curtain hanging over it lets this share of its fill through. */
+/** A window (or, CV2-16g1b-3, a glazed or open door; `admitsDaylight` filters) with a curtain hanging over it lets this share of its fill through. */
 export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
 /** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
 export const WINDOW_FILL_INSET = 0.02;
@@ -776,6 +777,12 @@ export interface WindowFillOptions {
    * floored at `GLAZED_DOOR_MIN_FILL`; an open one gets the full fill.
    */
   glazedOpenings?: ReadonlyMap<string, number>;
+  /**
+   * CV2-16g1b-1b-render: for a sliding door that keeps glass while open (a sürme's fixed pane), the share of the opening still glazed when it is
+   * open (0..1; `openGlazedShare`: the clear strip the moving pane leaves counts as full light). An open door listed here is scaled by that share
+   * (floored at `GLAZED_DOOR_MIN_FILL`, never below its shut share, so opening never lowers the fill); every other open door gets the full fill.
+   */
+  openGlazedOpenings?: ReadonlyMap<string, number>;
   /** Doors currently standing open (the editor's `openDoors`). */
   openDoors?: Readonly<Record<string, boolean | undefined>>;
   /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
@@ -813,10 +820,16 @@ export function windowFillLights(
     );
     const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
     const sunny = sunXZ >= 1e-3 && outward > 0;
-    const curtained = opening.type === 'WINDOW' && curtainCovers(opening, wall, scene, options.curtains);
-    const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
-      ? options.glazedOpenings?.get(opening.id)
-      : undefined;
+    const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains, room.openings);
+    // An open door admits full daylight, except a sliding one that keeps a fixed glazed part (`openGlazedOpenings`).
+    const shutShare = opening.type === 'DOOR' ? options.glazedOpenings?.get(opening.id) : undefined;
+    const openShare = options.openDoors?.[opening.id] ? options.openGlazedOpenings?.get(opening.id) : undefined;
+    // Opening never lowers the fill: an open share below the shut one (a caller's rounding) is lifted to it.
+    const glassShare = opening.type !== 'DOOR'
+      ? undefined
+      : options.openDoors?.[opening.id]
+        ? openShare === undefined ? undefined : Math.max(openShare, shutShare ?? 0)
+        : shutShare;
     const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
     const along = opening.offset + opening.width / 2;
     const position: [number, number, number] = [
@@ -862,12 +875,13 @@ function admitsDaylight(
   return finish?.style === 'GLAZED';
 }
 
-/** True when a curtain hangs from a rail on the opening's wall across any part of it. */
+/** True when a curtain hangs from a rail on the opening's wall across any part of it (for a door: from a rail over that door). */
 function curtainCovers(
   opening: RoomDocument['openings'][number],
   wall: ReturnType<typeof wallsOf>[number],
   scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
   curtains: ReadonlyMap<string, number> | undefined,
+  openings: readonly RoomDocument['openings'][number][],
 ): boolean {
   if (!curtains?.size) return false;
   return scene.items.some((item) => {
@@ -875,7 +889,10 @@ function curtainCovers(
     if (width === undefined || item.wallIndex !== opening.wallIndex) return false;
     const along =
       (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
-    if (!railAt(scene.curtainRails, item.wallIndex, along)) return false;
+    const rail = railAt(scene.curtainRails, item.wallIndex, along);
+    if (!rail) return false;
+    // CV2-16g1b-3: a door is dimmed only by a curtain on a rail over that door; a window's rail beside it never dims it.
+    if (opening.type === 'DOOR' && openingOfRail(rail, openings)?.id !== opening.id) return false;
     return along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width;
   });
 }

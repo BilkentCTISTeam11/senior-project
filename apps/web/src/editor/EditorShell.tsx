@@ -21,17 +21,23 @@ import { useEditorStore } from './editor.store';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { FloorPlanView } from './FloorPlanView';
+import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 export const LIFTED_BOTTOM =
   'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
+
+/** A new request (another system, another group) remounts the sheet and its draft. */
+const modularSheetKey = (request: NonNullable<ReturnType<typeof useEditorStore.getState>['modularSheet']>): string =>
+  request.mode === 'reconfigure' ? `reconfigure:${request.compositionId}` : `new:${request.systemSlug ?? request.draft?.s ?? ''}`;
 
 export function EditorShell({
   saving = false,
@@ -78,6 +84,8 @@ export function EditorShell({
   const sheetLifted = store.sheet !== null && store.sheetSnap === 'small';
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
+  // MOD-3 §3.4: the configurator sheet exists only with the flag on (a hidden entry never opens it).
+  const modularOpen = !readOnly && store.modularEnabled && store.modularSheet !== null;
   const replacingCaptured =
     store.replaceTarget?.kind === 'captured'
       ? store.room?.capturedObjects.find((object) => object.id === store.replaceTarget?.id)
@@ -109,7 +117,11 @@ export function EditorShell({
         }
       : undefined;
 
-  const status = saving
+  const aiPhase = store.aiPhase;
+  const aiLocked = aiPhase !== 'idle';
+  const status = aiPhase === 'pending'
+    ? t('editor.ai.waiting')
+    : saving
     ? t('editor.saving')
     : dirty
       ? t('editor.unsaved')
@@ -121,7 +133,8 @@ export function EditorShell({
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
-        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
+        {/* MOD-3 §3.4: the configurator canvas must hold the only WebGL context, so the Viewport is not mounted while it is open. */}
+        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
       </div>
 
       {shellActionError && !structureMoveError && (
@@ -165,11 +178,11 @@ export function EditorShell({
       {topBar}
       {!readOnly && (
         <div className="absolute left-3 top-3 z-10 flex items-center gap-2 md:left-8 md:top-8 md:gap-3">
-          {!readOnly && !walking && <EditorMenu onShare={onShare} />}
+          {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
           {/* Task 59 (Q1): on a phone Kaydet is an icon (a dot marks unsaved changes) so the status button fits. */}
           <FloatPill
             onClick={() => void onSave()}
-            disabled={!dirty || saving}
+            disabled={!dirty || saving || aiPhase === 'pending'}
             aria-label={t('common.save')}
             aria-describedby="editor-save-status"
             data-testid="save-button"
@@ -286,6 +299,10 @@ export function EditorShell({
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
+      {!readOnly && <AiRuntime />}
+      {!readOnly && !walking && store.sheet === 'ai' && <AiSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
+      {!readOnly && !walking && <AiPreviewBanner />}
       {!readOnly && !walking && store.sheet === 'catalog' && (
         <CatalogSheet
           key={store.catalogSession}
@@ -320,6 +337,8 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
+      {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
@@ -356,13 +375,13 @@ export function EditorShell({
           </div>
           {!readOnly && (
             <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
                 <Undo2 className="size-5" aria-hidden />
               </Fab>
               <Fab
                 label={t('editor.redo')}
                 onClick={store.redo}
-                disabled={store.future.length === 0}
+                disabled={store.future.length === 0 || aiLocked}
               >
                 <Redo2 className="size-5" aria-hidden />
               </Fab>

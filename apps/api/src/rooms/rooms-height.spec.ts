@@ -119,7 +119,7 @@ describe('room save: products of every design (owner Q1)', () => {
     expect(catalogFor).toHaveBeenCalledTimes(1);
     expect([...catalogFor.mock.calls[0]![1]].sort()).toEqual(['sofa', 'wardrobe']);
     expect(tx.design.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { roomId: 'room', deletedAt: null }, select: { id: true, name: true, scene: true } }),
+      expect.objectContaining({ where: { roomId: 'room', deletedAt: null }, select: { id: true, name: true, version: true, scene: true } }),
     );
   });
 
@@ -159,6 +159,66 @@ describe('room save: products of every design (owner Q1)', () => {
       design('d1', 'Taranan', [], { capturedEdits: [{ capturedId: 'cap', hidden: true }] }),
     ]);
     await service.update('owner', 'room', { ceilingHeight: 2.0 });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('CV2-04g S2b: removing or shrinking the drop under a placed deep recessed spot is refused, naming the spot', async () => {
+    const deepSpot: ProductDims = {
+      productId: 'deep',
+      width: 0.106,
+      depth: 0.106,
+      height: 0.108,
+      anchorType: 'CEILING',
+      allowedAnchors: ['CEILING'],
+      fixtureType: 'SPOT',
+      resolvedRecessDepth: 0.105,
+      recessEligible: true,
+      recessShape: 'CIRCLE',
+      recessPlacementReason: null,
+    };
+    catalogFor.mockImplementation(async () => ({ dims: new Map([...dims, ['deep', deepSpot]]), priced: new Map(), recess: new Map() }));
+    const drop = { id: 'drop', x: 0.5, z: 0.5, width: 3, depth: 3, elevation: 0.03 };
+    const spot: PlacedItem = { ...item('g', 'deep', { x: 2, y: 2.85 - 0.03 - 0.108 + 0.105, z: 2 }), anchor: 'CEILING' };
+    given(roomDoc({ ceilingAreas: [drop] }), [design('d2', 'Spot', [spot])]);
+    for (const ceilingAreas of [[], [{ ...drop, elevation: 0.02 }]]) {
+      const error = await errorOf(service.update('owner', 'room', { ceilingAreas }));
+      expect(error.getResponse()).toMatchObject({
+        code: 'ROOM_ITEMS_ABOVE_CEILING',
+        details: { designs: [{ id: 'd2', itemIds: [], recessSpotIds: ['g'] }] },
+      });
+    }
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+    // A deeper drop keeps the spot; nothing is clamped.
+    await service.update('owner', 'room', { ceilingAreas: [{ ...drop, elevation: 0.05 }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('CV2-04g S2b: a design without a recessed spot does not trip the drop gate', async () => {
+    const drop = { id: 'drop', x: 0.5, z: 0.5, width: 3, depth: 3, elevation: 0.03 };
+    given(roomDoc({ ceilingAreas: [drop] }), [design('d1', 'Salon', [item('s', 'sofa')])]);
+    await service.update('owner', 'room', { ceilingAreas: [] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('CV2-04g S2b: a recessed spot whose recess depth resolves to 0 (RECESS_ENABLED off) is not refused when the drop shrinks', async () => {
+    const flat: ProductDims = {
+      productId: 'deep',
+      width: 0.106,
+      depth: 0.106,
+      height: 0.108,
+      anchorType: 'CEILING',
+      allowedAnchors: ['CEILING'],
+      fixtureType: 'SPOT',
+      resolvedRecessDepth: 0,
+      recessEligible: true,
+      recessShape: 'CIRCLE',
+      recessPlacementReason: null,
+    };
+    catalogFor.mockImplementation(async () => ({ dims: new Map([...dims, ['deep', flat]]), priced: new Map(), recess: new Map() }));
+    const drop = { id: 'drop', x: 0.5, z: 0.5, width: 3, depth: 3, elevation: 0.03 };
+    const spot: PlacedItem = { ...item('g', 'deep', { x: 2, y: 2.85 - 0.03 - 0.108, z: 2 }), anchor: 'CEILING' };
+    given(roomDoc({ ceilingAreas: [drop] }), [design('d2', 'Spot', [spot])]);
+    await service.update('owner', 'room', { ceilingAreas: [{ ...drop, elevation: 0.02 }] });
     expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
   });
 

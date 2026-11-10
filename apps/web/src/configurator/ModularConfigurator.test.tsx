@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { r3f, resetR3f, setGltfPending, silenceIntrinsicWarnings } from '../test-r3f-viewer';
+import { testI18n } from '../test-i18n';
+import { view } from './modular.fixtures';
+import { buildConfiguratorData } from './modular.logic';
+import { ModularConfigurator } from './ModularConfigurator';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('@react-three/fiber', async () => (await import('../test-r3f-viewer')).fiberMock);
+vi.mock('@react-three/drei', async () => (await import('../test-r3f-viewer')).dreiMock);
+
+const data = buildConfiguratorData(view())!;
+let root: Root;
+let container: HTMLDivElement;
+const onPlace = vi.fn();
+const onReady = vi.fn();
+
+async function mount(props: Partial<React.ComponentProps<typeof ModularConfigurator>> = {}, lng: 'tr' | 'en' = 'tr') {
+  const i18n = await testI18n(lng);
+  await act(async () => {
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <ModularConfigurator data={data} onPlace={onPlace} onReady={onReady} {...props} />
+      </I18nextProvider>,
+    );
+  });
+  await vi.waitFor(() => expect(container.querySelector('[data-testid="r3f-canvas"]')).not.toBeNull());
+}
+const q = (selector: string) => container.querySelector<HTMLElement>(selector);
+const qa = (selector: string) => [...container.querySelectorAll<HTMLElement>(selector)];
+const click = (el: Element | null) => {
+  if (!el) throw new Error('element not found');
+  act(() => (el as HTMLElement).click());
+};
+const tiles = () => qa('[data-testid^="tile-"] button[aria-pressed]').map((b) => b.getAttribute('aria-label'));
+const removeButtons = () => qa('[data-testid^="tile-"] button:not([aria-pressed])');
+
+beforeEach(() => {
+  resetR3f();
+  silenceIntrinsicWarnings();
+  for (const row of view().mapping) setGltfPending(row.product.mobileGlb!);
+  onPlace.mockReset();
+  onReady.mockReset();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+it('shows the presets, swatches, module strip, total, size and a text alternative for the view', async () => {
+  await mount();
+  expect(qa('[data-testid^="preset-"]').map((b) => b.textContent)).toEqual(['Düz', 'L sağ']);
+  expect(qa('[data-testid^="finish-"]').map((b) => b.textContent)).toEqual(['Dove', 'Keten', 'Taş']);
+  expect(tiles()).toEqual(['laf-loveseat, Dove', 'armless-chair, Dove', 'raf-loveseat, Dove']);
+  expect(q('[data-testid="total"]')!.textContent).toContain('3.000');
+  expect(q('[data-testid="module-count"]')!.textContent).toBe('toplam 3 modül');
+  expect(q('[data-testid="dimensions"]')!.textContent).toMatch(/^\d+ × \d+ cm$/);
+  expect(q('[role="img"]')!.getAttribute('aria-label')).toMatch(/^Kanepe önizlemesi\. Ölçüler: \d+ × \d+ cm\. Modüller: laf-loveseat, armless-chair, raf-loveseat\.$/);
+  expect(q('[aria-live="polite"] [data-testid="total"]')).not.toBeNull();
+  expect(onReady).toHaveBeenCalledTimes(1);
+  // Every target is at least 44 px (tile buttons set a 44 px minimum height; the icon buttons are size-11).
+  expect(q('[data-testid="add-end"]')).toBeNull();
+});
+
+it('requests one model per unique URL and clears them from the cache on unmount', async () => {
+  await mount();
+  const unique = new Set(r3f.gltfRequests);
+  expect([...unique].sort()).toEqual(['/armless-chair-dove-m.glb', '/laf-loveseat-dove-m.glb', '/raf-loveseat-dove-m.glb']);
+  act(() => root.unmount());
+  expect(r3f.clear.mock.calls.map((c) => c[0]).sort()).toEqual([...unique].sort());
+  root = createRoot(container);
+});
+
+it('changes the preset directly while clean and asks first once edited', async () => {
+  await mount();
+  click(q('[data-testid="preset-l-right"]'));
+  expect(tiles()).toEqual(['laf-sofa, Dove', 'corner, Dove', 'raf-loveseat, Dove']);
+  click(q('[data-testid="finish-stone"]'));
+  click(q('[data-testid="preset-straight"]'));
+  const dialog = q('[role="dialog"]')!;
+  expect(dialog.getAttribute('aria-label')).toBe('Düzen değiştirilsin mi?');
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  act(() => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(q('[role="dialog"]')).toBeNull();
+  expect(tiles()[0]).toContain('laf-sofa');
+  click(q('[data-testid="preset-straight"]'));
+  click(q('[data-testid="preset-confirm"]'));
+  // The group finish (Taş) is kept; the loveseats are not sold in it and keep Dove as a per-module finish.
+  expect(tiles()).toEqual(['laf-loveseat, Dove', 'armless-chair, Taş', 'raf-loveseat, Dove']);
+});
+
+it('adds a module at the open right end through the picker, and traps focus in it', async () => {
+  await mount();
+  click(removeButtons()[2]!);
+  expect(tiles()).toHaveLength(2);
+  const add = q('[data-testid="add-end"]')!;
+  expect(add.getAttribute('aria-label')).toBe('Sağ uca modül ekle');
+  add.focus();
+  click(add);
+  const dialog = q('[role="dialog"]')!;
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  const first = qa('[role="dialog"] button')[0]!;
+  const last = qa('[role="dialog"] button').at(-1)!;
+  last.focus();
+  act(() => last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+  expect(document.activeElement).toBe(first);
+  // The arm module fits; a second ARM_LEFT does not (no join).
+  expect(q('[data-testid="candidate-raf-loveseat"]')).not.toBeNull();
+  expect(q('[data-testid="candidate-laf-loveseat"]')).toBeNull();
+  act(() => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(q('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(q('[data-testid="add-end"]'));
+  click(q('[data-testid="add-end"]'));
+  click(q('[data-testid="candidate-raf-loveseat"]'));
+  expect(tiles()).toEqual(['laf-loveseat, Dove', 'armless-chair, Dove', 'raf-loveseat, Dove']);
+  expect(q('[role="dialog"]')).toBeNull();
+});
+
+it('warns about an open end and disables placing only for BLOCK issues', async () => {
+  await mount();
+  click(removeButtons()[2]!);
+  const messages = q('[data-testid="messages"]')!;
+  expect(messages.getAttribute('aria-live')).toBe('polite');
+  expect(messages.querySelector('[data-severity="WARNING"]')!.textContent).toBe('Bu modüler grubun açık bir ucu var.');
+  expect((q('[data-testid="place"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('a group finish that some modules lack says so; a selected tile gets its own finish and "Grupla aynı"', async () => {
+  await mount();
+  click(q('[data-testid="preset-l-right"]'));
+  click(q('[data-testid="finish-linen"]'));
+  expect(q('[data-testid="notice"]')!.textContent).toBe('1 modülde yok');
+  expect(q('[data-testid="finish-linen"]')!.getAttribute('aria-pressed')).toBe('true');
+  // Select the second tile (corner, kept on its finish): its own swatches apply.
+  click(qa('[data-testid^="tile-"] button[aria-pressed]')[1]!);
+  expect(qa('[data-testid^="tile-"] button[aria-pressed]')[1]!.getAttribute('aria-pressed')).toBe('true');
+  expect((q('[data-testid="finish-linen"]') as HTMLButtonElement).disabled).toBe(true);
+  expect(q('[data-testid="finish-same"]')).not.toBeNull();
+  click(q('[data-testid="finish-stone"]'));
+  expect(q('[data-testid="finish-stone"]')!.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('selecting a tile sets a per-module finish and "Grupla aynı" clears it', async () => {
+  await mount();
+  click(qa('[data-testid^="tile-"] button[aria-pressed]')[1]!);
+  click(q('[data-testid="finish-stone"]'));
+  expect(tiles()[1]).toBe('armless-chair, Taş');
+  expect(q('[data-testid="finish-same"]')).not.toBeNull();
+  click(q('[data-testid="finish-same"]'));
+  expect(tiles()[1]).toBe('armless-chair, Dove');
+});
+
+it('a tap on a member in the view selects its tile', async () => {
+  await mount();
+  const member = q('group[name]:not([name=""])')!;
+  click(member);
+  const id = member.getAttribute('name')!;
+  expect(q(`[data-testid="tile-${id}"] button[aria-pressed]`)!.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('undo and redo buttons and Ctrl+Z walk the edits', async () => {
+  await mount();
+  const [undo, redo] = qa('button[aria-label="Geri al"], button[aria-label="Yinele"]') as HTMLButtonElement[];
+  expect(undo!.disabled).toBe(true);
+  click(removeButtons()[2]!);
+  expect(tiles()).toHaveLength(2);
+  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })));
+  expect(tiles()).toHaveLength(3);
+  expect(redo!.disabled).toBe(false);
+  click(redo!);
+  expect(tiles()).toHaveLength(2);
+});
+
+it('"Odaya yerleştir" hands over the compose parameter and the first product', async () => {
+  await mount();
+  click(q('[data-testid="place"]'));
+  expect(onPlace).toHaveBeenCalledTimes(1);
+  const request = onPlace.mock.calls[0]![0] as { compose: string; productId: string };
+  expect(request.productId).toBe('p-laf-loveseat-dove');
+  expect(request.compose).toMatch(/^[A-Za-z0-9_-]+$/);
+});
+
+it('a lost WebGL context swaps the view for a retry panel', async () => {
+  await mount();
+  act(() => {
+    const event = new Event('webglcontextlost', { cancelable: true });
+    r3f.state.gl.domElement.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+  expect(q('[data-testid="canvas-lost"]')!.textContent).toContain('3B görünüm kesildi.');
+  expect(q('[data-testid="r3f-canvas"]')).toBeNull();
+  click(q('[data-testid="canvas-lost"] button'));
+  await vi.waitFor(() => expect(q('[data-testid="r3f-canvas"]')).not.toBeNull());
+});
+
+it('speaks English with the English labels', async () => {
+  await mount({}, 'en');
+  expect(q('[data-testid="place"]')!.textContent).toBe('Place in a room');
+  expect(q('[data-testid="finish-linen"]')!.textContent).toBe('Linen');
+});
+
+it('preset chips say which layout is on; the pressed one follows the chain', async () => {
+  await mount();
+  const pressed = () => qa('[data-testid^="preset-"]').map((b) => b.getAttribute('aria-pressed'));
+  expect(pressed()).toEqual(['true', 'false']);
+  click(q('[data-testid="preset-l-right"]'));
+  expect(pressed()).toEqual(['false', 'true']);
+  click(removeButtons()[2]!);
+  expect(pressed()).toEqual(['false', 'false']);
+});
+
+it('after an add that removes the "+", focus moves to the new tile; after a remove, to the strip', async () => {
+  await mount();
+  click(removeButtons()[2]!);
+  expect(document.activeElement).toBe(q('ul[aria-label="Modüller"]'));
+  const add = q('[data-testid="add-end"]')!;
+  add.focus();
+  click(add);
+  click(q('[data-testid="candidate-raf-loveseat"]'));
+  expect(q('[data-testid="add-end"]')).toBeNull();
+  const last = qa('[data-testid^="tile-"]').at(-1)!;
+  expect(document.activeElement).toBe(last.querySelector('button'));
+});
+
+it('lists each finish fallback of a restored draft as its own notice line', async () => {
+  await mount({
+    init: { notice: { kind: 'restored', dropped: 1, fallbacks: [{ moduleKey: 'corner', requested: 'linen', used: 'dove' }] } },
+  });
+  const lines = qa('[data-testid="notice"] p').map((p) => p.textContent);
+  expect(lines).toEqual(['1 modül artık sunulmuyor, çıkarıldı.', 'corner modülü Keten renginde yok, Dove kullanıldı']);
+});
+
+it('removes the context-loss listener when it unmounts', async () => {
+  await mount();
+  const canvas = r3f.state.gl.domElement;
+  const remove = vi.spyOn(canvas, 'removeEventListener');
+  act(() => root.unmount());
+  expect(remove).toHaveBeenCalledWith('webglcontextlost', expect.any(Function));
+  root = createRoot(container);
+});

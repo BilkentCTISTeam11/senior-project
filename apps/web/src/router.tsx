@@ -107,6 +107,11 @@ export const router = createBrowserRouter([
       Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage,
     }),
   },
+  // MOD-3a: the standalone modular sofa configurator (web, and the WebView in the app).
+  ...['/configure/:systemSlug', '/embed/configure/:systemSlug'].map((path) => ({
+    path,
+    lazy: async () => ({ Component: (await import('./configurator/ConfiguratorPage')).ConfiguratorPage }),
+  })),
   {
     path: '/',
     element: (
@@ -413,6 +418,19 @@ export const router = createBrowserRouter([
       { path: 'products/placement', Component: AdminPlacementPage },
       { path: 'products/proxy-meshes', Component: AdminProxyMeshesPage },
       { path: 'products/:id', Component: AdminProductDetailPage },
+      // MOD-2: the modular authoring pages are lazy (the detail page pulls in the preview's three.js only when opened).
+      {
+        path: 'modular-systems',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminModularSystemsPage')).AdminModularSystemsPage }),
+      },
+      {
+        path: 'modular-systems/new',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminModularNewPage')).AdminModularNewPage }),
+      },
+      {
+        path: 'modular-systems/:id',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminModularSystemPage')).AdminModularSystemPage }),
+      },
       { path: 'categories', Component: AdminCategoriesPage },
       { path: 'showcase', Component: AdminShowcasePage },
       { path: 'settings', Component: AdminSettingsPage },

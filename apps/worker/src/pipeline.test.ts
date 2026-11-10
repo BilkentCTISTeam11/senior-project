@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as conversion from './convert.js';
 
-const { updateAsset, putObject, query, usdz, getObject, importUsdz, promoteAsset, assertObjectAssetTarget } = vi.hoisted(() => ({
+const { updateAsset, putObject, query, usdz, getObject, importUsdz, promoteAsset, assertObjectAssetTarget, getScanTarget, saveRepairMetadata } = vi.hoisted(() => ({
   updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn(), importUsdz: vi.fn(),
-  promoteAsset: vi.fn(), assertObjectAssetTarget: vi.fn(),
+  promoteAsset: vi.fn(), assertObjectAssetTarget: vi.fn(), getScanTarget: vi.fn(), saveRepairMetadata: vi.fn(),
 }));
 vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz, usdzToGlb: importUsdz }));
-vi.mock('./db.js', () => ({ updateAsset, promoteAsset, assertObjectAssetTarget, pool: { query } }));
+vi.mock('./db.js', () => ({ updateAsset, promoteAsset, assertObjectAssetTarget, getScanTarget, saveRepairMetadata, pool: { query } }));
 vi.mock('./storage.js', () => ({ putObject, getObject }));
 
 import type { AssetJob } from '@keyif/jobs';
@@ -20,6 +20,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   assertObjectAssetTarget.mockResolvedValue(undefined);
   updateAsset.mockResolvedValue(undefined);
+  getScanTarget.mockResolvedValue({ tier: 'TIER1_TEAM', repairSourceAssetId: null, declared: { width: 1, depth: 1, height: 1 } });
+  saveRepairMetadata.mockResolvedValue(undefined);
   promoteAsset.mockResolvedValue(undefined);
   putObject.mockResolvedValue('http://example.test/generated.glb');
   // Blender is off unless a test enables the converter.
@@ -56,7 +58,7 @@ describe('immutable full GLB pipeline writes', () => {
     expect(result).toMatchObject({ glbObjectKey: key, status: type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED' });
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ glbObjectKey: key, glbUrl: `https://cdn/${key}` }));
     expect(usdz).toHaveBeenCalledWith(buffer);
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED']);
   });
 });
 
@@ -97,13 +99,13 @@ describe('USDZ derivatives preserve the source', () => {
     putObject.mockResolvedValue('https://cdn/glb');
     const result = await handleJob({ type: 'generate-parametric', assetId: 'asset', productId: 'product', declared: { width: 1, depth: 1, height: 1 } }, logger() as never);
     expect(result.status).toBe('VALIDATED');
-    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATED', 'VALIDATED']);
+    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATED']);
     const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     const mobile = putObject.mock.calls.find((call) => /\.mobile\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect(usdz).toHaveBeenCalledWith(full[1]);
     expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED', mobileGlbUrl: null, usdzUrl: null }));
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), 'VALIDATED']);
   });
 });
 
@@ -117,7 +119,7 @@ describe('USDZ vendor sources', () => {
     const result = await handleJob(job, logger() as never);
     expect(importUsdz).toHaveBeenCalledWith(Buffer.from('raw USDZ'));
     expect(result).toMatchObject({ status: 'ADMIN_REVIEW', triangleCount: 12, bounds: job.declared });
-    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATING', 'ADMIN_REVIEW', 'ADMIN_REVIEW']);
+    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATING', 'ADMIN_REVIEW']);
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', usdzUrl: null }));
   });
   it.each(['USDZ_SOURCE_CONVERSION', 'USDZ_SOURCE_UNAVAILABLE'])('rejects %s with a readable structured reason like FBX', async (code) => {
@@ -141,7 +143,8 @@ describe('Scene Viewer mobile derivatives', () => {
     const [key, buffer, mime] = putObject.mock.calls[0]!;
     expect(key).toBe(mobileGlbObjectKey('asset', 'product', buffer));
     expect(mime).toBe('model/gltf-binary');
-    expect(updateAsset).toHaveBeenCalledWith('asset', { status: 'ADMIN_REVIEW', mobileGlbUrl: 'https://cdn/mobile' });
+    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', 'https://cdn/mobile', 'ADMIN_REVIEW']);
+    expect(updateAsset).not.toHaveBeenCalled();
     expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ addedDefaultScene: false, addedNormals: 0 }), 'mobile derivative ready');
   });
   it('warns about source scene/normal gaps without rejecting the asset', async () => {
@@ -210,13 +213,14 @@ describe.each(jobs)('valid target $type branch failure', job => {
 });
 
 describe('valid OBJECT dispatch preserves ordinary processing', () => {
+  beforeEach(() => { getScanTarget.mockResolvedValue({ tier: 'TIER1_TEAM', repairSourceAssetId: null, declared: dimensions }); });
   it('processes a valid GLB into ADMIN_REVIEW with the existing mobile derivative', async () => {
     getObject.mockResolvedValue(await glb.buildParametricBox(dimensions));
     const result = await handleJob(jobs[0]!, logger() as never);
     expect(result).toMatchObject({ assetId: 'asset', status: 'ADMIN_REVIEW', triangleCount: 12 });
     expect(assertObjectAssetTarget).toHaveBeenCalledWith('asset', 'product');
     expect(assertObjectAssetTarget.mock.invocationCallOrder[0]).toBeLessThan(updateAsset.mock.invocationCallOrder[0]!);
-    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', mobileGlbUrl: expect.any(String) }));
+    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', ['asset', expect.any(String), 'ADMIN_REVIEW']);
     expect(getObject).toHaveBeenCalledWith('raw.glb');
     expect(putObject).toHaveBeenCalledTimes(2);
     expect(promoteAsset).not.toHaveBeenCalled();

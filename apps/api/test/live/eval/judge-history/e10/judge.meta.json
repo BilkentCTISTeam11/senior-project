@@ -1,0 +1,11 @@
+{
+  "rubric": "rubric.v1",
+  "render": "render.v2",
+  "model": "sonnet",
+  "maxSubagents": 8,
+  "maxConcurrent": 3,
+  "usageBefore": null,
+  "usageAfter": null,
+  "subagents": 0,
+  "batchesDone": 0
+}

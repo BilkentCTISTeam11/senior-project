@@ -53,6 +53,22 @@
 #   infra/catalog-import.sh apply      --kind object --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
 #   infra/catalog-import.sh report     --kind object
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
+#   CV2-04g S3: every object mode takes `--set c1|rec` (default c1), passed through unchanged; `rec` is the recessed ceiling downlight wave
+#   (3 sizes, one SIZE family; runbook section 11.7) with its own pinned set, wave identity and canary: `plan --kind object --set rec`, ...
+#
+# Opening delta (CV2-16g1a, runbook section 12): `--delta openings` imports the 15 pinned G1a doors through the seed path (batch kind SEED) from a frozen delta
+# directory given as `--scratch DIR` (the wrapper passes it to the importer as `--delta-dir /scratch`, read-only; objects/ holds the 60 uploads). Canary first:
+# `apply --hidden --only kapi-duz-mese-86`, then `apply --hidden --after-canary BATCHID` (plan sha recomputed after the canary), then `reactivate --batch ID`.
+#   infra/catalog-import.sh verify     --delta openings --scratch DIR [--freeze]
+#   infra/catalog-import.sh plan       --delta openings --scratch DIR
+#   infra/catalog-import.sh upload     --delta openings --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
+#   infra/catalog-import.sh apply      --delta openings --scratch DIR --plan-sha256 SHA --ack 12HEX --yes --hidden (--only IDS | --after-canary BATCHID)
+#   infra/catalog-import.sh report     --delta openings --scratch DIR
+#   infra/catalog-import.sh deactivate|reactivate|rollback --delta openings --plan-sha256 SHA --ack 12HEX --yes --batch ID
+#   --rehearsal works with plan, report, apply, rollback, deactivate and reactivate on the restored copy (the importer treats it as kind `opening-delta`).
+#   CV2-16g3a: every `--delta openings` mode takes `--set g1a|g2a|g3a` (default g1a). `g2a` (CV2-16g2a) is the set of 33 PVC windows and balcony doors
+#   (132 objects, canary `pencere-vasistas-beyaz-90x120`). `g3a` is the textile set of 33 curtain pairs (132 objects, canary
+#   `perde-santuk-tul-ekru-200`); the live apply shape rules (--hidden, exactly one of --only / --after-canary, --only == the set's canary) apply per set.
 #
 # Slug refold (CV2-17, docs/tasks/catalog/CV2-17-slug-tr-fold.md section 5.1 and 6): `--kind slug-refold` renames the importer surface slugs
 # (`--scope importer`) or the vendor-created product slugs (`--scope vendor`) to the shared Turkish fold, keeping each old slug as a redirect.
@@ -60,7 +76,8 @@
 #   infra/catalog-import.sh apply      --kind slug-refold --scope importer|vendor [--only KEY|ID] --plan-sha256 SHA --ack 12HEX --yes
 #   infra/catalog-import.sh revert     --kind slug-refold --run RUN_ID --rows-sha256 SHA --ack RUN_ID:12HEX --yes
 #
-# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`) against the
+# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`),
+# or (CV2-17) plan, apply or revert `--kind slug-refold`, against the
 # RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
 # `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
 # ~/.config/renoda/r2-readonly.env (R2_RO_ACCESS_KEY_ID, R2_RO_SECRET_ACCESS_KEY; mode 0600). A missing file is a refusal, never a fallback to the
@@ -91,13 +108,14 @@ BULK_MODES=(verify stage snapshot plan upload apply report rollback deactivate r
 SURFACE_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 OBJECT_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 SLUG_REFOLD_MODES=(plan apply revert)
-REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot)
+REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot revert)
 RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
 # reported; 3: the api answers but a capability is missing; 4: it cannot be read (down, not ok, malformed). Prints what it found.
 # The URL is the container's own health check (port from API_PORT, default 3000); a missing `capabilities` key is an old api.
 REQUIRED_CAPABILITIES=(family-read@1 family-collapse@1)
 PROBE_JS='const need=process.argv.slice(1);fetch("http://127.0.0.1:"+(process.env.API_PORT||3000)+"/api/v1/health",{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():Promise.reject(new Error("status"))).then(j=>{const c=Array.isArray(j&&j.capabilities)?j.capabilities:[];const missing=need.filter(k=>!c.includes(k));console.log(JSON.stringify({capabilities:c,missing}));process.exit(missing.length?3:0)}).catch(()=>{console.log("{\"error\":\"health_unreadable\"}");process.exit(4)})'
+DELTA_MODES=(verify plan snapshot upload apply report rollback deactivate reactivate)
 DB_MODES=(plan snapshot report upload apply probe rollback deactivate reactivate revert)
 MUTATING_MODES=(upload apply probe rollback deactivate reactivate revert)
 
@@ -214,7 +232,7 @@ main() {
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
   local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" set_name="" max_chunks="" wave="" after_canary="" chunk="" chunk_products="" rehearsal=0
-  local scope="" only="" run_id="" rows_sha=""
+  local scope="" only="" run_id="" rows_sha="" delta="" hidden=0 freeze=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -236,6 +254,9 @@ main() {
       --after-canary) need_value "$@"; after_canary="$2"; shift 2 ;;
       --scope) need_value "$@"; scope="$2"; shift 2 ;;
       --only) need_value "$@"; only="$2"; shift 2 ;;
+      --delta) need_value "$@"; delta="$2"; shift 2 ;;
+      --hidden) hidden=1; shift ;;
+      --freeze) freeze=1; shift ;;
       --run) need_value "$@"; run_id="$2"; shift 2 ;;
       --rows-sha256) need_value "$@"; rows_sha="$2"; shift 2 ;;
       --yes) yes=1; shift ;;
@@ -256,11 +277,41 @@ main() {
   [[ -z "$conditional" || "$conditional" == if-none-match || "$conditional" == head-then-put ]] \
     || die "--conditional must be if-none-match or head-then-put"
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
+  # CV2-16g1a: the opening delta rides on the seed kind; its flags are checked here and again by the importer.
+  [[ -z "$delta" || "$delta" == openings ]] || die "--delta only accepts 'openings'"
+  if [[ -n "$delta" ]]; then
+    [[ -z "$kind" || "$kind" == seed ]] || die "--delta openings is the seed kind's (no --kind $kind)"
+    in_list "$mode" "${DELTA_MODES[@]}" || die "--delta openings works with verify, plan, snapshot, upload, apply, report, rollback, deactivate and reactivate only"
+    [[ -z "$metadata$wave$max_chunks$chunk$chunk_products" ]] || die "--delta openings takes no --metadata, --wave, --max-chunks, --chunk or --chunk-products"
+    # CV2-16g3a: the set registry; `--set g1a|g2a|g3a` (default g1a, the importer applies the same default) selects the doors, the PVC windows or the curtains.
+    [[ -z "$set_name" || "$set_name" == g1a || "$set_name" == g2a || "$set_name" == g3a ]] || die "--set must be g1a, g2a or g3a with --delta openings"
+    if in_list "$mode" verify plan upload apply report; then
+      [[ -n "$scratch" ]] || die "$mode --delta openings needs --scratch (the frozen delta directory)"
+    fi
+    if in_list "$mode" rollback deactivate reactivate; then
+      [[ -n "$batch" ]] || die "$mode --delta openings needs --batch ID"
+    fi
+    [[ "$hidden$only$after_canary" == 0 || "$mode" == apply ]] || die "--hidden, --only and --after-canary belong to apply --delta openings"
+    [[ -z "$only" || "$only" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}(,[A-Za-z0-9][A-Za-z0-9._-]{0,255})*$ ]] || die "--only must be a comma-separated list of model ids"
+    [[ -z "$only" || -z "$after_canary" ]] || die "--only (the canary) and --after-canary are two applies, never one"
+    # Live safety: outside a rehearsal an apply is hidden-first and exactly one canary step (the canary id is fixed; the importer re-checks it).
+    if [[ "$mode" == apply && "$rehearsal" -eq 0 ]]; then
+      [[ "$hidden" -eq 1 ]] || die "apply --delta openings needs --hidden (the doors are created INACTIVE; reactivate flips them)"
+      [[ -n "$only" || -n "$after_canary" ]] || die "apply --delta openings needs exactly one of --only (the canary) and --after-canary BATCHID"
+      local canary=kapi-duz-mese-86
+      [[ "$set_name" != g2a ]] || canary=pencere-vasistas-beyaz-90x120
+      [[ "$set_name" != g3a ]] || canary=perde-santuk-tul-ekru-200
+      [[ -z "$only" || "$only" == "$canary" ]] || die "--only must be exactly the canary $canary of the set"
+    fi
+    [[ "$freeze" -eq 0 || "$mode" == verify ]] || die "--freeze belongs to verify --delta openings"
+  else
+    [[ "$hidden" -eq 0 && "$freeze" -eq 0 ]] || die "--hidden and --freeze belong to --delta openings"
+  fi
   [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object || "$kind" == slug-refold ]] || die "--kind must be seed, attach, bulk, surface, object or slug-refold"
   # CV2-17: the slug refold flags belong to --kind slug-refold only, and that kind takes no other kind's flags.
   if [[ "$kind" == slug-refold ]]; then
     in_list "$mode" "${SLUG_REFOLD_MODES[@]}" || die "--kind slug-refold works with plan, apply and revert only"
-    [[ -z "$scratch$upload_sha$batch$sample$conditional$metadata$set_name$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] \
+    [[ -z "$scratch$upload_sha$batch$sample$conditional$metadata$set_name$max_chunks$wave$after_canary$chunk$chunk_products" ]] \
       || die "--kind slug-refold takes --scope, --only, --plan-sha256, --ack, --yes, --run and --rows-sha256 only"
     if [[ "$mode" == revert ]]; then
       [[ "$run_id" =~ ^[a-f0-9-]{36}$ && "$rows_sha" =~ ^[a-f0-9]{64}$ ]] || die "revert --kind slug-refold needs --run RUN_ID and --rows-sha256 SHA"
@@ -271,11 +322,11 @@ main() {
       [[ -z "$run_id$rows_sha" ]] || die "--run and --rows-sha256 belong to revert --kind slug-refold"
     fi
   else
-    [[ -z "$scope$only$run_id$rows_sha" ]] || die "--scope, --only, --run and --rows-sha256 belong to --kind slug-refold"
+    [[ -z "$scope$run_id$rows_sha" && ( -z "$only" || -n "$delta" ) ]] || die "--scope, --only, --run and --rows-sha256 belong to --kind slug-refold"
     [[ "$mode" != revert ]] || die "revert belongs to --kind slug-refold"
   fi
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
-  [[ -z "$set_name" || "$kind" == surface ]] || die "--set belongs to --kind surface"
+  [[ -z "$set_name" || "$kind" == surface || "$kind" == object || -n "$delta" ]] || die "--set belongs to --kind surface or object, or --delta openings"
   if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
     [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind $kind (it means the whole wave)"
   else
@@ -287,7 +338,7 @@ main() {
   [[ -z "$chunk_products" || ( "$kind" == bulk ) && ( "$mode" == plan || "$mode" == upload || "$mode" == apply || "$mode" == report ) ]] \
     || die "--chunk-products belongs to plan, upload, apply and report --kind bulk"
   [[ -z "$after_canary" || "$after_canary" =~ ^[a-f0-9-]{36}$ ]] || die "--after-canary must be a batch id (uuid)"
-  [[ -z "$after_canary" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ) && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach, bulk, surface or object"
+  [[ -z "$after_canary" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object || -n "$delta" ) && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach, bulk, surface or object, or apply --delta openings"
   if [[ "$kind" == attach ]]; then
     in_list "$mode" "${ATTACH_MODES[@]}" || die "--kind attach works with plan, upload, apply, report, rollback, deactivate and reactivate only"
     [[ -z "$metadata" ]] || die "--kind attach has no embedded metadata"
@@ -312,6 +363,7 @@ main() {
   elif [[ "$kind" == object ]]; then
     in_list "$mode" "${OBJECT_MODES[@]}" || die "--kind object works with verify, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only (freeze runs on the Mac)"
     [[ -z "$metadata" ]] || die "--kind object has no embedded metadata"
+    [[ -z "$set_name" || "$set_name" == c1 || "$set_name" == rec ]] || die "--set must be c1 or rec with --kind object"
     if in_list "$mode" rollback deactivate reactivate; then
       [[ -n "$wave" || -n "$batch" ]] || die "$mode --kind object needs --batch ID or --wave"
     fi
@@ -335,11 +387,11 @@ main() {
     die "$mode is read-only; --yes is refused"
   fi
   if [[ "$mode" == self-check || "$mode" == smoke ]]; then
-    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products$scope$only$run_id$rows_sha" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
+    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products$scope$only$run_id$rows_sha$delta" && "$hidden" -eq 0 && "$freeze" -eq 0 && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
   fi
   if [[ "$rehearsal" -eq 1 ]]; then
-    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object ]] || die "--rehearsal works with --kind bulk, attach, surface or object only"
-    in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate and snapshot only (no upload, probe, verify or stage)"
+    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object || "$kind" == slug-refold || -n "$delta" ]] || die "--rehearsal works with --kind bulk, attach, surface, object or slug-refold, or --delta openings, only"
+    in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate, snapshot and (slug-refold) revert only (no upload, probe, verify or stage)"
   fi
 
   # ---- the checkout and the image it was built into (deploy.sh exports IMAGE_TAG only inside its own process) ----
@@ -379,7 +431,8 @@ main() {
       [[ "$out_real" == "$scratch/out" ]] || die "$scratch/out resolves outside $scratch ($out_real)"
       mount+=(-v "$scratch/out:/scratch/out:rw")
     fi
-    args+=(--scratch /scratch)
+    # The opening delta reads its frozen files from the (read-only) scratch directory under the importer's own flag name.
+    if [[ -n "$delta" ]]; then args+=(--delta-dir /scratch); else args+=(--scratch /scratch); fi
 
   elif [[ "$mode" == verify ]]; then
     die "verify needs --scratch"
@@ -400,6 +453,9 @@ main() {
   [[ -z "$chunk_products" ]] || args+=(--chunk-products "$chunk_products")
   [[ -z "$scope" ]] || args+=(--scope "$scope")
   [[ -z "$only" ]] || args+=(--only "$only")
+  [[ -z "$delta" ]] || args+=(--delta "$delta")
+  [[ "$hidden" -eq 0 ]] || args+=(--hidden)
+  [[ "$freeze" -eq 0 ]] || args+=(--freeze)
   [[ -z "$run_id" ]] || args+=(--run "$run_id")
   [[ -z "$rows_sha" ]] || args+=(--rows-sha256 "$rows_sha")
   [[ "$yes" -eq 0 ]] || args+=(--yes)
@@ -465,7 +521,13 @@ main() {
     api_image_check "$image_id" "${compose[@]}"
   fi
   # CV2-17: old product links resolve only through the api's former-slug resolver, so a refold (or its revert) needs that api serving.
-  if [[ "$kind" == slug-refold && ( "$mode" == apply || "$mode" == revert ) ]]; then
+  # A rehearsal (CV2-17 follow-up) writes only the restored copy keyif_restore_rehearsal, which the serving api never reads, so it skips
+  # this check exactly like the bulk, surface, object and attach rehearsals.
+  if [[ "$kind" == slug-refold && ( "$mode" == apply || "$mode" == revert ) && "$rehearsal" -eq 0 ]]; then
+    api_image_check "$image_id" "${compose[@]}"
+  fi
+  # CV2-16g1a: the doors are written hidden, but the serving api must already know their families before the ACTIVE flip, so the image must match.
+  if [[ -n "$delta" && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
     api_image_check "$image_id" "${compose[@]}"
   fi
   if [[ "$kind" == attach && "$mode" == apply && "$rehearsal" -eq 0 ]]; then

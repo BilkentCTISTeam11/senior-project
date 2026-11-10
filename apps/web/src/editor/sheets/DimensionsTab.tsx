@@ -99,6 +99,7 @@ export function impactErrors(
   });
   return [
     ...impact.aboveCeiling.map((id) => item(id, 'reasonAboveCeiling')),
+    ...(impact.recessSpots ?? []).map((id) => item(id, 'reasonRecessDrop')),
     ...openings,
     ...captured,
     ...impact.blocked.map(({ id, code }) => item(id, BLOCK_REASON[code] ?? 'reasonOther')),

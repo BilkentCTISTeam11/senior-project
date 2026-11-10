@@ -1,0 +1,15 @@
+{"batch":"batch-01","scores":[
+{"id":"j539c779e","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Akvaryum ve şömine yok, unplaced'da da belirtilmemiş; renkler doğrulanamıyor. Yerleşim makul."},
+{"id":"j0603c21b","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba, spot var; kitaplık, monitör ve yazıcı eksik."},
+{"id":"j932009e4","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE","CRAMPED"],"comment":"Tüm istekler var ama toplam premium bandın çok altında; misafir sandalyeleri masanın yanında sıkışık."},
+{"id":"j8d6ac5d0","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"İstenen tüm parçalar var, düzen mantıklı; oda 'geniş' değil, küçük ofis ölçüsünde."},
+{"id":"j12f2a43e","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Modüler kanepe, bilardo, 8 sandalye gibi büyük kısım görünmüyor; unplaced yok."},
+{"id":"j0bea96b9","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Komodinler aynı tarafta yan yana ve pahalı; yatağın iki yanında değil."},
+{"id":"j64ef1677","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe yok, birçok istek eksik; berjerler TV'ye bakmıyor, TV yanında duruyor."},
+{"id":"j1beb2080","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/antrasit loş oda 'açık tonlar'a ters; dev kanepe kapıyı kapatıyor, lambaderler pencere önünde."},
+{"id":"jbccc2f86","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Koltuklar masalardan uzakta kümelenmiş; toplantı, kitaplık, pano vb. görünmüyor."},
+{"id":"j3934ba39","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Akvaryum, şömine ve halı yok, açıklama yok; kanepe-sehpa-avize düzeni makul."},
+{"id":"j68afa187","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili isteği vurgu duvarı ve az eşya ile uzlaştırmış; oda yine de boş ve sehpasız."},
+{"id":"jf46d97de","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, tüm parçalar var, kanepe TV'ye bakıyor; kanepe pencere önünde."},
+{"id":"j858db773","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; normal modern salon, tüm istenenler var."}
+]}

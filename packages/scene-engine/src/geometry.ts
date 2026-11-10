@@ -4,6 +4,7 @@
  */
 import { type PlacedItem, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { pointInPolygon, segmentsIntersect, wallsOf, type WallSegment } from './polygon';
+import { SLIDE_RUN_MARGIN, SLIDE_STRIP_EXTRA, slideSideOf, type SlideMode } from './slidingDoors';
 
 export interface Footprint {
   /** Centre on the floor plane. */
@@ -212,6 +213,113 @@ export function swingArc(
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;
+}
+
+/** What `effectiveDoorClearance` needs of a door product's opening spec (`ProductOpeningSpec`, CV2-16d0a). */
+export interface DoorClearanceSpec {
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  slideDepth?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
+  /** CV2-16g1b: how a SLIDING product moves (null/absent = the in-frame half-opening rectangle, as before). */
+  slideMode?: SlideMode | null;
+  /** CV2-16g1b: the product's outer (leaf) width (m), which a SURFACE strip is sized by; absent = the opening's width (no overhang). */
+  width?: number | null;
+}
+
+type ClearanceWall = Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>;
+
+const alongWall = (wall: ClearanceWall, at: number): Vec2 => [wall.start[0] + wall.dir[0] * at, wall.start[1] + wall.dir[1] * at];
+
+/** A rectangle on a wall face: `length` metres along it from `from`, `depth` metres into the room. */
+function stripOnWall(wall: ClearanceWall, from: number, length: number, depth: number): Vec2[] {
+  const n = wall.inwardNormal;
+  const a = alongWall(wall, from);
+  const b: Vec2 = [a[0] + wall.dir[0] * length, a[1] + wall.dir[1] * length];
+  return [a, b, [b[0] + n[0] * depth, b[1] + n[1] * depth], [a[0] + n[0] * depth, a[1] + n[1] * depth]];
+}
+
+/**
+ * CV2-16d0c (spec §2.2), CV2-16g1b (spec §2.7, §9.9): the floor areas a door keeps free on one wall FACE (an outer wall, or one face of an
+ * interior wall: `WallSegment`-like, `inwardNormal` pointing into the room that face looks at), by its product's operation. Without a
+ * spec, or for a hinged single leaf, it is today's swing arc. `DOUBLE_LEAF` sweeps two quarter arcs of radius `width / 2`, one per leaf.
+ * `SLIDING`, by `spec.slideMode`:
+ * - SURFACE (barn): one strip on the face, `slideDepth + SLIDE_STRIP_EXTRA` deep, along the union of the shut and the open leaf. The leaf
+ *   (outer width W) overhangs the hole (C) by `(W - C) / 2` per side; stacked, its far edge stands W beyond the hole edge. So it spans
+ *   from `(W - C) / 2` beyond the non-stack hole edge to W beyond the stack edge.
+ * - POCKET: nothing in the room (the leaf runs inside the wall; see `pocketRunZones`).
+ * - IN_FRAME or no mode: a rectangle `slideDepth` deep over the half of the opening the panel stacks to.
+ * INWARD_LEFT/RIGHT stand for "stacks left/right", inward/outward ignored (an interior wall's face 1 comes with G1b-1c); with no side set,
+ * the product's `stackHint` (a barn or pocket: else LEFT, as every g1b model is authored; in-frame: else the whole width). Outward and unset
+ * hinged swings sweep nothing inside the room, as before.
+ */
+export function effectiveDoorClearanceOnWall(
+  wall: ClearanceWall,
+  opening: { offset: number; width: number; swing: string },
+  spec?: DoorClearanceSpec | null,
+  segments = 8,
+): Vec2[][] {
+  if (!spec || spec.operation === 'SINGLE_LEAF' || spec.operation === 'TILT_TURN' || spec.operation === 'FIXED') {
+    if (opening.swing === 'NONE' || !opening.swing.startsWith('INWARD')) return [];
+    return [swingArc(wall, opening, wall.inwardNormal, segments)];
+  }
+  if (spec.operation === 'DOUBLE_LEAF') {
+    if (!opening.swing.startsWith('INWARD')) return [];
+    const half = opening.width / 2;
+    return [
+      swingArc(wall, { offset: opening.offset, width: half, swing: 'INWARD_LEFT' }, wall.inwardNormal, segments),
+      swingArc(wall, { offset: opening.offset + half, width: half, swing: 'INWARD_RIGHT' }, wall.inwardNormal, segments),
+    ];
+  }
+  const depth = spec.slideDepth ?? 0;
+  if (!(depth > 0)) return [];
+  if (spec.slideMode === 'POCKET') return [];
+  if (spec.slideMode === 'SURFACE') {
+    const side = slideSideOf(opening.swing, spec.stackHint);
+    const leaf = Math.max(opening.width, spec.width ?? opening.width);
+    const overhang = (leaf - opening.width) / 2;
+    const [from, to] =
+      side === 'LEFT'
+        ? [opening.offset - leaf, opening.offset + opening.width + overhang]
+        : [opening.offset - overhang, opening.offset + opening.width + leaf];
+    return [stripOnWall(wall, from, to - from, depth + SLIDE_STRIP_EXTRA)];
+  }
+  const side = opening.swing.endsWith('RIGHT') ? 'RIGHT' : opening.swing.endsWith('LEFT') ? 'LEFT' : (spec.stackHint ?? null);
+  const half = opening.width / 2;
+  const from = side === 'RIGHT' ? opening.offset + half : opening.offset;
+  const length = side === null ? opening.width : half;
+  return [stripOnWall(wall, from, length, depth)];
+}
+
+/** The polygon form of `effectiveDoorClearanceOnWall`: the opening's room wall is looked up in `polygon` (no wall: nothing). */
+export function effectiveDoorClearance(
+  polygon: readonly Vec2[],
+  opening: { wallIndex: number; offset: number; width: number; swing: string },
+  spec?: DoorClearanceSpec | null,
+  segments = 8,
+): Vec2[][] {
+  const wall = wallsOf(polygon)[opening.wallIndex];
+  return wall ? effectiveDoorClearanceOnWall(wall, opening, spec, segments) : [];
+}
+
+/** How far into the room (m) a pocket run's strip reaches, so an item hanging on the face overlaps it. */
+export const POCKET_RUN_STRIP = 0.02;
+
+/**
+ * CV2-16g1b (spec §9.8): the wall a POCKET door's leaf runs into: beside the hole on its stack side, `outer.w + SLIDE_RUN_MARGIN` long (the
+ * cassette), as a thin strip on a face (`POCKET_RUN_STRIP` deep into the room) so an item hanging on that face overlaps it. The cassette wall
+ * cannot take fixings: a WALL item there only warns. Empty for every other mode. Pass both faces of an interior wall.
+ */
+export function pocketRunZones(
+  wall: ClearanceWall,
+  opening: { offset: number; width: number; swing: string },
+  spec: DoorClearanceSpec | null | undefined,
+): Vec2[][] {
+  if (!spec || spec.operation !== 'SLIDING' || spec.slideMode !== 'POCKET') return [];
+  const side = slideSideOf(opening.swing, spec.stackHint);
+  const run = Math.max(opening.width, spec.width ?? opening.width) + SLIDE_RUN_MARGIN;
+  const [from, to] =
+    side === 'LEFT' ? [opening.offset - run, opening.offset] : [opening.offset + opening.width, opening.offset + opening.width + run];
+  return [stripOnWall(wall, from, to - from, POCKET_RUN_STRIP)];
 }
 
 /** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors

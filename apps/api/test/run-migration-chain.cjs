@@ -22,6 +22,7 @@
  *     catalog_source_products source/key CHECKs and the catalog_source_textures CHECKs; kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
+ *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems).
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
  *     (`datasource.shadowDatabaseUrl` of a CI-only config; Prisma 7 has no --shadow-database-url flag). It cannot see
  *     CHECKs or triggers, so it complements S3.
@@ -289,6 +290,42 @@ async function s3(name) {
     await refused('3D asset on a SURFACE', ["INSERT INTO assets_3d (id, product_id, tier, source_format, updated_at) VALUES ('chain-a1', 'chain-surf', 'TIER3_VENDOR_SCAN', 'GLB', now())"], 'assets_3d_object_parent');
     await refused('model request on a SURFACE', ["INSERT INTO model_requests (id, vendor_id, product_id, photos, updated_at) VALUES ('chain-mr1', 'chain-vendor', 'chain-surf', '[]'::jsonb, now())"], 'model_requests_object_parent');
     await refused('opening spec on a SURFACE', ["INSERT INTO product_opening_specs (product_id, opening_type, operation) VALUES ('chain-surf', 'DOOR', 'FIXED')"], 'product_opening_spec_object_only');
+    // CV2-16d0a: the five opening-spec columns (chain-door is a DOOR / SINGLE_LEAF OBJECT; every row below rolls back on refusal)
+    const OSET = (set) => `UPDATE product_opening_specs SET ${set} WHERE product_id = 'chain-door'`;
+    await refused('clear width 0', [OSET('clear_width = 0')], 'opening_spec_ranges');
+    await refused('clear height negative', [OSET('clear_height = -1')], 'opening_spec_ranges');
+    await refused('sill negative', [OSET("opening_type = 'WINDOW', sill_height = -0.1")], 'opening_spec_ranges');
+    await refused('DOOR with a sill', [OSET('sill_height = 0.9')], 'opening_spec_door_sill');
+    await refused('slide depth on SINGLE_LEAF', [OSET('slide_depth = 0.1')], 'opening_spec_sliding_only');
+    await refused('stack hint on SINGLE_LEAF', [OSET("stack_hint = 'LEFT'")], 'opening_spec_sliding_only');
+    await refused('SLIDING slide depth over 0.30', [OSET('operation = \'SLIDING\', slide_depth = 0.31')], 'opening_spec_ranges');
+    await refused('SLIDING slide depth 0', [OSET('operation = \'SLIDING\', slide_depth = 0')], 'opening_spec_ranges');
+    await refused('SLIDING stack hint outside LEFT/RIGHT', [OSET("operation = 'SLIDING', stack_hint = 'UP'")], 'opening_spec_stack_hint');
+    await accepted('DOOR sill 0 with clear size', [OSET('sill_height = 0, clear_width = 0.9, clear_height = 2.1')]);
+    await accepted('SLIDING with depth and stack hint', [OSET("operation = 'SLIDING', slide_depth = 0.12, stack_hint = 'RIGHT'")]);
+    await refused('back to SINGLE_LEAF keeping the slide columns', [OSET("operation = 'SINGLE_LEAF'")], 'opening_spec_sliding_only');
+    await accepted('back to SINGLE_LEAF clearing them', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL")]);
+    // CV2-16g1b-1a-i: slide_mode (nullable enum, SLIDING only, SURFACE needs the hole size); the content-touch trigger watches it.
+    await refused('slide mode on SINGLE_LEAF', [OSET("slide_mode = 'POCKET'")], 'opening_spec_slide_mode_sliding_only');
+    await refused('slide mode outside the enum', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'BARN'")], 'invalid input value for enum');
+    await refused('SURFACE without a clear width', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_width = NULL")], 'opening_spec_surface_hole');
+    await refused('SURFACE without a clear height', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE', clear_height = NULL")], 'opening_spec_surface_hole');
+    await refused('clearing the hole of a SURFACE row', [OSET("operation = 'SLIDING', slide_depth = 0.1, slide_mode = 'SURFACE'"), OSET('clear_width = NULL')], 'opening_spec_surface_hole');
+    await accepted('SURFACE with a hole', [OSET("operation = 'SLIDING', slide_depth = 0.1, stack_hint = 'LEFT', slide_mode = 'SURFACE', clear_width = 0.9, clear_height = 2.1")]);
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const m0 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m1 = await dv();
+      await client.query(OSET("slide_mode = 'IN_FRAME'"));
+      const m2 = await dv();
+      if (m1 !== m0 + 1) throw new Error(`a slide_mode change bumped the content version by ${m1 - m0}, expected 1`);
+      if (m2 !== m1) throw new Error('a no-op slide_mode update bumped the content version');
+      count += 2;
+    }
+    await accepted('POCKET and IN_FRAME need no hole', [OSET("slide_mode = 'POCKET', clear_width = NULL, clear_height = NULL")]);
+    await accepted('back to SINGLE_LEAF clearing the slide columns and the mode', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL, slide_mode = NULL, clear_width = 0.9, clear_height = 2.1")]);
+    await accepted('WINDOW row with a sill (no door rule)', ["UPDATE product_opening_specs SET opening_type = 'WINDOW', sill_height = 0.9 WHERE product_id = 'chain-door'", OSET("opening_type = 'DOOR', sill_height = 0")]);
     // commercial shape and dimensions
     for (const [label, set] of [['stock', 'stock = 3'], ['min stock', 'min_stock = 1'], ['lead time', 'lead_time_days = 5'], ['currency', "currency = 'EUR'"], ['negative price', 'price = -1']])
       await refused(`SURFACE ${label}`, [`UPDATE products SET ${set} WHERE id = 'chain-surf'`], 'products_surface_commercial');
@@ -346,6 +383,29 @@ async function s3(name) {
       ...OCLEAN('chain-spot-d'),
     ]);
     await refused('size family of a surface source', [OBATCH, PRODUCT('chain-spot-e', 'OBJECT'), OSOURCE('renoda-blender:spot-e', 'chain-spot-e'), ...FAMILY('e', 'renoda-paint', 'renoda-blender:spot-e', 'chain-spot-e')], 'catalog_source_families_source_check');
+    // CV2-16g1a (20261108120000): catalog_source_families also accepts renoda-fixture (the door size families, on their anchor's source
+    // product); every other source is still refused, and the CHECK keeps its name and its single {source} conkey.
+    const FKEY = `renoda-fixture:family:${'b'.repeat(32)}`;
+    const FSOURCE = (pid) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp-${pid}', 'chain-obatch', 'renoda-fixture', '${FKEY}', '${pid}')`;
+    await accepted('renoda-fixture size family on its anchor', [
+      OBATCH,
+      PRODUCT('chain-door-f', 'OBJECT'),
+      FSOURCE('chain-door-f'),
+      ...FAMILY('f', 'renoda-fixture', FKEY, 'chain-door-f'),
+      "DELETE FROM catalog_source_families WHERE id = 'chain-sf-f'",
+      "DELETE FROM product_families WHERE id = 'chain-fam-f'",
+      ...OCLEAN('chain-door-f'),
+    ]);
+    await refused('size family of an ambientcg source', [OBATCH, PRODUCT('chain-door-g', 'OBJECT'), FSOURCE('chain-door-g'), ...FAMILY('g', 'ambientcg', FKEY, 'chain-door-g')], 'catalog_source_families_source_check');
+    await refused('size family of a renoda-paint source (after 20261108120000)', [OBATCH, PRODUCT('chain-door-h', 'OBJECT'), FSOURCE('chain-door-h'), ...FAMILY('h', 'renoda-paint', FKEY, 'chain-door-h')], 'catalog_source_families_source_check');
+    {
+      const def = await client.query("SELECT c.conname, pg_get_constraintdef(c.oid) AS def, (SELECT array_agg(a.attname::text) FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)) AS cols FROM pg_constraint c WHERE c.conrelid = 'catalog_source_families'::regclass AND c.contype = 'c'");
+      const rows = def.rows;
+      if (rows.length !== 1 || rows[0].conname !== 'catalog_source_families_source_check' || JSON.stringify(rows[0].cols) !== '["source"]'
+        || !/renoda-fixture/.test(rows[0].def) || !/renoda-blender/.test(rows[0].def) || !/'abo'/.test(rows[0].def))
+        throw new Error('S3: catalog_source_families_source_check is not the single {source} CHECK allowing abo, renoda-blender and renoda-fixture: ' + JSON.stringify(rows));
+      console.log('ok    S3 catalog_source_families_source_check (conkey {source}) allows abo, renoda-blender, renoda-fixture');
+    }
     await accepted('remove the M5 batch again', ["DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
     await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0
@@ -364,7 +424,19 @@ async function s3(name) {
     if (v2 !== v1 + 2) throw new Error(`spec + product update bumped the content version by ${v2 - v1}, expected 2`);
     if (v3 !== v2) throw new Error('a no-op spec update bumped the content version');
     count += 3;
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const d0 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d1 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d2 = await dv();
+      if (d1 !== d0 + 1) throw new Error(`opening spec update bumped the content version by ${d1 - d0}, expected 1`);
+      if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
+      count += 2;
+    }
     count += await s3ConfigTemplates(client, refused, accepted);
+    count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
 }
@@ -477,6 +549,109 @@ async function s3ConfigTemplates(client, refused, accepted) {
       "UPDATE product_config_templates SET seed_key = NULL WHERE product_id = 'chain-tpl'",
     ]);
   }
+  return count;
+}
+
+/**
+ * MOD-1b: every named constraint of 20261104140000_mod_modular_systems has one failing case (fixture rows in
+ * chain-head.sql: ACTIVE chain-sys with a NULL-variant row for chain-mod-p1 and a variant row for chain-mod-p3, ACTIVE
+ * chain-sys-2 without mapping, DRAFT chain-sys-d with revision 1), plus the accepted paths the guards must leave open.
+ */
+async function s3ModularSystems(client, refused, accepted) {
+  if (!(await client.query("SELECT to_regclass('public.modular_systems') AS r")).rows[0].r) return 0;
+  let count = 0;
+  const r = async (...args) => { await refused(...args); count++; };
+  const a = async (...args) => { await accepted(...args); count++; };
+  const system = (id, extra = {}) => {
+    const cols = { id: `'${id}'`, vendor_id: "'chain-vendor'", slug: `'${id}'`, name: "'S'", category_id: "'chain-mod-root'", updated_at: 'now()', ...extra };
+    return `INSERT INTO modular_systems (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).join(', ')})`;
+  };
+  const rev = (sid, n, payload = '{"payloadVersion": 1}', version = 1) =>
+    `INSERT INTO modular_system_revs (system_id, rev, payload_version, payload, created_by_id) VALUES ('${sid}', ${n}, ${version}, '${payload}'::jsonb, 'chain-user-u')`;
+  const map = (id, sid, moduleKey, finishKey, pid, vid = null) =>
+    `INSERT INTO modular_system_products (id, system_id, module_key, finish_key, product_id, variant_id, updated_at) VALUES ('${id}', '${sid}', '${moduleKey}', '${finishKey}', '${pid}', ${vid === null ? 'NULL' : `'${vid}'`}, now())`;
+  // revisions: immutable, deleted only through the system's cascade
+  await r('modular revision update', ["UPDATE modular_system_revs SET payload = '{}'::jsonb WHERE system_id = 'chain-sys'"], 'modular_system_revs_immutable');
+  await r('modular revision delete while the system exists', ["DELETE FROM modular_system_revs WHERE system_id = 'chain-sys'"], 'modular_system_revs_delete_guard');
+  await r('modular revision 0', [rev('chain-sys', 0)], 'modular_system_revs_rev_positive');
+  await r('modular revision payload version 0', [rev('chain-sys', 2, '{}', 0)], 'modular_system_revs_payload_version_positive');
+  await r('modular revision payload not an object', [rev('chain-sys', 2, '[]')], 'modular_system_revs_payload_shape');
+  await r('modular revision payload over 40 kB', [rev('chain-sys', 2, `{"x": "${'a'.repeat(40_001)}"}`)], 'modular_system_revs_payload_shape');
+  // systems: value rules
+  await r('modular slug reserved (revisions)', [system('chain-sys-x', { slug: "'revisions'" })], 'modular_systems_slug_valid');
+  await r('modular slug reserved (by-product)', [system('chain-sys-x', { slug: "'by-product'" })], 'modular_systems_slug_valid');
+  await r('modular slug upper case', [system('chain-sys-x', { slug: "'Chain-Sys'" })], 'modular_systems_slug_valid');
+  await r('modular name untrimmed', [system('chain-sys-x', { name: "' S'" })], 'modular_systems_name_valid');
+  await r('modular name empty', [system('chain-sys-x', { name: "''" })], 'modular_systems_name_valid');
+  await r('modular kind WARDROBE in v1', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v1');
+  await r('modular content version 0', ["UPDATE modular_systems SET content_version = 0 WHERE id = 'chain-sys'"], 'modular_systems_content_version_positive');
+  await r('modular ACTIVE without a revision', [system('chain-sys-x', { status: "'ACTIVE'" })], 'modular_systems_rev_state');
+  // systems: guards
+  await r('modular vendor change', ["UPDATE modular_systems SET vendor_id = 'chain-vendor-2' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular category change', ["UPDATE modular_systems SET category_id = 'chain-mod-leaf' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular kind change', ["UPDATE modular_systems SET kind = 'WARDROBE' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular pointer back to NULL', ["UPDATE modular_systems SET current_rev = NULL WHERE id = 'chain-sys-d'"], 'modular_systems_rev_forward');
+  await r('modular ACTIVE pointer moves without publishing', [rev('chain-sys-2', 2), "UPDATE modular_systems SET current_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_state');
+  await r('modular published revision above the current one', ["UPDATE modular_systems SET status = 'HIDDEN', published_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_valid');
+  await a('modular revision 2 and the pointer forward, published while ACTIVE', [rev('chain-sys-2', 2), "UPDATE modular_systems SET current_rev = 2, published_rev = 2 WHERE id = 'chain-sys-2'"]);
+  await a('modular revision 3 appended while HIDDEN stays unpublished', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", rev('chain-sys-2', 3), "UPDATE modular_systems SET current_rev = 3 WHERE id = 'chain-sys-2'"]);
+  await r('modular HIDDEN -> ACTIVE without publishing the current revision', ["UPDATE modular_systems SET status = 'ACTIVE' WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_state');
+  await r('modular published revision backwards', ["UPDATE modular_systems SET published_rev = 1 WHERE id = 'chain-sys-2'"], 'modular_systems_published_forward');
+  await a('modular HIDDEN -> ACTIVE publishes the current revision', ["UPDATE modular_systems SET status = 'ACTIVE', published_rev = 3 WHERE id = 'chain-sys-2'"]);
+  await r('modular pointer backwards', ["UPDATE modular_systems SET current_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_rev_forward');
+  await r('modular pointer onto a missing revision', ["UPDATE modular_systems SET current_rev = 5 WHERE id = 'chain-sys-d'"], 'modular_systems_id_current_rev_fkey');
+  await r('modular ACTIVE -> DRAFT', ["UPDATE modular_systems SET status = 'DRAFT' WHERE id = 'chain-sys'"], 'modular_systems_status_path');
+  await r('modular DRAFT -> HIDDEN', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-d'"], 'modular_systems_status_path');
+  await a('modular ACTIVE -> HIDDEN -> ACTIVE', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", "UPDATE modular_systems SET status = 'ACTIVE' WHERE id = 'chain-sys-2'"]);
+  await r('modular HIDDEN -> DRAFT', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", "UPDATE modular_systems SET status = 'DRAFT' WHERE id = 'chain-sys-2'"], 'modular_systems_status_path');
+  await r('modular delete of an ACTIVE system', ["DELETE FROM modular_systems WHERE id = 'chain-sys-2'"], 'modular_systems_delete_guard');
+  await a('modular DRAFT system: revision, pointer while DRAFT, name change', [system('chain-sys-y'), rev('chain-sys-y', 1), "UPDATE modular_systems SET current_rev = 1, name = 'Y' WHERE id = 'chain-sys-y'"]);
+  await a('modular DRAFT system with revisions deleted by cascade (circular FK)', ["DELETE FROM modular_systems WHERE id IN ('chain-sys-y', 'chain-sys-d')"]);
+  const leftRevs = (await client.query("SELECT count(*)::int AS n FROM modular_system_revs WHERE system_id IN ('chain-sys-y', 'chain-sys-d')")).rows[0].n;
+  if (leftRevs !== 0) throw new Error('the system cascade left revision rows behind');
+  // mapping: value rules and partial uniques
+  await r('modular mapping key format', [map('chain-map-x', 'chain-sys', 'Seat', 'dove', 'chain-mod-p2')], 'modular_system_products_keys_valid');
+  await r('modular mapping finish key too long', [map('chain-map-x', 'chain-sys', 'seat2', 'a'.repeat(41), 'chain-mod-p2')], 'modular_system_products_keys_valid');
+  await r('modular product mapped twice without a variant', [map('chain-map-x', 'chain-sys', 'seat', 'linen', 'chain-mod-p1')], 'modular_system_products_product_uniq');
+  await r('modular variant mapped twice', [map('chain-map-x', 'chain-sys', 'arm', 'linen', 'chain-mod-p3', 'chain-mod-p3-v1')], 'modular_system_products_variant_uniq');
+  await r('modular module x finish mapped twice', [map('chain-map-x', 'chain-sys', 'seat', 'dove', 'chain-mod-p2')], 'modular_system_products_system_id_module_key_finish_key_key');
+  // mapping: consistency at commit
+  await r('modular mapping of a bundle (product turned bundle)', ["UPDATE products SET is_bundle = true WHERE id = 'chain-mod-p1'"], 'modular_mapping_product_shape');
+  // A product's vendor never changes (products_vendor_immutable fires first); the mapping trigger still lists vendor_id.
+  await r('modular mapped product vendor change', ["UPDATE products SET vendor_id = 'chain-vendor-2' WHERE id = 'chain-mod-p1'"], 'products_vendor_immutable');
+  await r('modular mapping of another vendor\'s product', [
+    "INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, updated_at) VALUES ('chain-mod-o', 'chain-vendor-2', 'chain-mod-leaf', 'O', 'chain-mod-o', 1, 1, 1, 1, now())",
+    map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-o'),
+  ], 'modular_mapping_vendor_match');
+  await r('modular mapped product leaves the subtree', ["UPDATE products SET category_id = 'chain-cat' WHERE id = 'chain-mod-p1'"], 'modular_mapping_category_subtree');
+  await r('modular category reparented out of the subtree', ["UPDATE categories SET parent_id = 'chain-cat' WHERE id = 'chain-mod-leaf'"], 'modular_mapping_category_subtree');
+  await r('modular mapping outside the subtree', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-obj')], 'modular_mapping_category_subtree');
+  await r('modular mapping with another product\'s variant', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p2', 'chain-mod-p3-v2')], 'modular_mapping_variant_owner');
+  await r('modular mapped variant moved to another product', ["UPDATE product_variants SET product_id = 'chain-mod-p2' WHERE id = 'chain-mod-p3-v1'"], 'modular_mapping_variant_owner');
+  await r('modular product in two systems (NULL row and variant row)', [map('chain-map-x', 'chain-sys-2', 'seat', 'dove', 'chain-mod-p1', 'chain-mod-p1-v')], 'modular_mapping_one_system');
+  await r('modular product in two systems (variant rows)', [map('chain-map-x', 'chain-sys-2', 'arm', 'dove', 'chain-mod-p3', 'chain-mod-p3-v2')], 'modular_mapping_one_system');
+  await r('modular NULL/variant mix in one system', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p1', 'chain-mod-p1-v')], 'modular_mapping_variant_mix');
+  await r('modular new mapping to a soft-deleted product', ["UPDATE products SET deleted_at = now() WHERE id = 'chain-mod-p2'", map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p2')], 'modular_mapping_product_live');
+  // mapping: what stays free
+  await a('modular mapped product soft-deleted, deactivated and repriced', [
+    "UPDATE products SET deleted_at = now(), status = 'INACTIVE', price = 7 WHERE id = 'chain-mod-p1'",
+    "UPDATE products SET deleted_at = NULL, status = 'ACTIVE', price = 100 WHERE id = 'chain-mod-p1'",
+  ]);
+  await a('modular mapped product moves inside the subtree', ["UPDATE products SET category_id = 'chain-mod-root' WHERE id = 'chain-mod-p1'", "UPDATE products SET category_id = 'chain-mod-leaf' WHERE id = 'chain-mod-p1'"]);
+  await a('modular second variant row of one product in one system', [map('chain-map-3b', 'chain-sys', 'arm', 'linen', 'chain-mod-p3', 'chain-mod-p3-v2')]);
+  await a('modular swap of two products between two finishes (delete before insert)', [
+    map('chain-map-2', 'chain-sys', 'seat', 'linen', 'chain-mod-p2'),
+    "DELETE FROM modular_system_products WHERE id IN ('chain-map-1', 'chain-map-2')",
+    map('chain-map-1', 'chain-sys', 'seat', 'linen', 'chain-mod-p1'),
+    map('chain-map-2', 'chain-sys', 'seat', 'dove', 'chain-mod-p2'),
+  ]);
+  await a('modular hard product delete cascades its mapping', [
+    "INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, updated_at) VALUES ('chain-mod-h', 'chain-vendor', 'chain-mod-leaf', 'H', 'chain-mod-h', 1, 1, 1, 1, now())",
+    map('chain-map-h', 'chain-sys-2', 'seat', 'dove', 'chain-mod-h'),
+  ]);
+  await a('modular hard product delete', ["DELETE FROM products WHERE id = 'chain-mod-h'"]);
+  if ((await client.query("SELECT count(*)::int AS n FROM modular_system_products WHERE id = 'chain-map-h'")).rows[0].n !== 0)
+    throw new Error('the product cascade left a mapping row behind');
   return count;
 }
 

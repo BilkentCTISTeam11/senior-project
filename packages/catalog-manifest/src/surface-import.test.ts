@@ -378,6 +378,10 @@ describe('CV2-16b1a planSurfaceImport (§4)', () => {
     expect(
       block((r) => ((r.spec as Record<string, unknown>).colorMapUrl = 'https://x/y.jpg')),
     ).toBe('spec_invalid:colorMapUrl');
+    // CV2-18: the importer cannot write a waste override or a pack size, so a record carrying either is refused.
+    for (const field of ['wastePct', 'packM2'])
+      for (const value of [10, null])
+        expect(block((r) => ((r.spec as Record<string, unknown>)[field] = value))).toBe(`spec_unsupported:${field}`);
     expect(block((r) => (r.price = 275))).toBe('price_invalid');
     expect(block((r) => (r.price = 600))).toBe('price_invalid');
     expect(block((r) => (r.price = 200))).toBe('price_invalid');

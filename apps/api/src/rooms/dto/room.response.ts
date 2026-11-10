@@ -3,6 +3,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
+import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
 import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
@@ -39,6 +40,8 @@ export class RoomResponse implements RoomView {
   @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
   @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
+  @ApiPropertyOptional({ type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, version: { type: 'number' } }, required: ['id', 'version'] }, description: 'PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.' })
+  designVersions?: { id: string; version: number }[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -102,6 +105,8 @@ export class DesignFeaturesResponse {
   customFurniture!: boolean;
   @ApiProperty({ description: 'MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).' })
   modular!: boolean;
+  @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
+  itemParams!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
@@ -111,4 +116,32 @@ export class DesignDetailResponse extends DesignSaveResponse implements DesignDe
 export class DesignCheckResponse {
   @ApiProperty({ type: ValidationResponse }) validation!: ValidationResponse;
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
+}
+
+/** CV2-16d0c: the result of the atomic pick (`POST /designs/:id/opening-product`). */
+export class OpeningProductResponse {
+  @ApiProperty({ type: DesignDetailResponse, description: 'The design as a save returns it (new version, validation, cost).' })
+  design!: DesignDetailResponse;
+  @ApiProperty({ type: RoomResponse, description: 'The room after the patch; `designVersions` lists the other designs it rewrote.' })
+  room!: RoomResponse;
+}
+
+export class DesignModularSystemResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'], description: 'A system that is not ACTIVE reports its published revision as `currentRev`.' }) status!: string;
+  @ApiProperty() currentRev!: number;
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'object', additionalProperties: true },
+    description: 'Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision).',
+  })
+  revisions!: Record<string, Record<string, unknown>>;
+  @ApiProperty({ type: [ModularPublicMappingResponse], description: 'The public mapping fields only; publicly visible products only.' })
+  mapping!: ModularPublicMappingResponse[];
+}
+
+export class DesignModularCatalogueResponse {
+  @ApiProperty({ type: [DesignModularSystemResponse] }) systems!: DesignModularSystemResponse[];
+  @ApiProperty({ type: [String], description: 'The ids of the stored scene\'s products the reader may see (what a save validates against).' })
+  visibleProductIds!: string[];
 }

@@ -10,10 +10,12 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
-import { fetchProductsBatch } from '../editor.api';
+import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
+import { useFocusTrap } from '../../configurator/useFocusTrap';
+import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
@@ -208,12 +210,33 @@ export function CatalogSheet({
     if (window.matchMedia?.('(min-width: 768px)').matches === true) onClose();
     else collapseSheetAfterPick('catalog');
   };
+  /** The other members of a recessed circle spot's family as editor products (empty when it has none or the read fails). */
+  const recessSiblingsOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (product.currentValidatedAsset?.recessShape !== 'CIRCLE' || !product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && isPickerMember(m.axis))
+        .map((m) => m.productId);
+      return await fetchProductsBatch(ids);
+    } catch {
+      return [];
+    }
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
-  const add = async (productId: string) => {
+  // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
+  const modularEnabled = useEditorStore((s) => s.modularEnabled);
+  const [modularChoice, setModularChoice] = useState<{ productId: string; slug: string } | null>(null);
+  const add = async (productId: string, plain = false, modular: ProductCard['modular'] = null) => {
     if (atLimit) return;
     setAdding(productId);
     setNotice(null);
     try {
+      if (!plain && mode === 'add' && modular && useEditorStore.getState().modularEnabled) {
+        rememberModularSlug({ id: modular.systemId, slug: modular.slug });
+        setModularChoice({ productId, slug: modular.slug });
+        return;
+      }
       const [full] = await fetchProductsBatch([productId]);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
@@ -252,9 +275,17 @@ export function CatalogSheet({
           else setNotice(t(result.reason));
         }
       } else if (full) {
-        const result = addItem(full);
-        if (result.ok) afterAdd();
-        else setNotice(t(result.reason));
+        // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
+        // family; the siblings are read only for a recessed circle product (any other product is placed as before).
+        const siblings = await recessSiblingsOf(full);
+        const result = siblings.length > 0 ? addItem(full, undefined, { fallbackMembers: siblings }) : addItem(full);
+        if (result.ok) {
+          // Closing the panel on a wide screen clears the placement notice; the "smaller size was placed" notice must outlive it.
+          const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+          afterAdd();
+          if (placementNotice === 'editor.recess.fallbackSize')
+            useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+        } else setNotice(t(result.reason, 'params' in result ? result.params : undefined));
       } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
     } catch {
       setNotice(t('common.error'));
@@ -272,7 +303,7 @@ export function CatalogSheet({
       <button
         type="button"
         disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id)}
+        onClick={() => void add(p.id, false, p.modular ?? null)}
         className="flex flex-col text-left disabled:opacity-50"
       >
         <div className="relative aspect-[4/3] bg-ink-100">
@@ -299,6 +330,11 @@ export function CatalogSheet({
               <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
                 <BrickWall className="size-3" aria-hidden />
                 {t('catalog.mountableBadge')}
+              </span>
+            )}
+            {p.modular && modularEnabled && (
+              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                {t('catalog.modularBadge')}
               </span>
             )}
           </div>
@@ -335,7 +371,16 @@ export function CatalogSheet({
   );
 
   const views = ['similar', 'all'] as const;
+  const choice = modularChoice && (
+    <ModularChoice
+      onSingle={() => { const id = modularChoice.productId; setModularChoice(null); void add(id, true); }}
+      onConfigure={() => { const slug = modularChoice.slug; setModularChoice(null); useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: slug }); }}
+      onCancel={() => setModularChoice(null)}
+    />
+  );
   return (
+    <>
+    {choice}
     <Sheet
       title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
       onClose={onClose}
@@ -497,6 +542,31 @@ export function CatalogSheet({
         )}
       </div>
     </Sheet>
+    </>
+  );
+}
+
+/** MOD-4: the single-or-configure choice for a product of an ACTIVE modular system, a real modal outside the scrolling list. */
+function ModularChoice({ onSingle, onConfigure, onCancel }: { onSingle: () => void; onConfigure: () => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const ref = useFocusTrap<HTMLDivElement>(onCancel);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/40 p-4 md:items-center">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('editor.modular.choiceTitle')} tabIndex={-1} data-testid="modular-choice" className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-xl">
+        <p className="text-sm font-semibold">{t('editor.modular.choiceTitle')}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="choice-single" className="min-h-11 rounded-lg border border-ink-200 px-3 text-sm font-semibold" onClick={onSingle}>
+            {t('editor.modular.addSingle')}
+          </button>
+          <button type="button" data-testid="configure-product" className="min-h-11 rounded-lg bg-emerald-500 px-3 text-sm font-semibold text-white" onClick={onConfigure}>
+            {t('editor.modular.configure')}
+          </button>
+          <button type="button" className="min-h-11 rounded-lg px-3 text-sm" onClick={onCancel}>
+            {t('common.cancel')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

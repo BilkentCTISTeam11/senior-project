@@ -1,0 +1,718 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`provider schemas > brief: pinned by a snapshot, 0 union-typed and 0 optional parameters, no nullable field 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "baseboard": {
+      "type": "boolean",
+    },
+    "budgetShare": {
+      "additionalProperties": false,
+      "properties": {
+        "appliance": {
+          "type": "number",
+        },
+        "ceiling": {
+          "type": "number",
+        },
+        "floor": {
+          "type": "number",
+        },
+        "furniture": {
+          "type": "number",
+        },
+        "lighting": {
+          "type": "number",
+        },
+        "openings": {
+          "type": "number",
+        },
+        "textile": {
+          "type": "number",
+        },
+        "wall": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "floor",
+        "wall",
+        "ceiling",
+        "openings",
+        "lighting",
+        "furniture",
+        "appliance",
+        "textile",
+      ],
+      "type": "object",
+    },
+    "lighting": {
+      "enum": [
+        "DAYLIGHT",
+        "WARM_EVENING",
+        "COOL_WHITE",
+        "DIM",
+      ],
+      "type": "string",
+    },
+    "onTopic": {
+      "type": "boolean",
+    },
+    "palette": {
+      "additionalProperties": false,
+      "properties": {
+        "accents": {
+          "items": {
+            "enum": [
+              "antrasit",
+              "açık gri",
+              "açık meşe",
+              "bal meşe",
+              "bej",
+              "beyaz",
+              "ceviz",
+              "doğal ahşap",
+              "doğal meşe",
+              "ekru",
+              "fildişi",
+              "füme",
+              "gri",
+              "hardal",
+              "kiremit",
+              "krem",
+              "kum",
+              "kırık beyaz",
+              "mat siyah",
+              "mavi",
+              "mavi-gri",
+              "mercan",
+              "meşe",
+              "opal",
+              "pirinç",
+              "siyah",
+              "taş",
+              "terracotta",
+              "yeşil",
+            ],
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "tone": {
+          "enum": [
+            "LIGHT",
+            "MID",
+            "DARK",
+          ],
+          "type": "string",
+        },
+        "warmth": {
+          "enum": [
+            "WARM",
+            "NEUTRAL",
+            "COOL",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "tone",
+        "warmth",
+        "accents",
+      ],
+      "type": "object",
+    },
+    "roomType": {
+      "enum": [
+        "BATHROOM",
+        "BEDROOM",
+        "DINING",
+        "HALLWAY",
+        "KIDS",
+        "KITCHEN",
+        "LAUNDRY",
+        "LIVING",
+        "OFFICE",
+        "OUTDOOR",
+        "RETAIL",
+        "STUDY",
+        "WC",
+      ],
+      "type": "string",
+    },
+    "slots": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "armut-koltuk",
+              "avize-sarkit",
+              "ayakkabilik-portmanto",
+              "ayna",
+              "aynali-dolap",
+              "bahce-mobilyasi",
+              "bar-arabasi",
+              "batarya",
+              "berjer",
+              "besik",
+              "bilgisayar-yazici",
+              "bitki",
+              "bolme-paneli",
+              "boya",
+              "bulasik-makinesi",
+              "buzdolabi",
+              "calisma-koltugu",
+              "calisma-masasi",
+              "camasir-makinesi",
+              "cocuk-karyolasi",
+              "cocuk-mobilyasi",
+              "davlumbaz",
+              "dolap",
+              "dusakabin",
+              "duvar-aplik",
+              "duvar-kagidi",
+              "duvar-rafi",
+              "duvar-saati",
+              "evye",
+              "fayans",
+              "firin",
+              "gardirop",
+              "guvenlik-dedektor",
+              "hali",
+              "havlupan",
+              "kanepe",
+              "kapi",
+              "kitaplik",
+              "klima",
+              "klozet",
+              "koltuk",
+              "kombi",
+              "komodin",
+              "konsol-dresuar",
+              "kucuk-ev-aleti",
+              "kurutma-makinesi",
+              "kutu-sepet",
+              "kuvet",
+              "lambader",
+              "lavabo",
+              "lavabo-dolabi",
+              "led-serit",
+              "makyaj-masasi",
+              "masa-lambasi",
+              "mikrodalga",
+              "misafir-sandalyesi",
+              "moduler-kanepe",
+              "monitor",
+              "mutfak-dolabi",
+              "ocak",
+              "panel-armatur",
+              "parke",
+              "pencere",
+              "perde",
+              "petek",
+              "plafonyer",
+              "puf",
+              "ranza",
+              "ray-spot",
+              "sandalye",
+              "sehpa",
+              "semsiye-tente",
+              "ses-sistemi",
+              "sifonyer",
+              "spot",
+              "stor",
+              "su-sebili",
+              "supurge",
+              "tablo",
+              "tabure",
+              "tavan-vantilatoru",
+              "televizyon",
+              "termosifon",
+              "tezgah",
+              "toplanti-masasi",
+              "tv-unitesi",
+              "vantilator",
+              "vazo-obje",
+              "vitrin",
+              "yan-sehpa",
+              "yatak",
+              "yatak-basligi",
+              "yazi-tahtasi",
+              "yemek-masasi",
+            ],
+            "type": "string",
+          },
+          "colours": {
+            "items": {
+              "enum": [
+                "antrasit",
+                "açık gri",
+                "açık meşe",
+                "bal meşe",
+                "bej",
+                "beyaz",
+                "ceviz",
+                "doğal ahşap",
+                "doğal meşe",
+                "ekru",
+                "fildişi",
+                "füme",
+                "gri",
+                "hardal",
+                "kiremit",
+                "krem",
+                "kum",
+                "kırık beyaz",
+                "mat siyah",
+                "mavi",
+                "mavi-gri",
+                "mercan",
+                "meşe",
+                "opal",
+                "pirinç",
+                "siyah",
+                "taş",
+                "terracotta",
+                "yeşil",
+              ],
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "count": {
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+            ],
+            "type": "number",
+          },
+          "mustHave": {
+            "type": "boolean",
+          },
+          "named": {
+            "type": "boolean",
+          },
+          "priority": {
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+            ],
+            "type": "number",
+          },
+          "surfaceTarget": {
+            "enum": [
+              "NONE",
+              "FLOOR",
+              "WALL",
+              "ACCENT_WALL",
+              "CEILING",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "category",
+          "surfaceTarget",
+          "count",
+          "priority",
+          "mustHave",
+          "named",
+          "colours",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+    "style": {
+      "items": {
+        "enum": [
+          "bohem",
+          "country",
+          "endüstriyel",
+          "japandi",
+          "klasik",
+          "minimalist",
+          "modern",
+          "rustik",
+          "sandinavyan",
+          "vintage",
+        ],
+        "type": "string",
+      },
+      "type": "array",
+    },
+    "summary": {
+      "maxLength": 200,
+      "type": "string",
+    },
+    "unmet": {
+      "items": {
+        "maxLength": 60,
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "onTopic",
+    "roomType",
+    "style",
+    "palette",
+    "lighting",
+    "baseboard",
+    "budgetShare",
+    "slots",
+    "summary",
+    "unmet",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`provider schemas > relations: 1 union and 10 optional parameters (a later field cannot silently cross the measured limits) 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "relations": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "above": {
+            "type": "string",
+          },
+          "against": {
+            "additionalProperties": false,
+            "properties": {
+              "wallIndex": {
+                "type": "integer",
+              },
+            },
+            "required": [
+              "wallIndex",
+            ],
+            "type": "object",
+          },
+          "beside": {
+            "additionalProperties": false,
+            "properties": {
+              "gapM": {
+                "type": "number",
+              },
+              "itemId": {
+                "type": "string",
+              },
+              "side": {
+                "enum": [
+                  "left",
+                  "right",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "itemId",
+              "side",
+            ],
+            "type": "object",
+          },
+          "centeredOn": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "wall",
+                    "type": "string",
+                  },
+                  "wallIndex": {
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "type",
+                  "wallIndex",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "itemId": {
+                    "type": "string",
+                  },
+                  "type": {
+                    "const": "item",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "itemId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "zone",
+                    "type": "string",
+                  },
+                  "zoneId": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "zoneId",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "facing": {
+            "type": "string",
+          },
+          "item": {
+            "type": "string",
+          },
+          "onSurface": {
+            "type": "string",
+          },
+          "onWindow": {
+            "type": "string",
+          },
+          "under": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "zone": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "item",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "relations",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`provider schemas > repair: the same 1 union and 10 optional parameters 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "relations": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "above": {
+            "type": "string",
+          },
+          "against": {
+            "additionalProperties": false,
+            "properties": {
+              "wallIndex": {
+                "type": "integer",
+              },
+            },
+            "required": [
+              "wallIndex",
+            ],
+            "type": "object",
+          },
+          "beside": {
+            "additionalProperties": false,
+            "properties": {
+              "gapM": {
+                "type": "number",
+              },
+              "itemId": {
+                "type": "string",
+              },
+              "side": {
+                "enum": [
+                  "left",
+                  "right",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "itemId",
+              "side",
+            ],
+            "type": "object",
+          },
+          "centeredOn": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "wall",
+                    "type": "string",
+                  },
+                  "wallIndex": {
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "type",
+                  "wallIndex",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "itemId": {
+                    "type": "string",
+                  },
+                  "type": {
+                    "const": "item",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "itemId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "zone",
+                    "type": "string",
+                  },
+                  "zoneId": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "type",
+                  "zoneId",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "facing": {
+            "type": "string",
+          },
+          "item": {
+            "type": "string",
+          },
+          "onSurface": {
+            "type": "string",
+          },
+          "onWindow": {
+            "type": "string",
+          },
+          "under": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "zone": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "item",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "relations",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`provider schemas > selection: 0 union and 0 optional; the alias patterns are stripped and zod still enforces them 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "picks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "type": "string",
+          },
+          "note": {
+            "maxLength": 80,
+            "type": "string",
+          },
+          "reason": {
+            "enum": [
+              "STYLE_MATCH",
+              "COLOUR_MATCH",
+              "SIZE_FIT",
+              "PRICE_FIT",
+              "MATERIAL",
+              "COMPLEMENTS",
+              "OTHER",
+            ],
+            "type": "string",
+          },
+          "slotId": {
+            "type": "string",
+          },
+          "variant": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "slotId",
+          "choice",
+          "variant",
+          "reason",
+          "note",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "picks",
+  ],
+  "type": "object",
+}
+`;

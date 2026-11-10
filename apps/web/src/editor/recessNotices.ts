@@ -22,6 +22,17 @@ const RECESS_ONLY: Readonly<Record<string, string>> = {
   'cutout-limit': 'editor.recess.reasons.limit',
 };
 
+/** CV2-04g: ceiling copy per engine reason (the worktop copy above names worktops). Shared by the placement notices and the issues panel. */
+export const CEILING_RECESS_NOTICE: Readonly<Record<string, string>> = {
+  'recess-depth': 'editor.recess.ceiling.depth',
+  'recess-shape': 'editor.recess.ceiling.shape',
+  'recess-margin': 'editor.recess.ceiling.margin',
+  'recess-clearance': 'editor.recess.ceiling.clearance',
+  'recess-overlap': 'editor.recess.ceiling.overlap',
+  'cutout-limit': 'editor.recess.ceiling.limit',
+  'cutout-size': 'editor.recess.ceiling.size',
+};
+
 const SHARED: Readonly<Record<string, string>> = {
   'base-height': 'editor.recess.reasons.height',
   geometry: 'editor.recess.reasons.support',
@@ -57,5 +68,7 @@ export function recessIssueKey(issue: PlacementIssue, recessContext: boolean): s
   if (issue.code !== 'ANCHOR_SURFACE') return null;
   const reason = issue.details?.reason;
   if (typeof reason !== 'string') return null;
+  // CV2-04g: a ceiling-host issue (the engine tags it `details.host = 'ceiling'`) says ceiling, not worktop.
+  if (issue.details?.host === 'ceiling' && CEILING_RECESS_NOTICE[reason]) return CEILING_RECESS_NOTICE[reason]!;
   return RECESS_ONLY[reason] ?? (recessContext ? (SHARED[reason] ?? null) : null);
 }

@@ -272,6 +272,16 @@ describe('CV2-16c1 rev 4/5 sizes, prices and lumens (§11.3, §11.10 items 6-7)'
       'spot-cyl-75': 600,
       'spot-cyl-90': 800,
       'spot-cyl-110': 1200,
+      // CV2-04g S3: the recessed ceiling downlights (equal to the surface slim of the same Ø).
+      'spot-rec-80': 700,
+      'spot-rec-100': 1000,
+      'spot-rec-120': 1400,
+      'spot-rec-150': 2000,
+      'spot-rec-200': 3000,
+      'spot-recd-60': 400,
+      'spot-recd-75': 600,
+      'spot-recd-90': 800,
+      'spot-recd-110': 1200,
     });
     expect(OBJECT_LUMEN_BY_ASSET[DEFAULT_SPOT_ASSET_ID]).toBe(DEFAULT_SPOT_PHOTOMETRY.lumen);
   });
@@ -341,8 +351,9 @@ describe('CV2-16c1 rev 4/5 families (§11.4, §11.10)', () => {
     expect(code(() => syntheticLoadedObjectSet(records, [...loaded.set.families].reverse()))).toBe(
       'object_family_invalid:order',
     );
+    // CV2-04g rev 6: the check is the RELATIVE order of OBJECT_FAMILY_ORDER, so a set holding only the cylinder family loads.
     expect(code(() => syntheticLoadedObjectSet(records, [loaded.set.families[1]!]))).toBe(
-      'object_family_invalid:order',
+      'no error',
     );
     // The loader refuses such a set.
     const bad = structuredClone(loaded.set.families);

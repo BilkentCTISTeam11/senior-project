@@ -97,7 +97,7 @@ describe('CV3-02c config-line seed', () => {
     it('refuses a database other than --expect-database, and the CLI needs both required flags', async () => {
       const before = await snapshot();
       await expect(run({ expectDatabase: 'keyif_cv3', apply: true })).rejects.toThrow(
-        new RegExp(`^Connected to database "${DATABASE}" on (localhost|127\\.0\\.0\\.1):5432, expected "keyif_cv3"; nothing was written$`),
+        new RegExp(`^Connected to database "${DATABASE}" on (localhost|127\\.0\\.0\\.1):(5432|55432), expected "keyif_cv3"; nothing was written$`),
       );
       expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--expect-database', 'keyif_cv3', '--apply'])).toBe(1);
       expect(await main(['--actor-email', E2E_ADMIN_EMAIL, '--apply'])).toBe(2);

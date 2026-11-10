@@ -35,6 +35,10 @@ export function PlacementNotice() {
   const clear = useEditorStore((s) => s.clearPlacementNotice);
   const undo = useEditorStore((s) => s.undo);
   const seq = useEditorStore((s) => s.placementNoticeSeq);
+  const noticeParams = useEditorStore((s) => s.placementNoticeParams);
+  // CV2-04g (S2b): the clearance and fallback copy interpolate numbers; the values belong to the notice they were raised with.
+  const values = notice && noticeParams?.key === notice ? noticeParams.values : undefined;
+  const text = notice ? t(notice, values) : '';
   // While the pointer rests on the notice or focus is inside it (its /plans link, undo or close), it stays; the full
   // duration starts again once both leave (WCAG 2.2.1).
   const [hovered, setHovered] = useState(false);
@@ -47,9 +51,9 @@ export function PlacementNotice() {
   const paused = hovered || focused;
   useEffect(() => {
     if (!notice || paused) return;
-    const timeout = window.setTimeout(clear, noticeDuration(notice, t(notice)));
+    const timeout = window.setTimeout(clear, noticeDuration(notice, text));
     return () => window.clearTimeout(timeout);
-  }, [notice, seq, clear, t, paused]); // `seq` restarts the timer when the same notice is raised again
+  }, [notice, seq, clear, text, paused]); // `seq` restarts the timer when the same notice is raised again
   return (
     <div
       className="contents"
@@ -68,7 +72,7 @@ export function PlacementNotice() {
         }
       >
         <span>
-          {notice ? t(notice) : ''}
+          {text}
           {/* The plan-limit notice (duplicate, task 58-A) offers the plans page like the catalogue deep link does. */}
           {notice === 'editor.placementLimit' && (
             <>

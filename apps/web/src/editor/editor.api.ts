@@ -4,15 +4,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   requiredSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
+  type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  modularCatalogOf,
   templateCatalogOf,
   templateRevisionPairs,
   type CostSummary,
   type HeightMap,
+  type ModularCatalog,
+  type ModularSystemStatus,
   type ProductConfigTemplateRef,
   type TemplateCatalog,
   type TemplateCatalogSource,
@@ -29,6 +33,8 @@ export interface EditorProduct {
   kind?: 'OBJECT' | 'SURFACE';
   surface?: SurfaceSpec | null;
   opening?: OpeningSpec | null;
+  /** CV2-16e0b: the stretch spec of a resizable product (null/absent for an ordinary one). Inert until ITEM_PARAMS_ENABLED. */
+  paramSpec?: ProductParamSpec | null;
   id: string;
   slug: string;
   name: string;
@@ -150,14 +156,18 @@ export const useRoom = (id: string | undefined) =>
 /** The batch endpoint answers at most this many ids per request (products.controller `batch`). */
 export const PRODUCTS_BATCH_LIMIT = 100;
 
-export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
+/**
+ * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
+ * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
+ */
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());
@@ -237,10 +247,12 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
  * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
- * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: `modular-v1` is not declared until MOD-3, so a design holding a
- * composition (record or member) opens read-only.
+ * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
+ * (record or member) opens for editing; the server still checks the flag on a change. CV2-04g: this build ships the ceiling-recess code (pin at the product depth,
+ * geometry holes, the ceiling rules), so it declares `recess-ceiling-v1`; an older bundle never does, and cannot overwrite a
+ * scene that holds a recessed ceiling spot.
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
 export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>) =>
@@ -309,4 +321,67 @@ export function useRetypeCapturedObject(roomId: string) {
       showToast(toErrorText(t, error));
     },
   });
+}
+
+// ───────────────────────────── MOD-3b: the design-scoped modular catalogue ─────────────────────────────
+
+/** `GET /designs/:id/modular-catalogue` (MOD-3 §3.1): one system with the revisions the stored scene needs and its public mapping. */
+export interface DesignModularSystem {
+  id: string;
+  status: ModularSystemStatus;
+  currentRev: number;
+  revisions: Record<string, unknown>;
+  mapping: {
+    moduleKey: string;
+    finishKey: string;
+    product: { id: string };
+    variant: { id: string; available?: boolean } | null;
+  }[];
+}
+
+export interface DesignModularCatalogue {
+  systems: DesignModularSystem[];
+  visibleProductIds: string[];
+}
+
+export const fetchDesignModularCatalogue = (designId: string, signal?: AbortSignal) =>
+  api<DesignModularCatalogue>(`/designs/${designId}/modular-catalogue`, signal ? { signal } : undefined);
+
+/** The engine catalogue of a read. A revision whose payload does not parse is left out, so a group pinned to it is read-only. */
+export function modularCatalogueOf(read: DesignModularCatalogue): { catalog: ModularCatalog; visibleProductIds: ReadonlySet<string> } {
+  return {
+    catalog: modularCatalogOf({
+      systems: read.systems.map((system) => ({ id: system.id, status: system.status, vendorId: '', currentRev: system.currentRev })),
+      revisions: read.systems.flatMap((system) =>
+        Object.entries(system.revisions).map(([rev, payload]) => ({ systemId: system.id, rev: Number(rev), payload })),
+      ),
+      mapping: read.systems.flatMap((system) =>
+        system.mapping.map((row) => ({
+          systemId: system.id,
+          moduleKey: row.moduleKey,
+          finishKey: row.finishKey,
+          productId: row.product.id,
+          variantId: row.variant?.id ?? null,
+        })),
+      ),
+    }),
+    visibleProductIds: new Set(read.visibleProductIds),
+  };
+}
+
+/**
+ * The editor's catalogue for a stored scene. No request when the scene holds no composition (a new group brings its own
+ * ACTIVE system through `addComposition`). A failed read or a flag-off 404 yields null (never stops the design opening): the
+ * groups are then read-only (only Dağıt and Kanepeyi sil), and the server still checks every save.
+ */
+export async function fetchModularCatalogueForScene(
+  designId: string,
+  scene: Pick<SceneDocument, 'compositions'>,
+): Promise<{ catalog: ModularCatalog; visibleProductIds: ReadonlySet<string> } | null> {
+  if (!scene.compositions?.length) return null;
+  try {
+    return modularCatalogueOf(await fetchDesignModularCatalogue(designId));
+  } catch {
+    return null;
+  }
 }

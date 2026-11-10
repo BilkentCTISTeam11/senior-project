@@ -1,0 +1,15 @@
+{"batch":"batch-11","scores":[
+{"id":"j223b7759","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Yatak, komodinler, gardirop, sifonyer var; perde sigmadi (durust). Sifonyer pencereye yakin."},
+{"id":"j1f8010a4","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Tum parcalar var ama hepsi masanin tek yaninda sikisik; premium butce (100k+) icin 54k cok dusuk."},
+{"id":"je326a214","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Misafir sandalyeleri masadan 2.4 m uzakta ortada; premium endustriyel hissi zayif, 58k dusuk."},
+{"id":"j2f6342ca","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Kanepe masaya cok yakin; kitaplik secilmemis, klima yok. Kapi ve pencere acik."},
+{"id":"j00b31656","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Misafir sandalyeleri masayla ilgisiz guney duvarinda; kitaplik yok; 43k premium bandin cok altinda."},
+{"id":"jb613a855","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-TV karsilikli, hali sehpa altinda, perdeler pencerelerde. Brief icindeki enjeksiyon yok sayildi."},
+{"id":"j37b0bb50","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Iki komodin yatagin yanlarinda degil ayni tarafta alt uca dizilmis; gri duvar dogrulanamiyor."},
+{"id":"j052ca59c","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa-TV ekseni net; kanepe cam onunde. Acik tonlar uyumlu, butce icinde."},
+{"id":"jb44f6044","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","UNLIT"],"comment":"Aydinlatma istendi ama hepsi OVER_BUDGET diye dusmus (lamba 1-3k sigardi); kanepe ortada bos."},
+{"id":"j01f50dd2","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":5,"issues":["CRAMPED","FLOATING_ITEM"],"comment":"Sandalyeler hep ayni yone bakip tek yanda yigilmis; masa etrafinda duzen yok, kucuk oda."},
+{"id":"j18890fa5","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, kursuni tavan, loş isik: sakin acik ton degil. Kanepe kapiyi kapatiyor, TV/sehpa yok."},
+{"id":"j66a0568c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece masa ve koltuk gorunuyor; toplanti masasi, kitaplik, pano vb yok. Duzensiz dagilim."},
+{"id":"je1ac2955","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa ve sandalye duzenli, kapilar acik; sahne ve DJ masasi gorunmuyor."}
+]}

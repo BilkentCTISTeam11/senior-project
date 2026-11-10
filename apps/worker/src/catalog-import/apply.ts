@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
-import { sha256, stableJson } from '@keyif/catalog-manifest';
+import type { OpeningDeltaFamily } from '@keyif/catalog-manifest/opening-delta';
+import { openingSpecOf, sha256, stableJson } from '@keyif/catalog-manifest';
 import {
   HeightMapSchema,
   planSeedImport,
@@ -67,6 +68,31 @@ export interface ApplyInput {
   /** Bundle-path stage output; omitted for committed metadata, which carries it (`local-seed`). */
   staged?: Readonly<Record<string, StagedRecord>>;
   verifyPublicObject?: HeadVerifier;
+  /**
+   * CV2-16d1: status the created products start in. `ACTIVE` (default) is the seed's behaviour; `INACTIVE` is the hidden-first
+   * apply of the opening delta (tooling flips only ACTIVE <-> INACTIVE afterwards, `rollback.ts`).
+   */
+  initialStatus?: 'ACTIVE' | 'INACTIVE';
+  /**
+   * CV2-16d1: explicit `modelId`s; only those CREATE rows are written, every other row stays planned (the canary). An id the plan
+   * does not know is `only_unknown_model`; a known id that is not CREATE (already imported) is skipped.
+   */
+  only?: readonly string[];
+  /**
+   * CV2-16d1: the second step after a canary. The named batch must be APPLIED and hold exactly the products of `modelIds`
+   * (`canary_batch_mismatch` otherwise); the plan (and so its sha) is recomputed from the database, so the sha passed to this
+   * apply is the one printed by `plan` AFTER the canary (2 NOOP + the rest CREATE), never the canary's own.
+   */
+  afterCanary?: { batchId: string; modelIds: readonly string[] };
+  /** CV2-16g1a: `modelKey -> description` (the seed path writes none; the opening delta supplies reviewed copy). */
+  descriptions?: Readonly<Record<string, string>>;
+  /**
+   * CV2-16g1a: the SIZE families of the opening delta. After the products of a run are written, every family whose members ALL exist
+   * (written by this run or an earlier one) and that has no row yet is written in the same transaction: `product_families`,
+   * `product_family_members` (anchor default) and the `catalog_source_families` provenance row. A canary run therefore writes none of the
+   * families whose members it does not complete; hidden/INACTIVE status needs no family handling (it is per product).
+   */
+  families?: readonly OpeningDeltaFamily[];
 }
 export const INSERT_COLUMNS = {
   users: ['id', 'email', 'password_hash', 'role', 'name', 'email_verified', 'updated_at'],
@@ -173,6 +199,9 @@ export const INSERT_COLUMNS = {
     'paint_code',
     'coverage_m2_per_litre',
     'coats',
+    // CV2-18: the importer never invents a waste override or pack size (NULL = category default / not sold in packs).
+    'waste_pct',
+    'pack_m2',
   ],
   catalog_source_textures: [
     'id',
@@ -231,6 +260,21 @@ export const KIND_INSERT_COLUMNS = {
     'product_id',
     'record_sha256',
   ],
+  // CV2-04g S3: a recessed ceiling downlight (object wave `rec`) writes its recess metadata with the row: the base columns plus the two
+  // recess columns (`recess_depth` in metres, `recess_shape` CIRCLE). Every other `assets_3d` write keeps the global contract.
+  'assets_3d:object-recess': [...INSERT_COLUMNS.assets_3d, 'recess_depth', 'recess_shape'],
+  // CV2-16d1: the opening spec of a door/window written by the seed path, with the 16d0a columns (clear size = nominal, sill, slide depth, stack hint) and, since CV2-16g1b-1a-i, `slide_mode`.
+  'product_opening_specs:seed': [
+    'product_id',
+    'opening_type',
+    'operation',
+    'clear_width',
+    'clear_height',
+    'sill_height',
+    'slide_depth',
+    'stack_hint',
+    'slide_mode',
+  ],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
@@ -243,6 +287,7 @@ export type ImportTable =
   | 'catalog_source_products'
   | 'catalog_source_families'
   | 'catalog_source_images'
+  | 'product_opening_specs'
   | 'product_variants';
 /** The table a per-kind contract key writes (`<table>:<kind>`). */
 const tableOfContract = (key: KindContract) => key.slice(0, key.indexOf(':')) as ImportTable;
@@ -313,6 +358,34 @@ export async function vendorFingerprint(client: pg.Client, vendorProfileId: stri
   );
   return (row.rows[0]?.h ?? null) as string | null;
 }
+/**
+ * CV2-16d1: the canary batch named by `afterCanary` must be an APPLIED SEED batch whose products are exactly the canary models
+ * (resolved to product keys through the plan source). Runs inside the apply transaction, so it cannot race the lock.
+ */
+async function assertCanaryBatch(
+  client: pg.Client,
+  source: PlanSource,
+  canary: { batchId: string; modelIds: readonly string[] },
+) {
+  const keys = canary.modelIds.map(
+    (id) => source.records.find((s) => s.record.modelId === id)?.record.productKey,
+  );
+  if (!canary.modelIds.length || keys.some((k) => !k)) throw new Error('canary_batch_mismatch');
+  const batch = await client.query(
+    'SELECT status::text AS status, kind::text AS kind FROM catalog_import_batches WHERE id=$1',
+    [canary.batchId],
+  );
+  if (batch.rows[0]?.status !== 'APPLIED' || batch.rows[0]?.kind !== 'SEED')
+    throw new Error('canary_batch_mismatch');
+  const held = await client.query(
+    'SELECT product_key FROM catalog_source_products WHERE batch_id=$1 ORDER BY product_key',
+    [canary.batchId],
+  );
+  const expected = [...(keys as string[])].sort();
+  const actual = held.rows.map((r) => r.product_key as string);
+  if (actual.length !== expected.length || actual.some((k, i) => k !== expected[i]))
+    throw new Error('canary_batch_mismatch');
+}
 export async function apply(client: pg.Client, input: ApplyInput) {
   if (
     !input.yes ||
@@ -329,10 +402,19 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     );
   // Spec §2.4 / F6: apply refuses to start unless a planned primary object is publicly reachable with
   // the expected length. It runs before BEGIN so no network I/O happens while the advisory lock is held.
+  const onlyIds = input.only ? new Set(input.only) : null;
+  const modelIdOf = new Map(source.records.map((s) => [s.record.modelKey, s.record.modelId]));
+  if (onlyIds) {
+    const known = new Set(modelIdOf.values());
+    if (onlyIds.size !== input.only!.length || [...onlyIds].some((id) => !known.has(id)))
+      throw new Error('only_unknown_model');
+  }
   const early = await plan(false);
   if (early.planSha256 !== input.planSha256) throw new Error('plan_stale');
   if (early.counts.BLOCK) throw new Error('plan_blocked');
-  const firstCreate = early.records.find((r) => r.class === 'CREATE');
+  const firstCreate = early.records.find(
+    (r) => r.class === 'CREATE' && (!onlyIds || onlyIds.has(modelIdOf.get(r.modelKey)!)),
+  );
   if (firstCreate) {
     if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
     const first = early.uploadPlan.find((o) => o.key === firstCreate.objectKeys.primary)!;
@@ -356,7 +438,10 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     const current = await plan(true);
     if (current.planSha256 !== input.planSha256) throw new Error('plan_stale');
     if (current.counts.BLOCK) throw new Error('plan_blocked');
-    const creates = current.records.filter((r) => r.class === 'CREATE');
+    if (input.afterCanary) await assertCanaryBatch(client, source, input.afterCanary);
+    const creates = current.records.filter(
+      (r) => r.class === 'CREATE' && (!onlyIds || onlyIds.has(modelIdOf.get(r.modelKey)!)),
+    );
     if (!creates.length) return { batchId: null, counts: current.counts };
     for (const row of creates) {
       const staged = stagedAll[row.modelKey];
@@ -426,6 +511,12 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         stagedAll[row.modelKey]!,
       );
     }
+    const familiesWritten = await insertOpeningFamilies(
+      client,
+      input.families ?? [],
+      batchId,
+      creates,
+    );
     // Baseline for rollback's "has a person touched this vendor?" test (any column of profile or user).
     const created = current.vendors.filter(
       (v) => v.state === 'absent' && creates.some((r) => r.vendorSlug === v.slug),
@@ -434,7 +525,17 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     for (const v of created) vendorFingerprints[v.id] = (await vendorFingerprint(client, v.id))!;
     await client.query(
       'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
-      [batchId, JSON.stringify({ vendorFingerprints })],
+      [
+        batchId,
+        // CV2-16d1: a hidden-first batch records its initial status so `reactivate` (rollback.ts) knows its products are pending.
+        JSON.stringify({
+          vendorFingerprints,
+          ...(input.initialStatus === 'INACTIVE' ? { initialStatus: 'INACTIVE' } : {}),
+          // CV2-16d1: after a canary the plan counts say CREATE 8 while only some rows were written; `created` is what this batch wrote.
+          ...(input.only || input.initialStatus === 'INACTIVE' ? { created: creates.length } : {}),
+          ...(familiesWritten.length ? { openingFamilies: familiesWritten } : {}),
+        }),
+      ],
     );
     return { batchId, counts: current.counts };
   });
@@ -488,7 +589,63 @@ export async function createImporterVendor(
   });
   return { userId };
 }
-async function insertRecord(
+/**
+ * CV2-16g1a (spec rev 2 section 7.4): writes the opening delta's size families whose members all exist now and that are not written yet.
+ * Same tables, provenance shape and DB triggers as the object path's `insertObjectFamily`; `catalog_source_families.source` is
+ * `renoda-fixture` (migration 20261108120000). Idempotent: a family that already has its provenance row is skipped, a family with a
+ * member still missing (a canary run) is left for the run that creates the member. Returns the family keys written.
+ */
+async function insertOpeningFamilies(
+  client: pg.Client,
+  families: readonly OpeningDeltaFamily[],
+  batchId: string,
+  creates: readonly { modelKey: string }[],
+): Promise<string[]> {
+  const written: string[] = [];
+  const createdNow = new Set(creates.map((c) => c.modelKey));
+  for (const family of families) {
+    // Only a family this run touched can have become complete.
+    if (!family.members.some((m) => createdNow.has(m.modelKey))) continue;
+    const have = await client.query(
+      'SELECT id FROM products WHERE id=ANY($1::text[]) ORDER BY id',
+      [family.members.map((m) => m.productId)],
+    );
+    if (have.rowCount !== family.members.length) continue;
+    const existing = await client.query(
+      'SELECT 1 FROM catalog_source_families WHERE id=$1 OR family_id=$2',
+      [family.sourceFamilyId, family.familyId],
+    );
+    if (existing.rowCount) continue;
+    const vendor = await client.query('SELECT vendor_id FROM products WHERE id=$1', [
+      family.anchorProductId,
+    ]);
+    await insert(client, 'product_families', {
+      id: family.familyId,
+      vendor_id: vendor.rows[0].vendor_id,
+    });
+    for (const m of family.members)
+      await insert(client, 'product_family_members', {
+        product_id: m.productId,
+        family_id: family.familyId,
+        label: m.label,
+        axis: family.axis,
+        colour_hex: null,
+        is_default: m.isDefault,
+        sort_order: m.sortOrder,
+      });
+    await insert(client, 'catalog_source_families', {
+      id: family.sourceFamilyId,
+      batch_id: batchId,
+      source: family.anchorProductKey.slice(0, family.anchorProductKey.indexOf(':')),
+      product_key: family.anchorProductKey,
+      family_id: family.familyId,
+      anchor_product_id: family.anchorProductId,
+    });
+    written.push(family.familyKey);
+  }
+  return written;
+}
+export async function insertRecord(
   client: pg.Client,
   entry: PlanSource['records'][number],
   batch: string,
@@ -516,7 +673,7 @@ async function insertRecord(
     category_id: category,
     name: m.publicName,
     slug: m.slug,
-    description: '',
+    description: input.descriptions?.[m.modelKey] ?? '',
     price: m.price,
     currency: 'TRY',
     width: m.dimensions.width,
@@ -527,10 +684,36 @@ async function insertRecord(
     materials: [],
     colours: [],
     style_tags: [],
-    status: 'ACTIVE',
+    status: input.initialStatus ?? 'ACTIVE',
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  // CV2-16d1-lite: a door/window gets its spec row in the same transaction (the OBJECT-only trigger fires on it);
+  // `openingSpecOf` refuses a non-WALL anchor, a wrong type or a leaf without spec (`cam-bolme`, any other) with an opening block.
+  const spec = openingSpecOf({
+    categorySlug: m.categorySlug,
+    mount: m.mount,
+    anchorType: m.anchorType,
+    opening: m.opening,
+  });
+  if (spec)
+    await insert(
+      client,
+      'product_opening_specs',
+      {
+        product_id: m.ids.productId,
+        opening_type: spec.openingType,
+        operation: spec.operation,
+        clear_width: spec.clearWidth,
+        clear_height: spec.clearHeight,
+        sill_height: spec.sillHeight,
+        slide_depth: spec.slideDepth,
+        stack_hint: spec.stackHint,
+        // CV2-16g1b-1a-i: NULL for every hinged door (the 15 g1a rows); SLIDING rows of the g1b set carry their mode.
+        slide_mode: spec.slideMode,
+      },
+      'product_opening_specs:seed',
+    );
   await insert(client, 'assets_3d', {
     id: m.ids.assetId,
     product_id: m.ids.productId,

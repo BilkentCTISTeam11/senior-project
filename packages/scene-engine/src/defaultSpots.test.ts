@@ -430,10 +430,18 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
   const other = (id: string, productId = 'chair') => ({ ...base.items[0]!, id, productId });
   it('merge with CV3 §9: a kitchen run is one placement, its modules and slotted appliances are free, spots stay exempt', () => {
     const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
-    const modules = [other('m1', 'module'), other('m2', 'module')].map((m) => ({ ...m, config, runId: 'r1' }));
+    const modules = [other('m1', 'module'), other('m2', 'module')].map((m) => ({
+      ...m,
+      config,
+      runId: 'r1',
+    }));
     const oven = { ...other('oven', 'oven'), slot: { hostItemId: 'm1', key: 'oven' } };
     const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w0' } });
-    const scene = { ...base, items: [...base.items, ...modules, oven, other('sofa')], kitchenRuns: [run] } as SceneDocument;
+    const scene = {
+      ...base,
+      items: [...base.items, ...modules, oven, other('sofa')],
+      kitchenRuns: [run],
+    } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(2);
   });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
@@ -877,10 +885,30 @@ describe('lumen-scaled brightness and dimming (owner O5, §11)', () => {
   const lights = (scene: SceneDocument) =>
     resolveFixtureLights({ room, scene, fixtures, budget: lightBudget('desktop') });
 
-  it('pins the mirror map (9 sizes) and the scale: lumen / 1000, clamped to 0.4…3; unmapped = 1', () => {
+  it('pins the mirror map (9 surface sizes + 9 recessed, CV2-04g) and the scale: lumen / 1000, clamped to 0.4…3; unmapped = 1', () => {
     expect(Object.values(SPOT_LUMEN_BY_PRODUCT_ID).sort((a, b) => a - b)).toEqual([
-      400, 600, 700, 800, 1000, 1200, 1400, 2000, 3000,
+      400, 400, 600, 600, 700, 700, 800, 800, 1000, 1000, 1200, 1200, 1400, 1400, 2000, 2000, 3000,
+      3000,
     ]);
+    // Family A (fixed round) scales 0.7 / 1.0 / 1.4 / 2.0 / 3.0 like the surface slim; Family B (deep) 0.4 / 0.6 / 0.8 / 1.2 like the cylinder.
+    const scales = (ids: string[]) => ids.map((id) => lumenScale(id, 'SPOT'));
+    expect(
+      scales([
+        'f6bf72f6-c7d7-5a8f-863a-49c53a7a206b',
+        'b1e8c47c-3d84-5252-8890-28d966ba3ac8',
+        'a6eda650-e269-5beb-ac79-0c7e61f1d691',
+        '17ee5c16-13d9-5fa2-b8aa-0d90d3290956',
+        'ff2cdf60-adf4-5050-a699-a70c05db554a',
+      ]),
+    ).toEqual([0.7, 1, 1.4, 2, 3]);
+    expect(
+      scales([
+        '7bbe0a7d-39a6-55af-abfa-39fa4c74e3fc',
+        '211d287c-39a3-5b4d-9dcf-cbc8606c157b',
+        '6d0f442b-7ec5-558b-9376-d2777b4b347d',
+        '42d9e841-4345-5723-93be-1f438183b115',
+      ]),
+    ).toEqual([0.4, 0.6, 0.8, 1.2]);
     expect(SPOT_LUMEN_BY_PRODUCT_ID[DEFAULT_SPOT_PRODUCT_ID]).toBe(1000);
     expect(lumenScale(DEFAULT_SPOT_PRODUCT_ID, 'SPOT')).toBe(1);
     expect(lumenScale(SLIM_200, 'SPOT')).toBe(3);
