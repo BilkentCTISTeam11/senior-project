@@ -1,6 +1,10 @@
 # CV2-23 — Editor ceiling types (spec)
 
-Status: rev 3, 2026-11-10 (rev 2: owner and coordinator answers, §9; rev 3: the 21 required items of the architect review and the coordinator's choices, §10 ADR and §11 index). Spec only, no product code. Base `origin/main` c4bd444f, branch `feat/cv2-23-ceiling-types`
+Status: rev 4, 2026-11-10.
+- rev 2: owner and coordinator answers (§9).
+- rev 3: the 21 required items of the architect review and the coordinator's choices (§10 ADR, §11 index).
+- rev 4: the binding points agreed with the LV window (roomplan-kot-plan) for ADR-23-1, and the 4 remaining items of
+  the architect re-review (§12). Spec only, no product code. Base `origin/main` c4bd444f, branch `feat/cv2-23-ceiling-types`
 (worktree `/Users/ulasctmac/projects/wt-23`). Needs an independent architect review before C0 is dispatched.
 
 ## 0. Owner request and context
@@ -136,14 +140,17 @@ Commits 3debaa60, 1cab91e8, 56a5d3d2, ae9a10c4, b4ceb525 and 0bdc600f. Spec
 
 **Consequence for CV2-23 (rev 3, ADR in §10):**
 - C0 adds a **main-native** `packages/scene-engine/src/ceilingSurface.ts`:
-  - it uses P3's exact exported names and signatures (`ceilingFaces`, `minCeilingOverFootprint`, `CeilingFace`);
+  - it mirrors exactly the exported names and signatures of the LV window's `ceilingSurface.ts` (owner: roomplan-kot-plan,
+    LV-5e m1b 1cab91e8, on `feature/p3-0-home-model`), see §10;
   - its faces come from main's rectangle areas, the frame and the members;
   - it has **no transitions**.
-- When P3 merges, P3's file wins and members are re-added as one hunk. This resolution rule has to be agreed with the
-  P3 / level-capture window.
+- When the P3 branch merges, LV's file wins and members are re-added as one hunk. This rule was agreed with the LV
+  window (rev 4).
 - **Every slope feature waits for the P3 merge:** C7 and the SLOPED card's "Eğimi düzenle" action.
-- After the merge, slopes are LV-5e areas shown under a ceiling-type preset. A gable is a single "gable" transition
-  kind agreed with the P3 window, not two FULL splits (§8 C7).
+- After the merge, slopes are LV-5e areas shown under a ceiling-type preset. Gables are **not designed now**:
+  - the LV window prefers lifting the one-area limit (N areas, LV-5b open decision 3b, which needs an owner decision)
+    over a GABLE kind;
+  - this is revisited with them when C7 starts.
 - Members (beams and ducts) feed the **height surface** (`ceilingSurfaceFaces`, §3.1). Every footprint-minimum
   consumer handles them without new code.
 - Hanging walls (P3-2g-i) stay **out** of the v1 height surface.
@@ -310,7 +317,7 @@ Alignment with P3-2g-i hanging walls (a WALL with `drop`):
 - A partition downstand stays a hanging WALL, because it can carry openings and finishes as a wall. A beam or duct is a
   member.
 - **Hanging walls stay out of the v1 height surface** (rev 3, item 17). `obstructionFaces(room)` (§3.1) returns members
-  only. Adding hanging walls is a later, separate decision with the P3 window.
+  only. Adding hanging walls is a later, separate decision with the LV window.
 
 **Member geometry** (rev 3, item 5):
 - `bottom = surface(x,z) − drop`, and the member's own height is `drop − gap`, at least 5 cm.
@@ -329,6 +336,18 @@ Server and API (rev 3, items 6 and 7):
 - **No DB migration**: the document is JSON.
 - **Stale tabs.** An older web tab that omits the key keeps the stored value (PATCH semantics, as the LV-5e stale
   guard).
+- **Optional key, migration-safe (LV binding).** `ceilingMembers` is `.optional()` with **absent = none**: no zod
+  default, no backfill, and no change to `CeilingAreaSchema`, `CeilingFrameSchema` or `AreaBaseSchema` (never on main,
+  LV binding).
+  - Any `RoomDocument` / `ceilingAreas` schema change on main must keep LV's `transition`/`split` fields in mind, and
+    roomplan-kot-plan is told first.
+- **Stale-client guard.** An incoming `ceilingMembers` equal to the stored list **rounded to the centimetre** (the web
+  draft rounds) keeps the stored values, like `keepStoredCeilingTransitions` on LV. Only a real change replaces them
+  (and runs 61-H).
+- **Capture with the flag off (rev 4):**
+  - a capture upload never writes `ceilingMembers`;
+  - beam and duct candidates stay `capturedObjects` until they are confirmed in a flag-on client;
+  - `ceilingCapture` is still stored.
 - **Polygon re-anchor.** When only the polygon is re-sent, members move with `shiftIntoNewFrame` like the areas
   (l.283-302).
   - After the shift, a member whose centre is outside the polygon is refused with 400 `CEILING_MEMBER_OUTSIDE`.
@@ -342,6 +361,9 @@ Server and API (rev 3, items 6 and 7):
   - A member edit therefore runs `assertDesignsFit` (l.364, l.629-659).
   - Policy is today's 61-H: **refuse the room PATCH** with `ROOM_ITEMS_ABOVE_CEILING` and the offending design and
     item list. Nothing is moved or clamped.
+  - The editor's refusal list links to each design (optional item taken).
+  - 61-H judges ceiling items with `mountAllowance`, which reads each design's system through
+    `ceilingSystemOf(scene, flags)`.
   - CV2-20 §14.15.7 should align with the same policy.
 - **Openings.** `assertOpeningsFit` (l.351, l.600-616) also checks members over door and window heads. A member whose
   bottom is below an opening head within its wall span gets 400 `OPENING_ABOVE_CEILING` with a member reason.
@@ -381,17 +403,25 @@ Server and API (rev 3, items 6 and 7):
 
 ### 3.1 One ceiling surface: heights and footprint minimum (rev 3, items 1–4, 17)
 
-- **C0 adds a main-native `ceilingSurface.ts`** with P3's exported names and signatures (ADR §10):
-  - `ceilingFaces(room): CeilingFace[]` is **mesh-only**: the faces of dropped areas and the frame, as P3 defines it.
-    Without transitions on main these are flat faces only.
-  - `obstructionFaces(room): CeilingFace[]` gives one flat face per member: its plan outline clipped to the polygon,
-    at `ceilingHeight − drop`, the member bottom; its body spans `[h − drop, h − gap]` (main has no slope, so the surface is flat).
+- **C0 adds a main-native `ceilingSurface.ts`** mirroring the LV window's file exactly (ADR §10, binding):
+  - `ceilingFaces(room): CeilingFace[]` is **mesh-only**: the faces of dropped areas and the frame, as LV defines it.
+    - Without transitions on main these are flat faces only.
+    - A frame with **no open centre** (wider than half the room) is **one `wholeRoom` face** over the whole polygon at
+      frame height. It is a height fact only; no ring is drawn. This is reproduced exactly as on LV.
+  - `obstructionFaces(room): CeilingFace[]` gives one flat face per member: `source: 'MEMBER'`, `memberId`, its plan
+    outline clipped to the polygon, at `ceilingHeight − drop`, the member bottom.
+    - Its body spans `[h − drop, h − gap]` (main has no slope, so the surface is flat).
+    - It is **one face type**: LV's `CeilingFace` with `source` extended by `'MEMBER'`.
     - It does not include hanging walls in v1 (item 17).
   - `ceilingSurfaceFaces(room) = ceilingFaces(room) ∪ obstructionFaces(room)` is **the height surface**.
     - `ceilingElevationAt` and `minCeilingOverFootprint` read it.
-    - It is memoised per room, keyed on `[ceilingHeight, ceilingAreas, ceilingFrame, floorPolygon, ceilingMembers]`.
-      `ceilingMembers` is in the memo key.
-  - `ceilingElevationAt(room, x, z)` returns the minimum over the faces containing the point, else `ceilingHeight`.
+  - **Caches:**
+    - `ceilingFaces` is memoised per room object, by field identity of `floorPolygon`, `ceilingAreas`, `ceilingFrame`
+      and `ceilingHeight` (as LV);
+    - `ceilingMembers` is in a **separate** cache used only by `ceilingSurfaceFaces`.
+  - `ceilingElevationAt(room, x, z)` **stays in `ceilingAreas.ts`**, as on LV. It is the minimum over the faces
+    containing the point, else `ceilingHeight`. Switching it from `ceilingFaces` to `ceilingSurfaceFaces` is a
+    **one-line hunk**.
   - `minCeilingOverFootprint(room, corners)` clips the footprint to each face and takes the minimum of the face values
     at the clip vertices, else `ceilingHeight`.
   - `localCeilingOver` (`ceilingFit.ts:41`) delegates to `minCeilingOverFootprint`, keeping its name and signature.
@@ -399,21 +429,29 @@ Server and API (rev 3, items 6 and 7):
   `dropOf`/`localCeilingOver` path), and a wardrobe under it is clipped there.
 - **Two behaviour changes, stated (item 3).** Both are pinned with legacy fixtures in the C0 tests.
   1. **An area overlapping the frame** now gives the **lower** of the two. Today the area wins
-     (`ceilingAreas.ts:150-167`). P3 made the same change.
+     (`ceilingAreas.ts:150-167`). LV made the same change.
   2. **The exact footprint minimum is stricter** than the five-point `localCeilingOver`. A footprint that straddles a
      narrow dropped area or a frame band, while its centre and corners all miss it, now sees the lower ceiling.
-- **Grandfathering (item 3).** An **unchanged** stored item that newly BLOCKs only because of change 1 or 2 is
-  downgraded to WARNING. This is the MOD-1a baseline pattern: compare with the stored scene, as `modularBaselineOf`
-  does.
-  - It applies on design save and in the room PATCH 61-H check (`newCeilingOffenders`).
-  - A moved or new item gets the full BLOCK.
-  - The engine computes it as a `legacyCeilingBaseline(storedScene)` id set passed to `validateScene` and to
-    `newCeilingOffenders`.
+- **Grandfathering (item 3, narrowed in rev 4).** It applies on **design save only**.
+  - **Rule:** an item **identical to the stored scene** (same position, rotationY, size, productId/variantId and
+    params) that BLOCKs on a ceiling code (`TOO_TALL_FOR_ROOM`, above-ceiling, recess clearance/margin) is downgraded
+    to WARNING. MOD-1a baseline pattern.
+  - A moved, resized or new item gets the full BLOCK.
+  - The engine computes it as `legacyCeilingBaseline(storedScene)`, an id set passed to `validateScene`.
+  - It also covers the LV window's two behaviour changes.
+  - **Not on the room PATCH.** `newCeilingOffenders` already reports only new or worse offences against the current
+    room, so a design that was already in that state is not refused, and a baseline there would add nothing.
 - **Byte identity.** For rooms without members, the `extrudeRoom` output is unchanged. Point results of
   `ceilingElevationAt` are unchanged except where an area overlaps the frame.
 
 **Reader classification (item 4).** F = footprint question, which switches to `minCeilingOverFootprint` /
 `localCeilingOver`. P = point question, which stays on `ceilingElevationAt`.
+
+**LV alignment (rev 4):**
+- `validation.ts`, `mountRules.ts` and `wallReproject.ts` already use `minCeilingOverFootprint` on LV's branch. Main's
+  switch uses the **same call shape**, so the merge takes LV's lines.
+- The web footprint reader is LV's `lowestCeilingOverItem.ts`. C0 adds the same file name and signature on main
+  instead of a CV2-23-specific helper, and the web rows below call it.
 
 | reader | class | note |
 |---|---|---|
@@ -423,7 +461,7 @@ Server and API (rev 3, items 6 and 7):
 | `ceilingCheck.ts:139` `capturedOverflow` | F | already via `localCeilingOver` |
 | `dropHandle.ts:14` | F | already via `localCeilingOver` |
 | `wallReproject.ts:113-114` | F | its own centre+corners min → `minCeilingOverFootprint` |
-| `mountRules.ts:93` recess `available` | P | the recess hole is at the centre; with a system it goes through `mountAllowance` (§3.7) |
+| `mountRules.ts:93` recess `available` (LV: footprint helper on their branch for its other readers) | P | the recess hole is at the centre; with a system it goes through `mountAllowance` (§3.7) |
 | `mountRules.ts:125` `pinnedHeight` | F | a flush item's top must clear its whole footprint (a spot straddling a beam edge), so use the footprint min |
 | `editor.store.ts:1508,1574,4403` `wallMountRefusal` ceiling | F | a wall item's footprint at its wall; same answer as the validator |
 | `editor.store.ts:4447` `setItemHeight` maxY | F | through `mountAllowance` |
@@ -495,7 +533,7 @@ today's model.
 | COFFERED | a pocket: plane key `coffer:i,j` at `ceilingHeight + depth`, margin to the pocket walls; not on ribs | `CEILING_EDGE_THICKNESS − RECESS_CLEARANCE` above the pocket top | `recess-rib` |
 | EXPOSED | none (no void above a deck) | — | `recess-system` (`host: 'exposed'`) |
 | SLOPED | LV-5e: flat faces only, refused on inclined faces | per face | (LV-5e) |
-| member | never on a member | — | `recess-member` |
+| member | never on a member: member outlines are added as refusal regions in `recessCeiling.ts`, next to LV's SLOPE refusal (0bdc600f); `planeKeyAt` is **not** restructured | — | `recess-member` |
 
 **The hole cap stays 64**, and a lay-in counts as one hole. Lay-ins need **rectangular holes**:
 - `ceilingHolePolygons` (`ceilingHoles.ts:84`) gains a `RECT` hole kind;
@@ -538,10 +576,9 @@ snapCeilingFixture(room, system, input: { cx, cz, rotationY, width, depth, fixtu
 **Other types:**
 - **COFFERED:** any CEILING fixture snaps to the nearest pocket centre (`POCKET`). Its mount plane is the pocket top,
   `ceilingHeight + depth`:
-  - `verticalFit` allows the item top up to the pocket top, through the same `recess` allowance argument it already
-    takes (`ceilingFit.ts:196-210`);
-  - the validator computes the allowance from the snapped pocket. The item must lie inside the pocket minus 3 cm,
-    otherwise there is no allowance.
+  - the allowance comes from `mountAllowance` (§3.7): the pocket depth for an item lying inside one pocket minus 3 cm,
+    otherwise 0;
+  - `verticalFit` and every guard read it from there.
 - **SLAT:** LINEAR rotates along the slats and centres on a gap (`SLAT_GAP`); everything else is unaffected.
 - **EXPOSED:** a flush or hanging item whose centre is within 0.15 m of a BEAM's centre line, and whose footprint
   fits the beam width, snaps under the beam centre line (`CELL_CENTRE` with `cells: ['member:<id>']`).
@@ -657,6 +694,12 @@ From `docs/tasks/catalog/CV2-21-layered-curtain-rods.md` (branch `feat/cv2-21-la
     then the lowest `j` (fixed, deterministic).
   - Excluded: items with `host`, `compositionId` or `runId`, and SURFACE guests.
   - It is one undo entry.
+- **Old-grid memory (rev 4).** The store keeps `systemBeforeGridEdit`, the system as it was at the **first** origin,
+  angle or module change of a sheet session.
+  - It is cleared on realign, sheet close and reload.
+  - Without it, realign uses the nearest-snap fallback for every fixture.
+  - Square modules are canonicalised modulo π/2, so a 90° turn gives Δ = 0 and the fixtures correctly stay where they
+    are.
 
 ## 4. Rendering (web) and products
 
@@ -950,9 +993,9 @@ All system meshes:
    risks a conflict with the P3 merge. Waiting for the P3 merge delays C0.
    - Decided (Q3): a separate small PR brings the LV-5e ceiling engine to main, **coordinated with the P3 /
      level-capture window (`renoda-roomplan-27` / roomplan-kot-plan) as a prerequisite of C0**.
-   - Rev 3 (ADR §10): C0 is a **main-native** `ceilingSurface.ts` with P3's exact exported names and signatures and no
-     transitions. It is not a cherry-pick. When P3 merges, P3's file wins and the member faces are re-added as one
-     hunk. This resolution rule must be agreed with the P3 / level-capture window before C0 starts.
+   - Rev 3/4 (ADR §10): C0 is a **main-native** `ceilingSurface.ts` mirroring the LV window's exports, with no
+     transitions. It is not a cherry-pick. When the P3 branch merges, LV's file wins and the member faces are re-added
+     as one hunk. This rule was agreed with the LV window (roomplan-kot-plan) on 2026-11-10.
 2. **Clearance semantics** (`ceilingHeight` = mount plane). A scan of a coffered or slat ceiling may measure an average
    height, not the rib or slat underside. The proposal flow must show the measured height and let the user correct
    it.
@@ -985,14 +1028,14 @@ steps).
 
 | step | content | DB / API | depends |
 |---|---|---|---|
-| **C0** | Prerequisite: the ADR §10 resolution rule agreed with the P3 / level-capture window (`renoda-roomplan-27` / roomplan-kot-plan). Main-native `ceilingSurface.ts` (`ceilingFaces` mesh-only, `minCeilingOverFootprint`, `CeilingFace`, `ceilingSurfaceFaces`/`obstructionFaces` with no members yet), no transitions; every reader per the §3.1 table; behaviour changes + grandfathering baseline (design save and room PATCH 61-H) | API: baseline passed to the 61-H check; no schema, no DB | P3 / level-capture window agreement |
-| **C1** | Schema `CeilingTypeSchema`, `CeilingSystemSchema` (canonical angle), `scene.ceilingSystem`; capability `ceiling-system-v1` + flag `CEILING_SYSTEMS_ENABLED`, `assertCeilingSystem` in `SCENE_FEATURE_CHECKS`, sharing copy entry, flag-off inert read (`ceilingSystemOf`); `mountAllowance`; `validateCeilingSystem`; `ceilingCells`; `snapCeilingFixture`; `ceilingFixtureFit`; surface refs and cost for tile/slat; `ceilingProposalOf` | API (env flag, capability map, feature check, copy check, surface-ref check); **no DB** | C0; rebase after CV2-20/CV2-21 registries |
+| **C0** | ADR-23-1 agreed with the LV window (roomplan-kot-plan) on 2026-11-10. Main-native `ceilingSurface.ts` mirroring LV's exports exactly (§10), `ceilingFaces` mesh-only, `wholeRoom` frame face, `ceilingSurfaceFaces`/`obstructionFaces` with no members yet, no transitions; `lowestCeilingOverItem.ts` as LV; every reader per the §3.1 table; behaviour changes + design-save grandfathering. **Acceptance includes sending the `ceilingSurface.ts` diff to roomplan-kot-plan for a signature check before C0 lands.** | none (engine and web; no schema, no API, no DB) | — |
+| **C1** | LV bindings: no field added to `CeilingAreaSchema`/`CeilingFrameSchema`/`AreaBaseSchema`; any `RoomDocument` change told to roomplan-kot-plan first. Schema `CeilingTypeSchema`, `CeilingSystemSchema` (canonical angle), `scene.ceilingSystem`; capability `ceiling-system-v1` + flag `CEILING_SYSTEMS_ENABLED`, `assertCeilingSystem` in `SCENE_FEATURE_CHECKS`, sharing copy entry, flag-off inert read (`ceilingSystemOf`); `mountAllowance`; `validateCeilingSystem`; `ceilingCells`; `snapCeilingFixture`; `ceilingFixtureFit`; surface refs and cost for tile/slat; `ceilingProposalOf` | API (env flag, capability map, feature check, copy check, surface-ref check); **no DB** | C0; rebase after CV2-20/CV2-21 registries |
 | **C2** | GRID render (own material instance, UV per cell, T-bars desktop / baked lines touch, caps, fade, pick, plan view) + the "Tavan tipi" sheet with FLAT/GRID, fields, presets; platform key `ceiling/mineral-tile` | none | C1 |
 | **C3** | GRID fixture snapping (drag, add, bundle), lay-in RECT holes (independent of `RECESS_ENABLED`, not across rail segments), recess per §3.4, `CEILING_FIXTURE_OFF_GRID`, realign §3.11, system-change conversion §3.9, default spots (CV2-20 stamping after snap) and AI candidates on grid cells | none | C2, CV2-20 landed or rebased |
 | **C4** | SLAT/baffle render (instance caps, baked fallback) + fields + recess refusal + LINEAR gap snap; platform key `ceiling/slat-oak` | none | C2 |
 | **C5** | COFFERED render + pocket hosts (recess, mount allowance, pocket snap, light origin) | none | C2 |
 | **C6** | EXPOSED: room `ceilingMembers` (strict schema, geometry rules, `obstructionFaces`, memo key, `validateCeilingMembers`); API DTO, PATCH carry, polygon shift, every create/copy path, `ceilingShapeChanged` → 61-H, `assertOpeningsFit` members, 422 with flag off; api-client; member render/pick/drag + dollhouse outlines; member editor list (two-saves UX); EXPOSED system (deck, colours); recess refusals and member-over-spot conversion; pendant-from-beam | **API (no DB)** | C0, C1 |
-| **C7** | SLOPED preset: picker card → LV-5e editor; a single "gable" transition kind (agreed with the P3 window, not two FULL splits); members on slope faces | none beyond C6 | **P3 merge**, gable kind agreed, C6 |
+| **C7** | SLOPED preset: picker card → LV-5e editor; members on slope faces; gable shape revisited with the LV window when C7 starts (their preference: N areas, LV-5b decision 3b, needs the owner) | none beyond C6 | **P3 branch merge**, C6 |
 | **C8** | Scan proposal: `room.ceilingCapture` (capture DTO + carry), mobile scan-review chip, editor banner + first-load apply, `finishHint` finish suggestion, `ceilingProposalOf` label table, member candidates from detector C2 | **API (no DB)** | C1, detector C1 |
 | **C9** | Catalogue: tile, slat, baffle, gergi tavan (gloss/matte) and ahşap lambri surface products (Blender procedural, licence recorded), panel module checks in importer (no new leaf: `yuksek-tavan-armaturu` is CV2-22's) | **seed import only (no category migration)** | C2 |
 | C9b (later) | Slat/baffle product presets in `ProductSurfaceSpec` | DB schema migration | C4, owner |
@@ -1000,8 +1043,10 @@ steps).
 ### Acceptance and tests per step
 
 - **C0:**
-  - unit: footprint minimum parity across every switched reader (shared fixtures: rect area, split, frame, chamfer,
-    and a 0.2 m strip across a 2 m footprint);
+  - unit: footprint minimum parity across every switched reader. Shared fixtures: rect area, frame, area over
+    frame, a frame with no open centre (`wholeRoom`), and a 0.2 m strip across a 2 m footprint;
+  - type-level test: the exports equal LV's signatures (§10);
+  - the diff is sent to roomplan-kot-plan for a signature check before it lands;
   - legacy byte-identity of `extrudeRoom` and point `ceilingElevationAt`;
   - cornice cells under a narrow drop;
   - AI candidate y under a frame edge;
@@ -1062,8 +1107,10 @@ steps).
 **Rev 3 test additions (item 21):**
 - **C0:**
   - legacy fixtures pin both behaviour changes (area-over-frame min; a 0.2 m strip across a 2 m footprint);
-  - **grandfathering:** an unchanged stored item that newly BLOCKs is a WARNING on design save and on the room PATCH;
-    a moved one is a BLOCK;
+  - **grandfathering (design save only):** an identical stored item that newly BLOCKs on a ceiling code is a WARNING;
+    a moved or resized one is a BLOCK;
+  - the room PATCH has no baseline: an unchanged offender is not refused because `newCeilingOffenders` reports only
+    new or worse ones;
   - every row of the §3.1 table has a parity test (store clamp = validator = field max).
 - **C1:**
   - angle canonicalisation (π/2 period for square modules; `lt(π)`);
@@ -1072,7 +1119,10 @@ steps).
     `FEATURE_DISABLED` while an unchanged one saves;
   - **share copy** of a GRID design is refused with 422 when the flag is off and allowed when on.
 - **C3:**
-  - realign moves fitted fixtures by the delta, with the fallback tie-break (lowest i, then j) and the exclusions;
+  - realign moves fitted fixtures by the delta (from `systemBeforeGridEdit`), with the fallback tie-break (lowest i,
+    then j) and the exclusions;
+  - without `systemBeforeGridEdit` (after reload) every fixture uses the fallback;
+  - a 90° turn of a square module gives Δ = 0;
   - a system change converts recessed spots (including the CV2-20 default) in one undo entry with the notice;
   - default spots are stamped after the snap, with washer eligibility recomputed;
   - a lay-in hole is never across a ceiling rail segment;
@@ -1083,9 +1133,13 @@ steps).
   - a member below a window head → 400 `OPENING_ABOVE_CEILING`;
   - a polygon-only PATCH shifts members, and a member outside after the shift → 400;
   - flag off → 422 `FEATURE_DISABLED` for new or changed members, unchanged members kept;
-  - a stale PATCH without `ceilingMembers` keeps them;
+  - a stale PATCH without `ceilingMembers` keeps them, and one with the list rounded to the cm keeps the stored
+    values;
+  - a **flag-off capture upload with beam boxes** → 201, no `ceilingMembers`, `ceilingCapture` present, beams kept as
+    `capturedObjects`;
   - template, capture and copy paths carry members.
 - **C6, engine:**
+  - a recessed spot over a member outline → `recess-member`; LV's SLOPE refusal is untouched;
   - duct `gap` (bottom = `surface − drop`, height `drop − gap`; a gap changes the body, not the bottom), the 5 cm minimum and the
     ROUND diameter rule;
   - the CV3 run test: a beam over one module lowers the whole upper line;
@@ -1106,7 +1160,7 @@ parallel; C7 follows C6; C8 waits for detector C1; C9 can start after C2 (assets
 |---|---|---|---|
 | Q1 | Ceiling system per design; members, slopes and the scan capture per room? | Yes (§2.1) | coordinator |
 | Q2 | Room height = grid face; plenum default 15 cm; no lowering of the grid below beams in v1? | Yes: v1 only warns (`CEILING_MEMBER_BELOW_SYSTEM`) | owner |
-| Q3 | LV-5e engine to main: separate PR or wait for P3? | Separate small PR with `ceilingFaces` and `minCeilingOverFootprint`, coordinated with the P3 / level-capture window (`renoda-roomplan-27` / roomplan-kot-plan); that coordination is a prerequisite of C0 | coordinator |
+| Q3 | LV-5e engine to main: separate PR or wait for P3? | Separate small PR with `ceilingFaces` and `minCeilingOverFootprint`, coordinated with the LV window (roomplan-kot-plan, owner of `ceilingSurface.ts`; agreed rev 4) (`renoda-roomplan-27` / roomplan-kot-plan); that coordination is a prerequisite of C0 | coordinator |
 | Q4 | Lay-in panels tied to `RECESS_ENABLED`? | No: new flag `CEILING_SYSTEMS_ENABLED`, independent; round recessed spots stay on `RECESS_ENABLED` | coordinator |
 | Q5 | New leaf and products? | `yuksek-tavan-armaturu` is owned by CV2-22 (`wt-22`), only referenced here. Grid tile, slat and baffle products under `tavan-kaplama` as C9 (Blender procedural or CC0, licences recorded): yes | coordinator |
 | Q6 | Colour when EXPOSED is proposed? | Keep the current colour; quick option "Siyah (RAL 9005)" in the picker; never automatic black | owner |
@@ -1115,31 +1169,67 @@ The ceiling-type enum names are frozen (§6). Rev 2, coordinator via the detecto
 §6; `stretch_membrane` and `wood_panel` are finishes (FLAT + `finishHint`), not geometry; `beamed` is FLAT + BEAM
 members; `abstain` gives no proposal. C9 adds gergi tavan (gloss/matte) and ahşap lambri finishes.
 
-## 10. ADR-23-1: main-native ceiling surface before the P3 merge (rev 3)
+## 10. ADR-23-1: main-native ceiling surface before the P3 branch merge (rev 4, agreed with the LV window)
 
 - **Context.**
   - Members need the exact footprint minimum.
-  - LV-5e's `ceilingSurface.ts` exists only on `feature/p3-0-home-model`.
-  - The P3 merge date is not fixed.
-- **Decision (coordinator, option A).** C0 adds `packages/scene-engine/src/ceilingSurface.ts` to main:
-  - **exported names and signatures** identical to P3's: `CeilingFace`, `ceilingFaces(room)`,
-    `minCeilingOverFootprint(room, corners)`, with `faceHeightAt`/`minFaceHeightAt` as needed;
-  - plus CV2-23's `obstructionFaces(room)` and `ceilingSurfaceFaces(room)`;
-  - faces from main's rectangle areas, the frame and (from C6) members; **no transitions** and no `CeilingTransition`
-    schema;
-  - `ceilingFaces` is mesh-only, as on P3. Heights read `ceilingSurfaceFaces`.
-- **Merge resolution rule** (to be agreed with the P3 / level-capture window before C0):
-  1. On the P3 merge, P3's `ceilingSurface.ts`, `ceilingAreas.ts` and the transition schema win **whole**.
-  2. CV2-23 re-adds `obstructionFaces`, `ceilingSurfaceFaces` and the `ceilingMembers` memo key as **one hunk**.
-  3. P3's `ceilingElevationAt` / `minCeilingOverFootprint` switch from `ceilingFaces` to `ceilingSurfaceFaces`
-     (two lines).
-  4. Main's reader switches (§3.1 table) are kept. Where P3 changed the same reader, P3's line wins if it already
-     uses the footprint minimum.
-  5. The grandfathering baseline stays (P3 has none). It also covers P3's behaviour changes.
+  - The ceiling surface (`packages/scene-engine/src/ceilingSurface.ts`) is **owned by the LV window**
+    (roomplan-kot-plan, LV-5e m1b 1cab91e8). It exists only on `feature/p3-0-home-model`, whose merge date is not
+    fixed.
+- **Decision (coordinator, option A; LV window agreed 2026-11-10).** C0 adds a main-native `ceilingSurface.ts`.
+  - **It mirrors exactly** (binding):
+    ```ts
+    type CeilingRoomLike = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas'> &
+      Partial<Pick<RoomDocument, 'ceilingFrame'>>;
+    interface CeilingFace { outline: Vec2[] /* CCW */; y: number[]; source: 'AREA' | 'FRAME'; areaId?: string;
+                            kind: 'FLAT' | 'SLOPE'; wholeRoom?: boolean }
+    ceilingFaces(room: CeilingRoomLike): CeilingFace[]
+    faceHeightAt(face: CeilingFace, x: number, z: number): number
+    faceContains(face: CeilingFace, x: number, z: number): boolean
+    minFaceHeightAt(faces: readonly CeilingFace[], x: number, z: number): number | undefined
+    interface FaceClip { … as LV … }
+    clipFacesToFootprint(faces: readonly CeilingFace[], corners: readonly Vec2[]): FaceClip[]
+    minCeilingOverFootprint(room: CeilingRoomLike, corners: readonly Vec2[]): number
+    ```
+  - **CV2-23 additions:**
+    - `source` gains `'MEMBER'` and an optional `memberId`, so members share one face type;
+    - `obstructionFaces(room)` and `ceilingSurfaceFaces(room)`.
+  - **Faces** come from main's rectangle areas, the frame (including the `wholeRoom` face of a frame with no open
+    centre: a height fact only, no ring drawn) and, from C6, members. There are **no transitions** and no
+    `CeilingTransition` schema.
+  - `ceilingFaces` is mesh-only. Heights read `ceilingSurfaceFaces`.
+  - **`ceilingElevationAt` stays in `ceilingAreas.ts`** and takes the minimum over the faces containing the point.
+  - **Caches:**
+    - `ceilingFaces` is memoised per room object by field identity of `floorPolygon`, `ceilingAreas`, `ceilingFrame`
+      and `ceilingHeight`;
+    - members use a separate cache for `ceilingSurfaceFaces`.
+  - **Readers:** `validation.ts`, `mountRules.ts` and `wallReproject.ts` use `minCeilingOverFootprint` with LV's call
+    shape. Web uses LV's `lowestCeilingOverItem.ts`.
+  - **Recess:** member outlines are added as refusals in `recessCeiling.ts` next to LV's SLOPE refusal (0bdc600f).
+    `planeKeyAt` is not restructured.
+- **Constraints (LV binding, also in C1):**
+  1. Main never adds fields to `CeilingAreaSchema`, `CeilingFrameSchema` or `AreaBaseSchema`.
+  2. Any `RoomDocument` / `ceilingAreas` schema change on main keeps LV's `transition`/`split` fields in mind, and
+     roomplan-kot-plan is told first.
+  3. `ceilingMembers` is optional with a migration-chain-safe default: **absent = none**, no zod default, no backfill.
+  4. The `ceilingMembers` stale-client guard compares against the stored value rounded to the centimetre, like
+     `keepStoredCeilingTransitions`.
+- **Merge resolution rule** (agreed):
+  1. On the P3 branch merge, LV's `ceilingSurface.ts`, `ceilingAreas.ts` and the transition schema win **whole**.
+  2. CV2-23 re-adds `'MEMBER'`/`memberId`, `obstructionFaces`, `ceilingSurfaceFaces` and the member cache as **one
+     hunk**.
+  3. `ceilingElevationAt` (in `ceilingAreas.ts`) switching to `ceilingSurfaceFaces` is a **one-line hunk**; the same
+     applies to `minCeilingOverFootprint`.
+  4. Main's reader switches use LV's call shape, so LV's lines win without conflict.
+  5. The design-save grandfathering baseline stays (LV has none). It also covers LV's two behaviour changes.
+- **Out of scope.**
+  - Hanging walls stay out of the v1 height surface (agreed).
+  - Gables: no design now. The LV window prefers N areas (LV-5b open decision 3b, needs the owner) over a GABLE kind;
+    this is revisited with them when C7 starts.
 - **Consequences.**
-  - Every slope feature waits for the P3 merge: C7, the SLOPED card action and slope-following members.
-  - The P3 window is told before C0 lands.
-  - A test in C0 asserts the exported names and signatures (a type-level test), so a drift is caught at merge.
+  - Every slope feature waits for the P3 branch merge: C7, the SLOPED card action and slope-following members.
+  - C0 acceptance includes sending the `ceilingSurface.ts` diff to roomplan-kot-plan for a signature check before it
+    lands. A type-level test pins the signatures.
 
 ## 11. Rev 3 index of the architect review's required items
 
@@ -1162,9 +1252,35 @@ members; `abstain` gives no proposal. C9 adds gergi tavan (gloss/matte) and ahş
 | 15 CV2-21 rails, registry merge order | §3.10 |
 | 16 CV3 runs under a beam | §3.1, tests C6 |
 | 17 hanging walls out of v1 heights | §1.5, §2.3, §3.1 |
-| 18 C7 after the P3 merge + a single gable kind | §8 C7, §10 |
+| 18 C7 after the P3 branch merge; gable shape revisited with the LV window (rev 4: no GABLE kind now) | §8 C7, §10 |
 | 19 per-tier caps, baked fallback, large room | §4.1 |
 | 20 platform keys in C2/C4 | §4.3, §8 |
 | 21 test additions | §8 "Rev 3 test additions" |
 | optional (taken) | members in dollhouse/top views (§5.3), two-saves UX (§5.3), touch T-bars as UV texture and own material instance (§4.1) |
+
+## 12. Rev 4 changes
+
+**LV window (roomplan-kot-plan) binding points, all folded into §10, §3.1, §3.4 and C0/C1:**
+1. Exact mirror of the exports, plus a `'MEMBER'` face source.
+2. `ceilingElevationAt` stays in `ceilingAreas.ts`; the switch is a one-line hunk.
+3. A frame with no open centre is one `wholeRoom` face.
+4. Field-identity memo, with a separate member cache.
+5. Readers aligned with LV's, including `lowestCeilingOverItem.ts`.
+6. Member refusals sit next to the SLOPE refusal; `planeKeyAt` is unchanged.
+7. No fields on the area or frame schemas; the members stale guard rounds to the cm; members are optional with
+   absent = none.
+8. Gable deferred: the LV window prefers N areas, which needs the owner.
+9. Hanging walls stay out; the grandfathering covers LV's behaviour changes.
+- Plus: C0 acceptance sends the diff to roomplan-kot-plan for a signature check.
+
+**Architect re-review, 4 remaining items:**
+1. Grandfathering on design save only, with its exact definition. The room PATCH has none, because
+   `newCeilingOffenders` already reports only new or worse offences. C0 no longer has an API scope.
+2. A flag-off capture never writes `ceilingMembers`; beams stay `capturedObjects`; `ceilingCapture` is still stored;
+   an API e2e covers it.
+3. `systemBeforeGridEdit` in the store for realign; the nearest-snap fallback when it is absent; Δ = 0 for a 90° turn
+   of a square module.
+4. Stale text fixed: the C0 fixtures, and COFFERED now reads its allowance from `mountAllowance`.
+- Optional, taken: the refusal list links to each design; 61-H uses `ceilingSystemOf(scene, flags)` through
+  `mountAllowance`.
 
