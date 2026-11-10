@@ -444,6 +444,11 @@ enum RoomType {
   OUTDOOR
   OFFICE
   RETAIL
+  HOSPITALITY
+  GYM
+  CLINIC
+  SCHOOL
+  WAREHOUSE
 }
 
 model Category {

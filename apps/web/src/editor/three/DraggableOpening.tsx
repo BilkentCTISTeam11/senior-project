@@ -1,6 +1,6 @@
 import { Edges } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Raycaster } from 'three';
 import { clampOpeningOffset, type WallSegment } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
@@ -8,6 +8,7 @@ import { type ResolvedOpeningFinish } from '../openings';
 import { useEditorStore } from '../editor.store';
 import { OpeningMesh } from './OpeningMesh';
 import { alongWallPlane } from './wallDrag';
+import { isMultiTouchGesture } from './touchGesture';
 
 const DRAFT_OUTLINE_COLOR = '#10b981'; // emerald-500 — "placing", distinct from selection (red) and hover (yellow)
 
@@ -33,7 +34,8 @@ export function DraggableOpening({
 }) {
   const { camera, gl } = useThree();
   const raycaster = useMemo(() => new Raycaster(), []);
-  const dragging = useRef(false);
+  /** The finger or mouse that is dragging this draft, with where the draft stood when it was grabbed. */
+  const dragging = useRef<{ pointerId: number; target: Element; startOffset: number | undefined; touch: boolean } | null>(null);
   const moveOpeningDraft = useEditorStore((s) => s.moveOpeningDraft);
   const setDragging = useEditorStore((s) => s.setDragging);
 
@@ -49,10 +51,27 @@ export function DraggableOpening({
     moveOpeningDraft(clampOpeningOffset(along, wall.length, opening.width));
   };
 
+  // Task 65 (B3, B5): the drag can be ended from outside (a second finger cancels it through the store): a touch drag's
+  // draft goes back to where it was grabbed, and the pointer is let go.
+  const moveDraft = useEditorStore((s) => s.moveOpeningDraft);
+  useEffect(
+    () =>
+      useEditorStore.subscribe((store) => {
+        const drag = dragging.current;
+        if (!drag || (store.dragging && store.dragPointerId === drag.pointerId)) return;
+        dragging.current = null;
+        drag.target.releasePointerCapture?.(drag.pointerId);
+        if (drag.touch && drag.startOffset !== undefined) moveDraft(drag.startOffset);
+      }),
+    [moveDraft],
+  );
+
   const finish3 = (e: ThreeEvent<PointerEvent>) => {
     if (!dragging.current) return;
-    dragging.current = false;
-    setDragging(false);
+    // Only the pointer that grabbed the draft lets it go (another finger's lift is not this drag's end).
+    if (dragging.current.pointerId !== e.pointerId) return;
+    dragging.current = null;
+    setDragging(false, e.pointerId);
     (e.target as Element).releasePointerCapture?.(e.pointerId);
   };
 
@@ -66,15 +85,19 @@ export function DraggableOpening({
         if (useEditorStore.getState().surfacePick) return;
         if (useEditorStore.getState().readOnly || e.button !== 0) return;
         e.stopPropagation();
-        dragging.current = true;
-        setDragging(true);
+        // A second finger (a pinch) never grabs the draft.
+        if (e.pointerType === 'touch' && isMultiTouchGesture()) return;
+        const store = useEditorStore.getState();
+        const startOffset = store.room?.openings.find((o) => o.id === store.draftOpeningId)?.offset;
+        dragging.current = { pointerId: e.pointerId, target: e.target as Element, startOffset, touch: e.pointerType === 'touch' };
+        setDragging(true, e.pointerId);
         (e.target as Element).setPointerCapture?.(e.pointerId);
         applyRay(e.clientX, e.clientY);
       }}
       onPointerMove={(e: ThreeEvent<PointerEvent>) => {
-        if (!dragging.current) return;
+        if (!dragging.current || dragging.current.pointerId !== e.pointerId) return;
         if (!useEditorStore.getState().dragging) {
-          dragging.current = false;
+          dragging.current = null;
           return;
         }
         e.stopPropagation();
@@ -82,7 +105,7 @@ export function DraggableOpening({
       }}
       onPointerUp={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
-        if (dragging.current) applyRay(e.clientX, e.clientY);
+        if (dragging.current?.pointerId === e.pointerId) applyRay(e.clientX, e.clientY);
         finish3(e);
       }}
       onPointerCancel={(e: ThreeEvent<PointerEvent>) => finish3(e)}

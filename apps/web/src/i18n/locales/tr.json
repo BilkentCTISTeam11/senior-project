@@ -4475,6 +4475,25 @@
       "announce_other": "{{count}} yeni sorun: {{list}}",
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
+    },
+    "guests": {
+      "title": "Üzerindekiler",
+      "button": "Üzerindekiler",
+      "buttonCount_one": "Üzerindekiler, {{count}} ürün",
+      "buttonCount_other": "Üzerindekiler, {{count}} ürün",
+      "onHost": "{{name}} üzerinde",
+      "empty": "Üzerinde henüz ürün yok.",
+      "add": "Üstüne ekle",
+      "select": "{{name}} ürününü seç",
+      "replaceRow": "{{name}} ürününü değiştir",
+      "removeRow": "{{name}} ürününü kaldır",
+      "carrier": "Taşıyıcı",
+      "carrierOf": "Taşıyıcı: {{name}}",
+      "justAdded": "Yeni eklendi",
+      "noSpot": "Bu ürünün üstünde yeni ürün için boş yer yok. Önce biraz yer aç.",
+      "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
+      "notFound": "Seçili ürün artık tasarımda değil.",
+      "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
     }
   },
   "messages": {
@@ -5768,7 +5787,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "reviews": {
     "title": {
