@@ -1,6 +1,6 @@
 # CV2-22 — Catalogue categories for the detector expansion (65 -> 100 classes): Ticari Mekan, Müzik, bedding leaves and the capture-key work
 
-Status: SPEC rev 3 (2026-11-10). Rev 1 + architect review (12 required items, optional items) + re-review (N1-N5) + M9 additions (`M9-1e-class-map-step0.md`, commit 6675d074 of
+Status: SPEC rev 3.1 (2026-11-10). Rev 1 + architect review (12 required items, optional items) + re-review (N1-N5) + M9 additions (`M9-1e-class-map-step0.md`, commit 6675d074 of
 `renoda-m9`) + the CV2-24 bedding leaves folded in; resolution table in section 13. Docs only. Base `origin/main` c4bd444f.
 ClickUp: z8tj1hpghk (one tree for everything). Pattern: `CV2-16a-taxonomy.md` (W0a/W0b split, frozen JSON, generator, overlays, gating).
 Inputs: `DETECTOR-CLASSES-03-expansion-plan.md` (keyif-detector-folds), `CV2-02-category-tree.md`, `CV2-24-bedding-guests.md` (wt-24, owner-approved),
@@ -170,7 +170,7 @@ Header "Generated ... Do not edit.", `SET LOCAL lock_timeout = '10s';`.
 
 ### 4.5 Coordination with CV2-24 (bedding)
 CV2-24 owns `catalog_soft_host_v2` (its own generator, frozen file, migration, seed merge): it widens the soft-host guests of `yatak`, `cocuk-karyolasi`, sofas and armchairs to include the four bedding leaves, with the
-fraction unchanged. It deploys **after W0b** (the leaves must exist; its preflight skips missing leaves with a NOTICE, per the soft-host precedent) and its timestamp sorts after M3. The W0b script's pinned migration
+fraction unchanged. It deploys **after W0b** (the leaves must exist; its generator and migration fail closed with `RAISE EXCEPTION` when a guest leaf is missing, like `catalog_kirlent_leaf`; no NOTICE-and-skip) and its timestamp sorts after M3. The W0b script's pinned migration
 set is exactly {M2, M3}; the CV2-24 release has its own set. CV2-24 section 2.2 ("fold into CV2-22") is satisfied by this section; its fallback file is not needed. CV2-24 keeps its importer price defaults and its
 `textiles.throw` mapping is section 6.2 here.
 
