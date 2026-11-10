@@ -14,26 +14,29 @@ export function ItemOutline({
   size,
   selected,
   position,
+  variant = 'primary',
 }: {
   size: { width: number; height: number; depth: number };
   selected: boolean;
+  variant?: 'primary' | 'group';
   position?: [number, number, number];
 }) {
   return (
     <mesh position={position ?? [0, size.height / 2, 0]} raycast={() => null}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshBasicMaterial visible={false} />
-      <ShellEdgesLine selected={selected} />
+      <ShellEdgesLine selected={selected} lineWidth={variant === 'group' ? 1 : undefined} opacity={variant === 'group' ? 0.6 : undefined} />
     </mesh>
   );
 }
 
 /** The outline line itself, drawn from its parent mesh's geometry (drei `Edges`). */
-export function ShellEdgesLine({ selected }: { selected: boolean }) {
+export function ShellEdgesLine({ selected, lineWidth, opacity = 1 }: { selected: boolean; lineWidth?: number; opacity?: number }) {
   return (
     <Edges
       color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-      lineWidth={selected ? 2 : 1.5}
+      lineWidth={lineWidth ?? (selected ? 2 : 1.5)}
+      opacity={opacity}
       renderOrder={20}
       depthTest={false}
       depthWrite={false}

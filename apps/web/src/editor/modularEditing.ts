@@ -44,6 +44,18 @@ export function compositionOfItem(scene: SceneLike | null | undefined, itemId: s
   return comp?.modules.some((m) => m.itemId === itemId) ? comp : null;
 }
 
+/**
+ * MOD-FIX-01 B: the items `compositionOfItem` would place in this group (listed in its `modules` and naming it by
+ * `compositionId`), for the group outline. Empty when no group is selected or the record is missing.
+ */
+export function groupMemberIds(scene: SceneLike | null | undefined, compositionId: string | null): ReadonlySet<string> {
+  const comp = compositionId === null ? undefined : scene?.compositions?.find((c) => c.id === compositionId);
+  if (!scene || !comp) return EMPTY_MEMBERS;
+  const listed = new Set(comp.modules.map((m) => m.itemId));
+  return new Set(scene.items.filter((i) => i.compositionId === comp.id && listed.has(i.id)).map((i) => i.id));
+}
+const EMPTY_MEMBERS: ReadonlySet<string> = new Set();
+
 /** An item that claims a group (even one whose record is missing or does not list it): it is never moved on its own. */
 export const claimsGroup = (item: Pick<PlacedItem, 'compositionId'> | undefined): boolean => item?.compositionId !== undefined;
 

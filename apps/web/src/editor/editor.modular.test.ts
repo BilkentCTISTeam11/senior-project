@@ -3,6 +3,7 @@ import { countedPlacements } from '@keyif/scene-engine';
 import type { Composition, PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { missingSceneCapabilities, SUPPORTED_SCENE_CAPABILITIES } from './editor.api';
 import { loadScene, product, room, sceneOf, state } from './recessTestKit';
+import { groupMemberIds } from './modularEditing';
 import { placeDecision } from './usePlaceProduct';
 
 /**
@@ -68,5 +69,22 @@ describe('capability (MOD-3b §3.1)', () => {
     expect(missingSceneCapabilities({ ...sceneOf([]), compositions: [composition] })).toEqual([]);
     expect(missingSceneCapabilities({ ...sceneOf([floorItem('k0', 1, 1, { compositionId: 'c1' })]) })).toEqual([]);
     expect(missingSceneCapabilities(sceneOf([floorItem('k0', 1, 1)]))).toEqual([]);
+  });
+});
+
+describe('groupMemberIds (MOD-FIX-01 B: the group outline)', () => {
+  it('lists the members the group record names, and nothing without a selected group', () => {
+    expect([...groupMemberIds(sofa(), 'c1')].sort()).toEqual(['k0', 'k1']);
+    expect(groupMemberIds(sofa(), null).size).toBe(0);
+    expect(groupMemberIds(sofa(), 'missing').size).toBe(0);
+    expect(groupMemberIds(null, 'c1').size).toBe(0);
+  });
+
+  it('leaves out an item that only claims the group, and a listed module whose item names another group', () => {
+    const scene = sofa();
+    const claims = { ...scene, items: [...scene.items, floorItem('stray', 1, 1, { compositionId: 'c1' })] };
+    expect(groupMemberIds(claims, 'c1').has('stray')).toBe(false);
+    const moved = { ...scene, items: scene.items.map((i) => (i.id === 'k1' ? { ...i, compositionId: 'c2' } : i)) };
+    expect([...groupMemberIds(moved, 'c1')]).toEqual(['k0']);
   });
 });

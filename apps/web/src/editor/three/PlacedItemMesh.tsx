@@ -110,6 +110,7 @@ interface Props {
   item: PlacedItem;
   product: EditorProduct;
   selected: boolean;
+  groupSelected?: boolean;
   blocked: boolean;
   warned: boolean;
   editable: boolean;
@@ -225,8 +226,12 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
-      {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
-        <ItemOutline size={geometricSize(props.product)} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
+      {(surfaceCandidate || ((props.selected || hovered || props.groupSelected) && props.editable)) && (
+        <ItemOutline
+          size={geometricSize(props.product)}
+          selected={surfaceCandidate ? activeSurfaceHost : props.selected || (!hovered && !!props.groupSelected)}
+          variant={!surfaceCandidate && !props.selected && !hovered && props.groupSelected ? 'group' : 'primary'}
+        />
       )}
       {showMeasurements && props.editable && (
         <ItemMeasurement
