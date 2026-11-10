@@ -100,3 +100,66 @@ wrong guess must be cheap to fix: the user always confirms the type.
 - Whether to label upward frames from M01–M60. This needs frame viewing outside the era7 exception.
 - Whether a business-site scan budget can come before C1a training. Without it, `exposed` relies on web
   images and renders.
+
+## 9. Architect review 2026-11-10 (APPROVE WITH CHANGES): binding amendments
+
+These override sections 1–8 where they differ.
+
+1. **Labels.**
+   - The set becomes: `flat`, `stretch_membrane` (barrisol, gloss stretch), `suspended_grid`, `exposed`,
+     `slat_baffle`, `wood_panel`, `coffered`, `beamed`, `vaulted_sloped`.
+   - Write tie-break rules for: exposed vs slat or beamed; flat vs stretch; mixed ceilings, which take the
+     dominant area.
+   - Annotation guide with at least 5 reference images per class. Double-label 10% of the images and report
+     Cohen's kappa.
+   - `unknown` is not a trained class. A reject set (not a ceiling, dark, occluded) is used only for OOD
+     testing.
+2. **Aggregation.**
+   - Calibrate with temperature scaling on validation.
+   - Frame gating: blur, exposure, and pitch at least 50° above horizontal.
+   - At least 5 gated frames from at least 2 positions.
+   - Tune the thresholds on validation, not test. Report the abstention rate against accuracy.
+   - `frames` counts the frames left after gating.
+3. **Data and licence.**
+   - Verify on the server whether OI has an image-level `Ceiling` label. OI will mostly supply `flat`.
+   - Name a real source for each rare class (exposed, coffered, slat_baffle, stretch_membrane): licensed
+     CC0/CC BY photos, commissioned photos, or business-site scans.
+   - **Business-site scans are a blocker for `exposed`.**
+   - Keep a licence manifest per image and an attribution file for CC BY images.
+   - Renders make up at most 30% of any class and never appear in held-out data. Verify the CC0 claims.
+   - Own-scan frames are not used until the owner decides; labellers only.
+4. **Leakage.**
+   - Freeze a hash-based group split (site, Flickr user, scene) before any training.
+   - Run perceptual-hash dedup across the split.
+   - Require a bootstrap CI lower bound ≥ 0.75 on macro-F1, or at least 100 held-out images per rare class.
+   - Add an in-domain test set of at least 20 real upward phone frames per common class.
+5. **Acceptance.** All of these must hold:
+   - macro-F1 ≥ 0.80;
+   - exposed-vs-flat recall ≥ 0.90;
+   - exposed precision ≥ 0.85;
+   - per-class F1 ≥ 0.65;
+   - 5-frame aggregated in-domain accuracy ≥ 0.85;
+   - ECE < 0.10;
+   - an OOD pass-rate check.
+6. **Core ML gate in C1a.**
+   - Convert with coremltools (BSD-3; check transitive licences), fp16, 10 MB or less.
+   - Parity with PyTorch on 200 images: top-1 agreement ≥ 99% and max probability delta < 0.02.
+   - Measure latency on the lowest supported iPhone.
+   - Preprocessing is baked into the model or recorded in `model.json`, and tested.
+   - Choose between 224 and 320 by ablation. MobileNetV3-Large (torchvision) is the default.
+7. **M9 contract.**
+   - Add `schema_version`, the full ordered `labels`, `unknown_reason` (`low_confidence`, `margin` or
+     `insufficient_frames`) and the aggregation parameters.
+   - `ceiling_type` may be `unknown` or null.
+   - `probabilities` covers all trained labels.
+   - An unknown label string maps to `unknown` instead of crashing.
+   - The stored type keeps the label and the model version.
+   - Using corrections as a training signal needs consent and a privacy check.
+8. **Code and GPU.**
+   - A separate `ml/ceiling-cls` package. Copy the registry, ledger and `model.json` patterns; do not import
+     detector internals.
+   - Use the GPU only when it is idle, at low priority, with a memory cap. Never preempt detector or SF3D
+     runs.
+9. **Milestone 0 (go/no-go).** Before any training code:
+   - a data audit with class counts per source;
+   - confirmed sources for exposed, coffered, slat_baffle and stretch_membrane.
