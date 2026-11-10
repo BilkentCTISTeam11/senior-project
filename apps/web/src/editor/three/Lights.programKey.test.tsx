@@ -210,7 +210,7 @@ describe('shadow casters follow the identity plan', () => {
       .store.getState()
       .scene.traverse((o) => o instanceof SpotLight && spots.push(o));
     for (const light of spots)
-      if (light.map && light.map.image.width > 1) expect(light.castShadow).toBe(false);
+      if (light.map && (light.map.image as { width: number }).width > 1) expect(light.castShadow).toBe(false);
   });
 });
 

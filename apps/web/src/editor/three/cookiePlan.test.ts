@@ -61,7 +61,7 @@ describe('planCookieElements (CV2-20 20b)', () => {
       { 1: oval(1), 4: wash(4) },
       { 0: oval(0), 1: oval(1), 2: wash(2) },
       { 5: oval(5) },
-    ])
+    ] as Record<number, ResolvedFixtureLight>[])
       expect(shape(planCookieElements(six(overrides), 3))).toEqual(idle);
   });
 
