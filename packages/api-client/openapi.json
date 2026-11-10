@@ -9490,7 +9490,12 @@
           "LAUNDRY",
           "OUTDOOR",
           "OFFICE",
-          "RETAIL"
+          "RETAIL",
+          "HOSPITALITY",
+          "GYM",
+          "CLINIC",
+          "SCHOOL",
+          "WAREHOUSE"
         ],
         "type": "string"
       },
@@ -17880,7 +17885,7 @@
         "operationId": "CategoriesController_tree_v1",
         "parameters": [
           {
-            "description": "CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
+            "description": "CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
             "in": "query",
             "name": "sparse",
             "required": false,
