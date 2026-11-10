@@ -4417,6 +4417,21 @@
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
       "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
+    },
+    "grandTotalValue": "Grand total: {{price}}",
+    "issuesPanel": {
+      "title": "Issues",
+      "errors_one": "{{count}} error",
+      "errors_other": "{{count}} errors",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "errorsHeading": "Errors ({{count}})",
+      "warningsHeading": "Warnings ({{count}})",
+      "empty": "No issues in this design",
+      "announce_one": "New issue: {{list}}",
+      "announce_other": "{{count}} new issues: {{list}}",
+      "openingLabel": "{{type}}, wall {{n}}",
+      "designLabel": "Whole design"
     }
   },
   "messages": {

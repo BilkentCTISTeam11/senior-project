@@ -1,7 +1,7 @@
 /** Task 61 — the validator's room-height issues (TOO_TALL_FOR_ROOM split, headroom, openings above the ceiling). */
 import { describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { validateScene, type ProductDims } from './validation';
+import { roomOpeningsAboveCeiling, validateScene, type ProductDims } from './validation';
 
 const room = (ceilingHeight: number, extra: Partial<RoomDocument> = {}): RoomDocument => ({
   schemaVersion: 1,
@@ -199,6 +199,13 @@ describe('OPENING_ABOVE_CEILING (S3/N2)', () => {
       expect.objectContaining({ severity: 'WARNING', itemIds: [], details: { count: 3, headCm: 230, ceilingCm: 200 } }),
     ]);
     expect(v.ok).toBe(true);
+  });
+
+  it('roomOpeningsAboveCeiling lists exactly the openings the warning counts (task 59 panel entries)', () => {
+    const r = room(2.0, { openings: [door, window, { ...door, id: 'd2', wallIndex: 3 }] });
+    expect(roomOpeningsAboveCeiling(r).map((o) => o.id)).toEqual(['d', 'w', 'd2']);
+    expect(roomOpeningsAboveCeiling(room(2.35, { openings: [door, window] })).map((o) => o.id)).toEqual([]);
+    expect(roomOpeningsAboveCeiling(room(2.2, { openings: [door, window] })).map((o) => o.id)).toEqual(['w']);
   });
 
   it('none for fitting openings, and a ceiling frame does not flag them', () => {
