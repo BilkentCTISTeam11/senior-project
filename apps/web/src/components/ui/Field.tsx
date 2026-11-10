@@ -20,7 +20,7 @@ interface BaseProps {
 export interface FieldProps extends BaseProps, InputHTMLAttributes<HTMLInputElement> {}
 
 const control =
-  'w-full rounded-xl border bg-white px-4 text-[15px] text-ink-950 placeholder:text-ink-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:bg-ink-100';
+  'w-full rounded-xl border bg-white px-4 text-base text-ink-950 placeholder:text-ink-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:bg-ink-100';
 
 /** Figma symbol "Field": 48px outlined input with a visible label above (labels are never placeholder-only). */
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(

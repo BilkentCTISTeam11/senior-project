@@ -166,7 +166,7 @@ export function SearchBar({ initial = '', autoFocus, className, size = 'md' }: P
         aria-activedescendant={showDropdown && activeId ? optionId(activeId) : undefined}
         className={cn(
           'w-full border border-ink-200 bg-ink-50 pl-10 pr-4 text-ink-950 placeholder:text-ink-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
-          size === 'sm' ? 'h-10 rounded-lg text-sm' : 'h-12 rounded-xl bg-white text-[15px]',
+          size === 'sm' ? 'h-10 rounded-lg text-sm' : 'h-12 rounded-xl bg-white text-base',
         )}
       />
       {showDropdown && (

@@ -58,6 +58,56 @@ body {
   @apply bg-ink-50 text-ink-950 antialiased;
 }
 
+/*
+ * Phone touch (TOUCH-01). `manipulation` keeps pan and two-finger pinch but removes double-tap zoom on every screen; the
+ * viewport meta stays zoomable so catalogue and product pages keep pinch zoom (owner decision 2026-10-28). The property is
+ * not inherited, and a nested scroll container or sheet is its own touch-action region, so it is set on every element
+ * (not only html/body/#root). Base layer: `touch-none` and other utilities, inline styles and the editor's own lock
+ * (`html[data-editor-lock]`) still win.
+ */
+@layer base {
+  * {
+    touch-action: manipulation;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Controls only: long-press on content links and images keeps the system menu. */
+  button,
+  [role='button'] {
+    -webkit-touch-callout: none;
+  }
+}
+
+/*
+ * iOS Safari zooms the page when a text field below 16px gets focus. Unlayered on purpose: it must beat Tailwind's
+ * layered `text-sm`/`text-[13px]` utilities without `!important`. Every text field on a touch screen is set to exactly 16px
+ * (`max(16px, 1rem)`, rem so a parent's size never matters), which also shrinks a larger field such as `text-2xl`; add
+ * `data-keep-font` to a field that must keep a larger size of its own (it must then be 16px or more itself). Buttons, hidden, checkbox, radio,
+ * range, file and colour inputs are skipped. Specificity (0,1,1) stays below `html[data-editor-lock] *` (PR #104).
+ */
+@media (pointer: coarse) {
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='file'],
+    [type='color'],
+    [type='submit'],
+    [type='button'],
+    [type='reset'],
+    [type='image'],
+    [type='hidden'],
+    [data-keep-font]
+  ),
+  textarea:not([data-keep-font]),
+  select:not([data-keep-font]) {
+    font-size: max(16px, 1rem);
+  }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -97,17 +147,5 @@ body {
   html[data-editor-lock] [contenteditable]:not([contenteditable='false']) {
     -webkit-user-select: text;
     user-select: text;
-  }
-}
-
-/*
- * iOS zooms the page when a field under 16 px gets focus. Unlayered, so it beats the `text-xs` / `text-[15px]`
- * utilities; coarse pointers only, so desktop density does not change. No field in the editor is larger than 16 px.
- */
-@media (pointer: coarse) {
-  html[data-editor-lock] input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
-  html[data-editor-lock] textarea,
-  html[data-editor-lock] select {
-    font-size: max(16px, 1em);
   }
 }
