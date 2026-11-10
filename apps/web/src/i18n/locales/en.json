@@ -6102,7 +6102,7 @@
       "reloaded": "The plan was changed elsewhere; the latest version is loaded. Your adjustments are kept.",
       "reloadedDropped_one": "The plan was changed elsewhere; the latest version is loaded. {{count}} room's adjustment was dropped because that room also changed elsewhere.",
       "reloadedDropped_other": "The plan was changed elsewhere; the latest version is loaded. {{count}} rooms' adjustments were dropped because those rooms also changed elsewhere.",
-      "hint": "Tap and drag a room. Arrow keys move it 1 cm (Shift: 5 cm); [ and ] turn it 1°; Ctrl+Z undoes.",
+      "hint": "Tap and drag a room (hold Alt to pause snapping, Esc to cancel the drag). Arrow keys move it 1 cm (Shift: 5 cm); [ and ] or R and Shift+R turn it 1°; Ctrl+Z or Cmd+Z undoes.",
       "selectedLabel": "Selected room: {{name}}",
       "errors": {
         "stairOverlap": "This placement makes a stair overlap another stair; move the room a little.",

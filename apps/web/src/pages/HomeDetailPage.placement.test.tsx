@@ -44,7 +44,7 @@ async function render() {
   const root = createRoot(element);
   await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>); });
   await act(async () => { [...element.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent === 'homes.dollhouse.tabPlan')?.click(); });
-  return { element, done: () => { act(() => root.unmount()); element.remove(); } };
+  return { element, router, done: () => { act(() => root.unmount()); element.remove(); } };
 }
 const q = (el: Element, id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
@@ -79,5 +79,22 @@ it('with unsaved changes, leaving the Plan tab asks first; keeping the edit stay
   await click(element.ownerDocument.querySelector('[data-testid="placement-dialog-confirm"]'));
   expect(q(element, 'home-placement')).toBeNull();
   expect(q(element, 'dollhouse')).not.toBeNull();
+  done();
+});
+
+it('with unsaved changes, in-app navigation away (a link, Back) asks first; keeping the edit stays on the page', async () => {
+  const { element, router, done } = await render();
+  await click(q(element, 'home-placement-toggle'));
+  await click(element.querySelector('[data-space-id="s-b"]'));
+  await act(async () => { element.querySelector('[data-space-id="s-b"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); });
+  await act(async () => { void router.navigate('/rooms'); });
+  expect(router.state.location.pathname).toBe('/homes/h1');
+  expect(element.ownerDocument.querySelector('[data-testid="placement-dialog"]')).not.toBeNull();
+  await click(element.ownerDocument.querySelector('[data-testid="placement-dialog-cancel"]'));
+  expect(q(element, 'home-placement')).not.toBeNull();
+  expect((q(element, 'placement-save') as HTMLButtonElement).disabled).toBe(false);
+  await act(async () => { void router.navigate('/rooms'); });
+  await click(element.ownerDocument.querySelector('[data-testid="placement-dialog-confirm"]'));
+  expect(router.state.location.pathname).toBe('/rooms');
   done();
 });

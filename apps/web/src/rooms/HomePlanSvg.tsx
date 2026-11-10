@@ -215,7 +215,8 @@ export function planPointFromClient(
 
 /** P3-3d: one pointer event of a room gesture in layout mode (`point` = the RAW pointer position in home metres). */
 export interface PlacementGesture {
-  phase: 'start' | 'move' | 'end';
+  /** 'cancel': the gesture was aborted (Escape, pointercancel); the room goes back to where it was at 'start'. */
+  phase: 'start' | 'move' | 'end' | 'cancel';
   spaceId: string;
   point: Vec2;
   /** Alt held: snapping is suspended. */
@@ -243,6 +244,8 @@ export interface PlacementLayer {
   snapLines: readonly PlacementSnapLine[];
   /** Wall segments (home frame) of crossing pairs, drawn red. */
   crossings: readonly (readonly [Vec2, Vec2])[];
+  /** While a room is dragged: the red walls of THAT room, computed at pose `from`; they ride the drag transform like the room does. */
+  movingCrossings?: { segments: readonly (readonly [Vec2, Vec2])[]; from: PlacementPose } | null;
   doorChips: readonly PlacementDoorChip[];
   /** Outlines of the neighbouring level, drawn faint. */
   ghost: readonly (readonly Vec2[])[];
@@ -321,6 +324,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const [moveDragging, setMoveDragging] = useState(false);
   const onGestureRef = useRef(placement?.onGesture);
   useEffect(() => { onGestureRef.current = placement?.onGesture; });
+  const cancelRoomMoveRef = useRef<() => void>(() => {});
   const onStairDragRef = useRef(onStairDrag);
   useEffect(() => { onStairDragRef.current = onStairDrag; });
   useEffect(() => () => {
@@ -427,6 +431,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
 
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
+    // A second finger or button while a room or stair is held does not start anything else.
+    if (moveDrag.current || stairDrag.current) return;
     if (placement) {
       const p = stairPoint(event);
       const rect = svgRef.current?.getBoundingClientRect();
@@ -463,6 +469,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
     const md = moveDrag.current;
     if (md) {
+      if (event.pointerId !== md.pointerId) return;
       if (event.buttons === 0) {
         endRoomMove(event);
         return;
@@ -530,8 +537,39 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     const unit = rect && rect.width > 0 ? W / rect.width : 1;
     setCamera((c) => clampCamera({ ...c, x: d.camX + dx * unit, y: d.camY + dy * unit }));
   };
+  /** Aborts a room gesture: nothing is committed, the caller puts the room back where it was at 'start'. */
+  const cancelRoomMove = () => {
+    const md = moveDrag.current;
+    if (!md) return;
+    if (md.raf !== null) cancelAnimationFrame(md.raf);
+    moveDrag.current = null;
+    setMoveDragging(false);
+    try { svgRef.current?.releasePointerCapture?.(md.pointerId); } catch { /* not captured */ }
+    onGestureRef.current?.({ phase: 'cancel', spaceId: md.spaceId, point: md.last.point, alt: md.last.alt, pxPerMetre: md.last.ppm, moved: md.moved });
+  };
+  useEffect(() => { cancelRoomMoveRef.current = cancelRoomMove; });
+  // Escape aborts a room drag, wherever the focus is.
+  useEffect(() => {
+    if (!layout) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || !moveDrag.current) return;
+      event.preventDefault();
+      cancelRoomMoveRef.current();
+    };
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  }, [layout]);
+  const onPointerCancel = (event: PointerEvent<SVGSVGElement>) => {
+    const md = moveDrag.current;
+    if (md) {
+      if (event.pointerId === md.pointerId) cancelRoomMove();
+      return;
+    }
+    endDrag(event);
+  };
   const endDrag = (event?: PointerEvent<SVGSVGElement>) => {
     if (moveDrag.current) {
+      if (event && event.pointerId !== moveDrag.current.pointerId) return;
       endRoomMove(event);
       return;
     }
@@ -574,6 +612,10 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     const connection = home.connections.find((c) => c.id === linkId);
     return plan.rooms.find((r) => r.spaceId === connection?.spaceAId);
   };
+  const crossingLine = (seg: readonly [Vec2, Vec2], key: string) => {
+    const a = project(seg[0]), b = project(seg[1]);
+    return <line key={key} data-testid="home-plan-crossing" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-danger-600" strokeWidth={4} strokeLinecap="round" />;
+  };
   const changed = camera.scale !== 1 || camera.x !== 0 || camera.y !== 0;
   const btn = 'inline-flex size-9 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-950 hover:bg-ink-100 aria-disabled:text-ink-300 focus-visible:outline-2 focus-visible:outline-emerald-600';
 
@@ -586,13 +628,14 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         aria-label={label}
         aria-describedby={hintId}
         data-testid="home-plan"
+        data-plan-surface
         tabIndex={dragStair || placement ? 0 : undefined}
         style={stairDragging || moveDragging ? { cursor: 'grabbing' } : undefined}
         className="block h-auto w-full touch-none select-none outline-none focus-visible:outline-2 focus-visible:outline-emerald-600"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerCancel={onPointerCancel}
         onPointerLeave={endDrag}
         onClickCapture={(event) => {
           if (suppressClick.current) {
@@ -738,10 +781,12 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
           </g>
           {placement && (
             <g className="pointer-events-none" aria-hidden>
-              {placement.crossings.map((seg, i) => {
-                const a = project(seg[0]), b = project(seg[1]);
-                return <line key={`x${i}`} data-testid="home-plan-crossing" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-danger-600" strokeWidth={4} strokeLinecap="round" />;
-              })}
+              {placement.crossings.map((seg, i) => crossingLine(seg, `x${i}`))}
+              {placement.movingCrossings && placement.movingCrossings.segments.length > 0 && (
+                <g data-testid="home-plan-moving-crossings" transform={moving ? moveMatrix(project, placement.movingCrossings.from, moving.to) : undefined}>
+                  {placement.movingCrossings.segments.map((seg, i) => crossingLine(seg, `m${i}`))}
+                </g>
+              )}
               {placement.snapLines.map((line, i) => {
                 const a = project(line.a), b = project(line.b);
                 return <line key={`s${i}`} data-testid={`home-plan-snap-${line.kind}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="stroke-emerald-500" strokeWidth={2} strokeDasharray="6 4" />;

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LocateFixed, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useBlocker } from 'react-router';
 import {
   createPlacementHistory,
   homePlan,
@@ -36,13 +37,14 @@ import {
   analysePlacement,
   bodiesOf,
   chipsFromStatuses,
-  crossingSegments,
+  crossingParts,
   displayPose,
   doorChips,
   FAR_MOVE_M,
   frozenStripPlan,
   ghostLevelId,
   movedDistance,
+  normaliseRotation,
   notesOf,
   otherOf,
   placementFitExtent,
@@ -62,14 +64,15 @@ import {
 
 const ROTATE_STEP = (1 * Math.PI) / 180;
 const QUARTER = Math.PI / 2;
-const NUDGE_CM = 0.01;
-const NUDGE_SHIFT_CM = 0.05;
+/** One arrow key press moves the room this many metres (1 cm); with Shift, 5 cm. */
+const NUDGE_M = 0.01;
+const NUDGE_SHIFT_M = 0.05;
 const THROTTLE_MS = 120;
 
 type Dialog =
   | { kind: 'discard' }
   | { kind: 'turn'; dir: 1 | -1 }
-  | { kind: 'save'; crossings: number; far: { name: string; metres: number }[] };
+  | { kind: 'save'; crossings: number; far: { id: string; name: string; metres: number }[] };
 
 interface LiveState {
   spaceId: string;
@@ -94,7 +97,12 @@ export function pruneDraft(oldBase: HomeDetail, newBase: HomeDetail, draft: Plac
   return { kept, dropped };
 }
 
-/** A small modal in the page's dialog style; focus starts on the safe (cancel) button. */
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A small modal in the page's dialog style; focus starts on the safe (cancel) button, Tab stays inside, Escape cancels, and closing
+ * puts the focus back where it was when the dialog opened.
+ */
 export function PlacementConfirm({ title, children, confirm, cancel, onConfirm, onCancel, tone = 'primary' }: {
   title: string;
   children?: ReactNode;
@@ -104,19 +112,48 @@ export function PlacementConfirm({ title, children, confirm, cancel, onConfirm, 
   onCancel: () => void;
   tone?: 'primary' | 'danger';
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => { onCancelRef.current = onCancel; });
+  // Read while rendering, before `autoFocus` moves the focus into the dialog.
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
+  useEffect(() => () => {
+    if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+  }, [opener]);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCancelRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !ref.current) return;
+      const nodes = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!ref.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <div
+      ref={ref}
       className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="placement-dialog-title"
       data-testid="placement-dialog"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          onCancel();
-        }
-      }}
     >
       <Card className="w-full max-w-md rounded-[20px] bg-ink-50 p-5 shadow-xl">
         <h2 id="placement-dialog-title" className="text-[17px] font-semibold">{title}</h2>
@@ -165,8 +202,9 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     setSeen(home);
     if (seen.updatedAt !== home.updatedAt) {
       const { kept, dropped } = pruneDraft(seen, home, history.present);
+      // The history base is always the new home (it decides which poses count as unchanged), draft or not.
+      setHistory(createPlacementHistory(kept, home.spaces));
       if (Object.keys(history.present).length > 0) {
-        setHistory(createPlacementHistory(kept, home.spaces));
         setNotice(dropped > 0 ? t('homes.placement.reloadedDropped', { count: dropped }) : t('homes.placement.reloaded'));
         setError(null);
       }
@@ -177,9 +215,12 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   const drawn = useMemo(() => analysePlacement(home, draft), [home, draft]);
   const drawnPlan = useMemo(() => frozenStripPlan(basePlan, homePlan(drawn.home, levelId)), [basePlan, drawn.home, levelId]);
   const analysis = useMemo(() => (throttled ? analysePlacement(home, throttled) : drawn), [home, throttled, drawn]);
-  const fitExtent = useMemo(() => placementFitExtent(basePlan, viewAngle) ?? undefined, [basePlan, viewAngle]);
+  // The frozen base extent plus the draft poses: it only grows, so a dragged room cannot leave the view for good.
+  const fitExtent = useMemo(() => placementFitExtent(basePlan, viewAngle, 0.5, drawnPlan) ?? undefined, [basePlan, drawnPlan, viewAngle]);
   const moved = useMemo(() => placementMoved(home.spaces, draft), [home.spaces, draft]);
   const dirty = moved.length > 0;
+  // In-app navigation away from the page with an unsaved layout asks first (a reload or tab close is guarded below).
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onDirtyChange?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -222,7 +263,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     const n = nudgeFor(dir, 'plan', null, step, viewAngle);
     applyTo(selectedSpaceId, (pose) => translatePose(pose, n.dx, n.dz), true);
   };
-  const undo = () => { if (!busy) setHistory((h) => placementUndo(h)); };
+  const undo = () => { if (!busy && !gesture.current) setHistory((h) => placementUndo(h)); };
 
   // ---- gestures ----------------------------------------------------------------------------------------------------
   const scheduleAnalysis = (d: PlacementDraft) => {
@@ -258,6 +299,15 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     return { space, result };
   };
   const onGesture = (e: PlacementGesture) => {
+    if (e.phase === 'cancel') {
+      // Escape or a cancelled pointer: the room stays where the gesture found it, nothing is committed.
+      if (gesture.current?.spaceId === e.spaceId) {
+        gesture.current = null;
+        stopAnalysis();
+        setLive(null);
+      }
+      return;
+    }
     if (busy) return;
     if (e.phase === 'start') {
       const space = home.spaces.find((s) => s.id === e.spaceId);
@@ -319,7 +369,10 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     () => (ghostId ? homePlan(drawn.home, ghostId).rooms.filter((r) => r.placed && r.polygon.length >= 3).map((r) => r.polygon) : []),
     [drawn.home, ghostId],
   );
-  const crossings = useMemo(() => crossingSegments(analysis.home, analysis.shared, levelId), [analysis, levelId]);
+  const movingId = live ? live.spaceId : null;
+  const crossingSet = useMemo(() => crossingParts(analysis.home, analysis.shared, levelId, movingId), [analysis, levelId, movingId]);
+  // The (throttled) analysis is a few frames behind the pointer: the walls of the dragged room ride its transform.
+  const movingCrossings = crossingSet.movingPose ? { segments: crossingSet.moving, from: crossingSet.movingPose } : null;
   const movingLayer = live && live.moved
     ? {
         spaceId: live.spaceId,
@@ -353,7 +406,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     moved
       .filter((m) => m.wasPlaced)
       .map((m) => ({ m, space: home.spaces.find((s) => s.id === m.spaceId)! }))
-      .map(({ m, space }) => ({ name: roomName(m.spaceId), metres: movedDistance(m.from, m.to, space.room.floorPolygon) }))
+      .map(({ m, space }) => ({ id: m.spaceId, name: roomName(m.spaceId), metres: movedDistance(m.from, m.to, space.room.floorPolygon) }))
       .filter((f) => f.metres > FAR_MOVE_M);
   const doSave = async () => {
     setDialog(null);
@@ -362,7 +415,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     try {
       const response = await savePlacements(home.id, {
         baseUpdatedAt: home.updatedAt,
-        spaces: moved.map((m) => ({ id: m.spaceId, x: m.to.x, z: m.to.z, rotationY: m.to.rotationY })),
+        spaces: moved.map((m) => ({ id: m.spaceId, x: m.to.x, z: m.to.z, rotationY: normaliseRotation(m.to.rotationY) })),
       });
       queryClient.setQueryData(homeKey(home.id), response);
       void queryClient.invalidateQueries({ queryKey: homesListKey });
@@ -395,10 +448,11 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   };
 
   // ---- keys --------------------------------------------------------------------------------------------------------
-  const dialogOpen = dialog !== null;
+  const dialogOpen = dialog !== null || blocker.state === 'blocked';
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (dialogOpen || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+      // Not while a dialog is open or a room is being dragged (the history must not move under the gesture).
+      if (dialogOpen || gesture.current || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       event.preventDefault();
@@ -408,20 +462,27 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     return () => document.removeEventListener('keydown', onKey);
   }, [dialogOpen, busy]);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (dialogOpen || busy || !selectedSpaceId) return;
-    const tag = (event.target as HTMLElement).tagName;
+    if (dialogOpen || busy || gesture.current || !selectedSpaceId) return;
+    const target = event.target as HTMLElement;
+    const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    // The brackets are checked before the modifier guard: on a Turkish keyboard they are typed with AltGr.
-    if (event.key === '[' || event.key === ']') {
+    // The brackets are checked before the modifier guard: on a Turkish keyboard they are typed with AltGr (Ctrl+Alt). Cmd+[ is "back".
+    if ((event.key === '[' || event.key === ']') && !event.metaKey) {
       event.preventDefault();
       rotateSelected(event.key === '[' ? ROTATE_STEP : -ROTATE_STEP, true);
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key.toLowerCase() === 'r') {
+      event.preventDefault();
+      rotateSelected(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP, true);
+      return;
+    }
     const dir = event.key === 'ArrowLeft' ? 'left' : event.key === 'ArrowRight' ? 'right' : event.key === 'ArrowUp' ? 'up' : event.key === 'ArrowDown' ? 'down' : null;
-    if (!dir) return;
+    // The arrows nudge only from the plan (or a room on it): on the toolbar, the chips and the buttons they keep their own meaning.
+    if (!dir || !target.closest('[data-plan-surface]')) return;
     event.preventDefault();
-    nudgeSelected(dir, event.shiftKey ? NUDGE_SHIFT_CM : NUDGE_CM);
+    nudgeSelected(dir, event.shiftKey ? NUDGE_SHIFT_M : NUDGE_M);
   };
 
   const tool = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:text-ink-300';
@@ -434,12 +495,12 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         <p data-testid="placement-after-note" className="text-xs text-ink-500">{t('homes.placement.afterNote')}</p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t('homes.placement.toolbar')}>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('homes.placement.toolbar')}>
         <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700">
           <input type="checkbox" role="switch" data-testid="placement-snap" checked={snapOn} className="size-4" onChange={(e) => setSnapOn(e.target.checked)} />
           {t('homes.placement.snap')}
         </label>
-        <button type="button" className={tool} data-testid="placement-undo" disabled={!placementCanUndo(history) || busy} onClick={undo}><Undo2 className="size-4" aria-hidden />{t('homes.placement.undo')}</button>
+        <button type="button" className={tool} data-testid="placement-undo" disabled={!placementCanUndo(history) || busy || live !== null} onClick={undo}><Undo2 className="size-4" aria-hidden />{t('homes.placement.undo')}</button>
         <button type="button" className={tool} data-testid="placement-rotate-left" disabled={!selectedSpace || busy} aria-label={t('homes.placement.rotateLeft')} title="[" onClick={() => rotateSelected(ROTATE_STEP, true)}><RotateCcw className="size-4" aria-hidden />1°</button>
         <button type="button" className={tool} data-testid="placement-rotate-right" disabled={!selectedSpace || busy} aria-label={t('homes.placement.rotateRight')} title="]" onClick={() => rotateSelected(-ROTATE_STEP, true)}><RotateCw className="size-4" aria-hidden />1°</button>
         <button type="button" className={tool} data-testid="placement-advanced" aria-expanded={advanced} disabled={!selectedSpace} onClick={() => setAdvanced((v) => !v)}>{t('homes.placement.advanced')}</button>
@@ -459,6 +520,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         home={drawn.home}
         levelId={levelId}
         selectedSpaceId={selectedSpaceId}
+        key={levelId}
         onSelect={(id) => { onSelect(id); setActiveBodyId(null); }}
         viewAngle={viewAngle}
         {...(fitExtent ? { fitExtent } : {})}
@@ -468,7 +530,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
           onGesture,
           moving: movingLayer,
           snapLines: live?.snaps ?? [],
-          crossings,
+          crossings: crossingSet.fixed,
+          movingCrossings,
           doorChips: selectedChips,
           ghost,
           activeBodyId,
@@ -480,9 +543,10 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       <p className="text-xs text-ink-500">{t('homes.placement.hint')}</p>
 
       {selectedSpace && selectedPose && (
-        <section data-testid="placement-selected" aria-label={t('homes.placement.selectedLabel', { name: roomName(selectedSpace.id) })} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
+        <section data-testid="placement-selected" aria-live="polite" aria-busy={live !== null} aria-label={t('homes.placement.selectedLabel', { name: roomName(selectedSpace.id) })} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
           <h3 className="font-semibold">{roomName(selectedSpace.id)}</h3>
           {shiftText && <p data-testid="placement-shift" className="text-ink-700">{shiftText}</p>}
+          {selectedChips.length > 0 && <p data-testid="placement-doors" className="text-ink-700">{selectedChips.map((c) => c.text).join(' · ')}</p>}
           {showManual && <p data-testid="placement-manual" className="text-ink-700">{t('homes.placement.manual')}. {t('homes.placement.rescanNote')}</p>}
           {selectedNotes.map((n, i) => {
             const other = roomName(otherOf(n, selectedSpace.id));
@@ -534,6 +598,11 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         <Button size="sm" data-testid="placement-save" loading={busy} disabled={!dirty || busy} onClick={save}>{t('homes.placement.save')}</Button>
       </div>
 
+      {blocker.state === 'blocked' && (
+        <PlacementConfirm title={t('homes.placement.discardTitle')} confirm={t('homes.placement.discardConfirm')} cancel={t('homes.placement.keepEditing')} tone="danger" onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
+          <p>{t('homes.placement.discardBody')}</p>
+        </PlacementConfirm>
+      )}
       {dialog?.kind === 'discard' && (
         <PlacementConfirm title={t('homes.placement.discardTitle')} confirm={t('homes.placement.discardConfirm')} cancel={t('homes.placement.keepEditing')} tone="danger" onCancel={() => setDialog(null)} onConfirm={() => { setDialog(null); onClose(); }}>
           <p>{t('homes.placement.discardBody')}</p>
@@ -554,7 +623,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
           onConfirm={() => void doSave()}
         >
           {dialog.crossings > 0 && <p>{t('homes.placement.saveWarnBody')}</p>}
-          {dialog.far.map((f) => <p key={f.name} data-testid="placement-far">{t('homes.placement.farMove', { name: f.name, m: fmtDeg(Math.round(f.metres * 10) / 10) })}</p>)}
+          {dialog.far.map((f) => <p key={f.id} data-testid="placement-far">{t('homes.placement.farMove', { name: f.name, m: fmtDeg(Math.round(f.metres * 10) / 10) })}</p>)}
         </PlacementConfirm>
       )}
     </div>

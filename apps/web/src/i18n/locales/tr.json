@@ -6096,7 +6096,7 @@
       "reloaded": "Plan başka bir yerde değişmişti; güncel hali yüklendi. Yaptığınız ayarlar korundu.",
       "reloadedDropped_one": "Plan başka bir yerde değişmişti; güncel hali yüklendi. {{count}} odanın ayarı, o oda başka yerde de değiştiği için atıldı.",
       "reloadedDropped_other": "Plan başka bir yerde değişmişti; güncel hali yüklendi. {{count}} odanın ayarı, o odalar başka yerde de değiştiği için atıldı.",
-      "hint": "Odaya dokunup sürükleyin. Ok tuşları 1 cm, Shift ile 5 cm kaydırır; [ ve ] 1° döndürür; Ctrl+Z geri alır.",
+      "hint": "Odaya dokunup sürükleyin (yakalamayı durdurmak için Alt'a basılı tutun, sürüklemeyi iptal etmek için Esc). Ok tuşları 1 cm, Shift ile 5 cm kaydırır; [ ve ] ya da R ve Shift+R 1° döndürür; Ctrl+Z veya Cmd+Z geri alır.",
       "selectedLabel": "Seçili oda: {{name}}",
       "errors": {
         "stairOverlap": "Bu yerleşim bir merdiveni başka bir merdivenle çakıştırıyor; odayı biraz kaydırın.",

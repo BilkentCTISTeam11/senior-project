@@ -67,12 +67,24 @@ export function frozenStripPlan(base: HomePlan, drawn: HomePlan): HomePlan {
   return { ...drawn, rooms };
 }
 
-/** View-frame fit bounds of everything the level can show (placed rooms, the strip, the level's stairs), with a margin. */
-export function placementFitExtent(base: HomePlan, viewAngle: number, margin = 0.5): PlanBounds | null {
-  const points: Vec2[] = [...base.rooms.flatMap((r) => r.polygon), ...base.stairs.flatMap((s) => s.footprint)];
-  const b = viewBoundsOf(points, viewAngle);
+/**
+ * View-frame fit bounds of everything the level can show (placed rooms, the strip, the level's stairs), with a margin. `drawn` (the
+ * plan of the draft home) adds the draft poses on a side only where they reach past the base bounds plus margin: the extent only ever
+ * grows, so a room dragged past the edge stays in view, while small moves never rescale the plan.
+ */
+export function placementFitExtent(base: HomePlan, viewAngle: number, margin = 0.5, drawn?: HomePlan): PlanBounds | null {
+  const pointsOf = (plan: HomePlan): Vec2[] => [...plan.rooms.flatMap((r) => r.polygon), ...plan.stairs.flatMap((s) => s.footprint)];
+  const b = viewBoundsOf(pointsOf(base), viewAngle);
   if (!b) return null;
-  return { minX: b.minX - margin, minZ: b.minZ - margin, maxX: b.maxX + margin, maxZ: b.maxZ + margin };
+  const box = { minX: b.minX - margin, minZ: b.minZ - margin, maxX: b.maxX + margin, maxZ: b.maxZ + margin };
+  const d = drawn ? viewBoundsOf(pointsOf(drawn), viewAngle) : null;
+  if (!d) return box;
+  return {
+    minX: d.minX < box.minX ? d.minX - margin : box.minX,
+    minZ: d.minZ < box.minZ ? d.minZ - margin : box.minZ,
+    maxX: d.maxX > box.maxX ? d.maxX + margin : box.maxX,
+    maxZ: d.maxZ > box.maxZ ? d.maxZ + margin : box.maxZ,
+  };
 }
 
 /** The level whose rooms are drawn as a faint ghost: the one below, else the one above. */
@@ -110,7 +122,10 @@ export function moveMatrix(project: (p: Vec2) => Vec2, from: PlacementPose, to: 
   return `matrix(${a} ${b} ${c} ${d} ${e} ${f})`;
 }
 
-/** The room under `point`: the selected room first, else the smallest polygon; a small room still gets `margin` metres around it. */
+/**
+ * The room under `point`: the selected room first, else the smallest polygon; a small room still gets `margin` metres around it.
+ * (Kept local to the web plan for now; it moves to the shared engine if the stair editor or the phone plan need the same hit rule.)
+ */
 export function hitRoom(plan: Pick<HomePlan, 'rooms'>, point: Vec2, selectedSpaceId: string | null | undefined, margin = 0): string | null {
   const inside = plan.rooms.filter((r) => !r.invalid && r.polygon.length >= 3 && pointInPolygon(point, r.polygon));
   if (selectedSpaceId && inside.some((r) => r.spaceId === selectedSpaceId)) return selectedSpaceId;
@@ -214,9 +229,14 @@ export function wallSegmentAt(space: Pick<HomeSpaceView, 'room'>, pose: Placemen
   return w ? [w.start, w.end] : null;
 }
 
-/** Red segments for the CROSSING notes of the given level: both walls of the pair, at the draft poses. */
-export function crossingSegments(home: HomeDetail, shared: SharedWalls | undefined, levelId: string): [Vec2, Vec2][] {
-  const out: [Vec2, Vec2][] = [];
+/**
+ * Red segments for the CROSSING notes of the given level: both walls of the pair, at the draft poses. `movingId` splits off the walls
+ * of the room being dragged (`moving`, with the pose they were computed at): the plan carries those by the drag transform.
+ */
+export function crossingParts(home: HomeDetail, shared: SharedWalls | undefined, levelId: string, movingId?: string | null): { fixed: [Vec2, Vec2][]; moving: [Vec2, Vec2][]; movingPose: PlacementPose | null } {
+  const fixed: [Vec2, Vec2][] = [];
+  const moving: [Vec2, Vec2][] = [];
+  let movingPose: PlacementPose | null = null;
   const byId = new Map(home.spaces.map((s) => [s.id, s]));
   for (const n of shared?.notes ?? []) {
     if (n.kind !== 'CROSSING') continue;
@@ -224,10 +244,24 @@ export function crossingSegments(home: HomeDetail, shared: SharedWalls | undefin
       const s = byId.get(side.spaceId);
       if (!s || s.levelId !== levelId) continue;
       const seg = wallSegmentAt(s, poseOfSpace(s), side.wallIndex);
-      if (seg) out.push(seg);
+      if (!seg) continue;
+      if (movingId && s.id === movingId) {
+        moving.push(seg);
+        movingPose = poseOfSpace(s);
+      } else fixed.push(seg);
     }
   }
-  return out;
+  return { fixed, moving, movingPose };
+}
+
+
+/** An angle in radians turned into (-pi, pi]; a saved rotation never accumulates full turns. */
+export function normaliseRotation(r: number): number {
+  const turn = 2 * Math.PI;
+  let a = r % turn;
+  if (a > Math.PI) a -= turn;
+  else if (a <= -Math.PI) a += turn;
+  return Object.is(a, -0) ? 0 : a;
 }
 
 export interface DoorChip {

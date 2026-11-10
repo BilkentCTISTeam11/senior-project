@@ -2,8 +2,9 @@
 import type * as ReactI18next from 'react-i18next';
 import type * as HomesApi from './homes.api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, useState } from 'react';
+import { act, createContext, useContext, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { homePlan, placementPivot, placementToHome, rotatePlanPoint } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
@@ -62,21 +63,30 @@ const onClose = vi.fn();
 const onDirty = vi.fn();
 let queryClient: QueryClient;
 
-function Host({ home, viewAngle = 0, initialSelected = null }: { home: HomeDetail; viewAngle?: number; initialSelected?: string | null }) {
+interface HostProps { home: HomeDetail; viewAngle: number; initialSelected: string | null; levelId: string }
+const HostProps = createContext<HostProps>(null as unknown as HostProps);
+/** The route element: the panel needs a data router (it blocks in-app navigation while the draft is dirty). */
+function Host() {
+  const { home, viewAngle, initialSelected, levelId } = useContext(HostProps);
   const [selected, setSelected] = useState<string | null>(initialSelected);
-  return (
-    <QueryClientProvider client={queryClient}>
-      <HomePlacementPanel home={home} levelId="l0" viewAngle={viewAngle} selectedSpaceId={selected} onSelect={setSelected} onClose={onClose} onDirtyChange={onDirty} />
-    </QueryClientProvider>
-  );
+  return <HomePlacementPanel home={home} levelId={levelId} viewAngle={viewAngle} selectedSpaceId={selected} onSelect={setSelected} onClose={onClose} onDirtyChange={onDirty} />;
 }
+let router: ReturnType<typeof createMemoryRouter>;
+const tree = (home: HomeDetail, viewAngle: number, initialSelected: string | null, levelId = 'l0') => (
+  <QueryClientProvider client={queryClient}>
+    <HostProps.Provider value={{ home, viewAngle, initialSelected, levelId }}>
+      <RouterProvider router={router} />
+    </HostProps.Provider>
+  </QueryClientProvider>
+);
 async function mount(home: HomeDetail, viewAngle = 0, initialSelected: string | null = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<Host home={home} viewAngle={viewAngle} initialSelected={initialSelected} />); });
+  router = createMemoryRouter([{ path: '/', element: <Host /> }, { path: '/away', element: <p data-testid="away">away</p> }], { initialEntries: ['/'] });
+  await act(async () => { root!.render(tree(home, viewAngle, initialSelected)); });
 }
-const rerender = async (home: HomeDetail, viewAngle = 0) => { await act(async () => { root!.render(<Host home={home} viewAngle={viewAngle} />); }); };
+const rerender = async (home: HomeDetail, viewAngle = 0, levelId = 'l0') => { await act(async () => { root!.render(tree(home, viewAngle, null, levelId)); }); };
 
 beforeEach(() => {
   queryClient = new QueryClient();
@@ -104,9 +114,10 @@ const svg = () => host!.querySelector<SVGSVGElement>('[data-testid="home-plan"]'
 const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); };
 const ptr = (type: string, c: P, o: { buttons?: number; alt?: boolean } = {}) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: Math.round(c[0]), clientY: Math.round(c[1]), button: 0, buttons: o.buttons ?? 1, altKey: o.alt ?? false });
 const flushFrames = async () => { await act(async () => { while (frames.length) frames.shift()!(); }); };
+/** A key on the plan (where the shortcuts live) unless another target is given. */
 const press = async (key: string, o: { shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean } = {}, target?: Element) => {
   await act(async () => {
-    (target ?? q('placement-selected') ?? svg()).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, shiftKey: o.shift, ctrlKey: o.ctrl, altKey: o.alt, metaKey: o.meta }));
+    (target ?? svg()).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, shiftKey: o.shift, ctrlKey: o.ctrl, altKey: o.alt, metaKey: o.meta }));
   });
 };
 
@@ -202,27 +213,30 @@ it('while a room is dragged it is drawn by transform only and its shared wall is
   const h = makeHome();
   await mount(h, 0, 'b');
   await click(q('placement-snap'));
-  expect(qa('home-plan-shared-wall').length).toBeGreaterThan(0);
+  const walls = qa('home-plan-shared-wall').length;
+  expect(walls).toBeGreaterThan(0);
   const f = projection(h);
   const c = centreOf(h, 'b');
   await act(async () => { svg().dispatchEvent(ptr('pointerdown', f.project(c))); });
-  await act(async () => { svg().dispatchEvent(ptr('pointermove', f.project([c[0] + 0.8, c[1]]))); });
+  await act(async () => { svg().dispatchEvent(ptr('pointermove', f.project([c[0] + 0.12, c[1]]))); });
   await flushFrames();
   const moving = qa('home-plan-moving');
   expect(moving.length).toBeGreaterThan(0);
   expect(moving[0]!.getAttribute('transform')).toMatch(/^matrix\(/);
   expect(qa('home-plan-shared-wall')).toHaveLength(0);
-  // The moving polygon, carried by the matrix, lands 0.8 m to the right of where it was drawn.
+  // The moving polygon, carried by the matrix, lands 0.12 m to the right of where it was drawn.
   const m = /matrix\(([^)]*)\)/.exec(moving[0]!.getAttribute('transform')!)![1]!.split(' ').map(Number);
   const pts = moving[0]!.querySelector('polygon')!.getAttribute('points')!.split(' ').map((s) => s.split(',').map(Number) as P);
   const p0 = pts[0]!;
   const shown: P = [m[0]! * p0[0] + m[2]! * p0[1] + m[4]!, m[1]! * p0[0] + m[3]! * p0[1] + m[5]!];
-  const expected = f.project([4.15 + 0.8, 0]);
-  expect(shown[0]).toBeCloseTo(expected[0], 0);
-  expect(shown[1]).toBeCloseTo(expected[1], 0);
-  await act(async () => { svg().dispatchEvent(ptr('pointerup', f.project([c[0] + 0.8, c[1]]), { buttons: 0 })); });
+  const expected = f.project([4.15 + 0.12, 0]);
+  // (the test pointer is whole pixels: 1 px of slack)
+  expect(Math.abs(shown[0] - expected[0])).toBeLessThan(1.5);
+  expect(Math.abs(shown[1] - expected[1])).toBeLessThan(1.5);
+  await act(async () => { svg().dispatchEvent(ptr('pointerup', f.project([c[0] + 0.12, c[1]]), { buttons: 0 })); });
   expect(qa('home-plan-moving')).toHaveLength(0);
-  expect(qa('home-plan-shared-wall').length).toBeGreaterThanOrEqual(0);
+  // At rest the shared wall is back, drawn at the new 27 cm gap (a body exists up to 30 cm): the same single body as before.
+  expect(qa('home-plan-shared-wall')).toHaveLength(walls);
 });
 
 it('arrow keys nudge 1 cm, Shift 5 cm, mapped through the view angle', async () => {
@@ -550,4 +564,325 @@ it('the key handlers ignore keys while a dialog is open and arrows without a sel
   api.save.mockResolvedValue(h);
   await click(saveButton());
   expect(savedBody().spaces[0]!.x).toBeCloseTo(4.16, 9); // one nudge, not two
+});
+
+// ---- review fixes (P3-3d web layout mode) --------------------------------------------------------------------------------------
+const key = async (k: string, o: { shift?: boolean; ctrl?: boolean; meta?: boolean } = {}, target: Element | Document = document) => {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: o.shift, ctrlKey: o.ctrl, metaKey: o.meta })); });
+};
+const withId = <T extends Event>(event: T, id: number): T => { Object.defineProperty(event, 'pointerId', { value: id }); return event; };
+const px = (h: HomeDetail, p: Vec2, viewAngle = 0): P => projection(h, viewAngle).project(p);
+const down = async (at: P) => { await act(async () => { svg().dispatchEvent(ptr('pointerdown', at)); }); };
+const move = async (at: P) => { await act(async () => { svg().dispatchEvent(ptr('pointermove', at)); }); await flushFrames(); };
+const up = async (at: P) => { await act(async () => { svg().dispatchEvent(ptr('pointerup', at, { buttons: 0 })); }); };
+
+it('a drag at a view angle moves the room the way the screen shows (right and down on screen, not in the home frame)', async () => {
+  const angle = deg(-16);
+  const h = makeHome();
+  await mount(h, angle);
+  await click(q('placement-snap'));
+  const c = centreOf(h, 'b');
+  const delta = rotatePlanPoint([0.6, 0.3], -angle); // 60 cm right and 30 cm down on screen, as a home-frame step
+  await drag(h, c, [c[0] + delta[0], c[1] + delta[1]], { viewAngle: angle });
+  const shift = q('placement-shift')!.textContent!;
+  expect(shift).toContain('homes.placement.moveRight');
+  expect(shift).toContain('homes.placement.moveDown');
+  expect(shift).toContain('\\"cm\\":60');
+  expect(shift).toContain('\\"cm\\":30');
+  api.save.mockResolvedValue(h);
+  await click(saveButton());
+  const s = savedBody().spaces[0]!;
+  expect(s.x).toBeCloseTo(4.15 + delta[0], 1);
+  expect(s.z).toBeCloseTo(delta[1], 1);
+});
+
+it('a press that stays under the drag threshold only selects: no gesture, no draft, no transform', async () => {
+  const h = makeHome();
+  await mount(h);
+  const at = px(h, centreOf(h, 'b'));
+  await down(at);
+  await move([at[0] + 2, at[1] + 1]);
+  expect(qa('home-plan-moving')).toHaveLength(0);
+  await up([at[0] + 2, at[1] + 1]);
+  expect(selectedId()).toBe('b');
+  expect(saveButton().disabled).toBe(true);
+  expect(onDirty).not.toHaveBeenCalledWith(true);
+});
+
+it('pointercancel reverts the drag to where it started and commits nothing', async () => {
+  const h = makeHome();
+  await mount(h);
+  await click(q('placement-snap'));
+  const c = centreOf(h, 'b');
+  await down(px(h, c));
+  await move(px(h, [c[0] + 0.7, c[1]]));
+  expect(qa('home-plan-moving').length).toBeGreaterThan(0);
+  await act(async () => { svg().dispatchEvent(ptr('pointercancel', px(h, [c[0] + 0.7, c[1]]), { buttons: 0 })); });
+  expect(qa('home-plan-moving')).toHaveLength(0);
+  expect(saveButton().disabled).toBe(true);
+  expect(q('placement-shift')!.textContent).toContain('homes.placement.shiftNone');
+  expect(onDirty).not.toHaveBeenCalledWith(true);
+  // Late pointer events of the dead gesture change nothing.
+  await move(px(h, [c[0] + 1, c[1]]));
+  await up(px(h, [c[0] + 1, c[1]]));
+  expect(saveButton().disabled).toBe(true);
+});
+
+it('Escape cancels the drag in progress: the room is back at the gesture start and nothing is committed', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-snap'));
+  const c = centreOf(h, 'b');
+  await down(px(h, c));
+  await move(px(h, [c[0] + 0.7, c[1]]));
+  expect(qa('home-plan-moving').length).toBeGreaterThan(0);
+  expect((q('placement-undo') as HTMLButtonElement).disabled).toBe(true);
+  await key('Escape');
+  expect(qa('home-plan-moving')).toHaveLength(0);
+  expect(q('placement-shift')!.textContent).toContain('homes.placement.shiftNone');
+  await move(px(h, [c[0] + 1.2, c[1]]));
+  await up(px(h, [c[0] + 1.2, c[1]]));
+  expect(saveButton().disabled).toBe(true);
+  expect(onDirty).not.toHaveBeenCalledWith(true);
+  // Escape without a drag does nothing.
+  await key('Escape');
+  expect(saveButton().disabled).toBe(true);
+});
+
+it('a second pointer going down during a drag is ignored, and its moves and release do not touch the drag', async () => {
+  const h = makeHome();
+  await mount(h);
+  await click(q('placement-snap'));
+  const cb = centreOf(h, 'b'), ca = centreOf(h, 'a');
+  await down(px(h, cb));
+  await move(px(h, [cb[0] + 0.5, cb[1]]));
+  await act(async () => { svg().dispatchEvent(withId(ptr('pointerdown', px(h, ca)), 2)); });
+  expect(selectedId()).toBe('b');
+  await act(async () => { svg().dispatchEvent(withId(ptr('pointermove', px(h, [ca[0] - 1, ca[1]])), 2)); });
+  await flushFrames();
+  await act(async () => { svg().dispatchEvent(withId(ptr('pointerup', px(h, [ca[0] - 1, ca[1]]), { buttons: 0 }), 2)); });
+  expect(qa('home-plan-moving').length).toBeGreaterThan(0); // still dragging with the first pointer
+  await up(px(h, [cb[0] + 0.5, cb[1]]));
+  api.save.mockResolvedValue(h);
+  await click(saveButton());
+  expect(savedBody().spaces.map((s) => s.id)).toEqual(['b']);
+  expect(savedBody().spaces[0]!.x).toBeCloseTo(4.65, 1);
+});
+
+it('while a room is dragged Ctrl/Cmd+Z and the arrow keys do nothing to the history', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-snap'));
+  await press('ArrowRight'); // history step 1: x 4.16
+  const c = centreOf(h, 'b');
+  await down(px(h, c));
+  await move(px(h, [c[0] + 0.5, c[1]]));
+  await key('z', { ctrl: true });
+  await key('z', { meta: true });
+  await press('ArrowLeft');
+  await up(px(h, [c[0] + 0.5, c[1]]));
+  // One undo of the drag lands on the nudge, which the mid-drag keys did not touch.
+  await click(q('placement-undo'));
+  api.save.mockResolvedValue(h);
+  await click(saveButton());
+  expect(savedBody().spaces[0]!.x).toBeCloseTo(4.16, 9);
+});
+
+it('arrows nudge only from the plan: on a toolbar button or a chip they keep their own meaning', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await press('ArrowRight', {}, q('placement-rotate-left')!);
+  await press('ArrowDown', {}, q('placement-advanced')!);
+  await press('ArrowUp', {}, q('placement-snap')!);
+  await press('ArrowDown', {}, q('placement-save')!);
+  expect(saveButton().disabled).toBe(true);
+  // On a room of the plan they do.
+  await press('ArrowRight', {}, host!.querySelector('[data-space-id="b"]')!);
+  expect(saveButton().disabled).toBe(false);
+});
+
+it('[ and ] ignore Cmd (Cmd+[ is the browser back); R and Shift+R turn 1 degree each way; Ctrl+R does nothing', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await press('[', { meta: true });
+  await press('r', { ctrl: true });
+  await press('r', { meta: true });
+  expect(saveButton().disabled).toBe(true);
+  await press('r'); // left, like [
+  await press('R', { shift: true });
+  await press('R', { shift: true }); // right, like ]
+  api.save.mockResolvedValue(h);
+  await click(saveButton());
+  expect(savedBody().spaces[0]!.rotationY).toBeCloseTo(-deg(1), 9);
+});
+
+it('a saved rotation is normalised: five quarter turns save as one', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-advanced'));
+  for (let i = 0; i < 5; i++) {
+    await click(q('placement-turn-left90'));
+    await click(q('placement-dialog-confirm'));
+  }
+  api.save.mockResolvedValue(h);
+  await click(saveButton());
+  expect(savedBody().spaces[0]!.rotationY).toBeCloseTo(Math.PI / 2, 9);
+});
+
+it('the selected-room section is a polite live region with the shift, the door status and the notes as text', async () => {
+  const h = makeHome({ doors: true });
+  await mount(h, 0, 'b');
+  const section = q('placement-selected')!;
+  expect(section.getAttribute('aria-live')).toBe('polite');
+  expect(section.getAttribute('aria-busy')).toBe('false');
+  expect(section.closest('[aria-hidden="true"]')).toBeNull();
+  expect(q('placement-doors')!.textContent).toBe('homes.placement.doorOffset{"cm":8}');
+  expect(q('placement-shift')!.closest('[aria-hidden="true"]')).toBeNull();
+  const c = centreOf(h, 'b');
+  await down(px(h, c));
+  await move(px(h, [c[0], c[1] + 0.3]));
+  expect(q('placement-selected')!.getAttribute('aria-busy')).toBe('true'); // no announcements while the pointer moves
+  await up(px(h, [c[0], c[1] + 0.3]));
+  expect(q('placement-selected')!.getAttribute('aria-busy')).toBe('false');
+});
+
+it('the red walls of the dragged room ride the drag transform instead of lagging behind it', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await click(q('placement-snap'));
+  const c = centreOf(h, 'b');
+  await down(px(h, c));
+  await move(px(h, [c[0] - 0.3, c[1]])); // 15 cm into A: the first analysis runs at once
+  await move(px(h, [c[0] - 0.4, c[1]])); // the pointer is ahead of the throttled analysis
+  const ride = q('home-plan-moving-crossings')!;
+  expect(ride).not.toBeNull();
+  expect(ride.getAttribute('transform')).toMatch(/^matrix\(/);
+  expect(ride.querySelector('[data-testid="home-plan-crossing"]')).not.toBeNull();
+  await up(px(h, [c[0] - 0.4, c[1]]));
+  expect(q('home-plan-moving-crossings')).toBeNull();
+  expect(qa('home-plan-crossing').length).toBeGreaterThan(0); // at rest they are plain lines again
+});
+
+it('the toolbar is a plain group of buttons (no toolbar role that would promise arrow navigation)', async () => {
+  await mount(makeHome());
+  expect(host!.querySelector('[role="toolbar"]')).toBeNull();
+  expect(host!.querySelector('[role="group"][aria-label="homes.placement.toolbar"]')).not.toBeNull();
+});
+
+it('in-app navigation away with an unsaved draft asks first: keep stays, discard goes; without changes it goes at once', async () => {
+  const h = makeHome();
+  await mount(h);
+  await act(async () => { void router.navigate('/away'); });
+  expect(router.state.location.pathname).toBe('/away'); // nothing to lose
+  act(() => root!.unmount());
+  host!.remove();
+
+  await mount(h, 0, 'b');
+  await press('ArrowRight');
+  await act(async () => { void router.navigate('/away'); });
+  expect(router.state.location.pathname).toBe('/');
+  expect(q('placement-dialog')!.textContent).toContain('homes.placement.discardTitle');
+  await click(q('placement-dialog-cancel'));
+  expect(q('placement-dialog')).toBeNull();
+  expect(router.state.location.pathname).toBe('/');
+  expect(saveButton().disabled).toBe(false); // the draft is still there
+  await act(async () => { void router.navigate('/away'); });
+  await key('Escape'); // Escape keeps editing too
+  expect(q('placement-dialog')).toBeNull();
+  expect(router.state.location.pathname).toBe('/');
+  await act(async () => { void router.navigate('/away'); });
+  await click(q('placement-dialog-confirm'));
+  expect(router.state.location.pathname).toBe('/away');
+});
+
+it('dialogs trap Tab, close on Escape and give the focus back to where it was', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await press('ArrowRight');
+  const cancel = q('placement-cancel') as HTMLButtonElement;
+  cancel.focus();
+  await click(cancel);
+  const keep = q('placement-dialog-cancel')!, discard = q('placement-dialog-confirm')!;
+  expect(document.activeElement).toBe(keep); // the safe button
+  discard.focus();
+  await key('Tab', {}, discard);
+  expect(document.activeElement).toBe(keep); // forward from the last wraps to the first
+  await key('Tab', { shift: true }, keep);
+  expect(document.activeElement).toBe(discard); // backward from the first wraps to the last
+  svg().focus();
+  await key('Tab', {}, svg());
+  expect(document.activeElement).toBe(keep); // focus that got out is pulled back in
+  await key('Escape');
+  expect(q('placement-dialog')).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(cancel);
+});
+
+it('Ctrl/Cmd+Z does nothing while a dialog is open', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  await press('ArrowRight');
+  await click(q('placement-cancel'));
+  await key('z', { ctrl: true });
+  await key('Escape');
+  expect(saveButton().disabled).toBe(false);
+  await key('z', { ctrl: true });
+  expect(saveButton().disabled).toBe(true);
+});
+
+it('a level change starts the plan fresh: the zoom of the other level is not carried over', async () => {
+  const h = makeHome();
+  await mount(h);
+  const camera = () => q('home-plan-camera')!.getAttribute('transform');
+  const initial = camera();
+  await click(host!.querySelector('[aria-label="homes.plan.zoomIn"]'));
+  expect(camera()).not.toBe(initial);
+  await rerender(h, 0, 'l1');
+  expect(camera()).toBe(initial);
+});
+
+it('a room dragged past the edge of the plan stays in view: the fit grows with the draft, small moves do not rescale', async () => {
+  const h = makeHome();
+  await mount(h);
+  await click(q('placement-snap'));
+  const before = host!.querySelector('[data-space-id="a"] polygon')!.getAttribute('points');
+  const cb = centreOf(h, 'b');
+  await drag(h, cb, [cb[0], cb[1] + 0.2]); // inside the margin: the plan does not move
+  expect(host!.querySelector('[data-space-id="a"] polygon')!.getAttribute('points')).toBe(before);
+  await drag(h, [cb[0], cb[1] + 0.2], [cb[0] + 6, cb[1] + 0.2]);
+  expect(host!.querySelector('[data-space-id="a"] polygon')!.getAttribute('points')).not.toBe(before);
+  // B (4 m wide) sits entirely inside the new extent, so it is drawn inside the 800 x 520 view box.
+  const xs = host!.querySelector('[data-space-id="b"] polygon')!.getAttribute('points')!.split(' ').map((p) => Number(p.split(',')[0]));
+  expect(Math.max(...xs)).toBeLessThanOrEqual(800);
+});
+
+it('the history base follows the new home even when there was no draft: undoing back to the new stored pose is "no change"', async () => {
+  const h = makeHome();
+  await mount(h, 0, 'b');
+  const fresh = makeHome({ bX: 4.25, updatedAt: 'u2' });
+  await rerender(fresh);
+  await press('ArrowRight');
+  await press('ArrowLeft'); // back on B's new stored pose: the burst cancels out and leaves no undo step
+  expect(saveButton().disabled).toBe(true);
+  expect((q('placement-undo') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('the throttle timer is cleared when the panel unmounts mid-drag', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const h = makeHome();
+    await mount(h);
+    await click(q('placement-snap'));
+    const baseline = vi.getTimerCount();
+    const c = centreOf(h, 'b');
+    await down(px(h, c));
+    await move(px(h, [c[0] + 0.3, c[1]]));
+    await move(px(h, [c[0] + 0.5, c[1]])); // a pending analysis behind the running timer
+    expect(vi.getTimerCount()).toBeGreaterThan(baseline);
+    act(() => root!.unmount());
+    root = undefined;
+    expect(vi.getTimerCount()).toBe(baseline);
+  } finally {
+    vi.useRealTimers();
+  }
 });

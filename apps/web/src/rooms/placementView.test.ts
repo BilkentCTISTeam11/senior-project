@@ -11,6 +11,7 @@ import {
   hitRoom,
   moveMatrix,
   movedDistance,
+  normaliseRotation,
   placementFitExtent,
   shiftParts,
   shiftView,
@@ -185,5 +186,36 @@ describe('small helpers', () => {
     const { kept, dropped } = pruneDraft(before, after, draft);
     expect(Object.keys(kept)).toEqual(['b']);
     expect(dropped).toBe(3);
+  });
+});
+
+describe('placementFitExtent with the draft poses', () => {
+  const base = home([space('a'), space('b', { x: 4.15 })]);
+  const basePlan = homePlan(base, 'l0');
+  const plain = placementFitExtent(basePlan, 0)!;
+
+  it('is the base extent when the draft stays inside it, also for a room moved inwards', () => {
+    const inside = homePlan(home([space('a'), space('b', { x: 4.0, z: 0.2 })]), 'l0');
+    expect(placementFitExtent(basePlan, 0, 0.5, inside)).toEqual(plain);
+  });
+
+  it('grows past the margin where a draft room reaches beyond it, and only on that side', () => {
+    const far = homePlan(home([space('a'), space('b', { x: 12 })]), 'l0');
+    const grown = placementFitExtent(basePlan, 0, 0.5, far)!;
+    expect(grown.maxX).toBeCloseTo(12 + 4 + 0.5, 9);
+    expect(grown.minX).toBe(plain.minX);
+    expect(grown.minZ).toBe(plain.minZ);
+    expect(grown.maxZ).toBe(plain.maxZ);
+  });
+});
+
+describe('normaliseRotation', () => {
+  it('wraps to (-pi, pi] and leaves a plain angle alone', () => {
+    expect(normaliseRotation(0.3)).toBe(0.3);
+    expect(normaliseRotation(5 * Math.PI / 2)).toBeCloseTo(Math.PI / 2, 9);
+    expect(normaliseRotation(-5 * Math.PI / 2)).toBeCloseTo(-Math.PI / 2, 9);
+    expect(normaliseRotation(Math.PI)).toBe(Math.PI);
+    expect(normaliseRotation(-Math.PI)).toBe(Math.PI);
+    expect(normaliseRotation(2 * Math.PI)).toBe(0);
   });
 });
