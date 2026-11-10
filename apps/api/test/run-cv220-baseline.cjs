@@ -253,6 +253,7 @@ async function main(admin) {
           E2E_BASE_URL: `http://localhost:${WEB_PORT}`,
           CV220_REVIEWED: '1',
           CV220_EVIDENCE_DIR: out,
+          ...(input.CV220_SPEC ? { CV220_SPEC: input.CV220_SPEC } : {}),
         },
       },
     );

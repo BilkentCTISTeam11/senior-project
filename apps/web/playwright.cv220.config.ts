@@ -9,7 +9,8 @@ void _ignored;
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'cv220-baseline.spec.ts',
+  // CV220_SPEC picks another CV2-20 spec on the same scratch stack (the 20d screenshots); the default stays the P0 baseline.
+  testMatch: process.env.CV220_SPEC ?? 'cv220-baseline.spec.ts',
   timeout: 600_000,
   fullyParallel: false,
   workers: 1,
