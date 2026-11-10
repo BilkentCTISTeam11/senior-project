@@ -1,14 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * CV2-21b: the layered-rail render harness (no API, no database). Run against a Vite dev server of this app on a free port:
+ * CV2-21b/21c: the layered-rail render harness and the editor flow (no API, no database: the editor spec mocks the API at the network edge). Run against a Vite dev server of this app on a free port:
  *   CV221B_EVIDENCE=1 E2E_BASE_URL=http://localhost:<port> pnpm exec playwright test -c e2e/harness/playwright.curtain-layers.config.ts
- * (`CV221B_EVIDENCE=1` writes the screenshots and frame-time records into docs/tasks/catalog/assets/cv2-21b; without it they go to test-results/.)
+ * (`CV221B_EVIDENCE=1` / `CV221C_EVIDENCE=1` write the screenshots and records into docs/tasks/catalog/assets/cv2-21b / cv2-21c; without them they go to test-results/.)
  * Projects: desktop Chrome, a Chromium phone and an iPhone-class WebKit.
  */
 export default defineConfig({
   testDir: '..',
-  testMatch: 'curtain-layers-render.spec.ts',
+  testMatch: /curtain-layers-(render|editor)\.spec\.ts/,
   timeout: 120_000,
   fullyParallel: false,
   reporter: 'list',

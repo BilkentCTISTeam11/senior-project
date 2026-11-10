@@ -42,7 +42,7 @@ export function CurtainLayerChips({ item }: { item: PlacedItem }) {
               data-layer={k}
               aria-pressed={k === at}
               onClick={() => select(layer.itemId!)}
-              className={`${base} ${k === at ? 'bg-ink-800 font-medium text-white' : 'text-ink-700 hover:bg-ink-100'}`}
+              className={`${base} ${k === at ? 'bg-ink-200 font-medium text-ink-900 ring-1 ring-inset ring-ink-400' : 'text-ink-700 hover:bg-ink-100'}`}
             >
               {name}
             </button>
