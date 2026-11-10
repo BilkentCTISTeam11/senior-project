@@ -8,6 +8,7 @@ import {
   measurePrograms,
 } from './cookieBudget';
 import { createFrameGate } from './frameGate';
+import { flagMaterialsForUpdate } from './flagMaterials';
 
 /** Frames to wait after the maps were mounted before the compiled programs are read (the first frames compile them). */
 const MEASURE_AFTER_FRAMES = 4;
@@ -108,6 +109,8 @@ export function useCookieSlots(tier: DeviceTier, armed: boolean): number {
       !gl.extensions?.has?.('KHR_parallel_shader_compile')
     )
       return;
+    // The warm-up compiles what the materials will use: flagged first, so the programs for the new light structure are the ones built.
+    flagMaterialsForUpdate(scene);
     let compiling: Promise<unknown>;
     try {
       compiling = gl.compileAsync(scene, camera);

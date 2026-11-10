@@ -213,3 +213,23 @@ describe('shadow casters follow the identity plan', () => {
       if (light.map && light.map.image.width > 1) expect(light.castShadow).toBe(false);
   });
 });
+
+describe('a parked shadow-casting spot has a direction (review R3)', () => {
+  it('every spot that casts, parked or not, aims somewhere other than at itself', async () => {
+    // One lit spot and a cookie pick: the cookie light moves to a map element and its old caster element is left parked.
+    await mount(row(1), 'touch', 'standard');
+    await pick('s0', 'OVAL');
+    const spots: SpotLight[] = [];
+    _roots
+      .get(canvas)!
+      .store.getState()
+      .scene.traverse((o) => o instanceof SpotLight && spots.push(o));
+    const casters = spots.filter((l) => l.castShadow);
+    expect(casters.length).toBeGreaterThan(0);
+    for (const caster of casters)
+      expect(caster.position.distanceTo(caster.target.position)).toBeGreaterThan(0.5);
+    // Parked spots that do not cast get the same safe aim.
+    for (const spot of spots)
+      expect(spot.position.distanceTo(spot.target.position)).toBeGreaterThan(0);
+  });
+});

@@ -257,6 +257,25 @@ describe('arming later pauses the render loop around compileAsync (review M1)', 
     expect(loopNow()).toBe('demand');
   });
 
+  it('flags every material for update BEFORE compileAsync, so the warm-up builds the programs of the new light structure (review R3)', async () => {
+    fake.extension = true;
+    fake.compile = deferred();
+    await mount('touch', false, 'demand');
+    const material = new THREE.MeshStandardMaterial();
+    store().getState().scene.add(new THREE.Mesh(new THREE.BoxGeometry(), material));
+    const before = material.version;
+    let versionAtCompile = -1;
+    const compile = fake.compile;
+    const renderer = store().getState().gl as unknown as { compileAsync: () => Promise<void> };
+    renderer.compileAsync = () => {
+      versionAtCompile = material.version;
+      return compile.promise;
+    };
+    await act(async () => root!.render(<Probe tier="touch" armed />));
+    expect(seen.k).toBe(2);
+    expect(versionAtCompile).toBeGreaterThan(before);
+  });
+
   it('a compile that rejects still resumes; an unmount while paused does not throw', async () => {
     fake.extension = true;
     let reject!: (e: unknown) => void;

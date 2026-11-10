@@ -164,6 +164,17 @@ test('20b flake: the evidence phase on its own', async ({ page }, info) => {
       const manual = { calls: r.gl.info.render.calls, error: gl.getError() };
       return { events: w.__events, calls0, manual, lights, programs: r.gl.info.programs.length, frameloop: r.frameloop, lost: gl.isContextLost() };
     });
+    result.shell = await page.evaluate(() => {
+      const r = (window as any).__root();
+      const out: any[] = [];
+      r.scene.traverse((o: any) => {
+        if (o.isMesh && String(o.name).startsWith('shell')) {
+          const m = Array.isArray(o.material) ? o.material[0] : o.material;
+          out.push({ name: o.name, visible: o.visible, opacity: m?.opacity, transparent: m?.transparent, side: m?.side, colorWrite: m?.colorWrite, depthWrite: m?.depthWrite, layers: o.layers.mask, rendered: !!(r.gl.properties.get(m)?.currentProgram) });
+        }
+      });
+      return { out, camLayers: r.camera.layers.mask, near: r.camera.near, far: r.camera.far, pos: r.camera.position.toArray() };
+    });
     // Which draw raises the GL error: each mesh rendered alone.
     result.culprits = await page.evaluate(() => {
       const r = (window as any).__root();
@@ -198,12 +209,48 @@ test('20b flake: the evidence phase on its own', async ({ page }, info) => {
       const probe = () => { gl.getError(); r.gl.render(r.scene, r.camera); return gl.getError(); };
       const out: Record<string, number> = { baseline: probe() };
       if (caster) { caster.castShadow = false; out.noCaster = probe(); caster.castShadow = true; }
+      if (caster) {
+        const pose = { p: caster.position.toArray(), t: caster.target.position.toArray() };
+        out.casterPose = pose as never;
+        caster.target.position.set(pose.p[0]!, pose.p[1]! - 1, pose.p[2]!);
+        caster.target.updateMatrixWorld();
+        out.casterTargetBelow = probe();
+        caster.target.position.set(...(pose.t as [number, number, number]));
+        caster.target.updateMatrixWorld();
+      }
+      if (caster) {
+        const i0 = caster.intensity;
+        caster.intensity = 1; out.casterLit = probe(); caster.intensity = i0;
+        const pad = mapped.find((l) => l.map.image.width === 1)?.map;
+        caster.map = pad ?? null; out.casterWithPadMap = probe(); caster.map = null;
+        const pos = caster.position.toArray();
+        caster.position.set(1, 2.4, 1); caster.target.position.set(1, 1.4, 1); caster.target.updateMatrixWorld(); out.casterMovedInRoom = probe();
+        caster.position.set(pos[0], pos[1], pos[2]);
+      }
       const maps = mapped.map((l) => l.map);
       mapped.forEach((l) => (l.map = null)); out.noMaps = probe();
       if (caster) { caster.castShadow = false; out.noCasterNoMaps = probe(); caster.castShadow = true; }
       mapped.forEach((l, i) => (l.map = maps[i]));
       out.restored = probe();
       return out;
+    });
+    // More recoveries, each followed by real frames and a pixel read.
+    const tryRecovery = async (name: string, fn: () => void) => {
+      await page.evaluate(fn);
+      await page.waitForTimeout(1000);
+      (result.recoveries as Record<string, unknown>)[name] = !isBare(await centre(page));
+    };
+    result.recoveries = {};
+    await tryRecovery('materialsNeedUpdate', () => {
+      (window as any).__root().scene.traverse((o: any) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: any) => (m.needsUpdate = true)); });
+    });
+    await tryRecovery('casterShadowMapRecreated', () => {
+      (window as any).__root().scene.traverse((o: any) => {
+        if (o.isSpotLight && o.castShadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; o.shadow.needsUpdate = true; }
+      });
+    });
+    await tryRecovery('casterCastShadowOffOn', () => {
+      (window as any).__root().scene.traverse((o: any) => { if (o.isSpotLight && o.castShadow) { o.castShadow = false; setTimeout(() => (o.castShadow = true), 300); } });
     });
     // The decisive recovery: every shadow map flagged for update, then a frame.
     await page.evaluate(() => {

@@ -1,6 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type DirectionalLight, type Object3D, type PointLight, type SpotLight, type Texture } from 'three';
+import {
+  type DirectionalLight,
+  type Object3D,
+  type PointLight,
+  type SpotLight,
+  type Texture,
+} from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   exteriorLight,
@@ -29,6 +35,7 @@ import { useEditorStore } from '../editor.store';
 import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
 import { drawnAsArea, useResolvedLights } from './fixtureLights';
 import { sceneCanWearCookie } from '../lightOptics';
+import { flagMaterialsForUpdate } from './flagMaterials';
 import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
 import { ovalCookie, padCookie, washCookie } from './cookieTextures';
 import { useCookieSlots } from './useCookieSlots';
@@ -66,17 +73,23 @@ export function Lights({
   // already stored; where the browser cannot compile in parallel (no KHR_parallel_shader_compile) touch stays always-armed, because a late
   // arming could not be hidden. Armed never turns off again (removing the maps would recompile).
   const lightingOpen = useEditorStore((s) => s.sheet === 'lighting');
-  const gl = useThree((state) => state.gl) as unknown as { extensions?: { has?: (name: string) => boolean } };
+  const gl = useThree((state) => state.gl) as unknown as {
+    extensions?: { has?: (name: string) => boolean };
+  };
   const canCookie = sceneCanWearCookie(scene, products);
-  const hasStoredCookie = !!scene.lighting.fixtures?.some((f) => f.optic === 'OVAL' || f.optic === 'WASH');
+  const hasStoredCookie = !!scene.lighting.fixtures?.some(
+    (f) => f.optic === 'OVAL' || f.optic === 'WASH',
+  );
   const parallelCompile = !!gl.extensions?.has?.('KHR_parallel_shader_compile');
-  const wanted = canCookie && (tier === 'desktop' || lightingOpen || hasStoredCookie || !parallelCompile);
+  const wanted =
+    canCookie && (tier === 'desktop' || lightingOpen || hasStoredCookie || !parallelCompile);
   const [armed, setArmed] = useState(wanted);
   if (wanted && !armed) setArmed(true);
   const cookieSlots = useCookieSlots(tier, armed);
   const plan = useMemo(() => planCookieElements(resolved, cookieSlots), [resolved, cookieSlots]);
   const shadows = useMemo(
-    () => planShadows(resolved, { cookieSlots, areaLights, interiorShadows: budget.interiorShadows }),
+    () =>
+      planShadows(resolved, { cookieSlots, areaLights, interiorShadows: budget.interiorShadows }),
     [resolved, cookieSlots, areaLights, budget.interiorShadows],
   );
   return (
@@ -85,7 +98,13 @@ export function Lights({
       {/* Task 57-A: a low, neutral base in every camera mode instead of the old sky-white hemisphere,
           which lit a sealed room as if it had no ceiling. Daylight comes in through the openings. */}
       <ambientLight color={INTERIOR_BASE_COLOR} intensity={interiorBaseIntensity(exterior.mode)} />
-      <WindowFills room={room} scene={scene} products={products} exterior={exterior} max={maxWindowFills(tier)} />
+      <WindowFills
+        room={room}
+        scene={scene}
+        products={products}
+        exterior={exterior}
+        max={maxWindowFills(tier)}
+      />
       <InteriorLights
         room={room}
         scene={scene}
@@ -199,9 +218,11 @@ function WindowFills({
       if (share > 0) glazedOpenings.set(o.id, share);
       // CV2-16g1b-1b-render: a sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel: opening never lowers the fill.
       const travel = loaded.has(o.id) ? glass.get(o.id)!.slideTravel : undefined;
-      if (share > 0 && travel !== undefined) openGlazedOpenings.set(o.id, openGlazedShare(share, travel, o.width));
+      if (share > 0 && travel !== undefined)
+        openGlazedOpenings.set(o.id, openGlazedShare(share, travel, o.width));
       // A slide door counts as open only with a side set (as its pose and caster), whatever a stale flag says.
-      if (doorIsOpen(o, slideSpecOf(resolveOpeningProduct(scene, o, products)?.product), openDoors)) openNow[o.id] = true;
+      if (doorIsOpen(o, slideSpecOf(resolveOpeningProduct(scene, o, products)?.product), openDoors))
+        openNow[o.id] = true;
     }
     const curtains = new Map<string, number>();
     for (const item of scene.items) {
@@ -237,7 +258,13 @@ function useParkPosition(room: RoomDocument): [number, number, number] {
   }, [room]);
 }
 
-function WindowFillSlot({ fill, park }: { fill: WindowFillLight | undefined; park: [number, number, number] }) {
+function WindowFillSlot({
+  fill,
+  park,
+}: {
+  fill: WindowFillLight | undefined;
+  park: [number, number, number];
+}) {
   return (
     <rectAreaLight
       name="window-fill"
@@ -261,10 +288,19 @@ export const SUN_SHADOW_REFRESH_FRAMES = 3;
 
 /** Editor store fields that change only the view or the UI around it, never what casts a shadow (see ExteriorLight). */
 export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
-  'orbiting', 'hoveredItemId', 'hoveredCapturedId', 'hoveredHandle', 'hoveredWall', 'zoomAtLimit', 'cameraRequest',
-  'selectedId', 'placementNotice', 'placementNoticeSeq',
+  'orbiting',
+  'hoveredItemId',
+  'hoveredCapturedId',
+  'hoveredHandle',
+  'hoveredWall',
+  'zoomAtLimit',
+  'cameraRequest',
+  'selectedId',
+  'placementNotice',
+  'placementNoticeSeq',
   // Merge with task 58: the shell selection and hover only tint the shell.
-  'selectedShell', 'hoveredShell',
+  'selectedShell',
+  'hoveredShell',
 ]);
 
 function ExteriorLight({
@@ -304,7 +340,10 @@ function ExteriorLight({
     // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
     const offStore = useEditorStore.subscribe((state, previous) => {
       for (const key in state)
-        if (state[key as keyof typeof state] !== previous[key as keyof typeof previous] && !VIEW_ONLY_KEYS.has(key)) {
+        if (
+          state[key as keyof typeof state] !== previous[key as keyof typeof previous] &&
+          !VIEW_ONLY_KEYS.has(key)
+        ) {
           refresh();
           return;
         }
@@ -405,6 +444,18 @@ function InteriorLights({
     });
   }, [tier]);
   const shadowKey = `${shadows.spot.map(Number).join('')}|${shadows.point.map(Number).join('')}`;
+  // Review R3: on the WebKit iPhone profile, after the lights' structure changed at run time (maps added by a late arming, then a caster element
+  // left parked), the room's shell stayed undrawn (68 draw calls instead of 141) until every material was flagged for update; programs are cached,
+  // so this re-selects them without compiling. Flagged whenever the element types or the caster flags change (not on the first mount, not on a texture swap, and not when the maps are armed: that compile is the warm-up's).
+  const rootScene = useThree((state) => state.scene);
+  const structureKey = `${shadowKey}|${plan.lights.map((l) => (l ? (l.angle !== undefined ? 'S' : 'P') : '-')).join('')}`;
+  const structureSeen = useRef<string | null>(null);
+  useEffect(() => {
+    const before = structureSeen.current;
+    structureSeen.current = structureKey;
+    if (before === null || before === structureKey) return;
+    flagMaterialsForUpdate(rootScene);
+  }, [structureKey, rootScene]);
   // A caster that changed (an area light freed its shadow to the next real light): render its map now.
   useEffect(() => {
     shadowLights.current.forEach((light) => {
@@ -479,7 +530,12 @@ function FixtureSlot({
   const isSpot = light?.angle !== undefined;
   const spot = useRef<SpotLight | null>(null);
   const target = useRef<Object3D | null>(null);
-  const targetPosition = isSpot ? (light!.target ?? light!.position) : park;
+  // A PARKED spot aims 1 m below its parking place, never at itself: a shadow-casting spot whose position equals its target has no direction (its
+  // shadow camera and matrices are degenerate) and the WebKit iPhone profile then raised INVALID_OPERATION on every draw of the room's shell, leaving
+  // only the background (CV2-20 20b review R3; the per-element caster flags keep a parked spot casting at intensity 0).
+  const targetPosition: [number, number, number] = isSpot
+    ? (light!.target ?? light!.position)
+    : [park[0], park[1] - 1, park[2]];
   const [targetX, targetY, targetZ] = targetPosition;
   useEffect(() => {
     if (!spot.current || !target.current) return;
