@@ -44,3 +44,14 @@ for (const [name,n,A,f] of [['6 default spots, 20 m2',6,20,1],['same with P7+P8 
   const b=Math.min(0.25,0.06*n*flux(5.4*f,50)/A);
   console.log(name,'b =',b.toFixed(3),'ceiling px night',ceil(0.07+b),'day',ceil(0.15+b),'| wall (half) night',Math.round(enc(aces([1,1,1].map(()=>0.6*(0.07+b/2)/Math.PI))[0])));
 }
+// Rev 5 (P0 real counts: template 11 spots in 17.08 m2, sealed 6x5 room 20 spots in 30 m2). Flux density sum(Phi)/A is ~8, so k = 0.06 saturated the cap.
+// Recomputed with k = 0.03 and cap 0.30 (unsaturated up to a density of 10).
+const A_t=4.2*4.5-1.4*1.3;
+for (const [name,n,A,f] of [['template 11 spots',11,A_t,1],['sealed 6x5 20 spots',20,30,1],['template P7+P8 x1.16',11,A_t,1.16],['sealed P7+P8 x1.16',20,30,1.16]]) {
+  const dens=n*flux(5.4*f,50)/A, b=Math.min(0.30,0.03*dens);
+  console.log(name,'density',dens.toFixed(2),'k0.06 ->',Math.min(0.25,0.06*dens).toFixed(2),'| k0.03 cap0.30 b =',b.toFixed(3),'ceiling px (alb .8) night',ceil(0.07+b),'day',ceil(0.15+b));
+}
+// merged-cone coverage: cone half-angle that still covers a point z below the ceiling that a member (offset d, half-angle a) lights
+const tan=(d)=>Math.tan(d*Math.PI/180), atn=(x)=>Math.atan(x)*180/Math.PI;
+for (const [n,d] of [['pair',0.65],['quad (1.3 m square)',0.92]]) for (const zmin of [0.5,0.7,1.0]) console.log(n,'d',d,'zmin',zmin,'needed half-angle',atn(tan(50)+d/zmin).toFixed(1),'(cap 75)');
+console.log('sealed room wall point: centroid 1.28 m away, 0.68 m below ->',atn(1.28/0.68).toFixed(1),'deg from the merged aim (cone 60)');

@@ -1,6 +1,6 @@
 # CV2-20 — Spot light data and optics (beam, CCT, accessories, wall-washer)
 
-Status: SPEC rev 4 (2026-11-10): rev 2 = architect review (APPROVE WITH CHANGES); rev 3 = owner answers (all four brightness problems in scope, recessed default spot, §14.14); rev 4 = architect review of rev 3, ready for S0 + P0 (§14.15). §14 overrides every earlier section where they differ. Base `origin/main` f7a5a02e. Branch `feat/cv2-20-spot-optics`.
+Status: SPEC rev 5 (2026-11-10): S0 passed and P0 measured, folded in §14.16 (rev 5). Earlier: rev 4 (2026-11-10): rev 2 = architect review (APPROVE WITH CHANGES); rev 3 = owner answers (all four brightness problems in scope, recessed default spot, §14.14); rev 4 = architect review of rev 3, ready for S0 + P0 (§14.15). §14 overrides every earlier section where they differ. Base `origin/main` f7a5a02e. Branch `feat/cv2-20-spot-optics`.
 Scope: ceiling/surface SPOT fixtures only (`FixtureType.SPOT`); PANEL/LINEAR keep their fixed cone/area behaviour.
 Do not implement from this file before the open owner questions of section 0 are answered. Reproducible numbers: `docs/tasks/catalog/CV2-20-scripts/` (section 14.12).
 
@@ -306,12 +306,12 @@ Owner (2026-11-10): the spots "do not light the way I like and are not bright en
 | P1 | Product-true beam, flux-aware intensity (6.1, 6.2) | beam 36°: angle 18°, penumbra 0.2, `I = 14.6`; floor px under the spot ≥ 1.4 × the 100° spot (187 vs 124); pool radius 0.84 ± 0.1 m (px ≤ ambient + 10 at r = 1.3 m) | engine unit + Playwright floor probe at night | NO: only items with explicit `beam`/`optic`. Default spots have no `beam` and the 18 products are 100° or have no stamp (14.7), so P1 and P2 do NOT change default-spot rooms (and therefore will not answer the owner's complaint about them) |
 | P2 | Wall-wash optic (6.4) | spot 0.5 m from a wall: wall px 105..140 (E 0.66..1.0) for drops 0.5..2.0 m below the lamp at night, vs the raw aimed cone 238 at 0.5 m and 71 at 2.0 m | Playwright wall probe, ±25 % of the mean over 0.6–2.3 m height | NO (explicit optic) |
 | P7 | Luminance-neutral colour (item 11): `intensity × (0.896 / Y(kelvinToHex(colorTemp)))` for a light with a `colorTemp` override; the colour itself stays orange | 3000 K ×1.66, 2700 K ×1.81, 4000 K ×1.31, 6500 K ×0.90; default Ø100 spot floor luma proxy 90 → 118 (day) | engine unit (factor per Kelvin) + Playwright floor probe vs P0 | YES: every default spot and every design with a `colorTemp` becomes ≈ 1.7× brighter; gate behind `lighting.look` like P3–P5 |
-| P8 | Less orange colour (owner (b)): partial adaptation, mix the light colour toward white by 0.5 in linear light before use (fixture light and body glow colours only, 14.15.11); P7's factor is computed on the mixed colour | 3000 K: linear rgb (1.00,0.44,0.16) → (1.00,0.72,0.58), Y 0.538 → 0.769, P7 factor 1.16; floor under a default spot RGB 121,82,55 → 132,114,104 (a warm white) | engine unit (mix and factor per Kelvin) + Playwright hue probe (R/B ratio of the floor under a default spot ≤ 1.35, today 2.2) | YES (every `colorTemp` light changes hue); behind `lighting.look` |
-| P3b | Ceiling bounce term (11.4; revised in 14.15.8): ground-only `HemisphereLight` at the scene root, intensity `min(0.25, 0.06 × ΣΦ / A_floor)` over the flux of all ON fixtures, ground colour the flux-weighted mean of the P8-mixed colours (luminance-normalised) | 6 default spots in 20 m²: b 0.218, ceiling (albedo 0.8) night 18 → 68, day 39 → 82; with P7 + P8 b 0.25 → 74 / 88; the floor is untouched, walls get half | Playwright ceiling probe on the P0 rooms: night ≥ 60, floor ± 2; intensity 0 without `look`; 57-A probes green | YES for lit rooms; behind `lighting.look`; the owner decides P3 vs P3b as one choice (it reintroduces a ground-only hemisphere that 57-A removed) |
-| P6b | Spread slot order (owner (d)): inside the SPOT rank, order by farthest-point sampling from the room centre instead of nearest-centre-first, so the 6 slots cover the room and the cut falls on clustered spots, not on those near walls (seed, tie-breaks and the separate shadow-caster set: 14.15.9) | 10 spots in 5×4 m: the 6 lit ones span ≥ 90 % of the room's floor bounding box (today the 4 outermost are merged or cut) | engine unit on slot order | YES, only over-budget rooms; behind `lighting.look` |
+| P8 | Less orange colour (owner (b)): partial adaptation, mix the light colour toward white by 0.5 in linear light before use (fixture light and body glow colours only, 14.15.11); P7's factor is computed on the mixed colour | 3000 K: linear rgb (1.00,0.44,0.16) → (1.00,0.72,0.58), Y 0.538 → 0.769, P7 factor 1.16; floor under a default spot RGB 121,82,55 → 132,114,104 (a warm white) | engine unit (mix and factor per Kelvin) + Playwright hue probe, relative to the 6500 K reference (rev 5, 14.16.2): floor R/B under a spot ÷ the reference R/B ≤ 1.6 (today 2.3–2.6), white wall at 1.2 m R/B ≤ 1.5 (today 2.0–2.2) | YES (every `colorTemp` light changes hue); behind `lighting.look` |
+| P3b | Ceiling bounce term (11.4; revised in 14.15.8): ground-only `HemisphereLight` at the scene root, intensity `min(0.25, 0.06 × ΣΦ / A_floor)` over the flux of all ON fixtures, ground colour the flux-weighted mean of the P8-mixed colours (luminance-normalised) | 6 default spots in 20 m²: b 0.218, ceiling (albedo 0.8) night 18 → 68, day 39 → 82; with P7 + P8 b 0.25 → 74 / 88; the floor is untouched, walls get half | Playwright ceiling probe on the sealed P0 room: night ≥ 60 (baseline 19), floor ± 2; intensity 0 without `look`; 57-A probes green. Rev 5: recomputed with the real counts, `b = min(0.30, 0.03 × ΣΦ / A_floor)`, 14.16.3 | YES for lit rooms; behind `lighting.look`; the owner decides P3 vs P3b as one choice (it reintroduces a ground-only hemisphere that 57-A removed) |
+| P6b | Spread slot order (owner (d)): inside the SPOT rank, order by farthest-point sampling from the room centre instead of nearest-centre-first, so the 6 slots cover the room and the cut falls on clustered spots, not on those near walls (seed, tie-breaks and the separate shadow-caster set: 14.15.9). Rev 5: demoted, the real default rooms have no glow-only spots (14.16.2 item 2) | 10 spots in 5×4 m: the 6 lit ones span ≥ 90 % of the room's floor bounding box (today the 4 outermost are merged or cut) | engine unit on slot order | YES, only over-budget rooms; behind `lighting.look` |
 | P9 | Default distribution (owner (c); rule in 14.15.3): default spots of a NEW room are stamped with explicit fields: `beam 60`, and `optic WASH` only for non-corner perimeter spots with an inner row behind them (≤ `min(COOKIE_SLOTS(touch), ⌊n/3⌋)` washers, none in rooms under 3 rows/columns) | interior pool radius 1.49 m (pitch 1.2–1.5 m, so pools overlap evenly instead of flooding); washers light the walls (P2 numbers) | P0 baseline vs after: night floor min/avg uniformity not below P0, wall points rise | NO: explicit fields on new default spots only (they already have fixtures entries, `editor.store.ts:2803`); needs 20a1, 20a2, 20b (20f2) |
 | P3 | Lamp bounce fill: `ambient += min(0.18, 0.03 × Σ lit spot intensity / 5.4)` (≈ +0.03 per default-equivalent spot) | night, sealed 5×4 m room, 6 default spots: wall px at 1.2 m ≥ 45 (today 12–18); unlit room unchanged (stays at 0.07, so the sealed-dark decision holds) | Playwright night probe: lit room wall ≥ 45, unlit room ≤ 15 | NIGHT ONLY (rev 2): by day the same +0.18 lifts the sealed-room floor from 30 to 61/255, against the "under 35/255 by day" calibration of task 57-A (`lighting.ts:702-709`; `CV2-20-scripts/default-spot.mjs`). YES for every design with lit lamps; needs the owner to lift "no ambient-light increase" and a design-level switch `lighting.look` (absent = legacy) or an explicit global change |
-| P4 | Flux-conserving merge law (owner (d)): `I = Σ I_i × (1 − cos a_max)/(1 − cos(a_max + 10°))`, capped at 3 × the mean of the members' original intensities, applied per merge step, widening cap 75° under `look = 2` (14.15.10) (replaces `mean × √n`) | for 50° members: pair 1.43 (today 1.41), triple 2.14 (1.73), four 2.86 (2.00) × the member intensity | engine unit on `mergeSpots` | YES, only over-budget rooms (> 6 lights); behind `lighting.look` |
+| P4 | Flux-conserving merge law (owner (d)): `I = Σ I_i × (1 − cos a_max)/(1 − cos(a_max + 10°))`, capped at 3 × the mean of the members' original intensities, applied per merge step, widening cap 75° under `look = 2` (14.15.10); rev 5: under `look = 2` the merged cone also covers the members' wall footprint, `a_new = min(75°, atan(tan a_max + d_max/0.5 m))`, 14.16.4; acceptance: sealed room wall at 2.0 m night Lp ≥ 60 (baseline 20), floor min/avg ≥ 0.90 (replaces `mean × √n`) | for 50° members: pair 1.43 (today 1.41), triple 2.14 (1.73), four 2.86 (2.00) × the member intensity | engine unit on `mergeSpots` | YES, only over-budget rooms (> 6 lights); behind `lighting.look` |
 | P5 | Distance cut-off for tall rooms: `distance = max(6, 1.4 × y/cos a)` | ceiling 3.4 m: edge factor 0.55 instead of 0.17; 2.6 m rooms stay 6 (unchanged) | engine unit (y = 3.38, a = 50° → 7.4) | YES for ceilings > ≈ 3.0 m; apply only to items with explicit `beam` (decision 5) or behind the switch |
 | P6 | 8 desktop slots (touch stays 6) | +33 % light-loop cost per fragment | frame-time measurement first | YES for scenes with > 6 lights; only if P1–P4 are not enough; needs a perf budget from the owner |
 | — | Tone mapping, exposure, ambient base | unchanged | — | would change every image: NOT proposed |
@@ -340,7 +340,7 @@ Owner: "Işık odanın tavan kısımlarını karanlık bırakıyor, belki gömü
 - API: `lightSpec` present in editor payload, absent in card/list/detail payloads; migration up/down; importer idempotency and pin; description generator and the 600 limit.
 - Store: `setFixtureLight` writes `beam` and removes `angle`; swap keeps/drops with a notice; copy keeps.
 
-### 12.2 Browser probes (Playwright, e2e DB `keyif_catalog_e2e`, ports 3101/5274)
+### 12.2 Browser probes (Playwright, scratch DB per 14.16.2, ports 3101/5274)
 
 - P0 baseline first (14.4), then the spike (14.4).
 - Floor and wall pixel probes of section 11.3 (P1, P2), night mode, fixed camera, tolerance bands.
@@ -365,7 +365,7 @@ See 14.11 for the order spike → 20a1 → 20a2 → 20d → 20b → 20c → 20e.
 - Optics default tuning (6.1) is subjective; the probes pin numbers but the owner must judge the look on real screens (phone and desktop).
 - Over-budget scenes with oval/wash can leave unmergeable lights, so more glow-only spots; the existing badge explains it.
 
-## 14. Rev 2 (architect review), rev 3 (owner answers) and rev 4 (architect review of rev 3) applied (overrides earlier sections)
+## 14. Rev 2 (architect review), rev 3 (owner answers), rev 4 (architect review of rev 3) and rev 5 (S0 and P0 results) applied (overrides earlier sections)
 
 Review verdict: APPROVE WITH CHANGES. Where this section and an earlier one differ, this section wins.
 
@@ -386,7 +386,7 @@ Review verdict: APPROVE WITH CHANGES. Where this section and an earlier one diff
 
 ### 14.3 Cookie texture-unit and varying budget (overrides 6.3 recompile bullet)
 - Every cookie map costs one sampler (texture unit) in every lit material, and one `vSpotLightCoord` varying vec4 per spot with a shadow or a map (`NUM_SPOT_LIGHT_COORDS = numSpotShadows + numSpotMaps − numSpotShadowsWithMaps`, `WebGLLights.js:525-526`). Materials already spend units on their own maps, the sun and lamp shadow maps, and the two LTC textures of area lights.
-- Rule: a fixed `COOKIE_SLOTS = K` (initial guess touch 2, desktop 4, to be replaced by measurement). Cookie lights (effective oval or wash, in slot order) take the first K cookies; when the scene has at least one cookie light, exactly K spot lights carry a map, the unused ones a shared 1×1 white; cookie lights beyond K degrade to a plain cone (oval: cone of `h`; wash: aimed cone, penumbra 0.5, no gradient). A scene with no cookie light has `numSpotMaps = 0`.
+- Rule: a fixed `COOKIE_SLOTS = K` (rev 5, measured in S0: touch 2, desktop 3, derived at runtime with a `LINK_STATUS` guard, 14.16.1). Cookie lights (effective oval or wash, in slot order) take the first K cookies; when the scene has at least one cookie light, exactly K spot lights carry a map, the unused ones a shared 1×1 white; cookie lights beyond K degrade to a plain cone (oval: cone of `h`; wash: aimed cone, penumbra 0.5, no gradient). A scene with no cookie light has `numSpotMaps = 0`.
 - Textures: `DataTexture` 64×64 RGBA8 (1×1 white for padding), `minFilter = magFilter = LinearFilter`, `generateMipmaps = false`, `colorSpace = NoColorSpace`, clamp wrap, `needsUpdate = true` once.
 - Measure before choosing K, on iOS Safari WebView, Android WebView and desktop: `gl.capabilities.maxTextures` and `gl.getParameter(MAX_VARYING_VECTORS)`; the sampler and varying count of the heaviest material program (a `MeshPhysicalMaterial` with map, normal, ORM, plus the lamp and sun shadow maps and area lights) with K extra maps. Pick the largest K that fits with 2 units and 2 varyings spare. If K = 0 fits on touch, OVAL/WASH chips are hidden on touch and WASH renders as the aimed cone (zero cost).
 - Warm the programs: when the optic picker opens (or the scene already has a cookie light) mount the K padded maps and call `gl.compileAsync(scene, camera)`, so the one-time recompile happens at a moment the user expects. Acceptance: picking OVAL afterwards compiles no program (`gl.info.programs.length` unchanged).
@@ -505,7 +505,7 @@ Kept open in section 0: P3/P3b night (and day) ambient; lumen in the description
 
 #### 14.14.7 What S0 and P0 need
 - Files, S0: throwaway `tools/cv220-spike/index.html` + `spike.mjs` (three 0.186 from the workspace, procedural textures, no assets), a Playwright pixel spec `apps/web/e2e/cv220-spike.spec.ts` (desktop Chromium and WebKit with an iPhone profile), and one temporary artifact page for a real phone (iOS Safari, Android Chrome). Deleted after the report; nothing ships.
-- Files, P0: `apps/web/e2e/cv220-baseline.spec.ts` built on the existing default-spots and lighting specs (`apps/web/e2e/default-spots.spec.ts`, and the canvas-screenshot pixel reader at `apps/web/e2e/lighting.spec.ts:163-192`); a committed `docs/tasks/catalog/CV2-20-baseline.md` with the pixel table. Runs on the e2e stack only (API 3101, web 5274, DB `keyif_catalog_e2e`, Redis DB 6, bucket `keyif-catalog`).
+- Files, P0: `apps/web/e2e/cv220-baseline.spec.ts` built on the existing default-spots and lighting specs (`apps/web/e2e/default-spots.spec.ts`, and the canvas-screenshot pixel reader at `apps/web/e2e/lighting.spec.ts:163-192`); a committed `docs/tasks/catalog/CV2-20-baseline.md` with the pixel table. Runs on the e2e stack only (API 3101, web 5274, Redis DB 6; rev 5: a scratch database `keyif_cv216_scratch_<8 hex>`, not `keyif_catalog_e2e`, 14.16.2).
 - Time: S0 ≈ ½ day (desktop 2 h, phone 2 h); P0 ≈ 1 day with the rev 4 additions (14.15.2: day pass, over-budget room, wall heights, touch run).
 - Not needed: any live data, any production or dev database change, any migration, any import, any flag change, any push. S0 and P0 are measurements; the recessed switch (20f) is the first step that needs a live-config decision.
 
@@ -581,7 +581,7 @@ Applied at each pairwise merge step of `mergeSpots`: `I = Σ I_orig × (1 − co
 #### 14.15.11 R10 P8 scope
 P8 mixes only fixture light colours (`resolveFixtureLights` colour) and the fixture body glow emissive colour (`fixtureEmission`, `lighting.ts:622-634`, uses the mixed colour). It does not touch window or sun fill colours (`windowFillLights`, `exteriorLight`) or the CCT chips' swatches. Merge keys use the stored `colorTemp` / the unmixed hex, so they never depend on `look`.
 
-#### 14.15.12 Step order (replaces 14.14.4)
+#### 14.15.12 Step order (replaces 14.14.4; superseded by 14.16.6)
 
 | Step | Content | Gate / needs |
 |---|---|---|
@@ -597,6 +597,83 @@ P8 mixes only fixture light colours (`resolveFixtureLights` colour) and the fixt
 | 20c | Optional: table, vendor path, description | 20a1 |
 
 ADR (decision record): P9 stamping is a creation-time decision (explicit per-item fields written when a NEW room gets its default spots); the P4, P6b, P7, P8 and P3b render laws are `look = 2`; both are stamped together on new designs, and a P9 room opened without `look = 2` renders under the legacy laws.
+
+### 14.16 Rev 5: S0 and P0 findings folded in (2026-11-10)
+
+Evidence: `CV2-20-S0-report.md` (commits a4eceae8, 8145d7fd, e0a1573b; desktop Chromium, WebKit iPhone profile, real Mac Safari 27.2 and a real iPhone) and `CV2-20-baseline.md` with `CV2-20-baseline-data/*.json` (commit f2b2108b). Status: S0 PASSED, P0 MEASURED. Android is untested.
+
+#### 14.16.1 S0 results that change the spec
+1. **Cookie criteria pass on real devices** (identical to three digits on desktop and iPhone): oval axis ratio 1.997–1.999 at yaw 0/45/90/135 with the 1e-3 m target offset, long axis error 0.0°; wash weight error ≤ 0.006 at world yaw 0/90/180; no recompile after the first frame; picking OVAL after warm-up compiles nothing. The schema/engine shape is frozen as specified: `cookie: 'none' | 'oval' | 'wash'`, no `castShadow` fallback (it is not needed). `COOKIE_SLOTS` stays OUT of the schema.
+2. **`shadow.camera.near = 0.05` on every map-carrying spot** (replaces the default 0.5). The light-map test also checks the light-space depth, so a point closer than `near` along the aim axis ignores the cookie (a wall point 0.25 m below the light was lit unmasked, weight 1.00 instead of 0.044; reproduced on the iPhone).
+3. **`COOKIE_SLOTS` measured (replaces the 14.3 guess): touch 2, desktop 3**, derived at RUNTIME as `min(table, maxTextures − samplers(heaviest program, K = 0) − 2 spare)`. The heaviest material uses `11 + K` samplers; on a 16-unit Apple GPU (Mac Safari and iPhone, same failure message) K ≤ 5 links and K = 6 fails ("texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)"). A `LINK_STATUS` guard checks every program after warm-up and falls back to K = 0 (plain cones; wash = aimed cone, penumbra 0.5, no gradient; oval chip hidden) because a link failure renders nothing and only logs to the console.
+4. **Compile cost on the iPhone is the real hazard:** a synchronous compile of a new program set costs about 2.6–2.7 s (first frame with K = 2: 2695 ms; adding a map to an unmapped light: 2609 ms; Mac 40–60 ms). `compileAsync` warm-up hides it (returned in 33 ms, next frame 5 ms, picking OVAL afterwards compiles nothing) where `KHR_parallel_shader_compile` exists (the guard `renderer.extensions.has('KHR_parallel_shader_compile')` stays; headless desktop lacks it). **20b hard acceptance: no frame longer than 100 ms on an iPhone when the user picks an optic** (including the first OVAL or WASH in a room that had none): padded maps are mounted from the first frame of any scene whose lights can take a cookie, or pre-compiled with `compileAsync`; a map is NEVER added to an unmapped light at pick time.
+5. **Smooth wash roll-off** instead of the hard `min(1, E_target / E_raw)` (the hard clamp leaves a visible kink). The oval edge half-max sits at 0.94 of the nominal radius: scale the texture edge (or accept a 6 % smaller pool).
+6. Cookie frame cost on the iPhone at 1170 × 2532 (6 spots, sun and lamp shadows, 2 area lights, env): K0 9.2 ms, K2 15.0 ms, K3 13.5 ms, so about +4 to +6 ms for the first mapped lights, not per light; a scene without a cookie light stays at K = 0 (no map, no cost). Desktop Apple GPU: about +6 %.
+7. Gate still open before 20b ships: one Android Chrome run of `tools/cv220-spike/phone.html` (K ≤ 3 must link; frame times) plus the iPhone acceptance above. 20a1 and 20a2 do not wait for it.
+
+#### 14.16.2 P0 baseline (measured; the numbers every later slice is compared against)
+Rooms made the way the product makes them, real finishes (floor `floor/oak-light`, walls `wall/paint-white`, ceiling `#f2eee7`), night = `NIGHT_PRESET`, day = `DAY_PRESET`, desktop Chromium and WebKit iPhone agree within about 7 levels.
+
+| | template (L, 4.2 × 4.5 m, 11 default spots) | sealed 6 × 5 m (20 default spots) |
+|---|---|---|
+| lights after merge | 6 (5 merged at 7.64 cd + 1 single 5.4 cd); glow-only 0 | 6 (four of 4 at 10.8 cd, two of 2 at 7.64 cd); glow-only 0 |
+| night floor grid Lp min / avg, min/avg | 134 / 146, 0.916 | 126 / 138, 0.910 |
+| day floor grid Lp min / avg, min/avg | 141 / 164, 0.861 (sun patch) | 131 / 142, 0.924 |
+| wall W0 night Lp at 0.6 / 1.2 / 2.0 m | 128 / 161 / 67 | 132 / 155 / 20 |
+| ceiling night / day Lp | 32 / 114 (window fill, not a sealed reference) | 19 / 41 (matches the model: 18 / 39) |
+| R/B under a default spot, night / day | 3.63 / 2.87 | 2.92 / 2.84 |
+| R/B same point with every spot 6500 K, night | 1.40 | 1.29 |
+| R/B white wall W0 at 1.2 m, night / day | 2.1 / 2.1 | 2.2 / 2.0 |
+
+Consequences for the spec:
+1. **Real default counts are 11 (template) and 20 (6 × 5 m)**, not ~6 in 20 m² or ~15. **P3b is recomputed** (14.16.3).
+2. **Glow-only is empty and the budget cut never triggers**: with `SPOT_MERGE_RADIUS_XZ = 1.5` the merge absorbs every spot (20 spots → 6 lights). Problem (d) in default rooms is therefore not lost spots but WHERE the merged light stands (item 4). **P6b (spread order) no longer matters in default rooms**: it is demoted to "only if a probe shows glow-only spots in a realistic room" and leaves the first look slice (its rule in 14.15.9 stays for 20f2's washer ranking).
+3. Touch resolves the SAME 6 lights as desktop; only the shadow casters differ (desktop slots 0 and 1, touch slot 0). 14.3 and 6.6 hold.
+4. **The merge darkens the upper wall.** Sealed room, wall W0 at 2.0 m: Lp 20 at night (ambient only) although the nearest spot item is 0.4 m away: the merged light that should light it stands at its group centroid 1.28 m from the wall and 0.68 m below the ceiling, 62° off-axis, just outside its 60° cone. **P4 must account for it** (14.16.4).
+5. **Colour: the floor is orange oak**, so the R/B under a spot is 2.9–3.6 even with a white lamp's reference at 1.27–1.42. The old P8 target (floor R/B ≤ 1.35) is unreachable. **P8 acceptance becomes relative**: the floor R/B under a spot divided by the 6500 K reference at the same point (today 2.3–2.6) must fall to ≤ 1.6, and the white wall W0 at 1.2 m (today 2.0–2.2) must read R/B ≤ 1.5. The "hue probe" of the P8 row in 11.3 is read this way.
+6. Floor min/avg ≈ 0.91 (night) is the P9 baseline ("not below P0" means ≥ 0.91 in both rooms). The wall W0 values above are the "wall points rise" baseline (W0 at 2.0 m: 67 and 20).
+7. Not-sealed template: its ceiling and day numbers include the 57-A window fill light (0.295 night, 2.95 day) and the sun patch; use the sealed room for ambient-only claims.
+8. Deviation recorded: the probe runs on a scratch database `keyif_cv216_scratch_<8 hex>` (`apps/api/test/run-cv220-baseline.cjs`, pattern of `run-default-spots.cjs`), not `keyif_catalog_e2e` (which has no default-spot product and is 35 migrations behind); API 3101, web 5274, Redis DB 6. Rerun: the runner, then `CV2-20-scripts/baseline-table.mjs`. 12.2 and 14.14.7 read "scratch database" accordingly.
+
+#### 14.16.3 P3b recomputed with the real counts (replaces 14.15.8 numbers)
+Flux density ΣΦ/A_floor is 7.8 (template, 17.08 m²) and 8.1 (6 × 5 m); with P7 + P8 (×1.16) 9.1 and 9.4. The rev 4 constant `0.06` (cap 0.25) sits ON the cap in both rooms, which hides the formula. New calibration: `b = min(0.30, 0.03 × ΣΦ / A_floor)` (unsaturated up to a density of 10; the factor 0.03 folds utilisation 0.5 and a floor-to-ceiling bounce of 0.06; still to be tuned on the A/B page).
+
+| room | b (k 0.03, cap 0.30) | ceiling (albedo 0.8) night / day | with P7 + P8 |
+|---|---|---|---|
+| template | 0.234 | 71 / 85 (ambient only: 18 / 39) | b 0.272: 78 / 91 |
+| sealed 6 × 5 m | 0.242 | 73 / 86 | b 0.281: 80 / 92 |
+
+Probe target on the SEALED room (the clean one): night ceiling ≥ 60 (baseline 19), floor ± 2 (the hemisphere's black sky does not light up-facing faces). Numbers: `CV2-20-scripts/default-spot.mjs`. Everything else of 14.15.8 stays (flux over all ON fixtures, ground colour, root mount, tests, the honest 57-A note, P3 vs P3b as one owner choice).
+
+#### 14.16.4 P4 accounts for the merge position (replaces 14.15.10 widening)
+The flux law alone keeps total flux but does not light a wall that members lit before the merge. Under `look = 2` the merged cone must still cover what its members covered at wall height:
+- `a_new = min(75°, atan(tan a_max + d_max / z_min))` with `a_max` the widest original member angle, `d_max` the largest horizontal distance from the new centroid to a member, `z_min = 0.5 m` (wall points down to 0.5 m below the ceiling). Needed angles: pair (d 0.65 m) 68°, quad on a 1.3 m square (d 0.92 m) 72°; the legacy `+10°` gives 60°.
+- The flux law (`I = Σ I_orig × (1 − cos a_max) / (1 − cos a_new)`, cap 3 × the mean original intensity, per merge step) is evaluated with this `a_new`, so a wider cone is dimmer on the floor: acceptance is a trade-off, measured on P0: sealed room W0 at 2.0 m night Lp ≥ 60 (baseline 20) AND floor min/avg ≥ 0.90 (baseline 0.91) AND the night floor average within ± 5 Lp of baseline.
+- If the trade fails, the alternatives to test, in order: (i) cap the merge radius at 1.0 m under `look = 2`; (ii) place the merged light at the member nearest a wall instead of the centroid. Decision at the P4 probe, not before.
+- Legacy (`look` absent) keeps `+10°`, 90° cap, `√n`.
+
+#### 14.16.5 P9 caveat from the numbers
+`COOKIE_SLOTS` touch 2 / desktop 3 caps the washers per room at `min(COOKIE_SLOTS, ⌊n/3⌋)` (2–3). In a 6 × 5 m room that lights two or three wall stretches. The P9 acceptance (wall points rise) will show whether this is enough; the fallback is more washers as degraded aimed cones (no cookie, penumbra 0.5) beyond K, at the cost of a hot top.
+
+#### 14.16.6 Step list (replaces 14.15.12)
+
+| Step | Content | State |
+|---|---|---|
+| S0 | Cookie spike | DONE (passes; Android untested) |
+| P0 | Baseline | DONE (14.16.2) |
+| 20a1 | Schema, `spotOptics`, static map, merge key and rank, `stampSpotLook`, `defaultSpotStamps`; the legacy pin first | next |
+| 20a2 | Wash eligibility, aim, oval axis, P9 wash rule (pure) | after 20a1 |
+| 20d | Editor UI; OVAL/WASH chips gated on the render capability | after 20a1, 20a2 |
+| 20b | Cookies: K from `maxTextures`, `LINK_STATUS` guard, `near = 0.05`, smooth wash, padded maps / `compileAsync`; acceptance: no frame > 100 ms on iPhone at pick; Android Chrome run | S0 done; gate: Android |
+| 20f1 | Recessed default for new rooms (14.14.2, 14.15.6) | live go only |
+| 20f2 | P9 stamping and layout simulation (14.15.3, 14.15.4) | 20a1, 20a2, 20b |
+| 20e | Look slice: P7, P8, P3 or P3b, P4 (with 14.16.4); A/B (both P3 variants) against P0 first. P6b only if a probe shows glow-only | owner answers |
+| 20c | Optional: table, vendor path, description | after 20a1 |
+
+#### 14.16.7 What 20a1 needs
+- S0 blocks nothing; the schema shape is frozen as in 14.16.1 item 1.
+- The legacy pin is the first test, and the P0 JSON gives real fixtures for it: `CV2-20-baseline-data/*.json` hold the scenes' resolved lights (merged 10.8 / 7.64 / 5.4 cd, 60° / 50° cones, slot and caster assignment, desktop and touch); a scene with no `beam`/`optic` must reproduce them exactly.
+- Files: `packages/scene-schema/src/index.ts` (`beam`, `optic`, `LightOpticSchema`), new `packages/scene-engine/src/spotOptics.ts` and `lightSpecs.ts` (static map), `lighting.ts` (resolve, merge key, rank), `defaultSpots.ts` (`defaultSpotStamps`), the web store field lists (14.7), and the API mirror test for the static map. No migration, no payload change, no live data.
 
 ## 15. Questions (rev 4)
 
