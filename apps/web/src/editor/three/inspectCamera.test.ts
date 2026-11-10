@@ -6,21 +6,29 @@ import type { CameraPose } from './cameraTransition';
 import {
   CORNER_WALL_DISTANCE,
   FILL_BAND,
+  FILL_TARGET,
   FLOOR_CLEARANCE,
   INSPECT_FOV,
+  MAX_INSPECT_DISTANCE,
+  MAX_INSPECT_FOV,
+  MIN_WINDOW_HEIGHT_PX,
   INSPECT_NEAR,
   POLAR_ANCHOR_LIMITS,
   START_POLAR,
   azimuthOfNormal,
   boxCenter,
+  boxFootprint,
   boxRadius,
+  cameraOutsideRoom,
   cornerBisectorAzimuth,
   enterPose,
   exitPose,
   fillsOf,
   fitDistance,
+  inspectFov,
   inspectVisibleWindow,
   itemBox,
+  itemFootprint,
   maxInspectDistance,
   minInspectDistance,
   orbitPosition,
@@ -31,6 +39,8 @@ import {
   unionBox,
   viewOffsetFor,
   wallAzimuthLimits,
+  wallDistanceToBox,
+  wallDistanceToFootprint,
   wallsCutAway,
   windowPixels,
   type CanvasSize,
@@ -71,6 +81,7 @@ interface Subject {
   anchor: AnchorType;
   box: InspectBox;
   wallInwardNormal?: [number, number];
+  footprint?: readonly (readonly [number, number])[];
 }
 
 const subjects: Subject[] = [
@@ -111,20 +122,21 @@ const liveCamera: CameraPose = { position: [4, 3, 5], target: [1.5, 0.5, 1.5], f
 
 function enter(subject: Subject, scenario: Scenario) {
   const visible = inspectVisibleWindow(scenario.canvas, scenario.snap, scenario.sheetOpen);
-  return {
+  const entered = enterPose({
+    anchor: subject.anchor,
+    box: subject.box,
+    current: liveCamera,
+    currentMode: 'ORBIT',
+    canvas: scenario.canvas,
     visible,
-    ...enterPose({
-      anchor: subject.anchor,
-      box: subject.box,
-      current: liveCamera,
-      currentMode: 'ORBIT',
-      canvas: scenario.canvas,
-      visible,
-      roomSpan: ROOM_SPAN,
-      wallInwardNormal: subject.wallInwardNormal,
-      walls,
-    }),
-  };
+    roomSpan: ROOM_SPAN,
+    wallInwardNormal: subject.wallInwardNormal,
+    walls,
+    footprints: subject.footprint ? [subject.footprint] : undefined,
+    ceilingHeight: ROOM_H,
+  });
+  if (!entered) throw new Error(`cannot frame ${subject.name}`);
+  return { visible, ...entered };
 }
 
 /** What OrbitControls does to the azimuth (three r186, `update()`), for checking the limits we hand it. */
@@ -211,7 +223,7 @@ describe('projection and the R2 view offset', () => {
       const centre = projectPoint(
         frame.target,
         { target: frame.target, azimuth: frame.azimuth, polar: frame.polar, distance: frame.distance },
-        INSPECT_FOV,
+        frame.pose.fov,
         scenario.canvas,
         frame.viewOffset,
       );
@@ -229,7 +241,7 @@ describe('projection and the R2 view offset', () => {
       const point = projectPoint(
         frame.target,
         { target: frame.target, azimuth: frame.azimuth, polar: frame.polar, distance: frame.distance },
-        INSPECT_FOV,
+        frame.pose.fov,
         PHONE,
         frame.viewOffset,
       );
@@ -268,7 +280,7 @@ describe('fit, fills and zoom limits', () => {
         const rect = projectedRect(
           subject.box,
           { target: frame.target, azimuth: frame.azimuth, polar: frame.polar, distance: frame.distance },
-          INSPECT_FOV,
+          frame.pose.fov,
           scenario.canvas,
           frame.viewOffset,
         );
@@ -286,21 +298,50 @@ describe('fit, fills and zoom limits', () => {
     });
   }
 
-  it('solves by projection, not a bounding sphere: a thin wide shelf gets closer than its sphere would', () => {
-    const shelf = subjects[4]!;
+  /** The distance at which a sphere of the box's circumscribed radius, centred in the window, fills the target. */
+  const sphereFitDistance = (box: InspectBox, scenario: Scenario, fov: number, visible: ReturnType<typeof inspectVisibleWindow>) => {
+    const window = windowPixels(scenario.canvas, visible);
+    const shorter = Math.min(window.right - window.left, window.bottom - window.top);
+    const focal = scenario.canvas.height / 2 / Math.tan((fov * DEG) / 2);
+    const r = boxRadius(box);
+    return Math.sqrt(r * r + ((2 * focal * r) / (FILL_TARGET * shorter)) ** 2);
+  };
+
+  it('solves by projection, not a bounding sphere: the wardrobe stands clearly closer than its sphere fit', () => {
     const scenario = scenarios[0]!;
-    const { frame } = enter(shelf, scenario);
-    const sphereDistance = (boxRadius(shelf.box) * 2) / (2 * Math.tan((INSPECT_FOV * DEG) / 2) * FILL_BAND.min);
-    expect(frame.distance).toBeLessThan(sphereDistance * 3);
-    expect(frame.distance).toBeGreaterThanOrEqual(minInspectDistance(shelf.box));
+    const wardrobe = subjects[2]!;
+    const { frame, visible } = enter(wardrobe, scenario);
+    const sphere = sphereFitDistance(wardrobe.box, scenario, frame.pose.fov, visible);
+    expect(frame.distance).toBeLessThan(sphere * 0.9);
+    expect(frame.distance).toBeGreaterThanOrEqual(minInspectDistance(wardrobe.box));
   });
 
-  it('never fits closer than the minimum zoom distance, even for a tiny item in a huge window', () => {
+  it('a box never fits further than its sphere, and a cube-like one lands close to it', () => {
+    const scenario = scenarios[4]!;
+    for (const subject of subjects) {
+      const { frame, visible } = enter(subject, scenario);
+      expect(frame.distance).toBeLessThanOrEqual(sphereFitDistance(subject.box, scenario, frame.pose.fov, visible) + 1e-6);
+    }
+    const cube: Subject = { name: 'cube', anchor: 'FLOOR', box: itemBox({ position: { x: 1.5, y: 0, z: 1.5 }, rotationY: 0.3, size: { width: 0.6, depth: 0.6, height: 0.6 } }) };
+    const { frame, visible } = enter(cube, scenario);
+    const ratio = frame.distance / sphereFitDistance(cube.box, scenario, frame.pose.fov, visible);
+    expect(ratio).toBeGreaterThan(0.6);
+    expect(ratio).toBeLessThanOrEqual(1);
+  });
+
+  it('a tiny item (under about 10 cm) stops at the minimum zoom distance and fills LESS than the target', () => {
     const tiny = itemBox({ position: { x: 1, y: 1, z: 1 }, rotationY: 0, size: { width: 0.01, depth: 0.01, height: 0.01 } });
     const visible = inspectVisibleWindow(DESKTOP, null, false);
-    const fit = fitDistance(tiny, { azimuth: 0, polar: 1 }, INSPECT_FOV, DESKTOP, visible);
+    const fit = fitDistance(tiny, { azimuth: 0, polar: 1 }, INSPECT_FOV, DESKTOP, visible)!;
     expect(fit.distance).toBeCloseTo(0.25);
     expect(fit.atMinimum).toBe(true);
+    expect(fit.fills).toBeLessThan(FILL_TARGET);
+    expect(fit.fills).toBeLessThan(FILL_BAND.min);
+    // 11 cm is about where it stops applying.
+    const small = itemBox({ position: { x: 1, y: 1, z: 1 }, rotationY: 0, size: { width: 0.2, depth: 0.2, height: 0.2 } });
+    const fitted = fitDistance(small, { azimuth: 0, polar: 1 }, INSPECT_FOV, DESKTOP, visible)!;
+    expect(fitted.atMinimum).toBe(false);
+    expect(fitted.fills).toBeCloseTo(FILL_TARGET, 2);
   });
 
   it('has min = max(r + 2 near, 0.25) and max = min(3 d0, 1.5 span) but never below d0', () => {
@@ -438,7 +479,7 @@ describe('polar and azimuth limits', () => {
       canvas: PHONE,
       visible: inspectVisibleWindow(PHONE, null, false),
       roomSpan: 6,
-    });
+    })!;
     expect(frame.polar).toBeLessThan(START_POLAR.CEILING - 0.01);
     expect(frame.limits.polarInverted).toBe(false);
     expect(frame.pose.position[1]).toBeGreaterThanOrEqual(FLOOR_CLEARANCE - 1e-9);
@@ -609,7 +650,7 @@ describe('enter and exit poses', () => {
       canvas: PHONE,
       visible: inspectVisibleWindow(PHONE, 'half', true),
       roomSpan: ROOM_SPAN,
-    });
+    })!;
     expect(JSON.stringify(current)).toBe(snapshot);
     expect(entered.returnPose).toEqual(current);
     expect(entered.returnPose).not.toBe(current);
@@ -646,5 +687,292 @@ describe('enter and exit poses', () => {
     const a = enter(small, scenarios[0]!).frame;
     const b = enter({ ...small, box: bigger }, scenarios[0]!).frame;
     expect(b.distance).toBeGreaterThan(a.distance);
+  });
+});
+
+describe('degenerate input and the distance cap', () => {
+  const run = (patch: Partial<Parameters<typeof enterPose<string>>[0]> = {}, box: InspectBox = subjects[1]!.box) =>
+    enterPose({
+      anchor: 'FLOOR',
+      box,
+      current: liveCamera,
+      currentMode: 'ORBIT',
+      canvas: PHONE,
+      visible: inspectVisibleWindow(PHONE, 'half', true),
+      roomSpan: ROOM_SPAN,
+      ...patch,
+    });
+  const chairSize = { width: 0.45, depth: 0.5, height: 0.9 };
+
+  it('returns null (INS-3 skips the enter) for a NaN or infinite size, an inverted box or a missing position', () => {
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      const box = itemBox({ position: { x: 1, y: 0, z: 1 }, rotationY: 0, size: { ...chairSize, width: bad } });
+      expect(run({}, box)).toBeNull();
+      expect(fitDistance(box, { azimuth: 0, polar: 1 }, INSPECT_FOV, PHONE, inspectVisibleWindow(PHONE, null, false))).toBeNull();
+    }
+    expect(run({}, itemBox({ position: { x: NaN, y: 0, z: 1 }, rotationY: 0, size: chairSize }))).toBeNull();
+    expect(run({}, itemBox({ position: { x: 1, y: 0, z: 1 }, rotationY: 0, size: { ...chairSize, height: -1 } }))).toBeNull();
+  });
+
+  it('returns null for a zero, negative or NaN canvas and for a window with no shorter side', () => {
+    expect(run({ canvas: { width: 0, height: 0 }, visible: { left: 0, right: 1, top: 0.1, bottom: 1 } })).toBeNull();
+    expect(run({ canvas: { width: 390, height: 0 } })).toBeNull();
+    expect(run({ canvas: { width: NaN, height: 844 } })).toBeNull();
+    expect(run({ visible: { left: 0.5, right: 0.5, top: 0.1, bottom: 0.9 } })).toBeNull();
+    expect(run({ visible: { left: 0, right: 1, top: 0.6, bottom: 0.4 } })).toBeNull();
+    expect(run({ visible: { left: 0, right: 1, top: 0.3, bottom: NaN } })).toBeNull();
+  });
+
+  it('frames a zero-size box at the minimum distance (a finite fallback), and tolerates a NaN live camera', () => {
+    const point = itemBox({ position: { x: 1, y: 1, z: 1 }, rotationY: 0, size: { width: 0, depth: 0, height: 0 } });
+    const entered = run({}, point)!;
+    expect(entered.frame.distance).toBeCloseTo(0.25);
+    expect(entered.frame.fit.atMinimum).toBe(true);
+    const nan = run({ current: { position: [NaN, 3, NaN], target: [0, 0, 0], fov: 50 } })!;
+    expect(Number.isFinite(nan.frame.azimuth)).toBe(true);
+    expect(nan.frame.pose.position.every(Number.isFinite)).toBe(true);
+  });
+
+  it('caps the start distance at half the far plane and flags it; a box too large to stand before returns null', () => {
+    const huge = itemBox({ position: { x: 0, y: 0, z: 0 }, rotationY: 0, size: { width: 80, depth: 80, height: 3 } });
+    const entered = run({ canvas: DESKTOP, visible: inspectVisibleWindow(DESKTOP, null, false), roomSpan: 80 }, huge)!;
+    expect(entered.frame.distance).toBeLessThanOrEqual(MAX_INSPECT_DISTANCE);
+    expect(entered.frame.limits.maxDistance).toBeLessThanOrEqual(MAX_INSPECT_DISTANCE);
+    expect(entered.frame.limits.minDistance).toBeLessThanOrEqual(entered.frame.distance);
+    expect(entered.frame.fit.capped).toBe(true);
+    expect(entered.frame.fills).toBeGreaterThan(FILL_BAND.max);
+    const bigger = itemBox({ position: { x: 0, y: 0, z: 0 }, rotationY: 0, size: { width: 400, depth: 400, height: 3 } });
+    expect(run({ canvas: DESKTOP, visible: inspectVisibleWindow(DESKTOP, null, false) }, bigger)).toBeNull();
+    expect(minInspectDistance(bigger)).toBeLessThanOrEqual(MAX_INSPECT_DISTANCE);
+  });
+
+  it('keeps every start frame finite and inside the distance, polar and pose invariants', () => {
+    for (const scenario of scenarios) {
+      for (const subject of subjects) {
+        const { frame } = enter(subject, scenario);
+        for (const value of [frame.distance, frame.polar, frame.azimuth, frame.fills, frame.pose.fov, ...frame.pose.position, ...frame.target])
+          expect(Number.isFinite(value)).toBe(true);
+        expect(frame.limits.minDistance).toBeLessThanOrEqual(frame.distance + 1e-9);
+        expect(frame.distance).toBeLessThanOrEqual(frame.limits.maxDistance + 1e-9);
+        expect(frame.limits.maxDistance).toBeLessThanOrEqual(MAX_INSPECT_DISTANCE);
+        expect(frame.limits.minDistance).toBeLessThanOrEqual(frame.limits.maxDistance);
+      }
+    }
+  });
+
+  it('R5 through enterPose: an inverted polar range is flagged, max = min, and the start polar is the min', () => {
+    const wide = itemBox({ position: { x: 1.5, y: 2.4, z: 1.5 }, rotationY: 0, size: { width: 16, depth: 16, height: 0.2 } });
+    const entered = enterPose({
+      anchor: 'CEILING',
+      box: wide,
+      current: liveCamera,
+      currentMode: 'ORBIT',
+      canvas: PHONE,
+      visible: inspectVisibleWindow(PHONE, null, false),
+      roomSpan: 6,
+    })!;
+    expect(entered.frame.limits.polarInverted).toBe(true);
+    expect(entered.frame.limits.maxPolar).toBe(entered.frame.limits.minPolar);
+    expect(entered.frame.polar).toBe(entered.frame.limits.minPolar);
+  });
+});
+
+describe('visible window', () => {
+  it('is never shorter than max(10 percent, 160 px) of the canvas, in every sheet state', () => {
+    for (const scenario of scenarios) {
+      const window = inspectVisibleWindow(scenario.canvas, scenario.snap, scenario.sheetOpen);
+      const px = (window.bottom - window.top) * scenario.canvas.height;
+      expect(px).toBeGreaterThanOrEqual(Math.min(MIN_WINDOW_HEIGHT_PX, scenario.canvas.height * (1 - window.top)) - 1e-6);
+      expect(window.bottom - window.top).toBeGreaterThanOrEqual(0.1 - 1e-9);
+      expect(window.bottom).toBeLessThanOrEqual(1);
+    }
+    // A full sheet on a short phone: the sheet maths would leave under 100 px, the floor keeps 160.
+    const short = { width: 390, height: 600 };
+    const full = inspectVisibleWindow(short, 'full', true);
+    expect((full.bottom - full.top) * short.height).toBeGreaterThanOrEqual(MIN_WINDOW_HEIGHT_PX - 1e-6);
+  });
+
+  it('uses one top reserve (90 px, the same as the lighting window) with and without a sheet', () => {
+    const none = inspectVisibleWindow(PHONE, null, false);
+    const half = inspectVisibleWindow(PHONE, 'half', true);
+    expect(none.top * PHONE.height).toBeCloseTo(90, 5);
+    expect(half.top * PHONE.height).toBeCloseTo(90, 5);
+  });
+});
+
+describe('field of view on narrow canvases', () => {
+  const horizontal = (canvas: CanvasSize, fov: number) => (2 * Math.atan(Math.tan((fov * DEG) / 2) * (canvas.width / canvas.height))) / DEG;
+
+  it('widens the vertical fov so the horizontal fov is at least 50 degrees, up to the cap', () => {
+    const fov = inspectFov(PHONE);
+    expect(fov).toBeGreaterThan(INSPECT_FOV);
+    expect(fov).toBeLessThanOrEqual(MAX_INSPECT_FOV);
+    expect(horizontal(PHONE, fov)).toBeGreaterThanOrEqual(50 - 1e-6);
+    expect(inspectFov(DESKTOP)).toBe(INSPECT_FOV);
+    expect(inspectFov({ width: 900, height: 900 })).toBe(INSPECT_FOV);
+    expect(inspectFov({ width: 100, height: 900 })).toBe(MAX_INSPECT_FOV);
+    expect(inspectFov({ width: 0, height: 0 })).toBe(INSPECT_FOV);
+  });
+
+  it('is carried in the pose, and exit restores the saved fov', () => {
+    const current: CameraPose = { position: [4, 3, 5], target: [1.5, 0.5, 1.5], fov: 50 };
+    const entered = enterPose({
+      anchor: 'FLOOR',
+      box: subjects[1]!.box,
+      current,
+      currentMode: 'ORBIT',
+      canvas: PHONE,
+      visible: inspectVisibleWindow(PHONE, 'half', true),
+      roomSpan: ROOM_SPAN,
+    })!;
+    expect(entered.frame.pose.fov).toBeCloseTo(inspectFov(PHONE), 9);
+    expect(entered.frame.pose.fov).toBeGreaterThan(50);
+    expect(entered.returnPose.fov).toBe(50);
+    expect(exitPose(entered).pose.fov).toBe(50);
+  });
+});
+
+describe('start distances (regression table, fov widened on the phone)', () => {
+  // Measured, cushion / chair / 2.2 m sofa / wardrobe, camera coming from (4, 3, 5):
+  //   phone half sheet   1.94  2.87  5.38  6.44 m
+  //   phone no sheet     1.66  2.45  4.62  5.48 m
+  //   desktop no sheet   1.84  2.72  5.10  6.09 m
+  const furniture: [string, AnchorType, InspectBox, number[]][] = [
+    ['cushion', 'SURFACE', subjects[0]!.box, [1.94, 1.66, 1.84]],
+    ['chair', 'FLOOR', subjects[1]!.box, [2.87, 2.45, 2.72]],
+    ['sofa 2.2 x 0.95 x 0.85', 'FLOOR', itemBox({ position: { x: 1.5, y: 0, z: 2.4 }, rotationY: 0, size: { width: 2.2, depth: 0.95, height: 0.85 } }), [5.38, 4.62, 5.1]],
+    ['wardrobe', 'FLOOR', subjects[2]!.box, [6.44, 5.48, 6.09]],
+  ];
+  const setups: [string, CanvasSize, SheetSnap | null, boolean][] = [
+    ['phone half sheet', PHONE, 'half', true],
+    ['phone no sheet', PHONE, null, false],
+    ['desktop no sheet', DESKTOP, null, false],
+  ];
+  it.each(furniture)('%s', (_name, anchor, box, expected) => {
+    setups.forEach(([, canvas, snap, open], index) => {
+      const entered = enterPose({
+        anchor,
+        box,
+        current: liveCamera,
+        currentMode: 'ORBIT',
+        canvas,
+        visible: inspectVisibleWindow(canvas, snap, open),
+        roomSpan: ROOM_SPAN,
+        walls,
+        ceilingHeight: ROOM_H,
+      })!;
+      expect(entered.frame.distance).toBeGreaterThan(expected[index]! * 0.97);
+      expect(entered.frame.distance).toBeLessThan(expected[index]! * 1.03);
+      expect(entered.frame.fills).toBeCloseTo(FILL_TARGET, 2);
+    });
+  });
+});
+
+describe('camera outside the room', () => {
+  it('detects a camera outside the floor polygon, above the ceiling, and inside', () => {
+    expect(cameraOutsideRoom([1.5, 1.5, 1.5], walls, ROOM_H)).toBe(false);
+    expect(cameraOutsideRoom([4, 1.5, 1.5], walls, ROOM_H)).toBe(true);
+    expect(cameraOutsideRoom([1.5, 1.5, -0.2], walls, ROOM_H)).toBe(true);
+    expect(cameraOutsideRoom([1.5, ROOM_H + 0.5, 1.5], walls, ROOM_H)).toBe(true);
+    expect(cameraOutsideRoom([1.5, 1.5, 1.5], [], ROOM_H)).toBe(false);
+  });
+
+  it('handles an L-shaped room', () => {
+    const l = wallsOf([[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]);
+    expect(cameraOutsideRoom([1, 1, 3], l, 2.6)).toBe(false);
+    expect(cameraOutsideRoom([3, 1, 3], l, 2.6)).toBe(true);
+  });
+
+  it('is reported by enterPose for the start pose, and false when the room is not given', () => {
+    // Coming from a camera outside the room, the 5 m wardrobe fit puts the camera outside.
+    const { frame } = enter(subjects[2]!, scenarios[2]!);
+    expect(frame.cameraOutsideRoom).toBe(cameraOutsideRoom(frame.pose.position, walls, ROOM_H));
+    expect(frame.cameraOutsideRoom).toBe(true);
+    const inside = enterPose({
+      anchor: 'FLOOR',
+      box: subjects[2]!.box,
+      current: { position: [1.5, 1.5, 2.5], target: [1.5, 0.5, 0.3], fov: 50 },
+      currentMode: 'ORBIT',
+      canvas: PHONE,
+      visible: inspectVisibleWindow(PHONE, 'half', true),
+      roomSpan: ROOM_SPAN,
+    })!;
+    expect(inside.frame.cameraOutsideRoom).toBe(false);
+  });
+});
+
+describe('wall cut-away over the top box corners', () => {
+  it('cuts a wall that only a top corner sees through, which the centre ray clears', () => {
+    // A wall at x = 3 ending at z = 1: the centre ray passes beyond its end, a corner ray does not.
+    const short: InspectWall[] = [{ index: 4, start: [3, 0], end: [3, 1], inwardNormal: [-1, 0] }];
+    const box: InspectBox = { min: [1, 0, 0.9], max: [2, 1, 2] };
+    const camera: Vec3 = [6, 2, 1.2];
+    const centre = boxCenter(box);
+    expect(wallsCutAway(camera, centre, short, ROOM_H)).toEqual([]);
+    expect(wallsCutAway(camera, centre, short, ROOM_H, [], box)).toEqual([4]);
+  });
+
+  it('the own wall stays out, and a box touching a wall plane is not read as seen through it', () => {
+    const wardrobe = subjects[2]!.box; // its back stands on wall 0 (z = 0)
+    expect(wallsCutAway([1.5, 2, 2.8], boxCenter(wardrobe), walls, ROOM_H, [], wardrobe)).toEqual([]);
+    expect(wallsCutAway([1.5, 2, -3], boxCenter(wardrobe), walls, ROOM_H, [0], wardrobe)).toEqual([]);
+    expect(wallsCutAway([1.5, 2, -3], boxCenter(wardrobe), walls, ROOM_H, [], wardrobe)).toEqual([0]);
+  });
+});
+
+describe('corner detection from the oriented footprint', () => {
+  it('measures a turned item from its own quad, not its AABB', () => {
+    // A 2.0 x 0.2 plank turned 45 degrees alongside a diagonal wall: its AABB reaches the wall, the plank does not.
+    const diagonal: InspectWall = { index: 0, start: [0, 4], end: [4, 0], inwardNormal: [-Math.SQRT1_2, -Math.SQRT1_2] };
+    const spec = { position: { x: 1.5, y: 0, z: 1.5 }, rotationY: Math.PI / 4, size: { width: 2, depth: 0.2, height: 0.8 } };
+    const box = itemBox(spec);
+    const quad = itemFootprint(spec);
+    expect(wallDistanceToBox(diagonal, box)).toBe(0);
+    expect(wallDistanceToFootprint(diagonal, quad)).toBeGreaterThan(0.55);
+    expect(wallDistanceToFootprint(diagonal, quad)).toBeLessThan(0.7);
+  });
+
+  it('matches the box for an unturned item and equals the footprint corners of scene-engine', () => {
+    const spec = { position: { x: 0.45, y: 0, z: 0.45 }, rotationY: 0, size: { width: 0.8, depth: 0.8, height: 0.85 } };
+    const quad = itemFootprint(spec);
+    expect(wallDistanceToFootprint(walls[0]!, quad)).toBeCloseTo(wallDistanceToBox(walls[0]!, itemBox(spec)));
+    const turned = { ...spec, rotationY: 0.7 };
+    const corners = itemFootprint(turned);
+    const c = Math.cos(0.7);
+    const s = Math.sin(0.7);
+    expect(corners[0][0]).toBeCloseTo(0.45 + -0.4 * c + -0.4 * s);
+    expect(corners[0][1]).toBeCloseTo(0.45 - -0.4 * s + -0.4 * c);
+    expect(boxFootprint(itemBox(spec))).toHaveLength(4);
+  });
+
+  it('a turned item that the AABB would call a corner is not one with its oriented footprint', () => {
+    // A wedge: the wall x = 0 and a diagonal wall z = x. A 1.2 x 0.3 plank lying along the diagonal, 0.56 m off it: its
+    // AABB reaches across the diagonal, the plank itself stays clear of it and touches only the x = 0 wall's 0.3 m zone.
+    const wedge: InspectWall[] = [
+      { index: 0, start: [0, 4], end: [0, 0], inwardNormal: [1, 0] },
+      { index: 1, start: [0, 0], end: [4, 4], inwardNormal: [-Math.SQRT1_2, Math.SQRT1_2] },
+    ];
+    const spec = { position: { x: 0.8, y: 0, z: 1.8 }, rotationY: -Math.PI / 4, size: { width: 1.2, depth: 0.3, height: 0.5 } };
+    const box = itemBox(spec);
+    expect(cornerBisectorAzimuth(box, wedge)).not.toBeNull();
+    expect(cornerBisectorAzimuth(box, wedge, CORNER_WALL_DISTANCE, [itemFootprint(spec)])).toBeNull();
+  });
+
+  it('a real corner item is still a corner with its footprint, and enterPose uses it', () => {
+    const spec = { position: { x: 0.45, y: 0, z: 0.45 }, rotationY: Math.PI / 4, size: { width: 0.8, depth: 0.8, height: 0.85 } };
+    const footprints = [itemFootprint(spec)];
+    expect(cornerBisectorAzimuth(itemBox(spec), walls, CORNER_WALL_DISTANCE, footprints)).toBeCloseTo(45 * DEG);
+    const entered = enterPose({
+      anchor: 'FLOOR',
+      box: itemBox(spec),
+      current: liveCamera,
+      currentMode: 'ORBIT',
+      canvas: PHONE,
+      visible: inspectVisibleWindow(PHONE, 'half', true),
+      roomSpan: ROOM_SPAN,
+      walls,
+      footprints,
+    })!;
+    expect(entered.frame.startSource).toBe('corner');
   });
 });

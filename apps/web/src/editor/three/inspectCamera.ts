@@ -18,6 +18,12 @@ export type Vec3 = readonly [number, number, number];
 
 /** Camera near plane of the editor viewport (`Viewport.tsx`); inspect never changes it. */
 export const INSPECT_NEAR = 0.05;
+/** Camera far plane of the editor viewport. */
+export const INSPECT_FAR = 200;
+/** No inspect camera sits further than half the far plane from its target. */
+export const MAX_INSPECT_DISTANCE = INSPECT_FAR / 2;
+/** The widest vertical field of view inspect widens to on a narrow canvas, in degrees. */
+export const MAX_INSPECT_FOV = 100;
 /** Vertical field of view of the editor perspective camera, in degrees. */
 export const INSPECT_FOV = 50;
 /** The item fills this share of the shorter side of the visible window at the start pose. */
@@ -72,6 +78,23 @@ export function itemBox(item: {
     min: [item.position.x - ex, item.position.y, item.position.z - ez],
     max: [item.position.x + ex, item.position.y + item.size.height, item.position.z + ez],
   };
+}
+
+/**
+ * The oriented floor footprint of an item, four (x, z) corners (the same turn as `footprintCorners` in scene-engine).
+ * Corner detection reads this, not the AABB, which is larger for a turned item.
+ */
+export function itemFootprint(item: {
+  position: { x: number; z: number };
+  rotationY: number;
+  size: Pick<BoxSize, 'width' | 'depth'>;
+}): [Vec2, Vec2, Vec2, Vec2] {
+  const c = Math.cos(item.rotationY);
+  const s = Math.sin(item.rotationY);
+  const hw = item.size.width / 2;
+  const hd = item.size.depth / 2;
+  const corner = (x: number, z: number): Vec2 => [item.position.x + x * c + z * s, item.position.z - x * s + z * c];
+  return [corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)];
 }
 
 /** The union of several boxes (a modular composition is the union of its members). Throws on an empty list. */
@@ -292,7 +315,7 @@ export function projectedRect(
 export function fillsOf(rect: PixelRect | null, visible: PixelRect): number {
   if (!rect) return Infinity;
   const shorter = Math.min(rectWidth(visible), rectHeight(visible));
-  if (shorter <= 0) return Infinity;
+  if (!(shorter > 0) || !Number.isFinite(shorter)) return Infinity;
   return Math.max(rectWidth(rect), rectHeight(rect)) / shorter;
 }
 
@@ -310,8 +333,13 @@ function insideRect(rect: PixelRect | null, window: PixelRect): boolean {
 // Visible window
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Room kept clear at the top of the canvas for the × pill and the W×D×H label, in px (a 44 px pill, the label, gaps). */
-export const INSPECT_TOP_RESERVE_PX = 76;
+/**
+ * Room kept clear at the top of the canvas for the × pill and the W×D×H label, in px (a 44 px pill, the label, gaps). It
+ * is the same 90 px `lightingVisibleWindow` keeps below the top bar, so an open sheet and no sheet agree.
+ */
+export const INSPECT_TOP_RESERVE_PX = 90;
+/** The visible window is never shorter than this many px (a full phone sheet leaves little). */
+export const MIN_WINDOW_HEIGHT_PX = 160;
 
 /**
  * The part of the canvas the inspect fit uses: what the open panel leaves (`lightingVisibleWindow`, the same sheet
@@ -325,39 +353,78 @@ export function inspectVisibleWindow(
   snap: SheetSnap | null,
   sheetOpen: boolean,
 ): VisibleWindow {
-  const reserve = Math.min(0.3, INSPECT_TOP_RESERVE_PX / Math.max(canvas.height, 1));
+  const height = Math.max(canvas.height, 1);
+  const reserve = Math.min(0.3, INSPECT_TOP_RESERVE_PX / height);
+  const minHeight = Math.max(0.1, MIN_WINDOW_HEIGHT_PX / height);
   if (!sheetOpen) return { left: 0, right: 1, top: reserve, bottom: 1 };
   const base = lightingVisibleWindow(canvas.width, canvas.height, canvas.width < 768 ? snap : null);
   const top = Math.max(base.top, reserve);
-  return { ...base, top, bottom: Math.max(top + 0.1, base.bottom) };
+  return { ...base, top, bottom: Math.min(1, Math.max(base.bottom, top + minHeight)) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Zoom, fit and angle limits
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** `max(r + 2 * near, 0.25 m)`, `r` the half diagonal of the box. */
-export function minInspectDistance(box: InspectBox): number {
-  return Math.max(boxRadius(box) + 2 * INSPECT_NEAR, MIN_DISTANCE_FLOOR);
+/**
+ * The vertical field of view inspect uses: `base` (50 degrees), widened on a narrow (portrait) canvas so the horizontal
+ * field of view is at least `base` too, up to `MAX_INSPECT_FOV`. Carried in `CameraPose.fov`; exit restores the saved one.
+ */
+export function inspectFov(canvas: CanvasSize, base: number = INSPECT_FOV): number {
+  const aspect = canvas.width / canvas.height;
+  if (!(aspect > 0) || !Number.isFinite(aspect) || aspect >= 1) return base;
+  const wide = 2 * Math.atan(Math.tan((base * DEG) / 2) / aspect) / DEG;
+  return Math.min(MAX_INSPECT_FOV, Math.max(base, wide));
 }
 
-/** `min(3 * d0, 1.5 * roomSpan)`, and never below `d0`. */
+const finite3 = (v: Vec3) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
+/** Finite, ordered box. */
+export function isUsableBox(box: InspectBox): boolean {
+  return finite3(box.min) && finite3(box.max) && box.max[0] >= box.min[0] && box.max[1] >= box.min[1] && box.max[2] >= box.min[2];
+}
+/** A canvas with a positive, finite size and a visible window with a positive, finite shorter side. */
+export function isUsableView(canvas: CanvasSize, visible: VisibleWindow): boolean {
+  if (!(canvas.width > 0 && canvas.height > 0 && Number.isFinite(canvas.width) && Number.isFinite(canvas.height))) return false;
+  const window = windowPixels(canvas, visible);
+  return Math.min(rectWidth(window), rectHeight(window)) > 0 && Number.isFinite(rectWidth(window)) && Number.isFinite(rectHeight(window));
+}
+
+/**
+ * `max(r + 2 * near, 0.25 m)`, `r` the half diagonal of the box. Never above `MAX_INSPECT_DISTANCE`; a box so large that
+ * `r + 2 * near` itself passes the cap cannot be inspected (`enterPose` returns null).
+ */
+export function minInspectDistance(box: InspectBox): number {
+  return Math.min(Math.max(boxRadius(box) + 2 * INSPECT_NEAR, MIN_DISTANCE_FLOOR), MAX_INSPECT_DISTANCE);
+}
+
+/**
+ * `min(3 * d0, 1.5 * roomSpan)`, and never below `d0`, never above `MAX_INSPECT_DISTANCE` (unless `d0` is, which the fit
+ * keeps under it). A missing or invalid `roomSpan` leaves `3 * d0`.
+ */
 export function maxInspectDistance(startDistance: number, roomSpan: number): number {
-  return Math.max(startDistance, Math.min(3 * startDistance, 1.5 * roomSpan));
+  const span = roomSpan > 0 && Number.isFinite(roomSpan) ? 1.5 * roomSpan : Infinity;
+  return Math.max(startDistance, Math.min(3 * startDistance, span, MAX_INSPECT_DISTANCE));
 }
 
 export interface FitResult {
   distance: number;
   /** The fills measure at `distance`. */
   fills: number;
-  /** True when the minimum zoom distance, not the fill target, set the distance (the item then fills more). */
+  /**
+   * True when the item already fills LESS than the target at the minimum zoom distance, so the minimum set the distance
+   * (only tiny items, under about 10 cm). The item then fills `fills`, below the target.
+   */
   atMinimum: boolean;
+  /** True when even `MAX_INSPECT_DISTANCE` does not bring the fill down to the target: the distance is the cap. */
+  capped: boolean;
 }
 
 /**
  * The start distance: the smallest distance, not below the minimum zoom distance, at which the projected box (all 8
  * corners, with the R2 view offset) fills `fillTarget` of the visible window's shorter side and lies wholly inside the
- * window. Bisection on the projected box, not a bounding sphere. The camera looks at the box centre.
+ * window. Bisection on the projected box, not a bounding sphere. The camera looks at the box centre. Distances stop at
+ * `MAX_INSPECT_DISTANCE` (`capped`). Returns `null` for a non-finite or inverted box, an unusable canvas or window, or a
+ * box too large to stand in front of within the cap.
  */
 export function fitDistance(
   box: InspectBox,
@@ -366,7 +433,9 @@ export function fitDistance(
   canvas: CanvasSize,
   visible: VisibleWindow,
   fillTarget: number = FILL_TARGET,
-): FitResult {
+): FitResult | null {
+  if (!isUsableBox(box) || !isUsableView(canvas, visible) || !(fov > 0 && fov < 180)) return null;
+  if (boxRadius(box) + 2 * INSPECT_NEAR > MAX_INSPECT_DISTANCE) return null;
   const target = boxCenter(box);
   const offset = viewOffsetFor(canvas, visible);
   const window = windowPixels(canvas, visible);
@@ -377,19 +446,21 @@ export function fitDistance(
     fillsAt(distance) <= fillTarget && insideRect(rectAt(distance), window);
 
   const minimum = minInspectDistance(box);
-  if (fitsAt(minimum)) return { distance: minimum, fills: fillsAt(minimum), atMinimum: true };
+  if (fitsAt(minimum)) return { distance: minimum, fills: fillsAt(minimum), atMinimum: true, capped: false };
+  if (!fitsAt(MAX_INSPECT_DISTANCE))
+    return { distance: MAX_INSPECT_DISTANCE, fills: fillsAt(MAX_INSPECT_DISTANCE), atMinimum: false, capped: true };
   let low = minimum;
-  let high = minimum * 2;
-  for (let i = 0; i < 40 && !fitsAt(high); i++) {
+  let high = Math.min(minimum * 2, MAX_INSPECT_DISTANCE);
+  while (high < MAX_INSPECT_DISTANCE && !fitsAt(high)) {
     low = high;
-    high *= 2;
+    high = Math.min(high * 2, MAX_INSPECT_DISTANCE);
   }
   for (let i = 0; i < 60 && high - low > 1e-6; i++) {
     const mid = (low + high) / 2;
     if (fitsAt(mid)) high = mid;
     else low = mid;
   }
-  return { distance: high, fills: fillsAt(high), atMinimum: false };
+  return { distance: high, fills: fillsAt(high), atMinimum: false, capped: false };
 }
 
 export interface PolarAnchorLimits {
@@ -496,63 +567,77 @@ function pointToSegmentDistance(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(p[0] - (a[0] + t * abx), p[1] - (a[1] + t * abz));
 }
 
-function pointToRectDistance(p: Vec2, box: InspectBox): number {
-  const dx = Math.max(box.min[0] - p[0], 0, p[0] - box.max[0]);
-  const dz = Math.max(box.min[2] - p[1], 0, p[1] - box.max[2]);
-  return Math.hypot(dx, dz);
-}
-
-/** Does the segment a-b cross or touch the box's XZ rectangle (Liang-Barsky)? */
-function segmentHitsRect(a: Vec2, b: Vec2, box: InspectBox): boolean {
-  let t0 = 0;
-  let t1 = 1;
-  const d: [number, number] = [b[0] - a[0], b[1] - a[1]];
-  const lo = [box.min[0], box.min[2]] as const;
-  const hi = [box.max[0], box.max[2]] as const;
-  for (let axis = 0; axis < 2; axis++) {
-    const p = [-d[axis]!, d[axis]!];
-    const q = [a[axis]! - lo[axis]!, hi[axis]! - a[axis]!];
-    for (let i = 0; i < 2; i++) {
-      if (p[i] === 0) {
-        if (q[i]! < 0) return false;
-      } else {
-        const t = q[i]! / p[i]!;
-        if (p[i]! < 0) t0 = Math.max(t0, t);
-        else t1 = Math.min(t1, t);
-      }
-    }
+/** Is `p` inside the convex polygon (either winding)? */
+function insideConvex(p: Vec2, polygon: readonly Vec2[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    if (cross === 0) continue;
+    const side = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = side;
+    else if (side !== sign) return false;
   }
-  return t0 <= t1;
+  return true;
 }
 
-/** Distance in the XZ plane between a wall segment and the box's footprint rectangle; 0 when they touch. */
-export function wallDistanceToBox(wall: Pick<InspectWall, 'start' | 'end'>, box: InspectBox): number {
-  if (segmentHitsRect(wall.start, wall.end, box)) return 0;
-  const corners: Vec2[] = [
+function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const orient = (p: Vec2, q: Vec2, r: Vec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = orient(c, d, a);
+  const d2 = orient(c, d, b);
+  const d3 = orient(a, b, c);
+  const d4 = orient(a, b, d);
+  return d1 * d2 <= 0 && d3 * d4 <= 0;
+}
+
+/** The (x, z) rectangle of a box, as a quad. The fallback footprint when no oriented one is given. */
+export function boxFootprint(box: InspectBox): [Vec2, Vec2, Vec2, Vec2] {
+  return [
     [box.min[0], box.min[2]],
     [box.max[0], box.min[2]],
     [box.max[0], box.max[2]],
     [box.min[0], box.max[2]],
   ];
-  return Math.min(
-    ...corners.map((corner) => pointToSegmentDistance(corner, wall.start, wall.end)),
-    pointToRectDistance(wall.start, box),
-    pointToRectDistance(wall.end, box),
-  );
 }
 
 /**
- * Corner item: two walls (not parallel) within `CORNER_WALL_DISTANCE` of the box. Returns the azimuth of the bisector
- * of their inward normals, the way into the room, or `null` for anything else. With three or more near walls (an
- * alcove) the non-parallel pair with the smallest total distance is used.
+ * Distance in the XZ plane between a wall segment and a convex footprint (an oriented quad: `itemFootprint`); 0 when they
+ * touch or cross.
+ */
+export function wallDistanceToFootprint(
+  wall: Pick<InspectWall, 'start' | 'end'>,
+  footprint: readonly Vec2[],
+): number {
+  const edges = footprint.map((a, i) => [a, footprint[(i + 1) % footprint.length]!] as const);
+  if (insideConvex(wall.start, footprint) || insideConvex(wall.end, footprint)) return 0;
+  if (edges.some(([a, b]) => segmentsCross(wall.start, wall.end, a, b))) return 0;
+  return Math.min(
+    ...footprint.map((corner) => pointToSegmentDistance(corner, wall.start, wall.end)),
+    ...edges.flatMap(([a, b]) => [pointToSegmentDistance(wall.start, a, b), pointToSegmentDistance(wall.end, a, b)]),
+  );
+}
+
+/** The same against the box's XZ rectangle (the AABB): larger than the item for a turned one. Prefer the footprint. */
+export function wallDistanceToBox(wall: Pick<InspectWall, 'start' | 'end'>, box: InspectBox): number {
+  return wallDistanceToFootprint(wall, boxFootprint(box));
+}
+
+/**
+ * Corner item: two walls (not parallel) within `CORNER_WALL_DISTANCE` of the item's footprints (oriented quads; the
+ * members of a composition each give one; with none given, the box rectangle). Returns the azimuth of the bisector of
+ * their inward normals, the way into the room, or `null` for anything else. With three or more near walls (an alcove)
+ * the non-parallel pair with the smallest total distance is used.
  */
 export function cornerBisectorAzimuth(
   box: InspectBox,
   walls: readonly InspectWall[],
   threshold: number = CORNER_WALL_DISTANCE,
+  footprints?: readonly (readonly Vec2[])[],
 ): number | null {
+  const quads = footprints && footprints.length > 0 ? footprints : [boxFootprint(box)];
   const near = walls
-    .map((wall) => ({ wall, distance: wallDistanceToBox(wall, box) }))
+    .map((wall) => ({ wall, distance: Math.min(...quads.map((quad) => wallDistanceToFootprint(wall, quad))) }))
     .filter((entry) => entry.distance <= threshold);
   let best: { sum: [number, number]; total: number } | null = null;
   for (let i = 0; i < near.length; i++) {
@@ -588,13 +673,15 @@ export function startAngles(input: {
   /** The inward normal of the wall a wall item is mounted on. */
   wallInwardNormal?: Vec2;
   walls?: readonly InspectWall[];
+  /** Oriented floor footprints of the item (members of a composition each): what corner detection measures from. */
+  footprints?: readonly (readonly Vec2[])[];
 }): StartAngles {
   const polar = START_POLAR[input.anchor];
   if (input.anchor === 'WALL' && input.wallInwardNormal) {
     return { azimuth: azimuthOfNormal(input.wallInwardNormal), polar, source: 'wall' };
   }
   if (input.anchor === 'FLOOR' || input.anchor === 'SURFACE') {
-    const corner = input.walls ? cornerBisectorAzimuth(input.box, input.walls) : null;
+    const corner = input.walls ? cornerBisectorAzimuth(input.box, input.walls, CORNER_WALL_DISTANCE, input.footprints) : null;
     if (corner !== null) return { azimuth: corner, polar, source: 'corner' };
   }
   return { azimuth: input.currentAzimuth, polar, source: 'camera' };
@@ -604,11 +691,15 @@ export function startAngles(input: {
 // Wall cut-away
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A segment that ends within this distance (m) of a wall plane is not read as crossing it (the item stands against it). */
+const WALL_TOUCH_TOLERANCE = 0.02;
+
 /**
- * The walls to fade while inspecting: those whose quad (the wall segment up to `wallHeight`) the segment from the
- * camera to the target centre crosses inside the wall's extent. Walls in `ownWalls` (the wall the item is mounted on
- * or recessed in) are never returned. A segment parallel to a wall, or one that only touches its plane at the target
- * end, crosses nothing.
+ * The walls to fade while inspecting: those whose quad (the wall segment up to `wallHeight`) a line of sight from the
+ * camera crosses inside the wall's extent. With `box`, the sight lines are the centre ray plus the four top corners of
+ * the box (a corner can be hidden behind a wall the centre ray clears); without, the centre ray alone. Walls in `ownWalls`
+ * (the wall the item is mounted on or recessed in) are never returned. A ray parallel to a wall, or one that ends within
+ * 2 cm of its plane, crosses nothing.
  */
 export function wallsCutAway(
   camera: Vec3,
@@ -616,30 +707,61 @@ export function wallsCutAway(
   walls: readonly Pick<InspectWall, 'index' | 'start' | 'end'>[],
   wallHeight: number,
   ownWalls: readonly number[] = [],
+  box?: InspectBox,
 ): number[] {
   const own = new Set(ownWalls);
-  const cut: number[] = [];
-  const rx = centre[0] - camera[0];
-  const rz = centre[2] - camera[2];
+  const targets: Vec3[] = [centre];
+  if (box)
+    for (const x of [box.min[0], box.max[0]])
+      for (const z of [box.min[2], box.max[2]]) targets.push([x, box.max[1], z]);
+  const cut = new Set<number>();
   for (const wall of walls) {
     if (own.has(wall.index)) continue;
     const sx = wall.end[0] - wall.start[0];
     const sz = wall.end[1] - wall.start[1];
-    const denominator = rx * sz - rz * sx;
-    if (Math.abs(denominator) < 1e-9) continue;
-    const qx = wall.start[0] - camera[0];
-    const qz = wall.start[1] - camera[2];
-    // camera + t * r = start + u * s
-    const t = (qx * sz - qz * sx) / denominator;
-    const u = (qx * rz - qz * rx) / denominator;
-    const epsilon = 1e-6;
-    if (t <= epsilon || t >= 1 - epsilon) continue;
-    if (u < 0 || u > 1) continue;
-    const y = camera[1] + t * (centre[1] - camera[1]);
-    if (y < 0 || y > wallHeight) continue;
-    cut.push(wall.index);
+    for (const end of targets) {
+      const rx = end[0] - camera[0];
+      const rz = end[2] - camera[2];
+      const denominator = rx * sz - rz * sx;
+      if (Math.abs(denominator) < 1e-9) continue;
+      const qx = wall.start[0] - camera[0];
+      const qz = wall.start[1] - camera[2];
+      // camera + t * r = start + u * s
+      const t = (qx * sz - qz * sx) / denominator;
+      const u = (qx * rz - qz * rx) / denominator;
+      const length = Math.hypot(rx, rz, end[1] - camera[1]);
+      if (t <= 1e-6 || (1 - t) * length < WALL_TOUCH_TOLERANCE) continue;
+      if (u < 0 || u > 1) continue;
+      const y = camera[1] + t * (end[1] - camera[1]);
+      if (y < 0 || y > wallHeight) continue;
+      cut.add(wall.index);
+      break;
+    }
   }
-  return cut;
+  return [...cut].sort((a, b) => a - b);
+}
+
+/**
+ * True when the camera is outside the room: outside the floor polygon (the walls' start points) or above the ceiling.
+ * INS-4 hides the ceiling and fades the walls whenever it holds. Pass the live camera position each frame; `enterPose`
+ * reports it for the start pose.
+ */
+export function cameraOutsideRoom(
+  position: Vec3,
+  walls: readonly Pick<InspectWall, 'start'>[],
+  ceilingHeight: number,
+): boolean {
+  if (position[1] > ceilingHeight) return true;
+  if (walls.length < 3) return false;
+  let inside = false;
+  const polygon = walls.map((wall) => wall.start);
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]!;
+    const b = polygon[j]!;
+    if (a[1] > position[2] !== b[1] > position[2] && position[0] < ((b[0] - a[0]) * (position[2] - a[1])) / (b[1] - a[1]) + a[0])
+      inside = !inside;
+  }
+  return !inside;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -665,7 +787,7 @@ export interface InspectFrame {
   azimuth: number;
   polar: number;
   distance: number;
-  /** The camera pose at the start angles, for the transition. */
+  /** The camera pose at the start angles, for the transition. `pose.fov` is the inspect field of view (`inspectFov`). */
   pose: CameraPose;
   limits: InspectLimits;
   /** The R2 `setViewOffset` arguments for the visible window. */
@@ -673,6 +795,14 @@ export interface InspectFrame {
   /** The fills measure at the start pose. */
   fills: number;
   startSource: StartAngles['source'];
+  /** True when the fit ended at a distance cap, or the item fills less than the target at the minimum zoom. */
+  fit: Pick<FitResult, 'atMinimum' | 'capped'>;
+  /**
+   * The start camera is outside the room (outside the floor polygon, or above the ceiling). INS-4 then hides the ceiling
+   * and fades the walls; it keeps testing the live camera with `cameraOutsideRoom` as the user orbits and zooms. False
+   * when `walls`/`ceilingHeight` were not given.
+   */
+  cameraOutsideRoom: boolean;
 }
 
 export interface InspectEnter<Mode> {
@@ -692,9 +822,14 @@ export interface EnterInput<Mode> {
   visible: VisibleWindow;
   /** The larger side of the room's bounds (m), for the max zoom. */
   roomSpan: number;
+  /** The base vertical field of view (default 50); the pose uses `inspectFov(canvas, fov)`. */
   fov?: number;
   wallInwardNormal?: Vec2;
   walls?: readonly InspectWall[];
+  /** Oriented floor footprints for corner detection (`itemFootprint`; a composition passes one per member). */
+  footprints?: readonly (readonly Vec2[])[];
+  /** With `walls`, makes `frame.cameraOutsideRoom` meaningful (above the ceiling counts as outside). */
+  ceilingHeight?: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -705,27 +840,37 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
  * R2 view offset. Pure: the live pose and mode are returned as copies for `exitPose`. Also the re-fit: call it again
  * with a new box or visible window (pass the live pose as `current`) when the box changes or a sheet snap changes
  * before the user has orbited.
+ *
+ * Returns `null`, so the caller skips entering, when the input cannot be framed: a non-finite or inverted box, a canvas
+ * with no size, a visible window with no shorter side, or a box too large to stand in front of within
+ * `MAX_INSPECT_DISTANCE`. Distances never exceed that cap (half the far plane).
  */
-export function enterPose<Mode>(input: EnterInput<Mode>): InspectEnter<Mode> {
-  const fov = input.fov ?? INSPECT_FOV;
+export function enterPose<Mode>(input: EnterInput<Mode>): InspectEnter<Mode> | null {
+  if (!isUsableBox(input.box) || !isUsableView(input.canvas, input.visible)) return null;
+  const fov = inspectFov(input.canvas, input.fov ?? INSPECT_FOV);
   const target = boxCenter(input.box);
-  const currentAzimuth = Math.atan2(input.current.position[0] - target[0], input.current.position[2] - target[2]);
+  const azimuthOffset = Math.atan2(input.current.position[0] - target[0], input.current.position[2] - target[2]);
+  const currentAzimuth = Number.isFinite(azimuthOffset) ? azimuthOffset : 0;
   const angles = startAngles({
     anchor: input.anchor,
     box: input.box,
     currentAzimuth,
     wallInwardNormal: input.wallInwardNormal,
     walls: input.walls,
+    footprints: input.footprints,
   });
 
   let polar = angles.polar;
   let fit = fitDistance(input.box, { azimuth: angles.azimuth, polar }, fov, input.canvas, input.visible);
+  if (!fit) return null;
   for (let round = 0; round < 4; round++) {
     const range = polarLimits(input.anchor, target[1], fit.distance);
     const next = clamp(polar, range.min, range.max);
     if (Math.abs(next - polar) < 1e-9) break;
     polar = next;
-    fit = fitDistance(input.box, { azimuth: angles.azimuth, polar }, fov, input.canvas, input.visible);
+    const refit = fitDistance(input.box, { azimuth: angles.azimuth, polar }, fov, input.canvas, input.visible);
+    if (!refit) return null;
+    fit = refit;
   }
   // The last round may have moved the distance; the camera must stay above the floor at the distance it ends on.
   const range = polarLimits(input.anchor, target[1], fit.distance);
@@ -754,6 +899,11 @@ export function enterPose<Mode>(input: EnterInput<Mode>): InspectEnter<Mode> {
       viewOffset,
       fills: fillsOf(rect, windowPixels(input.canvas, input.visible)),
       startSource: angles.source,
+      fit: { atMinimum: fit.atMinimum, capped: fit.capped },
+      cameraOutsideRoom:
+        input.walls !== undefined && input.ceilingHeight !== undefined
+          ? cameraOutsideRoom(position, input.walls, input.ceilingHeight)
+          : false,
     },
     returnPose: {
       position: [...input.current.position],

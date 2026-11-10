@@ -233,6 +233,12 @@ values. `GroupToolbar` is a `[role=toolbar]` with its own arrow handling; the sh
 - The inspected item: its fade alpha is forced to 1. `itemFadeAlpha` (`three/shellFade.ts:33`) has a floor of
   `CEILING_ITEM_GHOST` for ceiling items and follows its wall's fade for wall items; both are overridden for the
   inspected item.
+- Camera outside the room (INS-1 review, owner-side decision): the fit may put the camera outside the floor polygon or
+  above the ceiling (the 55 % rule puts a wardrobe about 6 m away in a 3 x 3 m room). That is accepted. INS-1 reports
+  `frame.cameraOutsideRoom` for the start pose and exports `cameraOutsideRoom(position, walls, ceilingHeight)` for the live
+  camera. Whenever it is true INS-4 hides the ceiling and fades every wall that the segment test crosses (the wall test
+  uses the centre ray and the four top box corners). On narrow canvases inspect widens the vertical fov so the horizontal
+  fov is at least 50 degrees (`inspectFov`, at most 100), carried in `CameraPose.fov`; exit restores the saved fov.
 - Occluders:
   - One inspect controller `useFrame`, at a priority between `SHELL_FADE_PRIORITY − 0.5` and 0, computes the occluder
     set. It runs only when the camera moved.
