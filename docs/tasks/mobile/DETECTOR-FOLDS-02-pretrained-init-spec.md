@@ -211,3 +211,22 @@ These override sections 3–7 where they differ.
 9. **Normalisation check.** Before the run, confirm that the input normalisation recorded in
    `model.json` (BGR, 0–255, no mean/std) matches YOLOX 0.1.1rc0, which the official checkpoint was
    trained with. A mismatch blocks the run.
+
+## 10. Result (2026-11-10, `ab-compare --split val`)
+
+- **Run.** `yolox-folds-2026-11-f1-full-pretrained-v1` against the baseline `yolox-folds-2026-11-f1-full-v1`.
+  - Fit time: 5.3 h. Some epochs were slower while a concurrent Blender job loaded the CPU.
+  - Init report: 456 tensors loaded. The only skipped tensors were the 6 `head.cls_preds` tensors.
+- **Store-val** (12 videos, 26 ok classes, 1000 paired draws, 0 undefined, 76 partial):
+  - ok-class mAP50: 0.361 for the run and 0.302 for the baseline;
+  - delta +0.059, paired 95% CI [0.041, 0.071].
+- **Public-val** mAP50, all 65 classes and the shared 61 alike: 0.414 for the run and 0.330 for the baseline
+  (+0.085).
+- **Verdict: `adopt`.** The delta is ≥ 0.05, the CI lower bound is > 0, and public-val did not drop.
+- **Caveats.**
+  - Each arm used a single seed.
+  - The learning rate and warmup were tuned for scratch training.
+  - The CI lower bound (0.041) is below the 0.05 threshold, so the size of the gain is less certain than
+    its sign.
+- **Shipping.** A COCO-initialised model is shipped only after the owner has read
+  `DETECTOR-FOLDS-02-licence.md` and decided.
