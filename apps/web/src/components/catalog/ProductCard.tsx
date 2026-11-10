@@ -1,5 +1,5 @@
 import { Box, BrickWall, ChevronLeft, ChevronRight, Sofa } from 'lucide-react';
-import { useState, type MouseEvent } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
@@ -103,16 +103,25 @@ export function ProductCardView({
   const image = product.images[index] ?? product.images[0];
   // The arrows step through the same photos as the dots (at most five).
   const photoCount = Math.min(product.images.length, 5);
+  // Only the first photo loads with the card; the others are fetched once the pointer reaches the card (or a touch
+  // lands on it), so an arrow press shows a photo that is already in the browser cache instead of starting a download.
+  const preloaded = useRef(false);
+  const preloadPhotos = () => {
+    if (preloaded.current || photoCount < 2) return;
+    preloaded.current = true;
+    for (const img of product.images.slice(1, photoCount)) new Image().src = img.url;
+  };
   const step = (e: MouseEvent, delta: number) => {
     // Inside the card's link: change the photo without opening the product.
     e.preventDefault();
     e.stopPropagation();
+    preloadPhotos();
     setIndex((i) => (i + delta + photoCount) % photoCount);
   };
   const arrow =
     'absolute top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-ink-950 shadow-sm opacity-0 transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100';
   return (
-    <div className={cn('group relative flex flex-col', className)}>
+    <div className={cn('group relative flex flex-col', className)} onPointerEnter={preloadPhotos}>
       {/* `contents` keeps this a single real <a> around the card's navigable content without an
           extra box in the flex layout — the favorite button below stays a sibling, not nested
           inside the link, since a <button> is not valid content for an <a> (invalid HTML, and
