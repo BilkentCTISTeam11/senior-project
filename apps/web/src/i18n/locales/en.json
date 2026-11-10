@@ -4354,7 +4354,20 @@
     "passwordIncorrect": "Current password is incorrect.",
     "passwordUnchanged": "Choose a different password.",
     "deleteAccount": "Delete account",
-    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+    "delete": {
+      "title": "Delete account",
+      "intro": "If you delete your account, your rooms, designs, object photos linked to your rooms and generated 3D models, favourites and share links are deleted. Your account closes immediately and all your sessions end; the remaining records are erased for good within 30 days. This cannot be undone.",
+      "evidenceNote": "For legal obligations only a consent record that cannot be linked to you is kept; it contains no e-mail, name or other personal data.",
+      "password": "Enter your password to confirm",
+      "confirm": "I understand that my account and data will be deleted permanently.",
+      "submit": "Delete my account",
+      "cancel": "Cancel",
+      "wrongPassword": "The password is incorrect.",
+      "unsupported": "This account type cannot be deleted here. Contact support.",
+      "doneTitle": "Your account was deleted",
+      "doneBody": "You were signed out. Your data will be erased for good within 30 days. You can open a new account with the same e-mail address if you wish.",
+      "toHome": "Back to home"
+    }
   },
   "notifications": {
     "title": "Notifications",

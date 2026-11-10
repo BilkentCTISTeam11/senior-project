@@ -4348,7 +4348,20 @@
     "passwordIncorrect": "Mevcut şifre yanlış.",
     "passwordUnchanged": "Farklı bir şifre seç.",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "confirm": "Hesabımın ve verilerimin kalıcı olarak silineceğini anlıyorum.",
+      "submit": "Hesabımı sil",
+      "cancel": "Vazgeç",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "doneTitle": "Hesabın silindi",
+      "doneBody": "Oturumun kapatıldı. Verilerin 30 gün içinde kalıcı olarak silinecek. İstersen aynı e-posta adresiyle yeni bir hesap açabilirsin.",
+      "toHome": "Ana sayfaya dön"
+    }
   },
   "notifications": {
     "title": "Bildirimler",

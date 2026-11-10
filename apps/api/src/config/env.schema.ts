@@ -44,6 +44,14 @@ export const envSchema = z.object({
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
+  /**
+   * M9-3D: key of the HMAC that pseudonymises the user id in `consent_evidence` (survives account deletion). Required in
+   * production (>= 32 chars) and never derived from another secret; development and test use a fixed dev key. Keep it for as
+   * long as evidence is kept: losing it makes old rows unlinkable to a person. Rotation: move the old value to
+   * CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS and set a new one; rows carry the id of the key that made them.
+   */
+  CONSENT_EVIDENCE_HMAC_KEY: optionalString.pipe(z.string().min(32).optional()),
+  CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS: optionalString.pipe(z.string().min(32).optional()),
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('30d'),
 
@@ -104,6 +112,12 @@ export const envSchema = z.object({
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
 }).superRefine((env, ctx) => {
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
+  }
+  if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

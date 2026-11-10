@@ -9,6 +9,7 @@ const BASE = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32),
   S3_ENDPOINT: 'http://localhost:9000',
   S3_BUCKET: 'assets',
   S3_ACCESS_KEY_ID: 'asset-key',

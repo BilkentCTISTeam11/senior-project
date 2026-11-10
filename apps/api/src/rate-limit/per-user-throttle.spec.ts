@@ -26,6 +26,22 @@ describe('PerUserRateCounter', () => {
     expect(counter.hit('B', 20, 300)).toMatchObject({ allowed: true, count: 1 });
   });
 
+  it('isBlocked peeks without counting, and clear starts the key again', () => {
+    const counter = new PerUserRateCounter();
+    expect(counter.isBlocked('f', 2)).toBe(false);
+    counter.hit('f', 2, 1000);
+    expect(counter.isBlocked('f', 2)).toBe(false);
+    counter.hit('f', 2, 1000);
+    expect(counter.isBlocked('f', 2)).toBe(true);
+    expect(counter.isBlocked('f', 2)).toBe(true);
+    vi.advanceTimersByTime(1100);
+    expect(counter.isBlocked('f', 2)).toBe(false);
+    counter.hit('f', 2, 1000);
+    counter.hit('f', 2, 1000);
+    counter.clear('f');
+    expect(counter.isBlocked('f', 2)).toBe(false);
+  });
+
   it('refuses from limit + 1 until the window ends; refused hits do not extend it', () => {
     const counter = new PerUserRateCounter();
     const start = Date.now();

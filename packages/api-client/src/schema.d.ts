@@ -3499,6 +3499,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days */
+        post: operations["UsersController_deleteMe_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/onboarding": {
         parameters: {
             query?: never;
@@ -5727,6 +5744,24 @@ export interface components {
             reason?: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        DeleteAccountDto: {
+            /** @description The current password (re-authentication). */
+            password: string;
+        };
+        DeleteAccountResponse: {
+            /**
+             * Format: date-time
+             * @description When the account and everything tied to it is erased for good.
+             */
+            hardDeleteAt: string;
+            /**
+             * @description `pending`: some crop or model is not deleted yet; a daily job retries.
+             * @enum {string}
+             */
+            purge: "done" | "pending";
+            /** @enum {string} */
+            status: "scheduled";
         };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
@@ -13913,6 +13948,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    UsersController_deleteMe_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteAccountResponse"];
+                };
             };
             default: {
                 headers: {

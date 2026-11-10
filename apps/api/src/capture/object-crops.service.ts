@@ -255,9 +255,9 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
   }
 
   /**
-   * Flag removal, CAPTURE withdrawal and account deletion: every crop and generated model of the account, objects first. No
-   * account-deletion path exists in the API yet; whoever adds one must call this (the retention sweep removes crops and models
-   * of soft-deleted accounts as the backstop).
+   * Flag removal, CAPTURE withdrawal and account deletion: every crop and generated model of the account, objects first.
+   * Account deletion (users/account-deletion.service.ts, M9-3D) calls `purgeObjectData`, which wraps this; the retention sweep
+   * removes crops and models of soft-deleted accounts as the backstop.
    */
   async purgeUser(userId: string): Promise<number> {
     assertUuids(userId);

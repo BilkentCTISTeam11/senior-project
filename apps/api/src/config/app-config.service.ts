@@ -1,7 +1,16 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
+
+export interface ConsentEvidenceKey {
+  /** First 8 hex characters of the key's SHA-256: names the key in `consent_evidence.key_id` without revealing it. */
+  id: string;
+  key: string;
+}
+const DEV_CONSENT_EVIDENCE_KEY = 'dev-only-consent-evidence-key-not-for-production';
+const keyWithId = (key: string): ConsentEvidenceKey => ({ id: createHash('sha256').update(key).digest('hex').slice(0, 8), key });
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -79,6 +88,16 @@ export class AppConfigService {
       accessTtl: this.get('JWT_ACCESS_TTL'),
       refreshTtl: this.get('JWT_REFRESH_TTL'),
     };
+  }
+
+  /**
+   * M9-3D: the HMAC keys for consent-evidence user hashes. `current` signs new rows; `previous` (after a rotation) is only used
+   * to find old rows. Production has no default (the env schema refuses to boot without one); other environments use a fixed dev key.
+   */
+  get consentEvidenceKeys(): { current: ConsentEvidenceKey; previous: ConsentEvidenceKey | null } {
+    const current = this.get('CONSENT_EVIDENCE_HMAC_KEY') ?? DEV_CONSENT_EVIDENCE_KEY;
+    const previous = this.get('CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS');
+    return { current: keyWithId(current), previous: previous ? keyWithId(previous) : null };
   }
 
   get s3(): {

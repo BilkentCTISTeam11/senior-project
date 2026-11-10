@@ -12,6 +12,7 @@ import i18n from '../i18n';
 import { colors } from '../theme';
 import '../capabilities';
 import { queryClient } from '../api/queryClient';
+import '../account/pendingWipe';
 import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
@@ -82,6 +83,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings/account" />
           <Stack.Screen name="settings/password" />
           <Stack.Screen name="settings/language" />
+          <Stack.Screen name="settings/delete-account" />
           <Stack.Screen name="settings/raw-scans" />
           <Stack.Protected guard={role !== 'ADMIN'}>
             <Stack.Screen name="messages/[id]" />

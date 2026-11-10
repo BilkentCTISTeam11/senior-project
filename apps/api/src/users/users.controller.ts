@@ -1,9 +1,12 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Patch, Post, Res } from '@nestjs/common';
+import { type Response } from 'express';
+import { ApiAcceptedResponse, ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Length } from 'class-validator';
 import { IsIn, IsOptional, ValidateIf } from 'class-validator';
+import { REFRESH_COOKIE, REFRESH_COOKIE_PATH } from '../auth/auth.controller';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
@@ -13,6 +16,8 @@ import { EntitlementsService, type UserEntitlements } from '../entitlements/enti
 import { ObjectCropsService } from '../capture/object-crops.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConsentType, type UserFeature } from '../generated/prisma/client';
+import { AccountDeletionService, type AccountDeletionResult } from './account-deletion.service';
+import { DeleteAccountDto, DeleteAccountResponse } from './dto/delete-account.dto';
 import { MeResponseDto } from './dto/me.response';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from './consent';
 
@@ -74,6 +79,7 @@ export class UsersController {
     private readonly entitlements: EntitlementsService,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly objectCrops: ObjectCropsService,
+    private readonly accountDeletion: AccountDeletionService,
   ) {}
 
   @Get('me')
@@ -159,6 +165,25 @@ export class UsersController {
     // copies). The response stays 204: a failed delete leaves the rows and `generatedModel` fields in place and the retention
     // sweep finishes it; calling this again is a safe retry (everything is idempotent).
     await this.objectCrops.purgeUserBestEffort(user.id);
+  }
+
+  // POST, not DELETE: a body on DELETE is dropped by proxies, and the password must never travel in the URL.
+  @Post('me/delete')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(202)
+  @ApiOperation({
+    summary: 'Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days',
+  })
+  @ApiAcceptedResponse({ type: DeleteAccountResponse })
+  async deleteMe(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DeleteAccountDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AccountDeletionResult> {
+    const result = await this.accountDeletion.request(user.id, dto.password);
+    // The web client's refresh cookie is revoked server-side already; clear it in the browser too.
+    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
+    return result;
   }
 
   @Post('me/plan')

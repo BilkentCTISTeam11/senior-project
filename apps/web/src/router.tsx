@@ -61,6 +61,7 @@ import { VendorPage } from './pages/VendorPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
+import { AccountDeletedPage, DeleteAccountPage } from './pages/auth/DeleteAccountPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -213,6 +214,15 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
+      {
+        path: 'settings/delete-account',
+        element: (
+          <RequireAuth feature="profile">
+            <DeleteAccountPage />
+          </RequireAuth>
+        ),
+      },
+      { path: 'account-deleted', element: <AccountDeletedPage /> },
       {
         path: 'notifications',
         element: (

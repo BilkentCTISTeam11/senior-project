@@ -3087,6 +3087,49 @@
         },
         "type": "object"
       },
+      "DeleteAccountDto": {
+        "properties": {
+          "password": {
+            "description": "The current password (re-authentication).",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "DeleteAccountResponse": {
+        "properties": {
+          "hardDeleteAt": {
+            "description": "When the account and everything tied to it is erased for good.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purge": {
+            "description": "`pending`: some crop or model is not deleted yet; a daily job retries.",
+            "enum": [
+              "done",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "scheduled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "hardDeleteAt",
+          "purge"
+        ],
+        "type": "object"
+      },
       "DesignCheckResponse": {
         "properties": {
           "cost": {
@@ -21374,6 +21417,53 @@
           }
         ],
         "summary": "Withdraw active room capture consent; existing rooms remain",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/delete": {
+      "post": {
+        "operationId": "UsersController_deleteMe_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteAccountResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete the current account (M9-3D): re-authenticates with the password, revokes sessions, purges crops and 3D models, anonymises the account; erased for good after 30 days",
         "tags": [
           "users"
         ]

@@ -53,6 +53,7 @@ model User {
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
   consents           UserConsent[]
+  accountDeletion    AccountDeletion?
   tokens             UserToken[]
   refreshTokens      RefreshToken[]
   rooms              Room[]
@@ -187,6 +188,48 @@ model UserConsent {
 
   @@index([userId, type])
   @@map("user_consents")
+}
+
+/// M9-3D (§8): one row per account-deletion request. The steps of the flow are marked here so a failed request can be repeated
+/// and finishes where it stopped. `anonymisedAt` set means the account is a soft-deleted shell; the daily job hard-deletes the user
+/// (and this row, by cascade) once `hardDeleteAt` has passed and the object data is gone.
+model AccountDeletion {
+  userId            String    @id @map("user_id")
+  requestedAt       DateTime  @default(now()) @map("requested_at")
+  hardDeleteAt      DateTime  @map("hard_delete_at")
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
+  dataPurgedAt      DateTime? @map("data_purged_at")
+  contentRemovedAt  DateTime? @map("content_removed_at")
+  /// The farewell e-mail was claimed (sent best effort) before the address was anonymised.
+  notifiedAt        DateTime? @map("notified_at")
+  /// Set in the same transaction as the anonymisation and the `account_deleted` evidence row.
+  anonymisedAt      DateTime? @map("anonymised_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hardDeleteAt])
+  @@index([anonymisedAt, requestedAt])
+  @@map("account_deletions")
+}
+
+/// M9-3D (§8.3): append-only proof of consent events that outlives the account. No foreign key to users and no personal data:
+/// `user_hash` is an HMAC-SHA256 of the user id with a server secret. Events: grant, withdraw, purge_request, purge_done,
+/// purge_pending, account_deleted, training_purge_request/done/pending (CHECK in migration 20261110120000). UPDATE and TRUNCATE
+/// are refused by a trigger, DELETE only for rows older than the retention period. `key_id` names the HMAC key that made the hash
+/// (rotation: the old key stays configured as CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS so old rows can still be found).
+model ConsentEvidence {
+  id         String   @id @default(uuid(7))
+  userHash   String   @map("user_hash")
+  keyId      String   @map("key_id")
+  type       String?
+  version    Int?
+  textSha256 String?  @map("text_sha256")
+  locale     String?
+  event      String
+  at         DateTime @default(now())
+
+  @@index([userHash, at])
+  @@map("consent_evidence")
 }
 
 // ───────────────────────────── Plans & quotas (SUB) ─────────────────────────────
@@ -1149,6 +1192,7 @@ model ProductReview {
 
   @@unique([productId, userId])
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_reviews")
 }
 
@@ -1174,6 +1218,7 @@ model StoreReview {
 
   @@unique([vendorId, userId])
   @@index([vendorId, createdAt])
+  @@index([userId])
   @@map("store_reviews")
 }
 
@@ -1237,6 +1282,7 @@ model ProductQuestion {
   answer  ProductAnswer?
 
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_questions")
 }
 
@@ -1560,6 +1606,8 @@ model Message {
   reports        MessageReport[]
 
   @@index([threadId, sentAt])
+  @@index([senderId])
+  @@index([attachedDesignId])
   @@map("messages")
 }
 
@@ -1608,6 +1656,7 @@ model MessageReport {
 
   @@index([status, createdAt])
   @@index([threadId])
+  @@index([reporterId])
   @@map("message_reports")
 }
 
@@ -1671,6 +1720,7 @@ model DesignShare {
   design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
   @@index([designId])
+  @@index([createdById])
   @@map("design_shares")
 }
 
@@ -1687,6 +1737,8 @@ model DesignCopyInvite {
   createdBy User @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
   usedBy User? @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
   @@index([designId])
+  @@index([createdById])
+  @@index([usedById])
   @@map("design_copy_invites")
 }
 

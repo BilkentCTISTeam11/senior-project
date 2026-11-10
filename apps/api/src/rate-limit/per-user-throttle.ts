@@ -54,6 +54,17 @@ export class PerUserRateCounter {
     return { allowed: true, count: window.count, resetAt: window.resetAt };
   }
 
+  /** True while `key` has used up `limit` hits in a live window (does not count a hit). */
+  isBlocked(key: string, limit: number): boolean {
+    const window = this.windows.get(key);
+    return !!window && window.resetAt > this.now() && window.count >= limit;
+  }
+
+  /** Forgets `key` (a counter of failures starts again after a success). */
+  clear(key: string): void {
+    this.windows.delete(key);
+  }
+
   /** Number of live keys (tests). */
   get size(): number {
     return this.windows.size;

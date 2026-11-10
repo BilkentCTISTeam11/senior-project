@@ -718,7 +718,18 @@
     "notifications": "Bildirimler",
     "changePassword": "Şifre değiştir",
     "deleteAccount": "Hesabı sil",
-    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+    "delete": {
+      "title": "Hesabı sil",
+      "intro": "Hesabını silersen odaların, tasarımların, odalarına bağlı nesne fotoğrafların ve oluşturulan 3D modeller, favorilerin ve paylaşım bağlantıların silinir. Telefondaki taramalar da bu cihazdan silinir. Hesabın hemen kapanır ve tüm oturumların sonlanır; kalan kayıtlar 30 gün içinde kalıcı olarak silinir. Bu işlem geri alınamaz.",
+      "evidenceNote": "Yasal yükümlülükler için yalnızca kimliğinle ilişkilendirilemeyen bir rıza kaydı saklanır; bu kayıtta e-posta, ad veya başka kişisel bilgi bulunmaz.",
+      "password": "Onaylamak için şifreni gir",
+      "submit": "Hesabımı sil",
+      "confirm": "Hesabın ve verilerin kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?",
+      "confirmSubmit": "Evet, hesabımı sil",
+      "wrongPassword": "Şifre yanlış.",
+      "unsupported": "Bu hesap türü buradan silinemez. Destek ekibiyle iletişime geç.",
+      "done": "Hesabın silindi. Verilerin 30 gün içinde kalıcı olarak silinecek."
+    }
   },
   "notifications": {
     "title": "Bildirimler",
