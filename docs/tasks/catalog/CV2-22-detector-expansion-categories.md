@@ -1,6 +1,6 @@
 # CV2-22 — Catalogue categories for the detector expansion (65 -> 100 classes): Ticari Mekan, Müzik, bedding leaves and the capture-key work
 
-Status: SPEC rev 2 (2026-11-10). Rev 1 + architect review (12 required items, optional items) + M9 additions (`M9-1e-class-map-step0.md`, commit 6675d074 of
+Status: SPEC rev 3 (2026-11-10). Rev 1 + architect review (12 required items, optional items) + re-review (N1-N5) + M9 additions (`M9-1e-class-map-step0.md`, commit 6675d074 of
 `renoda-m9`) + the CV2-24 bedding leaves folded in; resolution table in section 13. Docs only. Base `origin/main` c4bd444f.
 ClickUp: z8tj1hpghk (one tree for everything). Pattern: `CV2-16a-taxonomy.md` (W0a/W0b split, frozen JSON, generator, overlays, gating).
 Inputs: `DETECTOR-CLASSES-03-expansion-plan.md` (keyif-detector-folds), `CV2-02-category-tree.md`, `CV2-24-bedding-guests.md` (wt-24, owner-approved),
@@ -29,7 +29,7 @@ Ceiling types (grid tile, baffle, exposed, coffered, sloped) are NOT here: one s
 | No depth-2 row exists today. The CV2-16a generator accepts only roots as parents, only FLOOR/WALL/CEILING anchors, and requires every leaf to carry rule data | `genCatalogCv216Tree.ts:24,35,87-100` |
 | Tree on main: 113 (CV2-02) + `kirlent` (under `dekorasyon`, sort 9, SURFACE+FLOOR) + `mutfak-modulu` (HIDDEN, reserved for CV3 templates) + 15 (CV2-16a) = **130 categories, 18 roots**; `tasarim-uygulamalari` (sort 17) is the last root | migrations `20261022101000`, `20261024090000`, `20261030120100`, `20261102120100` |
 | **Live counts are assumed from this chain (130 categories, 18 roots), not read.** The "242" quoted earlier is the seed product selection (CV2-05a2: 245 -> 242). Every number below is base + delta; the rollout scripts read the live base | this spec |
-| Newest migration on main: `20261109120000_opening_slide_mode`. Live may still lack `20261107120000_catalog_soft_host` (M13); `migrate deploy` applies an older-named pending migration anyway (proven by CI S2), so checks use explicit name sets, not "last by name" | `ops/m13-deploy.sh` header |
+| Newest migration on main: `20261109120000_opening_slide_mode`. **M13 (`20261107120000_catalog_soft_host`) is already live** (deployed 2026-11-10: main 7e86d9a3, then c4bd444f; live has 69 migrations finished). The W0a pre phase asserts that name in `_prisma_migrations`; checks still use explicit name sets, not "last by name" (an older-named migration sorts before newer ones) | `ops/m13-deploy.sh` header, owner/coordinator report |
 | `CategoriesController.withoutThinGated` is recursive; `?sparse=1` returns everything. A gated node with `productCount < 2`, or whose children were all dropped, is removed | `categories.controller.ts:117-130` |
 | `CV216_GATED_SLUGS` = root + 14 leaves, pinned (`cv216-overlays.test.ts` asserts size 15); `cv216-overlays.ts` embeds 100 KB of base tables | `cv216-overlays.ts:297` |
 | Rule columns: `default_anchor`, `default_fixture`, `allowed_anchors`, `carries_items`, `accepts_recessed`, `default_recess_depth`, `soft_host_guests`, `soft_host_seat_fraction` (CHECKs: default anchor in allowed, fraction 0.05..0.95) | `schema.prisma` |
@@ -114,6 +114,9 @@ Code in the W0a PR: `schema.prisma` enum (S4), api-client regeneration, DTO enum
 Okul, Depo), `RoomTypeSchema` in the generators. Deliberately unchanged: `ai/propose/vocabulary.ts` `ROOM_TYPES`. **Note:** the AI candidate query filters by the room's own type from that 13-value list; once the new
 leaves hold cards, their OFFICE/RETAIL/STUDY/KIDS/LIVING/BEDROOM tags (for example `banko-kasa`, `evrak-dolabi`, `piyano`, the bedding leaves) widen the AI candidate set for those rooms. Intended; AI quality is checked in step 5.
 Mobile room templates keep their own keys.
+**Accepted behaviour (tag leak):** the tree endpoint computes a node's effective room types from all its non-HIDDEN descendants *before* `withoutThinGated` drops thin gated leaves. A visible ancestor therefore
+shows the tags of its thin new leaves (for example `yapi-elemanlari` shows GYM/SCHOOL/CLINIC/WAREHOUSE/HOSPITALITY from `priz-anahtar` and `kepenk`) while the leaf itself is invisible. This only affects tag
+chips/filters on already-visible ancestors, is harmless, and is kept (no controller change). The W0b post check therefore compares the public tree with `roomTypes` stripped and asserts the tag additions exactly (9.2).
 
 ## 4. Tree migration M2, widening M3 and data files (release W0b; frozen files and generators land in W0a)
 
@@ -159,7 +162,7 @@ Header "Generated ... Do not edit.", `SET LOCAL lock_timeout = '10s';`.
 - `packages/catalog-manifest/src/cv222-overlays.ts` (subpath `./cv222-overlays`, sha pins for the three `*-cv222.json`): `mergedRoles(base)` = pinned + cv216 + cv222 (`overlay_redefines_pinned` on a repeat),
   `mergedCanonicalLeaves()` (+20). **`cv216-overlays.ts`, its pins and tests stay byte-identical.**
 - **New `packages/catalog-manifest/src/catalog-gated.ts`** (subpath `./catalog-gated`): `CATALOG_GATED_SLUGS = CV216_GATED_SLUGS ∪ CV222_GATED_SLUGS` (15 + 28 = 43) and `CATALOG_MIN_VISIBLE = CV216_MIN_VISIBLE`.
-  `CategoriesController` imports from it; `withoutThinGated` is unchanged and recursive, so groups and the root disappear when their leaves are thin. `dekorasyon` itself is not gated.
+  `CategoriesController` imports from it; `withoutThinGated` is unchanged and recursive, so groups and the root disappear when their leaves are thin. `dekorasyon` itself is not gated. **Accepted behaviour:** thin gated leaves still contribute their room types to the effective tags of visible ancestors (the roll-up of tags runs before `withoutThinGated`); see section 3 and the W0b post check.
 - `?sparse=1` returns the new nodes (vendors and admins can file products; the vendor form already follows the actual depth).
 - **Replace onto a thin gated leaf:** `CatalogSheet`'s `branch` falls back to the nearest ancestor that is in the loaded tree (via the sparse tree's parent links) when the leaf is not in the public tree, instead of an empty
   state; a leaf that appears later (>= 2 cards) is used directly. Mobile `CategoryFilters` gets a third chip row for depth-2 leaves.
@@ -182,9 +185,11 @@ set is exactly {M2, M3}; the CV2-24 release has its own set. CV2-24 section 2.2 
 ### 6.1 Two tables: editor replace vs M9 match (owner decision 6)
 - `CAPTURE_CATEGORY_SLUG` + `catalogCategoryForCaptureKey` stay the **editor** table (replace flow, proxy picker, `convertProxyMeshes`). An absent or null slug means "not replaceable" (the `NOT_REPLACEABLE`
   list in `catalog.test.ts`).
-- **New `MATCH_ONLY_CATEGORY_SLUG` (frozen, in `catalog.ts`) + `matchCategoryForCaptureKey(key)`**: for the candidates `[canonical, ...ancestors]` the first hit in `MATCH_ONLY_CATEGORY_SLUG` wins, otherwise the first
-  entry of `CAPTURE_CATEGORY_SLUG` (null stops, as today). **M9 must call `matchCategoryForCaptureKey` and never the editor function; `EditorShell`, `proxyPicker` and `convertProxyMeshes` keep the editor function.**
-- Tests: (a) a snapshot of `catalogCategoryForCaptureKey` for every registry key equals today's except the explicit step-1/step-4 edits; (b) `matchCategoryForCaptureKey(k)` equals the editor slug for every key not in
+- **New `MATCH_ONLY_CATEGORY_SLUG` (frozen, in `catalog.ts`) + `matchCategoryForCaptureKey(key, tables?)`**: walk the candidates `[canonical, ...ancestors]` **level by level from the key outward**; at each level `k`
+  check `MATCH_ONLY_CATEGORY_SLUG[k]` first, then `CAPTURE_CATEGORY_SLUG[k]` (a null stops, as today); the first hit wins. So a key's own editor entry beats a match-only entry of its namespace, and a match-only entry
+  on the key itself beats the editor entry of the same key. The optional `tables` argument lets the unit test inject synthetic tables. **M9 must call `matchCategoryForCaptureKey` and never the editor function; `EditorShell`, `proxyPicker` and `convertProxyMeshes` keep the editor function.**
+- Tests: (0) **unit cases for the walk:** `beds.headboard` (match-only and own editor entry at the same level -> `yatak-basligi`); a synthetic key with its own editor entry under a match-only namespace (for example
+  `kitchen.foo` with an editor entry `x` under match-only `kitchen` -> `x`, not `mutfak`); a key with neither entry under a match-only namespace -> the namespace's match slug; a null editor entry stops the walk; (a) a snapshot of `catalogCategoryForCaptureKey` for every registry key equals today's except the explicit step-1/step-4 edits; (b) `matchCategoryForCaptureKey(k)` equals the editor slug for every key not in
   `MATCH_ONLY_CATEGORY_SLUG`; (c) no `kitchen.*`, `textiles.cushion` or `decor.sculpture` / `decor.candle` entry is added to `CAPTURE_CATEGORY_SLUG`.
 
 **`MATCH_ONLY_CATEGORY_SLUG` entries (step 1, existing slugs):**
@@ -274,7 +279,10 @@ Changes land on main first; `renoda-m9` rebases (its worktree differs from main 
 
 ### 6.4 Anchor-parity test (so a remap never empties a replace list)
 In `apps/api/src/catalog/capture-categories.spec.ts` (it already reads the dev seed): for every key in `CAPTURE_CATEGORY_SLUG` that targets a **leaf**, the key's default anchor must be in that leaf's frozen allowed anchors,
-where rules are the union of `category-placement-v1.json` + the widening/narrowing files + `catalog-cv216-tree-v1.json` + `catalog-cv222-tree-v1.json` + `catalog-cv222-widening-v1.json`. A second test checks
+where the rule of a slug is **built by applying the frozen files in migration order, not by a union**: `category-placement-v1.json` (`20261024100000`) -> `category-mount-widening-v1.json` (`20261027200000`) ->
+`category-mount-narrowing-v2.json` (`20261028150000`) -> `category-mount-widening-v3.json` (bulk, `20261031090000`) -> `catalog-cv216-tree-v1.json` (`20261102120100`) -> `catalog-cv222-tree-v1.json` (M2) ->
+`catalog-cv222-widening-v1.json` (M3). Each file's semantics are replayed (placement sets, widening appends, narrowing replaces, tree files insert), so a later narrowing (`yatak-basligi`, `televizyon`) is not
+undone by an earlier file. `mutfak-modulu` (no anchors, reserved) is skipped. A test replays the same chain and asserts its result equals the SQL-chain result on a scratch DB for the 20 + existing leaves used by the table. A second test checks
 `MATCH_ONLY_CATEGORY_SLUG` the same way. **Explicit exception list** (each with a comment): editor table: `beds.headboard` -> `yatak`, `bathroom.shower_set` -> `batarya`, `openings.roof_window` -> `pencere` (existing
 mismatches, unchanged by this spec); match table: `beds.headboard` -> `yatak-basligi`, `kitchen.countertop` -> `tezgah`. Every other mapping, including the new ones (`computer_case` FLOOR in `bilgisayar-yazici` after M3,
 `bathroom.basin` WALL in `lavabo` after M3, `textiles.throw` SURFACE in `battaniye`), must pass. The same file also checks that every mapped slug exists in `seed/catalog.json` or a frozen tree file (CV2-16, CV2-22),
@@ -339,13 +347,14 @@ reached through the bed and `kirlent`; CV2-24 owns that flow).
 
 ## 8. CI expectations (`apps/api/test/run-migration-chain.cjs`, S1..S6)
 All counts are base + delta, computed by diff against the base ref's chain, never absolute.
-- **S1** empty -> head (`migrate deploy`): M1, M2, M3 apply; categories +28, rules +20, roots 18 -> 20, `RoomType` labels 13 -> 18 in order, depth <= 2, every group has children, `dekorasyon` gains 4 children.
+- **S1** empty -> head (`migrate deploy`): M1 (W0a PR) / M1, M2, M3 (W0b PR) apply; categories +28, rules +20, roots 18 -> 20, `RoomType` labels 13 -> 18 in order, depth <= 2, every group has children, `dekorasyon` gains 4 children.
 - **S2** base -> head (live path): the base ref's directories, then M1, M2, M3. Fixtures unchanged. **S2b** unaffected.
 - **S3** row-level contract: no new guard; `test/fixtures/chain-head.sql` regenerated only if S3/S4 need the enum values.
 - **S4** drift: `schema.prisma` `RoomType` equals the migrated enum; no other schema change.
 - **S5** immutability: only new directories; no base migration, frozen file or pinned data file modified (`cv216-overlays.ts` and its pins byte-identical).
 - **S6** data parity: `categories` and `category_placement_rules` of the S1 and S2 databases are identical by slug join (room types, depth, sort, `carries_items`, soft host, the two widened rules).
-- **Unit:** both generators regenerate byte for byte (M2, M3, the three data files); frozen-JSON schema, anchors incl. SURFACE, depth/leaf/group/guest rules, `dekorasyon` in the root preflight list; overlay pins and
+- **Regeneration test across the split:** in the **W0a PR** the test covers only the three data files (`*-cv222.json`) and asserts the M2/M3 directories **absent** (the SQL outputs are skipped by name); the **W0b PR** adds the byte-for-byte check of the generated M2 and M3 SQL and removes the "absent" assertion.
+- **Unit:** both generators regenerate byte for byte (M2, M3 from W0b on; the three data files from W0a on); frozen-JSON schema, anchors incl. SURFACE, depth/leaf/group/guest rules, `dekorasyon` in the root preflight list; overlay pins and
   `overlay_redefines_pinned`; `CATALOG_GATED_SLUGS` = 15 + 28 with `CV216_GATED_SLUGS` unchanged at 15; controller gating (leaf with 0/1/2 cards; group and root vanish and reappear; `sparse=1`; HIDDEN wins;
   non-gated unchanged; a bedding leaf under the ungated `dekorasyon` hides and shows); anchor-parity and match-table tests (6.4); registry counts (211), appendix parity, parent role/anchor; `CatalogSheet`
   fallback; mobile third chip row.
@@ -366,22 +375,25 @@ lock files including the m13 and catalogue-gate locks, `set -uo pipefail`, evide
 **deploy** (`infra/deploy.sh origin/main`, must print `deployed origin/main (<sha>)`), **post** (read-only checks against the rehearsal's expected values). A reviewed copy of each script is committed in the step-6 PR.
 Common pre checks: checkout HEAD equals the recorded live sha, clean tree, `origin/main` equals the argument, `git diff` set contains no `infra/` or lockfile change beyond the allowed list and **the changed migration
 directories equal exactly the pinned set**, no unfinished migration, no importer or catalogue run holding a lock, no active `asset-pipeline` / `room-capture` jobs, long transactions 0, postgres image kept as
-`renoda/postgres:pre-app-<UTC>`. The "last migration by name" check is NOT used (a pending older-named migration such as M13's `20261107120000_catalog_soft_host` still applies); post uses the name set and `finished_at`.
+`renoda/postgres:pre-app-<UTC>`. The "last migration by name" check is NOT used; post uses the name set and `finished_at`.
 
 **W0a script** (migration set pinned: `20261110120000_catalog_cv222_room_types`):
-- pre: `pg_enum` labels of `RoomType` = the 13 current labels in order (13); migrations finished N (read) and the new name absent; categories C, rules R, products P recorded.
+- pre: `20261107120000_catalog_soft_host` is finished in `_prisma_migrations` (asserted by name; live had 69 migrations on 2026-11-10, N is read, not hard-coded); the pinned set is {M1} only; `pg_enum` labels of `RoomType` = the 13 current labels in order (13); the new name is absent; categories C, rules R, products P recorded; the public `GET /categories` body sha256 recorded.
 - rehearsal: apply M1 on the restored copy -> `RoomType` = 18 labels, the first 13 unchanged and in order, then HOSPITALITY, GYM, CLINIC, SCHOOL, WAREHOUSE; categories, rules, products and the COUNTS line equal live; migrations N + 1.
 - post: API/worker/web images at the target sha, health, `RoomType` 18, migrations N + 1 and the new name finished, categories C / rules R / products P unchanged, **the sha256 of the public `GET /categories` body equals
-  the pre value**, `GET /categories?roomType=GYM` returns 200 with no leaf, the admin categories form lists 18 chips (manual note).
+  the pre value** (M1 changes no tag), `GET /categories?roomType=GYM` returns 200 with no leaf, the admin categories form lists 18 chips (manual note).
 **W0b script** (migration set pinned: `20261110120100_catalog_cv222_tree`, `20261110120200_catalog_cv222_widening`; runs only if W0a is live):
-- pre: W0a proof (`RoomType` = 18, the API image revision contains the W0a commit, `?roomType=GYM` answers 200); none of the 28 slugs exists (or exists under its frozen parent: STOP and review); roots 18 (read), categories C,
-  rules R; `dekorasyon` is a root at depth 0 and its current children are recorded (sorts); the `bilgisayar-yazici` rule is `{SURFACE}` and the `lavabo` rule is `{SURFACE}` (recorded); public tree sha256 and the `?sparse=1` node count recorded.
+- pre: W0a proof (`RoomType` = 18, the API image revision contains the W0a commit, `?roomType=GYM` answers 200); the public tree is captured twice (raw and with `roomTypes` stripped); none of the 28 slugs exists (or exists under its frozen parent: STOP and review); roots 18 (read), categories C,
+  rules R; `dekorasyon` is a root at depth 0 and its current children are recorded (sorts); the `bilgisayar-yazici` rule is `{SURFACE}` and the `lavabo` rule is `{SURFACE}` (recorded); `?sparse=1` node count recorded.
 - rehearsal: apply M2 then M3 on the restored copy: **categories C + 28, rules R + 20, roots 20**, `dekorasyon` +4 children (`yastik`, `yorgan-nevresim`, `yatak-ortusu`, `battaniye`, SURFACE / SURFACE, carries false), every frozen
   slug under its parent at the frozen depth, `bilgisayar-yazici` `{SURFACE}` -> `{SURFACE,FLOOR}` and `lavabo` `{SURFACE}` -> `{SURFACE,WALL}` (defaults unchanged), **0 other rows changed** (fingerprint `md5(to_jsonb(row))` per
   id over `categories` excluding the 28 new slugs, `category_placement_rules` excluding the 20 new and the 2 widened, and over `products`, `proxy_mesh_templates`, `product_surface_specs`, `product_opening_specs`), the M2 NOTICE
   counts match, a second run changes nothing.
-- post: `migrate` container exited 0; migrations N' + 2 finished and both names present; categories/rules/fingerprints equal the rehearsal; **public `GET /categories` sha256 equals the pre value (all new nodes are thin, the
-  four bedding leaves included)**; `?sparse=1` has C + 28 nodes and `ticari-mekan` with 6 groups; a vendor can pick `kafe-restoran > banket` and `dekorasyon > yastik`.
+- post: `migrate` container exited 0; migrations N' + 2 finished and both names present; categories/rules/fingerprints equal the rehearsal; **public tree compared with `roomTypes` stripped**: the node set, per-node
+  `productCount`s and child order equal the pre capture (the sha256 of the stripped body is equal), so no new node is visible (the four bedding leaves included); **the `roomTypes` differences are exactly the expected tag
+  additions**, computed by the script from the frozen file as (new leaf tags under that parent) minus (the parent's pre tags), and limited to `dekorasyon`, `yapi-elemanlari`, `ofis`, `depolama`, `aydinlatma` (on the main
+  chain: `dekorasyon` +HOSPITALITY; `yapi-elemanlari` +HOSPITALITY, GYM, CLINIC, SCHOOL, WAREHOUSE; `ofis` +SCHOOL, CLINIC; `depolama` +GYM, SCHOOL, CLINIC, WAREHOUSE; `aydinlatma` +GYM, WAREHOUSE, SCHOOL); no other
+  node changes tags; **all 28 new slugs are absent from the public tree and present in `?sparse=1`**; `?sparse=1` has C + 28 nodes and `ticari-mekan` with 6 groups; a vendor can pick `kafe-restoran > banket` and `dekorasyon > yastik`.
 Rollback: W0b first (M2/M3 inverses for unreferenced rows, or HIDDEN; CV2-24's soft-host v2 inverse first if applied), then, only if needed, an older image; M1 stays. A failed deploy before the restart leaves the containers
 unchanged (the script says so); a failed migrate is resolved only by the owner (`prisma migrate resolve --rolled-back`).
 The scene-schema step-4 PR ships after W0b is live (it maps slugs that must exist). Content (products) for the new leaves is the CV2-16 / CV2-24 import track, never part of these releases.
@@ -390,8 +402,8 @@ The scene-schema step-4 PR ships after W0b is live (it maps slugs that must exis
 | Step | Content | Size | Acceptance |
 |---|---|---|---|
 | 1 | scene-schema: split tables (`MATCH_ONLY_CATEGORY_SLUG`, `matchCategoryForCaptureKey`), editor remap of 6.2 step 1, `NOT_REPLACEABLE` removals (4 in this step), anchor-parity and match tests | S | scene-schema, API, web unit tests green; editor snapshot test shows only the 6.2 edits; M9 can call `matchCategoryForCaptureKey` |
-| 2 | **W0a PR:** M1, schema, api-client, i18n (web+mobile), admin list, frozen JSON (28 rows, SURFACE anchors, `dekorasyon` parent) + both generators + 3 data files, `cv222-overlays.ts`, `catalog-gated.ts`, controller, `CatalogSheet` fallback, mobile third chip row; **then W0a rollout** | M | section 8 green up to M1 (S1-S5); unit tests; `?roomType=GYM` 200 on a scratch DB; W0a script prints OK |
-| 3 | **W0b PR:** M2, M3, runner; **then W0b rollout** (after 2 is live) | S-M | section 8 all green including S6 and runner A/B/C; W0b script prints OK |
+| 2 | **W0a PR:** M1, schema, api-client, i18n (web+mobile), admin list, frozen JSON (28 rows, SURFACE anchors, `dekorasyon` parent) + both generators + 3 data files, `cv222-overlays.ts`, `catalog-gated.ts`, controller, `CatalogSheet` fallback, mobile third chip row; **then W0a rollout** | M | **section 8 S1-S6 green** (S1/S2 apply M1 only; S6 parity of categories and rules unchanged); data-file regeneration test with the M2/M3 directories asserted absent; `?roomType=GYM` 200 on a scratch DB; W0a script prints OK |
+| 3 | **W0b PR:** M2, M3, runner; **then W0b rollout** (after 2 is live) | S-M | section 8 S1-S6 all green with M2/M3 (S6 parity by slug join) and runner A/B/C; the M2/M3 byte-for-byte regeneration test; W0b script prints OK |
 | 4 | scene-schema: 25 keys + 8 parents + appendix + parity test, step-4 editor/match mappings (`lavabo`, `evrak-dolabi`, `kepenk`, `textiles.throw` -> `battaniye`, new keys; 2 more `NOT_REPLACEABLE` removals), pins 211, size acceptance | S | 6.3 acceptance; every mapped slug exists in a frozen tree file; M9 handoff table matches the registry |
 | 5 | Playwright smoke: seeded leaves with 1 and 2 cards (hidden / visible under sector, root and `dekorasyon`; fallback branch; mobile chip row); AI candidate-query check with new tags | S | the smoke passes on web 5274 / API 3101 |
 | 6 | Write and review the two scripts, rehearsal evidence, owner go G-D1 per release | owner | script verdict lines OK |
@@ -427,4 +439,4 @@ projector, signage, acoustic panel, fire extinguisher, electrical panel, pallet,
 | 11 | preflight (no extra children, depth 0), rollback tests | 4.2 |
 | 12 | `CATALOG_GATED_SLUGS` in `catalog-gated.ts`, cv216 byte-identical | 4.4 |
 | opt | defer defaults overlay (taken); replace falls back to parent branch (taken); `priz-anahtar {}` (declined, 12.2); append after RETAIL (taken); AI candidate widening (noted, 3); older mobile builds -> `unknown` (noted, 6.3) | |
-M9 additions: 2.3, 6.1-6.3, 7.1-7.2. CV2-24 bedding leaves (4 leaves, SURFACE anchors, `dekorasyon` preflight, `textiles.throw` -> `battaniye`, counts +28 / +20, W0b expectations): 0.8, 2, 4.1, 4.2, 4.5, 6.2, 9.2.
+Re-review: N1 tag leak (3, 4.4, 9.2), N2 ordered rule replay (6.4), N3 level-by-level match walk (6.1), N4 M13 live (1, 9.2), N5 regeneration test split (8, 10). M9 additions: 2.3, 6.1-6.3, 7.1-7.2. CV2-24 bedding leaves (4 leaves, SURFACE anchors, `dekorasyon` preflight, `textiles.throw` -> `battaniye`, counts +28 / +20, W0b expectations): 0.8, 2, 4.1, 4.2, 4.5, 6.2, 9.2.
