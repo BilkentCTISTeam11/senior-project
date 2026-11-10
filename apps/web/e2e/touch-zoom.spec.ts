@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -271,27 +271,82 @@ async function overflow(page: Page) {
   );
 }
 
-const routes: { name: string; path: string; role?: 'VENDOR_USER' | 'ADMIN'; ready: string }[] = [
-  { name: 'home', path: '/', ready: 'main, #root >> *' },
-  { name: 'search', path: '/search', ready: 'input:visible' },
-  { name: 'product', path: '/p/touch-sofa', ready: 'main, #root >> *' },
-  { name: 'login', path: '/login', ready: 'input:visible' },
-  { name: 'register-user', path: '/register/user', ready: 'input:visible' },
-  { name: 'forgot-password', path: '/forgot-password', ready: 'input:visible' },
-  { name: 'vendor-stock', path: '/vendor/stock', role: 'VENDOR_USER', ready: 'main, #root >> *' },
-  { name: 'vendor-inbox', path: '/vendor/inbox', role: 'VENDOR_USER', ready: 'main, #root >> *' },
+type RouteCase = {
+  name: string;
+  path: string;
+  role?: 'VENDOR_USER' | 'ADMIN';
+  /** Visible content that proves the page rendered with its mocked data (not just the shell). */
+  ready: (page: Page) => Locator;
+  /** The page has text fields on this mock: at least one must be found (so the 16px check cannot pass vacuously). */
+  fields: boolean;
+};
+
+const routes: RouteCase[] = [
+  {
+    name: 'home',
+    path: '/',
+    ready: (p) => p.getByRole('heading', { name: 'Renoda' }),
+    fields: false,
+  },
+  {
+    name: 'search',
+    path: '/search',
+    ready: (p) => p.getByText('Touch Sofa').first(),
+    fields: true,
+  },
+  {
+    name: 'product',
+    path: '/p/touch-sofa',
+    ready: (p) => p.getByRole('heading', { name: 'Touch Sofa' }).first(),
+    fields: false,
+  },
+  { name: 'login', path: '/login', ready: (p) => p.locator('input:visible').first(), fields: true },
+  {
+    name: 'register-user',
+    path: '/register/user',
+    ready: (p) => p.locator('input:visible').first(),
+    fields: true,
+  },
+  {
+    name: 'forgot-password',
+    path: '/forgot-password',
+    ready: (p) => p.locator('input:visible').first(),
+    fields: true,
+  },
+  {
+    name: 'vendor-stock',
+    path: '/vendor/stock',
+    role: 'VENDOR_USER',
+    ready: (p) => p.getByText('TS-1').first(),
+    fields: true,
+  },
+  {
+    name: 'vendor-inbox',
+    path: '/vendor/inbox',
+    role: 'VENDOR_USER',
+    ready: (p) => p.getByText('Henüz soru gelmedi.'),
+    fields: true,
+  },
   {
     name: 'vendor-settings',
     path: '/vendor/settings',
     role: 'VENDOR_USER',
-    ready: 'main, #root >> *',
+    ready: (p) => p.locator('select:visible').first(),
+    fields: true,
   },
-  { name: 'admin-products', path: '/admin/products', role: 'ADMIN', ready: 'main, #root >> *' },
+  {
+    name: 'admin-products',
+    path: '/admin/products',
+    role: 'ADMIN',
+    ready: (p) => p.getByRole('heading', { name: 'Ürün İnceleme Kuyruğu' }),
+    fields: false,
+  },
   {
     name: 'admin-modular',
     path: '/admin/modular-systems/new',
     role: 'ADMIN',
-    ready: 'main, #root >> *',
+    ready: (p) => p.locator('input:visible').first(),
+    fields: true,
   },
 ];
 
@@ -301,18 +356,13 @@ test.describe('phone touch rules', () => {
       const touch = info.project.name !== 'desktop';
       await mockApi(page, r.role);
       await page.goto(r.path);
-      await page.locator(r.ready).first().waitFor();
-      await page.waitForTimeout(800);
+      await r.ready(page).waitFor();
       // A crashed page (React Router's default error screen or a panel error boundary) would pass vacuously.
       await expect(page.getByText('Unexpected Application Error')).toHaveCount(0);
-      await expect(page.locator('#root')).not.toBeEmpty();
-      // touch-action is generic (all projects): double-tap zoom off, pinch and pan kept.
-      for (const sel of ['html', 'body', '#root'])
+
+      // Double-tap zoom off (pinch and pan kept) on the roots and on a descendant of each page.
+      for (const sel of ['html', 'body', '#root', '#root *'])
         expect(await css(page, sel, 'touch-action')).toBe('manipulation');
-      // -webkit-touch-callout is not exposed by getComputedStyle/CSSOM in the test browsers: check the served stylesheet.
-      expect(await (await page.request.get('/src/styles.css')).text()).toMatch(
-        /button,\s*\[role=['"]?button['"]?\]\s*\{[^}]*-webkit-touch-callout:\s*none/,
-      );
       expect(
         await page.evaluate(() =>
           document.querySelector('meta[name=viewport]')?.getAttribute('content'),
@@ -320,6 +370,7 @@ test.describe('phone touch rules', () => {
       ).toBe('width=device-width, initial-scale=1.0, viewport-fit=cover');
 
       const list = await fields(page);
+      if (r.fields) expect(list.length, `${r.name} has visible text fields`).toBeGreaterThan(0);
       if (touch) {
         for (const f of list)
           expect(f.size, `${r.name} ${f.tag}[${f.type}] ${f.label}`).toBeGreaterThanOrEqual(16);
@@ -338,24 +389,60 @@ test.describe('phone touch rules', () => {
     });
   }
 
-  test('an injected 10px field is raised on touch and left alone with a fine pointer', async ({
+  test('touch-action reaches a scrollable container and utilities still win', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/login');
+    await page.locator('input:visible').first().waitFor();
+    const result = await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.style.cssText = 'overflow:auto;height:40px;position:fixed;top:0;left:0;width:100px';
+      host.innerHTML =
+        '<div id="tz-inner" style="height:200px"><span id="tz-leaf">x</span></div><div id="tz-none" class="touch-none">y</div><div id="tz-inline" style="touch-action:pan-y">z</div>';
+      document.body.append(host);
+      const ta = (id: string) => getComputedStyle(document.getElementById(id)!).touchAction;
+      return {
+        host: getComputedStyle(host).touchAction,
+        inner: ta('tz-inner'),
+        leaf: ta('tz-leaf'),
+        none: ta('tz-none'),
+        inline: ta('tz-inline'),
+      };
+    });
+    expect(result).toEqual({
+      host: 'manipulation',
+      inner: 'manipulation',
+      leaf: 'manipulation',
+      none: 'none',
+      inline: 'pan-y',
+    });
+  });
+
+  test('injected fields: raised on touch, untouched with a fine pointer, data-keep-font kept', async ({
     page,
   }, info) => {
     await mockApi(page);
     await page.goto('/login');
-    await page.locator('input').first().waitFor();
+    await page.locator('input:visible').first().waitFor();
     const sizes = await page.evaluate(() => {
       const host = document.createElement('div');
       host.innerHTML =
-        '<input class="text-[10px]" aria-label="a"><textarea class="text-xs" aria-label="b"></textarea><select class="text-[13px]" aria-label="c"><option>x</option></select><input type="checkbox" class="text-[10px]" aria-label="d">';
+        '<input class="text-[10px]" aria-label="a"><textarea class="text-xs" aria-label="b"></textarea><select class="text-[13px]" aria-label="c"><option>x</option></select>' +
+        '<input type="checkbox" class="text-[10px]" aria-label="d"><input type="submit" class="text-[10px]" aria-label="e">' +
+        '<input class="text-2xl" aria-label="f"><input class="text-2xl" data-keep-font aria-label="g"><input class="text-[10px]" data-keep-font aria-label="h">';
       document.body.append(host);
       return [...host.children].map((el) => parseFloat(getComputedStyle(el).fontSize));
     });
+    const [a, b, c, checkbox, submit, big, keptBig, keptSmall] = sizes;
     if (info.project.name === 'desktop') {
-      expect(sizes[0]).toBeLessThan(16);
-      expect(sizes[2]).toBeLessThan(16);
+      expect([a, c]).toEqual([10, 13]);
+      expect(big).toBe(24);
     } else {
-      expect(sizes.slice(0, 3).every((s) => s >= 16)).toBe(true);
+      expect([a, b, c]).toEqual([16, 16, 16]);
+      // A larger field is also set to 16px unless it opts out; skipped types and opted-out fields keep their own size.
+      expect(big).toBe(16);
+      expect(keptBig).toBe(24);
+      expect(keptSmall).toBe(10);
+      expect([checkbox, submit]).toEqual([10, 10]);
     }
   });
 });

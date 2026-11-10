@@ -60,13 +60,13 @@ body {
 
 /*
  * Phone touch (TOUCH-01). `manipulation` keeps pan and two-finger pinch but removes double-tap zoom on every screen; the
- * viewport meta stays zoomable so catalogue and product pages keep pinch zoom (owner decision 2026-10-28). Kept in the base
- * layer and generic so the editor's own lock (`html[data-editor-lock]`) overrides it.
+ * viewport meta stays zoomable so catalogue and product pages keep pinch zoom (owner decision 2026-10-28). The property is
+ * not inherited, and a nested scroll container or sheet is its own touch-action region, so it is set on every element
+ * (not only html/body/#root). Base layer: `touch-none` and other utilities, inline styles and the editor's own lock
+ * (`html[data-editor-lock]`) still win.
  */
 @layer base {
-  html,
-  body,
-  #root {
+  * {
     touch-action: manipulation;
   }
 
@@ -83,14 +83,28 @@ body {
 
 /*
  * iOS Safari zooms the page when a text field below 16px gets focus. Unlayered on purpose: it must beat Tailwind's
- * layered `text-sm`/`text-[13px]` utilities without `!important`; `max()` only raises small fields. Specificity stays
- * below `html[data-editor-lock] *` (PR #104) so the editor lock still wins there.
+ * layered `text-sm`/`text-[13px]` utilities without `!important`. Every text field on a touch screen is set to exactly 16px
+ * (`max(16px, 1rem)`, rem so a parent's size never matters), which also shrinks a larger field such as `text-2xl`; add
+ * `data-keep-font` to a field that must keep a larger size of its own (it must then be 16px or more itself). Buttons, hidden, checkbox, radio,
+ * range, file and colour inputs are skipped. Specificity (0,1,1) stays below `html[data-editor-lock] *` (PR #104).
  */
 @media (pointer: coarse) {
-  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
-  textarea,
-  select {
-    font-size: max(16px, 1em);
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='file'],
+    [type='color'],
+    [type='submit'],
+    [type='button'],
+    [type='reset'],
+    [type='image'],
+    [type='hidden'],
+    [data-keep-font]
+  ),
+  textarea:not([data-keep-font]),
+  select:not([data-keep-font]) {
+    font-size: max(16px, 1rem);
   }
 }
 

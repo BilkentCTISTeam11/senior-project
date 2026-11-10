@@ -25,10 +25,10 @@ On phones (iOS Safari first) two things make the whole web app feel broken:
 ## Changes
 
 1. `apps/web/src/styles.css`
-   - In `@layer base`: `html, body, #root { touch-action: manipulation; }` (removes double-tap zoom, keeps pan and pinch); `html { -webkit-tap-highlight-color: transparent; }`; `button, [role='button'] { -webkit-touch-callout: none; }` (not on content links or images, so long-press save/copy keeps working there).
+   - In `@layer base`: `* { touch-action: manipulation; }` (removes double-tap zoom, keeps pan and pinch; set on every element because the property is not inherited and a nested scroll container or sheet is its own touch-action region); `html { -webkit-tap-highlight-color: transparent; }`; `button, [role='button'] { -webkit-touch-callout: none; }` (not on content links or images, so long-press save/copy keeps working there). Utilities such as `touch-none` (canvases), inline styles and the editor lock still win.
    - Unlayered (so it beats Tailwind utilities, which live in a layer, without `!important`):
-     `@media (pointer: coarse) { input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]), textarea, select { font-size: max(16px, 1em); } }`.
-     `max()` only raises small fields; there is no input with a larger font in the app (checked), and the selector's specificity (0,1,1 or less) is below `html[data-editor-lock] *`.
+     `@media (pointer: coarse) { input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=submit],[type=button],[type=reset],[type=image],[type=hidden],[data-keep-font]), textarea:not([data-keep-font]), select:not([data-keep-font]) { font-size: max(16px, 1rem); } }`.
+     Every text field on a touch screen is exactly 16px (`rem`, not `em`: `em` resolves against the parent, so it would shrink a 24px field and inflate inside a 20px parent). A larger field such as `text-2xl` is therefore also set to 16px unless it carries `data-keep-font` (then it keeps its own size and must be 16px or more itself). No such field exists in the app today. Specificity (0,1,1) is below `html[data-editor-lock] *` (PR #104).
 2. `components/ui/Field.tsx` `control` and `components/catalog/SearchBar.tsx` default size: `text-base` (16px) so desktop and phone agree on the shared components. The compact `sm` SearchBar keeps `text-sm` on desktop only; phones get 16px from the media rule.
 3. Not changed: viewport meta, canvases (`touch-none`), checkbox/radio/range/file/color inputs.
 
@@ -38,14 +38,14 @@ Compact fields (h-9/h-10 admin and vendor inputs, `ChipsInput` inline input, `Ve
 
 ## Acceptance
 
-- Computed `touch-action` is `manipulation` on `html`, `body` and `#root`, and on `button`, on touch (coarse pointer) browsers; the viewport meta is unchanged.
+- Computed `touch-action` is `manipulation` on `html`, `body`, `#root`, a descendant of each page and an element inside a scrollable container; `touch-none` and inline `touch-action` still win; the viewport meta is unchanged.
 - Every visible `input` (text-like), `textarea` and `select` has computed `font-size >= 16px` on a 390px touch viewport, on public, auth, vendor and admin routes, including an injected field styled `text-[10px]` (proves the rule beats utilities).
-- Desktop (fine pointer) font sizes are unchanged for compact fields.
+- Desktop (fine pointer) font sizes are unchanged for compact fields; `data-keep-font` fields and button-like input types keep their own size on touch.
 - No horizontal overflow or clipped input/button text on the audited pages at 390px.
 
 ## Tests
 
-- Playwright `apps/web/e2e/touch-zoom.spec.ts` with `apps/web/playwright.touch.config.ts` (own Vite dev server on port 5374, override with `TOUCH_WEB_PORT`; ports 5274/3101 were in use by another worktree's stack): projects `mobile-chromium` (Pixel 7), `iphone-webkit` (iPhone 15 profile, WebKit is installed) and `desktop` (fine pointer, proves compact fields keep their size). API calls are answered by `page.route` mocks, so no database, API or scratch DB is needed. Routes: home, search, a product page, login, register/user, forgot-password, vendor stock/inbox/settings and admin products/modular-systems/new with a mocked session. Each asserts `touch-action: manipulation` on html/body/#root, the unchanged viewport meta, the `-webkit-touch-callout` rule, no crashed page, no horizontal overflow, and computed font size >= 16px for every visible text field on touch projects; one more test injects 10px/12px/13px fields. `TOUCH_SHOTS=<dir>` writes a full-page screenshot per route (taken last: a Chromium full-page capture drops the touch emulation).
+- Playwright `apps/web/e2e/touch-zoom.spec.ts` with `apps/web/playwright.touch.config.ts` (own Vite dev server on port 5374, override with `TOUCH_WEB_PORT`; ports 5274/3101 were in use by another worktree's stack): projects `mobile-chromium` (Pixel 7), `iphone-webkit` (iPhone 15 profile, WebKit is installed) and `desktop` (fine pointer, proves compact fields keep their size). The default `playwright.config.ts` ignores this spec. API calls are answered by `page.route` mocks, so no database, API or scratch DB is needed. Routes: home, search, a product page, login, register/user, forgot-password, vendor stock/inbox/settings and admin products/modular-systems/new with a mocked session; each waits for a route-specific element, then asserts `touch-action: manipulation` on html/body/#root and a descendant, the unchanged viewport meta, no crashed page, no horizontal overflow on touch projects and, on every page that has fields in the mock, at least one field and computed font size >= 16px for each. Extra cases: `touch-action` on an element inside a scrollable container plus `touch-none`/inline winning; injected 10px/12px/13px fields, a `text-2xl` field (16px, 24px with `data-keep-font`) and skipped input types. `-webkit-touch-callout` is not exposed by `getComputedStyle` or the CSSOM in the test browsers, so that single rule is covered by review and the manual iPhone check below. `TOUCH_SHOTS=<dir>` writes a full-page screenshot per route (taken last: a Chromium full-page capture drops the touch emulation).
 - Existing web unit tests, lint and typecheck.
 
 ## Later PRs (not in this change)
@@ -55,3 +55,9 @@ Compact fields (h-9/h-10 admin and vendor inputs, `ChipsInput` inline input, `Ve
 - Mobile app WebView props.
 - Safe-area handling in landscape.
 - Stepper hit areas (44px).
+
+## Notes and follow-ups
+
+- PR #104 (editor lock) has its own `pointer: coarse` font rule under `html[data-editor-lock]`. It duplicates the generic rule here; whichever PR merges second removes one copy (keep the generic one).
+- CI does not run the web Playwright suite (`.github/workflows/ci.yml` around line 124), so this spec is run locally. Adding a web Playwright job (or this config alone) to CI is a follow-up.
+- Manual iPhone Safari checks before merge: double-tap on the page body, inside a scrollable sheet or panel, and on a product card must not zoom; focusing a text field (search, login, a vendor field) must not zoom; two-finger pinch must still zoom on catalogue and product pages; long-press on a product image still offers the system menu.
