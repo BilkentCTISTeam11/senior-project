@@ -15,7 +15,8 @@ Status: rev 2, 2026-11-10 (owner and coordinator answers folded in, §9). Spec o
 - On a grid ceiling, panel, linear and spot fixtures must **snap to the tile grid**.
 - The room-scan detector (keyif-41 window) adds a ceiling-type classifier, phase C1 of
   `/Users/ulasctmac/projects/keyif-detector-folds/docs/tasks/mobile/DETECTOR-CLASSES-03-expansion-plan.md` §5:
-  - labels: finished flat, suspended grid, exposed/industrial, slat/baffle, coffered, sloped or timber beams, unknown;
+  - rev 2: the classifier has 9 labels: `flat`, `suspended_grid`, `slat_baffle`, `coffered`, `exposed`, `beamed`,
+    `vaulted_sloped`, `stretch_membrane`, `wood_panel`, plus `abstain` (§6 has the mapping);
   - frames are voted and **the user confirms**;
   - phase C2 adds the detector classes `ceiling_duct` and `ceiling_beam`;
   - phase C3 adds segmentation and lifting to 3D.
@@ -265,6 +266,10 @@ RoomDocument += {
   /** The scan's ceiling-type proposal (detector C1); never written by the editor except `confirmed`. */
   ceilingCapture: z.object({
     type: CeilingTypeSchema,
+    /** stretch_membrane / wood_panel are finishes, not geometry: type FLAT plus this hint (null/absent = none). */
+    finishHint: z.enum(['STRETCH_MEMBRANE', 'WOOD_PANEL']).nullable().optional(),
+    /** The raw detector label, for provenance and audits (one of the 9 labels; abstain is never stored). */
+    label: z.string().max(40).optional(),
     confidence: z.number().min(0).max(1),
     model: z.string().max(40).optional(),
     confirmed: z.boolean().default(false),
@@ -531,6 +536,13 @@ All system meshes:
   - `duvar-paneli-cita` is `role: object`, so it cannot be a ceiling finish. Ceiling slats go in `tavan-kaplama`.
 - **Baffles:** a SLAT system with large depth and pitch (100×300 mm @ 300). Felt baffle finishes in grey, black and
   white are surface products in `tavan-kaplama`.
+- **Stretch ceiling (gergi tavan)** and **wood panelling (ahşap lambri)** (rev 2, detector `stretch_membrane` /
+  `wood_panel`): plain FLAT-ceiling finishes, i.e. `scene.ceiling` surface products in `tavan-kaplama`, no geometry.
+  - Gergi tavan: gloss and matte, white plus 2–3 colours. Gloss uses low roughness and a mild environment
+    reflection (no screen-space reflections on the touch tier).
+  - Ahşap lambri: tongue-and-groove boards (oak, pine, white-washed) as a texture with a normal map; the board
+    direction follows the UV angle.
+  - Blender procedural or CC0, licences recorded (C9).
 - **EXPOSED:** finishes reuse `boya` (including black RAL 9005 and white) and `beton-mikrocement`.
   - A METAL_DECK normal map (ambientCG "CorrugatedSteel"-type, CC0) or a Blender bake.
   - Members (steel I-beam, timber beam, round and rectangular galvanised duct) are **geometry**, not products.
@@ -622,6 +634,13 @@ All system meshes:
     sheet only.
   - SLOPED is proposed by the scan only through LV geometry. The banner text is "Tavan eğimli görünüyor — Eğimi
     düzenle".
+  - **Finish hint** (rev 2): with `finishHint`, the banner also suggests a matching `tavan-kaplama` finish:
+    - STRETCH_MEMBRANE: "Tavan gergi tavan gibi görünüyor. Gergi tavan kaplaması uygulansın mı?" [Parlak] [Mat]
+      [Hayır];
+    - WOOD_PANEL: "Tavan ahşap lambri gibi görünüyor. Lambri kaplaması uygulansın mı?" [Uygula] [Hayır];
+    - accepting writes `scene.ceiling` only (the system stays FLAT); the current finish is never replaced silently.
+  - **beamed** (FLAT + BEAM members): the banner says "Tavanda kirişler görünüyor — Kirişleri ekle". Members come
+    from detector C2 boxes when present, otherwise the member list opens empty for manual entry.
 - **Detected members** (detector C2) arrive as `capturedObjects` of `structure.beam` / `utilities.duct_box`.
   - They are shown as member candidates in scan review, with the same confirm/off pattern as structure candidates
     (`capture/structures.ts`).
@@ -673,10 +692,25 @@ All system meshes:
     `ceilingHeight − bottom` → drop, round/rect from the class);
   - grid origin and angle from a scan are a C3 item (T-bar segmentation). Until then the proposal uses `Ortala (karo)`
     along the longest wall.
-- **Vocabulary (frozen, rev 2):** `CeilingTypeSchema` = `FLAT | GRID | EXPOSED | SLAT | COFFERED | SLOPED`. It maps
-  1:1 to the detector C1 labels (finished flat, suspended grid, exposed/industrial, slat/baffle, coffered,
-  sloped-beam); detector `unknown` = no proposal. The enum names stay stable: renaming or adding a value needs the
-  detector and M9 windows' agreement. The coordinator informs the detector and M9 windows (2026-11-10).
+- **Vocabulary (frozen, rev 2):** `CeilingTypeSchema` = `FLAT | GRID | EXPOSED | SLAT | COFFERED | SLOPED`, plus
+  `finishHint`. The 9 detector C1 labels map deterministically (one shared table, `ceilingProposalOf(label)` in
+  scene-schema, unit-tested label by label):
+
+  | detector label | `ceilingCapture.type` | extra |
+  |---|---|---|
+  | `flat` | FLAT | — |
+  | `suspended_grid` | GRID | — |
+  | `slat_baffle` | SLAT | — |
+  | `coffered` | COFFERED | — |
+  | `exposed` | EXPOSED | member candidates only when C2 detects beams/ducts |
+  | `beamed` | FLAT | BEAM member candidates (§5.4) |
+  | `vaulted_sloped` | SLOPED | slope faces via LV geometry |
+  | `stretch_membrane` | FLAT | `finishHint: 'STRETCH_MEMBRANE'` |
+  | `wood_panel` | FLAT | `finishHint: 'WOOD_PANEL'` |
+  | `abstain` | — | no proposal, nothing stored |
+
+  The enum names stay stable: renaming or adding a value needs the detector and M9 windows' agreement. The
+  coordinator informs the detector and M9 windows (2026-11-10).
 
 ## 7. Risks
 
@@ -726,8 +760,8 @@ steps).
 | **C5** | COFFERED render + pocket hosts (recess, mount allowance, pocket snap, light origin) | none | C2 |
 | **C6** | EXPOSED: room `ceilingMembers` (schema, engine faces, `validateCeilingMembers`), API DTO + PATCH carry + api-client, member render/pick/drag, member editor list, EXPOSED system (deck, colours), recess refusals, pendant-from-beam | **API (no DB)** | C0, C1 |
 | **C7** | SLOPED preset: picker card → LV-5e editor; gable helper (two FULL splits on one line); members on slope faces | none beyond C6 | C0, C6 |
-| **C8** | Scan proposal: `room.ceilingCapture` (capture DTO + carry), mobile scan-review chip, editor banner + first-load apply, member candidates from detector C2 | **API (no DB)** | C1, detector C1 |
-| **C9** | Catalogue: tile, slat and baffle surface products (Blender procedural, licence recorded), panel module checks in importer (no new leaf: `yuksek-tavan-armaturu` is CV2-22's) | **seed import only (no category migration)** | C2 |
+| **C8** | Scan proposal: `room.ceilingCapture` (capture DTO + carry), mobile scan-review chip, editor banner + first-load apply, `finishHint` finish suggestion, `ceilingProposalOf` label table, member candidates from detector C2 | **API (no DB)** | C1, detector C1 |
+| **C9** | Catalogue: tile, slat, baffle, gergi tavan (gloss/matte) and ahşap lambri surface products (Blender procedural, licence recorded), panel module checks in importer (no new leaf: `yuksek-tavan-armaturu` is CV2-22's) | **seed import only (no category migration)** | C2 |
 | C9b (later) | Slat/baffle product presets in `ProductSurfaceSpec` | DB schema migration | C4, owner |
 
 ### Acceptance and tests per step
@@ -784,6 +818,7 @@ steps).
   - a beam on a slope follows the face (bottom at `face − drop` at both ends).
 - **C8:**
   - mobile unit: chip preselect and confirm write;
+  - `ceilingProposalOf`: all 9 labels plus `abstain` map as in §6; a finish hint is suggested and written to `scene.ceiling` only on accept;
   - API capture e2e stores `ceilingCapture`;
   - editor banner: Uygula/Düz kalsın/Sonra outcomes, and a confirmed capture applies once.
 - **C9:**
@@ -808,5 +843,6 @@ parallel; C7 follows C6; C8 waits for detector C1; C9 can start after C2 (assets
 | Q5 | New leaf and products? | `yuksek-tavan-armaturu` is owned by CV2-22 (`wt-22`), only referenced here. Grid tile, slat and baffle products under `tavan-kaplama` as C9 (Blender procedural or CC0, licences recorded): yes | coordinator |
 | Q6 | Colour when EXPOSED is proposed? | Keep the current colour; quick option "Siyah (RAL 9005)" in the picker; never automatic black | owner |
 
-The ceiling-type enum names are frozen (§6): they map one-to-one to the detector labels, and `unknown` means no
-proposal.
+The ceiling-type enum names are frozen (§6). Rev 2, coordinator via the detector window: the 9 C1 labels map as in
+§6; `stretch_membrane` and `wood_panel` are finishes (FLAT + `finishHint`), not geometry; `beamed` is FLAT + BEAM
+members; `abstain` gives no proposal. C9 adds gergi tavan (gloss/matte) and ahşap lambri finishes.
