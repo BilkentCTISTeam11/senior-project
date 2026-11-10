@@ -24,8 +24,10 @@ window. All LV commits are local; nothing is pushed.
 | LV-0c post-scan pass | Not needed | Gate F |
 | LV-FP | Code done | 6c7d59a1 |
 | LV-5c-m (manual diagonal step) | Code done (m1 a1b2a246, m2 1df5b4fa). Owner confirmed the two-point drawing works; the tape acceptance moved to LV-5e | — |
-| LV-5e (sloped transition) | Engine and API done (m1a 3debaa60, m1c 56a5d3d2, m1d ae9a10c4, m1b surface readers). Web editor part (m2) not built | `LV-5e-sloped-ceiling-transition.md` |
-| LV-1, LV-2, LV-3, LV-3s, LV-4, LV-5a, LV-5b, LV-5c-d, LV-6, LV-7 | Not started | — |
+| LV-5e (sloped transition) | Code done (engine m1a–m1d, web m2 b4ceb525; recessed spots refused on slopes 0bdc600f); owner test T1–T8 pending | `LV-5e-sloped-ceiling-transition.md` |
+| LV-4m (manual raised side) | Code done (27ceebbe, b01cb9ce, fe4e7949); owner test Y1–Y9 pending | `LV-4m-raised-side.md` |
+| LV-1 (calibration capture, DEBUG) | Code done: math a0953d1d, probe wiring 597e6658, replay 273b43cd. Needs a native build on the phone, then the owner's scans (§6 of the spec) | `LV-1-calibration-capture.md` |
+| LV-2, LV-3, LV-3s, LV-4, LV-5a, LV-5b, LV-5c-d, LV-6, LV-7 | Not started | — |
 
 ### What LV-0 settled (replaces the open points of §2 and the channel list of §3)
 
