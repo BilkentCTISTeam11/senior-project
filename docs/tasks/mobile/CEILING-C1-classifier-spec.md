@@ -163,3 +163,23 @@ These override sections 1–8 where they differ.
 9. **Milestone 0 (go/no-go).** Before any training code:
    - a data audit with class counts per source;
    - confirmed sources for exposed, coffered, slat_baffle and stretch_membrane.
+
+### 9.7a Mapping to the scene vocabulary (agreed with catalog-v2, CV2-23, 2026-11-10)
+
+`scene.ceilingSystem` describes the ceiling's geometry. The finish is a ceiling surface product.
+
+| C1 label | scene |
+|---|---|
+| flat | FLAT |
+| suspended_grid | GRID (room height = grid face; default plenum 15 cm) |
+| slat_baffle | SLAT; also clearly slatted lambri with gaps |
+| coffered | COFFERED |
+| exposed | EXPOSED. Members (BEAM, DUCT) only from C2. Keeps its colour; quick "Siyah (RAL 9005)" option, no auto-black. |
+| beamed | FLAT + BEAM members |
+| vaulted_sloped | room slope faces (LV-5e) |
+| stretch_membrane | FLAT + `finishHint: 'STRETCH_MEMBRANE'` |
+| wood_panel | FLAT + `finishHint: 'WOOD_PANEL'` |
+| abstain | no proposal |
+
+- The scan only proposes the result, as `room.ceilingCapture`. The user confirms it in the editor.
+- The finish hints drive the tavan-kaplama suggestions (CV2-23 C9).
