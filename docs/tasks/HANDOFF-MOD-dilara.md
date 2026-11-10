@@ -45,9 +45,9 @@ no user sees it. Admin pages (MOD-2) are visible to admins in the `catalog` area
 
 - **Conflicts:** none expected. No MOD branch has unmerged commits.
 - **Start point:** start MOD-5 or any follow-up from a fresh branch off `origin/main`.
-- **Untracked file:** `apps/web/e2e/fixtures/modular-testenv.mjs`, the local manual-test environment builder (§5). It
-  is in this worktree only, not committed and not pushed. It needs the owner's OK to commit, since it is test tooling
-  and not part of this doc.
+- **Test-env builder:** `apps/web/e2e/fixtures/modular-testenv.mjs` (§5) is committed on this branch (owner decision,
+  2026-11-10). It holds no secrets: credentials come from env or the root `.env`, and the LAN address is a required
+  argument.
 - **Branches here that are NOT MOD work** (they belong to other worktrees; do not touch): `feat/editor-inspect-mode`
   (worktree `~/projects/wt-ins`) and `feature/p3-0-home-model` (worktree `~/projects/renoda-roomplan`).
 
@@ -103,10 +103,18 @@ cd apps/web && E2E_BASE_URL=http://localhost:5474 E2E_REQUIRE_MODULAR=1 \
   `E2E_REQUIRE_MODULAR=1` is set.
 - **Flag-off run:** set `E2E_MODULAR_OFF=1` with an API started without `MODULAR_ENABLED`.
 
-**Manual-test data**, for the owner's phone tests:
+**Manual-test data**, for the owner's phone tests, with the isolated stack running:
 ```bash
-node apps/web/e2e/fixtures/modular-testenv.mjs <glb-dir> http://localhost:3301 http://$LAN
+TESTENV_USER_PASSWORD=<choose> TESTENV_ANALYST_PASSWORD=<choose> \
+  node apps/web/e2e/fixtures/modular-testenv.mjs <glb-dir> http://localhost:3301 http://$(ipconfig getifaddr en0)
 ```
+- **Arguments:** all three are required. The third is **this machine's** LAN address: machine- and network-specific,
+  never a fixed value.
+- **Admin login:** `ADMIN_EMAIL` and `ADMIN_PASSWORD` come from the env, or else from the root `.env` (the local dev
+  seed admin).
+- **Test passwords:** when either `TESTENV_*_PASSWORD` is unset, a random password is generated and printed at the
+  end. Put the passwords you use on the test page.
+- **Database guard:** the script refuses to run unless `.env` `DATABASE_URL` points at `keyif_mod_e2e`.
 - It builds the vendor "Stone & Beam (test)", 19 Bagley products (13 Dove, 6 Linen) with real GLBs in the
   `keyif-mod` bucket, the ACTIVE system `bagley`, test accounts, and one room with a design.
 - Re-run it whenever `LAN` changes, because the asset URLs contain it.
@@ -138,7 +146,8 @@ node apps/web/e2e/fixtures/modular-testenv.mjs <glb-dir> http://localhost:3301 h
 | `REDIS_URL` | root `.env` | dev-only (local Redis DB 13) |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | root `.env` | dev-only (any local value) |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | root `.env` | dev-only (local rustfs) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | root `.env` (dev seed admin; e2e helpers read them too) | dev-only |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | root `.env` (dev seed admin; e2e helpers and `modular-testenv.mjs` read them) | dev-only |
+| `TESTENV_USER_PASSWORD`, `TESTENV_ANALYST_PASSWORD` | env when running `modular-testenv.mjs` | dev-only (local test DB accounts; random if unset) |
 | `MAPTILER_API_KEY`, `VITE_MAPTILER_KEY` | root `.env` | shared third-party key; not needed for MOD |
 | `RESEND_API_KEY` (or `SMTP_*`) | root `.env` | shared; not needed locally (`MAIL_PROVIDER` noop/mailpit) |
 | `ANTHROPIC_API_KEY` | root `.env` | shared, paid; not needed for MOD |
@@ -156,7 +165,7 @@ node apps/web/e2e/fixtures/modular-testenv.mjs <glb-dir> http://localhost:3301 h
    an admin. The deploy itself has no migration.
 2. **`MODULAR_ENABLED=true` on live:** after MOD-5 and after the owner's phone tests pass. Set by the catalog
    orchestrator on the owner's go.
-3. **Committing `modular-testenv.mjs`:** should the test-env builder be committed?
+3. ~~Committing `modular-testenv.mjs`~~ — decided 2026-11-10: committed for the handoff (parametrised, no secrets).
 4. **Later:** Elvas (per-module colour is already supported), preset `labelEn`, vendor self-service.
 
 ## 10. Known risks and caveats
