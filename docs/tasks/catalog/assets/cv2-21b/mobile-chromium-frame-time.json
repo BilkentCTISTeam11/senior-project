@@ -1,0 +1,24 @@
+{
+  "project": "mobile-chromium",
+  "frames": 40,
+  "oneLayer": {
+    "ms": 38.9625,
+    "msPerFrame": 40.01000000014901,
+    "calls": 32,
+    "triangles": 35942
+  },
+  "threeLayers": {
+    "ms": 55.457499999552965,
+    "msPerFrame": 55.457499999552965,
+    "calls": 41,
+    "triangles": 128318
+  },
+  "threeLayersOcclusionSkip": {
+    "ms": 31.317499999701976,
+    "msPerFrame": 32.31750000044703,
+    "calls": 32,
+    "triangles": 38822
+  },
+  "ratio": 1.4233557908130374,
+  "ratioWithSkip": 0.803785691362258
+}

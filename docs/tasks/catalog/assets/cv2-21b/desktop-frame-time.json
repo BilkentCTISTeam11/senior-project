@@ -1,0 +1,24 @@
+{
+  "project": "desktop",
+  "frames": 40,
+  "oneLayer": {
+    "ms": 21.15249999985099,
+    "msPerFrame": 21.6375,
+    "calls": 32,
+    "triangles": 35942
+  },
+  "threeLayers": {
+    "ms": 52.62250000014901,
+    "msPerFrame": 67.8375,
+    "calls": 41,
+    "triangles": 128318
+  },
+  "threeLayersOcclusionSkip": {
+    "ms": 29.775,
+    "msPerFrame": 29.775,
+    "calls": 32,
+    "triangles": 38822
+  },
+  "ratio": 2.487767403404785,
+  "ratioWithSkip": 1.4076350313300912
+}

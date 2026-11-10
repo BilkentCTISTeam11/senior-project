@@ -1,0 +1,24 @@
+{
+  "project": "iphone-webkit",
+  "frames": 400,
+  "oneLayer": {
+    "ms": 0.89,
+    "msPerFrame": 0.8925,
+    "calls": 32,
+    "triangles": 35942
+  },
+  "threeLayers": {
+    "ms": 0.4775,
+    "msPerFrame": 0.48,
+    "calls": 41,
+    "triangles": 128318
+  },
+  "threeLayersOcclusionSkip": {
+    "ms": 0.3775,
+    "msPerFrame": 0.4375,
+    "calls": 32,
+    "triangles": 38822
+  },
+  "ratio": 0.5365168539325842,
+  "ratioWithSkip": 0.4241573033707865
+}
