@@ -5134,7 +5134,7 @@ export interface components {
              */
             captureKey: string;
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
@@ -5145,7 +5145,7 @@ export interface components {
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
-                };
+                } | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5183,11 +5183,18 @@ export interface components {
              * @default true
              */
             placed: boolean;
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5303,7 +5310,7 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
@@ -5314,7 +5321,7 @@ export interface components {
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
-                };
+                } | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5333,11 +5340,18 @@ export interface components {
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -5831,7 +5845,7 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
@@ -5842,7 +5856,7 @@ export interface components {
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
-                };
+                } | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5902,11 +5916,18 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -6008,7 +6029,7 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
-            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
@@ -6019,7 +6040,7 @@ export interface components {
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
-                };
+                } | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6063,11 +6084,18 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;
@@ -8392,7 +8420,7 @@ export interface components {
             baseUpdatedAt?: string;
             /** @description P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND. */
             capturedObjectVisibility?: components["schemas"]["CapturedObjectVisibilityDto"][];
-            /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
+            /** @description Replaces the dropped ceiling area (empty array removes it) */
             ceilingAreas?: {
                 depth: number;
                 elevation: number;
@@ -8403,7 +8431,7 @@ export interface components {
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
-                };
+                } | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -8435,11 +8463,18 @@ export interface components {
             name?: string;
             /** @description Replaces the opening set */
             openings?: components["schemas"]["OpeningInputDto"][];
-            /** @description Replaces the raised floor rectangle (empty array removes it) */
+            /** @description Replaces the raised floor area (empty array removes it) */
             raisedAreas?: {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                } | null;
                 width: number;
                 x: number;
                 z: number;

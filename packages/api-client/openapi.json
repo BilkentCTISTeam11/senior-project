@@ -817,7 +817,7 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -873,7 +873,10 @@
                     "b",
                     "side"
                   ],
-                  "type": "object"
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "transition": {
                   "anyOf": [
@@ -1019,7 +1022,7 @@
             "type": "boolean"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -1030,6 +1033,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -1446,7 +1498,7 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -1502,7 +1554,10 @@
                     "b",
                     "side"
                   ],
-                  "type": "object"
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "transition": {
                   "anyOf": [
@@ -1607,7 +1662,7 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -1618,6 +1673,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -3248,7 +3352,7 @@
       "CreatePolygonRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -3304,7 +3408,10 @@
                     "b",
                     "side"
                   ],
-                  "type": "object"
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "transition": {
                   "anyOf": [
@@ -3480,7 +3587,7 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -3491,6 +3598,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -3744,7 +3900,7 @@
       "CreateRectRoomDto": {
         "properties": {
           "ceilingAreas": {
-            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "description": "At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops",
             "items": {
               "properties": {
                 "depth": {
@@ -3800,7 +3956,10 @@
                     "b",
                     "side"
                   ],
-                  "type": "object"
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "transition": {
                   "anyOf": [
@@ -3954,7 +4113,7 @@
             "type": "string"
           },
           "raisedAreas": {
-            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "description": "At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)",
             "items": {
               "properties": {
                 "depth": {
@@ -3965,6 +4124,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"
@@ -12614,7 +12822,7 @@
             "type": "array"
           },
           "ceilingAreas": {
-            "description": "Replaces the dropped ceiling rectangle (empty array removes it)",
+            "description": "Replaces the dropped ceiling area (empty array removes it)",
             "items": {
               "properties": {
                 "depth": {
@@ -12670,7 +12878,10 @@
                     "b",
                     "side"
                   ],
-                  "type": "object"
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "transition": {
                   "anyOf": [
@@ -12818,7 +13029,7 @@
             "type": "array"
           },
           "raisedAreas": {
-            "description": "Replaces the raised floor rectangle (empty array removes it)",
+            "description": "Replaces the raised floor area (empty array removes it)",
             "items": {
               "properties": {
                 "depth": {
@@ -12829,6 +13040,55 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
                 },
                 "width": {
                   "type": "number"

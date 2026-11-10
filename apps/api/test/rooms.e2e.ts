@@ -393,6 +393,81 @@ describe('rooms and designs', () => {
     await patch({ floorPolygon: rect(4, 3), raisedAreas: [], ceilingAreas: [], ceilingFrame: null }).expect(200);
   });
 
+  it('LV-4m-2: raised side — derived on the server in the room frame, re-derived on wall edits, stale guard, split null, rotated room', async () => {
+    const rect = (w: number, d: number, ox = 0, oz = 0) => [[ox, oz], [ox + w, oz], [ox + w, oz + d], [ox, oz + d]];
+    const area = (poly: number[][]) =>
+      Math.abs(poly.reduce((sum, [x1, z1], i) => {
+        const [x2, z2] = poly[(i + 1) % poly.length]!;
+        return sum + x1! * z2! - x2! * z1!;
+      }, 0)) / 2;
+    // The free plan allows one room per user, so every create uses a fresh user.
+    const create = async (floorPolygon: number[][], raisedAreas: unknown) => {
+      const owner = bearer((await registerUser(t)).accessToken);
+      const res = await t.http().post('/api/v1/rooms/polygon').set(owner).send({ name: 'LV-4m-2', ceilingHeight: 2.6, floorPolygon, raisedAreas });
+      return { res, owner, patch: (body: Record<string, unknown>) => t.http().patch(`/api/v1/rooms/${res.body.id}`).set(owner).send(body) };
+    };
+
+    // Create at a non-zero origin: the line and polygon come back in the room's frame, client polygon replaced.
+    const { res, patch } = await create(rect(4, 3, 10, 20), [
+      { id: 'up', x: 0, z: 0, width: 1, depth: 1, elevation: 0.3, polygon: [[0, 0], [1, 0], [0, 1]], split: { a: [10, 20], b: [14, 23], side: 1 } },
+    ]);
+    expect(res.status).toBe(201);
+    const up = res.body.document.raisedAreas[0];
+    expect(up.split).toEqual({ a: [0, 0], b: [4, 3], side: 1 });
+    expect(area(up.polygon)).toBeCloseTo(6, 6);
+    expect([up.x, up.z, up.width, up.depth]).toEqual([0, 0, 4, 3]);
+
+    // A PATCH with only floorPolygon moves the line with the frame and re-derives the region.
+    const moved = await patch({ floorPolygon: rect(4, 3, 30, 40) }).expect(200);
+    expect(moved.body.document.raisedAreas[0].split).toEqual(up.split);
+    expect(moved.body.document.raisedAreas[0].polygon).toEqual(up.polygon);
+    const narrower = await patch({ floorPolygon: rect(3, 3) }).expect(200);
+    const resized = narrower.body.document.raisedAreas[0];
+    expect(resized.split).toEqual({ a: [0, 0], b: [4, 3], side: 1 });
+    expect(area(resized.polygon)).toBeCloseTo(5.625, 6);
+    expect([resized.x, resized.z, resized.width, resized.depth]).toEqual([0, 0, 3, 3]);
+
+    // A resize that leaves the line outside the room is a 400 with the raised-area shape.
+    const gone = await patch({ floorPolygon: rect(1, 0.2) }).expect(400);
+    expect(gone.body.code).toBe('RAISED_AREA_INVALID');
+    expect(gone.body.details).toContainEqual(expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' }));
+
+    // An invalid line is a 400.
+    const invalid = await patch({ raisedAreas: [{ ...resized, split: { a: [30, 30], b: [31, 31], side: 1 } }] }).expect(400);
+    expect(invalid.body.details).toContainEqual(expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' }));
+
+    // Stale client: the same id and rectangle without split/polygon keeps the split; a real edit does not.
+    const stale = await patch({ raisedAreas: [{ id: 'up', x: 0.0004, z: 0, width: 3, depth: 3, elevation: 0.25 }] }).expect(200);
+    expect(stale.body.document.raisedAreas[0].split).toEqual(resized.split);
+    expect(stale.body.document.raisedAreas[0].polygon).toEqual(resized.polygon);
+    expect(stale.body.document.raisedAreas[0].elevation).toBe(0.25);
+
+    // Millimetre room: the stale client re-sends the rectangle rounded to centimetres.
+    await patch({ floorPolygon: rect(4.237, 3.512), raisedAreas: [] }).expect(200);
+    const mm = await patch({
+      raisedAreas: [{ id: 'mm', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3, split: { a: [0, 0], b: [4.237, 3.512], side: 1 } }],
+    }).expect(200);
+    const mmStale = await patch({ raisedAreas: [{ id: 'mm', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] }).expect(200);
+    expect(mmStale.body.document.raisedAreas[0].split).toEqual(mm.body.document.raisedAreas[0].split);
+    expect(mmStale.body.document.raisedAreas[0].polygon).toEqual(mm.body.document.raisedAreas[0].polygon);
+
+    // `split: null` makes the area a plain rectangle even with the same bounding box.
+    const cleared = await patch({ raisedAreas: [{ id: 'mm', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3, split: null }] }).expect(200);
+    expect(cleared.body.document.raisedAreas[0]).not.toHaveProperty('split');
+    expect(cleared.body.document.raisedAreas[0]).not.toHaveProperty('polygon');
+
+    // A rotated room at a non-zero minimum corner saves and reloads with zero issues.
+    const rotated = await create([[0, 0], [6, 1], [5, 5], [-1, 4]], [
+      { id: 'r', x: 0, z: 0, width: 1, depth: 1, elevation: 0.3, split: { a: [1, 1], b: [4, 3], side: 1 } },
+    ]);
+    expect(rotated.res.status).toBe(201);
+    expect(rotated.res.body.document.raisedAreas[0].split).toEqual({ a: [2, 1], b: [5, 3], side: 1 });
+    const reloaded = await t.http().get(`/api/v1/rooms/${rotated.res.body.id}`).set(rotated.owner).expect(200);
+    expect(reloaded.body.document.raisedAreas).toEqual(rotated.res.body.document.raisedAreas);
+    // Re-saving the reloaded document unchanged is accepted (no issues).
+    await rotated.patch({ raisedAreas: reloaded.body.document.raisedAreas }).expect(200);
+  });
+
   it('LV-5e: stores a ceiling transition, keeps it for old-client payloads, clears it with null and rejects bad ones', async () => {
     const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
     const roomId = rooms.body[0].id as string;

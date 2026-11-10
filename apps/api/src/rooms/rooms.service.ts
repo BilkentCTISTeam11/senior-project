@@ -332,9 +332,12 @@ export class RoomsService {
     const newMinZ = Math.min(...polygon.map(([, z]) => z));
     const shiftIntoNewFrame = <T extends ShiftableArea>(areas: T[]): T[] =>
       areas.map((area) => shiftArea(area, newMinX, newMinZ, false));
+    const storedRaisedFrames = dto.floorPolygon
+      ? [current.raisedAreas, shiftIntoNewFrame(current.raisedAreas)]
+      : [current.raisedAreas];
     const raisedAreasInput =
       dto.raisedAreas !== undefined
-        ? dto.raisedAreas
+        ? keepStoredAreaSteps(dto.raisedAreas, storedRaisedFrames)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
@@ -344,7 +347,7 @@ export class RoomsService {
       : [current.ceilingAreas];
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingTransitions(keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingFrames), current.ceilingAreas)
+        ? keepStoredCeilingTransitions(keepStoredAreaSteps(dto.ceilingAreas, storedCeilingFrames), current.ceilingAreas)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
@@ -1037,7 +1040,8 @@ export class RoomsService {
       ...c,
       position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
     }));
-    const parsedAreas = RaisedAreaSchema.array().safeParse(raisedAreasInput);
+    // LV-4m-2: `split: null` is the "plain rectangle" signal (stripped with any polygon, like `transition: null`).
+    const parsedAreas = RaisedAreaSchema.array().safeParse(stripNullSplit(raisedAreasInput));
     if (!parsedAreas.success) {
       const details = parsedAreas.error.issues.map((issue) => ({
         code: 'RAISED_AREA_SCHEMA',
@@ -1050,13 +1054,11 @@ export class RoomsService {
         details,
       });
     }
-    const raisedAreas = parsedAreas.data.map((area) => ({
-      ...area,
-      x: round(area.x - minX),
-      z: round(area.z - minZ),
-    }));
+    // Shift outline and raised-side line with x/z, then re-derive the region from the room outline (client polygon
+    // and rectangle are never trusted for a `split` area); a line that no longer cuts fails validateRaisedAreas.
+    const raisedAreas = parsedAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
     // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
-    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(stripNullTransition(ceilingAreasInput));
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(stripNullTransition(stripNullSplit(ceilingAreasInput)));
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
         code: 'CEILING_AREA_SCHEMA',
@@ -1081,31 +1083,7 @@ export class RoomsService {
     // LV-5c: shift outline and step line with x/z, then re-derive a step's region from the (shifted)
     // room outline: client polygon and bounding rectangle are never trusted for a `split` area. A
     // step that no longer fits keeps its line and fails validateCeilingAreas (CEILING_SPLIT_INVALID).
-    const ceilingAreas = parsedCeilingAreas.data.map((input) => {
-      const area = shiftArea(input, -minX, -minZ);
-      if (!area.split) return area;
-      const derived = deriveSplitRegion(shifted, area.split);
-      if (!derived.ok) {
-        const { polygon: _clientPolygon, ...rest } = area;
-        return rest;
-      }
-      // Round to 1e-6, unless that would push a vertex outside the room (a chord end sits on a wall).
-      const snap = (n: number) => Math.round(n * 1e6) / 1e6;
-      const rounded = derived.polygon.map(([x, z]) => [snap(x), snap(z)] as Vec2);
-      const polygon = footprintInsidePolygon(rounded, shifted) ? rounded : derived.polygon;
-      const xs = polygon.map(([x]) => x);
-      const zs = polygon.map(([, z]) => z);
-      const x = Math.min(...xs);
-      const z = Math.min(...zs);
-      return {
-        ...area,
-        polygon,
-        x,
-        z,
-        width: snap(Math.max(...xs) - x),
-        depth: snap(Math.max(...zs) - z),
-      };
-    });
+    const ceilingAreas = parsedCeilingAreas.data.map((input) => rederiveSplitArea(shiftArea(input, -minX, -minZ), shifted));
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
       ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
@@ -1346,7 +1324,29 @@ function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rou
 }
 
 /**
- * LV-5c stale-client guard. An old web tab or draft re-sends a step area as its bounding rectangle, without
+ * Re-derives a split area's region (polygon and bounding rectangle) from the room outline, rounded to 1e-6 unless
+ * that would push a vertex outside the room (a chord end sits on a wall). Shared by ceiling and raised areas. When
+ * the line no longer cuts, the area keeps its line, loses the client polygon and fails validation.
+ */
+function rederiveSplitArea<T extends ShiftableArea & { width: number; depth: number }>(area: T, room: Vec2[]): T {
+  if (!area.split) return area;
+  const derived = deriveSplitRegion(room, area.split);
+  if (!derived.ok) {
+    const { polygon: _clientPolygon, ...rest } = area;
+    return rest as T;
+  }
+  const snap = (n: number) => Math.round(n * 1e6) / 1e6;
+  const rounded = derived.polygon.map(([x, z]) => [snap(x), snap(z)] as Vec2);
+  const polygon = footprintInsidePolygon(rounded, room) ? rounded : derived.polygon;
+  const xs = polygon.map(([x]) => x);
+  const zs = polygon.map(([, z]) => z);
+  const x = Math.min(...xs);
+  const z = Math.min(...zs);
+  return { ...area, polygon, x, z, width: snap(Math.max(...xs) - x), depth: snap(Math.max(...zs) - z) };
+}
+
+/**
+ * LV-5c stale-client guard (ceiling and, since LV-4m-2, raised areas). An old web tab or draft re-sends a step area as its bounding rectangle, without
  * `split`/`polygon`. When an incoming area has the same id as a stored step area and the same rectangle, the stored
  * `split`/`polygon` is kept (the incoming elevation wins). Any other difference is a user edit. Only matched ids are
  * touched: an explicit empty list still removes every area.
@@ -1360,7 +1360,10 @@ function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rou
  * everything). The first frame with a match supplies `polygon`/`split` in that same frame, so buildDocument's shift
  * lands it correctly. Without an incoming polygon both frames are the same.
  */
-function keepStoredCeilingSteps(incoming: unknown, frames: readonly (readonly CeilingArea[])[]): unknown {
+function keepStoredAreaSteps(
+  incoming: unknown,
+  frames: readonly (readonly (ShiftableArea & { id: string; width: number; depth: number })[])[],
+): unknown {
   if (!Array.isArray(incoming)) return incoming;
   return incoming.map((item: unknown) => {
     if (typeof item !== 'object' || item === null) return item;
@@ -1389,6 +1392,16 @@ const nearMm = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - 
 const nearStored = (a: unknown, b: number) =>
   nearMm(a, b) || (typeof a === 'number' && Math.abs(a - Math.round(b * 100) / 100) <= 1e-6);
 
+/** LV-4m-2: `split: null` on an incoming area means "plain rectangle": drops it and any `polygon`, from every item of an array. */
+function stripNullSplit(input: unknown): unknown {
+  if (!Array.isArray(input)) return input;
+  return input.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null || (item as Record<string, unknown>).split !== null) return item;
+    const { split: _cleared, polygon: _polygon, ...rest } = item as Record<string, unknown>;
+    return rest;
+  });
+}
+
 /** LV-5e: drops a `transition: null` key from one ceiling area / frame object, or from every item of an array. */
 function stripNullTransition(input: unknown): unknown {
   if (Array.isArray(input)) return input.map(stripNullTransition);
@@ -1400,14 +1413,14 @@ function stripNullTransition(input: unknown): unknown {
 }
 
 /**
- * LV-5e stale-client guard for areas (separate from keepStoredCeilingSteps, which only matches split areas and returns
+ * LV-5e stale-client guard for areas (separate from keepStoredAreaSteps, which only matches split areas and returns
  * early for split/polygon payloads). An incoming area without a `transition` key keeps the stored one when a stored
  * area has the same id. Nothing else is compared: a missing key means the client does not know about slopes, and the
  * web editor rounds the rectangle to whole centimetres, so a geometry match would lose the slope on millimetre-precise
  * areas. Shape and `elevation` may differ: the incoming values win and validation decides (400
  * CEILING_TRANSITION_INVALID when the slope no longer fits). A sent `transition: null` clears it (stripped later).
  * A stale rectangle payload for a stored free-polygon area keeps the transition but not the polygon (LV-5c behaviour:
- * keepStoredCeilingSteps only restores split areas).
+ * keepStoredAreaSteps only restores split areas).
  */
 function keepStoredCeilingTransitions(incoming: unknown, stored: readonly CeilingArea[]): unknown {
   if (!Array.isArray(incoming)) return incoming;

@@ -72,6 +72,7 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
     },
     split: {
       type: 'object',
+      nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2)
       required: ['a', 'b', 'side'],
       properties: {
         a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
@@ -80,6 +81,26 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
       },
     },
     transition: CEILING_TRANSITION_SCHEMA,
+  },
+};
+
+/**
+ * LV-4m-2: the raised floor area. Same `polygon`/`split` as the ceiling item (the raised side is the one on `side` of
+ * the line a-b). The server re-derives `polygon` and the bounding rectangle from `split`; `split: null` on input makes
+ * the area a plain rectangle. A raised `polygon` without `split` is rejected.
+ */
+const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+  properties: {
+    id: { type: 'string' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: { type: 'number' },
+    depth: { type: 'number' },
+    elevation: { type: 'number' },
+    polygon: CEILING_AREA_ITEM_SCHEMA.properties!.polygon!,
+    split: CEILING_AREA_ITEM_SCHEMA.properties!.split!,
   },
 };
 
@@ -227,26 +248,15 @@ class RoomBaseDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
   @ApiPropertyOptional({
     description:
-      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -352,25 +362,14 @@ export class UpdateRoomDto {
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
   @ApiPropertyOptional({
-    description: 'Replaces the raised floor rectangle (empty array removes it)',
+    description: 'Replaces the raised floor area (empty array removes it)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
   @ApiPropertyOptional({
-    description: 'Replaces the dropped ceiling rectangle (empty array removes it)',
+    description: 'Replaces the dropped ceiling area (empty array removes it)',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -498,27 +497,16 @@ export class CapturedObjectInputDto {
  */
 export class CaptureRoomDto {
   @ApiPropertyOptional({
-    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    description: 'At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: RAISED_AREA_ITEM_SCHEMA,
   })
   @Allow()
   raisedAreas?: unknown;
 
   @ApiPropertyOptional({
     description:
-      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+      'At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })

@@ -845,3 +845,109 @@ it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON
     });
   }
 });
+
+describe('LV-4m-2: raised side in the room document', () => {
+  const raised = {
+    id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3,
+    polygon: [[0, 0], [4, 4], [0, 4]], split: { a: [0, 0], b: [4, 4], side: 1 },
+  };
+  const withRaised = (extra: Record<string, unknown> = {}, area = raised) =>
+    tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, raisedAreas: [area], ...extra }) });
+  const written = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document;
+  const sorted = (poly: number[][]) => [...poly].sort((p, q) => p[0]! - q[0]! || p[1]! - q[1]!);
+  const mm = {
+    id: 'up', x: 0, z: 0, width: 4.237, depth: 3.512, elevation: 0.3,
+    polygon: [[0, 0], [4.237, 3.512], [0, 3.512]], split: { a: [0, 0], b: [4.237, 3.512], side: 1 },
+  };
+  const mmRoom = { floorPolygon: [[0, 0], [4.237, 0], [4.237, 3.512], [0, 3.512]] };
+
+  it('derives the region from the split and replaces the client polygon and rectangle', async () => {
+    await service.update('owner', 'room', {
+      raisedAreas: [{ id: 'up', x: 0, z: 0, width: 1, depth: 1, elevation: 0.3, polygon: [[0, 0], [1, 0], [0, 1]], split: raised.split }],
+    });
+    const area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted(raised.polygon));
+    expect([area.x, area.z, area.width, area.depth]).toEqual([0, 0, 4, 4]);
+  });
+
+  it('rejects a line that does not cut the room with RAISED_SPLIT_INVALID in the raised-area error shape', async () => {
+    await expect(
+      service.update('owner', 'room', { raisedAreas: [{ ...raised, split: { a: [30, 30], b: [31, 31], side: 1 } }] }),
+    ).rejects.toMatchObject({
+      response: { code: 'RAISED_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('still rejects a free raised polygon without a split', async () => {
+    await expect(
+      service.update('owner', 'room', {
+        raisedAreas: [{ id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
+      }),
+    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_UNSUPPORTED' })]) } });
+  });
+
+  it('re-derives when only a wall changes, and shifts the line with a new polygon origin', async () => {
+    withRaised();
+    await service.update('owner', 'room', { floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] });
+    let area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted([[0, 0], [3, 3], [3, 4], [0, 4]]));
+    withRaised();
+    await service.update('owner', 'room', { floorPolygon: [[5, 6], [9, 6], [9, 10], [5, 10]] });
+    area = written().raisedAreas[0];
+    expect(area.split).toEqual(raised.split);
+    expect(sorted(area.polygon)).toEqual(sorted(raised.polygon));
+    withRaised();
+    await expect(service.update('owner', 'room', { floorPolygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]] })).rejects.toMatchObject({
+      response: { code: 'RAISED_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('keeps the stored split for a stale rectangle, also rounded to centimetres, but not after a whole-cm edit', async () => {
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4.0005, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toEqual(raised.split);
+    withRaised(mmRoom, mm);
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4.24, depth: 3.51, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toEqual(mm.split);
+    expect(written().raisedAreas[0].polygon).toBeDefined();
+    withRaised(mmRoom, mm);
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 3.24, depth: 3.51, elevation: 0.3 }] });
+    expect(written().raisedAreas[0].split).toBeUndefined();
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [] });
+    expect(written().raisedAreas).toEqual([]);
+  });
+
+  it('keeps the split in both polygon frames', async () => {
+    withRaised();
+    await service.update('owner', 'room', {
+      floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]],
+      raisedAreas: [{ id: 'up', x: 10, z: 20, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    expect(written().raisedAreas[0].split).toEqual({ a: [0, 0], b: [4, 4], side: 1 });
+    withRaised();
+    await service.update('owner', 'room', {
+      floorPolygon: [[-0.5, 0], [4.5, 0], [4.5, 4], [-0.5, 4]],
+      raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3 }],
+    });
+    expect(written().raisedAreas[0].split).toEqual({ a: [0.5, 0], b: [4.5, 4], side: 1 });
+  });
+
+  it('split: null makes a raised and a ceiling area a plain rectangle and bypasses the stale guard', async () => {
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ id: 'up', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, split: null }] });
+    expect(written().raisedAreas[0].split).toBeUndefined();
+    expect(written().raisedAreas[0].polygon).toBeUndefined();
+    withRaised();
+    await service.update('owner', 'room', { raisedAreas: [{ ...raised, split: null }] });
+    expect(written().raisedAreas[0]).not.toHaveProperty('split');
+    expect(written().raisedAreas[0]).not.toHaveProperty('polygon');
+    const step = { ...raised, id: 'step', elevation: 0.3 };
+    tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, ceilingAreas: [step] }) });
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, split: null }] });
+    expect(written().ceilingAreas[0].split).toBeUndefined();
+    expect(written().ceilingAreas[0].polygon).toBeUndefined();
+  });
+});
