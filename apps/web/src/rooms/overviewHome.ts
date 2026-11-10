@@ -1,31 +1,29 @@
-import { homeStairs, isDollhouseDrawable } from '@keyif/scene-engine';
-import { spaceToHome } from '@keyif/scene-schema';
+import { homeDollhouseRooms, homeStairs, isDollhouseDrawable, type DollhouseRooms } from '@keyif/scene-engine';
 import type { HomeDetail } from './homes.api';
-import type { OverviewHome } from './overviewStage';
+import { overviewHomeFrom, type OverviewHome } from './overviewStage';
 
 /**
- * The overview's home model for a page (ids, level elevations, room boxes and stair ends) without extruding any room: a page
- * only needs it to read and write the stage (URL on the web page, component state in the embed), to name the parent stage and
- * to list the stairs. `HomeOverview` builds its own, with exact boxes, for the camera.
+ * The home's extruded rooms, one set per saved version of the home (id + `updatedAt`). The page model and the canvas
+ * (`HomeOverview`) both read their rooms from here, so a room the canvas cannot draw (its extrusion fails) is never offered by the
+ * page either: there is exactly one "drawable room" rule. Single entry: the page shows one home at a time.
+ */
+let cached: { home: HomeDetail; rooms: DollhouseRooms } | null = null;
+export function overviewRooms(home: HomeDetail): DollhouseRooms {
+  // The same saved version: same id and `updatedAt`, and the spaces and levels are the very arrays (react-query keeps them across
+  // a refetch that changed nothing). Anything else is extruded again.
+  const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels;
+  if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home) };
+  return cached.rooms;
+}
+
+/**
+ * The overview's home model for a page (ids, level elevations, room boxes and stair ends): a page only needs it to read and write
+ * the stage (URL on the web page, component state in the embed), to name the parent stage and to list the stairs. Rooms come from
+ * `overviewRooms`, the very set `HomeOverview` draws; the stairs are the ones that have a layout.
  */
 export function pageOverviewHome(home: HomeDetail, viewAngle: number): OverviewHome {
-  const elevationOf = new Map(home.levels.map((l) => [l.id, l.elevation]));
-  const rooms = home.spaces.filter((s) => isDollhouseDrawable(s, home.levels)).map((s) => {
-    const elevation = elevationOf.get(s.levelId)!;
-    const points = s.room.floorPolygon.map((p) => spaceToHome(s, elevation, [p[0], p[1]]));
-    const y = elevation + s.elevation;
-    return {
-      spaceId: s.id,
-      levelId: s.levelId,
-      box: {
-        minX: Math.min(...points.map((p) => p.x)), maxX: Math.max(...points.map((p) => p.x)),
-        minZ: Math.min(...points.map((p) => p.z)), maxZ: Math.max(...points.map((p) => p.z)),
-        minY: y - 0.1, maxY: y + s.room.ceilingHeight,
-      },
-    };
-  });
   const stairs = homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels))
     .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null)
     .map((s) => ({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId! }));
-  return { levels: home.levels.map((l) => ({ id: l.id, elevation: l.elevation })), rooms, stairs, viewAngle };
+  return overviewHomeFrom(overviewRooms(home).rooms, home.levels, stairs, viewAngle);
 }

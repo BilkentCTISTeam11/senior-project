@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
+import { LABEL_MAX_WIDTH, labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 
 const box = (id: string, x: number, y: number, weight: number): LabelBox => ({ id, x, y, w: 80, h: 32, weight });
 
@@ -24,6 +24,13 @@ describe('scale', () => {
   it('sizes a label from its longest line', () => {
     expect(labelSize(2).w).toBe(36);
     expect(labelSize(20).w).toBeGreaterThan(labelSize(10).w);
+  });
+  it('caps the width at the CSS maximum (144 px), so a long name does not hide its neighbours', () => {
+    expect(labelSize(40).w).toBe(LABEL_MAX_WIDTH);
+    expect(LABEL_MAX_WIDTH).toBe(144);
+    // Two long names 150 px apart no longer overlap (uncapped they would be ~270 px wide each).
+    const wide = { ...labelSize(40), h: 32 };
+    expect([...visibleLabelIds([{ id: 'a', x: 0, y: 0, weight: 2, ...wide }, { id: 'b', x: 150, y: 0, weight: 1, ...wide }])].sort()).toEqual(['a', 'b']);
   });
   it('is the viewport height over the visible height at the distance', () => {
     // 90 degrees: the view is 2 * distance tall.

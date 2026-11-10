@@ -1,30 +1,35 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PerspectiveCamera } from 'three';
+import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry, Group, type Plane } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { homeDollhouseRooms } from '@keyif/scene-engine';
-import HomeOverview from './HomeOverview';
+import HomeOverview, { levelClipPlanes, look, setTranslucent } from './HomeOverview';
 import type { HomeDetail } from './homes.api';
+import { pageOverviewHome } from './overviewHome';
 import { overviewHomeFrom, stageTarget, type OverviewState } from './overviewStage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const gl = vi.hoisted(() => ({ invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera }));
-const ctl = vi.hoisted(() => ({ api: undefined as undefined | { target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
+const gl = vi.hoisted(() => ({ invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, size: { width: 800, height: 600 } }));
+const ctl = vi.hoisted(() => ({
+  api: undefined as undefined | { target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void },
+  props: {} as Record<string, unknown>,
+}));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o ? `${key}:${Object.values(o).join(',')}` : key), i18n: { resolvedLanguage: 'en' } }),
 }));
 // Canvas renders its children as plain DOM elements (`mesh`, `group`, ...): enough to find and click them.
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children, frameloop }: { children: ReactNode; frameloop?: string }) => <div data-testid="canvas" data-frameloop={frameloop}>{children}</div>,
-  useThree: (select: (s: unknown) => unknown) => select({ camera: gl.camera, invalidate: gl.invalidate, size: { width: 800, height: 600 } }),
+  useThree: (select: (s: unknown) => unknown) => select({ camera: gl.camera, invalidate: gl.invalidate, size: gl.size }),
 }));
 vi.mock('@react-three/drei', async () => {
   const React = await import('react');
   const { Vector3: V3 } = await import('three');
   return {
-    OrbitControls: React.forwardRef((_props: Record<string, unknown>, ref) => {
+    OrbitControls: React.forwardRef((props: Record<string, unknown>, ref) => {
+      ctl.props = props;
       ctl.api ??= { target: new V3(), update: () => {} };
       React.useImperativeHandle(ref, () => ctl.api!);
       return null;
@@ -68,6 +73,7 @@ const targetOf = (state: OverviewState) => {
 
 beforeEach(() => {
   ctl.api = undefined;
+  gl.size = { width: 800, height: 600 };
   gl.camera = new PerspectiveCamera();
   onStateChange.mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -197,4 +203,156 @@ it('shows a note instead of a canvas when nothing is placed', async () => {
   await render(OUT, home([space('s-x', 'l1', { placed: false })]));
   expect(element.querySelector('[data-testid="canvas"]')).toBeNull();
   expect(element.textContent).toBe('homes.dollhouse.empty');
+});
+
+// -- Review fixes ---------------------------------------------------------------------------------------------------------------
+
+/** The React props of a rendered element: the DOM mock of the canvas cannot carry r3f's pick event (`delta`), so handlers are called directly. */
+const propsOf = (el: Element) => (el as unknown as Record<string, { onClick?: (e: unknown) => void }>)[Object.keys(el).find((k) => k.startsWith('__reactProps'))!]!;
+const tap = async (selector: string, delta = 0) => {
+  const stopPropagation = vi.fn();
+  await act(async () => { propsOf(element.querySelector(selector)!).onClick!({ delta, stopPropagation }); });
+  return stopPropagation;
+};
+
+it('a click that moved more than 4 px is a drag, not a pick; one that moved less is a tap', async () => {
+  await render(LEVEL1);
+  await tap('mesh[name="floor-s-a"]', 5);
+  await tap('mesh[name="level-walls-l2"]', 9);
+  expect(onStateChange).not.toHaveBeenCalled();
+  await tap('mesh[name="floor-s-a"]', 4);
+  expect(onStateChange).toHaveBeenCalledExactlyOnceWith({ stage: 'room', levelId: 'l1', spaceId: 's-a' });
+});
+
+it('the click that follows a press which stopped a move does not pick (once, and not for long)', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'setTimeout', 'clearTimeout'] });
+  await render(OUT);
+  await rerender(LEVEL1);
+  await act(async () => { vi.advanceTimersByTime(300); });
+  // The press (OrbitControls `start`) settles the move at once ...
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  // ... and the click of that same press is swallowed, also on a level mesh (and it stops the ones behind it).
+  const stop = await tap('mesh[name="level-walls-l2"]');
+  expect(stop).toHaveBeenCalled();
+  await tap('mesh[name="floor-s-a"]');
+  expect(onStateChange).toHaveBeenCalledExactlyOnceWith({ stage: 'room', levelId: 'l1', spaceId: 's-a' }); // the next tap picks again
+  onStateChange.mockClear();
+  // A press that settles a move whose click never comes: the flag clears itself.
+  await rerender({ stage: 'level', levelId: 'l2', spaceId: null });
+  await act(async () => { vi.advanceTimersByTime(100); });
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  await act(async () => { vi.advanceTimersByTime(400); });
+  await tap('mesh[name="floor-s-c"]');
+  expect(onStateChange).toHaveBeenCalledExactlyOnceWith({ stage: 'room', levelId: 'l2', spaceId: 's-c' });
+});
+
+it('a press with no move running does not arm the swallow', async () => {
+  await render(LEVEL1);
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  await tap('mesh[name="floor-s-a"]');
+  expect(onStateChange).toHaveBeenCalledTimes(1);
+});
+
+it('a reload of the same stage during a move retargets it: no jump of the camera, and it still ends on the target', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  await render(OUT);
+  await rerender(LEVEL1);
+  await act(async () => { vi.advanceTimersByTime(300); });
+  const mid = gl.camera.position.clone();
+  await rerender(LEVEL1); // a fresh home object, same stage
+  expect(gl.camera.position.distanceTo(mid)).toBeLessThan(1e-6);
+  await act(async () => { vi.advanceTimersByTime(16); });
+  const t = targetOf(LEVEL1);
+  expect(gl.camera.position.distanceTo(mid)).toBeLessThan(1);
+  expect(gl.camera.position.toArray()).not.toEqual(t.frame.position.map((v) => expect.closeTo(v, 4)));
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(gl.camera.position.toArray()).toEqual(t.frame.position.map((v) => expect.closeTo(v, 4)));
+});
+
+it('keeps the level materials across stage changes (no rebuild per target)', async () => {
+  const dispose = vi.spyOn(MeshStandardMaterial.prototype, 'dispose');
+  await render(OUT);
+  await rerender(LEVEL1);
+  await rerender({ stage: 'level', levelId: 'l2', spaceId: null });
+  await rerender({ stage: 'room', levelId: 'l2', spaceId: 's-c' });
+  expect(dispose).not.toHaveBeenCalled();
+});
+
+it('places the labels again when the canvas is resized', async () => {
+  await render(LEVEL1);
+  const label = element.querySelector<HTMLElement>('[data-testid="overview-label"]')!;
+  gl.size = { width: 500, height: 500 };
+  await rerender(LEVEL1);
+  const before = label.style.transform;
+  expect(before).not.toBe('');
+  gl.size = { width: 400, height: 700 };
+  await rerender(LEVEL1);
+  expect(label.style.transform).not.toBe(before);
+});
+
+it('the page model and the canvas agree on which rooms are drawn', async () => {
+  const h = home([
+    space('s-a', 'l1'), space('s-b', 'l1', { x: 6 }), space('s-c', 'l2'),
+    space('s-free', 'l1', { placed: false }),
+    space('s-bow', 'l1', { x: 12 }, ),
+    space('s-nan', 'l1', { x: Number.NaN }),
+  ]);
+  (h.spaces.find((s) => s.id === 's-bow')!.room as { floorPolygon: number[][] }).floorPolygon = [[0, 0], [4, 3], [4, 0], [0, 3]]; // a bow-tie
+  const page = pageOverviewHome(h, 0).rooms.filter((r) => r.levelId === 'l1').map((r) => r.spaceId).sort();
+  await render(LEVEL1, h);
+  const drawn = [...element.querySelectorAll('mesh[name^="floor-"]')].map((m) => m.getAttribute('name')!.replace('floor-', '')).sort();
+  expect(drawn).toEqual(page);
+  expect(page).toContain('s-a');
+  expect(page).not.toContain('s-free');
+  expect(page).not.toContain('s-nan');
+});
+
+// -- look() and the material helpers --------------------------------------------------------------------------------------------
+
+const meshOf = () => {
+  const material = new MeshStandardMaterial();
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const root = new Group();
+  root.add(mesh);
+  return { root, mesh, material };
+};
+const opaqueLook = { dim: 0, alpha: 1, planes: null, order: 1, closing: 1 };
+
+it('look() recompiles a material (needsUpdate) when it turns translucent or opaque, and only then', () => {
+  const { root, material } = meshOf();
+  const version = () => (material as unknown as { version: number }).version;
+  const v0 = version();
+  look(root, opaqueLook);
+  expect(version()).toBe(v0); // opaque stays opaque: no recompile
+  look(root, { ...opaqueLook, alpha: 0.5 });
+  expect([material.transparent, material.opacity, material.depthWrite]).toEqual([true, 0.5, false]);
+  expect(version()).toBe(v0 + 1);
+  look(root, { ...opaqueLook, alpha: 0.3 }); // still translucent, a new opacity: no recompile
+  expect(material.opacity).toBe(0.3);
+  expect(version()).toBe(v0 + 1);
+  look(root, opaqueLook);
+  expect([material.transparent, material.opacity, material.depthWrite]).toEqual([false, 1, true]);
+  expect(version()).toBe(v0 + 2);
+});
+
+it('setTranslucent leaves a material that already has the value alone', () => {
+  const m = new MeshStandardMaterial({ transparent: true, depthWrite: false });
+  const v = (m as unknown as { version: number }).version;
+  setTranslucent(m, true);
+  expect((m as unknown as { version: number }).version).toBe(v);
+  setTranslucent(m, false);
+  expect((m as unknown as { version: number }).version).toBe(v + 1);
+});
+
+it('levelClipPlanes shifts the band by the level offset and mutates one pair per level', () => {
+  const cache = new Map<string, [Plane, Plane]>();
+  const a = levelClipPlanes(cache, 'l1', [0, 3], 0);
+  // Keeps 0 <= y <= 3: a point at y=1 is inside both, y=4 outside the upper one.
+  expect(a[0].distanceToPoint({ x: 0, y: 1, z: 0 } as never)).toBeCloseTo(1);
+  expect(a[1].distanceToPoint({ x: 0, y: 4, z: 0 } as never)).toBeCloseTo(-1);
+  const b = levelClipPlanes(cache, 'l1', [0, 3], 2);
+  expect(b).toBe(a); // not reallocated
+  expect(b[0].distanceToPoint({ x: 0, y: 2, z: 0 } as never)).toBeCloseTo(0); // the floor moved up by 2
+  expect(b[1].distanceToPoint({ x: 0, y: 5, z: 0 } as never)).toBeCloseTo(0);
+  expect(levelClipPlanes(cache, 'l2', [0, 3], 0)).not.toBe(a);
 });

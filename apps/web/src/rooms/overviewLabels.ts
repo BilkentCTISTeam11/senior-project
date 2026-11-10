@@ -23,9 +23,12 @@ export function visibleLabelIds(boxes: readonly LabelBox[]): Set<string> {
   return new Set(kept.map((k) => k.id));
 }
 
-/** Estimated on-screen size of a two-line label (name and area) from its longest line, in characters. */
+/** The widest a label can be on screen: its CSS `max-w-[9rem]` (the overlay's labels truncate beyond it). */
+export const LABEL_MAX_WIDTH = 144;
+
+/** Estimated on-screen size of a two-line label (name and area) from its longest line, in characters, capped at the CSS maximum. */
 export function labelSize(longestLine: number): { w: number; h: number } {
-  return { w: Math.max(36, longestLine * 6.4 + 14), h: 32 };
+  return { w: Math.min(LABEL_MAX_WIDTH, Math.max(36, longestLine * 6.4 + 14)), h: 32 };
 }
 
 /** Pixels per metre at distance `distance` from a perspective camera (vertical field of view in degrees), for a plane facing the camera. */

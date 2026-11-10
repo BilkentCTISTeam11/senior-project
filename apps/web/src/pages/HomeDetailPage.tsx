@@ -1,5 +1,5 @@
 import { ArrowLeft, DoorOpen, Edit3, MoreHorizontal, X } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -51,6 +51,7 @@ export function HomeDetailPage() {
   const [pickedView, setPickedView] = useState<View | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [seenStage, setSeenStage] = useState('');
   const designs = useDesigns();
   /** P3-6h h2.1: "Sadece bu kat" — the 3D view draws the chosen level alone instead of it and the ones below. */
   const [onlyLevel, setOnlyLevel] = useState(false);
@@ -63,8 +64,9 @@ export function HomeDetailPage() {
   const planRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
 
-  const openRename = (next: NonNullable<Dialog>) => {
-    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  /** `returnTo`: where focus goes when the dialog closes, for an opener that unmounts when it is used (a menu item). */
+  const openRename = (next: NonNullable<Dialog>, returnTo?: HTMLElement | null) => {
+    trigger.current = returnTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setError(undefined);
     setDialog(next);
   };
@@ -110,6 +112,12 @@ export function HomeDetailPage() {
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
   // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
   // state (the `place` intent can arrive in it) are kept.
+  // The room menu belongs to one stage: it closes when the stage or the room changes, whatever caused it (browser back or forward too).
+  const stageKey = stage ? `${stage.stage}|${stage.levelId}|${stage.spaceId}` : '';
+  if (seenStage !== stageKey) {
+    setSeenStage(stageKey);
+    setMenuOpen(false);
+  }
   const goStage = useCallback((next: OverviewState) => {
     if (!stage) return;
     const same = next.stage === stage.stage && next.levelId === stage.levelId && next.spaceId === stage.spaceId;
@@ -185,12 +193,10 @@ export function HomeDetailPage() {
       onChange={(next) => setPickedView(next as View)}
       label={t('homes.dollhouse.views')}
       idPrefix={VIEWS}
-      className="mb-3"
     />
   );
   const content = (
     <>
-      {viewTabs}
       <TabPanel idPrefix={VIEWS} id={view}>
         {view === 'plan' ? (
           <div ref={planRef}>
@@ -245,7 +251,6 @@ export function HomeDetailPage() {
       overviewHome={overviewHome}
       stage={stage}
       goStage={goStage}
-      viewTabs={viewTabs}
       viewAngle={viewAngle}
       designs={designs.data}
       designsReady={designs.isSuccess}
@@ -253,7 +258,7 @@ export function HomeDetailPage() {
       menuOpen={menuOpen}
       setMenuOpen={setMenuOpen}
       onDesign={open}
-      onRename={(roomId, name) => { setMenuOpen(false); openRename({ kind: 'room', name, roomId }); }}
+      onRename={(roomId, name, returnTo) => { setMenuOpen(false); openRename({ kind: 'room', name, roomId }, returnTo); }}
     />
   ) : null;
 
@@ -295,6 +300,8 @@ export function HomeDetailPage() {
       )}
       {error === 'changed' && !dialog && <Alert tone="danger">{t('homes.changed')}</Alert>}
 
+      {/* The view tabs are rendered once, above both branches, so a stage change (or a switch of view) never remounts the focused tab. */}
+      {viewTabs}
       {overview ?? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
@@ -384,7 +391,6 @@ interface OverviewTabProps {
   overviewHome: OverviewHome;
   stage: OverviewState;
   goStage: (next: OverviewState) => void;
-  viewTabs: ReactNode;
   viewAngle: number;
   designs: { roomId: string; name: string; updatedAt: string }[] | undefined;
   designsReady: boolean;
@@ -393,7 +399,8 @@ interface OverviewTabProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
   onDesign: (room: { id: string; name: string }) => void;
-  onRename: (roomId: string, name: string) => void;
+  /** `returnTo`: the "..." button, where focus goes back to when the rename dialog closes. */
+  onRename: (roomId: string, name: string, returnTo: HTMLElement | null) => void;
 }
 
 /**
@@ -401,7 +408,7 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, overviewHome, stage, goStage, viewTabs, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
@@ -418,18 +425,38 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewTabs, viewAngle, 
         .map((id) => levelOf(id))
         .filter((l): l is HomeDetail['levels'][number] => !!l && overviewHome.rooms.some((r) => r.levelId === l.id))
     : [];
+  const announce = stage.stage === 'out' ? t('homes.overview.announceOut') : stage.stage === 'level' ? t('homes.overview.announceLevel', { name: level?.name ?? '' }) : t('homes.overview.announceRoom', { name: space ? roomName(space) : '' });
   const parent = stage.stage === 'room' ? level?.name ?? '' : t('homes.overview.outside');
   const elevation = (l: { elevation: number }) => t('homes.overview.elevation', { value: fmt(l.elevation) });
-  const chip = 'inline-flex h-9 shrink-0 items-center rounded-full border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
+  const headerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  // A stage change moves focus to the bar (outside, level) or the room card: the control that was used (a level row, a chip) is gone
+  // or no longer the point. Not on the first render, and not when the tab was opened (focus stays on the tab).
+  const stageKey = `${stage.stage}|${stage.levelId}|${stage.spaceId}`;
+  const seenKey = useRef(stageKey);
+  useEffect(() => {
+    if (seenKey.current === stageKey) return;
+    seenKey.current = stageKey;
+    (stage.stage === 'room' ? cardRef.current ?? headerRef.current : headerRef.current)?.focus();
+  }, [stageKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The menu closed without anything taking the focus (Escape, a second press on the button): it goes back to the button.
+  const wasOpen = useRef(menuOpen);
+  useEffect(() => {
+    if (wasOpen.current && !menuOpen && (!document.activeElement || document.activeElement === document.body)) menuButton.current?.focus();
+    wasOpen.current = menuOpen;
+  }, [menuOpen]);
+  const chip = 'inline-flex min-h-11 shrink-0 items-center rounded-full border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
 
   return (
     <div className="min-w-0" data-testid="home-overview-tab">
-      {viewTabs}
       <TabPanel idPrefix={VIEWS} id="overview">
-        <div className="mb-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+        {/* Announces where the overview is (the 3D view says nothing to a screen reader). */}
+        <p role="status" aria-live="polite" data-testid="overview-announce" className="sr-only">{announce}</p>
+        <div ref={headerRef} tabIndex={-1} className="mb-2 mt-3 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 outline-none" data-testid="overview-bar">
           {up && (
-            <Button size="sm" variant="ghost" data-testid="overview-back" onClick={() => goStage(up)}>
-              {t('homes.overview.back', { name: parent })}
+            <Button size="sm" variant="ghost" className="min-h-11" data-testid="overview-back" aria-label={t('homes.overview.backLabel', { name: parent })} onClick={() => goStage(up)}>
+              <span aria-hidden>{t('homes.overview.back', { name: parent })}</span>
             </Button>
           )}
           {level && (
@@ -478,7 +505,7 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewTabs, viewAngle, 
               </div>
             )}
             <h2 className="text-sm font-semibold">{t('homes.overview.levelRooms')}</h2>
-            <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-testid="overview-strip">
+            <ul className="-mx-1 flex max-h-16 gap-2 overflow-x-auto overflow-y-hidden px-1 pb-1" data-testid="overview-strip">
               {levelRooms.map((s) => (
                 <li key={s.id}>
                   <button type="button" className={chip} onClick={() => goStage({ stage: 'room', levelId: s.levelId, spaceId: s.id })}>{roomName(s)}</button>
@@ -490,34 +517,39 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewTabs, viewAngle, 
 
         {stage.stage === 'room' && space && (
           <aside
+            ref={cardRef}
+            tabIndex={-1}
             aria-label={t('homes.overview.cardLabel')}
             data-testid="overview-room-card"
-            className="mt-3 rounded-xl border border-ink-200 bg-white p-4 max-lg:sticky max-lg:bottom-2 max-lg:z-10 max-lg:shadow-lg"
+            className="mt-3 rounded-xl border border-ink-200 bg-white p-3 outline-none"
           >
-            <h2 data-testid="overview-room-name" className="truncate text-base font-semibold">{roomName(space)}</h2>
-            <p className="text-xs text-ink-500">
-              {space.roomType ? t(`roomType.${space.roomType}`) : t(`homes.kind.${space.kind}`)} · {t('homes.area', { area: fmt(polygonArea(space.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]))) })}
-            </p>
-            <p data-testid="overview-room-design" className="mt-1 min-h-5 text-sm text-ink-700">{designsReady ? latest?.name ?? t('homes.overview.noDesign') : ''}</p>
-            <div className="mt-3 flex gap-2">
-              <Button className="flex-1" data-testid="overview-design" aria-disabled={!openReady || undefined} onClick={() => onDesign({ id: space.room.id, name: roomName(space) })}>
+            {/* Only this row sticks to the bottom of a phone screen; the design line and the strip scroll with the page. */}
+            <div data-testid="overview-room-actions" className="flex items-center gap-2 max-lg:sticky max-lg:bottom-2 max-lg:z-10 max-lg:rounded-xl max-lg:border max-lg:border-ink-200 max-lg:bg-white max-lg:p-2 max-lg:shadow-lg">
+              <div className="min-w-0 flex-1">
+                <h2 data-testid="overview-room-name" className="truncate text-base font-semibold">{roomName(space)}</h2>
+                <p className="truncate text-xs text-ink-500">
+                  {space.roomType ? t(`roomType.${space.roomType}`) : t(`homes.kind.${space.kind}`)} · {t('homes.area', { area: fmt(polygonArea(space.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]))) })}
+                </p>
+              </div>
+              <Button data-testid="overview-design" aria-disabled={!openReady || undefined} onClick={() => onDesign({ id: space.room.id, name: roomName(space) })}>
                 <DoorOpen className="size-4" aria-hidden />{t('homes.overview.design')}
               </Button>
               <div className="relative">
-                <Button variant="secondary" aria-label={t('homes.overview.menu')} aria-haspopup="menu" aria-expanded={menuOpen} data-testid="overview-menu" onClick={() => setMenuOpen(!menuOpen)}>
+                <Button ref={menuButton} variant="secondary" aria-label={t('homes.overview.menu')} aria-haspopup="menu" aria-expanded={menuOpen} data-testid="overview-menu" onClick={() => setMenuOpen(!menuOpen)}>
                   <MoreHorizontal className="size-4" aria-hidden />
                 </Button>
                 {menuOpen && (
                   <div role="menu" className="absolute bottom-full right-0 z-20 mb-2 min-w-48 rounded-xl border border-ink-200 bg-white p-1 shadow-lg">
-                    <button type="button" role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600" onClick={() => onRename(space.room.id, roomName(space))}>
+                    <button type="button" role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-emerald-600" onClick={() => onRename(space.room.id, roomName(space), menuButton.current)}>
                       <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
                     </button>
                   </div>
                 )}
               </div>
             </div>
+            <p data-testid="overview-room-design" className="mt-2 min-h-5 text-sm text-ink-700">{designsReady ? latest?.name ?? t('homes.overview.noDesign') : ''}</p>
             {levelRooms.length > 1 && (
-              <ul className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1" aria-label={t('homes.overview.levelRooms')} data-testid="overview-strip">
+              <ul className="-mx-1 mt-2 flex max-h-16 gap-2 overflow-x-auto overflow-y-hidden px-1 pb-1" aria-label={t('homes.overview.levelRooms')} data-testid="overview-strip">
                 {levelRooms.filter((s) => s.id !== space.id).map((s) => (
                   <li key={s.id}>
                     <button type="button" className={chip} onClick={() => goStage({ stage: 'room', levelId: s.levelId, spaceId: s.id })}>{roomName(s)}</button>

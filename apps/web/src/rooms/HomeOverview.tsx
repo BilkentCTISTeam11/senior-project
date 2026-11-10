@@ -5,8 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseRooms, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
-  type ColoredMeshData, type DollhouseRoomGeometry, type MeshData,
+  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
+  type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { toGeometry } from '../lib/meshGeometry';
@@ -14,6 +14,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
 import type { HomeDetail } from './homes.api';
+import { overviewRooms } from './overviewHome';
 import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
   lerpStageTarget, moveDuration, overviewHomeFrom, stageTarget,
@@ -36,6 +37,8 @@ const GROUND = '#e4e1d9';
 const GHOST = '#8fb0d6';
 /** A press that moved less than this many pixels is a tap (the dollhouse's floor pick uses the same). */
 const TAP_DELTA = 4;
+/** The click of a press that stopped a move is ignored when it comes within this many ms. */
+const SETTLE_CLICK_MS = 300;
 const OPEN_ORBIT: OrbitLimits = { minPolar: 0, maxPolar: Math.PI, baseAzimuth: 0, minDistance: 0, maxDistance: Infinity };
 
 export interface HomeOverviewProps {
@@ -140,7 +143,7 @@ function levelMaterials(): LevelMaterials {
 
 // -- Looks: how a level's materials follow the stage target ------------------------------------------------------------------
 
-interface Look {
+export interface Look {
   dim: number;
   alpha: number;
   planes: Plane[] | null;
@@ -153,11 +156,24 @@ const combineDim = (a: number, b: number) => 1 - (1 - a) * (1 - b);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
+ * Switches a material between opaque and translucent. three compiles `#define OPAQUE` into the program of a material that is not
+ * `transparent`, which makes the shader ignore `opacity`; so a change of the flag needs a recompile (`needsUpdate`). Nothing is
+ * touched, and nothing recompiled, when the flag already has the wanted value (every frame of a fade calls this).
+ */
+export function setTranslucent(m: MeshStandardMaterial, translucent: boolean): void {
+  if (m.transparent !== translucent) {
+    m.transparent = translucent;
+    m.needsUpdate = true;
+  }
+  m.depthWrite = !translucent;
+}
+
+/**
  * Applies a level's dim (colour towards the background, through the emissive term), alpha (a level sliding away: translucent,
  * no depth write, drawn in level order) and clip band to every material under `root`. Materials keep their own colour in
  * `userData.base`, so the dim is idempotent.
  */
-function look(root: Object3D, o: Look): void {
+export function look(root: Object3D, o: Look): void {
   if (typeof root.traverse !== 'function') return;
   root.traverse((node) => {
     const mesh = node as Mesh;
@@ -172,11 +188,22 @@ function look(root: Object3D, o: Look): void {
     m.emissive.set(BACKGROUND).multiplyScalar(o.dim);
     const translucent = alpha < 0.999;
     m.opacity = alpha;
-    m.transparent = translucent;
-    m.depthWrite = !translucent;
+    setTranslucent(m, translucent);
     mesh.renderOrder = translucent ? o.order : 0;
     m.clippingPlanes = m.userData.noClip ? null : o.planes;
   });
+}
+
+/**
+ * The two world-space clip planes (keep y between the band's ends) of a level whose group sits `offsetY` above its own frame. The
+ * pair is created once per level in `cache` and mutated afterwards: it is called every frame of a move.
+ */
+export function levelClipPlanes(cache: Map<string, [Plane, Plane]>, id: string, band: readonly [number, number], offsetY: number): [Plane, Plane] {
+  let pair = cache.get(id);
+  if (!pair) cache.set(id, (pair = [new Plane(new Vector3(0, 1, 0), 0), new Plane(new Vector3(0, -1, 0), 0)]));
+  pair[0].constant = -(band[0] + offsetY);
+  pair[1].constant = band[1] + offsetY;
+  return pair;
 }
 
 /** The closing shell of a level: shown for the levels below the chosen one (and everywhere in the out stage), not for it or above. */
@@ -212,7 +239,7 @@ interface LabelData {
 interface SceneProps {
   target: StageTarget;
   reduced: boolean;
-  bounds: ReturnType<typeof homeDollhouseRooms>['bounds'];
+  bounds: DollhouseRooms['bounds'];
   levelIds: string[];
   visuals: Visuals;
   mats: Map<string, LevelMaterials>;
@@ -255,6 +282,8 @@ function Scene(props: SceneProps) {
   const current = useRef<StageTarget>(props.target);
   const shellFrom = useRef<{ from: StageTarget; to: StageTarget; e: number }>({ from: props.target, to: props.target, e: 1 });
   const anim = useRef<Anim | null>(null);
+  // One pair of clip planes per level, mutated every frame (a slide shifts the band with the level's group).
+  const clipPlanes = useRef(new Map<string, [Plane, Plane]>());
   const raf = useRef<number | null>(null);
   // The newest props, for the callbacks the animation frames and the controls keep calling.
   const live = useRef(props);
@@ -293,7 +322,16 @@ function Scene(props: SceneProps) {
     c.maxAzimuthAngle = o.azimuthRange ? o.baseAzimuth + o.azimuthRange[1] : Infinity;
     c.minDistance = o.minDistance;
     c.maxDistance = o.maxDistance;
+  }, []);
+
+  /** Drops what damping still has pending (it would keep nudging the camera after an exact write). */
+  const flushDamping = useCallback(() => {
+    const c = controls.current;
+    if (!c) return;
+    const damping = c.enableDamping;
+    c.enableDamping = false;
     c.update();
+    c.enableDamping = damping;
   }, []);
 
   /** Walls by camera angle for the drawn level (the stage says `all` for the outside: none are hidden). */
@@ -370,7 +408,8 @@ function Scene(props: SceneProps) {
         if (group.position) group.position.y = s.offsetY;
       }
       if (!shown) return;
-      const planes = s.clipBand ? [new Plane(new Vector3(0, 1, 0), -s.clipBand[0]), new Plane(new Vector3(0, -1, 0), s.clipBand[1])] : null;
+      // Clip planes are world-space and the band is in the level's own frame: it moves with the group's offset.
+      const planes = s.clipBand ? levelClipPlanes(clipPlanes.current, id, s.clipBand, s.offsetY) : null;
       const base: Look = { dim: s.dim, alpha: s.alpha, planes, order: index + 1, closing: mix(shellShown(from, id), shellShown(to, id), e) };
       for (const part of ['baked', 'shell']) {
         const o = objects.current.get(`${part}:${id}`);
@@ -411,15 +450,17 @@ function Scene(props: SceneProps) {
   const settle = useCallback((to: StageTarget, camera_?: CameraFrame) => {
     stopMove();
     shellFrom.current = { from: to, to, e: 1 };
+    // The stage's limits first, then the exact camera write (its update clamps into them), so nothing moves the camera afterwards.
+    applyOrbit(to.orbit);
+    flushDamping();
     applyCamera(camera_ ?? to.frame);
     applyLook(to);
-    applyOrbit(to.orbit);
     applyVisibility();
     setOverlayOpacity('1');
     syncOverlay();
     invalidate();
     live.current.onRelease();
-  }, [stopMove, applyCamera, applyLook, applyOrbit, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
+  }, [stopMove, applyCamera, applyLook, applyOrbit, flushDamping, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
 
   const startMove = useCallback((to: StageTarget, dur: number) => {
     stopMove();
@@ -435,17 +476,18 @@ function Scene(props: SceneProps) {
       a.start ??= now;
       const t = Math.min(1, (now - a.start) / a.dur);
       const e = easeInOut(t);
+      const dest = a.to; // retargeted when the home reloads mid-move
       if (t >= 1) {
-        settle(to);
+        settle(dest);
         return;
       }
-      const tg = lerpStageTarget(from, to, e);
-      shellFrom.current = { from, to, e };
+      const tg = lerpStageTarget(from, dest, e);
+      shellFrom.current = { from, to: dest, e };
       applyCamera(tg.frame);
       applyLook(tg);
       applyVisibility();
       syncOverlay();
-      if (!a.released && to.state.stage === 'out' && t >= 0.5) {
+      if (!a.released && dest.state.stage === 'out' && t >= 0.5) {
         a.released = true;
         live.current.onRelease();
       }
@@ -460,6 +502,11 @@ function Scene(props: SceneProps) {
     applyVisibility();
     syncOverlay();
   }, [props.renderLevel, props.renderRooms, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
+
+  // The canvas was resized or rotated: the labels and the scale bar are placed from the size, so redo them.
+  useLayoutEffect(() => {
+    syncOverlay();
+  }, [size.width, size.height, syncOverlay]);
 
   // A new stage target: frame it at once on mount, jump under reduced motion, otherwise move. A target for the same stage (the home
   // reloaded) keeps the camera where the user left it.
@@ -476,18 +523,37 @@ function Scene(props: SceneProps) {
     }
     const dur = moveDuration(prev, to.state, live.current.reduced);
     const unchanged = prev.stage === to.state.stage && prev.levelId === to.state.levelId && prev.spaceId === to.state.spaceId;
-    if (unchanged) settle(to, actualFrame());
+    const running = anim.current;
+    // The same stage again (the home reloaded): a move in the air takes the new target and finishes on it; otherwise the camera stays.
+    if (unchanged && running) running.to = to;
+    else if (unchanged) settle(to, actualFrame());
     else if (dur === 0) settle(to);
     else startMove(to, dur);
   }, [props.target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => stopMove, [stopMove]);
 
-  // A drag during a move ends the move where the camera is; the other values jump to their end.
+  // A press during a move ends the move where the camera is; the other values jump to their end. The click that follows that press
+  // must not pick (the user meant to stop the move, not to choose a room): a flag, cleared by the next click or after a moment.
+  const settledByPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSettledByPress = useCallback(() => {
+    if (settledByPress.current !== null) clearTimeout(settledByPress.current);
+    settledByPress.current = null;
+  }, []);
+  useEffect(() => clearSettledByPress, [clearSettledByPress]);
   const onStart = useCallback(() => {
     const a = anim.current;
-    if (a) settle(a.to, actualFrame());
-  }, [settle, actualFrame]);
+    if (!a) return;
+    clearSettledByPress();
+    settledByPress.current = setTimeout(() => { settledByPress.current = null; }, SETTLE_CLICK_MS);
+    settle(a.to, actualFrame());
+  }, [settle, actualFrame, clearSettledByPress]);
+  /** True (once) for the click that follows a press which settled a move. */
+  const swallowSettleClick = useCallback(() => {
+    if (settledByPress.current === null) return false;
+    clearSettledByPress();
+    return true;
+  }, [clearSettledByPress]);
 
   const onChange = useCallback(() => {
     const target = controls.current?.target;
@@ -507,13 +573,19 @@ function Scene(props: SceneProps) {
   const canPick = (kind: 'levels' | 'rooms') => !anim.current && current.current.pickable.includes(kind);
   const levelClick = (id: string) => (e: PickEvent) => {
     const s = current.current.levels[id];
-    if (!canPick('levels') || !s || !s.visible || s.alpha < 0.5 || (e.delta ?? 0) > TAP_DELTA) return;
+    if (swallowSettleClick()) {
+      e.stopPropagation(); // the meshes behind this one must not see the click either
+      return;
+    }
+    if ((e.delta ?? 0) > TAP_DELTA) return;
+    if (!canPick('levels') || !s || !s.visible || s.alpha < 0.5) return;
     e.stopPropagation();
     live.current.onPickLevel(id);
   };
   const roomPick = useCallback((spaceId: string) => {
+    if (swallowSettleClick()) return;
     if (!anim.current && current.current.pickable.includes('rooms')) live.current.onPickRoom(spaceId);
-  }, []);
+  }, [swallowSettleClick]);
 
   const p = props;
   return (
@@ -577,6 +649,23 @@ function Scene(props: SceneProps) {
   );
 }
 
+/** One label of the overlay. Its ref callback is stable, so a re-render does not detach it from the registry the camera loop reads. */
+function OverlayLabel({ label, register }: { label: LabelData; register: (id: string, el: HTMLElement | null) => void }) {
+  const { id } = label;
+  const ref = useCallback((el: HTMLElement | null) => register(id, el), [id, register]);
+  return (
+    <div
+      ref={ref}
+      data-testid="overview-label"
+      data-space-id={id}
+      className="invisible absolute left-0 top-0 max-w-[9rem] rounded-md bg-white/80 px-1.5 py-0.5 text-center text-[11px] leading-tight text-ink-950 shadow-sm"
+    >
+      <span className="block truncate font-medium">{label.name}</span>
+      <span className="block text-ink-700">{label.areaText}</span>
+    </div>
+  );
+}
+
 // -- Component --------------------------------------------------------------------------------------------------------------
 
 export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, fill = false, viewAngle = 0 }: HomeOverviewProps) {
@@ -586,10 +675,14 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const overlayRef = useRef<HTMLDivElement>(null);
   const scaleRef = useRef<HTMLDivElement>(null);
   const labelEls = useRef(new Map<string, HTMLElement>());
+  const registerLabel = useCallback((id: string, el: HTMLElement | null) => {
+    if (el) labelEls.current.set(id, el);
+    else labelEls.current.delete(id);
+  }, []);
 
-  // Rooms are extruded once per saved version of the home; the stairs (and the floor cuts) follow.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const roomsCtx = useMemo(() => homeDollhouseRooms(home), [home.updatedAt]);
+  // Rooms are extruded once per saved version of the home, by the same call the page uses for its model (`overviewRooms`), so the
+  // page never offers a room this view does not draw; the stairs (and the floor cuts) follow.
+  const roomsCtx = useMemo(() => overviewRooms(home), [home]);
   const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx), [home, roomsCtx]);
 
   const overview = useMemo<OverviewHome>(() => {
@@ -610,7 +703,9 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const visuals = useMemo(() => buildVisuals(home, dollhouse.rooms), [roomsCtx, dollhouse]);
   useEffect(() => () => { for (const g of visuals.all) g.dispose(); }, [visuals]);
-  const levelIds = target.levelOrder;
+  // A stable id list: every stage target has a fresh `levelOrder` array, but the materials of a level live as long as the level does.
+  const levelKey = target.levelOrder.join('\u0000');
+  const levelIds = useMemo(() => (levelKey ? levelKey.split('\u0000') : []), [levelKey]);
   const mats = useMemo(() => {
     const map = new Map<string, LevelMaterials>();
     for (const id of levelIds) map.set(id, levelMaterials());
@@ -740,16 +835,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
         </WebglBoundary>
         <div ref={overlayRef} aria-hidden data-testid="overview-labels" className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150">
           {labels.map((l) => (
-            <div
-              key={l.id}
-              ref={(el) => { if (el) labelEls.current.set(l.id, el); else labelEls.current.delete(l.id); }}
-              data-testid="overview-label"
-              data-space-id={l.id}
-              className="invisible absolute left-0 top-0 max-w-[9rem] rounded-md bg-white/80 px-1.5 py-0.5 text-center text-[11px] leading-tight text-ink-950 shadow-sm"
-            >
-              <span className="block truncate font-medium">{l.name}</span>
-              <span className="block text-ink-700">{l.areaText}</span>
-            </div>
+            <OverlayLabel key={l.id} label={l} register={registerLabel} />
           ))}
         </div>
         <div className="pointer-events-none absolute left-3 top-3 max-w-[60%] space-y-1 text-[11px] leading-snug text-ink-700">

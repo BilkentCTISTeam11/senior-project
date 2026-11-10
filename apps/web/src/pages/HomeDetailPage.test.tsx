@@ -701,11 +701,113 @@ it('the level stage has a stair chip to the other level of the stair', async () 
   view.done();
 });
 
-it('the room card fits a phone: one column, no horizontal overflow classes on the page, the strip scrolls on its own', async () => {
+it('the room card fits a phone: one column, only the action row sticks, the strip scrolls on its own and is capped', async () => {
   const view = await render('?stage=room&room=s-a', { overview: true });
   const card = view.element.querySelector('[data-testid="overview-room-card"]')!;
-  expect(card.className).toContain('max-lg:sticky');
-  expect(card.querySelector('[data-testid="overview-strip"]')?.className).toContain('overflow-x-auto');
+  expect(card.className).not.toContain('sticky');
+  const actions = card.querySelector('[data-testid="overview-room-actions"]')!;
+  expect(actions.className).toContain('max-lg:sticky');
+  // The row holds the name, Tasarla and the menu; the design line and the strip are outside it.
+  expect(actions.querySelector('[data-testid="overview-room-name"]')).not.toBeNull();
+  expect(actions.querySelector('[data-testid="overview-design"]')).not.toBeNull();
+  expect(actions.querySelector('[data-testid="overview-menu"]')).not.toBeNull();
+  expect(actions.querySelector('[data-testid="overview-room-design"]')).toBeNull();
+  expect(actions.querySelector('[data-testid="overview-strip"]')).toBeNull();
+  const strip = card.querySelector('[data-testid="overview-strip"]')!;
+  expect(strip.className).toContain('overflow-x-auto');
+  expect(strip.className).toContain('max-h-');
   expect(view.element.querySelector('[data-testid="home-overview-tab"]')?.className).toContain('min-w-0');
+  view.done();
+});
+
+it('touch targets: the chips and the back button are at least 44 px tall', async () => {
+  const view = await render('?stage=level&level=l1', { overview: true });
+  for (const chip of view.element.querySelectorAll('[data-testid="overview-strip"] button')) expect(chip.className).toContain('min-h-11');
+  await click(view.element.querySelector('[data-testid="overview-strip"] button'));
+  expect(view.element.querySelector('[data-testid="overview-back"]')?.className).toContain('min-h-11');
+  view.done();
+});
+
+it('the back button is named for its target without the chevron, and a live region announces the stage', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const back = view.element.querySelector('[data-testid="overview-back"]')!;
+  expect(back.getAttribute('aria-label')).toBe('homes.overview.backLabel');
+  expect(back.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  const live = view.element.querySelector('[data-testid="overview-announce"]')!;
+  expect(live.getAttribute('role')).toBe('status');
+  expect(live.getAttribute('aria-live')).toBe('polite');
+  expect(live.textContent).toBe('homes.overview.announceRoom');
+  await click(back);
+  expect(view.element.querySelector('[data-testid="overview-announce"]')?.textContent).toBe('homes.overview.announceLevel');
+  await click(view.element.querySelector('[data-testid="overview-back"]'));
+  expect(view.element.querySelector('[data-testid="overview-announce"]')?.textContent).toBe('homes.overview.announceOut');
+  view.done();
+});
+
+it('the view tabs stay mounted over a stage change, and focus moves to the bar or the card (not on the first render)', async () => {
+  const view = await render('', { overview: true });
+  const tab = tabsOf(view.element)[0] as HTMLElement;
+  // First render: nothing grabbed the focus.
+  expect(view.element.contains(document.activeElement) && document.activeElement !== document.body).toBe(false);
+  tab.focus();
+  await click(view.element.querySelector('[data-testid="overview-level-l2"]'));
+  expect(tabsOf(view.element)[0]).toBe(tab); // the same node: the tabs are not remounted by the stage change
+  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-bar"]'));
+  // A room: the card takes the focus; a chip to another room keeps it there.
+  await act(async () => { view.router.navigate('/homes/h1?stage=room&room=s-a'); });
+  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-room-card"]'));
+  await click(view.element.querySelector('[data-testid="overview-strip"] button'));
+  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-room-card"]'));
+  // Back up: the bar.
+  await click(view.element.querySelector('[data-testid="overview-back"]'));
+  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-bar"]'));
+  // Switching the view keeps the focus on the tab that was used.
+  const plan = tabsOf(view.element)[1] as HTMLElement;
+  plan.focus();
+  await click(plan);
+  expect(document.activeElement).toBe(plan);
+  view.done();
+});
+
+it('the rename dialog opened from the "..." menu gives the focus back to the "..." button', async () => {
+  const view = await render('?stage=room&room=s-a', { overview: true });
+  const menu = view.element.querySelector<HTMLElement>('[data-testid="overview-menu"]')!;
+  await click(menu);
+  const item = view.element.querySelector<HTMLElement>('[role="menuitem"]')!;
+  item.focus();
+  await click(item);
+  expect(view.element.querySelector('[role="dialog"]')).not.toBeNull();
+  await click(button(view.element.querySelector('[role="dialog"]')!, 'common.cancel'));
+  expect(view.element.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(view.element.querySelector('[data-testid="overview-menu"]'));
+  view.done();
+});
+
+it('the "..." menu closes when the stage or the room changes, also by browser back and forward', async () => {
+  const view = await render('?stage=level&level=l1', { overview: true });
+  await act(async () => { view.router.navigate('/homes/h1?stage=room&room=s-a'); });
+  await click(view.element.querySelector('[data-testid="overview-menu"]'));
+  expect(view.element.querySelector('[role="menu"]')).not.toBeNull();
+  await act(async () => { await view.router.navigate(-1); });
+  expect(search(view.router).get('stage')).toBe('level');
+  expect(view.element.querySelector('[role="menu"]')).toBeNull();
+  // Forward lands on the very room whose menu was open: it must not come back open.
+  await act(async () => { await view.router.navigate(1); });
+  expect(search(view.router).get('room')).toBe('s-a');
+  expect(view.element.querySelector('[role="menu"]')).toBeNull();
+  expect(view.element.querySelector('[data-testid="overview-menu"]')?.getAttribute('aria-expanded')).toBe('false');
+  // And from room to room.
+  await click(view.element.querySelector('[data-testid="overview-menu"]'));
+  await click(view.element.querySelector('[data-testid="overview-strip"] button'));
+  expect(view.element.querySelector('[role="menu"]')).toBeNull();
+  view.done();
+});
+
+it('the rooms offered on the card and the strip are the ones the canvas model draws', async () => {
+  // The unplaced, the invalid and a room on an unknown level are in no list.
+  state.home = { ...twoLevels(), spaces: [...twoLevels().spaces, space('s-ghost', 'gone', 'Ghost')] };
+  const view = await render('?stage=level&level=l1', { overview: true });
+  const names = [...view.element.querySelectorAll('[data-testid="overview-strip"] button')].map((b) => b.textContent);
+  expect(names).toEqual(['Salon', 'Bad']);
   view.done();
 });
