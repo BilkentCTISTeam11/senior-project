@@ -1069,9 +1069,11 @@ type CurtainHung = { x: number; y: number; z: number; wallIndex: number; rotatio
 /** CV2-21c: the notice keys of the layer actions. */
 export const CURTAIN_LAYERS_DISABLED = 'editor.curtainRail.layers.disabled';
 export const CURTAIN_LAYERS_RECESS_BLOCKED = 'editor.curtainRail.layers.recessBlocked';
+/** The same refusal worded for the WALL to CEILING switch (the tracks of a 2-3 layer rail, not one new layer). */
+export const CURTAIN_LAYERS_RECESS_BLOCKED_MOUNT = 'editor.curtainRail.layers.recessBlockedMount';
 
 /** CV2-21c: the curtains hanging on `rail` as the legacy split reads them (centre along the wall, width, role, name). */
-function railCurtainsOf(
+export function railCurtainsOf(
   scene: SceneDocument,
   room: RoomDocument,
   products: Record<string, EditorProduct>,
@@ -4825,7 +4827,7 @@ const state: EditorState = {
       if (mount === 'CEILING' && (rail.layers?.length ?? 1) >= 2) {
         const probe = hangCurtains({ ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...r, mount } : r)) }, room, products, s);
         if (layerTracksHitRecess(get, s, probe, railId)) {
-          set({ placementNotice: CURTAIN_LAYERS_RECESS_BLOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+          set({ placementNotice: CURTAIN_LAYERS_RECESS_BLOCKED_MOUNT, placementNoticeSeq: get().placementNoticeSeq + 1 });
           return s;
         }
       }
@@ -4925,7 +4927,7 @@ const state: EditorState = {
     // The layer's span: the window's own span on the rail, or the whole rail when it belongs to no window.
     const owner = openingOfRail(rail, room.openings);
     const span = owner ? windowRailSpan(rail, owner) : { start: rail.offset, end: rail.offset + rail.length };
-    const member = pickCurtainFamilyMember([product, ...(options?.familyMembers ?? []).filter((m) => m.id !== product.id)].map((p) => ({ width: geometricSize(p).width, p })), span.end - span.start)?.p ?? product;
+    const member = pickCurtainFamilyMember([product, ...(options?.familyMembers ?? []).filter((m) => m.id !== product.id && (m.familyAxis ?? 'SIZE') === 'SIZE')].map((p) => ({ width: geometricSize(p).width, p })), span.end - span.start)?.p ?? product;
     if (!member.asset?.glbUrl) return { ok: false, reason: 'editor.no3dModel' };
     get().addProducts([member]);
     const size = geometricSize(member);
@@ -4978,7 +4980,9 @@ const state: EditorState = {
     get().commit(() => hung);
     return { ok: true, value: undefined };
   },
-  openCurtainLayerPicker: (railId, layer) =>
+  openCurtainLayerPicker: (railId, layer) => {
+    // The layer controls only exist with the flag on; a stray call does nothing (the picker would otherwise offer a write the flag forbids).
+    if (!get().curtainLayersEnabled) return;
     set((s) => ({
       placementNotice: null,
       surfacePick: null,
@@ -4989,7 +4993,8 @@ const state: EditorState = {
       wallPick: false,
       hoveredWall: null,
       layerTarget: { railId, layer, session: s.catalogSession + 1 },
-    })),
+    }));
+  },
   removeCurtainRail: (railId) => {
     const { room, products, selectedId } = get();
     if (!room) return;

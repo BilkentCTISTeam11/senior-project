@@ -74,7 +74,8 @@ const press = async (el: Element | null | undefined) => {
   if (!el) throw new Error('missing element');
   await act(async () => (el as HTMLElement).click());
 };
-const button = (label: string, within: ParentNode = container) => [...within.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label);
+const button = (label: string, within: ParentNode = container) =>
+  [...within.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label || b.getAttribute('aria-label')?.startsWith(`${label} ·`));
 const rows = () => [...container.querySelectorAll('[data-testid="curtain-layer-rows"] > li')];
 
 describe('rail card "Katmanlar" block', () => {
@@ -140,10 +141,38 @@ describe('rail card "Katmanlar" block', () => {
     await press(button('Tek'));
     expect(container.querySelector('[data-testid="curtain-layer-confirm"]')!.textContent).toContain('Kaldırılan katmandaki perde de silinecek.');
     expect(store().scene!.items).toHaveLength(2);
-    await press([...container.querySelectorAll('[data-testid="curtain-layer-confirm"] button')].find((b) => b.textContent === 'Kaldır'));
+    await press([...container.querySelectorAll('[data-testid="curtain-layer-confirm"] button')].find((b) => b.textContent === 'Perdeleri kaldır'));
     expect(store().scene!.items.map((i) => i.id)).toEqual(['a']);
     expect(store().scene!.curtainRails![0]!.layers).toEqual([{ itemId: 'a' }]);
     expect(container.querySelector('[data-testid="curtain-layer-confirm"]')).toBeNull();
+  });
+
+  it('the shrink confirm is an alert with the focus on its danger button, returns focus to the count chip on cancel, and goes away when the layers change', async () => {
+    await mount({ enabled: true, layers: [{ itemId: 'a' }, { itemId: 'b' }], items: (r) => [hang(r, 'a', 'tul', 0), hang(r, 'b', 'fon', 1)] });
+    await press(button('Tek'));
+    const alert = container.querySelector('[data-testid="curtain-layer-confirm"]')!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(document.activeElement?.textContent).toBe('Perdeleri kaldır');
+    await press(button('Vazgeç', alert));
+    expect(container.querySelector('[data-testid="curtain-layer-confirm"]')).toBeNull();
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement?.getAttribute('data-count-chip')).toBe('1');
+    // Shown again, then the layers change underneath it (an undo or another edit): the stale confirm is dropped.
+    await press(button('Tek'));
+    expect(container.querySelector('[data-testid="curtain-layer-confirm"]')).not.toBeNull();
+    await act(async () => store().swapCurtainLayers('r1', 0, 1));
+    expect(container.querySelector('[data-testid="curtain-layer-confirm"]')).toBeNull();
+  });
+
+  it('a single layer is labelled neutrally (Katman), and the move buttons name their layer and curtain', async () => {
+    await mount({ enabled: true, layers: [{ itemId: 'a' }], items: (r) => [hang(r, 'a', 'tul', 0)] });
+    expect(rows()[0]!.textContent).toContain('Katman');
+    expect(rows()[0]!.textContent).not.toContain('Arka katman');
+    act(() => root.unmount());
+    container.remove();
+    await mount({ enabled: true, layers: [{ itemId: 'a' }, {}], items: (r) => [hang(r, 'a', 'tul', 0)] });
+    const labels = [...container.querySelectorAll('[data-testid="curtain-layer-rows"] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+    expect(labels).toContain('Öne al · Arka: Kruşe tül');
   });
 
   it('a legacy stack shows the notice and "Katmanlara ayır"; a rail with no stack shows neither', async () => {

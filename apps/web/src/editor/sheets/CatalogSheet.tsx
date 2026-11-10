@@ -234,7 +234,8 @@ export function CatalogSheet({
     try {
       const family = await fetchFamily(product.id);
       const ids = (family?.members ?? [])
-        .filter((m) => m.productId !== product.id && m.available && m.has3d && isPickerMember(m.axis))
+        // Only SIZE members (same colour and material) are candidates for the width fit: a colour sibling is not a size of this curtain.
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && m.axis === 'SIZE')
         .map((m) => m.productId);
       return ids.length ? await fetchProductsBatch(ids) : [];
     } catch {
@@ -270,6 +271,8 @@ export function CatalogSheet({
         return;
       }
       if (mode === 'replace' && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      // CV2-21c: a bundle is never hung on one layer (its curtain members would spread over the rail): refused like a full rail.
+      if (layer && full?.isBundle) { setNotice(t('editor.curtainRail.layers.full')); return; }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
@@ -817,5 +820,5 @@ function CatalogSwatches({
 /** The translation key (under `editor.curtainRail.layers`) of layer `k` of a rail of `n` layers, for the picker title. */
 function layerNameKey(n: number, k: number): string {
   if (n >= 3) return ['back', 'middle', 'front'][k] ?? 'back';
-  return n === 2 ? ['backShort', 'frontShort'][k]! : 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'single';
 }

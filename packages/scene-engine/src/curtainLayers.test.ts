@@ -470,5 +470,9 @@ describe('CV2-21c layer helpers', () => {
     expect(pickCurtainFamilyMember(family, 3.5)!.id).toBe('280');
     expect(pickCurtainFamilyMember(family, 0.8)!.id).toBe('140');
     expect(pickCurtainFamilyMember([], 1)).toBeUndefined();
+    // A tie keeps the first (the picked product), whatever the order of the rest; the smallest-fallback tie too.
+    const tie = [{ id: 'picked', width: 1.4 }, { id: 'sibling', width: 1.4 }, { id: '200', width: 2.0 }];
+    expect(pickCurtainFamilyMember(tie, 1.5)!.id).toBe('picked');
+    expect(pickCurtainFamilyMember([{ id: 'x', width: 2 }, { id: 'picked', width: 1.4 }, { id: 'y', width: 1.4 }], 1.0)!.id).toBe('picked');
   });
 });

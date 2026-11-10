@@ -13,7 +13,7 @@ import { curtainOnRail, layerFoldScale, railHeight, railLayerStandoff, wallsOf }
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product } from '../recessTestKit';
-import { cameraOnRoomSide, CURTAIN_GHOST_ALPHA, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans, layerGhosted, tapBelongsToFront } from '../curtainLayerRender';
+import { cameraOnRoomSide, CURTAIN_GHOST_ALPHA, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans, layerGhosted, tapBelongsToFront, yieldsTapToFront } from '../curtainLayerRender';
 import { CeilingKornis } from './CeilingKornis';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { onLampShadowRefresh } from './lampShadows';
@@ -260,12 +260,22 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
     const items = [hung('back', 'tul', rail, 0, 1.8), hung('front', 'fon', rail, 1, 2.3)];
     const plan = curtainLayerPlans(sceneOf(rail, items), room, products).get('back')!;
     // Front spans 1.6 .. 3.0 along the wall (wall 0 starts at x = 0, runs +x).
-    expect(tapBelongsToFront(plan, { x: 2.5, z: 0.3 })).toBe(true);
-    expect(tapBelongsToFront(plan, { x: 1.3, z: 0.3 })).toBe(false);
+    expect(tapBelongsToFront(plan, { x: 2.5, y: 1.0, z: 0.3 })).toBe(true);
+    expect(tapBelongsToFront(plan, { x: 1.3, y: 1.0, z: 0.3 })).toBe(false);
+    // Above the front curtain's top or below its hem the tap is this curtain's: the vertical range counts.
+    const frontY = items[1]!.position.y;
+    expect(tapBelongsToFront(plan, { x: 2.5, y: frontY + 2.2 + 0.2, z: 0.3 })).toBe(false);
+    expect(tapBelongsToFront(plan, { x: 2.5, y: frontY - 0.1, z: 0.3 })).toBe(false);
     const open = base('WALL', [{ itemId: 'back' }, { itemId: 'front', open: 0.6 }]);
     const openPlan = curtainLayerPlans(sceneOf(open, [hung('back', 'tul', open, 0, 1.8), hung('front', 'fon', open, 1, 2.3)]), room, products).get('back')!;
-    expect(tapBelongsToFront(openPlan, { x: 2.5, z: 0.3 })).toBe(false);
+    expect(tapBelongsToFront(openPlan, { x: 2.5, y: 1.0, z: 0.3 })).toBe(false);
     expect(curtainLayerPlans(sceneOf(rail, items), room, products).get('front')!.frontSpans).toEqual([]);
+    // The decision: touch only, and a selected curtain never yields.
+    const tap = { x: 2.5, y: 1.0, z: 0.3 };
+    expect(yieldsTapToFront(plan, { touch: true, selectedId: null, itemId: 'back' }, tap)).toBe(true);
+    expect(yieldsTapToFront(plan, { touch: true, selectedId: 'back', itemId: 'back' }, tap)).toBe(false);
+    expect(yieldsTapToFront(plan, { touch: false, selectedId: null, itemId: 'back' }, tap)).toBe(false);
+    expect(yieldsTapToFront(null, { touch: true, selectedId: null, itemId: 'back' }, tap)).toBe(false);
   });
 
   it('cameraOnRoomSide: in front of the covering curtain yes, between the curtains or behind the wall no', () => {

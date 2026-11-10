@@ -379,10 +379,14 @@ export const CURTAIN_WIDTH_FIT_TOLERANCE = 0.05;
 
 /**
  * CV2-21c §3.3: the SIZE-family member to hang on a layer: the one with the largest hung width not above `span + 0.05`, or the
- * smallest member when none fits. Products are never scaled. `members` is the picked product and its family.
+ * smallest member when none fits. Products are never scaled. `members` is the picked product FIRST and then its SIZE-axis family (same
+ * colour and material); of several members of the best width the first one wins, so a tie keeps the picked product.
  */
 export function pickCurtainFamilyMember<M extends { width: number }>(members: readonly M[], span: number): M | undefined {
-  const sorted = [...members].sort((a, b) => a.width - b.width);
-  const fitting = sorted.filter((m) => m.width <= span + CURTAIN_WIDTH_FIT_TOLERANCE);
-  return fitting.length ? fitting[fitting.length - 1] : sorted[0];
+  const fitting = members.filter((m) => m.width <= span + CURTAIN_WIDTH_FIT_TOLERANCE);
+  const pool = fitting.length ? fitting : members;
+  if (pool.length === 0) return undefined;
+  const target = fitting.length ? Math.max(...pool.map((m) => m.width)) : Math.min(...pool.map((m) => m.width));
+  // The first of the best width in the caller's order: callers put the picked product first, so a tie keeps what the user picked.
+  return pool.find((m) => Math.abs(m.width - target) < 1e-9);
 }

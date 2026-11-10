@@ -96,11 +96,22 @@ async function inPage<T>(page: Page, fn: StoreFn): Promise<T> {
   }, fn) as Promise<T>;
 }
 
+/**
+ * WebKit prints "WebGL: INVALID_OPERATION ... texture format and sampler type" while the room shell draws (also with no curtain in the scene).
+ * They are counted per project: the flag-off flow, which has no curtain, sets the baseline, and the curtain flow may not exceed it.
+ */
+const webglInvalid: { count: number } = { count: 0 };
+const webglBaseline: Record<string, number> = {};
 const open = async (page: Page, setup: Setup = {}) => {
   await mockApi(page, setup);
   const errors: string[] = [];
+  webglInvalid.count = 0;
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|favicon|^WebGL: INVALID_OPERATION/i.test(m.text()) && errors.push(m.text()));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    if (/^WebGL: INVALID_OPERATION/i.test(m.text())) webglInvalid.count++;
+    else if (!/Failed to load resource|favicon/i.test(m.text())) errors.push(m.text());
+  });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect.poll(() => inPage<boolean>(page, 'return Boolean(store.getState().scene)')).toBe(true);
   return errors;
@@ -110,7 +121,11 @@ const openCard = async (page: Page) => {
   await inPage(page, "store.getState().openSheet('openings')");
   await expect(page.getByTestId('curtain-rail-controls')).toBeVisible();
 };
-const shot = (page: Page, name: string, project: string) => page.screenshot({ path: `${OUT}/${project}-${name}.png` });
+/** Screenshots never catch a CSS transition half way (chips, sheets): animations are disabled and the layout settles first. */
+const shot = async (page: Page, name: string, project: string) => {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await page.screenshot({ path: `${OUT}/${project}-${name}.png`, animations: 'disabled' });
+};
 /** Frames the window wall: the editor's own elevation view of wall 0 (a front view; the front curtain covers the back one). */
 const lookAtWindow = (page: Page) => inPage(page, "store.getState().setElevationWall(0); store.getState().setCameraMode('ELEVATION')");
 const backToOrbit = (page: Page) => inPage(page, "store.getState().setCameraMode('ORBIT')");
@@ -122,6 +137,8 @@ test.describe('layered rail editor flow', () => {
     await expect(page.getByTestId('curtain-layer-controls')).toHaveCount(0);
     await shot(page, 'flag-off-card', info.project.name);
     expect(errors).toEqual([]);
+    await page.waitForTimeout(500);
+    webglBaseline[info.project.name] = webglInvalid.count;
   });
 
   test('Çift, tül on Arka, kadife fon on Ön, chips, Öne al, remove the rail', async ({ page }, info) => {
@@ -132,6 +149,8 @@ test.describe('layered rail editor flow', () => {
     await expect(block).toContainText('Katman sayısı');
     await block.getByRole('button', { name: 'Çift', exact: true }).click();
     expect(await layers(page)).toEqual([{}, {}]);
+    await expect(block.getByRole('button', { name: 'Çift', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(block.getByRole('button', { name: 'Tek', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await shot(page, 'card-two-layers-empty', info.project.name);
 
     // Arka (the back row is the last one: rows run front first).
@@ -168,6 +187,8 @@ test.describe('layered rail editor flow', () => {
     await page.waitForTimeout(500);
     await shot(page, 'swapped', info.project.name);
     expect(errors).toEqual([]);
+    // The curtains add no WebGL validation error beyond what the room draws without them.
+    expect(webglInvalid.count).toBeLessThanOrEqual(webglBaseline[info.project.name] ?? 0);
   });
 
   test('Katmanlara ayır on a legacy stack', async ({ page }, info) => {

@@ -60,6 +60,10 @@ describe('flag off: no layer action writes anything', () => {
     expect(store().swapCurtainLayers('r', 0, 1)).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     expect(store().moveCurtainLayer('a', 'forward')).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     expect(store().splitCurtainStack('r')).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
+    // The picker scope needs the flag too: a stray call opens nothing.
+    store().openCurtainLayerPicker('r', 0);
+    expect(store().sheet).toBeNull();
+    expect(store().layerTarget).toBeNull();
     expect(store().scene).toBe(before);
     expect(store().past).toHaveLength(0);
   });
@@ -189,7 +193,7 @@ describe('recessed spot guards (R2, P1)', () => {
     withSpot(0.31, 'WALL', 2);
     store().setCurtainRailMount('r', 'CEILING');
     expect(store().scene!.curtainRails![0]!.mount).toBe('WALL');
-    expect(store().placementNotice).toBe('editor.curtainRail.layers.recessBlocked');
+    expect(store().placementNotice).toBe('editor.curtainRail.layers.recessBlockedMount');
     withSpot(1.5, 'WALL', 2);
     store().setCurtainRailMount('r', 'CEILING');
     expect(store().scene!.curtainRails![0]!.mount).toBe('CEILING');
@@ -229,6 +233,17 @@ describe('addCurtainToLayer, swap, move, split', () => {
     const b = store().addCurtainToLayer('r', 0, FON, { familyMembers: [FON200, FON280] });
     if (!b.ok) throw new Error(b.reason);
     expect(store().scene!.items[0]!.productId).toBe('fon200');
+  });
+
+  it('family fit only counts SIZE members: an equal-width colour sibling never replaces the picked product, a colour member of another width is ignored', () => {
+    layered([undefined, undefined]);
+    const sibling = { ...FON, id: 'fonRed', name: 'Kırmızı fon', familyAxis: 'COLOUR' as const };
+    const sameWidthSize = { ...FON, id: 'fonCopy', name: 'Aynı genişlik', familyAxis: 'SIZE' as const };
+    const wideColour = { ...FON200, id: 'fon200Red', familyAxis: 'COLOUR' as const };
+    const out = store().addCurtainToLayer('r', 0, FON, { familyMembers: [sibling, sameWidthSize, wideColour, FON200] });
+    if (!out.ok) throw new Error(out.reason);
+    // Span 1.5: 140 fits, the 200 does not; the picked product wins the 1.4 tie (the colour sibling is dropped, the equal SIZE copy comes after it).
+    expect(store().scene!.items[0]!.productId).toBe('fon');
   });
 
   it('refuses a non-curtain product, a missing rail and a legacy rail', () => {
@@ -274,5 +289,32 @@ describe('addCurtainToLayer, swap, move, split', () => {
     expect(s.layerTarget).toMatchObject({ railId: 'r', layer: 1, session: s.catalogSession });
     store().openCatalog();
     expect(store().layerTarget!.session).not.toBe(store().catalogSession);
+  });
+});
+
+describe('every layer action is exactly one undo step, and redo restores it', () => {
+  const room = roomOf();
+  const two = () => railOf('WALL', [{ itemId: 'a' }, { itemId: 'b' }], room);
+  const cases: [string, () => void, () => unknown][] = [
+    ['setCurtainRailLayerCount grow', () => setup(), () => store().setCurtainRailLayerCount('r', 3)],
+    ['setCurtainRailLayerCount shrink (confirmed, deletes a curtain)', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().setCurtainRailLayerCount('r', 1, { confirmed: true })],
+    ['setCurtainRailLayerCount legacy split', () => { const r = railOf('WALL', undefined, room); setup({ rail: r, items: [hung(room, r, 'a', 'tul', 0, 1.9), hung(room, r, 'b', 'fon', 0, 2.1)] }); }, () => store().setCurtainRailLayerCount('r', 2)],
+    ['addCurtainToLayer', () => setup({ rail: railOf('WALL', [{}, {}], room) }), () => store().addCurtainToLayer('r', 1, FON)],
+    ['swapCurtainLayers', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().swapCurtainLayers('r', 0, 1)],
+    ['moveCurtainLayer', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().moveCurtainLayer('a', 'forward')],
+    ['splitCurtainStack', () => { const r = railOf('WALL', undefined, room); setup({ rail: r, items: [hung(room, r, 'a', 'tul', 0, 1.9), hung(room, r, 'b', 'fon', 0, 2.1)] }); }, () => store().splitCurtainStack('r')],
+  ];
+  it.each(cases)('%s', (_name, prepare, act) => {
+    prepare();
+    const before = store().scene!;
+    const steps = store().past.length;
+    act();
+    const after = store().scene!;
+    expect(after).not.toEqual(before);
+    expect(store().past).toHaveLength(steps + 1);
+    store().undo();
+    expect(store().scene).toEqual(before);
+    store().redo();
+    expect(store().scene).toEqual(after);
   });
 });

@@ -54,10 +54,10 @@ export interface CurtainLayerPlan {
    */
   occlusion: { wall: { x: number; z: number }; normal: { x: number; z: number }; offset: number } | null;
   /**
-   * Touch picking (21c): the spans (metres along the wall) of the closed curtains in front of this one. A tap whose point falls inside one
-   * of them belongs to that front curtain, so this one lets the event pass (the boxes of stacked curtains nearly coincide).
+   * Touch picking (21c): the spans (metres along the wall, and the vertical range) of the closed curtains in front of this one. A tap whose
+   * point falls inside one of them belongs to that front curtain, so this one lets the event pass (the boxes of stacked curtains nearly coincide).
    */
-  frontSpans: readonly (readonly [number, number])[];
+  frontSpans: readonly { from: number; to: number; y0: number; y1: number }[];
   wallDir: { x: number; z: number };
   wallStart: { x: number; z: number };
 }
@@ -91,6 +91,8 @@ interface OnRail {
   width: number;
   depth: number;
   height: number;
+  /** The curtain's bottom (the item's y). */
+  y: number;
   role: CurtainLayerRole;
 }
 
@@ -112,7 +114,7 @@ function computePlans(
     byRail.set(rail.id, [
       ...(byRail.get(rail.id) ?? []),
       // An unassigned curtain hangs on layer 0's line and draws with it.
-      { id: item.id, layer: layerOfCurtain(scene, rail.id, item.id) ?? 0, along, width: size.width, depth: size.depth, height: size.height, role: curtainLayerRole(product) },
+      { id: item.id, layer: layerOfCurtain(scene, rail.id, item.id) ?? 0, along, width: size.width, depth: size.depth, height: size.height, y: item.position.y, role: curtainLayerRole(product) },
     ]);
   }
   const plans = new Map<string, CurtainLayerPlan>();
@@ -136,7 +138,7 @@ function computePlans(
           foldScale: scale,
           frontSpans: curtains
             .filter((f) => f.layer > c.layer && (effectiveLayers(rail)[f.layer]?.open ?? 0) <= OCCLUSION_MAX_OPEN)
-            .map((f) => [f.along - f.width / 2, f.along + f.width / 2] as const),
+            .map((f) => ({ from: f.along - f.width / 2, to: f.along + f.width / 2, y0: f.y, y1: f.y + f.height })),
           wallDir: { x: wall.dir[0], z: wall.dir[1] },
           wallStart: { x: wall.start[0], z: wall.start[1] },
           occlusion: fronts.length
@@ -206,9 +208,21 @@ export function layerGhosted(scene: Pick<SceneDocument, 'curtainRails'> | null, 
   });
 }
 
-/** Whether a tap at world (`x`, `z`) lands on a closed curtain in front of the one this plan belongs to (so the tap is that curtain's). */
-export function tapBelongsToFront(plan: CurtainLayerPlan, point: { x: number; z: number }): boolean {
+/** Whether a tap at world (`x`, `y`, `z`) lands on a closed curtain in front of the one this plan belongs to (along its span and within its height). */
+export function tapBelongsToFront(plan: CurtainLayerPlan, point: { x: number; y: number; z: number }): boolean {
   if (plan.frontSpans.length === 0) return false;
   const along = (point.x - plan.wallStart.x) * plan.wallDir.x + (point.z - plan.wallStart.z) * plan.wallDir.z;
-  return plan.frontSpans.some(([from, to]) => along >= from && along <= to);
+  return plan.frontSpans.some((s) => along >= s.from && along <= s.to && point.y >= s.y0 && point.y <= s.y1);
+}
+
+/**
+ * Whether a curtain lets a touch tap pass to the curtain in front of it: only for touch, only when the tap lands on a closed front curtain
+ * (`tapBelongsToFront`), and never for the selected curtain (it keeps its own taps, so it can be dragged).
+ */
+export function yieldsTapToFront(
+  plan: CurtainLayerPlan | null,
+  context: { touch: boolean; selectedId: string | null; itemId: string },
+  point: { x: number; y: number; z: number },
+): boolean {
+  return context.touch && plan !== null && context.selectedId !== context.itemId && tapBelongsToFront(plan, point);
 }

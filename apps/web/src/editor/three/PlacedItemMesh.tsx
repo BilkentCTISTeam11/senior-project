@@ -76,7 +76,7 @@ import {
   worldPerPixel,
 } from './dropHandle';
 import { editorMetalness } from './editorMaterial';
-import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, tapBelongsToFront, type CurtainLayerPlan } from '../curtainLayerRender';
+import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
@@ -1527,7 +1527,7 @@ export function Draggable({
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     // CV2-21c: on touch, a tap that lands on a closed curtain in front of this one belongs to that front curtain (the boxes of stacked
     // curtains nearly coincide): this one lets the event pass instead of taking it. The layer chips reach the others.
-    if (touch && e.pointerType === 'touch' && layerPlan && tapBelongsToFront(layerPlan, e.point)) return;
+    if (yieldsTapToFront(layerPlan, { touch: touch && e.pointerType === 'touch', selectedId: useEditorStore.getState().selectedId, itemId: item.id }, e.point)) return;
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection

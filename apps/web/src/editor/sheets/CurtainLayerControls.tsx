@@ -1,18 +1,18 @@
 import { ArrowDownToLine, ArrowUpToLine } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CurtainRail, type RoomDocument } from '@keyif/scene-schema';
-import { curtainLayerRole, effectiveProduct, openingOfRail, slotOccupantRole, splitLegacyStack, wallsOf } from '@keyif/scene-engine';
+import { effectiveProduct, openingOfRail, slotOccupantRole, splitLegacyStack } from '@keyif/scene-engine';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
-import { dimsOf, useEditorStore } from '../editor.store';
+import { dimsOf, railCurtainsOf, useEditorStore } from '../editor.store';
 
 const COUNT_KEYS = ['one', 'two', 'three'] as const;
 
 /** The long layer names, front first, the way the user sees the stack (§5.1). */
 const layerKey = (n: number, k: number): string => {
   if (n >= 3) return ['back', 'middle', 'front'][k]!;
-  return n === 2 ? ['backShort', 'frontShort'][k]! : 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'single';
 };
 
 /**
@@ -30,24 +30,29 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
   const openPicker = useEditorStore((s) => s.openCurtainLayerPicker);
   const startReplace = useEditorStore((s) => s.startReplace);
   const removeItem = useEditorStore((s) => s.removeItem);
-  const [confirm, setConfirm] = useState<{ count: number; target: number } | null>(null);
+  const [pending, setConfirm] = useState<{ count: number; target: number; signature: string } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const layerSignature = JSON.stringify(rail.layers ?? null);
+  // The confirm names a shrink of THESE layers: it is shown only while they are unchanged (an undo or another edit drops it).
+  const confirm = pending && pending.signature === layerSignature ? pending : null;
+  // Focus moves to the danger button when the confirm shows, and back to the count chip it came from when it closes.
+  useEffect(() => {
+    if (confirm) confirmButton.current?.focus();
+  }, [confirm]);
+  const closeConfirm = () => {
+    const target = confirm?.target;
+    setConfirm(null);
+    if (target) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-count-chip="${target}"]`)?.focus());
+  };
   const layers = rail.layers;
   const count = layers?.length ?? 1;
   const occupant = useMemo(() => (scene ? slotOccupantRole(scene, dimsOf(products)) : () => null), [scene, products]);
-  // The curtains of a legacy rail that hang over each other (a split has something to do).
-  const stack = useMemo(() => {
-    if (layers || !scene) return 0;
-    const walls = wallsOf(room.floorPolygon);
-    const on = scene.items.flatMap((item) => {
-      const product = effectiveProduct(item, products[item.productId]);
-      const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
-      if (!product || !wall || item.wallIndex !== rail.wallIndex || product.categorySlug !== 'perde') return [];
-      const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
-      if (along < rail.offset - 1e-6 || along > rail.offset + rail.length + 1e-6) return [];
-      return [{ id: item.id, along, width: product.width, role: curtainLayerRole(product), name: product.name }];
-    });
-    return splitLegacyStack(rail, on)?.assigned.length ?? 0;
-  }, [layers, scene, products, rail, room]);
+  // The curtains of a legacy rail that hang over each other (a split has something to do): the store's own reading of the rail's curtains.
+  const stack = useMemo(
+    () => (layers || !scene ? 0 : (splitLegacyStack(rail, railCurtainsOf(scene, room, products, rail))?.assigned.length ?? 0)),
+    [layers, scene, products, rail, room],
+  );
   // A drape on a rail no longer than its window plus 0.30 m: the stack-back hint (§2).
   const owner = openingOfRail(rail, room.openings);
   const hasDrape = (layers ?? []).some((l) => l.itemId !== undefined && ['DRAPE', 'BLACKOUT'].includes(occupant(l.itemId) ?? ''));
@@ -58,37 +63,38 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
     if (!layers && target === 1) return;
     setConfirm(null);
     const out = setCount(rail.id, target);
-    if (!out.ok && out.reason === 'CONFIRM') setConfirm({ count: Number(out.params?.count ?? 0), target });
+    if (!out.ok && out.reason === 'CONFIRM') setConfirm({ count: Number(out.params?.count ?? 0), target, signature: layerSignature });
   };
 
   return (
-    <div className="mt-3 border-t border-ink-200 pt-3" data-testid="curtain-layer-controls">
+    <div ref={root} className="mt-3 border-t border-ink-200 pt-3" data-testid="curtain-layer-controls">
       <p className="text-xs text-ink-500">{t('editor.curtainRail.layers.title')}</p>
       <p className="mt-1 text-xs text-ink-500">{t('editor.curtainRail.layers.count')}</p>
       <ChipRow className="mt-1">
         {COUNT_KEYS.map((key, index) => (
-          <Chip key={key} active={count === index + 1} onClick={() => choose(index + 1)}>
+          <Chip key={key} active={count === index + 1} data-count-chip={index + 1} onClick={() => choose(index + 1)}>
             {t(`editor.curtainRail.layers.${key}`)}
           </Chip>
         ))}
       </ChipRow>
       {confirm && (
-        <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={t('editor.curtainRail.layers.title')} data-testid="curtain-layer-confirm">
+        <div className="mt-2 flex flex-wrap items-center gap-2" role="alert" data-testid="curtain-layer-confirm">
           <span className="min-w-0 basis-full text-sm text-ink-700 sm:basis-auto">
             {t('editor.curtainRail.layers.shrinkConfirm', { count: confirm.count })}
           </span>
           <div className="flex shrink-0 flex-nowrap items-center gap-2">
             <Button
+              ref={confirmButton}
               size="sm"
               variant="danger"
               onClick={() => {
                 setCount(rail.id, confirm.target, { confirmed: true });
-                setConfirm(null);
+                closeConfirm();
               }}
             >
-              {t('editor.curtainRail.confirm')}
+              {t('editor.curtainRail.layers.confirmRemove')}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>
+            <Button size="sm" variant="ghost" onClick={closeConfirm}>
               {t('common.cancel')}
             </Button>
           </div>
@@ -142,7 +148,7 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
                     <div className="ml-auto flex flex-nowrap items-center gap-1">
                       <button
                         type="button"
-                        aria-label={t('editor.curtainRail.layers.forward')}
+                        aria-label={`${t('editor.curtainRail.layers.forward')} · ${t('editor.curtainRail.layers.layerOf', { layer: label, name: product?.name ?? '' })}`}
                         title={t('editor.curtainRail.layers.forward')}
                         disabled={k === layers.length - 1}
                         onClick={() => swap(rail.id, k, k + 1)}
@@ -152,7 +158,7 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
                       </button>
                       <button
                         type="button"
-                        aria-label={t('editor.curtainRail.layers.backward')}
+                        aria-label={`${t('editor.curtainRail.layers.backward')} · ${t('editor.curtainRail.layers.layerOf', { layer: label, name: product?.name ?? '' })}`}
                         title={t('editor.curtainRail.layers.backward')}
                         disabled={k === 0}
                         onClick={() => swap(rail.id, k, k - 1)}
