@@ -483,10 +483,11 @@ export const FixtureLightSchema = z.object({
   /**
    * CV2-20, SPOT fixtures only: the beam's FULL angle in degrees (10..150). When present it wins over the legacy half-angle `angle`
    * (the editor removes `angle` when it writes `beam`). Absent on every legacy entry: such a spot renders exactly as before.
+   * Tolerant on parse: an out-of-range or non-numeric value is dropped (`catch`), it never rejects the whole scene (forward-compat).
    */
-  beam: z.number().min(10).max(150).optional(),
-  /** CV2-20, SPOT fixtures only: the accessory optic. Absent means CLEAR (a stored `CLEAR` is rejected so there is one spelling). */
-  optic: LightOpticSchema.exclude(['CLEAR']).optional(),
+  beam: z.number().min(10).max(150).optional().catch(undefined),
+  /** CV2-20, SPOT fixtures only: the accessory optic. Absent means CLEAR. Tolerant on parse: an unknown value (a future optic) or a stored `CLEAR` is dropped, never rejecting the scene; writers never store `CLEAR`. */
+  optic: LightOpticSchema.exclude(['CLEAR']).optional().catch(undefined),
   /**
    * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
    * its light-emitting face shows. Absent means flush below the ceiling, as before.

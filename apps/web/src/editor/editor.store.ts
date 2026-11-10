@@ -126,6 +126,7 @@ import {
   repairDetachedWallItems,
   countedPlacements,
   defaultSpotStamps,
+  lightSpecOf,
   defaultSpotItemId,
   isDefaultSpot,
   applyCompositionLayout,
@@ -4792,11 +4793,16 @@ const state: EditorState = {
       if (patch.angle === null) delete next.angle;
       else if (patch.angle !== undefined && Number.isFinite(patch.angle))
         next.angle = Math.max(10, Math.min(90, patch.angle));
-      // CV2-20: the full beam wins over the legacy half-angle, so writing it removes `angle` (14.7).
+      // CV2-20: the full beam wins over the legacy half-angle, so writing it removes `angle` (14.7). A beam the product would ignore
+      // (spec 6.5: not one of its beam options) is not written and the legacy `angle` stays, so the stored look keeps rendering.
       if (patch.beam === null) delete next.beam;
       else if (patch.beam !== undefined && Number.isFinite(patch.beam)) {
-        next.beam = Math.max(10, Math.min(150, patch.beam));
-        delete next.angle;
+        const beam = Math.max(10, Math.min(150, patch.beam));
+        const beamSpec = lightSpecOf(scene.items.find((candidate) => candidate.id === itemId)?.productId ?? '');
+        if (beamSpec === undefined || beamSpec.beamOptions.includes(beam)) {
+          next.beam = beam;
+          delete next.angle;
+        }
       }
       if (patch.optic === null || patch.optic === 'CLEAR') delete next.optic;
       else if (patch.optic !== undefined) next.optic = patch.optic;

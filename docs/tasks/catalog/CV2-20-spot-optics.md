@@ -675,6 +675,10 @@ The flux law alone keeps total flux but does not light a wall that members lit b
 - The legacy pin is the first test, and the P0 JSON gives real fixtures for it: `CV2-20-baseline-data/*.json` hold the scenes' resolved lights (merged 10.8 / 7.64 / 5.4 cd, 60° / 50° cones, slot and caster assignment, desktop and touch); a scene with no `beam`/`optic` must reproduce them exactly.
 - Files: `packages/scene-schema/src/index.ts` (`beam`, `optic`, `LightOpticSchema`), new `packages/scene-engine/src/spotOptics.ts` and `lightSpecs.ts` (static map), `lighting.ts` (resolve, merge key, rank), `defaultSpots.ts` (`defaultSpotStamps`), the web store field lists (14.7), and the API mirror test for the static map. No migration, no payload change, no live data.
 
+#### 14.16.8 Notes from the 20a1 review, carried forward
+- 20a2: the WASH gain is implemented in 20a1 as `T × fluxBoost(angle)` with `T = 2`, which differs from the "1.0 × 2.0" of 6.1; 20a2 decides which one holds and pins it with a test, together with the other cookie optics.
+- 20d (editor UI): `SpotAngleInput` (`PlacedItemMesh.tsx:609-628`) must be hidden or replaced by the beam control when the entry carries a `beam`, since `beam` wins over the legacy `angle` it edits.
+
 ## 15. Questions (rev 4)
 
 For the owner (open ones are listed in section 0):

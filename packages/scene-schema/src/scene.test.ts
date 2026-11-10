@@ -200,19 +200,36 @@ describe('scene lighting fixtures: CV2-20 beam and optic', () => {
   const parseFixtures = (fixtures: unknown[]) =>
     parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures } }).lighting.fixtures;
 
-  it('keeps a full-angle beam 10..150 and rejects it outside', () => {
+  it('keeps a full-angle beam 10..150 and drops one outside (the scene still parses)', () => {
     expect(parseFixtures([{ itemId: 'a', beam: 36 }])).toEqual([{ itemId: 'a', on: true, intensity: 1, beam: 36 }]);
     for (const beam of [10, 150]) expect(parseFixtures([{ itemId: 'a', beam }])?.[0]?.beam).toBe(beam);
-    for (const beam of [9.9, 150.1, 0, -5, Number.NaN, Number.POSITIVE_INFINITY])
-      expect(() => parseFixtures([{ itemId: 'a', beam }])).toThrow();
+    for (const beam of [9.9, 150.1, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, '36', null]) {
+      const fixtures = parseFixtures([{ itemId: 'a', intensity: 2, angle: 40, beam }]);
+      expect(fixtures).toEqual([{ itemId: 'a', on: true, intensity: 2, angle: 40 }]);
+      expect(JSON.stringify(fixtures)).not.toContain('beam');
+    }
   });
 
-  it('accepts every accessory optic and rejects CLEAR and unknown values (absent means CLEAR)', () => {
+  it('keeps every accessory optic and drops CLEAR and unknown values (absent means CLEAR; the scene still parses)', () => {
     for (const optic of ['OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH'])
       expect(parseFixtures([{ itemId: 'a', optic }])?.[0]?.optic).toBe(optic);
-    for (const optic of ['CLEAR', 'SNOOT', 'opal', ''])
-      expect(() => parseFixtures([{ itemId: 'a', optic }])).toThrow();
+    for (const optic of ['CLEAR', 'SNOOT', 'opal', '', 7, null]) {
+      const fixtures = parseFixtures([{ itemId: 'a', beam: 24, optic }]);
+      expect(fixtures).toEqual([{ itemId: 'a', on: true, intensity: 1, beam: 24 }]);
+      expect(JSON.stringify(fixtures)).not.toContain('optic');
+    }
     expect(LightOpticSchema.options).toEqual(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+  });
+
+  it('a bad beam or optic on one entry does not reject its neighbours or the other fields of the scene', () => {
+    const fixtures = parseFixtures([
+      { itemId: 'a', beam: 999, optic: 'FUTURE' },
+      { itemId: 'b', beam: 60, optic: 'WASH' },
+    ]);
+    expect(fixtures).toEqual([
+      { itemId: 'a', on: true, intensity: 1 },
+      { itemId: 'b', on: true, intensity: 1, beam: 60, optic: 'WASH' },
+    ]);
   });
 
   it('leaves absent keys absent and round-trips a legacy entry byte for byte', () => {

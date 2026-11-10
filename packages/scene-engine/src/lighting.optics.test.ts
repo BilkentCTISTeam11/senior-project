@@ -249,6 +249,53 @@ describe('slot rank of a chosen OVAL / WASH spot (14.6)', () => {
   });
 });
 
+describe('spec 14.5: rank and merging read the STORED optic, never what the product accepts', () => {
+  // FREE has no spec, so it accepts no accessory: a stored OVAL / WASH is ignored when DRAWN (the legacy cone, see above), but the lit
+  // set and the slot order are the same on the server and the client only if they do not depend on the product. Pinned on purpose.
+  const items = [
+    spot('centre', 4, 3, FREE),
+    spot('mid', 5.5, 3, FREE),
+    spot('far', 7.5, 5.5, FREE),
+  ];
+
+  it('a stored OVAL / WASH on a product that does not accept it still ranks 1.5 and is drawn as the legacy cone', () => {
+    for (const optic of ['OVAL', 'WASH'] as const) {
+      const lights = resolve(sceneOf(items, [{ itemId: 'far', on: true, intensity: 1, optic }]));
+      expect(lights.map((l) => l.itemId)).toEqual(['far', 'centre', 'mid']);
+      expect(lights[0]).toEqual({
+        ...one(undefined, FREE),
+        itemId: 'far',
+        slot: 0,
+        position: lights[0]!.position,
+        target: lights[0]!.target,
+      });
+    }
+  });
+
+  it('a stored OVAL / WASH on such a product never merges', () => {
+    const cluster = [
+      spot('pa', 1, 1, FREE),
+      spot('pb', 1.3, 1, FREE),
+      ...[3, 5, 7].flatMap((x) => [spot(`t${x}`, x, 1, FREE), spot(`u${x}`, x, 3.5, FREE)]),
+    ];
+    const merged = (optic?: 'OVAL' | 'WASH') =>
+      resolve(
+        sceneOf(
+          cluster,
+          optic
+            ? [
+                { itemId: 'pa', on: true, intensity: 1, optic },
+                { itemId: 'pb', on: true, intensity: 1, optic },
+              ]
+            : undefined,
+        ),
+      ).some((l) => l.members?.includes('pa'));
+    expect(merged()).toBe(true);
+    expect(merged('OVAL')).toBe(false);
+    expect(merged('WASH')).toBe(false);
+  });
+});
+
 describe('mergeSpots with beam / optic (7, 14.6)', () => {
   // Seven spots, one slot too many: the only mergeable pair is the two at (1, 1) and (1.3, 1); the rest are > 1.5 m from each other.
   const lone = [

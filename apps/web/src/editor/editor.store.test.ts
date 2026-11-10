@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
-import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET, normaliseCurtainRails } from '@keyif/scene-engine';
+import { DAY_PRESET, DEFAULT_EXTERIOR, DEFAULT_SPOT_PRODUCT_ID, NIGHT_PRESET, normaliseCurtainRails } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { capturedReplaceRefusal, curtainsOnRail, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
 import { resolveOpeningProduct } from './openings';
@@ -890,6 +890,23 @@ describe('fixture light controls', () => {
     // A legacy angle stays writable on its own (no beam involved).
     store.setFixtureLight('lamp', { angle: 25 });
     expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(25);
+  });
+
+  it('CV2-20: a beam the product would ignore is not written and the legacy angle stays (spec 6.5)', () => {
+    const spotProduct: EditorProduct = { ...fixtureProduct, id: DEFAULT_SPOT_PRODUCT_ID, name: 'Spot', fixtureType: 'SPOT' };
+    reset({
+      ...fixtureScene,
+      items: [{ ...fixtureScene.items[1]!, id: 'spot', productId: DEFAULT_SPOT_PRODUCT_ID }],
+    });
+    useEditorStore.setState({ products: { [DEFAULT_SPOT_PRODUCT_ID]: spotProduct } });
+    const store = useEditorStore.getState();
+    store.setFixtureLight('spot', { angle: 30 });
+    const past = useEditorStore.getState().past.length;
+    store.setFixtureLight('spot', { beam: 45 }); // the slim spot offers 24, 36, 60, 100
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, angle: 30 });
+    expect(useEditorStore.getState().past).toHaveLength(past); // refused: no edit, no history step
+    store.setFixtureLight('spot', { beam: 36 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toEqual({ itemId: 'spot', on: true, intensity: 1, beam: 36 });
   });
 
   it('CV2-20: sets and clears an optic; CLEAR and null clear it; the same value twice is not an edit', () => {
