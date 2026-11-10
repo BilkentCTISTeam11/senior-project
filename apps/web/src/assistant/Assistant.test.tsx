@@ -348,7 +348,7 @@ describe('Assistant', () => {
     await mount(<AssistantDialog onClose={onClose} />);
     const dialog = document.querySelector('dialog')!;
     // The close button takes initial focus; the history summary is the first control in DOM order.
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close assistant');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close Renoda AI');
     expect(dialog.querySelectorAll('header')).toHaveLength(1);
     const first = dialog.querySelector<HTMLElement>('summary')!;
     first.focus();
@@ -377,7 +377,7 @@ describe('Assistant', () => {
     await click('Find comfortable sofas');
     await emit('delta', { text: 'Partial answer' });
     const close = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close assistant"]',
+      'button[aria-label="Close Renoda AI"]',
     )!;
     await act(async () => close.click());
     expect(requestSignal?.aborted).toBe(true);
@@ -558,7 +558,8 @@ describe('design tools UI', () => {
     await mount(<EditorAssistantFixture />, `/editor/${designId}`);
     const trigger = document.querySelector<HTMLButtonElement>('[data-testid="ai-fab"]');
     expect(trigger).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Assistant"]')).toBeNull();
+    // The rail FAB is the only entry: no second "Renoda AI" button next to it.
+    expect([...container.querySelectorAll('button[aria-label="Renoda AI"]')]).toEqual([trigger]);
     await act(async () => trigger!.click());
     expect(useEditorStore.getState().sheet).toBe('ai');
     await click('Find comfortable sofas');

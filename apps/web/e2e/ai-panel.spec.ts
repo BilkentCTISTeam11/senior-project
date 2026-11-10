@@ -89,7 +89,7 @@ async function openAndPropose(page: Page, designId: string) {
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByTestId('ai-fab').click();
   await page.getByRole('button', { name: 'Odayı AI ile tasarla', exact: false }).first().click();
-  await expect(page.getByRole('dialog', { name: /AI asistan/i })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i })).toBeVisible();
   await page.getByLabel(/Odanı anlat/).fill('Sade ve sıcak bir oturma odası');
   await page.getByLabel(/En çok/).fill('60000');
   await page.getByTestId('ai-submit').click();
@@ -104,7 +104,7 @@ test('the single AI rail button opens Home and its design action opens the form'
   await expect(page.getByTestId('ai-fab')).toBeVisible();
   await page.getByTestId('ai-fab').click();
   await page.getByRole('button', { name: 'Odayı AI ile tasarla', exact: false }).first().click();
-  await expect(page.getByRole('dialog', { name: /AI asistan/i })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i })).toBeVisible();
   await expect(page.getByTestId('ai-allowance')).toContainText('Bu ay kalan öneri hakkı');
   await expect(page.getByTestId('ai-submit')).toBeVisible();
 });
@@ -123,7 +123,7 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
   for (const slot of ['s1', 's7', 's8']) await expect(page.getByTestId(`ai-review-row-${slot}`)).toBeVisible();
   await expect(page.getByTestId('ai-preview-banner')).toHaveText('Önizleme — henüz uygulanmadı');
-  await expect(page.getByRole('dialog', { name: /AI asistan/i }).locator('button.absolute.inset-0')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i }).locator('button.absolute.inset-0')).toHaveCount(0);
   const viewport = page.viewportSize()!;
   const box = (await page.getByTestId('ai-apply').boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
@@ -221,7 +221,7 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     const box = (await page.getByTestId('ai-apply').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(size.height);
-    await expect(page.getByRole('dialog', { name: /AI asistan/i }).locator('button.absolute.inset-0')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /Renoda AI/i }).locator('button.absolute.inset-0')).toHaveCount(0);
   });
 
   // The shared editor sheet (60-A): small / half / full by drag or keys, closed with its close button. DOM drags work here
@@ -233,7 +233,7 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     await mockAi(page, designId, roomId);
     await openAndPropose(page, designId);
     await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
-    const sheet = page.getByRole('dialog', { name: /AI asistan/i });
+    const sheet = page.getByRole('dialog', { name: /Renoda AI/i });
     const handle = page.getByTestId('sheet-handle');
     await expect(sheet).toHaveAttribute('data-snap', 'half');
     await expect(sheet.locator('button.absolute.inset-0')).toHaveCount(0);

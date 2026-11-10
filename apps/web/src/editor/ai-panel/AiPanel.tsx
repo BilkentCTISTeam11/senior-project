@@ -146,7 +146,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         <h2 id="ai-panel-heading" className="min-w-0 flex-1 text-sm font-semibold">{t('editor.aiPanel.title')}</h2>
         {wide && <button ref={close} type="button" aria-label={t('common.close')} className={`${iconButton} bg-ink-50`} onClick={onClose}><X className="size-5" aria-hidden /></button>}
       </div>
-      {!compact && <div className="relative z-10 max-w-[66%] px-5 pb-5 pt-4"><p className="text-[27px] font-bold leading-tight tracking-tight">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5">{t('editor.aiPanel.subtitle')}</p></div>}
+      {!compact && <div className="relative z-10 max-w-[66%] px-5 pb-5 pt-4"><p aria-hidden className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-700">{t('editor.aiPanel.eyebrow')}</p><p className="text-[27px] font-bold leading-tight tracking-tight">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5">{t('editor.aiPanel.subtitle')}</p></div>}
     </header>
     <ProposalStrip />
     <div hidden={view === 'proposal'} className="min-h-0 flex-1">

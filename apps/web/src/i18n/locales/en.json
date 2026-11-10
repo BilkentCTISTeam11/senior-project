@@ -262,7 +262,7 @@
       "rooms": "{{rooms}} rooms · {{designs}} designs",
       "configurator": "Configurator & templates",
       "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "AI design assistant",
+      "ai": "Renoda AI",
       "placements": "{{n}} placements per design"
     },
     "select": "Select"
@@ -3932,8 +3932,9 @@
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
     },
     "aiPanel": {
-      "title": "AI assistant",
-      "back": "Back to assistant home",
+      "title": "Renoda AI",
+      "back": "Back to Renoda AI home",
+      "eyebrow": "Renoda AI",
       "homeTitle": "Let’s design your room together",
       "subtitle": "Choose a method or describe what you have in mind.",
       "design": "Design my room with AI",
@@ -3958,7 +3959,7 @@
       }
     },
     "ai": {
-      "open": "AI assistant",
+      "open": "Open Renoda AI",
       "title": "Design with AI",
       "waiting": "Waiting for the AI proposal",
       "allowance": "Proposals left this month: {{n}}",
@@ -4223,7 +4224,7 @@
       "upsell": {
         "empty": "You have used this month's proposals. Premium has {{n}} per month.",
         "emptyPremium": "Try again when your credits renew.",
-        "noPlan": "The AI assistant is not in your plan.",
+        "noPlan": "Renoda AI is not in your plan.",
         "cta": "See plans"
       },
       "preview": {
@@ -4290,7 +4291,7 @@
         "SCENE_ROOM_MISMATCH": "The design could not be read. Reload the page.",
         "AI_PROPOSAL_INVALID": "Something went wrong. Try again later.",
         "PAYLOAD_TOO_LARGE": "The request is too large. Remove some items and retry.",
-        "FEATURE_NOT_IN_PLAN": "The AI assistant is not in your plan.",
+        "FEATURE_NOT_IN_PLAN": "Renoda AI is not in your plan.",
         "NOT_FOUND": "Design not found.",
         "VERSION_CONFLICT": "This design was changed elsewhere.",
         "VERSION_CONFLICT_REFRESH": "The design changed; request the proposal again with the current design.",
@@ -4307,7 +4308,7 @@
         "AI_TIMEOUT": "The answer took too long. You were not charged; try again.",
         "AI_UNAVAILABLE": "The AI is not responding. Try again later.",
         "AI_NOT_CONFIGURED": "The AI is not responding. Try again later.",
-        "AI_BUDGET_EXCEEDED": "The AI assistant is paused for this month.",
+        "AI_BUDGET_EXCEEDED": "Renoda AI is paused for this month.",
         "AI_INTERNAL": "Something went wrong. Try again later."
       },
       "quota": {
@@ -5966,7 +5967,7 @@
     }
   },
   "assistant": {
-    "title": "Assistant",
+    "title": "Renoda AI",
     "subtitle": "Find your next piece with Renoda",
     "new": "New chat",
     "history": "Chat history",
@@ -5975,7 +5976,7 @@
     "deleteTitle": "Delete chat: {{title}}",
     "noHistory": "No conversations yet.",
     "more": "Load more",
-    "messages": "Assistant conversation",
+    "messages": "Renoda AI conversation",
     "loading": "Loading…",
     "welcome": "What are you looking for at home?",
     "intro": "Find products, compare options and explore ideas within your budget.",
@@ -5988,7 +5989,7 @@
     "partial": "The answer was interrupted. Send a new message to continue.",
     "priceUnavailable": "Price unavailable",
     "viewProduct": "View product",
-    "thinking": "The assistant is preparing an answer…",
+    "thinking": "Renoda AI is preparing an answer…",
     "tools": {
       "search_products": "Searching the catalogue…",
       "get_product": "Checking product details…",
@@ -6019,8 +6020,8 @@
       "CHAT_CREDITS_EXHAUSTED": "Your monthly chat credits have run out.",
       "CHAT_DAILY_LIMIT": "You have reached your daily message limit. Try again tomorrow.",
       "CHAT_TOO_LONG": "This conversation is getting long. Start a new chat.",
-      "AI_NOT_CONFIGURED": "The assistant is currently unavailable.",
-      "AI_BUDGET_EXCEEDED": "The assistant has reached its usage limit. Please try again later.",
+      "AI_NOT_CONFIGURED": "Renoda AI is currently unavailable.",
+      "AI_BUDGET_EXCEEDED": "Renoda AI has reached its usage limit. Please try again later.",
       "CHAT_FAILED": "The answer could not be completed. Send a new message to try again.",
       "CHAT_DISABLED": "Chat is unavailable on your plan.",
       "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
@@ -6036,7 +6037,7 @@
     "plans": "View plans",
     "continueFast": "Continue with Fast",
     "requiredMode": "Requested mode: {{mode}}",
-    "disabled": "The assistant is currently unavailable.",
+    "disabled": "Renoda AI is currently unavailable.",
     "signIn": "Sign in to chat",
     "mode": "Answer mode",
     "modes": {
@@ -6047,11 +6048,11 @@
     },
     "upgradeMode": "Upgrade plan",
     "credits": "{{credits}} credits · {{daily}} messages left today",
-    "input": "Write a message to the assistant…",
+    "input": "Write a message to Renoda AI…",
     "keyboard": "Enter: send · Shift+Enter: new line",
     "stop": "Stop",
     "send": "Send",
-    "close": "Close assistant",
+    "close": "Close Renoda AI",
     "mapLabel": "Map of {{vendor}}'s stores",
     "openMap": "Open on the stores page",
     "jumpToLatest": "Jump to latest",

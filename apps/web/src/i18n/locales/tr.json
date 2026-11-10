@@ -262,7 +262,7 @@
       "rooms": "{{rooms}} oda · {{designs}} tasarım",
       "configurator": "Oda düzenleyici ve şablonlar",
       "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Yapay zekâ tasarım asistanı",
+      "ai": "Renoda AI",
       "placements": "Tasarım başına {{n}} ürün"
     },
     "select": "Seç"
@@ -3929,8 +3929,9 @@
       "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
     },
     "aiPanel": {
-      "title": "AI asistan",
-      "back": "Asistan başlangıcına dön",
+      "title": "Renoda AI",
+      "back": "Renoda AI başlangıcına dön",
+      "eyebrow": "Renoda AI",
       "homeTitle": "Odanı birlikte tasarlayalım",
       "subtitle": "Bir yöntem seç ya da ne istediğini tarif et.",
       "design": "Odayı AI ile tasarla",
@@ -3955,7 +3956,7 @@
       }
     },
     "ai": {
-      "open": "Yapay zekâ",
+      "open": "Renoda AI’ı aç",
       "title": "Yapay zekâ ile tasarla",
       "waiting": "AI önerisi bekleniyor",
       "allowance": "Bu ay kalan öneri hakkı: {{n}}",
@@ -4220,7 +4221,7 @@
       "upsell": {
         "empty": "Bu ayki öneri hakkın bitti. Premium planda ayda {{n}} öneri var.",
         "emptyPremium": "Hakkın yenilenince tekrar dene.",
-        "noPlan": "Yapay zekâ asistanı planında yok.",
+        "noPlan": "Renoda AI planında yok.",
         "cta": "Planları gör"
       },
       "preview": {
@@ -4287,7 +4288,7 @@
         "SCENE_ROOM_MISMATCH": "Tasarım verisi okunamadı. Sayfayı yenile.",
         "AI_PROPOSAL_INVALID": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
         "PAYLOAD_TOO_LARGE": "İstek çok büyük. Bazı ürünleri çıkarıp tekrar dene.",
-        "FEATURE_NOT_IN_PLAN": "Yapay zekâ asistanı planında yok.",
+        "FEATURE_NOT_IN_PLAN": "Renoda AI planında yok.",
         "NOT_FOUND": "Tasarım bulunamadı.",
         "VERSION_CONFLICT": "Bu tasarım başka bir yerde değiştirildi.",
         "VERSION_CONFLICT_REFRESH": "Tasarım değişti; öneriyi güncel tasarımla yeniden iste.",
@@ -5960,7 +5961,7 @@
     }
   },
   "assistant": {
-    "title": "Asistan",
+    "title": "Renoda AI",
     "subtitle": "Renoda kataloğundan birlikte seçelim",
     "new": "Yeni sohbet",
     "history": "Sohbet geçmişi",
@@ -5969,7 +5970,7 @@
     "deleteTitle": "Sohbeti sil: {{title}}",
     "noHistory": "Henüz bir sohbet yok.",
     "more": "Daha fazla",
-    "messages": "Asistan sohbeti",
+    "messages": "Renoda AI sohbeti",
     "loading": "Yükleniyor…",
     "welcome": "Evin için ne arıyorsun?",
     "intro": "Ürün bulabilir, seçenekleri karşılaştırabilir ve bütçene uygun öneriler alabilirsin.",
@@ -5982,7 +5983,7 @@
     "partial": "Yanıt kesildi. Devam etmek için yeni bir mesaj gönderebilirsin.",
     "priceUnavailable": "Fiyat bilgisi yok",
     "viewProduct": "Ürüne git",
-    "thinking": "Asistan yanıt hazırlıyor…",
+    "thinking": "Renoda AI yanıt hazırlıyor…",
     "tools": {
       "search_products": "Katalogda arıyor…",
       "get_product": "Ürün detayına bakıyor…",
@@ -6013,8 +6014,8 @@
       "CHAT_CREDITS_EXHAUSTED": "Bu ayki sohbet kredilerin tükendi.",
       "CHAT_DAILY_LIMIT": "Günlük mesaj sınırına ulaştın. Yarın tekrar deneyebilirsin.",
       "CHAT_TOO_LONG": "Bu sohbet uzadı. Yeni bir sohbet başlatabilirsin.",
-      "AI_NOT_CONFIGURED": "Asistan şu an kullanılamıyor.",
-      "AI_BUDGET_EXCEEDED": "Asistanın kullanım sınırına ulaşıldı. Daha sonra tekrar deneyebilirsin.",
+      "AI_NOT_CONFIGURED": "Renoda AI şu an kullanılamıyor.",
+      "AI_BUDGET_EXCEEDED": "Renoda AI kullanım sınırına ulaştı. Daha sonra tekrar deneyebilirsin.",
       "CHAT_FAILED": "Yanıt alınamadı. Yeni bir mesajla tekrar deneyebilirsin.",
       "CHAT_DISABLED": "Planında sohbet kullanılamıyor.",
       "AI_RATE_LIMITED": "Çok fazla istek gönderdin. Biraz sonra tekrar deneyebilirsin.",
@@ -6030,7 +6031,7 @@
     "plans": "Planları gör",
     "continueFast": "Hızlı ile devam et",
     "requiredMode": "İstenen mod: {{mode}}",
-    "disabled": "Asistan şu an kullanılamıyor.",
+    "disabled": "Renoda AI şu an kullanılamıyor.",
     "signIn": "Sohbet etmek için giriş yap",
     "mode": "Yanıt modu",
     "modes": {
@@ -6041,11 +6042,11 @@
     },
     "upgradeMode": "Planını yükselt",
     "credits": "{{credits}} kredi · Bugün {{daily}} mesaj kaldı",
-    "input": "Asistana bir mesaj yaz…",
+    "input": "Renoda AI'a bir mesaj yaz…",
     "keyboard": "Enter: gönder · Shift+Enter: yeni satır",
     "stop": "Durdur",
     "send": "Gönder",
-    "close": "Asistanı kapat",
+    "close": "Renoda AI'ı kapat",
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
     "jumpToLatest": "En yeniye git",
