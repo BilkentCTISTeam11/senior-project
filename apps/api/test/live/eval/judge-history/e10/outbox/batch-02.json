@@ -1,0 +1,15 @@
+{"batch":"batch-02","scores":[
+{"id":"j635e2c67","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Bej duvar kağıdı ve parke uygun; ama sandalyeler, avize, halı yok. Oturma grubu TV'ye bakmıyor, masa uzakta."},
+{"id":"j8f2f460a","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; masa, koltuk, kitaplık, lamba var, bütçe içinde, düzen sade."},
+{"id":"jbd3bcde3","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Klima dürüstçe unplaced; kitaplık pencere önünde ortada duruyor, küçük odada sıkışık."},
+{"id":"j3f935ab8","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe yok, birçok istek eksik; berjerler TV'ye bakmıyor, TV yanında duruyor."},
+{"id":"j3d21624c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masa ve gardırop yerleşmemiş, koltuk masasız tek başına; siyah-lacivert ton görünmüyor."},
+{"id":"j89e00129","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, raf, lamba, spot düzgün; kitaplık, monitör, yazıcı unplaced."},
+{"id":"j6233ee0f","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, tüm parçalar var, kanepe TV'ye bakıyor; kanepe pencere önünde."},
+{"id":"j8ea056e0","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Zemin seramik yerine meşe; koltuklar sehpadan uzak dağınık, stor pencere olmayan duvarda."},
+{"id":"j4fd4b3f6","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Masa sığmadı, sadece koltuk ve raf var; masasız koltuk anlamsız. Unplaced dürüst."},
+{"id":"j317898ed","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Muğlak brief; stüdyoda yatak/yemek yok, tek perde pencereden uzak, sade salon grubu."},
+{"id":"j672df9f1","styleCoherence":2,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Beyaz boya/açık meşe, istenen bej kağıt/ceviz değil; sandalyeler eksik ama çoğu parça var."},
+{"id":"j39d63826","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/antrasit loş oda 'açık tonlar'a ters; dev kanepe kapıyı kapatıyor, lambaderler pencere önünde."},
+{"id":"j0a7b88a8","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Lüks bandın altında kalmış; berjer ve vitrin yok, küçük oda 'geniş' değil. Düzen makul."}
+]}

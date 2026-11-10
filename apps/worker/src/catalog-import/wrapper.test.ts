@@ -675,13 +675,13 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
         'plan',
         'seed',
         [],
-        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold, or --delta openings, only/,
       ],
       [
         'apply',
         'seed',
         ['--plan-sha256', SHA, '--ack', ACK, '--yes'],
-        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold, or --delta openings, only/,
       ],
     ];
     for (const [mode, kind, extra, text] of cases) {
@@ -1082,6 +1082,36 @@ describe('--kind object (CV2-16c1)', () => {
     expect(one.ran).toContain(`--batch ${CANARY}`);
   });
 
+  it('CV2-04g S3: --set c1|rec selects the object wave and is passed through unchanged; another value is refused', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    const plan = await object('plan', ['--set', 'rec']);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/--kind object --set rec/);
+    const canary = await object('apply', [...writeArgs, '--max-chunks', '1', '--set', 'rec']);
+    expect(canary.code, canary.err).toBe(0);
+    expect(canary.ran).toMatch(
+      /--kind object --set rec .*--max-chunks 1|--max-chunks 1 .*--set rec/,
+    );
+    const wave = await object('deactivate', [...writeArgs, '--wave', '--set', 'rec']);
+    expect(wave.code, wave.err).toBe(0);
+    expect(wave.ran).toContain('--set rec');
+    const verify = await object('verify', ['--scratch', sc(), '--set', 'rec']);
+    expect(verify.code, verify.err).toBe(0);
+    expect(verify.ran).toContain('--set rec');
+    const c1 = await object('plan', ['--set', 'c1']);
+    expect(c1.code, c1.err).toBe(0);
+    for (const [args, text] of [
+      [['plan', '--kind', 'object', '--set', 'w1a'], /--set must be c1 or rec with --kind object/],
+      [['plan', '--kind', 'surface', '--set', 'rec'], /--set must be w1a or w1b/],
+      [['plan', '--kind', 'bulk', '--set', 'rec'], /--set belongs to --kind surface or object/],
+    ] as [string[], RegExp][]) {
+      const r = await wrapper(args);
+      expect(r.code, args.join(' ')).toBe(1);
+      expect(r.err).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+  });
+
   it('apply needs the api RUNNING on this image, as the bulk kind', async () => {
     const r = await object('apply', writeArgs, { STUB_API_ID: '' });
     expect(r.code).toBe(1);
@@ -1314,5 +1344,367 @@ describe('--kind slug-refold (CV2-17)', () => {
       expect(r.err, args.join(' ')).toMatch(text);
       expect(r.ran).toBe('');
     }
+  });
+});
+
+describe('--delta openings (CV2-16g1a)', () => {
+  const sc = () => join(root, 'scratch');
+  const BATCH = '33333333-3333-3333-3333-333333333333';
+  const delta = (mode: string, extra: string[] = [], env: Record<string, string> = {}) =>
+    wrapper([mode, '--delta', 'openings', ...extra], env);
+  const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
+
+  it('passes the scratch directory to the importer as --delta-dir, never as --scratch, and keeps the live profile', async () => {
+    const plan = await delta('plan', ['--scratch', sc()]);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/importer plan --profile live --delta-dir \/scratch --delta openings/);
+    expect(plan.ran).not.toContain('--scratch /scratch');
+    expect(plan.ran).toContain(`-v ${realpathSync(sc())}:/scratch:ro`);
+    expect(plan.ran).not.toContain(':/scratch/out:rw');
+    const report = await delta('report', ['--scratch', sc()]);
+    expect(report.code, report.err).toBe(0);
+  });
+
+  it('verify runs offline (no network) and passes --freeze through', async () => {
+    const r = await delta('verify', ['--scratch', sc(), '--freeze']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.ran).toMatch(/OFFLINE: .*--network none/);
+    expect(r.ran).toContain('--delta openings');
+    expect(r.ran).toContain('--freeze');
+  });
+
+  it('apply: the canary (--hidden --only) and the rest (--hidden --after-canary) pass through; the api image must match', async () => {
+    const canary = await delta('apply', [
+      '--scratch',
+      sc(),
+      ...writeArgs,
+      '--hidden',
+      '--only',
+      'kapi-duz-mese-86',
+    ]);
+    expect(canary.code, canary.err).toBe(0);
+    expect(canary.ran).toContain('--hidden');
+    expect(canary.ran).toContain('--only kapi-duz-mese-86');
+    const rest = await delta('apply', [
+      '--scratch',
+      sc(),
+      ...writeArgs,
+      '--hidden',
+      '--after-canary',
+      BATCH,
+    ]);
+    expect(rest.code, rest.err).toBe(0);
+    expect(rest.ran).toContain(`--after-canary ${BATCH}`);
+    const other = await delta(
+      'apply',
+      ['--scratch', sc(), ...writeArgs, '--hidden', '--only', 'kapi-duz-mese-86'],
+      {
+        STUB_SERVING: 'sha256:other',
+      },
+    );
+    expect(other.code).toBe(1);
+    expect(other.err).toMatch(/another image/);
+    expect(other.ran).toBe('');
+  });
+
+  it.each([
+    ['without --hidden (live)', ['--only', 'kapi-duz-mese-86'], /needs --hidden/],
+    ['with neither --only nor --after-canary', ['--hidden'], /exactly one of --only/],
+    [
+      'with a --only that is not the canary',
+      ['--hidden', '--only', 'kapi-duz-mese-76'],
+      /exactly the canary/,
+    ],
+    [
+      'with the canary plus another id',
+      ['--hidden', '--only', 'kapi-duz-mese-86,kapi-duz-mese-76'],
+      /exactly the canary/,
+    ],
+  ])('refuses a live apply %s', async (_name, extra, text) => {
+    const r = await delta('apply', ['--scratch', sc(), ...writeArgs, ...(extra as string[])]);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(text);
+    expect(r.ran).toBe('');
+  });
+
+  it('kill switch and rollback take --batch and no scratch directory', async () => {
+    for (const mode of ['reactivate', 'deactivate', 'rollback']) {
+      const r = await delta(mode, [...writeArgs, '--batch', BATCH]);
+      expect(r.code, `${mode}: ${r.err}`).toBe(0);
+      expect(r.ran).toContain(`--batch ${BATCH}`);
+      expect(r.ran).toContain('--delta openings');
+    }
+    expect((await delta('rollback', writeArgs)).err).toMatch(/needs --batch ID/);
+  });
+
+  it.each([
+    [
+      'another delta',
+      ['plan', '--delta', 'windows', '--scratch', '__S__'],
+      /only accepts 'openings'/,
+    ],
+    [
+      'another kind',
+      ['plan', '--delta', 'openings', '--kind', 'bulk', '--scratch', '__S__'],
+      /seed kind's/,
+    ],
+    ['plan without the delta directory', ['plan', '--delta', 'openings'], /needs --scratch/],
+    [
+      '--hidden outside apply',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--hidden'],
+      /belong to apply --delta openings/,
+    ],
+    [
+      '--only outside apply',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--only', 'a'],
+      /belong to apply --delta openings/,
+    ],
+    [
+      'a malformed --only',
+      [
+        'apply',
+        '--delta',
+        'openings',
+        '--scratch',
+        '__S__',
+        '--only',
+        'a b',
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /comma-separated list of model ids/,
+    ],
+    [
+      '--only with --after-canary',
+      [
+        'apply',
+        '--delta',
+        'openings',
+        '--scratch',
+        '__S__',
+        '--only',
+        'a',
+        '--after-canary',
+        BATCH,
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /two applies, never one/,
+    ],
+    [
+      '--freeze outside verify',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--freeze'],
+      /--freeze belongs to verify/,
+    ],
+    [
+      '--hidden without the delta',
+      [
+        'apply',
+        '--kind',
+        'seed',
+        '--scratch',
+        '__S__',
+        '--hidden',
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /belong to --delta openings/,
+    ],
+    [
+      '--wave',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--wave'],
+      /takes no --metadata, --wave/,
+    ],
+    [
+      'upload needs the digest ack',
+      ['stage', '--delta', 'openings', '--scratch', '__S__'],
+      /works with verify, plan/,
+    ],
+  ])('refuses %s', async (_name, args, text) => {
+    const r = await wrapper((args as string[]).map((a) => (a === '__S__' ? sc() : a)));
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(text);
+    expect(r.ran).toBe('');
+  });
+
+  describe('--set g1a|g2a|g3a (CV2-16g3a, CV2-16g2a)', () => {
+    const G3A_CANARY = 'perde-santuk-tul-ekru-200';
+    it('passes --set through every delta mode; the default (no --set) stays g1a', async () => {
+      for (const mode of ['plan', 'report']) {
+        const r = await delta(mode, ['--scratch', sc(), '--set', 'g3a']);
+        expect(r.code, r.err).toBe(0);
+        expect(r.ran).toContain('--set g3a');
+        expect(r.ran).toContain('--delta openings');
+      }
+      const v = await delta('verify', ['--scratch', sc(), '--set', 'g1a']);
+      expect(v.code, v.err).toBe(0);
+      expect(v.ran).toContain('--set g1a');
+      const plain = await delta('plan', ['--scratch', sc()]);
+      expect(plain.ran).not.toContain('--set');
+      for (const mode of ['reactivate', 'deactivate', 'rollback']) {
+        const r = await delta(mode, [...writeArgs, '--batch', BATCH, '--set', 'g3a']);
+        expect(r.code, `${mode}: ${r.err}`).toBe(0);
+        expect(r.ran).toContain('--set g3a');
+      }
+    });
+    it('the g3a canary shape passes; the g1a canary is refused for g3a and the reverse', async () => {
+      const ok = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--hidden',
+        '--only',
+        G3A_CANARY,
+      ]);
+      expect(ok.code, ok.err).toBe(0);
+      expect(ok.ran).toContain(`--only ${G3A_CANARY}`);
+      expect(ok.ran).toContain('--set g3a');
+      const rest = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--hidden',
+        '--after-canary',
+        BATCH,
+      ]);
+      expect(rest.code, rest.err).toBe(0);
+      for (const [set, only, text] of [
+        ['g3a', 'kapi-duz-mese-86', /exactly the canary perde-santuk-tul-ekru-200/],
+        ['g3a', 'perde-santuk-tul-ekru-140', /exactly the canary perde-santuk-tul-ekru-200/],
+        ['g1a', G3A_CANARY, /exactly the canary kapi-duz-mese-86/],
+      ] as const) {
+        const r = await delta('apply', [
+          '--scratch',
+          sc(),
+          ...writeArgs,
+          '--set',
+          set,
+          '--hidden',
+          '--only',
+          only,
+        ]);
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(text);
+        expect(r.ran).toBe('');
+      }
+      const noHidden = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--only',
+        G3A_CANARY,
+      ]);
+      expect(noHidden.err).toMatch(/needs --hidden/);
+    });
+    it('the g2a canary shape passes; the g1a and g3a canaries and another g2a size are refused for g2a', async () => {
+      const G2A_CANARY = 'pencere-vasistas-beyaz-90x120';
+      const ok = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g2a',
+        '--hidden',
+        '--only',
+        G2A_CANARY,
+      ]);
+      expect(ok.code, ok.err).toBe(0);
+      expect(ok.ran).toContain(`--only ${G2A_CANARY}`);
+      expect(ok.ran).toContain('--set g2a');
+      const rest = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g2a',
+        '--hidden',
+        '--after-canary',
+        BATCH,
+      ]);
+      expect(rest.code, rest.err).toBe(0);
+      for (const [set, only, text] of [
+        ['g2a', 'kapi-duz-mese-86', /exactly the canary pencere-vasistas-beyaz-90x120/],
+        ['g2a', G3A_CANARY, /exactly the canary pencere-vasistas-beyaz-90x120/],
+        [
+          'g2a',
+          'pencere-vasistas-beyaz-60x120',
+          /exactly the canary pencere-vasistas-beyaz-90x120/,
+        ],
+        ['g1a', G2A_CANARY, /exactly the canary kapi-duz-mese-86/],
+        ['g3a', G2A_CANARY, /exactly the canary perde-santuk-tul-ekru-200/],
+      ] as const) {
+        const r = await delta('apply', [
+          '--scratch',
+          sc(),
+          ...writeArgs,
+          '--set',
+          set,
+          '--hidden',
+          '--only',
+          only,
+        ]);
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(text);
+        expect(r.ran).toBe('');
+      }
+      const noHidden = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g2a',
+        '--only',
+        G2A_CANARY,
+      ]);
+      expect(noHidden.err).toMatch(/needs --hidden/);
+      for (const mode of ['plan', 'report', 'verify']) {
+        const r = await delta(mode, ['--scratch', sc(), '--set', 'g2a']);
+        expect(r.code, r.err).toBe(0);
+        expect(r.ran).toContain('--set g2a');
+      }
+    });
+    it('refuses an unknown set and --set outside --delta openings or surface/object', async () => {
+      const unknown = await delta('plan', ['--scratch', sc(), '--set', 'g4']);
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toMatch(/--set must be g1a, g2a or g3a/);
+      const seed = await wrapper(['plan', '--kind', 'seed', '--scratch', sc(), '--set', 'g3a']);
+      expect(seed.code).toBe(1);
+      expect(seed.err).toMatch(/--set belongs to --kind surface or object, or --delta openings/);
+    });
+  });
+
+  it('the rehearsal accepts the delta for its fixed modes only, and plain seed stays refused', async () => {
+    mkdirSync(join(root, '.config', 'renoda'), { recursive: true });
+    chmodSync(join(root, '.config', 'renoda'), 0o700);
+    const upload = await delta('upload', [
+      '--rehearsal',
+      '--scratch',
+      sc(),
+      '--upload-plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+    ]);
+    expect(upload.code).toBe(1);
+    expect(upload.err).toMatch(/--rehearsal works with plan, report/);
+    const seed = await wrapper(['plan', '--kind', 'seed', '--rehearsal', '--scratch', sc()]);
+    expect(seed.code).toBe(1);
+    expect(seed.err).toMatch(/or --delta openings, only/);
   });
 });

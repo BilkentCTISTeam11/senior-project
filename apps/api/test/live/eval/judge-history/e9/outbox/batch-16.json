@@ -1,0 +1,15 @@
+{"batch":"batch-16","scores":[
+{"id":"jb2b1d05e","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Açık meşe zemin, beyaz duvar; koyu ceviz/gri istenmişti. Berjerler TV'ye bakmıyor, kanepe yok."},
+{"id":"j3bf6fddc","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm parçalar var; kanepe pencerenin önüne gelmiş, TV karşıda."},
+{"id":"j9decab25","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Mutfak ekipmanı yok, sadece masa ve 5 sandalye; sandalyeler dağınık, masa kapıya yakın."},
+{"id":"j17213153","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Klasik oturma grubu düzgün ama TV uzakta; 25+ parçadan yalnızca ~10 yerleşmiş."},
+{"id":"jb218fdff","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Temel parçalar var, perde pencerede; çalışma koltuğu masanın yanında, kitaplık seçilmemiş."},
+{"id":"j7a26085b","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Boş oda: sadece sehpa, avize ve perde. Koltuk ve bitki yok, sehpa tek başına."},
+{"id":"j9eedcd1a","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Küçük oturma grubu tutarlı; modüler kanepe yok, kitaplık tam köşede değil."},
+{"id":"j17a89247","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Japandi uyumlu ama kanepe TV'ye arkası dönük, lambader ortada; piyano görünmüyor."},
+{"id":"jd8674f52","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Bordo duvar, kömür tavan, loş ışık; sakin açık ton istenmişti. TV ve sehpa yok."},
+{"id":"j37c780f7","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masasız koltuk ve duvar rafı; masa ve lamba sığmamış, çalışma alanı işlevsiz."},
+{"id":"j8f1f6ee9","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masalar ve koltuklar ayrı kümelerde; 40+ parçadan az sayıda yerleşmiş."},
+{"id":"j8b54d2fa","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Sadece koltuk ve raf; masa ve lamba yok, çalışma alanı kullanılamaz."},
+{"id":"j6dadf8c5","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Akvaryum ve şömine yok, açıklama da yok; parke zemin, mermer değil. Avize sehpayla üst üste."}
+]}

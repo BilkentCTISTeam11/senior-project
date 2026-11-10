@@ -58,7 +58,7 @@ export class RuleDto {
   @IsBoolean()
   acceptsRecessed?: boolean;
 
-  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.' })
   @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
   @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsNumber({ allowNaN: false, allowInfinity: false })

@@ -5,16 +5,19 @@ import { useNavigate } from 'react-router';
 
 interface Props {
   title: string;
+  subtitle?: string;
+  subtitleLive?: boolean;
   back?: boolean | string;
+  backLabel?: string;
   actions?: ReactNode;
 }
 
 /** Figma symbol "AppBar": 56px bar with back chevron + title (screens 26, 15, 27…). */
-export function PageHeader({ title, back, actions }: Props) {
+export function PageHeader({ title, subtitle, subtitleLive, back, backLabel, actions }: Props) {
   const navigate = useNavigate();
   const { t } = useTranslation();
   return (
-    <div className="mb-4 flex h-12 items-center gap-2">
+    <div className="mb-4 flex min-h-12 items-center gap-2">
       {back && (
         <button
           type="button"
@@ -25,12 +28,25 @@ export function PageHeader({ title, back, actions }: Props) {
             else navigate(typeof back === 'string' ? back : '/', { replace: true });
           }}
           aria-label={t('common.back')}
-          className="-ml-2 flex size-10 items-center justify-center rounded-full hover:bg-ink-100"
+          className={`-ml-2 flex h-10 items-center justify-center rounded-full hover:bg-ink-100 ${backLabel ? 'gap-1 px-2' : 'w-10'}`}
         >
           <ChevronLeft className="size-5" />
+          {backLabel && <span className="text-sm font-medium">{backLabel}</span>}
         </button>
       )}
-      <h1 className="flex-1 text-lg font-semibold tracking-tight">{title}</h1>
+      <div className="min-w-0 flex-1">
+        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+        {subtitle && (
+          <p
+            className="text-sm text-ink-500"
+            role={subtitleLive ? 'status' : undefined}
+            aria-live={subtitleLive ? 'polite' : undefined}
+            aria-atomic={subtitleLive ? 'true' : undefined}
+          >
+            {subtitle}
+          </p>
+        )}
+      </div>
       {actions}
     </div>
   );

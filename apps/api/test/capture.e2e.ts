@@ -293,7 +293,23 @@ describe('normalized room capture', () => {
       .toEqual([expect.objectContaining({ textVersion: 3, withdrawnAt: null })]);
   });
   it('checks DTO then entitlement then consent, before quota and geometry', async () => {
+    // user_free includes capture since the 2026-10-29 plan change, so the entitlement case uses its own plan.
     const free = await registerUser(t);
+    const freeId = (await t.prisma.user.findUniqueOrThrow({ where: { email: free.email } })).id;
+    const noCapture = await t.prisma.planDefinition.create({
+      data: {
+        code: `no-capture-${freeId}`,
+        name: 'No capture',
+        audience: 'END_USER',
+        period: 'MONTHLY',
+        price: 1,
+        captureEnabled: false,
+      },
+    });
+    await t.prisma.userSubscription.updateMany({
+      where: { userId: freeId },
+      data: { planId: noCapture.id },
+    });
     expect(
       (await capture(free.accessToken, { ...input(), ceilingHeight: 7 }).expect(400)).body.code,
     ).toBe('VALIDATION_FAILED');

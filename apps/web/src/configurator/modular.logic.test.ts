@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+import { chainOrder } from '@keyif/scene-engine';
+import { COMPOSE_PARAM_MAX, encodeComposeDraft } from '@keyif/scene-schema';
+import { mappingRow, payload, SYSTEM_ID, view } from './modular.fixtures';
+import {
+  buildConfiguratorData,
+  candidatesAt,
+  chainEnds,
+  composeParamOf,
+  counterIds,
+  dimensionsOf,
+  draftIssues,
+  initialDraft,
+  memberViews,
+  placeProductId,
+  priceOf,
+  restoreDraft,
+  type ConfiguratorData,
+} from './modular.logic';
+
+const data = (extra = {}): ConfiguratorData => buildConfiguratorData(view(extra))!;
+const draftOf = (d: ConfiguratorData, from?: string) => initialDraft(d, counterIds(), from)!;
+
+describe('buildConfiguratorData', () => {
+  it('builds the catalogue of one system and its current revision', () => {
+    const d = data();
+    expect(d.catalog.get(SYSTEM_ID)?.revisions.get(1)).toBe(d.rev);
+    expect(d.mapping.size).toBe(10);
+  });
+
+  it('is null for a payload that does not parse or has no preset', () => {
+    expect(buildConfiguratorData(view({ payload: { nope: true } }))).toBeNull();
+    expect(buildConfiguratorData(view({ payload: payload({ presets: [] }) }))).toBeNull();
+  });
+
+  it('leaves out rows whose variant is unavailable', () => {
+    const rows = view().mapping.map((r) =>
+      r.moduleKey === 'armless-chair' && r.finishKey === 'dove' ? { ...r, variant: { id: 'v1', name: 'Büyük', priceDelta: 0, available: false } } : r,
+    );
+    expect(data({ mapping: rows }).mapping.has('armless-chair|dove')).toBe(false);
+  });
+});
+
+describe('priceOf', () => {
+  it('sums price + variant.priceDelta per member, each rounded to 2 decimals (summarizeCost)', () => {
+    const rows = view().mapping.map((r) =>
+      r.moduleKey === 'armless-chair' && r.finishKey === 'dove' ? { ...r, product: { ...r.product, price: 999.999 }, variant: { id: 'v1', name: 'Büyük', priceDelta: 150.004, available: true } } : r,
+    );
+    const d = data({ mapping: rows });
+    // 1000 + 1150 (999.999 + 150.004 = 1150.003 -> 1150) + 1000
+    expect(priceOf(draftOf(d), d)).toEqual({ total: 3150, unpriced: 0 });
+  });
+});
+
+describe('initialDraft', () => {
+  it('opens the first preset in the first finish', () => {
+    const d = data();
+    expect(chainOrder(draftOf(d)).map((m) => m.moduleKey)).toEqual(['laf-loveseat', 'armless-chair', 'raf-loveseat']);
+  });
+
+  it('?from= picks the first preset with that product’s module, in the finish it is mapped in', () => {
+    const d = data();
+    const comp = draftOf(d, 'p-corner-stone');
+    expect(chainOrder(comp).map((m) => m.moduleKey)).toContain('corner');
+    expect(comp.finishKey).toBe('stone');
+  });
+});
+
+describe('candidatesAt', () => {
+  it('offers only modules that fit, and nothing at an arm end', () => {
+    const d = data();
+    const comp = draftOf(d, undefined);
+    // Straight loveseat–chair–loveseat is closed at both arms.
+    expect(candidatesAt(comp, d, chainEnds(comp, d.rev).end)).toEqual([]);
+    expect(candidatesAt(comp, d, chainEnds(comp, d.rev).start!)).toEqual([]);
+  });
+
+  it('lists the fitting modules after the arm is removed, disabling those without a mapping or over the cap', () => {
+    const d = data();
+    const comp = draftOf(d);
+    const arm = comp.modules[2]!.itemId;
+    const open = { ...comp, modules: comp.modules.filter((m) => m.itemId !== arm) };
+    const keys = candidatesAt(open, d, chainEnds(open, d.rev).end).map((c) => c.moduleKey);
+    expect(keys).toEqual(expect.arrayContaining(['armless-chair', 'raf-loveseat', 'corner']));
+    expect(keys).not.toContain('laf-loveseat');
+  });
+
+  it('lists every module disabled with max-modules at the cap', () => {
+    const d = data({ payload: payload({ rules: { maxModules: 3, openEnd: 'WARN' } }) });
+    const comp = draftOf(d);
+    const candidates = candidatesAt(comp, d, chainEnds(comp, d.rev).end);
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every((c) => c.disabled === 'max-modules')).toBe(true);
+  });
+});
+
+describe('draftIssues and memberViews', () => {
+  it('a closed preset has no issues and lays out', () => {
+    const d = data();
+    const comp = draftOf(d);
+    expect(draftIssues(comp, d)).toEqual([]);
+    expect(memberViews(comp, d).members).toHaveLength(3);
+    expect(dimensionsOf(comp, d)!.width).toBeGreaterThan(3);
+  });
+
+  it('an open end is a WARNING under rules.openEnd WARN', () => {
+    const d = data();
+    const comp = draftOf(d);
+    const open = { ...comp, modules: comp.modules.slice(0, 2) };
+    const issues = draftIssues(open, d);
+    expect(issues.map((i) => [i.code, i.severity])).toEqual([['COMPOSITION_OPEN_END', 'WARNING']]);
+  });
+
+  it('prefers the mobile derivative', () => {
+    const d = data();
+    expect(memberViews(draftOf(d), d).members[0]!.glbUrl).toBe('/laf-loveseat-dove-m.glb');
+  });
+});
+
+describe('compose round-trip and rebuild', () => {
+  it('encodes a draft and restores the same chain and finishes', () => {
+    const d = data();
+    const comp = draftOf(d);
+    const raw = composeParamOf(comp, d)!;
+    expect(raw).not.toBeNull();
+    expect(raw.length).toBeLessThan(COMPOSE_PARAM_MAX);
+    const restored = restoreDraft(d, raw, counterIds('r'));
+    expect(restored).toMatchObject({ ok: true, dropped: 0 });
+    if (restored.ok) expect(chainOrder(restored.comp).map((m) => m.moduleKey)).toEqual(chainOrder(comp).map((m) => m.moduleKey));
+  });
+
+  it('drops a module the revision no longer has, with a count', () => {
+    const d = data();
+    const raw = encodeComposeDraft({ s: SYSTEM_ID, r: 7, f: 'dove', m: [['laf-loveseat'], ['gone'], ['armless-chair'], ['raf-loveseat']] });
+    const restored = restoreDraft(d, raw, counterIds());
+    expect(restored).toMatchObject({ ok: true, dropped: 1 });
+  });
+
+  it('refuses another system, a too-long, a malformed and a schema-invalid parameter', () => {
+    const d = data();
+    expect(restoreDraft(d, encodeComposeDraft({ s: '11111111-1111-4111-8111-111111111111', r: 1, f: 'dove', m: [['laf-loveseat']] }), counterIds())).toEqual({ ok: false, reason: 'compose-system' });
+    expect(restoreDraft(d, 'a'.repeat(COMPOSE_PARAM_MAX + 1), counterIds())).toEqual({ ok: false, reason: 'compose-too-long' });
+    expect(restoreDraft(d, '***', counterIds())).toEqual({ ok: false, reason: 'compose-encoding' });
+    expect(restoreDraft(d, btoa('{"s":100}'), counterIds())).toEqual({ ok: false, reason: 'compose-schema' });
+  });
+
+  it('a broken chain has no compose parameter (placing is disabled)', () => {
+    const d = data();
+    const comp = draftOf(d);
+    const broken = { ...comp, modules: comp.modules.map(({ attach: _attach, ...m }) => m) };
+    expect(composeParamOf(broken, d)).toBeNull();
+  });
+
+  it('placeProductId is the first module’s mapped product', () => {
+    const d = data();
+    expect(placeProductId(draftOf(d), d)).toBe('p-laf-loveseat-dove');
+    expect(mappingRow('a', 'b').product.id).toBe('p-a-b');
+  });
+});

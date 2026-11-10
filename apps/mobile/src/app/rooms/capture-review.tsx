@@ -23,13 +23,14 @@ import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
+import { newRoomEditorSearch } from '../../editor/bridge';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 
 export default function CaptureReview() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
   const { t } = useTranslation();
   const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
@@ -47,7 +48,7 @@ export default function CaptureReview() {
   useEffect(() => { if (openingSummary) announceError(openingSummary); }, [openingSummary]);
   const level = useMemo(() => input ? deriveLevel(input, meta, levelState) : null, [input, meta, levelState]);
   const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
-  if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
+  if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place, compose)}`} />;
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
     && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
@@ -78,7 +79,7 @@ export default function CaptureReview() {
       const designId = await saveCapture();
       if (designId) {
         discardCapture();
-        router.replace(`/editor/${designId}${placementSearch(place)}`);
+        router.replace(`/editor/${designId}${newRoomEditorSearch(place, compose)}`);
       }
     } catch (error) {
       const reason = captureErrorRoute(error);
@@ -87,7 +88,7 @@ export default function CaptureReview() {
         && typeof error.details.requiredVersion === 'number' && error.details.requiredVersion <= CAPTURE_CONSENT_TEXT_VERSION)) {
         useCaptureStore.setState({ consent: false });
         await queryClient.invalidateQueries({ queryKey: ['me'], refetchType: 'all' });
-        router.replace(`/rooms/capture${placementSearch(place)}`);
+        router.replace(`/rooms/capture${placementSearch(place, compose)}`);
       } else if (reason === 'outdated') {
         if (error instanceof ApiError && error.details && typeof error.details === 'object'
           && 'requiredVersion' in error.details && typeof error.details.requiredVersion === 'number'
@@ -238,7 +239,7 @@ export default function CaptureReview() {
           disabled={saving || colorStripPending}
           onPress={() => {
             discardCapture();
-            router.replace(`/rooms/capture${placementSearch(place)}`);
+            router.replace(`/rooms/capture${placementSearch(place, compose)}`);
           }}
         >
           {t('capture.again')}

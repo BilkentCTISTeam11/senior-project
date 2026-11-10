@@ -1,0 +1,15 @@
+{"batch":"batch-08","scores":[
+{"id":"jd1623cd7","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yatak yok; sadece iki komodin, sandalye ve perde var, oda yatak odasına benzemiyor."},
+{"id":"j69ff10ad","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Masalar düzenli ve kapılar açık; çıktı kesik, sahne ve DJ masası görünmüyor."},
+{"id":"j5c287b42","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"25 kalemden ~10 yerleşmiş; oturma grubu TV'den uzak ve bakmıyor, masa sandalyesiz görünüyor."},
+{"id":"j6ebdaa2a","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","FLOATING_ITEM"],"comment":"Duvarlar beyaz (gri istendi); sandalyeler TV ünitesine bitişik, berjerler kapı yanında, sehpa havada."},
+{"id":"j5411f4ea","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Sadece ayakkabılık ve aplik var; konsol, ayna, spot yok; aplik dolapla aynı noktada."},
+{"id":"jd26c62a4","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ekipmanı hiç yok, sadece pahalı masa (49000), 2 tabure ve avize var."},
+{"id":"j32e9453c","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda yalnız plafonyer var; klozet, duş, dolap, makine hiç yok."},
+{"id":"j43ad3767","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED","ODD_PRICE_BALANCE"],"comment":"Başlık yataktan ayrık, komodinler başucunda değil, biri gardırop önünde; halı yatak kadar pahalı."},
+{"id":"jb8dba3a4","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon; kanepe-halı-sehpa-TV ilişkisi mantıklı, kanepe pencereye yakın."},
+{"id":"j8cbbdf94","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Ucuz ve düzenli: kanepe-sehpa-TV karşılıklı, lambader köşede; halı bütçe nedeniyle yok."},
+{"id":"j7c9f2598","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","CRAMPED"],"comment":"Açık meşe zemin ve beyaz duvar (koyu ceviz/gri istendi); sehpa batı kapısının önünde, sandalyeler TV'ye yakın."},
+{"id":"jae1aa058","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo duvar, antrasit tavan, loş ışık: 'açık tonlar' ters. 3 lambader pencere önünde, TV yok."},
+{"id":"j7bd5bfcd","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenen kanepe, sehpa, halı düzgün gruplanmış; sade ama sorunsuz, sehpa biraz pahalı."}
+]}

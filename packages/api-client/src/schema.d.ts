@@ -796,6 +796,26 @@ export interface paths {
         patch: operations["AdminModularSystemsController_update_v1"];
         trace?: never;
     };
+    "/api/v1/admin/modular-systems/{id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page
+         * @description Vendor and category come from the system. `q` is a case-insensitive name search.
+         */
+        get: operations["AdminModularSystemsController_candidates_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modular-systems/{id}/mapping": {
         parameters: {
             query?: never;
@@ -824,6 +844,23 @@ export interface paths {
         put?: never;
         /** Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token */
         post: operations["AdminModularSystemsController_createRevision_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}/revisions/{rev}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One revision of a system in any status (read-only, the admin history) */
+        get: operations["AdminModularSystemsController_revision_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2473,6 +2510,57 @@ export interface paths {
         patch: operations["DesignsController_rename_v1"];
         trace?: never;
     };
+    "/api/v1/designs/{id}/ai/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the user accepted a proposal (AI_ACCEPT, once per proposal) */
+        post: operations["AiProposeController_accept_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Code-only "başka öner" for one slot of a stored proposal: product ids and prices, no model call, no allowance */
+        post: operations["AiProposeController_alternativesFor_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose a scene for this design (never saved). Allow clients at least 75 s. */
+        post: operations["AiProposeController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/check": {
         parameters: {
             query?: never;
@@ -2519,6 +2607,43 @@ export interface paths {
         put?: never;
         /** Duplicate (quota enforced) */
         post: operations["DesignsController_duplicate_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/modular-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The modular systems this design's stored scene needs, as the save validates them (flag on only)
+         * @description Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.
+         */
+        get: operations["DesignsController_modularCatalogue_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/opening-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all */
+        post: operations["DesignsController_applyOpeningProduct_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2775,6 +2900,23 @@ export interface paths {
         };
         /** Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02) */
         get: operations["VendorsPublicController_locations_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/by-id/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read */
+        get: operations["ModularSystemsController_byId_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3058,6 +3200,23 @@ export interface paths {
         get: operations["RoomsController_list_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/ai/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn a free-text description into a room draft (the body of POST /rooms/rect or /rooms/polygon). Nothing is saved. */
+        post: operations["RoomDraftController_draft_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4552,6 +4711,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcceptDto: {
+            /** @description What the user actually applied; absent = the proposal-level counts. */
+            applied?: components["schemas"]["AppliedDto"];
+            requestKey: string;
+        };
         AcceptVendorInviteDto: {
             password: string;
             token: string;
@@ -4587,6 +4751,18 @@ export interface components {
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
         };
+        AlternativesDto: {
+            /** @description Product ids already shown; never returned again. */
+            exclude?: string[];
+            /** @description 1..4, default 3 */
+            limit?: number;
+            /** @description TRY per-unit price cap (object and opening slots). */
+            maxUnitPrice?: number;
+            /** @description The key of a stored proposal of this user for this design. */
+            requestKey: string;
+            /** @description A slot of that proposal; pinned slots (p1, p2...) are refused. */
+            slotId: string;
+        };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
@@ -4605,6 +4781,32 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        AppliedDto: {
+            /** @description Items the user kept when applying the proposal (0..200). */
+            itemCount: number;
+            /** @description AI-20a: existing-item suggestions the user approved (0..200). */
+            suggestionsAccepted?: number;
+            /** @description AI-20a: existing-item suggestions the review offered (0..200). */
+            suggestionsOffered?: number;
+            /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
+            totalTry: number;
+        };
+        ApplyOpeningProductDto: {
+            /**
+             * Format: date-time
+             * @description The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.
+             */
+            baseUpdatedAt?: string;
+            /** @description Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written. */
+            baseVersion: number;
+            /** @description A door or window of the design's room (outer or interior wall). */
+            openingId: string;
+            /** @description What the pick changes on the opening; omitted when the product already fits as is. */
+            patch?: components["schemas"]["OpeningProductPatchDto"];
+            /** @description The product to fit; null clears the opening's product (the patch is then ignored). */
+            productId: string | null;
+            variantId?: string;
+        };
         ApproveAssetDto: {
             /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
             expectedUpdatedAt?: string;
@@ -4616,13 +4818,13 @@ export interface components {
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
-            /** @description Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
+            /** @description Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
             recessDepth: number | null;
             /**
-             * @description Authored flange shape; omitted preserves the stored value.
+             * @description Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.
              * @enum {string|null}
              */
-            recessShape?: "RECTANGLE" | null;
+            recessShape?: "RECTANGLE" | "CIRCLE" | null;
         };
         AssetRecessResponse: {
             id: string;
@@ -4649,9 +4851,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
@@ -5335,6 +5537,8 @@ export interface components {
             /** @example Nordic üçlü kanepe */
             name: string;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
+            /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
+            paramSpec?: components["schemas"]["ParamSpecDto"];
             /** @example 18999.9 */
             price: number;
             /** @description Vendor stock code, unique among your products */
@@ -5498,8 +5702,32 @@ export interface components {
         DesignFeaturesResponse: {
             /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
             customFurniture: boolean;
+            /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
+            itemParams: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
+        };
+        DesignModularCatalogueResponse: {
+            systems: components["schemas"]["DesignModularSystemResponse"][];
+            /** @description The ids of the stored scene's products the reader may see (what a save validates against). */
+            visibleProductIds: string[];
+        };
+        DesignModularSystemResponse: {
+            currentRev: number;
+            id: string;
+            /** @description The public mapping fields only; publicly visible products only. */
+            mapping: components["schemas"]["ModularPublicMappingResponse"][];
+            /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
+            revisions: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * @description A system that is not ACTIVE reports its published revision as `currentRev`.
+             * @enum {string}
+             */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
         DesignResponse: {
             /** Format: date-time */
@@ -5933,6 +6161,15 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ModularAdminRevisionResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            rev: number;
+        };
         ModularBoundsMemberResponse: {
             cx: number;
             cz: number;
@@ -5950,6 +6187,34 @@ export interface components {
         ModularBoundsResponse: {
             members: components["schemas"]["ModularBoundsMemberResponse"][];
             rect: components["schemas"]["ModularBoundsRectResponse"];
+        };
+        ModularCandidateMappedAtResponse: {
+            finishKey: string;
+            moduleKey: string;
+        };
+        ModularCandidatePageResponse: {
+            /** @description By name. */
+            items: components["schemas"]["ModularCandidateResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        ModularCandidateResponse: {
+            /** @description Metres. */
+            depth: number;
+            glbUrl: string | null;
+            id: string;
+            /** @description Present when the product is mapped in this system (the first row, by module and finish). */
+            mappedAt?: components["schemas"]["ModularCandidateMappedAtResponse"];
+            mobileGlbUrl: string | null;
+            name: string;
+            price: number;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            thumbnailUrl: string | null;
+            variants: components["schemas"]["ModularMappingVariantResponse"][];
+            /** @description Metres. */
+            width: number;
         };
         ModularCoverageCellResponse: {
             finishKey: string;
@@ -5974,14 +6239,22 @@ export interface components {
             deletedAt?: string | null;
             /** @description Metres. */
             depth: number;
+            /** @description Current validated asset. */
+            glbUrl: string | null;
             /** @description Metres. */
             height: number;
             id: string;
+            /** @description Current validated asset, mobile derivative. */
+            mobileGlbUrl: string | null;
             name: string;
+            /** @description Product price (admin-only read, also for non-public products). */
+            price: number;
             /** @enum {string} */
             status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
             /** Format: date-time */
             takenDownAt?: string | null;
+            /** @description First product image. */
+            thumbnailUrl: string | null;
             /** @description Metres. */
             width: number;
         };
@@ -6205,6 +6478,8 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             vendorId: string;
+            /** @description The vendor company name. */
+            vendorName: string;
         };
         ModularValidateResponse: {
             /** @description Module × finish of the current payload. */
@@ -6264,18 +6539,138 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        OpeningProductPatchDto: {
+            /** @description metres */
+            height: number;
+            /** @description distance from the wall start, metres */
+            offset: number;
+            /** @description metres */
+            sillHeight: number;
+            /** @enum {string} */
+            swing?: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @description metres */
+            width: number;
+        };
+        OpeningProductResponse: {
+            /** @description The design as a save returns it (new version, validation, cost). */
+            design: components["schemas"]["DesignDetailResponse"];
+            /** @description The room after the patch; `designVersions` lists the other designs it rewrote. */
+            room: components["schemas"]["RoomResponse"];
+        };
+        /**
+         * @description SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only.
+         * @enum {string}
+         */
+        OpeningSlideMode: "SURFACE" | "POCKET" | "IN_FRAME";
         OpeningSpecDto: {
+            /** @description Nominal clear passage height, m (see clearWidth) */
+            clearHeight?: number | null;
+            /** @description Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs */
+            clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
             /** @enum {string} */
             operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+            /** @description Sill the product is meant for, m (DOOR: 0 or null) */
+            sillHeight?: number | null;
+            /** @description SLIDING only: depth of the surface track in front of the wall, m (0..0.30) */
+            slideDepth?: number | null;
+            /**
+             * @description SLIDING only: the side the panel stacks to as drawn
+             * @enum {string|null}
+             */
+            stackHint?: "LEFT" | "RIGHT" | null;
         };
         OpeningSpecResponse: {
+            /** @description Nominal clear passage height, m (see clearWidth) */
+            clearHeight?: number | null;
+            /** @description Nominal clear passage width, m: display and sort only, except for a SURFACE sliding door where it is the hole the leaf overhangs */
+            clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
             /** @enum {string} */
             operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
             productId: string;
+            /** @description Sill the product is meant for, m (DOOR: 0 or null) */
+            sillHeight?: number | null;
+            /** @description SLIDING only: depth of the surface track in front of the wall, m (0..0.30) */
+            slideDepth?: number | null;
+            /** @description SLIDING only: SURFACE (barn on a wall rail; clearWidth/clearHeight are the hole), POCKET (into the wall) or IN_FRAME. Written by the importer only. */
+            slideMode?: components["schemas"]["OpeningSlideMode"] | null;
+            /**
+             * @description SLIDING only: the side the panel stacks to as drawn
+             * @enum {string|null}
+             */
+            stackHint?: "LEFT" | "RIGHT" | null;
+        };
+        ParamAxisDto: {
+            /** @enum {string} */
+            axis: "width" | "depth" | "height";
+            default: number;
+            max: number;
+            min: number;
+            /** @enum {string} */
+            mode: "SCALE" | "REPEAT";
+            step: number;
+        };
+        ParamKitResponse: {
+            capEndLen: number;
+            capStartLen: number;
+            nodes: ("CapStart" | "Middle" | "CapEnd")[];
+            sliceLen: number;
+            /** @description {capStart, middle, capEnd} triangle counts */
+            triangles: Record<string, never>;
+            uniformCrossSection: boolean;
+        };
+        ParamSpecDto: {
+            /** @description Exactly one axis in 16e0. */
+            axes: components["schemas"]["ParamAxisDto"][];
+            /**
+             * @description Fixed part, TRY, at most 2 decimals.
+             * @default 0
+             */
+            basePrice: number;
+            hostKinds?: ("RAIL" | "OPENING" | "WALL")[];
+            /**
+             * @description REPEAT slice cap, at most 128.
+             * @default 64
+             */
+            maxSlices: number;
+            /** @default 0 */
+            minBillable: number;
+            /** @default false */
+            openEnabled: boolean;
+            /**
+             * @default PIECE
+             * @enum {string}
+             */
+            priceUnit: "PIECE" | "METRE" | "M2" | "SLICE";
+        };
+        ParamSpecResponse: {
+            /** @description Exactly one axis in 16e0. */
+            axes: components["schemas"]["ParamAxisDto"][];
+            /**
+             * @description Fixed part, TRY, at most 2 decimals.
+             * @default 0
+             */
+            basePrice: number;
+            hostKinds?: ("RAIL" | "OPENING" | "WALL")[];
+            kit: components["schemas"]["ParamKitResponse"] | null;
+            /**
+             * @description REPEAT slice cap, at most 128.
+             * @default 64
+             */
+            maxSlices: number;
+            /** @default 0 */
+            minBillable: number;
+            /** @default false */
+            openEnabled: boolean;
+            /**
+             * @default PIECE
+             * @enum {string}
+             */
+            priceUnit: "PIECE" | "METRE" | "M2" | "SLICE";
+            revision: number;
         };
         ParametricDto: {
             /**
@@ -6295,7 +6690,11 @@ export interface components {
         PlanLimitsDto: {
             /** @description AI uses per period */
             aiAllowance?: number;
+            /** @description End user: AI proposals a user may start per UTC day (charged or not) */
+            aiDailyAttempts?: number;
             aiEnabled?: boolean;
+            /** @description End user: ceiling on one user's UTC-month AI spend, US cents */
+            aiMonthlyCostCapCents?: number;
             captureEnabled?: boolean;
             designQuota?: Record<string, never> | null;
             /** @description Vendor: live listings; null = unlimited */
@@ -6334,6 +6733,12 @@ export interface components {
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
         };
+        PriceBandDto: {
+            /** @description TRY, hard ceiling for what the AI adds */
+            max: number;
+            /** @description TRY, advisory lower bound */
+            min: number;
+        };
         ProductBatchResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -6363,9 +6768,13 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
+            /** @description CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product). */
+            paramSpec: components["schemas"]["ParamSpecResponse"] | null;
             price: number;
             /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
             priceIndicative: boolean;
@@ -6394,6 +6803,11 @@ export interface components {
             id: string;
             /** @description Visible picker members, this card product included. */
             memberCount: number;
+            /**
+             * @description CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
             priceMax: number;
             priceMin: number;
             /** @description This card product first, then sort order, at most 6. */
@@ -6418,6 +6832,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -6469,9 +6885,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
@@ -6500,6 +6916,8 @@ export interface components {
             averageScore: number;
             carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
+            /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
+            categorySlug: string;
             colours: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
@@ -6517,10 +6935,14 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             materials: string[];
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
+            /** @description CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product). */
+            paramSpec: components["schemas"]["ParamSpecResponse"] | null;
             price: number;
             /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
             priceIndicative: boolean;
@@ -6573,11 +6995,22 @@ export interface components {
             axis: components["schemas"]["FamilyAxis"];
             id: string;
             members: components["schemas"]["FamilyMemberResponse"][];
+            /**
+             * @description CV2-04g: same value as the card family block.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
         };
         ProductImageResponse: {
             height: number | null;
             url: string;
             width: number | null;
+        };
+        ProductModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            slug: string;
+            systemId: string;
         };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];
@@ -6594,6 +7027,31 @@ export interface components {
             companyName: string;
             id: string;
             slug: string;
+        };
+        ProposeDto: {
+            /** @description Consent to move the design's own items; only with mode PLACE_ONLY. */
+            allowMoveManual?: boolean;
+            /** @description Saved-design version the editor scene is based on (as in PUT /designs/:id). */
+            baseVersion: number;
+            /** @description 1..2000 characters after normalisation (raw input up to 8000) */
+            brief: string;
+            /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
+            existingSuggestions?: boolean;
+            /**
+             * @description AI-15: language of the designer notes (the UI language); default tr.
+             * @enum {string}
+             */
+            locale?: "tr" | "en";
+            /** @enum {string} */
+            mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
+            /** @description Products the user chose (OBJECT, non-opening, non-bundle). */
+            pinnedProductIds?: string[];
+            /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */
+            priceBand?: components["schemas"]["PriceBandDto"];
+            /** @description One per click; reused only for a network retry with exactly the same body. */
+            requestKey: string;
+            /** @description The editor's current SceneDocument; absent means the saved scene. */
+            scene?: Record<string, never>;
         };
         ProxyBounds: {
             d: number;
@@ -6813,6 +7271,21 @@ export interface components {
             /** @enum {string} */
             role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
         };
+        RoomDraftDto: {
+            /**
+             * @description Language of the summary and of the model's notes.
+             * @default tr
+             * @enum {string}
+             */
+            locale: "tr" | "en";
+            /** @description 3-2000 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space. */
+            text: string;
+            /**
+             * @description Unit of bare numbers in the text; omitted = the model infers it.
+             * @enum {string}
+             */
+            units?: "m" | "cm";
+        };
         RoomResponse: {
             area: number;
             /** @description GET room detail only; at most 50 items, unconfirmed questions first. */
@@ -6823,6 +7296,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             designCount: number;
+            /** @description PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions. */
+            designVersions?: {
+                id: string;
+                version: number;
+            }[];
             document: {
                 [key: string]: unknown;
             };
@@ -6854,7 +7332,7 @@ export interface components {
              * @enum {string}
              */
             defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
-            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves. */
             defaultRecessDepth?: number | null;
             /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
             expectedUpdatedAt?: string;
@@ -6967,6 +7445,7 @@ export interface components {
             /** @default 2 */
             coats: number;
             coverageM2PerLitre?: number;
+            packM2?: number | null;
             paintCode?: string;
             paintHex?: string;
             /** @enum {string} */
@@ -6974,6 +7453,7 @@ export interface components {
             repeatHeight: number;
             repeatWidth: number;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SurfaceSpecResponse: {
             /** @default 2 */
@@ -6981,6 +7461,7 @@ export interface components {
             colorMapUrl: string | null;
             coverageM2PerLitre?: number | null;
             normalMapUrl: string | null;
+            packM2?: number | null;
             paintCode?: string | null;
             paintHex?: string | null;
             /** @enum {string} */
@@ -6990,6 +7471,7 @@ export interface components {
             repeatWidth: number;
             roughnessMapUrl: string | null;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SuspendDto: {
             /**
@@ -7212,6 +7694,8 @@ export interface components {
             /** @example Nordic üçlü kanepe */
             name?: string;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
+            /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
+            paramSpec?: components["schemas"]["ParamSpecDto"];
             /** @example 18999.9 */
             price?: number;
             /** @description Vendor stock code, unique among your products */
@@ -7359,7 +7843,11 @@ export interface components {
         };
         UserEntitlementsResponse: {
             aiAllowanceRemaining: number;
+            /** @description AI proposals the user may start per UTC day */
+            aiDailyAttempts: number;
             aiEnabled: boolean;
+            /** @description Ceiling on the user's UTC-month AI spend, US cents */
+            aiMonthlyCostCapCents: number;
             captureEnabled: boolean;
             designs: components["schemas"]["QuotaLineResponse"];
             placementsPerDesign: components["schemas"]["QuotaLineResponse"];
@@ -8874,6 +9362,41 @@ export interface operations {
             };
         };
     };
+    AdminModularSystemsController_candidates_v1: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive name search. */
+                q?: string;
+                /** @description Page number (50 products per page, by name). */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularCandidatePageResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminModularSystemsController_putMapping_v1: {
         parameters: {
             query?: never;
@@ -8969,6 +9492,38 @@ export interface operations {
             };
             /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_revision_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Revision number (from 1). */
+                rev: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularAdminRevisionResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11236,7 +11791,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED) is off in this environment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11432,7 +11987,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11484,6 +12039,77 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DesignResponse"];
                 };
+            };
+        };
+    };
+    AiProposeController_accept_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiProposeController_alternativesFor_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlternativesDto"];
+            };
+        };
+        responses: {
+            /** @description AlternativesResponse (see AI-06) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiProposeController_propose_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDto"];
+            };
+        };
+        responses: {
+            /** @description ProposalResponse (see AI-04) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11540,7 +12166,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11626,6 +12252,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DesignResponse"];
+                };
+            };
+        };
+    };
+    DesignsController_modularCatalogue_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesignModularCatalogueResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, or not your design) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    DesignsController_applyOpeningProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyOpeningProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningProductResponse"];
+                };
+            };
+            /** @description OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -12092,6 +12800,36 @@ export interface operations {
             };
         };
     };
+    ModularSystemsController_byId_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularPublicViewResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, unknown or not ACTIVE) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ModularSystemsController_byProduct_v1: {
         parameters: {
             query?: never;
@@ -12272,6 +13010,8 @@ export interface operations {
     ProductsController_batch_v1: {
         parameters: {
             query?: {
+                /** @description CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off). */
+                placement?: "new" | "saved";
                 /** @description Comma-separated product ids (max 100), given once */
                 ids?: unknown;
             };
@@ -12627,6 +13367,28 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoomResponse"][];
                 };
+            };
+        };
+    };
+    RoomDraftController_draft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoomDraftDto"];
+            };
+        };
+        responses: {
+            /** @description RoomDraftResponse (see AI-05) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

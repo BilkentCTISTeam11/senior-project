@@ -22,6 +22,7 @@ import {
 } from './geometry';
 import { wallsOf } from './polygon';
 import { previousAnchorsOf } from './anchors';
+import { CURTAIN_RAIL_STANDOFF, curtainOnRail, railForWindow } from './curtainRails';
 import { changedCompositions, compositionIssues, modularBaselineOf, modularMappingKey, type ModularCatalog } from './compositions';
 import {
   bagley,
@@ -840,6 +841,53 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(sconceResult.issues).toContainEqual(
       expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
     );
+  });
+
+  describe('AI-07 E6c: a curtain on a rail is checked against the rail standoff', () => {
+    const wall = wallsOf(room.floorPolygon)[2]!;
+    const window = room.openings.find((o) => o.id === 'win')!;
+    const rail = railForWindow(window, wall, room, 'rail-win');
+    const along = window.offset + window.width / 2;
+    const hung = (productId: string, standoff?: number) => {
+      const p = curtainOnRail(rail, wall, along, products.get(productId)?.height ?? 2.3);
+      const z = standoff === undefined ? p.z : 3 - standoff; // wall 2 is the line z = 3
+      return item(`c-${productId}`, productId, p.x, z, { anchor: 'WALL', wallIndex: 2, position: { x: p.x, y: p.y, z } });
+    };
+    const codes = (doc: SceneDocument, dims = products) =>
+      validateScene(room, doc, dims, { skipWalkway: true }).issues.map((i) => i.code);
+
+    it('a curtain placed by curtainOnRail raises no WALL_ITEM_DETACHED', () => {
+      const issues = codes({ ...scene([hung('curtain')]), curtainRails: [rail] });
+      expect(issues).not.toContain('WALL_ITEM_DETACHED');
+      expect(issues).not.toContain('WALL_PENETRATION');
+      expect(issues).not.toContain('CURTAIN_NOT_ON_RAIL');
+    });
+
+    it('a curtain on a rail 0.4 m from the wall still warns WALL_ITEM_DETACHED', () => {
+      expect(codes({ ...scene([hung('curtain', 0.4)]), curtainRails: [rail] })).toContain('WALL_ITEM_DETACHED');
+    });
+
+    it('a curtain whose back would cross the wall raises WALL_PENETRATION', () => {
+      const deep = new Map(products);
+      deep.set('deep', { ...products.get('curtain')!, productId: 'deep', depth: 0.6 });
+      const issues = codes({ ...scene([hung('deep')]), curtainRails: [rail] }, deep);
+      expect(CURTAIN_RAIL_STANDOFF - 0.3).toBeLessThan(-0.05);
+      expect(issues).toContain('WALL_PENETRATION');
+    });
+
+    it('the same curtain without a rail still raises CURTAIN_NOT_ON_RAIL and the old detach rule', () => {
+      const issues = codes(scene([hung('curtain')]));
+      expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
+      expect(issues).toContain('WALL_ITEM_DETACHED');
+    });
+
+    it('a non-curtain wall item 0.3 m off the wall still warns', () => {
+      const sconce = item('sconce-off', 'sconce', 1, 3 - 0.05 - 0.3, {
+        wallIndex: 2,
+        position: { x: 1, y: 1.5, z: 3 - 0.05 - 0.3 },
+      });
+      expect(codes({ ...scene([sconce]), curtainRails: [rail] })).toContain('WALL_ITEM_DETACHED');
+    });
   });
 
   describe('OPENING_FRAME_COLLISION (any anchor type)', () => {

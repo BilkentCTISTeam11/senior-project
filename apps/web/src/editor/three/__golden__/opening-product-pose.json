@@ -1,0 +1,542 @@
+{
+ "undefined/undefined/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/undefined/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/undefined/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/undefined/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/undefined/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/undefined/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/false/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "undefined/true/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/undefined/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/false/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "NONE/true/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/undefined/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/false/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_LEFT/true/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_RIGHT/undefined/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/undefined/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/undefined/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/undefined/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/undefined/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/undefined/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/false/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/false/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/false/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/false/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/false/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": true
+ },
+ "INWARD_RIGHT/false/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "INWARD_RIGHT/true/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": 1.5707963267948966,
+  "mirror": true
+ },
+ "INWARD_RIGHT/true/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_RIGHT/true/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": 1.5707963267948966,
+  "mirror": true
+ },
+ "INWARD_RIGHT/true/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "INWARD_RIGHT/true/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": 1.5707963267948966,
+  "mirror": true
+ },
+ "INWARD_RIGHT/true/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/undefined/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/false/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/0.8/DOOR": {
+  "hingeX": -0.4,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/0.8/WINDOW": {
+  "hingeX": -0.4,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/0.9/DOOR": {
+  "hingeX": -0.45,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/0.9/WINDOW": {
+  "hingeX": -0.45,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/1.6/DOOR": {
+  "hingeX": -0.8,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_LEFT/true/1.6/WINDOW": {
+  "hingeX": -0.8,
+  "angle": 1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/undefined/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/undefined/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/undefined/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/undefined/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/undefined/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/undefined/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/false/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/false/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/false/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/false/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/false/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/false/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": 0,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/true/0.8/DOOR": {
+  "hingeX": 0.4,
+  "angle": -1.5707963267948966,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/true/0.8/WINDOW": {
+  "hingeX": 0.4,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/true/0.9/DOOR": {
+  "hingeX": 0.45,
+  "angle": -1.5707963267948966,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/true/0.9/WINDOW": {
+  "hingeX": 0.45,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ },
+ "OUTWARD_RIGHT/true/1.6/DOOR": {
+  "hingeX": 0.8,
+  "angle": -1.5707963267948966,
+  "mirror": true
+ },
+ "OUTWARD_RIGHT/true/1.6/WINDOW": {
+  "hingeX": 0.8,
+  "angle": -1.5707963267948966,
+  "mirror": false
+ }
+}

@@ -48,6 +48,8 @@ model User {
   usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
   vendorProfile VendorProfile?
   subscriptions UserSubscription[]
+  aiCalls       AiCall[]
+  aiProposalReceipts AiProposalReceipt[]
   consents      UserConsent[]
   tokens        UserToken[]
   refreshTokens RefreshToken[]
@@ -208,6 +210,10 @@ model PlanDefinition {
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
   aiEnabled       Boolean      @default(false) @map("ai_enabled")
   aiAllowance     Int          @default(0) @map("ai_allowance")
+  /// AI-12 F5: distinct AI proposals one user may start per UTC day (charged or not); END_USER plans.
+  aiDailyAttempts Int          @default(10) @map("ai_daily_attempts")
+  /// AI-12 F5: per-user ceiling on this UTC month's ai_calls spend, in US cents; END_USER plans.
+  aiMonthlyCostCapCents Int    @default(50) @map("ai_monthly_cost_cap_cents")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
@@ -237,12 +243,63 @@ model UserSubscription {
   startedAt            DateTime           @default(now()) @map("started_at")
   expiresAt            DateTime?          @map("expires_at")
   aiAllowanceRemaining Int                @default(0) @map("ai_allowance_remaining")
+  aiAllowancePeriodStart DateTime?        @map("ai_allowance_period_start")
 
   user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan PlanDefinition @relation(fields: [planId], references: [id])
+  aiProposalReceipts AiProposalReceipt[]
 
   @@index([userId, status])
   @@map("user_subscriptions")
+}
+
+/// Provider accounting only: no prompts, responses or credentials.
+model AiCall {
+  id               String   @id @default(uuid(7))
+  operationId      String   @map("operation_id")
+  userId           String?  @map("user_id")
+  vendorId         String?  @map("vendor_id")
+  feature          String
+  model            String
+  inputTokens      Int?     @map("input_tokens")
+  outputTokens     Int?     @map("output_tokens")
+  cacheReadTokens  Int?     @map("cache_read_tokens")
+  cacheWriteTokens Int?     @map("cache_write_tokens")
+  costMicroUsd     BigInt?  @map("cost_micro_usd")
+  stopReason       String?  @map("stop_reason")
+  outcome          String
+  durationMs       Int      @map("duration_ms")
+  pricingVersion   String   @map("pricing_version")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user   User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vendor VendorProfile? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([operationId, feature])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([feature, createdAt])
+  @@map("ai_calls")
+}
+
+/// A successful proposal and its one-time allowance charge, replayable only by its owner.
+model AiProposalReceipt {
+  id                   String   @id @default(uuid(7))
+  userId               String   @map("user_id")
+  requestKey           String   @map("request_key")
+  inputHash            String   @map("input_hash")
+  subscriptionId       String?  @map("subscription_id")
+  allowancePeriodStart DateTime @map("allowance_period_start")
+  proposalJson         Json     @map("proposal_json")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt])
+  @@map("ai_proposal_receipts")
 }
 
 // ───────────────────────────── Vendors (tenant) ─────────────────────────────
@@ -302,6 +359,7 @@ model VendorProfile {
   campaigns    Campaign[]
   appeals      VendorAppeal[]
   aiUsage      VendorAiUsage[]
+  aiCalls      AiCall[]
   documents    VendorDocument[]
 
   catalogImportVendor CatalogImportVendor?
@@ -575,6 +633,13 @@ enum OpeningOperation {
   FIXED
   TILT_TURN
 }
+/// CV2-16g1b-1a-i: how a SLIDING product moves (importer-only). SURFACE = barn leaf on a wall rail (overhangs its hole), POCKET =
+/// slides into the wall, IN_FRAME = sliding unit in its own frame. NULL on a SLIDING row = IN_FRAME clearance, as before.
+enum OpeningSlideMode {
+  SURFACE
+  POCKET
+  IN_FRAME
+}
 model ProductSurfaceSpec {
   productId String @id @map("product_id")
   targets SurfaceTarget[]
@@ -588,6 +653,8 @@ model ProductSurfaceSpec {
   paintCode String? @map("paint_code")
   coverageM2PerLitre Float? @map("coverage_m2_per_litre")
   coats Int @default(2)
+  wastePct Float? @map("waste_pct")
+  packM2 Float? @map("pack_m2")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_surface_specs")
 }
@@ -595,8 +662,50 @@ model ProductOpeningSpec {
   productId String @id @map("product_id")
   openingType OpeningProductType @map("opening_type")
   operation OpeningOperation
+  /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
+  /// clearWidth/clearHeight are the HOLE size for slideMode SURFACE only (read through the engine's openingHoleOf, CHECK
+  /// opening_spec_surface_hole requires both); for every other row they are display and sort only.
+  clearWidth Float? @map("clear_width")
+  clearHeight Float? @map("clear_height")
+  sillHeight Float? @map("sill_height")
+  /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
+  slideDepth Float? @map("slide_depth")
+  stackHint String? @map("stack_hint")
+  /// CV2-16g1b-1a-i: SLIDING only (CHECK opening_spec_slide_mode_sliding_only), written by the importer, never by vendors.
+  slideMode OpeningSlideMode? @map("slide_mode")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
+}
+/// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
+enum ParamPriceUnit {
+  PIECE
+  METRE
+  M2
+  SLICE
+}
+/// CV2-16e0b: the host kinds a stretchable product may bind to (the `PlacedItem.host` kinds).
+enum ParamHostKind {
+  RAIL
+  OPENING
+  WALL
+}
+/// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
+/// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
+/// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
+/// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
+model ProductParamSpec {
+  productId   String         @id @map("product_id")
+  axes        Json
+  openEnabled Boolean        @default(false) @map("open_enabled")
+  priceUnit   ParamPriceUnit @default(PIECE) @map("price_unit")
+  basePrice   Decimal        @default(0) @map("base_price") @db.Decimal(12, 2)
+  minBillable Float          @default(0) @map("min_billable")
+  hostKinds   ParamHostKind[] @map("host_kinds")
+  kit         Json?
+  maxSlices   Int            @default(64) @map("max_slices")
+  revision    Int            @default(1)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_param_specs")
 }
 model Product {
   id           String        @id @default(uuid(7))
@@ -661,6 +770,8 @@ model Product {
   kind ProductKind @default(OBJECT)
   surface ProductSurfaceSpec?
   opening ProductOpeningSpec?
+  /// CV2-16e0b: the stretch spec (OBJECT only).
+  paramSpec ProductParamSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -1002,8 +1113,14 @@ model Asset3D {
   heightMap        Json?             @map("height_map")
   /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
   recessDepth      Float?            @map("recess_depth")
-  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// AI-08: immutable source identity for one automatic repair attempt.
+  repairSourceAssetId String? @map("repair_source_asset_id")
+  repairInputHash String? @map("repair_input_hash")
+  repairAlgorithmVersion String? @map("repair_algorithm_version")
+  repairStrategy String? @map("repair_strategy")
+  repairMetadata Json? @map("repair_metadata")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")
@@ -1016,8 +1133,12 @@ model Asset3D {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  repairSource Asset3D? @relation("RepairVersions", fields: [repairSourceAssetId], references: [id], onDelete: Restrict)
+  repairChildren Asset3D[] @relation("RepairVersions")
+
   catalogSourceModel CatalogSourceModel?
 
+  @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")

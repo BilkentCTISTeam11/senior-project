@@ -5,6 +5,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../auth/auth.store';
+import { resetAiStoreForTests, useAiStore } from '../editor/ai/ai.store';
+import { fixture, loadFixture } from '../editor/ai/aiTestKit';
 import { useEditorStore } from '../editor/editor.store';
 import { EmbedHost } from './EmbedHost';
 import { resetEmbedForTests } from './host';
@@ -136,5 +138,28 @@ describe('EmbedHost', () => {
       window.removeEventListener('keydown', escape);
       view.unmount();
     }
+  });
+
+  it('embedded: a running AI proposal request is not reported to the app as a save', async () => {
+    const postMessage = vi.fn();
+    window.ReactNativeWebView = { postMessage };
+    // The propose body carries `baseVersion`, which is what makes a react-query mutation look like a save: it must not be one.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const view = renderEditorRoute();
+    loadFixture();
+    useAiStore.getState().setForm({ brief: 'Sade bir oda', max: 50_000 });
+    await act(async () => {
+      useAiStore.getState().submit();
+      await new Promise((resolve) => setTimeout(resolve, 20)); // the first send is scheduled on a 0 ms timer
+    });
+    expect(useEditorStore.getState().aiPhase).toBe('pending');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(fetch).mock.calls[0]![1] as { body: string }).body).toContain('"baseVersion":' + fixture.request.baseVersion);
+    const states = posted(postMessage).filter((m) => m.type === 'editor/state') as unknown as { saving: boolean }[];
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every((m) => m.saving === false)).toBe(true);
+    resetAiStoreForTests();
+    vi.unstubAllGlobals();
+    view.unmount();
   });
 });

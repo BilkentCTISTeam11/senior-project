@@ -1,0 +1,50 @@
+{
+  "leaves": {
+    "kapi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 12000,
+        "min": 4000
+      },
+      "priceUnit": "PIECE"
+    },
+    "pencere": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 9000,
+        "min": 3000
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative piece prices (TRY, incl. frame) for the CV2-16g1a door delta (15 assets, 5 looks x leaf 76/86/96), set by the orchestrator in docs/tasks/catalog/CV2-16g1a-door-import.md section 3.5 (owner: 'Fiyatları sen belirle'). Own pin in OPENING_DELTA_PINS; the shared seed-import-defaults*.json files are untouched. productPrices is keyed by modelId (the sources file `name`); each price sits inside the leaf band, is a multiple of 50 and strictly increases with the leaf width inside a look; the delta verifier refuses a missing or extra key.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "kapi-amerikan6-beyaz-76": 5250,
+    "kapi-amerikan6-beyaz-86": 5500,
+    "kapi-amerikan6-beyaz-96": 5900,
+    "kapi-duz-mese-76": 4300,
+    "kapi-duz-mese-86": 4500,
+    "kapi-duz-mese-96": 4850,
+    "kapi-fugali3-antrasit-76": 4900,
+    "kapi-fugali3-antrasit-86": 5150,
+    "kapi-fugali3-antrasit-96": 5500,
+    "kapi-lake-shaker-beyaz-76": 9000,
+    "kapi-lake-shaker-beyaz-86": 9500,
+    "kapi-lake-shaker-beyaz-96": 10000,
+    "kapi-yarimcam-beyaz-76": 6750,
+    "kapi-yarimcam-beyaz-86": 7000,
+    "kapi-yarimcam-beyaz-96": 7400
+  },
+  "revision": "cv2-16g1a-doors-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": ["renoda-fixture"]
+    }
+  ]
+}

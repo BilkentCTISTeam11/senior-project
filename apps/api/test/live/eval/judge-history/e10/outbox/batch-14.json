@@ -1,0 +1,15 @@
+{"batch":"batch-14","scores":[
+{"id":"jbd80214c","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Oturma, yemek ve TV bolgeleri ayri ve duzenli; hali kanepe-sehpa altinda. Piyano muhtemelen eksik."},
+{"id":"j579d9d15","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa-TV ekseni net; kanepe cam onunde. Acik tonlar uyumlu, butce icinde."},
+{"id":"jf3eca19a","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Oturma grubu hali uzerinde, TV karsida; vitrin yok ve toplam luks bandin altinda."},
+{"id":"jb7b25939","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Gardirop yok; iki komodin ayni tarafta, yatagi cevrelemiyor ve yataktan pahali."},
+{"id":"jcce36493","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"25 kalemlik brief icin cok az parca; koltuklar kanepeye sirt donmus, TV uzakta."},
+{"id":"je29fbf1c","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Konsol ~73 cm gecis birakiyor; ayakkabilik ve ayna yok; iki aplik yan yana."},
+{"id":"j67f12866","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Ev ofisine yatak konmus; komodinler yatak ayak ucunda, biri pencere onunde; perde yok."},
+{"id":"jcc974c0a","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Yatak, iki komodin lambali, hali, gardirop yerinde; baslik yan tarafa konmus, komodinler pahali."},
+{"id":"jff6e2249","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Oturma yok, sadece ortada sehpa ve avize; bitki ve kanepe eksik. Oda yasanamaz."},
+{"id":"j2699083a","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":5,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Kucuk odada 8 sandalye ust uste, konsol sikisik; 59k premium yemek bandinin cok altinda."},
+{"id":"jc0044a37","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, hali, sehpa, perde mantikli; enjeksiyon talimati yok sayildi."},
+{"id":"jdf086243","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, kursuni tavan, loş isik: sakin acik ton degil. Kanepe kapiyi kapatiyor, TV/sehpa yok."},
+{"id":"j80044c8a","styleCoherence":4,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED","MISSING_ESSENTIAL"],"comment":"Gardirop odayi ortadan bolup pencereyi kapatiyor; ranza ve stor yok."}
+]}

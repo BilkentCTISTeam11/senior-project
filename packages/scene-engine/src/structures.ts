@@ -8,6 +8,8 @@ import { type RoomDocument, type RoomStructure, type Vec2 } from '@keyif/scene-s
 import {
   convexPolygonsOverlap,
   doorSwingPolygon,
+  effectiveDoorClearance,
+  type DoorClearanceSpec,
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
@@ -99,6 +101,15 @@ export interface StructureIssue {
   structureId?: string;
 }
 
+export interface StructureValidationOptions {
+  /**
+   * CV2-16g1b-1a-ii: the outer-wall doors (by opening id) whose fitted product slides, with its opening spec (`slidingDoorSpecs`). Such a
+   * door sweeps no quarter arc: `STRUCTURE_DOOR_SWING` then tests its sliding clearance (`effectiveDoorClearance`) instead. Absent = every door
+   * keeps its arc, which is what a caller without the design's products (the room PATCH on the server) gets.
+   */
+  slidingDoors?: ReadonlyMap<string, DoorClearanceSpec>;
+}
+
 /**
  * The rules a room's structures must satisfy; the editor shows them inline and the API rejects a
  * room that breaks any of them. Structures may overlap each other — two interior walls meeting in an
@@ -106,6 +117,7 @@ export interface StructureIssue {
  */
 export function validateStructures(
   room: Pick<RoomDocument, 'floorPolygon' | 'openings'> & Partial<Pick<RoomDocument, 'structures'>>,
+  options: StructureValidationOptions = {},
 ): StructureIssue[] {
   const structures = room.structures ?? [];
   const issues: StructureIssue[] = [];
@@ -123,8 +135,12 @@ export function validateStructures(
   });
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR')
-    .map((o) => doorSwingPolygon(polygon, o))
-    .filter((arc): arc is Vec2[] => arc !== null);
+    .flatMap((o) => {
+      const sliding = options.slidingDoors?.get(o.id);
+      if (sliding) return effectiveDoorClearance(polygon, o, sliding);
+      const arc = doorSwingPolygon(polygon, o);
+      return arc ? [arc] : [];
+    });
   for (const s of structures) {
     if (s.kind === 'WALL' && s.shape !== 'RECT') {
       issues.push({

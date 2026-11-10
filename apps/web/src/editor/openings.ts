@@ -71,6 +71,22 @@ export function resolveOpeningProduct(
 }
 
 /**
+ * CV2-16g1b-0, CV2-16g1b-1a-ii: true when the product fitted into a door (an outer wall's or, from 1a-ii, an interior wall's, there only with a
+ * `slideMode`) slides and has a clearance zone (`slideDepth` > 0). Such a door has no swing arc (INWARD_LEFT/RIGHT only say which side the panel stacks to), so the 3D
+ * overlay and the plan skip it, as `validateScene` skips its DOOR_SWING block (`slidingDoorIds`).
+ */
+export function isSlidingDoor(
+  scene: Pick<SceneDocument, 'openings'>,
+  opening: Pick<RoomOpening, 'id' | 'type'> & { structureId?: string },
+  products: Record<string, EditorProduct>,
+): boolean {
+  if (opening.type !== 'DOOR') return false;
+  const spec = resolveOpeningProduct(scene, opening, products)?.product.opening;
+  // An interior-wall door drops its arc only with a slide mode; a NULL-mode sliding product keeps the legacy arc there (as `slidingDoorSpecs`).
+  return spec?.operation === 'SLIDING' && (spec.slideDepth ?? 0) > 0 && (opening.structureId === undefined || !!spec.slideMode);
+}
+
+/**
  * Task 57: openings (outer and interior-wall) that draw a fitted door/window product's model, so the
  * sunlight (RoomShell's shadow stand-in) and the window fill (Lights) follow the product, not the
  * procedural style. The opening being placed (`draftId`) draws its procedural preview, so it is left

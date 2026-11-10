@@ -21,11 +21,18 @@ type Tab = 'matrix' | 'ai' | 'visual';
 
 const ROWS: Record<Audience, Record<Tab, LimitKey[]>> = {
   VENDOR: { matrix: ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'], ai: ['aiEnabled', 'aiAllowance'], visual: ['visualSearchQuota'] },
-  END_USER: { matrix: ['roomQuota', 'designQuota', 'placementQuota', 'captureEnabled', 'aiEnabled', 'aiAllowance'], ai: ['aiEnabled', 'aiAllowance'], visual: [] },
+  END_USER: {
+    matrix: ['roomQuota', 'designQuota', 'placementQuota', 'captureEnabled', 'aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
+    ai: ['aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
+    visual: [],
+  },
 };
 const BOOLEAN_KEYS: LimitKey[] = ['aiEnabled', 'captureEnabled'];
 /** Limits stored as "null = unlimited". */
 const NULLABLE_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota'];
+/** AI-12 F5: NOT NULL plan columns with a minimum of 1; an empty field is invalid, never "unlimited". */
+const MIN_ONE_KEYS: LimitKey[] = ['aiDailyAttempts', 'aiMonthlyCostCapCents'];
+const invalidMinOne = (key: LimitKey, value: unknown) => MIN_ONE_KEYS.includes(key) && !(typeof value === 'number' && Number.isInteger(value) && value >= 1);
 const USAGE_OF: Partial<Record<LimitKey, 'products' | 'models' | 'visual' | 'ai'>> = { listingQuota: 'products', modelQuota: 'models', visualSearchQuota: 'visual', aiAllowance: 'ai' };
 
 /**
@@ -164,6 +171,8 @@ function LimitCell({
   const current = plan.limits[limitKey];
   const value = editable && limitKey in draft ? draft[limitKey]! : current;
   const changed = editable && limitKey in draft && draft[limitKey] !== current;
+  const minOne = MIN_ONE_KEYS.includes(limitKey);
+  const invalid = editable && limitKey in draft && invalidMinOne(limitKey, draft[limitKey]);
   const usageKey = USAGE_OF[limitKey];
   const used = usageKey && plan.usage ? plan.usage[usageKey] : null;
   const id = `limit-${plan.id}-${limitKey}`;
@@ -186,12 +195,14 @@ function LimitCell({
       <input
         id={id}
         type="number"
-        min={0}
+        min={minOne ? 1 : 0}
         aria-label={label}
+        aria-invalid={invalid || undefined}
         value={value === null ? '' : String(value)}
-        placeholder={NULLABLE_KEYS.includes(limitKey) ? t('admin.plans.unlimited') : '0'}
-        onChange={(e) => onChange(e.target.value === '' ? (NULLABLE_KEYS.includes(limitKey) ? null : 0) : Math.max(0, Math.floor(Number(e.target.value))))}
-        className={cn(adminControl, 'max-w-[140px]', changed ? 'border-copper-500 bg-copper-100' : 'bg-copper-100/40')}
+        placeholder={NULLABLE_KEYS.includes(limitKey) ? t('admin.plans.unlimited') : minOne ? '1' : '0'}
+        // An empty min-one field stays empty (null in the draft) and blocks publishing; it is never sent as 0 or "unlimited".
+        onChange={(e) => onChange(e.target.value === '' ? (NULLABLE_KEYS.includes(limitKey) || minOne ? null : 0) : Math.max(0, Math.floor(Number(e.target.value))))}
+        className={cn(adminControl, 'max-w-[140px]', invalid ? 'border-danger-600' : changed ? 'border-copper-500 bg-copper-100' : 'bg-copper-100/40')}
       />
     );
   } else {
@@ -209,6 +220,7 @@ function LimitCell({
   return (
     <div>
       {control}
+      {invalid && <p className="mt-1 text-[11px] text-danger-600">{t('admin.plans.minOne')}</p>}
       {used !== null && <p className="mt-1 text-[11px] text-ink-500">{t('admin.plans.usedThisMonth', { count: used })}</p>}
     </div>
   );
@@ -221,7 +233,8 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
   const [confirm, setConfirm] = useState(false);
   const changes = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([k, v]) => plan.limits[k as LimitKey] !== v)) as Partial<Limits>, [draft, plan.limits]);
   const keys = Object.keys(changes) as LimitKey[];
-  const preview = usePlanPreview(keys.length ? plan.id : undefined, changes);
+  const invalid = keys.some((k) => invalidMinOne(k, changes[k]));
+  const preview = usePlanPreview(keys.length && !invalid ? plan.id : undefined, changes);
   const expected = Object.fromEntries(keys.map((k) => [k, plan.limits[k]])) as Partial<Limits>;
   const over = preview.data?.overLimit ?? {};
   const overEntries = Object.entries(over).filter(([, n]) => (n ?? 0) > 0);
@@ -240,6 +253,8 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
         <div className="mt-2 rounded-[10px] bg-ink-100 p-4 text-[13px] text-ink-700">
           {keys.length === 0 ? (
             <p>{t('admin.plans.impactIdle', { count: plan.members })}</p>
+          ) : invalid ? (
+            <p className="text-danger-600">{t('admin.plans.minOne')}</p>
           ) : preview.isPending ? (
             <p role="status">{t('common.loading')}</p>
           ) : preview.isError ? (
@@ -281,7 +296,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
             {t('admin.plans.reset')}
           </Button>
           <AdminWrite>
-            <Button variant="primary" className={adminButton.primary} disabled={keys.length === 0 || note.trim().length < 3} onClick={() => setConfirm(true)}>
+            <Button variant="primary" className={adminButton.primary} disabled={keys.length === 0 || invalid || note.trim().length < 3} onClick={() => setConfirm(true)}>
               {t('admin.plans.publish')}
             </Button>
           </AdminWrite>

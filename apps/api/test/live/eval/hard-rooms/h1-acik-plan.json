@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "source": "CONFIGURATOR_POLYGON",
+  "originClass": "C",
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      7,
+      4
+    ],
+    [
+      3.5,
+      4
+    ],
+    [
+      3.5,
+      7
+    ],
+    [
+      0,
+      7
+    ]
+  ],
+  "ceilingHeight": 2.8,
+  "openings": [
+    {
+      "id": "draft-open-1",
+      "wallIndex": 0,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 3.05,
+      "swing": "INWARD_LEFT"
+    },
+    {
+      "id": "draft-open-2",
+      "wallIndex": 5,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 3.05,
+      "swing": "INWARD_LEFT"
+    },
+    {
+      "id": "draft-open-3",
+      "wallIndex": 2,
+      "type": "WINDOW",
+      "width": 1.2,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "offset": 1.15,
+      "swing": "NONE"
+    }
+  ],
+  "capturedObjects": [],
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "structures": [
+    {
+      "id": "ai-structure-1",
+      "kind": "COLUMN",
+      "shape": "RECT",
+      "x": 3.5,
+      "z": 3.5,
+      "width": 0.4,
+      "depth": 0.4,
+      "rotationY": 0
+    }
+  ]
+}

@@ -130,8 +130,8 @@ export class SharingController {
   @ApiUnprocessableEntityResponse({
     type: ApiErrorDto,
     description:
-      'FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag ' +
-      '(CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment',
+      'FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1): the design uses a gated feature whose flag ' +
+      '(CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED) is off in this environment',
   })
   accept(@CurrentUser() user: AuthUser, @Param('code') code: string) {
     return this.sharing.accept(user.id, code);

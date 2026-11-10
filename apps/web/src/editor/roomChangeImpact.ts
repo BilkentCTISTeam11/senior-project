@@ -13,6 +13,8 @@ import {
   isHangingItem,
   capturedOverflows,
   openingsAboveCeiling,
+  effectiveCeilingRecess,
+  newRecessDropOffenders,
   verticalFit,
   type PlacementIssue,
   type PreviousAnchors,
@@ -34,6 +36,11 @@ export interface RoomChangeImpact {
   aboveCeiling: string[];
   /** Owner Q2: visible captured objects of this design newly (or further) above the ceiling. */
   capturedAbove: string[];
+  /**
+   * CV2-04g (S2b): recessed ceiling spots the edit leaves without their drop (the drop got shallower, moved away or was
+   * removed), by the shared `newRecessDropOffenders` predicate the server's room-save gate uses. Blocks the save; nothing is clamped.
+   */
+  recessSpots: string[];
   /** Room-wall doors/windows newly (or further) above the new ceiling height (`openingsAboveCeiling`). */
   openings: string[];
   /** Chandeliers/pendants whose drop gets shorter (D4) or that go flush. */
@@ -120,17 +127,18 @@ export function roomChangeImpact(
   for (const item of next.items) {
     const d = itemDims(item, dims);
     if (!d) continue;
-    const fit = verticalFit(newRoom, next, item, d);
+    const fit = verticalFit(newRoom, next, item, d, effectiveCeilingRecess(next, item, d, newRoom));
     if (!isAboveCeiling(fit)) continue;
     const old = before.get(item.id);
-    const was = old ? verticalFit(oldRoom, scene, old, d) : null;
+    const was = old ? verticalFit(oldRoom, scene, old, d, effectiveCeilingRecess(scene, old, d, oldRoom)) : null;
     if (fit.overflow > Math.max(0, was && !was.belowFloor ? was.overflow : 0) + 1e-6) aboveCeiling.push(item.id);
   }
   const capturedBefore = capturedOverflows(oldRoom, scene);
   const capturedAbove = [...capturedOverflows(newRoom, next)]
     .filter(([id, overflow]) => overflow > Math.max(0, capturedBefore.get(id) ?? 0) + 1e-6)
     .map(([id]) => id);
-  const above = new Set(aboveCeiling);
+  const recessSpots = newRecessDropOffenders(oldRoom, newRoom, next, dims);
+  const above = new Set([...aboveCeiling, ...recessSpots]);
   const blocked = new Map<string, PlacementIssue['code']>();
   for (const issue of newIssues) {
     if (issue.severity !== 'BLOCK') continue;
@@ -141,6 +149,7 @@ export function roomChangeImpact(
     scene: next,
     aboveCeiling,
     capturedAbove,
+    recessSpots,
     openings: openingsAboveCeiling(oldRoom, newRoom).map((o) => o.id),
     shortened,
     loweredWallItems,

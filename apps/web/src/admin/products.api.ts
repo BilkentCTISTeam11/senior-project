@@ -40,7 +40,7 @@ export interface ProductQueueRow {
 
 export interface ProductDetail {
   kind?: ProductKind;
-  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number } | null;
+  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number; wastePct?: number | null; packM2?: number | null } | null;
   id: string;
   name: string;
   slug: string;
@@ -247,7 +247,7 @@ export const useSetPlacementRule = () =>
 
 export interface AssetRecessEdit {
   recessDepth: number | null;
-  recessShape: 'RECTANGLE' | null;
+  recessShape: 'RECTANGLE' | 'CIRCLE' | null;
   expectedUpdatedAt: string;
 }
 

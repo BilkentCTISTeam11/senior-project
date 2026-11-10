@@ -31,7 +31,12 @@ export function issueText(
           issue.code === 'SLOT_LIMIT' && issue.itemIds.length === 0
           ? 'editor.issues.SLOT_LIMIT_DESIGN'
           : `editor.issues.${issue.code}`);
-  return t(key, { ...issue.details, defaultValue: issue.message });
+  // CV2-04g (S2b): the clearance copy reads `{{need}}` / `{{have}}`; the engine's details carry `depthCm` / `availableCm`.
+  const clearance =
+    typeof issue.details?.depthCm === 'number' && typeof issue.details?.availableCm === 'number'
+      ? { need: issue.details.depthCm, have: issue.details.availableCm }
+      : {};
+  return t(key, { ...issue.details, ...clearance, defaultValue: issue.message });
 }
 
 /**

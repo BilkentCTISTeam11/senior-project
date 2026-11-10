@@ -26,6 +26,8 @@ import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { AppConfigService } from '../config/app-config.service';
+import { assertParamSpec, assertParamsWritable, paramSpecData, paramSpecOf } from './param-spec';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -75,6 +77,7 @@ export class VendorProductsController {
     private readonly tenant: TenantService,
     private readonly storage: StorageService,
     private readonly entitlements: EntitlementsService,
+    private readonly config: AppConfigService,
   ) {}
 
   @Get()
@@ -94,8 +97,10 @@ export class VendorProductsController {
           opening: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
-          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          // The version in use; without one, the newest UPLOAD, so a model in review or turned down shows as such.
+          // AI-08 repair children are system-made versions: they never stand in for the scan the vendor uploaded
+          // (their PENDING/REJECTED/FAILED states say nothing about it) unless an admin approved one as the current model.
+          assets: { where: { OR: [{ isCurrent: true }, { repairSourceAssetId: null }] }, orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
@@ -153,8 +158,9 @@ export class VendorProductsController {
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
-    const { surface, opening, variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, paramSpec, variants, bundleMembers, isBundle, ...fields } = dto;
     assertProductSpecs(dto);
+    this.assertParamsEnabled(paramSpec);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.withFreshSlug(dto.name, (slug) =>
       this.prisma.product.create({
@@ -163,6 +169,7 @@ export class VendorProductsController {
         ...fields,
         surface: surface ? { create: surface } : undefined,
         opening: opening ? { create: opening } : undefined,
+        paramSpec: paramSpec ? { create: paramSpecData(assertParamSpec('OBJECT', false, paramSpec)!) } : undefined,
         isBundle: isBundle ?? false,
         sku: fields.sku?.trim() || null,
         brand: fields.brand?.trim() || null,
@@ -177,7 +184,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, paramSpec: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     }),
     ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
@@ -210,6 +217,7 @@ export class VendorProductsController {
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
+    this.assertParamsEnabled(dto.paramSpec);
     const { fields, specs, nextSpec } = surfaceUpdateData(product, dto);
     // An ACTIVE surface cannot be edited into an unpublishable state (spec, price, category).
     if (product.kind === 'SURFACE' && product.status === ProductStatus.ACTIVE) {
@@ -268,6 +276,7 @@ export class VendorProductsController {
         include: {
           surface: true,
           opening: true,
+          paramSpec: true,
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
@@ -296,7 +305,8 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
     }
     // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
-    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW } });
+    // An unreviewed AI-08 repair child must not hold the vendor back once the scan they uploaded has been decided.
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW, repairSourceAssetId: null } });
     if (inReview > 0) {
       throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }
@@ -419,6 +429,7 @@ export class VendorProductsController {
       include: {
         surface: true,
         opening: true,
+        paramSpec: true,
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
         bundleMembers: this.bundleMembersInclude,
@@ -568,6 +579,13 @@ export class VendorProductsController {
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+      // CV2-16e0b: decimals as numbers, json columns through the shared schema (null when the listing is not resizable).
+      ...('paramSpec' in p ? { paramSpec: paramSpecOf(p.paramSpec as Parameters<typeof paramSpecOf>[0]) } : {}),
     };
+  }
+
+  /** CV2-16e0b: resize settings can only be written while ITEM_PARAMS_ENABLED is on (422 FEATURE_DISABLED); reads are not gated. */
+  private assertParamsEnabled(paramSpec: unknown): void {
+    assertParamsWritable(this.config.get('ITEM_PARAMS_ENABLED'), paramSpec);
   }
 }

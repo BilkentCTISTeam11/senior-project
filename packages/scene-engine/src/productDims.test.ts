@@ -54,6 +54,13 @@ describe('productDimsOf: the one mapper for server and web', () => {
     expect(recessFieldsOf(none)).toMatchObject({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-depth', recessShape: null, recessAssetId: null, recessAssetVersion: null });
   });
 
+  it('CV2-04g: a CIRCLE shape on the current asset is admitted (a ceiling guest); an unknown shape still is recess-shape', () => {
+    const spot = (recessShape: string | null) =>
+      productDimsOf({ id: 'spot', width: 0.1, depth: 0.1, height: 0.068, anchorType: 'CEILING', fixtureType: 'SPOT', resolvedRecessDepth: 0.065, recessEligible: true, currentValidatedAsset: { ...current, recessShape } });
+    expect(recessFieldsOf(spot('CIRCLE'))).toMatchObject({ resolvedRecessDepth: 0.065, recessEligible: true, recessPlacementReason: null, recessShape: 'CIRCLE' });
+    expect(recessFieldsOf(spot('OVAL'))).toMatchObject({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-shape' });
+  });
+
   it('F1: a positive depth without an authored RECTANGLE on the current asset becomes one loud recess-shape request', () => {
     for (const recessShape of [null, 'ELLIPSE', undefined]) {
       const dims = productDimsOf({

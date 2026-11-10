@@ -137,7 +137,11 @@ describe('processed ABO descriptor conversion', () => {
 
   it('retains a failed record with a missing mobile role and never substitutes the primary', () => {
     const [row] = convertAbo(
-      lines({ ...abo, status: 'error', error: 'Could not simplify asset to 25000 triangles without losing topology' }),
+      lines({
+        ...abo,
+        status: 'error',
+        error: 'Could not simplify asset to 25000 triangles without losing topology',
+      }),
       mapped,
       () => false,
     );

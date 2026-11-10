@@ -6,6 +6,7 @@
  */
 import { useAuthStore } from '../auth/auth.store';
 import { requestHostRefresh } from '../embed/bootstrap';
+import { purgeAllResume } from '../editor/ai/aiResume';
 import { isEmbedded } from '../embed/host';
 
 export const API_BASE = '/api/v1';
@@ -15,25 +16,35 @@ export interface ApiErrorBody {
   code: string;
   message: string;
   details?: unknown;
+  /** CV2-19 C: the field/target a validation refusal names (e.g. `SURFACE_PRODUCT_INVALID` carries `FLOOR` or `WALL`). */
+  field?: string;
 }
 
 const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED']);
 
 /** A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session. */
 const endSessionIfRevoked = (code: string | undefined) => {
-  if (SESSION_ENDED.has(code ?? '')) useAuthStore.getState().clear();
+  if (SESSION_ENDED.has(code ?? '')) {
+    purgeAllResume(); // AI-06: a stored AI request must not outlive a revoked session
+    useAuthStore.getState().clear();
+  }
 };
 
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly details?: unknown;
+  readonly field?: string;
   constructor(body: ApiErrorBody) {
     super(body.message);
     this.name = 'ApiError';
     this.statusCode = body.statusCode;
     this.code = body.code;
     this.details = body.details;
+    // The server puts the offending field under `details` (HttpExceptionFilter.toBody); a top-level `field` is accepted too.
+    const detailField = typeof body.details === 'object' && body.details !== null ? (body.details as { field?: unknown }).field : undefined;
+    const field = typeof detailField === 'string' ? detailField : body.field;
+    if (typeof field === 'string') this.field = field;
   }
 }
 
@@ -116,6 +127,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       code: b.code ?? 'ERROR',
       message: b.message ?? res.statusText,
       details: b.details,
+      field: b.field,
     });
   }
   return data as T;
@@ -149,6 +161,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
       code: b.code ?? 'ERROR',
       message: b.message ?? res.statusText,
       details: b.details,
+      field: b.field,
     });
   }
   return data as T;

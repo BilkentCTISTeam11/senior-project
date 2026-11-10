@@ -49,6 +49,12 @@
       "require": "./dist/r4-freeze.cjs",
       "default": "./dist/r4-freeze.js"
     },
+    "./new-room-defaults": {
+      "types": "./dist/new-room-defaults.d.ts",
+      "import": "./dist/new-room-defaults.js",
+      "require": "./dist/new-room-defaults.cjs",
+      "default": "./dist/new-room-defaults.js"
+    },
     "./surface-spec": {
       "types": "./dist/surface-spec.d.ts",
       "import": "./dist/surface-spec.js",
@@ -66,6 +72,36 @@
       "import": "./dist/object-import.js",
       "require": "./dist/object-import.cjs",
       "default": "./dist/object-import.js"
+    },
+    "./opening-delta": {
+      "types": "./dist/opening-delta.d.ts",
+      "import": "./dist/opening-delta.js",
+      "require": "./dist/opening-delta.cjs",
+      "default": "./dist/opening-delta.js"
+    },
+    "./opening-g1a": {
+      "types": "./dist/opening-g1a.d.ts",
+      "import": "./dist/opening-g1a.js",
+      "require": "./dist/opening-g1a.cjs",
+      "default": "./dist/opening-g1a.js"
+    },
+    "./opening-sets": {
+      "types": "./dist/opening-sets.d.ts",
+      "import": "./dist/opening-sets.js",
+      "require": "./dist/opening-sets.cjs",
+      "default": "./dist/opening-sets.js"
+    },
+    "./opening-g2a": {
+      "types": "./dist/opening-g2a.d.ts",
+      "import": "./dist/opening-g2a.js",
+      "require": "./dist/opening-g2a.cjs",
+      "default": "./dist/opening-g2a.js"
+    },
+    "./opening-g3a": {
+      "types": "./dist/opening-g3a.d.ts",
+      "import": "./dist/opening-g3a.js",
+      "require": "./dist/opening-g3a.cjs",
+      "default": "./dist/opening-g3a.js"
     },
     "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
     "./slug-refold": {
@@ -86,6 +122,9 @@
       "cv216-overlays": [
         "./dist/cv216-overlays.d.ts"
       ],
+      "new-room-defaults": [
+        "./dist/new-room-defaults.d.ts"
+      ],
       "surface-spec": [
         "./dist/surface-spec.d.ts"
       ],
@@ -100,6 +139,15 @@
       ],
       "tr-fold": [
         "./dist/tr-fold.d.ts"
+      ],
+      "opening-g1a": [
+        "./dist/opening-g1a.d.ts"
+      ],
+      "opening-delta": [
+        "./dist/opening-delta.d.ts"
+      ],
+      "seed-import": [
+        "./dist/seed-import.d.ts"
       ]
     }
   },

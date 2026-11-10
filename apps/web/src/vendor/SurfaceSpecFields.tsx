@@ -1,22 +1,41 @@
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { Field, Select } from '../components/ui/Field';
+import { CATEGORY_WASTE_DEFAULTS } from '@keyif/scene-engine';
 import { type SurfaceSpec, useUploadSurfaceTexture, useDeleteSurfaceTexture } from './products.api';
+/** CV2-18: field-level problems of the waste override and the pack size (same ranges as the API; at most 2 decimals for the pack). */
+export function surfaceWasteProblems(value: Pick<SurfaceSpec, 'priceUnit' | 'wastePct' | 'packM2'>): {
+  wastePct?: 'wasteRange';
+  packM2?: 'packRange';
+} {
+  if (value.priceUnit !== 'M2') return {};
+  const out: { wastePct?: 'wasteRange'; packM2?: 'packRange' } = {};
+  const w = value.wastePct;
+  if (w != null && !(Number.isFinite(w) && w >= 0 && w <= 30)) out.wastePct = 'wasteRange';
+  const p = value.packM2;
+  if (p != null && !(Number.isFinite(p) && p >= 0.1 && p <= 50 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-9))
+    out.packM2 = 'packRange';
+  return out;
+}
 export function SurfaceSpecFields({
   value,
   onChange,
   productId,
   textures,
+  categorySlug,
 }: {
   value: SurfaceSpec;
   onChange: (v: SurfaceSpec) => void;
   productId?: string;
   textures?: SurfaceSpec | null;
+  /** CV2-18: the product's category, to show its default waste in the placeholder. */
+  categorySlug?: string;
 }) {
   const { t } = useTranslation();
   const upload = useUploadSurfaceTexture();
   const remove = useDeleteSurfaceTexture();
   const [error, setError] = useState('');
+  const problems = surfaceWasteProblems(value);
   const set = (patch: Partial<SurfaceSpec>) => onChange({ ...value, ...patch });
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -46,7 +65,7 @@ export function SurfaceSpecFields({
           set(
             e.target.value === 'LITRE'
               ? { priceUnit: 'LITRE', paintHex: '#ffffff', coverageM2PerLitre: 10, coats: 2 }
-              : { priceUnit: 'M2', paintHex: undefined, coverageM2PerLitre: undefined },
+              : { priceUnit: 'M2', paintHex: undefined, coverageM2PerLitre: undefined, wastePct: null, packM2: null },
           )
         }
       >
@@ -140,6 +159,31 @@ export function SurfaceSpecFields({
             </div>
           );
         })
+      )}
+      {value.priceUnit === 'M2' && (
+        <>
+          <Field
+            label={t('surfaceProducts.wastePct')}
+            type="number"
+            step={0.01}
+            error={problems.wastePct ? t('surfaceProducts.wasteRange') : undefined}
+            placeholder={
+              categorySlug && CATEGORY_WASTE_DEFAULTS[categorySlug] !== undefined
+                ? t('surfaceProducts.wasteDefault', { pct: CATEGORY_WASTE_DEFAULTS[categorySlug] })
+                : undefined
+            }
+            value={value.wastePct ?? ''}
+            onChange={(e) => set({ wastePct: e.target.value === '' ? null : Number(e.target.value) })}
+          />
+          <Field
+            label={t('surfaceProducts.packM2')}
+            type="number"
+            step={0.01}
+            error={problems.packM2 ? t('surfaceProducts.packRange') : undefined}
+            value={value.packM2 ?? ''}
+            onChange={(e) => set({ packM2: e.target.value === '' ? null : Number(e.target.value) })}
+          />
+        </>
       )}
       {!productId && value.priceUnit === 'M2' && <p>{t('surfaceProducts.saveFirst')}</p>}
       {error && <p role="alert">{error}</p>}

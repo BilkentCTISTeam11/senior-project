@@ -84,3 +84,30 @@ export function useCategoryName() {
     [en, english],
   );
 }
+
+/**
+ * AI-19 E: a category slug (as AI proposals carry it) to its display name in the interface language, from the public tree; an
+ * unknown slug, or a tree that is not loaded (yet), shows the slug itself.
+ */
+export function useCategoryNameBySlug() {
+  const { i18n } = useTranslation();
+  const en = isEnglish(i18n.resolvedLanguage);
+  const tree = useQuery({
+    queryKey: categoryTreeKey,
+    queryFn: () => api<CategoryNode[]>('/categories', { anonymous: true }),
+    staleTime: 5 * 60_000,
+  });
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    const walk = (nodes: unknown) => {
+      if (!Array.isArray(nodes)) return;
+      for (const n of nodes as CategoryNode[]) {
+        if (n?.slug && n.name) map.set(n.slug, en && n.nameEn ? n.nameEn : n.name);
+        walk(n?.children);
+      }
+    };
+    walk(tree.data);
+    return map;
+  }, [tree.data, en]);
+  return useCallback((slug: string | null | undefined): string => (slug ? (names.get(slug) ?? slug) : ''), [names]);
+}

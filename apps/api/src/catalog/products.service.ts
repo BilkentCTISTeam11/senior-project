@@ -1,7 +1,8 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
+import { paramSpecOf } from './param-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
@@ -19,7 +20,7 @@ import {
 } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
-import { assembleRecess, currentValidatedAssetOf } from './recess';
+import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
 import { resolveVisibleProduct } from './slug-redirect';
 
 export { PUBLIC_WHERE };
@@ -56,6 +57,15 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: the product's family (colour/material/size siblings), or null when it has none or fewer than two are visible. */
   family: ProductCardFamily | null;
+  /** MOD-4: the ACTIVE modular system this product is a module of, or null (always null while MODULAR_ENABLED is off). */
+  modular: ProductModular | null;
+}
+
+/** MOD-4 §2: public identity of the product's ACTIVE modular system. */
+export interface ProductModular {
+  systemId: string;
+  slug: string;
+  name: string;
 }
 
 export interface ProductPage {
@@ -74,11 +84,35 @@ export class ProductsService {
     private readonly config: AppConfigService,
   ) {}
 
-  /** Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration. */
-  async list(q: ProductQueryDto): Promise<ProductPage> {
+  /**
+   * MOD-4 §2: the ACTIVE modular system of each product, in one query for the whole set. With MODULAR_ENABLED off the
+   * query is skipped (no DB hit); DRAFT and HIDDEN systems are never named. A product maps to at most one system.
+   */
+  async modularByProductIds(ids: string[]): Promise<Map<string, ProductModular>> {
+    const out = new Map<string, ProductModular>();
+    if (ids.length === 0 || !this.config.get('MODULAR_ENABLED')) return out;
+    const rows = await this.prisma.modularSystemProduct.findMany({
+      // Only publicly visible products name a system (the editor batch also returns withdrawn ones).
+      where: { productId: { in: ids }, system: { status: 'ACTIVE' }, product: PUBLIC_PRODUCT_INPUT },
+      select: { productId: true, system: { select: { id: true, slug: true, name: true } } },
+      // MOD-1b allows one system per product (partial uniques + one_system trigger); the order only keeps this deterministic.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const r of rows) if (!out.has(r.productId)) out.set(r.productId, { systemId: r.system.id, slug: r.system.slug, name: r.system.name });
+    return out;
+  }
+
+  /**
+   * Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration.
+   * `internal` is for server-side callers that page through a result and do not use the aggregates (AI-02): a skipped
+   * count answers `total: 0` and skipped facets answer empty arrays. HTTP callers never pass it.
+   */
+  async list(q: ProductQueryDto, internal: { skipCount?: boolean; skipFacets?: boolean } = {}): Promise<ProductPage> {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 24;
     const conditions: Prisma.Sql[] = [PUBLIC_WHERE];
+    // CV2-04g §9.1: while the recess flag is off, recessed ceiling spots (CIRCLE) are not offered.
+    if (!this.config.get('RECESS_ENABLED')) conditions.push(Prisma.sql`NOT ${CEILING_RECESS_SQL}`);
     const query = q.q?.trim();
 
     if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
@@ -144,8 +178,12 @@ export class ProductsService {
       // CV2-05v-2b: filters run per member, then the page is one representative per family (collapsedIdsSql orders it; every order
       // ends in the member id so OFFSET paging is stable) and `total` counts families once.
       this.prisma.$queryRaw<{ id: string }[]>(collapsedIdsSql({ where, sort, query, limit: pageSize, offset: (page - 1) * pageSize })),
-      this.prisma.$queryRaw<{ count: bigint }[]>(collapsedCountSql(where)),
-      this.prisma.$queryRaw<
+      internal.skipCount
+        ? Promise.resolve([] as { count: bigint }[])
+        : this.prisma.$queryRaw<{ count: bigint }[]>(collapsedCountSql(where)),
+      internal.skipFacets
+        ? Promise.resolve([] as { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[])
+        : this.prisma.$queryRaw<
         { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]
       >(Prisma.sql`
         SELECT
@@ -171,9 +209,9 @@ export class ProductsService {
   /** Every caller renders these publicly (catalog, favorites, "other from vendor", vendor page), so
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
   async cardsByIds(ids: string[], ctx?: { where: Prisma.Sql }): Promise<ProductCard[]> {
-    const [rows, families] = await Promise.all([
+    const [rows, families, modular] = await Promise.all([
       this.prisma.product.findMany({
-        where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
+        where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
         include: {
           vendor: { select: { id: true, slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
           surface: { select: { priceUnit: true } },
@@ -185,6 +223,7 @@ export class ProductsService {
       }),
       // CV2-05v-2a: one batched family query for the whole page (never per card).
       familiesForCards(this.prisma, ids, ctx?.where),
+      this.modularByProductIds(ids),
     ]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
@@ -216,7 +255,21 @@ export class ProductsService {
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
         family: families.get(p.id) ?? null,
+        modular: modular.get(p.id) ?? null,
       }));
+  }
+
+  /**
+   * AI-02: tag hydration for a bounded id set the public listing already returned (at most 60). It is not a
+   * search: it only reads the three tag arrays a ProductCard omits, under the same public visibility rules,
+   * and an id that has since become hidden is simply absent from the result.
+   */
+  async aiCandidateTagsByIds(ids: string[]): Promise<{ id: string; materials: string[]; colours: string[]; styleTags: string[] }[]> {
+    if (ids.length === 0) return [];
+    return this.prisma.product.findMany({
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      select: { id: true, materials: true, colours: true, styleTags: true },
+    });
   }
 
   /** The common shape `editorBatch` needs from a product row — shared by the top-level products
@@ -225,6 +278,7 @@ export class ProductsService {
     kind: string;
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
+    paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
     name: string;
@@ -286,6 +340,7 @@ export class ProductsService {
       kind: p.kind,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -343,12 +398,16 @@ export class ProductsService {
    * (task 19) additionally carries its members' own full shape (one level, no nested bundles) so
    * `addBundle` can place each one without a second round trip.
    */
-  async editorBatch(ids: string[]) {
+  async editorBatch(ids: string[], options: { placement?: 'new' | 'saved' } = {}) {
     if (ids.length === 0) return [];
     const recessOn = this.config.get('RECESS_ENABLED');
+    // CV2-04g §9.1: while the recess flag is off a recessed ceiling spot (or a bundle with such a member) is not offered. New
+    // placement is the DEFAULT (fail-safe: hide); a saved design's ids pass `placement=saved` and still resolve it, inert.
+    const hideRecessShaped = options.placement !== 'saved' && !recessOn;
     const memberInclude = {
       surface: true,
       opening: true,
+      paramSpec: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -368,10 +427,13 @@ export class ProductsService {
         },
       },
     });
+    const offered = hideRecessShaped
+      ? rows.filter((p) => !hasCeilingRecess(p.assets) && !p.bundleMembers.some((m) => hasCeilingRecess(m.memberProduct.assets)))
+      : rows;
     // CV2-05v-2a: one grouped query for the requested ids; bundle members and non-members carry null/0.
-    const family = await editorFamilyInfo(this.prisma, rows.map((r) => r.id));
+    const [family, modular] = await Promise.all([editorFamilyInfo(this.prisma, offered.map((r) => r.id)), this.modularByProductIds(offered.map((r) => r.id))]);
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
-    return rows.map((p) => ({
+    return offered.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
       // CV3-01b §5: a template product carries its small mutable template facts (not once deleted: it is then unknown
       // to the editor, as to the save path); the §3.3 allow-list makes a platform product of an ACTIVE line available.
@@ -382,6 +444,7 @@ export class ProductsService {
       familyId: family.get(p.id)?.familyId ?? null,
       familyAxis: (family.get(p.id)?.familyAxis ?? null) as FamilyAxis | null,
       familyMemberCount: family.get(p.id)?.familyMemberCount ?? 0,
+      modular: modular.get(p.id) ?? null,
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
             bundleMembers: p.bundleMembers.map((m) => ({
@@ -397,7 +460,9 @@ export class ProductsService {
   }
 
   /** `GET /products/:id/family`: the lazy family read (null without an effective family). */
-  familyById(productId: string) {
+  async familyById(productId: string) {
+    // CV2-04g §9.1: no family for a recessed ceiling spot while the flag is off.
+    if (!this.config.get('RECESS_ENABLED') && (await this.prisma.product.count({ where: { id: productId, ...CEILING_RECESS_INPUT } })) > 0) return null;
     return familyForProductId(this.prisma, productId);
   }
 
@@ -408,7 +473,8 @@ export class ProductsService {
     const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     const p = resolved ? await this.loadDetail({ id: resolved.id, ...visible }) : null;
-    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    // CV2-04g §9.1: with the flag off a recessed ceiling spot is not offered (a saved design resolves its ids via editorBatch).
+    if (!p || (!this.config.get('RECESS_ENABLED') && hasCeilingRecess(p.assets))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     return this.detailOf(p, viewerUserId);
   }
 
@@ -418,6 +484,7 @@ export class ProductsService {
       include: {
         surface: true,
         opening: true,
+        paramSpec: true,
         vendor: {
           select: {
             id: true,
@@ -430,6 +497,8 @@ export class ProductsService {
             contactPrefs: true,
             ...IMPORT_VENDOR_SELECT,
             locations: {
+              // Oldest store first, so "the vendor's first store" is stable across requests.
+              orderBy: { createdAt: 'asc' },
               select: {
                 id: true,
                 name: true,
@@ -478,7 +547,11 @@ export class ProductsService {
   private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
-    const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others) : [], familyForDetail(this.prisma, p.id)]);
+    const [otherCards, family, modular] = await Promise.all([
+      others.length ? this.cardsByIds(others) : [],
+      familyForDetail(this.prisma, p.id),
+      this.modularByProductIds([p.id]),
+    ]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
     void this.prisma.product
@@ -498,8 +571,10 @@ export class ProductsService {
     const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
     return {
       kind: p.kind,
+      categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -550,6 +625,7 @@ export class ProductsService {
       },
       otherFromVendor: otherCards,
       family,
+      modular: modular.get(p.id) ?? null,
       isBundle: p.isBundle,
       bundleMembers: p.isBundle
         ? p.bundleMembers.map((m) => ({

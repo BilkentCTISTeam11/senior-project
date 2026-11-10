@@ -10,7 +10,6 @@
  */
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
-import { CEILING_EDGE_THICKNESS } from './extrude';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { effectiveProduct } from './itemDims';
@@ -188,26 +187,27 @@ export function tallerThanRoom(room: Pick<RoomDocument, 'ceilingHeight'>, height
  * Task 61-H: the one vertical predicate (the validator's VERTICAL_BOUNDARY / TOO_TALL_FOR_ROOM test, the room form's
  * impact and the server's room-save check all use it). `localFloor` is the floor elevation under a FLOOR/SURFACE item
  * and 0 for wall and ceiling items; the ceiling is the lowest local ceiling over the footprint plus a recessed spot's
- * slab recess (54-B). `overflow` is how far the item's top is above that ceiling (negative when it fits).
+ * recess. `overflow` is how far the item's top is above that ceiling (negative when it fits).
+ *
+ * CV2-04g: `recess` is the already-resolved effective depth from `effectiveCeilingRecess(scene, item, dims)` (a 54-B spot's
+ * per-item value, or a recessed ceiling guest's product depth); this function never reads `fixtures[].recess` itself, so the
+ * validator, the room-change impact and the room-save check cannot disagree. It counts for CEILING items only.
  */
 export function verticalFit(
   room: CeilingRoom & Pick<RoomDocument, 'raisedAreas'>,
-  scene: Pick<SceneDocument, 'lighting'>,
-  item: FitItem & Pick<PlacedItem, 'id'>,
+  _scene: Pick<SceneDocument, 'lighting'>,
+  item: FitItem,
   size: FitSize,
+  recess: number,
 ): { belowFloor: boolean; overflow: number } {
   const localFloor =
     item.anchor === 'FLOOR' || item.anchor === 'SURFACE' ? floorElevationAt(room, item.position.x, item.position.z) : 0;
-  const recess =
-    item.anchor === 'CEILING'
-      ? Math.min(
-          CEILING_EDGE_THICKNESS,
-          Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === item.id)?.recess ?? 0),
-        )
-      : 0;
   return {
     belowFloor: item.position.y < localFloor - 1e-6,
-    overflow: Math.max(item.position.y, localFloor) + size.height - (localCeilingOver(room, item, size) + recess),
+    overflow:
+      Math.max(item.position.y, localFloor) +
+      size.height -
+      (localCeilingOver(room, item, size) + (item.anchor === 'CEILING' ? Math.max(0, recess) : 0)),
   };
 }
 

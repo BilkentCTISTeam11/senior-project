@@ -60,7 +60,7 @@ export function FamilyOptionsSection({
     setBusy(member.productId);
     setError(null);
     try {
-      const fresh = await fetchProductsBatch([item.productId, member.productId]);
+      const fresh = await fetchProductsBatch([item.productId, member.productId], { saved: true });
       const current = fresh.find((p) => p.id === item.productId);
       const candidate = fresh.find((p) => p.id === member.productId);
       if (!current || !candidate) {
@@ -69,7 +69,7 @@ export function FamilyOptionsSection({
       }
       const result = swapFamilyMember(item.id, candidate, current);
       // On success the store closes the variant sheet (and raises the size notice) itself.
-      if (!result?.ok) setError(t(result?.reason ?? 'editor.family.swapFailed'));
+      if (!result?.ok) setError(t(result?.reason ?? 'editor.family.swapFailed', result && !result.ok ? result.params : undefined));
     } catch {
       setError(t('editor.family.swapFailed'));
     } finally {

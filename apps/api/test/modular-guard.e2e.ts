@@ -128,10 +128,10 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
 
   it('GET and save report features.modular from MODULAR_ENABLED (false by default)', async () => {
     const d = await fresh();
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false, itemParams: false });
     flags.MODULAR_ENABLED = true;
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true });
-    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false });
+    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false });
   });
 
   it.each(['stored', 'submitted'])('409 SCENE_CAPABILITY_REQUIRED without the header (%s composition), nothing written', async (which) => {
@@ -204,6 +204,44 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
     expect((await e.put(sofa(e.roomId, 1)).expect(422)).body.code).toBe('COMPOSITION_SYSTEM_UNKNOWN');
   });
 
+  it('flag off: Kanepeyi sil (record and members removed) and Dağıt (record and compositionId dropped) save and check', async () => {
+    catalog = fixtureCatalog();
+    const removed = await fresh((roomId) => sofa(roomId));
+    const gone = SceneDocumentSchema.parse({ ...plain(removed.roomId) });
+    const res = await removed.put(gone).expect(200);
+    expect(res.body.scene.compositions ?? []).toEqual([]);
+    await removed.check(gone).expect(201);
+
+    const ungrouped = await fresh((roomId) => sofa(roomId));
+    const loose = sofa(ungrouped.roomId);
+    delete loose.compositions;
+    loose.items = loose.items.map(({ compositionId: _c, ...rest }) => rest);
+    const out = await ungrouped.put(loose).expect(200);
+    expect(out.body.scene.compositions ?? []).toEqual([]);
+    expect(out.body.scene.items.map((i: PlacedItem) => i.compositionId)).toEqual([undefined, undefined, undefined]);
+    await ungrouped.check(loose).expect(201);
+    // Adding or changing composition content stays gated: re-grouping the loose members is refused.
+    const again = await ungrouped.put(sofa(ungrouped.roomId), MOD, out.body.version).expect(422);
+    expect(again.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } });
+  });
+
+  it('flag off: removing one member or re-pointing a member product is FEATURE_DISABLED (content change); removing the whole group saves', async () => {
+    catalog = fixtureCatalog();
+    const d = await fresh((roomId) => sofa(roomId));
+    const fewer = sofa(d.roomId);
+    fewer.items = fewer.items.filter((i) => i.id !== 'k1');
+    fewer.compositions = [{ ...comp(), modules: [comp().modules[0]!] }];
+    const repointed = sofa(d.roomId, 0, { k0: { productId: randomUUID() } });
+    for (const scene of [fewer, repointed]) {
+      for (const res of [await d.put(scene), await d.check(scene)]) {
+        expect(res.status).toBe(422);
+        expect(res.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } });
+      }
+    }
+    expect(await d.version()).toBe(1);
+    await d.put(plain(d.roomId)).expect(200);
+  });
+
   it('flag on: a member moved out of its layout is 422 COMPOSITION_LAYOUT_MISMATCH', async () => {
     flags.MODULAR_ENABLED = true;
     catalog = fixtureCatalog();
@@ -257,7 +295,7 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
     // MOD-1b §6.1: the fixture system is not an ACTIVE row of modular_systems, so even a fully published composition is
     // dropped and its members stay as plain items (the ACTIVE case is in modular-systems.e2e.ts).
     const kept = await share(whole);
-    expect(kept.features).toEqual({ customFurniture: false, modular: true });
+    expect(kept.features).toEqual({ customFurniture: false, modular: true, itemParams: false });
     expect(kept.design.scene.compositions ?? []).toEqual([]);
     expect(kept.design.scene.items.map((i: PlacedItem) => i.compositionId)).toEqual([undefined, undefined, undefined]);
     expect(SceneDocumentSchema.safeParse(kept.design.scene).success).toBe(true);

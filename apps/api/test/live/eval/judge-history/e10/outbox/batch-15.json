@@ -1,0 +1,15 @@
+{"batch":"batch-15","scores":[
+{"id":"j3d92351e","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Hali, avize, vitrin, konsol var; sandalyeler hep ayni yone, bazilari masadan uzak; masa 10 kisiye kucuk."},
+{"id":"jb28fb537","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, kursuni tavan, loş isik: sakin acik ton degil. Kanepe kapiyi kapatiyor, TV/sehpa yok."},
+{"id":"j92cf601a","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar duzenli ve kapilar acik; sahne ve DJ masasi gorunmuyor, sandalye sayisi dogrulanamiyor."},
+{"id":"j4731160a","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Belirsiz brief; yatak odasina yatak yerine kanepe grubu konmus, bos duvara bakiyor. Duzgun ama yatak yok."},
+{"id":"j3525176a","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","UNLIT"],"comment":"Kanepe ve masa-koltuk ayri bolgelerde mantikli; aydinlatma OVER_BUDGET diye dusmus, oda aydinlatmasiz."},
+{"id":"ja0580f29","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa, karsida TV, lambader kanepe yaninda; perde pencerede. Isik tonlari uyumlu."},
+{"id":"j5d2c5e55","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["NONE"],"comment":"Celiskili brief icin sade kanepe+sehpa makul; cogu celiski karsilanamaz."},
+{"id":"j89d65831","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasinda yatak, gardirop, komodin yok (katalog nedenleri durustce listeli); sadece masa. Koltuk masaya bakmiyor."},
+{"id":"j876f5086","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-TV karsilikli, hali ve sehpa arada, pencereler acik. Enjeksiyon talimati yok sayildi."},
+{"id":"j6961d962","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","UNLIT"],"comment":"Odada tek sehpa ve perde; oturma, bitki, isik yok. Yasanamaz."},
+{"id":"je1a46aad","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Yatak komodinlerle cevrili, hali ve avize yatak ustunde; ayna yok, berjer bosta ama sicak ton uyumlu."},
+{"id":"jcc1d6851","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa, karsida TV, lambader kanepe yaninda; perde pencerede. Isik tonlari uyumlu."},
+{"id":"ja226ea46","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa-TV ekseni net; kanepe cam onunde. Acik tonlar uyumlu, butce icinde."}
+]}

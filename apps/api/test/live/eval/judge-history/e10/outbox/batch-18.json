@@ -1,0 +1,15 @@
+{"batch":"batch-18","scores":[
+{"id":"j1c04d8cc","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Tum parcalar var, masa-koltuk iliskisi iyi; endustriyel/premium hissi yok, toplam bandin cok altinda."},
+{"id":"j0ff8c8e3","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Kucuk odaya 8 sandalye sikismis, kapiya yakin; sandalyeler butcenin ~%60'i, masa 8 kisilik degil."},
+{"id":"j0e8cb672","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Kanepe kapiyi kapatiyor, lambaderler pencere onunde; bordo/antrasit kasvetli, TV unitesi ve sehpa yok."},
+{"id":"j64d93ab9","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Kanepe, masa ve masa lambasi var, sade ve butce icinde; masaya sandalye yok, mobilyalar karsilikli."},
+{"id":"jb105d51c","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Yatak, hali, gardirop var; komodinler yatagi cevrelemiyor (biri kosede), komodin fiyati yatak kadar."},
+{"id":"j8e3a61a4","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Masa ve 8 sandalye ortada, konsol duvarda; sandalyeler sikisik ve acili, 'etkileyici' avize cok ucuz."},
+{"id":"j5ac7cbe8","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe secilmemis; calisma koltugu hali uzerinde, masadan 2 m uzakta; oturma/calisma alani dagilmis."},
+{"id":"j0741e20a","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kosede berjer+lambader, kanepe halinin karsisinda TV'ye bakiyor; acik tonlu, tum istekler var."},
+{"id":"jff5c8148","styleCoherence":2,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Bos odada yalniz sehpa ve perde; bitki, kanepe, hali yok, sehpa ortada havada; moderne dair bir sey yok."},
+{"id":"j9bcafd31","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["UNLIT"],"comment":"Masa-koltuk ve kanepe duzgun, sade; aydinlatma hic yok (lamba butce nedeniyle birakilmis)."},
+{"id":"j92889031","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sade salon, tum istekler var; kanepe pencere onunde, hali/sehpa TV ekseninden kayik."},
+{"id":"j803fcb07","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Oturma grubu halida toplu, TV karsida; luks hissi zayif, vitrin yok, toplam bandin altinda."},
+{"id":"jdf0eebd5","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa sigmadigi icin koltuk ve raf amacsiz kalmis; lamba da yok, ev ofisi ortaya cikmamis."}
+]}

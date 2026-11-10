@@ -15,16 +15,52 @@ import {
   type CompositionModule,
   type ModularConnector,
   type ModularModule,
+  type ModularModuleType,
   type ModularSystemRevPayload,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { aabbOf, convexPolygonsOverlap, footprintCorners, type Footprint } from './geometry';
+import {
+  aabbOf,
+  clampFootprintToPolygon,
+  convexPolygonsOverlap,
+  footprintCorners,
+  footprintInsidePolygon,
+  placedItemRotationY,
+  type Footprint,
+} from './geometry';
+import { snapFootprintToWalls } from './snap';
+import { structureCorners, structureFaces } from './structures';
+import type { GeometricSize } from './geometricSize';
+import { itemDims } from './itemDims';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isCustomFurnitureItem } from './customFurniture';
 import type { PlacementIssue, Severity } from './validation';
+
+// ───────────────────────────── default connectors ─────────────────────────────
+
+/**
+ * MOD-00 §3.2 / MOD-2 §3.3 default connectors for a module type and footprint: stable keys `l`/`r`/`f`, side
+ * connectors on the back edge, FRONT carries `mates`. The admin form recomputes connectors from this; nothing else
+ * computes connector positions.
+ */
+export function defaultConnectors(type: ModularModuleType, footprint: { w: number; d: number }, profile = 'seat'): ModularConnector[] {
+  const { w, d } = footprint;
+  const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile };
+  const right: ModularConnector = { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile };
+  switch (type) {
+    case 'ARM_LEFT': return [right];
+    case 'ARM_RIGHT': return [left];
+    case 'ARMLESS':
+    case 'CHAISE': return [left, right];
+    case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];
+    case 'OTTOMAN': return [];
+  }
+}
 
 // ───────────────────────────── catalogue ─────────────────────────────
 
@@ -482,6 +518,93 @@ export function presetToComposition(
   return { ok: true, comp: normaliseComposition(comp) };
 }
 
+/** A requested finish that exists in the revision but is not mapped for that module, and the finish it got instead. */
+export interface ChainFinishFallback {
+  moduleKey: string;
+  requested: string;
+  used: string;
+}
+
+/**
+ * Orientation check for attaching `child` after `parent`: the mating (parent connector, child connector) pairs over the
+ * parent's free connectors. Convention (documented, not ambiguity): a chain is listed LEFT TO RIGHT, so when a parent
+ * offers only side connectors, its RIGHT connector wins over its LEFT one. Everything else with more than one
+ * candidate is ambiguous: a FRONT turn against a side join, several RIGHT/FRONT/LEFT pairs on the chosen connector,
+ * or child-side ties (the child could join the parent connector with two of its own connectors).
+ */
+function attachCandidates(parent: ModularModule, used: ReadonlySet<string>, child: ModularModule): 'none' | 'ambiguous' | 'ok' {
+  const pairs: { parent: ModularConnector; child: ModularConnector }[] = [];
+  for (const p of parent.connectors)
+    if (!used.has(p.key)) for (const c of child.connectors) if (connectorsMate(p, c)) pairs.push({ parent: p, child: c });
+  if (!pairs.length) return 'none';
+  const front = pairs.filter((x) => x.parent.side === 'FRONT');
+  if (front.length && front.length !== pairs.length) return 'ambiguous';
+  if (front.length) return front.length === 1 ? 'ok' : 'ambiguous';
+  const right = pairs.filter((x) => x.parent.side === 'RIGHT');
+  const chosen = right.length ? right : pairs;
+  return chosen.length === 1 ? 'ok' : 'ambiguous';
+}
+
+/**
+ * MOD-3 §2.3: the ONE rebuild path for a `?compose=` draft, same revision or not. A straight chain listed LEFT TO
+ * RIGHT, head first, each module attached at the previous module's free connector exactly as `appendModule` does
+ * (the parent's RIGHT connector is preferred over its LEFT one; that convention is not ambiguity). Unknown module
+ * keys are dropped first (listed in `dropped`, and not counted towards `maxModules`). A requested finish that is
+ * mapped is kept as an override; an unknown finish key falls back silently like `presetToComposition` (group finish,
+ * else the first mapped one); a finish that exists but is not mapped for the module is reported in `fallbacks`.
+ * Refused as `ambiguous` when a module has more than one way to attach (a corner turn against a side join, or a tie
+ * on the child's own connectors), `no-attach` when it joins nowhere, and with `appendModule`/`presetToComposition`
+ * reasons otherwise (`max-modules`, `unmapped-module`, `unknown-finish`, `empty`).
+ */
+export function compositionFromChain(
+  rev: ModularSystemRevPayload,
+  chain: ReadonlyArray<{ moduleKey: string; finishKey?: string }>,
+  groupFinish: string,
+  mapping: ModularMapping,
+  ids: () => string,
+): { ok: true; comp: CompositionDraft; dropped: string[]; fallbacks: ChainFinishFallback[] } | { ok: false; reason: string } {
+  if (!rev.finishes.some((f) => f.key === groupFinish)) return { ok: false, reason: 'unknown-finish' };
+  const defs = new Map(rev.modules.map((m) => [m.key, m]));
+  const dropped: string[] = [];
+  const kept = chain.filter((c) => {
+    if (defs.has(c.moduleKey)) return true;
+    dropped.push(c.moduleKey);
+    return false;
+  });
+  if (!kept.length) return { ok: false, reason: 'empty' };
+  if (kept.length > rev.rules.maxModules) return { ok: false, reason: 'max-modules' };
+  const id = ids();
+  const head = kept[0]!;
+  const headFinish = finishFor(rev, head.moduleKey, groupFinish, mapping);
+  if (!headFinish) return { ok: false, reason: 'unmapped-module' };
+  const headId = ids();
+  let comp: CompositionDraft = {
+    id, finishKey: groupFinish, anchorItemId: headId, position: { x: 0, z: 0 }, rotationY: 0,
+    modules: [{ itemId: headId, moduleKey: head.moduleKey, ...headFinish }],
+  };
+  const fallbacks: ChainFinishFallback[] = [];
+  const withRequested = (c: CompositionDraft, itemId: string, requested: string | undefined): CompositionDraft => {
+    if (requested === undefined || !rev.finishes.some((f) => f.key === requested)) return c;
+    const set = setModuleFinish(c, itemId, requested, mapping);
+    if (set.ok) return set.comp;
+    const module = c.modules.find((m) => m.itemId === itemId)!;
+    fallbacks.push({ moduleKey: module.moduleKey, requested, used: effectiveFinish(c, module) });
+    return c;
+  };
+  comp = withRequested(comp, headId, head.finishKey);
+  let tail = headId;
+  for (const next of kept.slice(1)) {
+    const parent = defs.get(comp.modules.find((m) => m.itemId === tail)!.moduleKey)!;
+    const verdict = attachCandidates(parent, usedConnectors(comp, tail), defs.get(next.moduleKey)!);
+    if (verdict === 'ambiguous') return { ok: false, reason: 'ambiguous' };
+    const appended = appendModule(comp, rev, tail, next.moduleKey, mapping, ids);
+    if (!appended.ok) return { ok: false, reason: appended.reason === 'no-join' ? 'no-attach' : appended.reason };
+    tail = appended.comp.modules[appended.comp.modules.length - 1]!.itemId;
+    comp = withRequested(appended.comp, tail, next.finishKey);
+  }
+  return { ok: true, comp: normaliseComposition(comp), dropped, fallbacks };
+}
+
 const usedConnectors = (comp: ShapeOf, itemId: string): Set<string> =>
   new Set(
     comp.modules.flatMap((m) => [
@@ -609,6 +732,62 @@ export function chainOrder(comp: ShapeOf): CompositionModule[] {
   if (!first) return [head];
   if (!second) return [head, ...walk(first)];
   return [...walk(first).reverse(), byId.get(head.itemId)!, ...walk(second)];
+}
+
+/**
+ * The composition as `{moduleKey, finishKey?}` LEFT TO RIGHT (the codec and `compositionFromChain` convention): the
+ * path order of `chainOrder`, reversed when its first module joins the next one at a LEFT connector. The head of the
+ * rebuilt composition is the first entry, so it may differ from this composition's head. `null` when the composition
+ * is not a path (`compositionShapeReasons` is non-empty) or its revision lacks a module.
+ */
+export function compositionToChain(
+  comp: ShapeOf,
+  rev: ModularSystemRevPayload,
+): { moduleKey: string; finishKey?: string }[] | null {
+  if (chainShape(comp).reasons.length) return null;
+  const defs = new Map(rev.modules.map((m) => [m.key, m]));
+  let order = chainOrder(comp);
+  if (order.some((m) => !defs.has(m.moduleKey))) return null;
+  if (order.length > 1) {
+    const [first, second] = [order[0]!, order[1]!];
+    const key = second.attach?.toItemId === first.itemId ? second.attach.toConnector : first.attach?.connector;
+    const side = defs.get(first.moduleKey)!.connectors.find((c) => c.key === key)?.side;
+    if (side === 'LEFT') order = [...order].reverse();
+  }
+  return order.map((m) => ({ moduleKey: m.moduleKey, ...(m.finishKey !== undefined ? { finishKey: m.finishKey } : {}) }));
+}
+
+/**
+ * Overall width (x extent) by depth (z extent) of the laid-out group at rotation 0. `legs` is the length of each arm
+ * of an L: a leg is a maximal run of chain-contiguous members (path order) with equal rotation, measured along the
+ * run's own width axis; the corner module sits in the first run. `legs` is `[]` unless there are exactly two runs
+ * (straight, S/U and other shapes have none). All zero when the group does not lay out.
+ */
+export function compositionDimensions(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+): { width: number; depth: number; legs: number[] } {
+  const bounds = compositionBounds({ ...comp, position: { x: 0, z: 0 }, rotationY: 0 }, rev);
+  if (!bounds) return { width: 0, depth: 0, legs: [] };
+  const runs: { rotationY: number; corners: [number, number][] }[] = [];
+  for (const m of chainOrder(comp)) {
+    const box = bounds.members.get(m.itemId)!;
+    const rotation = normaliseAngle(box.rotationY);
+    let run = runs[runs.length - 1];
+    if (!run || Math.abs(normaliseAngle(run.rotationY - rotation)) >= 1e-6) runs.push((run = { rotationY: rotation, corners: [] }));
+    run.corners.push(...(box.corners as [number, number][]));
+  }
+  return {
+    width: bounds.rect.maxX - bounds.rect.minX,
+    depth: bounds.rect.maxZ - bounds.rect.minZ,
+    legs:
+      runs.length !== 2
+        ? []
+        : runs.map((l) => {
+            const along = l.corners.map(([x, z]) => x * Math.cos(l.rotationY) - z * Math.sin(l.rotationY));
+            return Math.max(...along) - Math.min(...along);
+          }),
+  };
 }
 
 /**
@@ -1075,6 +1254,227 @@ export function changedCompositions(stored: Scene, scene: Scene): string[] {
     if (!(storedById.get(item.id) ?? []).some((s) => s.compositionId === item.compositionId)) changed.add(item.compositionId);
   }
   return [...changed];
+}
+
+// ───────────────────────────── MOD-3b group operations ─────────────────────────────
+
+type GroupRoom = Pick<RoomDocument, 'floorPolygon' | 'raisedAreas' | 'structures'>;
+
+const centreOf = (rect: CompositionBounds['rect']): Vec2 => [(rect.minX + rect.maxX) / 2, (rect.minZ + rect.maxZ) / 2];
+
+/** The group moved by `(dx, dz)` metres. The members follow through `layoutComposition` (the anchor carries the transform). */
+export function moveComposition<T extends Composition | CompositionDraft>(
+  comp: T,
+  _rev: ModularSystemRevPayload,
+  { dx, dz }: { dx: number; dz: number },
+): T {
+  return { ...comp, position: { x: comp.position.x + dx, z: comp.position.z + dz } };
+}
+
+/**
+ * The group turned by `angle` radians (a delta, the same sign as `rotationY`) about the mean of its member footprint
+ * centres. That point turns with the group (unlike the centre of the axis-aligned rectangle, which changes with the
+ * angle), so turns are exactly invertible: +θ then −θ, or four quarter turns, return the start. The anchor transform is
+ * recomputed so the pivot stays put. An unlaid-out group only gets the angle.
+ */
+export function rotateComposition<T extends Composition | CompositionDraft>(comp: T, rev: ModularSystemRevPayload, angle: number): T {
+  const bounds = compositionBounds(comp, rev);
+  const rotationY = normaliseAngle(comp.rotationY + angle);
+  if (!bounds) return { ...comp, rotationY };
+  const boxes = [...bounds.members.values()];
+  const px = boxes.reduce((sum, b) => sum + b.cx, 0) / boxes.length;
+  const pz = boxes.reduce((sum, b) => sum + b.cz, 0) / boxes.length;
+  const [rx, rz] = rotate(angle, [comp.position.x - px, comp.position.z - pz]);
+  return { ...comp, rotationY, position: { x: px + rx, z: pz + rz } };
+}
+
+export type CompositionClamp<T> = { ok: true; comp: T } | { ok: false; reason: 'layout' | 'outside' };
+
+/**
+ * The group kept inside the room: its bounding rectangle is snapped to nearby walls, columns and interior walls
+ * (`snapFootprintToWalls`, within 0.12 m, so a group that fits and is clear of every face comes back unmoved) and clamped
+ * into the floor polygon (`clampFootprintToPolygon`). Meant for move, drop, `setRoom` and new groups only: calling it on
+ * a load would pull a stored group to a wall. Limitation: it works on the AXIS-ALIGNED bounding rectangle, so a rotated or
+ * L-shaped group is kept inside conservatively (it may stop short of a wall its corners would clear). `reason` is `layout` when the
+ * group does not lay out and `outside` when the rectangle cannot fit the room at all.
+ */
+export function clampComposition<T extends Composition | CompositionDraft>(
+  comp: T,
+  rev: ModularSystemRevPayload,
+  room: GroupRoom,
+): CompositionClamp<T> {
+  const bounds = compositionBounds(comp, rev);
+  if (!bounds) return { ok: false, reason: 'layout' };
+  const [cx, cz] = centreOf(bounds.rect);
+  const rect: Footprint = { cx, cz, width: bounds.rect.maxX - bounds.rect.minX, depth: bounds.rect.maxZ - bounds.rect.minZ, rotationY: 0 };
+  const snapped = snapFootprintToWalls(rect, room.floorPolygon, undefined, undefined, structureFaces(room.structures ?? []));
+  const clamped = clampFootprintToPolygon({ ...rect, cx: snapped.cx, cz: snapped.cz }, room.floorPolygon);
+  if (!footprintInsidePolygon(footprintCorners({ ...rect, cx: clamped.cx, cz: clamped.cz }), room.floorPolygon))
+    return { ok: false, reason: 'outside' };
+  return { ok: true, comp: moveComposition(comp, rev, { dx: clamped.cx - cx, dz: clamped.cz - cz }) };
+}
+
+/** A member's transform before and after, for the guests standing on it. */
+interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  rotationY: number;
+}
+
+/** `guest` carried along with its host: the same rigid motion (rotation about the host, translation, height change). */
+function carried(guest: PlacedItem, before: Pose, after: Pose): PlacedItem {
+  const turn = after.rotationY - before.rotationY;
+  // A pure translation (or height change) is exact: no rotation round trip, so x/z never drift.
+  if (turn === 0)
+    return {
+      ...guest,
+      position: { x: guest.position.x + (after.x - before.x), y: guest.position.y + (after.y - before.y), z: guest.position.z + (after.z - before.z) },
+    };
+  const [lx, lz] = rotate(-before.rotationY, [guest.position.x - before.x, guest.position.z - before.z]);
+  const [wx, wz] = rotate(after.rotationY, [lx, lz]);
+  return {
+    ...guest,
+    position: { x: after.x + wx, y: guest.position.y + (after.y - before.y), z: after.z + wz },
+    rotationY: normaliseAngle(guest.rotationY + turn),
+  };
+}
+
+/** Writes new member poses into `scene` and carries the surface guests of those members along. */
+function withMemberPoses(scene: SceneDocument, poses: ReadonlyMap<string, Pose>): SceneDocument {
+  let changed = false;
+  const before = new Map<string, Pose>();
+  const items = scene.items.map((item) => {
+    const next = poses.get(item.id);
+    if (!next) return item;
+    before.set(item.id, { ...item.position, rotationY: item.rotationY });
+    const same =
+      item.position.x === next.x && item.position.y === next.y && item.position.z === next.z && item.rotationY === next.rotationY;
+    if (same) return item;
+    changed = true;
+    return { ...item, position: { x: next.x, y: next.y, z: next.z }, rotationY: next.rotationY };
+  });
+  if (!changed) return scene;
+  return {
+    ...scene,
+    items: items.map((item) => {
+      const host = item.anchor === 'SURFACE' && item.parentItemId ? poses.get(item.parentItemId) : undefined;
+      const old = host && item.parentItemId ? before.get(item.parentItemId) : undefined;
+      return host && old ? carried(item, old, host) : item;
+    }),
+  };
+}
+
+/**
+ * MOD-3b §3.3: writes every member's x, z and rotation from `layoutComposition` and its `y` from `floorElevationAt` (when
+ * `room` is given; otherwise `y` is left as it is). Surface guests of the members get their host's rigid transform. The
+ * only writer of member transforms. A group that does not lay out, or an unknown id, returns `scene` unchanged.
+ */
+export function applyCompositionLayout(
+  scene: SceneDocument,
+  compositionId: string,
+  rev: ModularSystemRevPayload,
+  room?: Pick<RoomDocument, 'raisedAreas'>,
+): SceneDocument {
+  const comp = scene.compositions?.find((c) => c.id === compositionId);
+  if (!comp) return scene;
+  const layout = layoutComposition(comp, rev);
+  if (!layout.ok) return scene;
+  const byId = new Map(scene.items.map((i) => [i.id, i]));
+  const poses = new Map<string, Pose>();
+  for (const m of comp.modules) {
+    const t = layout.transforms.get(m.itemId);
+    const item = byId.get(m.itemId);
+    if (!t || !item) continue;
+    poses.set(m.itemId, { x: t.x, z: t.z, rotationY: t.rotationY, y: room ? floorElevationAt(room, t.x, t.z) : item.position.y });
+  }
+  return withMemberPoses(scene, poses);
+}
+
+/**
+ * MOD-3b §3.2 `load`: re-derives only `y` of every composition member (and its guests) from the room's raised areas.
+ * x, z and rotation are never touched, so an unchanged design stays clean.
+ */
+export function rederiveCompositionY(scene: SceneDocument, room: Pick<RoomDocument, 'raisedAreas'>): SceneDocument {
+  const members = new Set((scene.compositions ?? []).flatMap((c) => c.modules.map((m) => m.itemId)));
+  if (!members.size) return scene;
+  const poses = new Map<string, Pose>();
+  for (const item of scene.items)
+    if (members.has(item.id))
+      poses.set(item.id, { x: item.position.x, z: item.position.z, rotationY: item.rotationY, y: floorElevationAt(room, item.position.x, item.position.z) });
+  return withMemberPoses(scene, poses);
+}
+
+/** Grid step of the free-spot search, metres. */
+const SPOT_STEP = 0.1;
+/** At most this many grid points are tried before the search gives up. */
+const SPOT_MAX_CANDIDATES = 2000;
+
+/**
+ * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
+ * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
+ * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
+ * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
+ * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position.
+ */
+export function findCompositionSpot(
+  scene: SceneDocument,
+  room: GroupRoom,
+  comp: Composition | CompositionDraft,
+  rev: ModularSystemRevPayload,
+  dims: ReadonlyMap<string, GeometricSize>,
+  start: { x: number; z: number },
+): { ok: true; position: { x: number; z: number } } | { ok: false } {
+  const bounds = compositionBounds(comp, rev);
+  if (!bounds) return { ok: false };
+  const [ox, oz] = centreOf(bounds.rect);
+  const offset = { x: ox - comp.position.x, z: oz - comp.position.z };
+  const own = new Set(comp.modules.map((m) => m.itemId));
+  const obstacles: Vec2[][] = [];
+  for (const item of scene.items) {
+    if (own.has(item.id) || item.anchor !== 'FLOOR') continue;
+    const size = itemDims(item, dims);
+    if (!size) continue;
+    const { width, depth } = size;
+    obstacles.push(
+      footprintCorners({ cx: item.position.x, cz: item.position.z, width, depth, rotationY: placedItemRotationY(item, room.floorPolygon) }),
+    );
+  }
+  for (const s of room.structures ?? []) obstacles.push(structureCorners(s));
+
+  const half = { w: (bounds.rect.maxX - bounds.rect.minX) / 2, d: (bounds.rect.maxZ - bounds.rect.minZ) / 2 };
+  const memberOffsets = [...bounds.members.values()].map((box) => ({ ...box, dx: box.cx - ox, dz: box.cz - oz }));
+  const fits = (cx: number, cz: number): boolean => {
+    const rect = footprintCorners({ cx, cz, width: half.w * 2, depth: half.d * 2, rotationY: 0 });
+    if (!footprintInsidePolygon(rect, room.floorPolygon)) return false;
+    return memberOffsets.every((m) => {
+      const corners = footprintCorners({ cx: cx + m.dx, cz: cz + m.dz, width: m.width, depth: m.depth, rotationY: m.rotationY });
+      return !obstacles.some((o) => convexPolygonsOverlap(corners, o));
+    });
+  };
+
+  const xs = room.floorPolygon.map((p) => p[0]);
+  const zs = room.floorPolygon.map((p) => p[1]);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  const rings = Math.ceil(span / SPOT_STEP) + 1;
+  let tried = 1;
+  const found = (cx: number, cz: number) => ({ ok: true as const, position: { x: cx - offset.x, z: cz - offset.z } });
+  if (fits(start.x, start.z)) return found(start.x, start.z);
+  for (let k = 1; k <= rings; k++) {
+    const ring: [number, number][] = [];
+    for (let i = -k; i <= k; i++) {
+      ring.push([i, -k], [i, k]);
+      if (i > -k && i < k) ring.push([-k, i], [k, i]);
+    }
+    ring.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+    for (const [i, j] of ring) {
+      if (++tried > SPOT_MAX_CANDIDATES) return { ok: false };
+      const cx = start.x + i * SPOT_STEP;
+      const cz = start.z + j * SPOT_STEP;
+      if (fits(cx, cz)) return found(cx, cz);
+    }
+  }
+  return { ok: false };
 }
 
 // ───────────────────────────── revision payload ─────────────────────────────
