@@ -18,7 +18,7 @@ if (!db.endsWith('_e2e') || !env.S3_BUCKET.endsWith('-e2e') || !env.S3_PRIVATE_B
   console.error('run-e2e-m9: refusing: the target is not the isolated e2e set');
   process.exit(1);
 }
-const args = process.argv.slice(2);
+const args = process.argv.slice(2).filter((a, i) => !(i === 0 && a === '--'));
 const cwd = resolve(__dirname, '..');
 const cmd = args[0] === '--migrate'
   ? ['pnpm', ['exec', 'prisma', 'migrate', 'deploy']]
