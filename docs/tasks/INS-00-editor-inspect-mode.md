@@ -1,4 +1,4 @@
-# INS-00: product inspect mode in the 3D editor (rev 2)
+# INS-00: product inspect mode in the 3D editor (rev 3)
 
 Owner, 2026-11-10: "orbitten bağımsız 3d'de ürünü başka açıdan görebilme" — while working on a placed product, look at
 that product from another angle without losing the room camera. Web editor (desktop and phone browsers) and the
@@ -8,7 +8,8 @@ Branch `feat/editor-inspect-mode` from `origin/main` 7e86d9a3. Line numbers were
 (`origin/feature/editor-mobile-gestures`); they are not run. Re-read them before each step.
 
 Rev 2 (2026-11-10) folds in the 16 required items of the architect review of rev 1 (aa2f7285), plus the optional ones
-listed in section 9. Where rev 1 and rev 2 differ, rev 2 holds.
+listed in section 9. Rev 3 (2026-11-10) folds in R1 to R5 of the architect re-review of rev 2 (7637df80) and its
+optional notes (section 9). The latest revision holds where they differ.
 
 ## 1. Decisions
 
@@ -80,8 +81,13 @@ INS-5.
   - The `[mode, elevationWall, bounds]` effect in CameraRig (~`:388`) runs `frame('reset')` on the switch. That must
     be suppressed while the inspect flight runs, or it races the flight.
   - On exit the saved mode is restored, and the saved pose is applied instead of a reset frame.
-  - The `modularCameraPose` save/restore mechanism may be generalised to carry this (e.g. a `pendingCameraPose`
-    applied by the next rig mount or mode effect).
+  - R3: one merged pose field replaces `modularCameraPose` (`editor.store.ts:350`): `pendingCameraPose: { position,
+    target, fov } | null`. Two consumers:
+    - a rig mount consumes it instantly, as the modular restore does today;
+    - the `[mode, elevationWall, bounds]` effect consumes it as a flight instead of `frame('reset')`.
+
+    The modular sheet keeps its existing rules on the merged field. `closeModularSheet` drops the pose when the
+    mode is `FLOOR_PLAN` or `WALKTHROUGH` (`editor.store.ts:5310`); that rule stays.
 - Focus moves to the × pill on enter. A polite announcement goes through the existing `announceShell` live region
   ("İnceleme: <ürün adı>").
 
@@ -114,16 +120,29 @@ A single store subscriber (INS-2) clears `inspect` whenever any of these becomes
 - `selectedId !== inspect.itemId`, including duplicate (A3);
 - `cameraMode === 'WALKTHROUGH'`;
 - `modularSheet` is set (3.4a);
-- `sheet` is not in the allow-list `{ null, 'variant', 'catalog' }`. `catalog` is for replace; INS-2 confirms that the
-  replace flow opens it and nothing else;
-- `aiPhase !== 'idle'` (A4).
+- `sheet` is not in the allow-list. The allow-list is `null`, `'variant'`, and `'catalog'` only while
+  `replaceTarget?.id === inspect.itemId` (replace of the inspected item);
+- `aiPhase !== 'idle'` (A4);
+- R4: `wallPick` or `surfacePick` is truthy;
+- R4: `inspect.switched && cameraMode !== 'ORBIT'`. `switched` is set once the inspect-owned switch to `ORBIT` has
+  landed (or at once when the mode already was `ORBIT`). The switch itself is therefore not a trigger. A user's mode
+  change after it exits, the new mode wins and the saved pose is not applied.
 
-The inspect-owned switch to `ORBIT` is not a trigger. A user's camera-mode change during inspect exits, and the new
-mode wins: the saved pose is not applied.
+R4: the reconciler clears `inspect` and restores `returnMode` with a raw `set(...)`, not through `exitInspect()`.
+`exitInspect()` is wrapped by `guardEditing` (`editor.store.ts:2835`) and becomes a no-op during an AI phase, which
+is exactly when the A4 exit must happen.
 
-3.4a. When the modular configurator sheet opens during inspect, the Viewport unmounts (MOD-3 §3.4). The reconciler
-writes `inspect.returnPose` as `modularCameraPose` (not the live inspect pose) and restores the return mode, so
-closing the configurator brings back the pre-inspect view.
+3.4a. When the modular configurator sheet opens during inspect, the Viewport unmounts (MOD-3 §3.4). The pose saved
+for the configurator's return must be `inspect.returnPose`, not the live inspect pose, and the return mode is
+restored. The configurator then hands that pose back through `pendingCameraPose`, so closing it brings back the
+pre-inspect view.
+
+R3 subscriber order: the store subscribers (the rig's modular subscriber in `CameraRig.tsx` and the inspect
+reconciler) run in subscription order. Implement exactly one of these and test both subscription orders:
+- (a) the rig's modular subscriber writes `previous.inspect.returnPose` when `previous.inspect` was set, and the
+  reconciler only clears; or
+- (b) `openModularSheet` itself performs the inspect exit and writes `pendingCameraPose = inspect.returnPose` in the
+  same `set`, and the rig's modular subscriber skips when `previous.inspect` was set.
 
 ### 3.5 Camera math (pure, INS-1)
 - Box: built from the item's `geometricSize(product)` (or the item's custom size), position and rotation, as an
@@ -135,9 +154,15 @@ closing the configurator brings back the pre-inspect view.
   the × pill and label. Reuse `lightingVisibleWindow` / `sheetSnap` (CameraRig) for the sheet part.
   - The pose re-fits when the sheet snap changes, unless the user has orbited or zoomed since the last fit (same rule
     as the 60-C lighting frame).
-- Fit: the start distance `d0` is the smallest distance at which all 8 projected box corners lie inside the visible
-  window, with the camera at the start angles and an off-centre shift so `c` projects to the window centre. Solve it
-  numerically (bisection) on the projected box, not a bounding sphere.
+- R2, off-centre: the camera keeps looking at `c` (the OrbitControls target stays `c`). The visible window is
+  centred on screen through `PerspectiveCamera.setViewOffset(fullW, fullH, x, y, w, h)`, which shifts the projection
+  so that `c` lands at the visible window's centre.
+  - It is re-applied on canvas resize and on a sheet snap change.
+  - `clearViewOffset()` runs on exit, before the restore flight.
+  - The offset arguments come from a pure helper `viewOffsetFor(canvas, visibleWindow)`.
+- Fit: the start distance `d0` is the smallest distance at which all 8 box corners, projected with the camera at the
+  start angles AND the R2 view offset (a pure projection helper that applies the same offset matrix), lie inside the
+  visible window. Solve it numerically by bisection on the projected box, not a bounding sphere.
   - "Fills" means `max(projected box width, projected box height) / shorter side of the visible window`. The target
     is 55 %, and the acceptance band is 45–65 %.
 - Zoom limits:
@@ -150,9 +175,13 @@ closing the configurator brings back the pre-inspect view.
   - wall items: polar 80°, azimuth on the wall's inward normal.
 - Polar clamp:
   - floor and surface items: min 15°; ceiling items: min 95°; wall items: min 20°;
-  - max for every anchor: `min(anchorMax, acos((0.05 − c.y) / d))`, so the camera stays at least 0.05 m above the
-    floor at the current distance `d`. `anchorMax` is 85° (floor/surface), 165° (ceiling) and 160° (wall).
+  - max for every anchor: `min(anchorMax, acos(clamp((0.05 − c.y) / d, −1, 1)))`, so the camera stays at least
+    0.05 m above the floor at the current distance `d`. `anchorMax` is 85° (floor/surface), 165° (ceiling) and 160°
+    (wall).
+  - R5: the acos argument is clamped to [−1, 1]; without the clamp a low item close up gives NaN.
   - The max is recomputed in `onChange` as `d` changes.
+  - R5 invariant: `minPolar ≤ maxPolar` for every anchor at the minimum distance. If a geometry ever violates it,
+    the helper returns `maxPolar = minPolar` and flags it. Never pass inverted limits to OrbitControls.
 - Wall azimuth: OrbitControls `minAzimuthAngle`/`maxAzimuthAngle` set to the wall's inward normal ± 80°. INS-1
   converts these into OrbitControls' frame: azimuth measured from +Z towards +X, and the wrap at ±π handled.
 - Restore: stop the damping glide (as `frame()` does, `CameraRig.tsx:256`), then the existing transition to
@@ -176,12 +205,14 @@ Order of the inspect handlers:
 3. `GROUP_NUDGE_KEYS` and "Esc deselects" (existing) run after, and do nothing while inspecting.
 
 The arrows are skipped when focus is inside a toolbar, a `radiogroup` or a `slider`, where they already move focus or
-values. `F` enters only with no modifier key.
+values. `GroupToolbar` is a `[role=toolbar]` with its own arrow handling; the shortcut test covers it explicitly.
+`F` enters only with no modifier key.
 
 ### 3.7 Touch and mouse order in `PlacedItemMesh` (on #104)
 - The D2 guard is the very first statement of #104's `onPointerDown` / `onTouchDown`: while inspecting, return before
   `touchDown()`, `holdOrbitWhileDown`, `setPointerCapture` or any store write. The camera keeps the gesture.
-  `finishTouch('select')` is gated the same way.
+  `finishTouch('select')` is gated the same way. This also skips #104's locked-module path (`holdCameraLocked` /
+  `selectLocked`): no lock notice is raised while inspecting.
 - Phone double-tap enters inspect only when all of these hold:
   - two `touchUp` lifts on the same selected item, each within `TAP_SLOP_PX` of its own down point;
   - the second lift within 300 ms of the first and within 10 px of it;
@@ -204,10 +235,15 @@ values. `F` enters only with no modifier key.
   inspected item.
 - Occluders:
   - One inspect controller `useFrame`, at a priority between `SHELL_FADE_PRIORITY − 0.5` and 0, computes the occluder
-    set: other items whose cached box is hit by any of 5 rays from the camera (to `c` and to 4 projected box corners).
-    It runs only when the camera moved.
-  - Hysteresis: an item enters the set when hit and leaves it only after 2 consecutive frames clear, so the set does
-    not flicker at box edges.
+    set. It runs only when the camera moved.
+  - R1, a continuous screen-space test (no ray sampling):
+    - project the cached box of the target and of every other item to screen rects, with the R2 view offset;
+    - an item is an occluder when its rect overlaps the target rect AND its nearest projected depth is less than
+      the depth of the target centre `c`.
+  - R1 hysteresis by margin, not by frames:
+    - an item enters the set when its overlap with the target rect is greater than 0;
+    - it leaves only when it no longer overlaps the target rect grown by `max(10 %, 8 px)` on each side.
+  - It is a pure function `occluderSet(previous, targetBox, otherBoxes, camera)` in `three/inspectOcclusion.ts`.
   - Each item applies `min(wall/ceiling alpha, occluder alpha)` through the existing `applyItemFade` (occluder alpha
     0.15).
   - `castShadow` is unchanged.
@@ -228,7 +264,8 @@ INS-1.
   - start angles per anchor, with the corner bisector;
   - polar max with the floor clamp; wall azimuth limits in the OrbitControls frame, including the wrap;
   - the segment-versus-wall-quad test, with the own-wall exclusion;
-  - pure `enterPose` / `exitPose` helpers.
+  - pure `enterPose` / `exitPose` helpers;
+  - R2: `viewOffsetFor(canvas, visibleWindow)` and an offset-aware corner projection.
 - Files: new `apps/web/src/editor/three/inspectCamera.ts`, `inspectCamera.test.ts`.
 - Acceptance: numerically, with fov 50° and the start pose, fills is in 45–65 % for:
   - a cushion 0.45×0.45×0.15 m on a sofa;
@@ -237,25 +274,38 @@ INS-1.
     a half sheet) and on desktop 1440×900;
   - a ceiling spot, a wall shelf, a corner armchair.
 
-  Also: the camera is at least 0.05 m above the floor at every allowed polar angle and distance; the wall azimuth
-  limits are correct for walls facing ±X, ±Z and a 45° wall, including the ±π wrap; the own wall is never in the
-  cut-away set.
+  Also:
+  - the camera is at least 0.05 m above the floor at every allowed polar angle and distance;
+  - R5: the acos argument is clamped (an item at `c.y` = 0.02 m at the minimum distance gives a finite polar), and
+    `minPolar ≤ maxPolar` for every anchor at the minimum distance;
+  - the wall azimuth limits are correct for walls facing ±X, ±Z and a 45° wall, including the ±π wrap;
+  - the own wall is never in the cut-away set;
+  - R2: `viewOffsetFor` puts `c`'s projection at the visible window centre (±1 px) for a half sheet, a full sheet and
+    no sheet; the fills band above is measured with the offset projection.
 - Tests: Vitest table tests for every case above.
 
 ### INS-2: store state and reconciler (on main)
 - Scope:
-  - `inspect: { itemId, kind: 'item' | 'composition', returnPose, returnMode } | null`;
+  - `inspect: { itemId, kind: 'item' | 'composition', returnPose, returnMode, switched } | null`;
+  - R3: `modularCameraPose` merged into `pendingCameraPose: { position, target, fov } | null`, with the existing
+    modular tests moved over, and the `closeModularSheet` drop rule (`:5310`) kept;
   - `enterInspect(id)`, which refuses for a viewer, `TOP_DOWN`, `WALKTHROUGH` or `aiPhase !== 'idle'`;
   - `exitInspect()`;
-  - the reconciler subscriber of 3.4, with 3.4a, and the confirmation that replace uses only the `catalog` sheet;
+  - the reconciler subscriber of 3.4, with 3.4a (one of R3's (a)/(b)), using a raw `set` for the clear and mode
+    restore (R4);
   - not in `VIEWER_ACTIONS` (A1).
 
   It never sets `dirty`, never adds an undo entry, and is never persisted or autosaved. `returnPose` is written by
   CameraRig on enter (INS-3); until then it is `null` and exit just restores the mode.
 - Files: `apps/web/src/editor/editor.store.ts`, a store test file next to the existing store tests.
-- Acceptance: one test per trigger in 3.4 (item removed by delete, undo, redo, room switch; selection change;
-  duplicate; walkthrough; modular sheet, with `modularCameraPose === returnPose` and the return mode restored; a
-  sheet outside the allow-list; aiPhase change). Also tested: the allow-listed sheets do not exit; the inspect-owned
+- Acceptance: one test per trigger in 3.4:
+  - item removed by delete, undo, redo, room switch; selection change; duplicate; walkthrough;
+  - modular sheet, with `pendingCameraPose` equal to `returnPose` and the return mode restored, tested in both
+    subscriber orders;
+  - a sheet outside the allow-list; `catalog` with a different `replaceTarget`;
+  - aiPhase change, which clears even though `guardEditing` blocks editing actions;
+  - `wallPick` and `surfacePick`;
+  - a user mode change after `switched`. Also tested: the allow-listed sheets do not exit; the inspect-owned
   ORBIT switch does not exit; `enterInspect` is refused in each case above; `dirty` and the undo stack are
   unchanged across enter and exit.
 - Tests: Vitest store unit tests.
@@ -268,7 +318,8 @@ INS-1.
     `publishZoomLimits`; polar and azimuth limits; no `clampOrbitTarget`; no `applyPinchZoom` re-centring.
     `cameraRequest` zoomIn/zoomOut stay within the limits; reset/focus exit first.
   - Re-fit on a box change (rotate, variant, replace) and on a sheet snap change unless the user moved (3.5).
-  - On exit, fly back to the saved pose and mode.
+  - Apply the R2 view offset on enter, resize and sheet snap; on exit `clearViewOffset()`, then fly back to the saved
+    pose and mode. `pendingCameraPose` is consumed by the mode effect as a flight (R3).
   - The canvas gate of 3.5a and the D2 guard of 3.7 (top of `onPointerDown`/`onTouchDown`, `finishTouch` gated).
 - Files: `three/CameraRig.tsx`, `three/PlacedItemMesh.tsx`, `three/RoomShell.tsx`, `three/Viewport.tsx`,
   `three/DraggableOpening.tsx`, `CapturedObjectsMesh`, `three/SunHandle.tsx`, `RunPartsLayer`, `ConfiguredItemMesh`,
@@ -297,8 +348,10 @@ INS-1.
     100-frame orbit);
   - after exit every material, glass included, has its original `opacity`, `transparent` and `depthWrite`;
   - `castShadow` never changes;
-  - no flicker at box edges (the set changes at most twice over a slow 90° orbit past one occluder).
-- Tests: Vitest for the occluder set and hysteresis, plus a UI test of fade and restore.
+  - R1: a pure Vitest sweep of the camera azimuth in 1° steps over 90° past one occluder gives exactly 2 set changes
+    (enter once, leave once).
+- Tests: Vitest for `occluderSet` (overlap, depth order, margin hysteresis, the sweep), plus a UI test of fade and
+  restore.
 
 ### INS-5: entry points, exit, accessibility, WebView (on #104)
 - Scope:
@@ -400,5 +453,9 @@ Required items 1 to 16 of the architect review are folded into: 1 → §2 and §
 4 → §3.4a; 5 → §3.4, A3 and A4; 6 → §3.5a; 7 → §3.6; 8 → A1; 9 → §3.1; 10 → §3.2 and §3.5; 11 → §3.5; 12 → §3.5;
 13 → §3.8; 14 → §3.8 and A5; 15 → §3.5 and INS-1; 16 → §3.7.
 
-Optional items taken: `announceShell` live region, focus handling and `aria-keyshortcuts`, `editor.inspectMode.*` keys,
+Rev 3, re-review of rev 2: R1 → §3.8 and INS-4; R2 → §3.5, INS-1 and INS-3; R3 → §3.1, §3.4a and INS-2; R4 → §3.4
+and INS-2; R5 → §3.5 and INS-1. Optional notes taken: `catalog` allowed only for a replace of the inspected item
+(§3.4), the `GroupToolbar` arrow case (§3.6), and the locked-module path skipped by the D2 guard (§3.7).
+
+Optional items taken in rev 2: `announceShell` live region, focus handling and `aria-keyshortcuts`, `editor.inspectMode.*` keys,
 pure pose helpers, cached boxes, the 360 px toolbar check, and removal of the "remote update" mention.
