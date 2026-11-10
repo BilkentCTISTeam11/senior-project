@@ -26,7 +26,7 @@ const touch = vi.hoisted(() => ({ on: false }));
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => touch.on, deviceTier: () => 'desktop' }));
 vi.mock('./proxyTexture', () => ({ loadProxyTexture: () => new Promise(() => {}) }));
 vi.mock('@react-three/drei', async () => {
-  const { BoxGeometry, Group, Mesh, MeshStandardMaterial } = await import('three');
+  const { BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry } = await import('three');
   return {
     Edges: () => null,
     Html: () => null,
@@ -34,6 +34,28 @@ vi.mock('@react-three/drei', async () => {
       const cached = cache.get(url);
       if (cached) return cached;
       const scene = new Group();
+      if (url.includes('pair')) {
+        // A merged G3a-like pair: ONE mesh whose geometry is two overlapping panels (two connected components), like the frozen GLBs.
+        const grids = [[-0.7, 0.015], [-0.015, 0.7]].map(([a, b]) => {
+          const g = new PlaneGeometry(b! - a!, 2.2, 6, 4);
+          g.translate((a! + b!) / 2, 1.1, 0);
+          return g;
+        });
+        const position: number[] = [];
+        const index: number[] = [];
+        for (const g of grids) {
+          const base = position.length / 3;
+          position.push(...g.getAttribute('position').array);
+          index.push(...Array.from(g.getIndex()!.array, (i) => i + base));
+        }
+        const merged = new BufferGeometry();
+        merged.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+        merged.setIndex(new BufferAttribute(new Uint16Array(index), 1));
+        scene.add(new Mesh(merged, new MeshStandardMaterial()));
+        const loaded = { scene };
+        cache.set(url, loaded);
+        return loaded;
+      }
       // Two panels, like a G3a pair.
       for (const x of [-0.35, 0.35]) {
         const panel = new Mesh(new BoxGeometry(0.6, 2.2, 0.1), new MeshStandardMaterial({ transparent: url.includes('tul'), opacity: url.includes('tul') ? 0.85 : 1 }));
@@ -184,6 +206,17 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
     expect(expected).toBeCloseTo(0.696, 2);
   });
 
+  it('the plan carries the layer\'s open fraction (closed = 0), so only that curtain re-renders when it changes', () => {
+    const rail: CurtainRail = { ...base('WALL', [{ itemId: 'back' }, { itemId: 'front', open: 0.6 }]) };
+    const plans = curtainLayerPlans(sceneOf(rail, [hung('back', 'tul', rail, 0), hung('front', 'fon', rail, 1)]), room, products);
+    expect(plans.get('back')!.open).toBe(0);
+    expect(plans.get('front')!.open).toBe(0.6);
+    const before = plans.get('back');
+    const again = curtainLayerPlans(sceneOf({ ...rail, layers: [{ itemId: 'back' }, { itemId: 'front', open: 1 }] }, [hung('back', 'tul', rail, 0), hung('front', 'fon', rail, 1)]), room, { ...products });
+    expect(again.get('back')).toBe(before);
+    expect(again.get('front')!.open).toBe(1);
+  });
+
   it('no plan without a layered rail (legacy, one layer) so those curtains render as before; the empty answer is shared', () => {
     const legacy = base('WALL', undefined);
     const one = base('WALL', [{ itemId: 'a' }]);
@@ -210,7 +243,9 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
     expect(occ).toMatchObject({ wall: { x: wall.start[0], z: wall.start[1] }, normal: { x: wall.inwardNormal[0], z: wall.inwardNormal[1] } });
     // The camera must be beyond the covering curtain's front face: layer 1 line 0.32 + half its depth 0.065.
     expect(occ.offset).toBeCloseTo(0.32 + 0.065, 9);
-    expect(occluded('fon', 0.05)).not.toBeNull();
+    // OCCLUSION_MAX_OPEN is 0.02 (21d): a nearly closed curtain still leaves slivers of the one behind.
+    expect(occluded('fon', 0.02)).not.toBeNull();
+    expect(occluded('fon', 0.05)).toBeNull();
     expect(occluded('fon', 0.2)).toBeNull();
     expect(occluded('tul')).toBeNull();
     // The front curtain shifted along the rail no longer covers the whole span of the back one.
@@ -472,6 +507,87 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
     await frame();
     await frame();
     expect(opacityOf('front').every((o) => o === 1)).toBe(true);
+  });
+
+  describe('open state (21d)', () => {
+    const pairTul = curtainProduct('pairtul', 'Kruşe tül', 0.1);
+    const pairFon = curtainProduct('pairfon', 'Kadife fon', 0.13);
+    const loadPair = (layers: CurtainRail['layers'], withPair = true) => {
+      const items = [hung('back', withPair ? 'pairtul' : 'tul', 0), hung('front', withPair ? 'pairfon' : 'fon', 1)];
+      loadScene({ ...emptyScene('r'), curtainRails: [{ ...rail, layers }], items }, withPair ? [pairTul, pairFon] : [tul, fon], room);
+      useEditorStore.setState({ curtainLayersEnabled: true });
+    };
+    const panelsOf = (id: string) => [0, 1].map((p) => groupOf(id).getObjectByName(`panel${p}`) as Group | undefined);
+    const settle = async () => {
+      // The ease runs on the frame loop: advance past its 300 ms.
+      const real = performance.now;
+      let t = real.call(performance);
+      performance.now = () => t;
+      for (let i = 0; i < 6; i++) {
+        t += 100;
+        await frame();
+      }
+      performance.now = real;
+    };
+
+    it('a curtain on a layered rail is split into panel0 / panel1 and opens: the layer open fraction scales each panel about its outer edge', async () => {
+      loadPair([{ itemId: 'back' }, { itemId: 'front', open: 1 }]);
+      await mount();
+      await settle();
+      const [front0, front1] = panelsOf('front');
+      expect(front0 && front1).toBeTruthy();
+      expect(front0!.scale.x).toBeCloseTo(0.25, 6);
+      expect(front1!.scale.x).toBeCloseTo(0.25, 6);
+      expect(front0!.position.x).toBeCloseTo(-0.7, 6);
+      expect(front1!.position.x).toBeCloseTo(0.7, 6);
+      // The back layer is closed: split too, but at full width.
+      const [back0, back1] = panelsOf('back');
+      expect(back0!.scale.x).toBe(1);
+      expect(back1!.scale.x).toBe(1);
+      // The model root keeps the 21b fold scale on z only.
+      expect(front0!.parent!.scale.x).toBe(1);
+    });
+
+    it('toggling open eases the panels over 300 ms (not a jump), and closing returns them', async () => {
+      loadPair([{ itemId: 'back' }, { itemId: 'front' }]);
+      await mount();
+      await settle();
+      expect(panelsOf('front')[0]!.scale.x).toBe(1);
+      await act(async () => useEditorStore.getState().setCurtainLayerOpen('r', 1, 1));
+      // One frame into the ease the value is between closed and open.
+      const real = performance.now;
+      let t = real.call(performance);
+      performance.now = () => t;
+      await frame();
+      t += 120;
+      await frame();
+      const mid = panelsOf('front')[0]!.scale.x;
+      performance.now = real;
+      expect(mid).toBeLessThan(1);
+      expect(mid).toBeGreaterThan(0.25);
+      await settle();
+      expect(panelsOf('front')[0]!.scale.x).toBeCloseTo(0.25, 6);
+      await act(async () => useEditorStore.getState().setCurtainLayerOpen('r', 1, 0));
+      await settle();
+      expect(panelsOf('front')[0]!.scale.x).toBeCloseTo(1, 6);
+    });
+
+    it('a model that does not split (one component per mesh) squeezes whole: fallback C', async () => {
+      loadPair([{ itemId: 'back' }, { itemId: 'front', open: 1 }], false);
+      await mount();
+      await settle();
+      expect(panelsOf('front')).toEqual([undefined, undefined]);
+      const root = curtainMeshes('front')[0]!.parent!;
+      expect(root.scale.x).toBeCloseTo(0.25, 6);
+      expect(modelGroupOf('front').visible).toBe(true);
+    });
+
+    it('a curtain on a legacy rail is never split and never opens', async () => {
+      loadScene({ ...emptyScene('r'), curtainRails: [{ ...rail, layers: undefined } as CurtainRail], items: [hung('back', 'pairtul', 0)] }, [pairTul], room);
+      await mount();
+      await settle();
+      expect(panelsOf('back')).toEqual([undefined, undefined]);
+    });
   });
 
   it('desktop: nothing is ever hidden', async () => {

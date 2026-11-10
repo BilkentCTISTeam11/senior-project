@@ -187,6 +187,23 @@ describe('rail card "Katmanlar" block', () => {
     expect(container.querySelector('[data-testid="curtain-layer-legacy"]')).toBeNull();
   });
 
+  it('each live layer row has Kapalı / Açık chips (the state readable); Açık opens that layer, Kapalı closes it; an empty row and a single layer have none', async () => {
+    await mount({ enabled: true, layers: [{ itemId: 'a' }, {}, { itemId: 'c' }], items: (r) => [hang(r, 'a', 'tul', 0), hang(r, 'c', 'fon', 2)] });
+    const chipsOf = (layer: number) => [...container.querySelectorAll(`[data-testid="curtain-layer-rows"] li[data-layer="${layer}"] [data-open-chip]`)] as HTMLElement[];
+    expect(chipsOf(1)).toHaveLength(0);
+    expect(chipsOf(2).map((c) => c.textContent)).toEqual(['Kapalı', 'Açık']);
+    expect(chipsOf(2).map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    await press(chipsOf(2)[1]);
+    expect(store().scene!.curtainRails![0]!.layers![2]!.open).toBe(1);
+    expect(chipsOf(2).map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    await press(chipsOf(2)[0]);
+    expect('open' in store().scene!.curtainRails![0]!.layers![2]!).toBe(false);
+    act(() => root.unmount());
+    container.remove();
+    await mount({ enabled: true, layers: [{ itemId: 'a' }], items: (r) => [hang(r, 'a', 'tul', 0)] });
+    expect(container.querySelectorAll('[data-open-chip]')).toHaveLength(0);
+  });
+
   it('the stack-back hint shows for a drape on a rail no longer than the window plus 0.30 m', async () => {
     await mount({ enabled: true, layers: [{}, { itemId: 'b' }], items: (r) => [hang(r, 'b', 'fon', 1)] });
     expect(text()).toContain('20–25 cm uzun');
@@ -226,6 +243,17 @@ describe('selection toolbar layer chips', () => {
     container.remove();
     await mountChips(true, 'c');
     expect(button('Öne al')).toBeUndefined();
+  });
+
+  it('the toolbar has an Açık / Kapalı toggle for the selected curtain (pressed = open)', async () => {
+    await mountChips(true, 'a');
+    const toggle = () => button('Perdeyi aç / kapat')!;
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    await press(toggle());
+    expect(store().scene!.curtainRails![0]!.layers![0]!.open).toBe(1);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    await press(toggle());
+    expect('open' in store().scene!.curtainRails![0]!.layers![0]!).toBe(false);
   });
 
   it('flag off: nothing renders', async () => {

@@ -61,7 +61,8 @@ import { GroupToolbar } from '../GroupToolbar';
 import { ToolbarButton } from './ToolbarButton';
 import { CurtainLayerChips } from './CurtainLayerChips';
 import { createSlideRig, type SlideRig } from './slidingProduct';
-import { useOpenProgress } from './useOpenProgress';
+import { useOpenFraction, useOpenProgress } from './useOpenProgress';
+import { applyCurtainPanels } from './curtainPanels';
 import { type SlideMode } from '@keyif/scene-engine';
 export { ToolbarButton };
 import { DropInput } from './DropInput';
@@ -202,7 +203,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
               touch={touch}
               cutouts={cutouts}
               onUnsupported={refuse}
-              {...(layerPlan ? { layerRender: { renderOrder: layerPlan.renderOrder, foldScale: layerPlan.foldScale } } : {})}
+              {...(layerPlan ? { layerRender: { renderOrder: layerPlan.renderOrder, foldScale: layerPlan.foldScale, open: layerPlan.open } } : {})}
             />
           </Suspense>
         </ModelErrorBoundary>
@@ -865,14 +866,19 @@ export function Model({
    * CV2-21b: a curtain on a layered rail: the render order of every child mesh (the back layer first) and the render-only fold scale on the
    * model's local z. Absent for every other model, which renders exactly as before.
    */
-  layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale'>;
+  layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
 }) {
   const gltf = useGLTF(url);
+  // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
+  const openable = layerRender !== undefined;
   const slideMode = slide?.mode;
   const slideTravel = slide?.travel;
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    // CV2-21d: a curtain on a layered rail can open: its two panels (split once per URL) or, failing that, the whole pair get a rig. Done
+    // before the per-instance materials are cloned below, so each half owns its clone.
+    const panelRig = openable ? applyCurtainPanels(cloned, gltf.scene) : null;
     // R3F raycasts every child of a draggable group on each pointer move. On touch, the
     // bounding box below handles picking without testing every triangle in every model.
     if (touch) cloned.raycast = () => false;
@@ -934,8 +940,8 @@ export function Model({
     const glass = modelGlass(cloned, glassMeshes);
     // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
     if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig };
-  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel]);
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig, panelRig };
+  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel, openable]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -988,6 +994,9 @@ export function Model({
     if (shadowChanged) requestLampShadowRefresh();
   }, [model, emission]);
 
+  // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
+  const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
+  useOpenFraction(layerRender?.open ?? 0, panelApply);
   // CV2-21b: applied to this instance's own clone only (never the cached GLTF); undone when the curtain leaves a layered rail.
   const layerOrder = layerRender?.renderOrder;
   const layerScale = layerRender?.foldScale;

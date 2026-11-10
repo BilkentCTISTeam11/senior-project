@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpToLine } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, FoldHorizontal, UnfoldHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { slotOccupantRole } from '@keyif/scene-engine';
@@ -23,11 +23,13 @@ export function CurtainLayerChips({ item }: { item: PlacedItem }) {
   const select = useEditorStore((s) => s.select);
   const openPicker = useEditorStore((s) => s.openCurtainLayerPicker);
   const move = useEditorStore((s) => s.moveCurtainLayer);
+  const setOpen = useEditorStore((s) => s.setCurtainLayerOpen);
   const rail = scene?.curtainRails?.find((r) => r.layers?.some((l) => l.itemId === item.id));
   if (!enabled || !scene || !rail?.layers || rail.layers.length < 2) return null;
   const occupant = slotOccupantRole(scene, dimsOf(products));
   const at = rail.layers.findIndex((l) => l.itemId === item.id);
   const names = layerShortKeys(rail.layers.length);
+  const open = (rail.layers[at]?.open ?? 0) > 0;
   return (
     <>
       <div role="group" aria-label={t('editor.curtainRail.layers.chips')} className="flex items-center gap-1" data-testid="curtain-layer-chips">
@@ -61,6 +63,12 @@ export function CurtainLayerChips({ item }: { item: PlacedItem }) {
           );
         })}
       </div>
+      {/* CV2-21d: Açık / Kapalı of this layer's curtain: pressed = open. */}
+      {at >= 0 && (
+        <ToolbarButton label={t('editor.curtainRail.layers.toggleOpen')} pressed={open} onClick={() => setOpen(rail.id, at, open ? 0 : 1)}>
+          {open ? <UnfoldHorizontal className="size-4" aria-hidden /> : <FoldHorizontal className="size-4" aria-hidden />}
+        </ToolbarButton>
+      )}
       {at >= 0 && at < rail.layers.length - 1 && (
         <ToolbarButton label={t('editor.curtainRail.layers.forward')} onClick={() => move(item.id, 'forward')}>
           <ArrowUpToLine className="size-4" aria-hidden />

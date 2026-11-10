@@ -33,10 +33,10 @@ import { type EditorProduct } from './editor.api';
 /** Curtain meshes of a layered rail draw at `BASE + layer`. Above 0 so they sort after untouched meshes of the same pass. */
 export const CURTAIN_RENDER_ORDER_BASE = 10;
 /**
- * A front layer counts as closed (and so as covering) up to this open fraction. 21d note: an open fraction moves the panels apart, so
- * once the panels are animated this should tighten to 0.02 (a nearly closed curtain still leaves slivers of the one behind).
+ * A front layer counts as closed (and so as covering) up to this open fraction. An open fraction gathers the panels toward their sides (21d), so a
+ * nearly closed curtain still leaves slivers of the one behind: 0.02.
  */
-export const OCCLUSION_MAX_OPEN = 0.05;
+export const OCCLUSION_MAX_OPEN = 0.02;
 /** A front curtain covers a back one in height when it is at most this much shorter (metres). */
 export const OCCLUSION_HEIGHT_TOLERANCE = 0.01;
 /** The camera must be this far in front of the covering curtain's front face for the back one to be skipped (metres). */
@@ -48,6 +48,8 @@ export interface CurtainLayerPlan {
   renderOrder: number;
   /** Scale on the curtain model's local z (1 = untouched). */
   foldScale: number;
+  /** The layer's open fraction (21d): 0 closed .. 1 fully open; the panels gather toward their stack sides. */
+  open: number;
   /**
    * Set when a closed DRAPE/BLACKOUT in front covers this curtain's whole span and height: the wall point and inward normal for the camera
    * test, and `offset`, the distance from the wall of the nearest covering curtain's front face (the camera must be beyond it).
@@ -136,6 +138,7 @@ function computePlans(
           layer: c.layer,
           renderOrder: CURTAIN_RENDER_ORDER_BASE + c.layer,
           foldScale: scale,
+          open: effectiveLayers(rail)[c.layer]?.open ?? 0,
           frontSpans: curtains
             .filter((f) => f.layer > c.layer && (effectiveLayers(rail)[f.layer]?.open ?? 0) <= OCCLUSION_MAX_OPEN)
             .map((f) => ({ from: f.along - f.width / 2, to: f.along + f.width / 2, y0: f.y, y1: f.y + f.height })),

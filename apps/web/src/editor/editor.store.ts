@@ -703,6 +703,11 @@ export interface EditorState {
   /** Hangs `product` (or the SIZE-family member that fits the layer span best, from `options.familyMembers`) on the free layer `layer`. */
   addCurtainToLayer: (railId: string, layer: number, product: EditorProduct, options?: { familyMembers?: readonly EditorProduct[] }) => PlacementResult<string>;
   swapCurtainLayers: (railId: string, a: number, b: number) => PlacementResult;
+  /**
+   * CV2-21d: opens (1) or closes (0, removes the key) the curtain on layer `layer` of a layered rail: its panels gather toward their stack sides and the
+   * window lets more light through. Needs a curtain in the slot; one undo step; flag on only.
+   */
+  setCurtainLayerOpen: (railId: string, layer: number, open: number) => PlacementResult;
   /** Moves a slotted curtain one layer towards the room (`forward`) or the window (`backward`), swapping with what is there. */
   moveCurtainLayer: (itemId: string, direction: 'forward' | 'backward') => PlacementResult;
   /** "Katmanlara ayır": splits the overlapping stack of a legacy rail into layers (side-by-side curtains stay unassigned). */
@@ -4955,6 +4960,33 @@ const state: EditorState = {
     };
     const hung = hangCurtains(swapped, room, products, scene);
     get().commit(() => hung);
+    return { ok: true, value: undefined };
+  },
+  setCurtainLayerOpen: (railId, layer, open) => {
+    const { scene } = get();
+    if (!scene) return { ok: false, reason: 'NOT_FOUND' };
+    if (!get().curtainLayersEnabled) return { ok: false, reason: CURTAIN_LAYERS_DISABLED };
+    const rail = scene.curtainRails?.find((r) => r.id === railId);
+    const slot = rail?.layers?.[layer];
+    if (!rail?.layers || !slot || slot.itemId === undefined || slotOccupantRole(scene, dimsOf(get().products))(slot.itemId) === null)
+      return { ok: false, reason: 'NOT_FOUND' };
+    const next = Math.round(Math.min(1, Math.max(0, open)) * 1000) / 1000;
+    if ((slot.open ?? 0) === next) return { ok: true, value: undefined };
+    get().commit((s) => ({
+      ...s,
+      curtainRails: (s.curtainRails ?? []).map((r) =>
+        r.id !== railId || !r.layers
+          ? r
+          : {
+              ...r,
+              layers: r.layers.map((l, k) => {
+                if (k !== layer) return l;
+                const { open: _old, ...rest } = l;
+                return next > 0 ? { ...rest, open: next } : rest;
+              }),
+            },
+      ),
+    }));
     return { ok: true, value: undefined };
   },
   moveCurtainLayer: (itemId, direction) => {

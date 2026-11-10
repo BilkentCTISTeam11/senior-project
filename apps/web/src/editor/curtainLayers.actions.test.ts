@@ -59,6 +59,7 @@ describe('flag off: no layer action writes anything', () => {
     expect(store().addCurtainToLayer('r', 1, FON)).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     expect(store().swapCurtainLayers('r', 0, 1)).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     expect(store().moveCurtainLayer('a', 'forward')).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
+    expect(store().setCurtainLayerOpen('r', 0, 1)).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     expect(store().splitCurtainStack('r')).toEqual({ ok: false, reason: 'editor.curtainRail.layers.disabled' });
     // The picker scope needs the flag too: a stray call opens nothing.
     store().openCurtainLayerPicker('r', 0);
@@ -302,6 +303,7 @@ describe('every layer action is exactly one undo step, and redo restores it', ()
     ['addCurtainToLayer', () => setup({ rail: railOf('WALL', [{}, {}], room) }), () => store().addCurtainToLayer('r', 1, FON)],
     ['swapCurtainLayers', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().swapCurtainLayers('r', 0, 1)],
     ['moveCurtainLayer', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().moveCurtainLayer('a', 'forward')],
+    ['setCurtainLayerOpen', () => setup({ rail: two(), items: [hung(room, two(), 'a', 'tul', 0), hung(room, two(), 'b', 'fon', 1)] }), () => store().setCurtainLayerOpen('r', 1, 1)],
     ['splitCurtainStack', () => { const r = railOf('WALL', undefined, room); setup({ rail: r, items: [hung(room, r, 'a', 'tul', 0, 1.9), hung(room, r, 'b', 'fon', 0, 2.1)] }); }, () => store().splitCurtainStack('r')],
   ];
   it.each(cases)('%s', (_name, prepare, act) => {
@@ -316,5 +318,47 @@ describe('every layer action is exactly one undo step, and redo restores it', ()
     expect(store().scene).toEqual(before);
     store().redo();
     expect(store().scene).toEqual(after);
+  });
+});
+
+describe('setCurtainLayerOpen (21d)', () => {
+  const room = roomOf();
+  const open = () => {
+    const rail = railOf('WALL', [{ itemId: 'a' }, { itemId: 'b' }, {}], room);
+    setup({ room, rail, items: [hung(room, rail, 'a', 'tul', 0), hung(room, rail, 'b', 'fon', 1)] });
+  };
+
+  it('sets layers[k].open, removes the key when closed, rounds to 1/1000 and clamps; one undo step each', () => {
+    open();
+    expect(store().setCurtainLayerOpen('r', 1, 1)).toEqual({ ok: true, value: undefined });
+    expect(layers()).toEqual([{ itemId: 'a' }, { itemId: 'b', open: 1 }, {}]);
+    expect(store().past).toHaveLength(1);
+    store().setCurtainLayerOpen('r', 0, 0.12345);
+    expect(layers()![0]).toEqual({ itemId: 'a', open: 0.123 });
+    store().setCurtainLayerOpen('r', 0, 7);
+    expect(layers()![0]!.open).toBe(1);
+    store().setCurtainLayerOpen('r', 1, 0);
+    expect(layers()![1]).toEqual({ itemId: 'b' });
+    expect('open' in layers()![1]!).toBe(false);
+  });
+
+  it('is a no-op (no history entry) when nothing changes, and refuses an empty slot, a missing layer and a legacy rail', () => {
+    open();
+    const steps = store().past.length;
+    expect(store().setCurtainLayerOpen('r', 1, 0).ok).toBe(true);
+    expect(store().past).toHaveLength(steps);
+    expect(store().setCurtainLayerOpen('r', 2, 1)).toEqual({ ok: false, reason: 'NOT_FOUND' });
+    expect(store().setCurtainLayerOpen('r', 9, 1)).toEqual({ ok: false, reason: 'NOT_FOUND' });
+    expect(store().setCurtainLayerOpen('nope', 0, 1)).toEqual({ ok: false, reason: 'NOT_FOUND' });
+    setup();
+    expect(store().setCurtainLayerOpen('r', 0, 1)).toEqual({ ok: false, reason: 'NOT_FOUND' });
+  });
+
+  it('an open layer is saved with the rail (the capability the server asks for) and does not move the curtain', () => {
+    open();
+    const before = store().scene!.items.map((i) => i.position);
+    store().setCurtainLayerOpen('r', 1, 1);
+    expect(store().scene!.items.map((i) => i.position)).toEqual(before);
+    expect(store().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
   });
 });

@@ -3898,6 +3898,9 @@
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
       "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz.",
       "layers": {
+        "open": "Açık",
+        "closed": "Kapalı",
+        "toggleOpen": "Perdeyi aç / kapat",
         "single": "Katman",
         "confirmRemove": "Perdeleri kaldır",
         "recessBlockedMount": "Korniş katmanlarının rayları tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın.",

@@ -27,6 +27,7 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
   const setCount = useEditorStore((s) => s.setCurtainRailLayerCount);
   const split = useEditorStore((s) => s.splitCurtainStack);
   const swap = useEditorStore((s) => s.swapCurtainLayers);
+  const setOpen = useEditorStore((s) => s.setCurtainLayerOpen);
   const openPicker = useEditorStore((s) => s.openCurtainLayerPicker);
   const startReplace = useEditorStore((s) => s.startReplace);
   const removeItem = useEditorStore((s) => s.removeItem);
@@ -143,6 +144,24 @@ export function CurtainLayerControls({ rail, room }: { rail: CurtainRail; room: 
                     <Button size="sm" variant="secondary" className="min-h-11" onClick={() => openPicker(rail.id, k)}>
                       {t('editor.curtainRail.layers.add')}
                     </Button>
+                  )}
+                  {live && (layers.length ?? 0) >= 2 && (
+                    // CV2-21d: Kapalı / Açık of this layer's curtain (two chips: the state is always readable).
+                    <div role="group" aria-label={t('editor.curtainRail.layers.toggleOpen')} className="basis-full">
+                    <ChipRow>
+                      {([0, 1] as const).map((value) => (
+                        <Chip
+                          key={value}
+                          active={((slot.open ?? 0) > 0 ? 1 : 0) === value}
+                          data-open-chip={value}
+                          className="min-h-11"
+                          onClick={() => setOpen(rail.id, k, value)}
+                        >
+                          {t(value ? 'editor.curtainRail.layers.open' : 'editor.curtainRail.layers.closed')}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                    </div>
                   )}
                   {live && (
                     <div className="ml-auto flex flex-nowrap items-center gap-1">

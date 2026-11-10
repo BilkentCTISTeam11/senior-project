@@ -49,6 +49,10 @@ const scene = (rail: object, items: object[] = []) => ({
 });
 const legacyRail = { id: 'rail-1', wallIndex: 0, offset: 1.75, length: 1.5, height: 2.45, mount: 'WALL' };
 
+const layeredItem = (id: string, productId: string, z: number) => ({
+  id, productId, variantId: null, assetVersion: 1, position: { x: 2.5, y: 0.15, z }, rotationY: 0, anchor: 'WALL', wallIndex: 0, origin: 'MANUAL',
+});
+
 interface Setup { rail?: object; items?: object[]; layersFlag?: boolean }
 async function mockApi(page: Page, setup: Setup = {}) {
   await page.addInitScript((t) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: t }, version: 0 })), TOKEN);
@@ -189,6 +193,29 @@ test.describe('layered rail editor flow', () => {
     expect(errors).toEqual([]);
     // The curtains add no WebGL validation error beyond what the room draws without them.
     expect(webglInvalid.count).toBeLessThanOrEqual(webglBaseline[info.project.name] ?? 0);
+  });
+
+  test('Açık / Kapalı: the front layer opens and the tül behind shows; closed again', async ({ page }, info) => {
+    const errors = await open(page, { rail: { ...legacyRail, layers: [{ itemId: 'c-tul' }, { itemId: 'c-fon' }] }, items: [layeredItem('c-tul', 'p-tul', 0.22), layeredItem('c-fon', 'p-fon', 0.32)] });
+    await openCard(page);
+    const front = page.getByTestId('curtain-layer-rows').locator('li[data-layer="1"]');
+    await expect(front.locator('[data-open-chip="0"]')).toHaveAttribute('aria-pressed', 'true');
+    await inPage(page, "store.getState().openSheet(null); store.getState().setElevationWall(0); store.getState().setCameraMode('ELEVATION')");
+    await page.waitForTimeout(1500);
+    await shot(page, 'open-closed-front-closed', info.project.name);
+    await openCard(page);
+    await front.locator('[data-open-chip="1"]').click();
+    expect(await layers(page)).toEqual([{ itemId: 'c-tul' }, { itemId: 'c-fon', open: 1 }]);
+    await inPage(page, "store.getState().openSheet(null)");
+    await page.waitForTimeout(1500);
+    await shot(page, 'open-closed-front-open', info.project.name);
+    await openCard(page);
+    await front.locator('[data-open-chip="0"]').click();
+    expect(await layers(page)).toEqual([{ itemId: 'c-tul' }, { itemId: 'c-fon' }]);
+    // Undo reopens it: one step.
+    await inPage(page, 'store.getState().undo()');
+    expect(await layers(page)).toEqual([{ itemId: 'c-tul' }, { itemId: 'c-fon', open: 1 }]);
+    expect(errors).toEqual([]);
   });
 
   test('Katmanlara ayır on a legacy stack', async ({ page }, info) => {

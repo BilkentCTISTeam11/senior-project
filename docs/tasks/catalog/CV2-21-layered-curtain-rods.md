@@ -689,7 +689,8 @@ model ProductCurtainSpec {
   - `splitCurtainPanels(scene)` runs once per loaded URL (the primary and the mobile derivative each have their own result) on the shared glTF scene
     and is cached with it (`WeakMap`). It reads each mesh's index buffer only.
   - Each mesh is cut into connected components (union-find over the triangles). A mesh with exactly two components (body, hem, tape) is a *panel
-    mesh*: the left one (smaller min x in model space) is panel 0, the other panel 1. A mesh with more components (rings, carriers) is a *mark mesh*.
+    mesh*: the left one (smaller min x in model space) is panel 0, the other panel 1. A mesh with more components (rings, carriers) is a *mark mesh*;
+    the faces of one ring or carrier are separate components, so components whose boxes touch (within 1 mm) are first joined into one mark.
   - Each mark component goes to the panel whose body vertices are nearest to its centre in x and y. When the two distances differ by less than 2 mm
     (the pair centre, inside the overlap strip) the tie is broken by the sign of the centre x: `x <= 0` is panel 0, else panel 1. Deterministic.
   - The result is two index arrays per mesh over the **same vertex attributes** (no vertex copy). Memory cost is one extra index buffer per
@@ -892,8 +893,9 @@ for 21a0). 21a0–21d are the owner's scope. 21e and 21f are follow-ons.
   animation, `layers[k].open`, `OCCLUSION_MAX_OPEN` 0.02, the `Açık`/`Kapalı` toggle (rail card row and toolbar), daylight through `cover_k` (already in).
 - Tests:
   - Split: a synthetic G3a-like pair (two overlapping panels as one mesh per material, rings and carriers as small components) gives two panel
-    meshes per material, marks on the nearest panel, the tie at x = 0 to the left, the same vertex attributes shared, and the fallback for a
-    one-component mesh, a three-component panel mesh and a rotated node. Also run against the real frozen GLBs (primary and mobile) as a report.
+    meshes per material, marks on the nearest panel (the faces of one ring or carrier, separate components, are one mark: boxes within 1 mm join), the tie at
+    x = 0 to the left, the same vertex attributes shared, and the fallback for a one-component mesh, a model with no two-component mesh, a rotated, nested
+    or unindexed node. Also run against the real frozen GLBs (primary and mobile) as a report.
   - Panel transforms per open value (0, 0.5, 1; outer edge fixed) and the whole-pair fallback; animation ends at the target; a legacy curtain is never split.
   - Store toggle with undo, flag off refused, daylight values with open, occlusion at the 0.02 limit.
   - Playwright (desktop and iPhone WebKit): open and closed screenshots of a 2-layer window.

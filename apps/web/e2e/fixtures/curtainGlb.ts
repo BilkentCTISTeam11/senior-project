@@ -14,29 +14,35 @@ export interface CurtainGlbOptions {
 }
 
 export function curtainGlb(o: CurtainGlbOptions): Buffer {
-  const nx = 72;
+  // Like the frozen G3a pairs: ONE mesh whose geometry is two overlapping panels (two connected components), so the editor's load-time panel split
+  // (CV2-21d) has something to cut. Panel 0 spans [-w/2, +1.5 cm], panel 1 [-1.5 cm, +w/2].
+  const nx = 36;
   const ny = 2;
+  const overlap = 0.03;
   const positions: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];
-  for (let j = 0; j <= ny; j++)
-    for (let i = 0; i <= nx; i++) {
-      const u = i / nx;
-      const x = (u - 0.5) * o.width;
-      const phase = u * o.folds * Math.PI * 2;
-      positions.push(x, (j / ny) * o.height, (o.depth / 2) * Math.sin(phase));
-      const slope = (o.depth / 2) * Math.cos(phase) * ((o.folds * Math.PI * 2) / o.width);
-      const len = Math.hypot(slope, 1);
-      normals.push(-slope / len, 0, 1 / len);
-    }
-  for (let j = 0; j < ny; j++)
-    for (let i = 0; i < nx; i++) {
-      const a = j * (nx + 1) + i;
-      const b = a + 1;
-      const c = a + nx + 1;
-      const d = c + 1;
-      indices.push(a, b, c, b, d, c);
-    }
+  const ranges: [number, number][] = [[-o.width / 2, overlap / 2], [-overlap / 2, o.width / 2]];
+  for (const [x0, x1] of ranges) {
+    const base = positions.length / 3;
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const x = x0 + ((x1 - x0) * i) / nx;
+        const phase = ((x + o.width / 2) / o.width) * o.folds * Math.PI * 2;
+        positions.push(x, (j / ny) * o.height, (o.depth / 2) * Math.sin(phase));
+        const slope = (o.depth / 2) * Math.cos(phase) * ((o.folds * Math.PI * 2) / o.width);
+        const len = Math.hypot(slope, 1);
+        normals.push(-slope / len, 0, 1 / len);
+      }
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const a = base + j * (nx + 1) + i;
+        const b = a + 1;
+        const c = a + nx + 1;
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+  }
   const pos = Buffer.from(new Float32Array(positions).buffer);
   const nor = Buffer.from(new Float32Array(normals).buffer);
   const idx = Buffer.from(new Uint16Array(indices).buffer);
