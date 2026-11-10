@@ -128,3 +128,11 @@ Metadata:
   }
 }
 ```
+
+## Owner rating (2026-11-10, `AI-28-F0-ratings-owner.json`)
+
+direct-use 10/25 (40%), small-fix 6, unusable 9. Unusable: a-owner, a-wide, a-capture-1 (real capture), a-balcony,
+b-owner, b-wide, b-partly-furnished, a-cannot-fit, b-cannot-fit. Living rooms with a full seating group (sofa + second
+seat + armchair + coffee table + TV) dominate; they all pass the mandatory checks, so the automatic checks do not yet
+measure what the owner rejects. Note: a-small-bedroom placed nothing but was rated direct-use (result = input).
+Target: 85% direct-use.
