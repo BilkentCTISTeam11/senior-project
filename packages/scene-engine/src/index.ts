@@ -1,5 +1,6 @@
 export * from './polygon';
 export * from './offset';
+export * from './offsetRing';
 export * from './geometry';
 export * from './headroom';
 export * from './raisedAreas';
@@ -56,6 +57,7 @@ export * from './captureChecks';
 export * from './floorProfile';
 export * from './homePlan';
 export * from './homeDollhouse';
+export * from './homeShell';
 export * from './homeStairs';
 export * from './stairs';
 export * from './stairwell';

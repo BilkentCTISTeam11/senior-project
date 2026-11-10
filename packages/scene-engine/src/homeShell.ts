@@ -1,0 +1,688 @@
+import earcut from 'earcut';
+import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { WALL_THICKNESS, mergeMeshData, type MeshData } from './extrude';
+import { isDollhouseDrawable, type DollhouseInput, type DollhouseRoomGeometry, type DollhouseSpace } from './homeDollhouse';
+import { homeStairs, type HomeStair } from './homeStairs';
+import { offsetPolygon } from './offset';
+import {
+  closeWithGaps,
+  differenceMulti,
+  normalisePoly,
+  offsetMulti,
+  unionMulti,
+  type MultiPoly2,
+} from './offsetRing';
+import { ensureCounterClockwise } from './polygon';
+
+/**
+ * P3-3e C2: the closed home as approximate massing (pure). Everything is in the home frame, metres, +Y up. NOT a survey:
+ * the wall thickness is the engine constant `WALL_THICKNESS` and the roof is flat. Stage 1 of the overview draws the
+ * shell on top of the baked rooms (`bakeHomeLevels`).
+ *
+ * Per level (ordered by `sortOrder`, levels without a drawable indoor room get no outline, cap or gaps):
+ * - `outline`: union of the placed indoor room polygons, each grown by `WALL_THICKNESS` (the walls' outer faces);
+ * - `closed`: the outline closed over gaps narrower than `2 * SHELL_CLOSE` with holes under `SHELL_MIN_HOLE_AREA` filled;
+ * - `gaps = closed - outline`: prisms with side faces only on the closed boundary;
+ * - `cap`: the level's roof / terrace slab, `SHELL_CAP_THICKNESS` thick (top face and edge faces, no underside);
+ * - `topUps`: faces closing the slit between a lower wall's top and the cap bottom on boundary edges;
+ * - `windows` / `doors`: dark rectangles on outline walls, `SHELL_OPENING_PROUD` proud of the wall face;
+ * - `outdoor`: slab and 1.10 m parapet of OUTDOOR spaces, which are not part of the outline.
+ * Outdoor spaces are those with `kind === 'OUTDOOR'` or `roomType === 'OUTDOOR'` (the only enum values the schema and
+ * Prisma have; there is no balcony / terrace room type).
+ */
+export const SHELL_CLOSE = 0.15;
+/** Added to the closing distance so a gap of exactly `2 * SHELL_CLOSE` (wings 0.5 m apart leave 0.3 m between their walls) closes reliably. */
+const CLOSE_MARGIN = 0.002;
+export const SHELL_MIN_HOLE_AREA = 2;
+export const SHELL_CAP_THICKNESS = 0.2;
+export const SHELL_PARAPET_HEIGHT = 1.1;
+export const SHELL_OPENING_PROUD = 0.01;
+/** The upper outline is shrunk by this much before it is cut from the cap below, so the cap tucks under the upper walls. */
+const UPPER_OVERLAP = 0.05;
+/** Above this the room counts as reaching into the next level (double height, split stair halls). */
+const TALL_MARGIN = 0.05;
+const GROUND_MARGIN = 3;
+
+const finite = (n: number) => Number.isFinite(n);
+export const isOutdoorSpace = (s: { kind: string; roomType: string | null }): boolean => s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR';
+
+/** Dev-only diagnostic for the fallbacks that keep the shell drawable. */
+function shellWarn(msg: string, err?: unknown): void {
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
+  console.warn(`[homeShell] ${msg}`, err ?? '');
+}
+
+// ───────────────────────────── level data ─────────────────────────────
+
+type V3 = [number, number, number];
+
+interface RoomInfo {
+  space: DollhouseSpace;
+  /** Floor polygon in the home frame, counter-clockwise; index i = wall i of `wallsOf(ensureCounterClockwise(polygon))`. */
+  poly: Vec2[];
+  /** The polygon grown by the wall thickness: its edge i is wall i's outer face. */
+  grown: Vec2[];
+  y0: number;
+  top: number;
+  outdoor: boolean;
+}
+
+function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
+  const ccw = ensureCounterClockwise(s.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
+  const poly = ccw.map((p) => {
+    const h = spaceToHome(s, levelElevation, p);
+    return [h.x, h.z] as Vec2;
+  });
+  const y0 = levelElevation + s.elevation;
+  return { space: s, poly, grown: offsetPolygon(poly, WALL_THICKNESS), y0, top: y0 + s.room.ceilingHeight, outdoor: isOutdoorSpace(s) };
+}
+
+export interface LevelOutline {
+  /** Union of the grown room polygons (or the polygons themselves when even that union failed). */
+  outline: MultiPoly2;
+  closed: MultiPoly2;
+  gaps: MultiPoly2;
+  /** True when a clipping step threw and the grow-only outline (no closing, no gaps) is returned. */
+  fallback: boolean;
+}
+
+function outlineOf(grown: readonly Vec2[][]): LevelOutline {
+  if (grown.length === 0) return { outline: [], closed: [], gaps: [], fallback: false };
+  const polys: MultiPoly2 = grown.map((g) => [g]); // one polygon (outer ring only) per room
+  let outline: MultiPoly2;
+  try {
+    outline = unionMulti(polys.map((p) => [p]));
+  } catch (e) {
+    shellWarn('room union failed; the rooms are used as they are', e);
+    const raw = polys.map((p) => normalisePoly(p)).filter((p) => p.length > 0);
+    return { outline: raw, closed: raw, gaps: [], fallback: true };
+  }
+  try {
+    const { closed, gaps } = closeWithGaps(outline, SHELL_CLOSE + CLOSE_MARGIN, SHELL_MIN_HOLE_AREA);
+    return { outline, closed, gaps, fallback: false };
+  } catch (e) {
+    shellWarn('closing failed; the grow-only outline is used', e);
+    return { outline, closed: outline, gaps: [], fallback: true };
+  }
+}
+
+/** The outline, closed outline and gaps of one level (placed, drawable, indoor spaces). Empty when the level has none. */
+export function levelOutline(input: Pick<DollhouseInput, 'levels' | 'spaces'>, levelId: string): LevelOutline {
+  const level = input.levels.find((l) => l.id === levelId);
+  if (!level || !finite(level.elevation)) return outlineOf([]);
+  const grown = input.spaces
+    .filter((s) => s.levelId === levelId && isDollhouseDrawable(s, input.levels) && !isOutdoorSpace(s))
+    .map((s) => roomInfo(s, level.elevation).grown);
+  return outlineOf(grown);
+}
+
+// ───────────────────────────── mesh builder ─────────────────────────────
+
+const EMPTY = (): MeshData => ({ positions: new Float32Array(0), normals: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0) });
+
+class Builder {
+  private pos: number[] = [];
+  private nor: number[] = [];
+  private uv: number[] = [];
+  private idx: number[] = [];
+
+  get triangles(): number {
+    return this.idx.length / 3;
+  }
+
+  private vertex(p: V3, n: V3, u: number, v: number): number {
+    const i = this.pos.length / 3;
+    this.pos.push(p[0], p[1], p[2]);
+    this.nor.push(n[0], n[1], n[2]);
+    this.uv.push(u, v);
+    return i;
+  }
+
+  /** A planar quad given in perimeter order, wound so that its front faces along `normal` (a unit vector). */
+  quad(a: V3, b: V3, c: V3, d: V3, normal: V3, uv: [number, number][]): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const gx = uy * vz - uz * vy, gy = uz * vx - ux * vz, gz = ux * vy - uy * vx;
+    const forward = gx * normal[0] + gy * normal[1] + gz * normal[2] >= 0;
+    const i = [a, b, c, d].map((p, k) => this.vertex(p, normal, uv[k]![0], uv[k]![1])) as [number, number, number, number];
+    if (forward) this.idx.push(i[0], i[1], i[2], i[0], i[2], i[3]);
+    else this.idx.push(i[0], i[2], i[1], i[0], i[3], i[2]);
+  }
+
+  /** A vertical strip along the segment `a`-`b` (XZ) between heights `y0` and `y1`, facing `normal` (XZ unit vector). */
+  wall(a: Vec2, b: Vec2, y0: number, y1: number, normal: Vec2): void {
+    if (!(y1 - y0 > 1e-6) || Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) return;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    this.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], [normal[0], 0, normal[1]], [[0, y0], [len, y0], [len, y1], [0, y1]]);
+  }
+
+  /** The multi-polygon (holes via earcut) as a horizontal face at `y`, facing up or down. UVs = x / z. */
+  plane(mp: MultiPoly2, y: number, up: boolean): void {
+    for (const poly of mp) {
+      const flat: number[] = [];
+      const holes: number[] = [];
+      let count = 0;
+      poly.forEach((ring, ri) => {
+        if (ri > 0) holes.push(count);
+        for (const [x, z] of ring) flat.push(x, z);
+        count += ring.length;
+      });
+      const base = this.pos.length / 3;
+      const n: V3 = [0, up ? 1 : -1, 0];
+      for (let i = 0; i < flat.length; i += 2) this.vertex([flat[i]!, y, flat[i + 1]!], n, flat[i]!, flat[i + 1]!);
+      const tris = earcut(flat, holes.length ? holes : null, 2);
+      for (let i = 0; i + 2 < tris.length; i += 3) {
+        const a = tris[i]!, b = tris[i + 1]!, c = tris[i + 2]!;
+        const cr = (flat[b * 2 + 1]! - flat[a * 2 + 1]!) * (flat[c * 2]! - flat[a * 2]!) - (flat[b * 2]! - flat[a * 2]!) * (flat[c * 2 + 1]! - flat[a * 2 + 1]!);
+        if (Math.abs(cr) < 1e-14) continue;
+        // 3D normal y of (a, b, c) is `cr`: positive faces up.
+        const flip = up ? cr < 0 : cr > 0;
+        this.idx.push(base + a, base + (flip ? c : b), base + (flip ? b : c));
+      }
+    }
+  }
+
+  build(): MeshData {
+    if (this.pos.length === 0) return EMPTY();
+    return { positions: new Float32Array(this.pos), normals: new Float32Array(this.nor), uvs: new Float32Array(this.uv), indices: new Uint32Array(this.idx) };
+  }
+}
+
+/** Vertical faces on every edge of the rings, facing away from the region (right normal of region-oriented rings). */
+function sides(b: Builder, mp: MultiPoly2, y0: number, y1: number): void {
+  for (const poly of mp) {
+    for (const ring of poly) {
+      for (let i = 0; i < ring.length; i++) {
+        const p = ring[i]!, q = ring[(i + 1) % ring.length]!;
+        const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (l < 1e-6) continue;
+        b.wall(p, q, y0, y1, [(q[1] - p[1]) / l, -(q[0] - p[0]) / l]);
+      }
+    }
+  }
+}
+
+type Edge = readonly [Vec2, Vec2];
+const edgesOf = (mp: MultiPoly2): Edge[] => mp.flatMap((poly) => poly.flatMap((ring) => ring.map((p, i) => [p, ring[(i + 1) % ring.length]!] as Edge)));
+
+/**
+ * The parts `[s0, s1]` (metres from `a`) of the segment `a`-`b` that lie on the given edges: edges within `tol` of the
+ * segment's line at both ends (so parallel within about `tol / length`) and overlapping it. Merged and sorted.
+ */
+function boundaryIntervals(a: Vec2, b: Vec2, edges: readonly Edge[], tol: number): [number, number][] {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1e-6) return [];
+  const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
+  const out: [number, number][] = [];
+  for (const [c, d] of edges) {
+    const pc = ux * (c[1] - a[1]) - uz * (c[0] - a[0]);
+    const pd = ux * (d[1] - a[1]) - uz * (d[0] - a[0]);
+    if (Math.abs(pc) > tol || Math.abs(pd) > tol) continue;
+    const sc = ux * (c[0] - a[0]) + uz * (c[1] - a[1]);
+    const sd = ux * (d[0] - a[0]) + uz * (d[1] - a[1]);
+    const lo = Math.max(0, Math.min(sc, sd));
+    const hi = Math.min(len, Math.max(sc, sd));
+    if (hi - lo > 1e-4) out.push([lo, hi]);
+  }
+  out.sort((p, q) => p[0] - q[0]);
+  const merged: [number, number][] = [];
+  for (const iv of out) {
+    const last = merged[merged.length - 1];
+    if (last && iv[0] <= last[1] + 1e-3) last[1] = Math.max(last[1], iv[1]);
+    else merged.push([iv[0], iv[1]]);
+  }
+  return merged;
+}
+
+const along = (a: Vec2, b: Vec2, s: number): Vec2 => {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return [a[0] + ((b[0] - a[0]) / l) * s, a[1] + ((b[1] - a[1]) / l) * s];
+};
+const outwardOf = (a: Vec2, b: Vec2): Vec2 => {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+};
+const median = (v: number[]): number => {
+  const s = [...v].sort((x, y) => x - y);
+  const m = s.length >> 1;
+  return s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
+
+// ───────────────────────────── the shell ─────────────────────────────
+
+export interface HomeShellLevel {
+  levelId: string;
+  sortOrder: number;
+  /** Median floor height of the level's indoor rooms (home frame). */
+  floorY: number;
+  /** Underside of the lowest floor slab of the level. */
+  baseY: number;
+  capTopY: number;
+  capBottomY: number;
+  outline: MultiPoly2;
+  closed: MultiPoly2;
+  gaps: MultiPoly2;
+  /** The region the cap covers (closed outline minus the upper level, taller rooms and stairwells). */
+  capRegion: MultiPoly2;
+  /** A clipping step threw: the outline / cap fell back (see `levelOutline`, `capRegion`). */
+  approximate: boolean;
+  cap: MeshData;
+  gapSides: MeshData;
+  topUps: MeshData;
+  windows: MeshData;
+  doors: MeshData;
+  outdoor: MeshData;
+}
+
+export interface HomeShell {
+  levels: HomeShellLevel[];
+  /** The lowest level's closed outline grown by 3 m, a horizontal face facing up; null without an indoor room. */
+  ground: MeshData | null;
+  /** Spaces with `placed === false`: stage 1 says "N rooms are not placed yet". Never part of the shell. */
+  unplaced: number;
+  /** Triangles of every shell mesh (without the baked rooms). */
+  triangles: number;
+}
+
+export interface HomeShellOptions {
+  /** Stairs of the home (`homeStairs(input, isDollhouseDrawable)`); computed when omitted. */
+  stairs?: readonly HomeStair[];
+}
+
+const trianglesOf = (m: MeshData | null): number => (m ? m.indices.length / 3 : 0);
+
+/** Approximate massing of the closed home. Pure; never throws for a clipping failure (it falls back, see `approximate`). */
+export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions = {}): HomeShell {
+  const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
+  const unplaced = input.spaces.filter((s) => !s.placed).length;
+  const levelsSorted = [...input.levels].filter((l) => finite(l.elevation)).sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const infos = new Map<string, RoomInfo[]>();
+  for (const s of input.spaces) {
+    if (!isDollhouseDrawable(s, input.levels)) continue;
+    const list = infos.get(s.levelId) ?? [];
+    list.push(roomInfo(s, elevationOf.get(s.levelId)!));
+    infos.set(s.levelId, list);
+  }
+
+  interface Work {
+    level: (typeof levelsSorted)[number];
+    indoor: RoomInfo[];
+    outdoors: RoomInfo[];
+    out: LevelOutline;
+    floorY: number;
+    baseY: number;
+    maxTop: number;
+  }
+  const work: Work[] = [];
+  for (const level of levelsSorted) {
+    const all = infos.get(level.id) ?? [];
+    const indoor = all.filter((r) => !r.outdoor);
+    const outdoors = all.filter((r) => r.outdoor);
+    if (all.length === 0) continue;
+    const out = outlineOf(indoor.map((r) => r.grown));
+    const reference = indoor.filter((r) => r.space.kind !== 'STAIR_HALL');
+    const floors = (reference.length > 0 ? reference : indoor).map((r) => r.y0);
+    work.push({
+      level,
+      indoor,
+      outdoors,
+      out,
+      floorY: floors.length > 0 ? median(floors) : level.elevation,
+      baseY: indoor.length > 0 ? Math.min(...indoor.map((r) => r.y0)) - WALL_THICKNESS : level.elevation - WALL_THICKNESS,
+      maxTop: indoor.length > 0 ? Math.max(...indoor.map((r) => r.top)) : level.elevation,
+    });
+  }
+
+  const hasShell = (w: Work) => w.indoor.length > 0 && w.out.closed.length > 0;
+  const stairs = options.stairs ?? safeStairs(input);
+  const levels: HomeShellLevel[] = [];
+
+  work.forEach((w, wi) => {
+    const closedEdges = edgesOf(w.out.closed);
+    const next = work.slice(wi + 1).find(hasShell);
+    let approximate = w.out.fallback;
+
+    // Cap: terrace (next level's floor - 0.1) when a smaller level stands on it, else flat at the highest ceiling.
+    let capTop = w.maxTop;
+    let terrace = false;
+    if (hasShell(w) && next && next.floorY - WALL_THICKNESS - SHELL_CAP_THICKNESS >= w.floorY + 0.5) {
+      capTop = next.floorY - WALL_THICKNESS;
+      terrace = true;
+    }
+    const capBottom = capTop - SHELL_CAP_THICKNESS;
+
+    let capRegion: MultiPoly2 = w.out.closed;
+    if (hasShell(w) && terrace && next) {
+      try {
+        const tall: MultiPoly2 = w.indoor.filter((r) => r.top > next.floorY + TALL_MARGIN).map((r) => [r.poly]);
+        const rings: MultiPoly2 = stairs
+          .filter((s) => s.layout && s.params && s.lowerLevelId !== null && s.upperLevelId !== null && levelCrosses(levelsSorted, s.lowerLevelId, s.upperLevelId, w.level.sortOrder))
+          .flatMap((s) => s.stairwell.map((r) => [r]));
+        const upper = offsetMulti(next.out.closed, -UPPER_OVERLAP);
+        capRegion = differenceMulti(w.out.closed, upper, tall, rings);
+      } catch (e) {
+        shellWarn(`cap subtraction failed on level ${w.level.id}; the cap covers the whole outline`, e);
+        capRegion = w.out.closed;
+        approximate = true;
+      }
+    }
+
+    const cap = new Builder();
+    const gapSides = new Builder();
+    const topUps = new Builder();
+    const windows = new Builder();
+    const doors = new Builder();
+    const outdoor = new Builder();
+
+    if (hasShell(w)) {
+      cap.plane(capRegion, capTop, true);
+      sides(cap, capRegion, capBottom, capTop);
+
+      // Gaps: side faces only on the edges that lie on the closed boundary.
+      for (const poly of w.out.gaps) {
+        for (const ring of poly) {
+          for (let i = 0; i < ring.length; i++) {
+            const p = ring[i]!, q = ring[(i + 1) % ring.length]!;
+            if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-6) continue;
+            const n = outwardOf(p, q);
+            for (const [s0, s1] of boundaryIntervals(p, q, closedEdges, 1e-3)) gapSides.wall(along(p, q, s0), along(p, q, s1), w.baseY, capBottom, n);
+          }
+        }
+      }
+
+      for (const r of w.indoor) {
+        const n = r.poly.length;
+        for (let i = 0; i < n; i++) {
+          const g0 = r.grown[i]!, g1 = r.grown[(i + 1) % n]!;
+          if (Math.hypot(g1[0] - g0[0], g1[1] - g0[1]) < 1e-6) continue;
+          const out = outwardOf(g0, g1);
+          const intervals = boundaryIntervals(g0, g1, closedEdges, 1e-3);
+          if (intervals.length === 0) continue;
+          // Wall top-ups: close the slit between this wall's top and the cap bottom.
+          if (r.top < capBottom - 1e-3) {
+            for (const [s0, s1] of intervals) topUps.wall(along(g0, g1, s0), along(g0, g1, s1), r.top, capBottom, out);
+          }
+          addOpenings(r, i, g0, g1, out, intervals, windows, doors);
+        }
+      }
+    }
+
+    for (const r of w.outdoors) addOutdoor(outdoor, r, closedEdges);
+
+    levels.push({
+      levelId: w.level.id,
+      sortOrder: w.level.sortOrder,
+      floorY: w.floorY,
+      baseY: w.baseY,
+      capTopY: capTop,
+      capBottomY: capBottom,
+      outline: w.out.outline,
+      closed: w.out.closed,
+      gaps: w.out.gaps,
+      capRegion: hasShell(w) ? capRegion : [],
+      approximate,
+      cap: cap.build(),
+      gapSides: gapSides.build(),
+      topUps: topUps.build(),
+      windows: windows.build(),
+      doors: doors.build(),
+      outdoor: outdoor.build(),
+    });
+  });
+
+  let ground: MeshData | null = null;
+  const shells = levels.filter((l) => l.closed.length > 0);
+  if (shells.length > 0) {
+    const lowest = shells.reduce((a, b) => (b.baseY < a.baseY ? b : a));
+    const b = new Builder();
+    b.plane(groundRegion(lowest.closed), lowest.baseY - 0.01, true);
+    ground = b.build();
+  }
+
+  const triangles =
+    levels.reduce((s, l) => s + trianglesOf(l.cap) + trianglesOf(l.gapSides) + trianglesOf(l.topUps) + trianglesOf(l.windows) + trianglesOf(l.doors) + trianglesOf(l.outdoor), 0) +
+    trianglesOf(ground);
+  return { levels, ground, unplaced, triangles };
+}
+
+function safeStairs(input: DollhouseInput): HomeStair[] {
+  try {
+    return homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
+  } catch (e) {
+    shellWarn('stairs failed; the caps keep their stairwells closed', e);
+    return [];
+  }
+}
+
+/** Does a stair from `lowerId` to `upperId` pass through the level of `sortOrder` (its floor is below the upper level)? */
+function levelCrosses(levels: readonly { id: string; sortOrder: number }[], lowerId: string, upperId: string, sortOrder: number): boolean {
+  const lo = levels.find((l) => l.id === lowerId);
+  const up = levels.find((l) => l.id === upperId);
+  return !!lo && !!up && lo.sortOrder <= sortOrder && sortOrder < up.sortOrder;
+}
+
+/** The lowest closed outline grown by 3 m; courtyards are not carved out of the ground. */
+function groundRegion(closed: MultiPoly2): MultiPoly2 {
+  const solid: MultiPoly2 = closed.map((p) => [p[0]!]);
+  try {
+    return offsetMulti(solid, GROUND_MARGIN);
+  } catch (e) {
+    shellWarn('ground grow failed; every ring is mitred on its own', e);
+    return solid.map((p) => normalisePoly([offsetPolygon(p[0]!, GROUND_MARGIN)]));
+  }
+}
+
+/** Dark rectangles on the outer face of wall `i` for its WINDOW and DOOR openings that lie on the boundary. */
+function addOpenings(r: RoomInfo, i: number, g0: Vec2, g1: Vec2, out: Vec2, intervals: readonly [number, number][], windows: Builder, doors: Builder): void {
+  const h0 = r.poly[i]!, h1 = r.poly[(i + 1) % r.poly.length]!;
+  const wallLen = Math.hypot(h1[0] - h0[0], h1[1] - h0[1]);
+  if (wallLen < 1e-6) return;
+  const ux = (h1[0] - h0[0]) / wallLen, uz = (h1[1] - h0[1]) / wallLen;
+  const gl = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]);
+  for (const o of r.space.room.openings) {
+    if (o.wallIndex !== i || (o.type !== 'WINDOW' && o.type !== 'DOOR')) continue;
+    const s0 = Math.max(0, o.offset);
+    const s1 = Math.min(wallLen, o.offset + o.width);
+    const yLo = r.y0 + o.sillHeight;
+    const yHi = Math.min(r.y0 + o.sillHeight + o.height, r.top);
+    if (!(s1 - s0 > 0.05) || !(yHi - yLo > 0.05)) continue;
+    // Opening ends on the outer face (offset from the inner wall start along the wall, then out by the wall thickness).
+    const a: Vec2 = [h0[0] + ux * s0 + out[0] * WALL_THICKNESS, h0[1] + uz * s0 + out[1] * WALL_THICKNESS];
+    const b: Vec2 = [h0[0] + ux * s1 + out[0] * WALL_THICKNESS, h0[1] + uz * s1 + out[1] * WALL_THICKNESS];
+    // On the boundary only when the whole opening lies inside one boundary interval of the outer face.
+    const t0 = (a[0] - g0[0]) * ((g1[0] - g0[0]) / gl) + (a[1] - g0[1]) * ((g1[1] - g0[1]) / gl);
+    const t1 = (b[0] - g0[0]) * ((g1[0] - g0[0]) / gl) + (b[1] - g0[1]) * ((g1[1] - g0[1]) / gl);
+    if (!intervals.some(([lo, hi]) => Math.min(t0, t1) >= lo - 1e-3 && Math.max(t0, t1) <= hi + 1e-3)) continue;
+    const pa: Vec2 = [a[0] + out[0] * SHELL_OPENING_PROUD, a[1] + out[1] * SHELL_OPENING_PROUD];
+    const pb: Vec2 = [b[0] + out[0] * SHELL_OPENING_PROUD, b[1] + out[1] * SHELL_OPENING_PROUD];
+    (o.type === 'WINDOW' ? windows : doors).wall(pa, pb, yLo, yHi, out);
+  }
+}
+
+/** An outdoor space: its slab (top face and edge faces) and a parapet except where it meets the building. */
+function addOutdoor(b: Builder, r: RoomInfo, closedEdges: readonly Edge[]): void {
+  const poly = r.poly;
+  const n = poly.length;
+  b.plane([[poly]], r.y0, true);
+  const pTop = r.y0 + SHELL_PARAPET_HEIGHT;
+  for (let i = 0; i < n; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % n]!;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (len < 1e-6) continue;
+    const out = outwardOf(p, q);
+    b.wall(p, q, r.y0 - WALL_THICKNESS, r.y0, out);
+    // Where the edge runs along the building (within 15 cm of the closed boundary) there is no parapet: a door opens onto it.
+    const free: [number, number][] = [];
+    let cursor = 0;
+    for (const [s0, s1] of boundaryIntervals(p, q, closedEdges, 0.15)) {
+      if (s0 > cursor + 1e-3) free.push([cursor, s0]);
+      cursor = Math.max(cursor, s1);
+    }
+    if (cursor < len - 1e-3) free.push([cursor, len]);
+    for (const [s0, s1] of free) {
+      const a = along(p, q, s0), c = along(p, q, s1);
+      const a2: Vec2 = s0 <= 1e-6 ? r.grown[i]! : [a[0] + out[0] * WALL_THICKNESS, a[1] + out[1] * WALL_THICKNESS];
+      const c2: Vec2 = s1 >= len - 1e-6 ? r.grown[(i + 1) % n]! : [c[0] + out[0] * WALL_THICKNESS, c[1] + out[1] * WALL_THICKNESS];
+      b.wall(a, c, r.y0, pTop, [-out[0], -out[1]]);
+      b.wall(a2, c2, r.y0, pTop, out);
+      b.quad([a[0], pTop, a[1]], [c[0], pTop, c[1]], [c2[0], pTop, c2[1]], [a2[0], pTop, a2[1]], [0, 1, 0], [[a[0], a[1]], [c[0], c[1]], [c2[0], c2[1]], [a2[0], a2[1]]]);
+    }
+  }
+}
+
+// ───────────────────────────── transforms and baked rooms ─────────────────────────────
+
+/** A room's place in the home frame, as `DollhouseRoomGeometry.transform`. */
+export interface HomeTransform {
+  x: number;
+  y: number;
+  z: number;
+  rotationY: number;
+}
+
+/** Mesh with a linear RGB colour (0..1) per vertex, for baked stage-1 meshes. */
+export interface ColoredMeshData extends MeshData {
+  colors: Float32Array;
+}
+
+/**
+ * Moves a mesh from a room frame into the home frame: rotate about +Y by `rotationY` (the convention of
+ * `spaceToHome` / `rotateY`: x' = x cos + z sin, z' = -x sin + z cos), then translate. Normals are rotated only. Indices and
+ * UVs are shared with the input; extra fields (such as `colors`) are carried over.
+ */
+export function transformMesh<T extends MeshData>(mesh: T, t: HomeTransform): T {
+  const c = Math.cos(t.rotationY), s = Math.sin(t.rotationY);
+  const positions = new Float32Array(mesh.positions.length);
+  const normals = new Float32Array(mesh.normals.length);
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const x = mesh.positions[i]!, y = mesh.positions[i + 1]!, z = mesh.positions[i + 2]!;
+    positions[i] = x * c + z * s + t.x;
+    positions[i + 1] = y + t.y;
+    positions[i + 2] = -x * s + z * c + t.z;
+  }
+  for (let i = 0; i < mesh.normals.length; i += 3) {
+    const x = mesh.normals[i]!, z = mesh.normals[i + 2]!;
+    normals[i] = x * c + z * s;
+    normals[i + 1] = mesh.normals[i + 1]!;
+    normals[i + 2] = -x * s + z * c;
+  }
+  return { ...mesh, positions, normals };
+}
+
+/** Per-kind floor tones of the home views (same hex values as the web `TONE_HEX`) and the wall / structure colours. */
+export const HOME_BAKE_COLORS = {
+  wall: '#dcdad5',
+  structure: '#c9c6bf',
+  floor: { outdoor: '#e9f0e8', corridor: '#ece7df', other: '#f7f4ef', wet: '#f0ddc8', living: '#e2ebe1' },
+} as const;
+
+export function floorToneHex(room: { kind: string; roomType: string | null }): string {
+  if (isOutdoorSpace(room)) return HOME_BAKE_COLORS.floor.outdoor;
+  if (room.kind === 'CORRIDOR' || room.kind === 'STAIR_HALL' || room.roomType === 'HALLWAY') return HOME_BAKE_COLORS.floor.corridor;
+  if (room.kind === 'OTHER') return HOME_BAKE_COLORS.floor.other;
+  if (['BATHROOM', 'WC', 'LAUNDRY', 'KITCHEN'].includes(room.roomType ?? '')) return HOME_BAKE_COLORS.floor.wet;
+  return HOME_BAKE_COLORS.floor.living;
+}
+
+const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
+
+export interface HomeBakedLevel {
+  levelId: string;
+  /** Wall faces, corner blocks, reveals, structures and raised-floor risers: wall colour (structures: structure colour). */
+  walls: ColoredMeshData;
+  /** Floor tops (floor tone), slab edges and undersides (wall colour). */
+  slabs: ColoredMeshData;
+  triangles: number;
+}
+
+export interface BakeOptions {
+  /** Floor tone per room; defaults to `floorToneHex`. */
+  floorHex?: (room: DollhouseRoomGeometry) => string;
+}
+
+/**
+ * Stage 1: every indoor room of the home baked into the home frame as one wall mesh and one slab mesh per level with
+ * vertex colours (the floor tone is part of the slab mesh), so the closed home is a handful of draw calls. OUTDOOR rooms
+ * are left out (the shell draws them as slab and parapet). Levels come out in the order of their first room.
+ */
+export function bakeHomeLevels(rooms: readonly DollhouseRoomGeometry[], options: BakeOptions = {}): HomeBakedLevel[] {
+  const order: string[] = [];
+  const groups = new Map<string, { walls: ColoredMeshData[]; slabs: ColoredMeshData[] }>();
+  const wallRgb = rgb(HOME_BAKE_COLORS.wall);
+  const structureRgb = rgb(HOME_BAKE_COLORS.structure);
+  for (const room of rooms) {
+    if (isOutdoorSpace(room)) continue;
+    const tone = rgb((options.floorHex ?? floorToneHex)(room));
+    const g = groups.get(room.levelId) ?? { walls: [], slabs: [] };
+    if (!groups.has(room.levelId)) {
+      groups.set(room.levelId, g);
+      order.push(room.levelId);
+    }
+    const p = room.parts;
+    const put = (list: ColoredMeshData[], m: MeshData, color: [number, number, number]) => {
+      if (m.indices.length === 0) return;
+      const t = transformMesh(m, room.transform);
+      const colors = new Float32Array((m.positions.length / 3) * 3);
+      for (let i = 0; i < colors.length; i += 3) {
+        colors[i] = color[0];
+        colors[i + 1] = color[1];
+        colors[i + 2] = color[2];
+      }
+      list.push({ positions: t.positions, normals: t.normals, uvs: m.uvs, indices: m.indices, colors });
+    };
+    for (const w of p.walls) {
+      // A `WallMesh` carries its inner face in its own arrays; the other faces hang off it.
+      for (const m of [w as MeshData, w.outer, w.cap, w.startCap, w.endCap, w.reveals]) put(g.walls, m, wallRgb);
+    }
+    for (const c of p.corners) {
+      put(g.walls, c.prev, wallRgb);
+      put(g.walls, c.next, wallRgb);
+      put(g.slabs, c.floor, tone);
+      put(g.slabs, c.floorPrevSide, wallRgb);
+      put(g.slabs, c.floorNextSide, wallRgb);
+    }
+    for (const s of p.structures) {
+      put(g.walls, s.sides, structureRgb);
+      put(g.walls, s.top, structureRgb);
+    }
+    for (const m of p.raisedRisers) put(g.walls, m, wallRgb);
+    put(g.slabs, p.floor, tone);
+    put(g.slabs, p.floorEdge, wallRgb);
+    put(g.slabs, p.floorBottom, wallRgb);
+    for (const b of p.floorBands) {
+      put(g.slabs, b.mesh, tone);
+      put(g.slabs, b.side, wallRgb);
+    }
+    for (const m of p.raisedTops) put(g.slabs, m, tone);
+    if (p.floorHoleSides) put(g.slabs, p.floorHoleSides, tone);
+  }
+  const merge = (list: ColoredMeshData[]): ColoredMeshData => {
+    if (list.length === 0) return { ...EMPTY(), colors: new Float32Array(0) };
+    const merged = mergeMeshData(list);
+    const colors = new Float32Array(merged.positions.length);
+    let o = 0;
+    for (const m of list) {
+      colors.set(m.colors, o);
+      o += m.colors.length;
+    }
+    return { ...merged, colors };
+  };
+  return order.map((levelId) => {
+    const g = groups.get(levelId)!;
+    const walls = merge(g.walls);
+    const slabs = merge(g.slabs);
+    return { levelId, walls, slabs, triangles: (walls.indices.length + slabs.indices.length) / 3 };
+  });
+}
+
+/** Area (m2) of a mesh's upward-facing triangles, for tests and diagnostics. */
+export function upFacingArea(m: MeshData): number {
+  let area = 0;
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const a = m.indices[i]! * 3, b = m.indices[i + 1]! * 3, c = m.indices[i + 2]! * 3;
+    const cr = (m.positions[b + 2]! - m.positions[a + 2]!) * (m.positions[c]! - m.positions[a]!) - (m.positions[b]! - m.positions[a]!) * (m.positions[c + 2]! - m.positions[a + 2]!);
+    if (cr > 0) area += cr / 2;
+  }
+  return area;
+}
