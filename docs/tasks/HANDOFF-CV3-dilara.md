@@ -52,21 +52,32 @@ Deferred follow-ups noted during review:
 ## 3. Branch, worktree, relation to main
 
 - Worktree: `/Users/ulasctmac/projects/renoda-custom-furniture` (on the owner's Mac). Dilara normally works in her own clone.
-- Branch: `feature/cv3-01a`. HEAD is the commit that adds this file; the work before it is at `0e2ca667`.
-- **Local only, not pushed.** The branch does not exist on origin.
-- Against `origin/main` (e2de7645, 2026-11-10), checked with `git rev-list --left-right --count`:
-  - the branch is **48 commits ahead** (49 with this doc);
-  - main is **278 commits ahead** of the branch;
-  - merge-base is `86adb0b5`.
-- **A merge of main is expected to conflict in 14 files** (`git merge-tree` dry run):
-  - `apps/web/src/editor/`: `EditorPage.tsx`, `EditorShell.tsx`, `FloatingSelectionToolbar.tsx`, `ShellSelectionToolbar.tsx`,
-    `editor.store.ts`, `editorShortcuts.ts`, `sheets/CatalogSheet.tsx`, `sheets/Sheet.tsx`, `three/PlacedItemMesh.tsx`,
-    `three/Viewport.tsx`, `three/touchGesture.ts`;
-  - `apps/web/src/i18n/locales/en.json` and `tr.json`;
-  - `packages/scene-engine/src/cost.ts`.
+- Branch: `feature/cv3-01a`. **Local only, not pushed**; the branch does not exist on origin.
+- **Up to date with main:** `origin/main` e2de7645 was merged in as 4412d35a on 2026-11-10. `git rev-list --left-right --count origin/main...HEAD` now gives **0 behind**, 50 ahead (51 with this update). Fetch and merge again if main has moved.
+- The merge resolved 14 conflicts in:
+  - `apps/web/src/editor/`: EditorPage, EditorShell, FloatingSelectionToolbar, ShellSelectionToolbar, editor.store, editorShortcuts, sheets/CatalogSheet, sheets/Sheet, three/PlacedItemMesh, three/Viewport, three/touchGesture;
+  - the en/tr locales;
+  - scene-engine `cost.ts`.
 
-  Merge main in (no rebase, no force push). Then re-run the full checks in §5, then the phone test.
-- The working tree was clean before this doc.
+  Both sides were kept, and the merge commit body has a one-line note per file. Notable points:
+  - main's `three/ToolbarButton.tsx` was folded into `editor/ToolbarButton.tsx`;
+  - main's touch arbitration replaced the branch's `lockedTap`;
+  - main's multi-listener `onSecondFinger` replaced the branch's one-shot handler.
+- **Checked after the merge:**
+  - typecheck clean in all packages;
+  - eslint clean on the conflicted files;
+  - 57 web vitest files (858 tests), the scene-engine cost tests (23) and the api `cost-estimate.guard` spec (10) pass.
+- **Not yet run after the merge** (deferred to keep the Mac cool, owner's request):
+  - the full web vitest suite;
+  - API e2e;
+  - CV3 Playwright (kitchen-editor, kitchen-runs, shell-selection).
+
+  Run these before the phone test.
+- **Check on the phone after the merge:**
+  - a third finger during a run drag (listener is now persistent);
+  - the top-right total pill and estimate chip at 390 px (main's `max-w` now on the outer wrapper);
+  - kitchen run removal plus undo (now through main's `withoutItems`).
+- After any merge, rebuild the gitignored package `dist/` folders (scene-schema, scene-engine, catalog-manifest via tsup) and run `prisma generate`, or typecheck fails on stale output.
 
 ## 4. Running the dev stack (local)
 
