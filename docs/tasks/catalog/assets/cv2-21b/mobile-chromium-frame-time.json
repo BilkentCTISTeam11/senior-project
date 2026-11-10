@@ -2,23 +2,23 @@
   "project": "mobile-chromium",
   "frames": 40,
   "oneLayer": {
-    "ms": 38.9625,
-    "msPerFrame": 40.01000000014901,
+    "ms": 28.5375,
+    "msPerFrame": 29.31499999985099,
     "calls": 32,
     "triangles": 35942
   },
   "threeLayers": {
-    "ms": 55.457499999552965,
-    "msPerFrame": 55.457499999552965,
+    "ms": 62.4,
+    "msPerFrame": 62.9875,
     "calls": 41,
     "triangles": 128318
   },
   "threeLayersOcclusionSkip": {
-    "ms": 31.317499999701976,
-    "msPerFrame": 32.31750000044703,
+    "ms": 28.094999999552964,
+    "msPerFrame": 36.707500000298026,
     "calls": 32,
     "triangles": 38822
   },
-  "ratio": 1.4233557908130374,
-  "ratioWithSkip": 0.803785691362258
+  "ratio": 2.1865965834428382,
+  "ratioWithSkip": 0.9844940867123246
 }

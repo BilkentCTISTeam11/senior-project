@@ -62,19 +62,26 @@ test.describe('layered rail render harness', () => {
     expect(plans.find((p) => p.layer === 1)!.renderOrder).toBeGreaterThan(plans.find((p) => p.layer === 0)!.renderOrder);
   });
 
-  test('no z-fighting: two renders with a tiny camera jitter agree, and fold compression is what removes the intersection', async ({ page }, info) => {
+  test('no z-fighting: a field-of-view jitter changes (almost) no pixel with layers, (the coplanar legacy stack is recorded as the control)', async ({ page }, info) => {
     await open(page);
+    // Ten frames, the field of view nudged by 0.001 to 0.003 degrees between them (depth rasterisation changes, parallax does not), oblique view
+    // so the pleats overlap: the share of pixels that change a lot. A camera translation would also shift the layers against each other.
+    const jitter = (cfg: HarnessConfig) => page.evaluate(([c]) => window.__jitter(c as HarnessConfig, 10, 0.001), [cfg] as const);
+    const layered = await jitter({ mount: 'CEILING', layers: 2, view: 'side' });
+    const coplanar = await jitter({ mount: 'CEILING', layers: 2, view: 'side', coplanar: true });
+    writeFileSync(`${OUT}/${info.project.name}-jitter.json`, `${JSON.stringify({ layered, coplanar }, null, 2)}\n`);
+    expect(layered.maxChanged).toBeLessThan(0.0005);
+    // The coplanar control (the legacy stack on one line, tessellated differently) is recorded, not gated: whether a depth tie flickers depends on
+    // the rasteriser (it does on headless Chromium's software one, not on every GPU), so it only shows what the metric can see.
+    if (info.project.name === 'mobile-chromium') expect(coplanar.maxChanged).toBeGreaterThan(layered.maxChanged * 3);
+    // And the uncompressed control (folds of neighbouring layers interpenetrate) differs from the compressed picture.
     const grab = async (cfg: HarnessConfig) => {
       await render(page, cfg);
       return page.locator('#c').screenshot();
     };
-    // Same view twice: byte-identical frames (a z-fighting overlap flickers between runs).
-    const a = await grab({ mount: 'CEILING', layers: 2, view: 'side' });
-    const b = await grab({ mount: 'CEILING', layers: 2, view: 'side' });
-    expect(Buffer.compare(a, b)).toBe(0);
-    // The uncompressed control draws something different where the folds interpenetrate.
+    const compressed = await grab({ mount: 'CEILING', layers: 2, view: 'side' });
     const control = await grab({ mount: 'CEILING', layers: 2, view: 'side', fold: false });
-    expect(Buffer.compare(a, control)).not.toBe(0);
+    expect(Buffer.compare(compressed, control)).not.toBe(0);
     await page.locator('#c').screenshot({ path: `${OUT}/${info.project.name}-control-no-fold.png` });
   });
 

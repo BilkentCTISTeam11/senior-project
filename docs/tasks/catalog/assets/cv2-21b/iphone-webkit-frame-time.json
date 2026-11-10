@@ -2,23 +2,23 @@
   "project": "iphone-webkit",
   "frames": 400,
   "oneLayer": {
-    "ms": 0.89,
-    "msPerFrame": 0.8925,
+    "ms": 0.55,
+    "msPerFrame": 0.6325,
     "calls": 32,
     "triangles": 35942
   },
   "threeLayers": {
-    "ms": 0.4775,
-    "msPerFrame": 0.48,
+    "ms": 0.5175,
+    "msPerFrame": 0.5175,
     "calls": 41,
     "triangles": 128318
   },
   "threeLayersOcclusionSkip": {
-    "ms": 0.3775,
-    "msPerFrame": 0.4375,
+    "ms": 0.425,
+    "msPerFrame": 0.695,
     "calls": 32,
     "triangles": 38822
   },
-  "ratio": 0.5365168539325842,
-  "ratioWithSkip": 0.4241573033707865
+  "ratio": 0.9409090909090908,
+  "ratioWithSkip": 0.7727272727272726
 }

@@ -16,6 +16,8 @@ import { loadScene, product } from '../recessTestKit';
 import { cameraOnRoomSide, CURTAIN_RENDER_ORDER_BASE, curtainLayerPlans } from '../curtainLayerRender';
 import { CeilingKornis } from './CeilingKornis';
 import { PlacedItemMesh } from './PlacedItemMesh';
+import { onLampShadowRefresh } from './lampShadows';
+import { shellFade } from './shellFade';
 import { bracketAlongs, CLIP, clipAlongs, layeredKornisGeometry, layeredWallRailGeometry } from './railLayerGeometry';
 import { meshesOf, mountElement, type Mounted } from './railRenderTestKit';
 import { WallRail } from './WallRail';
@@ -68,8 +70,8 @@ const wall = wallsOf(room.floorPolygon)[0]!;
 const base = (mount: 'WALL' | 'CEILING', layers: CurtainRail['layers']): CurtainRail => ({
   id: 'r', wallIndex: 0, offset: 1.25, length: 1.5, height: mount === 'WALL' ? 2.45 : 2.66, mount, ...(layers ? { layers } : {}),
 });
-const curtainProduct = (id: string, name: string, depth: number): EditorProduct =>
-  product(id, { anchorType: 'WALL', categorySlug: 'perde', name, width: 1.4, depth, height: 2.2 });
+const curtainProduct = (id: string, name: string, depth: number, height = 2.2): EditorProduct =>
+  product(id, { anchorType: 'WALL', categorySlug: 'perde', name, width: 1.4, depth, height });
 
 let mounted: Mounted | undefined;
 afterEach(async () => {
@@ -204,7 +206,10 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
       const plans = curtainLayerPlans(sceneOf(rail, [hung('back', 'tul', rail, 0), hung('front', frontProduct, rail, 1, frontAlong)]), room, products);
       return plans.get('back')!.occlusion;
     };
-    expect(occluded('fon')).toEqual({ wall: { x: wall.start[0], z: wall.start[1] }, normal: { x: wall.inwardNormal[0], z: wall.inwardNormal[1] } });
+    const occ = occluded('fon')!;
+    expect(occ).toMatchObject({ wall: { x: wall.start[0], z: wall.start[1] }, normal: { x: wall.inwardNormal[0], z: wall.inwardNormal[1] } });
+    // The camera must be beyond the covering curtain's front face: layer 1 line 0.32 + half its depth 0.065.
+    expect(occ.offset).toBeCloseTo(0.32 + 0.065, 9);
     expect(occluded('fon', 0.05)).not.toBeNull();
     expect(occluded('fon', 0.2)).toBeNull();
     expect(occluded('tul')).toBeNull();
@@ -215,9 +220,32 @@ describe('the curtain render plan (§4.2, §4.3)', () => {
     expect(curtainLayerPlans(sceneOf(rail, [hung('back', 'tul', rail, 0), hung('front', 'fon', rail, 1)]), room, products).get('front')!.occlusion).toBeNull();
   });
 
-  it('cameraOnRoomSide: in front of the wall yes, behind it no', () => {
-    const occ = { wall: { x: 0, z: 0 }, normal: { x: 0, z: 1 } };
+  it('occlusion needs the front curtain at least as tall as the back one (vertical extent)', () => {
+    const tallTul = curtainProduct('tulTall', 'Uzun tül', 0.1, 2.6);
+    const shortFon = curtainProduct('fonShort', 'Kısa fon', 0.13, 2.2);
+    const rail = base('WALL', [{ itemId: 'back' }, { itemId: 'front' }]);
+    const planOf = (backId: string, frontId: string) =>
+      curtainLayerPlans(sceneOf(rail, [hung('back', backId, rail, 0), hung('front', frontId, rail, 1)]), room, { ...products, tulTall: tallTul, fonShort: shortFon });
+    expect(planOf('tulTall', 'fonShort').get('back')!.occlusion).toBeNull();
+    // Within the 1 cm tolerance it still covers.
+    expect(planOf('tul', 'fon').get('back')!.occlusion).not.toBeNull();
+    const nearly = curtainProduct('fonNearly', 'Fon', 0.13, 2.195);
+    expect(curtainLayerPlans(sceneOf(rail, [hung('back', 'tul', rail, 0), hung('front', 'fonNearly', rail, 1)]), room, { ...products, fonNearly: nearly }).get('back')!.occlusion).not.toBeNull();
+  });
+
+  it('plans are the same object after an unrelated change (no re-render of layered curtains)', () => {
+    const rail = base('WALL', [{ itemId: 'back' }, { itemId: 'front' }]);
+    const items = [hung('back', 'tul', rail, 0), hung('front', 'fon', rail, 1)];
+    const a = curtainLayerPlans(sceneOf(rail, items), room, products).get('back');
+    const b = curtainLayerPlans({ ...sceneOf(rail, items), name: 'other' } as SceneDocument, room, { ...products }).get('back');
+    expect(b).toBe(a);
+  });
+
+  it('cameraOnRoomSide: in front of the covering curtain yes, between the curtains or behind the wall no', () => {
+    const occ = { wall: { x: 0, z: 0 }, normal: { x: 0, z: 1 }, offset: 0.385 };
     expect(cameraOnRoomSide(occ, { x: 2, z: 3 })).toBe(true);
+    expect(cameraOnRoomSide(occ, { x: 2, z: 0.3 })).toBe(false);
+    expect(cameraOnRoomSide(occ, { x: 2, z: 0.4 })).toBe(false);
     expect(cameraOnRoomSide(occ, { x: 2, z: -3 })).toBe(false);
   });
 });
@@ -259,15 +287,9 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
     await act(async () => root!.render(<Items selected={selected} />));
   };
   const scene = () => _roots.get(canvas)!.store.getState().scene;
-  /** The item group (position at the item) and its model clone. */
-  const groupOf = (id: string): Group => {
-    let found: Group | undefined;
-    scene().traverse((o) => {
-      if (!found && o.type === 'Group' && o.children.some((c) => (c as Mesh).isMesh === undefined && c.children.some((m) => (m as Mesh).isMesh)) && Math.abs(o.position.x - state().scene!.items.find((i) => i.id === id)!.position.x) < 1e-9 && Math.abs(o.position.z - state().scene!.items.find((i) => i.id === id)!.position.z) < 1e-9) found = o as Group;
-    });
-    return found!;
-  };
-  const state = () => useEditorStore.getState();
+  /** The item's outer group (the shell fade owns its `visible`) and its inner model group (the occlusion skip owns that one). */
+  const groupOf = (id: string): Group => scene().getObjectByName(`placed-item-${id}`) as Group;
+  const modelGroupOf = (id: string): Group => groupOf(id).getObjectByName('item-model') as Group;
   const frame = async () => act(async () => advance(performance.now()));
 
   beforeEach(() => {
@@ -330,24 +352,68 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
     load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
     await mount();
     await frame();
-    expect(groupOf('back').visible).toBe(false);
-    expect(groupOf('front').visible).toBe(true);
+    expect(modelGroupOf('back').visible).toBe(false);
+    expect(modelGroupOf('front').visible).toBe(true);
     cameraAt.position.set(2, 1.5, -3);
     await frame();
-    expect(groupOf('back').visible).toBe(true);
+    expect(modelGroupOf('back').visible).toBe(true);
     cameraAt.position.set(2, 1.5, 3);
     await frame();
-    expect(groupOf('back').visible).toBe(false);
+    expect(modelGroupOf('back').visible).toBe(false);
     await act(async () => root!.render(<Items selected="back" />));
     await frame();
-    expect(groupOf('back').visible).toBe(true);
+    expect(modelGroupOf('back').visible).toBe(true);
     await act(async () => root!.render(<Items selected={null} />));
     await frame();
-    expect(groupOf('back').visible).toBe(false);
+    expect(modelGroupOf('back').visible).toBe(false);
     // An open front layer no longer covers it.
     await act(async () => useEditorStore.getState().commit((s) => ({ ...s, curtainRails: [{ ...rail, layers: [{ itemId: 'back' }, { itemId: 'front', open: 1 }] }] })));
     await frame();
-    expect(groupOf('back').visible).toBe(true);
+    expect(modelGroupOf('back').visible).toBe(true);
+  });
+
+  it('the shell fade owns the outer group: an item on a faded wall stays invisible, legacy and layered, with or without occlusion', async () => {
+    const legacyRail = { ...rail, layers: undefined } as CurtainRail;
+    for (const layered of [false, true]) {
+      for (const touchOn of [false, true]) {
+        touch.on = touchOn;
+        if (layered) load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
+        else loadScene({ ...emptyScene('r'), curtainRails: [legacyRail], items: [hung('back', 'tul', 0), hung('front', 'fon', 0)] }, [tul, fon], room);
+        await mount();
+        shellFade.walls = [0];
+        for (let i = 0; i < 3; i++) await frame();
+        for (const id of ['back', 'front']) expect(groupOf(id).visible, `${layered ? 'layered' : 'legacy'} touch=${touchOn} ${id}`).toBe(false);
+        // The wall comes back: both are visible again (the occlusion hides only the covered one, on its inner group).
+        shellFade.walls = [1];
+        for (let i = 0; i < 3; i++) await frame();
+        for (const id of ['back', 'front']) expect(groupOf(id).visible).toBe(true);
+        expect(modelGroupOf('back').visible).toBe(!(layered && touchOn));
+        shellFade.walls = [];
+        await act(async () => root?.unmount());
+        root = undefined;
+      }
+    }
+  });
+
+  it('no per-frame shadow refresh: the occlusion and the fade ask once per change, never every frame', async () => {
+    touch.on = true;
+    load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
+    let refreshes = 0;
+    const off = onLampShadowRefresh(() => refreshes++);
+    await mount();
+    await frame();
+    await frame();
+    const settled = refreshes;
+    shellFade.walls = [0];
+    await frame();
+    await frame();
+    const faded = refreshes;
+    for (let i = 0; i < 10; i++) await frame();
+    expect(refreshes).toBe(faded);
+    expect(settled).toBeGreaterThanOrEqual(1);
+    expect(faded - settled).toBeLessThanOrEqual(2);
+    shellFade.walls = [];
+    off();
   });
 
   it('desktop: nothing is ever hidden', async () => {
@@ -355,6 +421,6 @@ describe('PlacedItemMesh on a layered rail (R3F, stub renderer)', () => {
     load([hung('back', 'tul', 0), hung('front', 'fon', 1)]);
     await mount();
     await frame();
-    expect(groupOf('back').visible).toBe(true);
+    expect(modelGroupOf('back').visible).toBe(true);
   });
 });

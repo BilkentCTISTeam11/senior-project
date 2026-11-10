@@ -1454,16 +1454,20 @@ export function Draggable({
     faded.current = alpha;
     applyItemFade(g, alpha);
   });
-  // CV2-21b §4.3 (touch only): a back-layer curtain a closed DRAPE/BLACKOUT in front fully covers is not drawn while the camera is on the
-  // room side of its wall; shown again while it is selected. Deterministic, and no work for an item without a plan.
+  // CV2-21b §4.3 (touch only): a back-layer curtain a closed DRAPE/BLACKOUT in front fully covers is not drawn while the camera is in front
+  // of that curtain; shown again while it is selected. It hides through its OWN inner group (`occlusionGroup`), never the outer item group,
+  // whose `visible` belongs to the shell fade (`applyItemFade`). Written only when the answer changes, and a change redraws the static
+  // shadow maps once (a hidden curtain casts none).
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(item.id) ?? null);
   const occlusion = layerPlan?.occlusion ?? null;
+  const occlusionGroup = useRef<Group>(null);
   useFrame(({ camera }) => {
-    const g = group.current;
+    const g = occlusionGroup.current;
     if (!g) return;
     const hide = touch && occlusion !== null && !selected && cameraOnRoomSide(occlusion, camera.position);
     if (g.visible === !hide) return;
     g.visible = !hide;
+    requestLampShadowRefresh();
   });
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
@@ -1723,7 +1727,7 @@ export function Draggable({
           <meshBasicMaterial visible={false} />
         </mesh>
       )}
-      {children}
+      <group ref={occlusionGroup} name="item-model">{children}</group>
     </group>
   );
 }

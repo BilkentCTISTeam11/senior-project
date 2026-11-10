@@ -27,6 +27,8 @@ export interface HarnessConfig {
   view?: 'front' | 'side' | 'top';
   /** Shift each layer's curtain along the rail (metres per layer step) so a back layer shows beside the front one, as with gathered curtains. */
   stagger?: number;
+  /** Negative control for z-fighting: every layer's curtain on the SAME line with the same folds (the legacy stack), no order, no fold scale. */
+  coplanar?: boolean;
   /** Touch-style occlusion skip: a curtain whose plan has an `occlusion` (covered by a closed drape in front) is not drawn. */
   skipOccluded?: boolean;
   /** Windows along the wall (benchmark: 3) and the triangles per curtain panel (benchmark: ~10k like a G3a pair). */
@@ -141,7 +143,7 @@ function build(cfg: HarnessConfig) {
       const pid = `p-${look}`;
       products[pid] = { id: pid, slug: pid, name: spec.name, categorySlug: spec.slug, width: CURTAIN_W, depth: spec.amp + 0.005, height: 2.3, anchorType: 'WALL' } as unknown as EditorProduct;
       const shift = cfg.layers === 1 ? 0 : (k - (cfg.layers - 1) / 2) * (cfg.stagger ?? 0);
-      const p = curtainOnRail(rail, wall, o.offset + o.width / 2 + shift, 2.3, rail.height, CURTAIN_W, cfg.layers === 1 ? 0 : k);
+      const p = curtainOnRail(rail, wall, o.offset + o.width / 2 + shift, 2.3, rail.height, CURTAIN_W, cfg.layers === 1 || cfg.coplanar ? 0 : k);
       items.push({ id: `c${w}-${k}`, productId: pid, variantId: null, assetVersion: 1, position: { x: p.x, y: p.y, z: p.z }, rotationY: 0, anchor: 'WALL', wallIndex: 0, origin: 'MANUAL' });
     });
     // Hardware: layered rails use the real layered geometry; one layer is drawn as a plain rod / track for orientation.
@@ -160,12 +162,13 @@ function build(cfg: HarnessConfig) {
     const mat = new MeshStandardMaterial({
       color: look.color, roughness: 0.95, side: DoubleSide, transparent: look.tul, opacity: look.tul ? 0.85 : 1, depthWrite: !look.tul,
     });
-    const panel = new Mesh(pleated(CURTAIN_W, 2.3, look.amp, 9, segments), mat);
+    // The coplanar control also tessellates the second curtain differently, so its depth is interpolated differently: a true depth tie.
+    const panel = new Mesh(pleated(CURTAIN_W, 2.3, cfg.coplanar ? 0.1 : look.amp, 9, cfg.coplanar && item.id.endsWith('-1') ? Math.round(segments * 1.37) : segments), mat);
     group.add(panel);
     group.position.set(item.position.x, item.position.y, item.position.z);
     const plan = plans.get(item.id);
     if (plan && cfg.skipOccluded && plan.occlusion) group.visible = false;
-    if (plan) applyCurtainLayer(group, cfg.order === false ? 0 : plan.renderOrder, cfg.fold === false ? 1 : plan.foldScale);
+    if (plan) applyCurtainLayer(group, cfg.order === false || cfg.coplanar ? 0 : plan.renderOrder, cfg.fold === false || cfg.coplanar ? 1 : plan.foldScale);
     scene.add(group);
   }
   const camera = new PerspectiveCamera(38, canvas.clientWidth / Math.max(1, canvas.clientHeight), 0.1, 40);
@@ -192,6 +195,8 @@ function resize() {
 declare global {
   interface Window {
     __renderCurtains: (cfg: HarnessConfig) => { items: number; plans: Record<string, { layer: number; renderOrder: number; foldScale: number }>; draw: { calls: number; triangles: number } };
+    /** Renders `steps` frames with the camera jittered by `step` metres each and returns, for every consecutive pair, the share of pixels that changed a lot. */
+    __jitter: (cfg: HarnessConfig, steps: number, step: number) => { maxChanged: number; meanChanged: number };
     __bench: (cfg: HarnessConfig, frames: number) => { msPerFrame: number; calls: number; triangles: number };
   }
 }
@@ -202,6 +207,36 @@ window.__renderCurtains = (cfg) => {
   renderer.render(built.scene, built.camera);
   const plans = Object.fromEntries([...built.plans.entries()].map(([id, p]) => [id, { layer: p.layer, renderOrder: p.renderOrder, foldScale: p.foldScale }]));
   return { items: built.plans.size, plans, draw: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles } };
+};
+
+window.__jitter = (cfg, steps, step) => {
+  resize();
+  const built = build(cfg);
+  const w = gl.drawingBufferWidth;
+  const h = gl.drawingBufferHeight;
+  const grab = () => {
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  };
+  const fov0 = built.camera.fov;
+  let previous: Uint8Array | null = null;
+  const shares: number[] = [];
+  for (let i = 0; i < steps; i++) {
+    // A field-of-view nudge changes the depth rasterisation but not the parallax between layers (a camera move would shift layers against each other).
+    built.camera.fov = fov0 + (i % 2 ? step : -step) * ((i % 3) + 1);
+    built.camera.updateProjectionMatrix();
+    renderer.render(built.scene, built.camera);
+    const px = grab();
+    if (previous) {
+      let changed = 0;
+      for (let k = 0; k < px.length; k += 4)
+        if (Math.abs(px[k]! - previous[k]!) + Math.abs(px[k + 1]! - previous[k + 1]!) + Math.abs(px[k + 2]! - previous[k + 2]!) > 90) changed++;
+      shares.push(changed / (w * h));
+    }
+    previous = px;
+  }
+  return { maxChanged: Math.max(...shares), meanChanged: shares.reduce((a, b) => a + b, 0) / shares.length };
 };
 
 window.__bench = (cfg, frames) => {

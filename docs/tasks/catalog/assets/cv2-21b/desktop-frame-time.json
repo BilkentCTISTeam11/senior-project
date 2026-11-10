@@ -2,23 +2,23 @@
   "project": "desktop",
   "frames": 40,
   "oneLayer": {
-    "ms": 21.15249999985099,
-    "msPerFrame": 21.6375,
+    "ms": 23.835000000149012,
+    "msPerFrame": 23.835000000149012,
     "calls": 32,
     "triangles": 35942
   },
   "threeLayers": {
-    "ms": 52.62250000014901,
-    "msPerFrame": 67.8375,
+    "ms": 50.667499999701974,
+    "msPerFrame": 50.667499999701974,
     "calls": 41,
     "triangles": 128318
   },
   "threeLayersOcclusionSkip": {
-    "ms": 29.775,
-    "msPerFrame": 29.775,
+    "ms": 22.304999999701977,
+    "msPerFrame": 22.56499999985099,
     "calls": 32,
     "triangles": 38822
   },
-  "ratio": 2.487767403404785,
-  "ratioWithSkip": 1.4076350313300912
+  "ratio": 2.12576043630733,
+  "ratioWithSkip": 0.935808684689009
 }

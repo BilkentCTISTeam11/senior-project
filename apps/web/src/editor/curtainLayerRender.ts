@@ -4,9 +4,13 @@
  *
  * - `foldScale`: the curtain mesh's local z is scaled so neighbouring layers' generated folds (10 to 13.5 cm deep) never interpenetrate
  *   (`layerFoldScale`, one value per rail, so all its curtains look alike).
- * - `renderOrder`: `BASE + layer` on every child mesh of the curtain, the back layer first, so a tül in front of a drape (or two tüls)
- *   blends back to front (an opaque fon in front of a tül hides it through the depth buffer as usual).
- * - `occlusion`: a back layer a closed DRAPE or BLACKOUT in front fully covers need not be drawn (touch devices, camera on the room side).
+ * - `renderOrder`: `BASE + layer` on every node of the curtain model, the back layer first, so a tül in front of a drape (or two tüls)
+ *   blends back to front (an opaque fon in front of a tül hides it through the depth buffer as usual). three sorts by the nearest Group's
+ *   `renderOrder` (its groupOrder) and then by the mesh's own, so setting it on every node works at both levels. Limit: the curtain's
+ *   group order (10 and up) puts a layered tül after the other transparent items of the scene, so it can overdraw a transparent item that
+ *   stands in front of it (a glass table).
+ * - `occlusion`: a back layer a closed DRAPE or BLACKOUT in front fully covers (along the rail and in height) need not be drawn (touch
+ *   devices, camera in front of that curtain).
  * Curtains of rails with fewer than two layers get no plan: they render exactly as before.
  */
 import { type Object3D } from 'three';
@@ -19,6 +23,7 @@ import {
   layerFoldScale,
   layerOfCurtain,
   railAt,
+  railLayerStandoff,
   wallsOf,
   type CurtainLayerRole,
 } from '@keyif/scene-engine';
@@ -26,8 +31,15 @@ import { type EditorProduct } from './editor.api';
 
 /** Curtain meshes of a layered rail draw at `BASE + layer`. Above 0 so they sort after untouched meshes of the same pass. */
 export const CURTAIN_RENDER_ORDER_BASE = 10;
-/** A front layer counts as closed (and so as covering) up to this open fraction. */
+/**
+ * A front layer counts as closed (and so as covering) up to this open fraction. 21d note: an open fraction moves the panels apart, so
+ * once the panels are animated this should tighten to 0.02 (a nearly closed curtain still leaves slivers of the one behind).
+ */
 export const OCCLUSION_MAX_OPEN = 0.05;
+/** A front curtain covers a back one in height when it is at most this much shorter (metres). */
+export const OCCLUSION_HEIGHT_TOLERANCE = 0.01;
+/** The camera must be this far in front of the covering curtain's front face for the back one to be skipped (metres). */
+export const OCCLUSION_CAMERA_MARGIN = 0.05;
 
 export interface CurtainLayerPlan {
   railId: string;
@@ -35,8 +47,11 @@ export interface CurtainLayerPlan {
   renderOrder: number;
   /** Scale on the curtain model's local z (1 = untouched). */
   foldScale: number;
-  /** Set when a closed DRAPE/BLACKOUT in front covers this curtain's whole span: the wall point and inward normal for the camera test. */
-  occlusion: { wall: { x: number; z: number }; normal: { x: number; z: number } } | null;
+  /**
+   * Set when a closed DRAPE/BLACKOUT in front covers this curtain's whole span and height: the wall point and inward normal for the camera
+   * test, and `offset`, the distance from the wall of the nearest covering curtain's front face (the camera must be beyond it).
+   */
+  occlusion: { wall: { x: number; z: number }; normal: { x: number; z: number }; offset: number } | null;
 }
 
 const EMPTY: ReadonlyMap<string, CurtainLayerPlan> = new Map();
@@ -67,6 +82,7 @@ interface OnRail {
   along: number;
   width: number;
   depth: number;
+  height: number;
   role: CurtainLayerRole;
 }
 
@@ -88,7 +104,7 @@ function computePlans(
     byRail.set(rail.id, [
       ...(byRail.get(rail.id) ?? []),
       // An unassigned curtain hangs on layer 0's line and draws with it.
-      { id: item.id, layer: layerOfCurtain(scene, rail.id, item.id) ?? 0, along, width: size.width, depth: size.depth, role: curtainLayerRole(product) },
+      { id: item.id, layer: layerOfCurtain(scene, rail.id, item.id) ?? 0, along, width: size.width, depth: size.depth, height: size.height, role: curtainLayerRole(product) },
     ]);
   }
   const plans = new Map<string, CurtainLayerPlan>();
@@ -102,39 +118,61 @@ function computePlans(
     });
     const { scale } = layerFoldScale(rail, depths);
     for (const c of curtains) {
-      const covered = curtains.some((front) => covers(rail, front, c));
-      plans.set(c.id, {
-        railId,
-        layer: c.layer,
-        renderOrder: CURTAIN_RENDER_ORDER_BASE + c.layer,
-        foldScale: scale,
-        occlusion: covered
-          ? { wall: { x: wall.start[0], z: wall.start[1] }, normal: { x: wall.inwardNormal[0], z: wall.inwardNormal[1] } }
-          : null,
-      });
+      const fronts = curtains.filter((front) => covers(rail, front, c));
+      plans.set(
+        c.id,
+        internPlan(c.id, {
+          railId,
+          layer: c.layer,
+          renderOrder: CURTAIN_RENDER_ORDER_BASE + c.layer,
+          foldScale: scale,
+          occlusion: fronts.length
+            ? {
+                wall: { x: wall.start[0], z: wall.start[1] },
+                normal: { x: wall.inwardNormal[0], z: wall.inwardNormal[1] },
+                offset: Math.min(...fronts.map((f) => railLayerStandoff(rail, f.layer) + f.depth / 2)),
+              }
+            : null,
+        }),
+      );
     }
   }
   return plans;
 }
 
-/** `front` is a closed DRAPE or BLACKOUT on a layer in front of `back` whose span along the rail covers `back`'s whole span. */
+/**
+ * Plan objects are reused while their values are unchanged, so a store selector reading one returns the same object after an unrelated
+ * commit and the curtain does not re-render (module level: item ids are unique).
+ */
+const interned = new Map<string, CurtainLayerPlan>();
+function internPlan(id: string, plan: CurtainLayerPlan): CurtainLayerPlan {
+  const before = interned.get(id);
+  if (before && JSON.stringify(before) === JSON.stringify(plan)) return before;
+  if (interned.size > 2000) interned.clear();
+  interned.set(id, plan);
+  return plan;
+}
+
+/** `front` is a closed DRAPE or BLACKOUT on a layer in front of `back` that covers `back`'s whole span along the rail and its height. */
 function covers(rail: CurtainRail, front: OnRail, back: OnRail): boolean {
   if (front.layer <= back.layer || front.role === 'SHEER') return false;
   if ((effectiveLayers(rail)[front.layer]?.open ?? 0) > OCCLUSION_MAX_OPEN) return false;
+  if (front.height < back.height - OCCLUSION_HEIGHT_TOLERANCE) return false;
   return front.along - front.width / 2 <= back.along - back.width / 2 + 1e-6 && front.along + front.width / 2 >= back.along + back.width / 2 - 1e-6;
 }
 
 /**
- * Whether a camera at (`x`, `z`) is on the room side of the wall a plan's occlusion names: only then does a front curtain really hide
- * the one behind it. From outside the wall (top view with the wall faded) every curtain is drawn.
+ * Whether a camera at (`x`, `z`) is in front of the covering curtain (its front face plus `OCCLUSION_CAMERA_MARGIN`, measured from the
+ * wall along its inward normal): only then does that curtain really hide the one behind it. Between the two curtains, or behind the wall
+ * (a top view with the wall faded), every curtain is drawn.
  */
 export function cameraOnRoomSide(occlusion: NonNullable<CurtainLayerPlan['occlusion']>, camera: { x: number; z: number }): boolean {
-  return (camera.x - occlusion.wall.x) * occlusion.normal.x + (camera.z - occlusion.wall.z) * occlusion.normal.z > 0;
+  const distance = (camera.x - occlusion.wall.x) * occlusion.normal.x + (camera.z - occlusion.wall.z) * occlusion.normal.z;
+  return distance > occlusion.offset + OCCLUSION_CAMERA_MARGIN;
 }
 
 /**
- * Applies a plan to one curtain model clone: `order` on every child (a group's renderOrder does not propagate in three, so each node gets
- * it) and `scale` on the model's local z (the GLB origin is z-centred on the rod line, so the rod line stays put). (0, 1) undoes it.
+ * Applies a plan to one curtain model clone: `order` on every node (a Group's is its groupOrder, a mesh's its own renderOrder) and `scale` on the model's local z (the GLB origin is z-centred on the rod line, so the rod line stays put). (0, 1) undoes it.
  */
 export function applyCurtainLayer(root: Object3D, order: number, scale: number): void {
   root.scale.z = scale;
