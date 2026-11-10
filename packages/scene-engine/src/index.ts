@@ -89,3 +89,6 @@ export * from './defaultSpots';
 export * from './newRoomDefaults';
 export * from './compositions';
 export * from './openingsBelowRaisedFloor';
+export * from './roomStairwell';
+export * from './roomStairView';
+export * from './stairSeed';

@@ -22,6 +22,9 @@ import { stairLayout, stairWarnings, type StairLayout, type StairWarning } from 
  */
 export interface HomeStair {
   connectionId: string;
+  /** P3-6i: the two spaces of the connection (A = lower, B = upper); null when missing. A reversed pair has no layout. */
+  lowerSpaceId: string | null;
+  upperSpaceId: string | null;
   lowerLevelId: string | null;
   upperLevelId: string | null;
   lowerY: number | null;
@@ -78,6 +81,8 @@ export function homeStairs<S extends HomePlanSpace>(
     const lb = b && level(input.levels, b.levelId);
     const stair: HomeStair = {
       connectionId: c.id,
+      lowerSpaceId: a?.id ?? null,
+      upperSpaceId: b?.id ?? null,
       lowerLevelId: a?.levelId ?? null,
       upperLevelId: b?.levelId ?? null,
       lowerY: null,

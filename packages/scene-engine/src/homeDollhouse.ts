@@ -1,4 +1,4 @@
-import { homeToSpace, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import {
   extrudeRoom,
   WALL_THICKNESS,
@@ -11,8 +11,9 @@ import {
 import { stairMesh } from './stairs';
 import { mergeMeshes } from './stairWellGeometry';
 import { railingsMesh } from './stairRailings';
-import { boxesApart, boxOf, cutRoomFloor, roomBox, stairwellOpening, stairwellWarn } from './stairwell';
-import { homeStairs } from './homeStairs';
+import { cutRoomFloor, stairwellWarn } from './stairwell';
+import { stairwellRingsFor } from './roomStairwell';
+import { homeStairs, type HomeStair } from './homeStairs';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 
@@ -206,6 +207,49 @@ export function homeDollhouseRooms(input: DollhouseInput): DollhouseRooms {
 }
 
 /**
+ * P3-6i: the render meshes of one resolved stair, in the home frame (the code that was inline in `homeDollhouseStairs`).
+ * The stair, its well (column / wall / solid) and every railing except the stairwell guard are merged into `mesh`
+ * (one draw); the guard paths (rails and balusters, no newels) go to `meshUpper`, the only part that stands on the upper
+ * floor. Each merge has its own try, so a failure there still renders the plain stair. Null when the stair has no
+ * layout or params, the stair mesh throws, or it is empty or not finite; a non-finite `meshUpper` is dropped.
+ */
+export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshData } | null {
+  if (!s.layout || !s.params) return null;
+  let mesh: MeshData;
+  try {
+    mesh = stairMesh(s.layout, s.params);
+  } catch {
+    return null;
+  }
+  // P3-6e: the well (column / wall / solid) and the railings (balusters, handrails, newels, guard) are merged into the stair
+  // mesh (one draw, no UI change). Each has its own try, so a failure there still renders the plain stair.
+  // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
+  let meshUpper: MeshData | undefined;
+  const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
+  if (wellMesh) {
+    try {
+      mesh = mergeMeshes([mesh, wellMesh]);
+    } catch (e) {
+      stairwellWarn('well mesh merge failed; the stair is drawn without it', e);
+    }
+  }
+  if (s.railings) {
+    try {
+      const guard = s.railings.paths.filter((q) => q.kind === 'guard');
+      const rest = s.railings.paths.filter((q) => q.kind !== 'guard');
+      const lowerRail = guard.length === 0 ? s.railings.mesh : railingsMesh(rest, s.railings.newels, s.railings.brackets);
+      if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
+      if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
+    } catch (e) {
+      stairwellWarn('railings mesh merge failed; the stair is drawn without them', e);
+    }
+  }
+  if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
+  if (mesh.positions.length === 0 || !mesh.positions.every(finite)) return null;
+  return { mesh, ...(meshUpper ? { meshUpper } : {}) };
+}
+
+/**
  * P3-6g R3: the stair-dependent half: the stair meshes and the floor cuts they make. Rooms not touched by a stairwell keep
  * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
  * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
@@ -216,37 +260,9 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
   const homeStairList = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
   for (const s of homeStairList) {
     if (!s.layout || !s.params) continue;
-    let mesh: MeshData;
-    try {
-      mesh = stairMesh(s.layout, s.params);
-    } catch {
-      continue;
-    }
-    // P3-6e: the well (column / wall / solid) and the railings (balusters, handrails, newels, guard) are merged into the stair
-    // mesh (one draw, no UI change). Each has its own try, so a failure there still renders the plain stair.
-    // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
-    let meshUpper: MeshData | undefined;
-    const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
-    if (wellMesh) {
-      try {
-        mesh = mergeMeshes([mesh, wellMesh]);
-      } catch (e) {
-        stairwellWarn('well mesh merge failed; the stair is drawn without it', e);
-      }
-    }
-    if (s.railings) {
-      try {
-        const guard = s.railings.paths.filter((q) => q.kind === 'guard');
-        const rest = s.railings.paths.filter((q) => q.kind !== 'guard');
-        const lowerRail = guard.length === 0 ? s.railings.mesh : railingsMesh(rest, s.railings.newels, s.railings.brackets);
-        if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
-        if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
-      } catch (e) {
-        stairwellWarn('railings mesh merge failed; the stair is drawn without them', e);
-      }
-    }
-    if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
-    if (mesh.positions.length === 0 || !mesh.positions.every(finite)) continue;
+    const meshes = stairMeshes(s);
+    if (!meshes) continue;
+    const { mesh, meshUpper } = meshes;
     stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : [])]) {
@@ -276,14 +292,7 @@ function cutStairwells(
   if (usable.length === 0) return rooms.slice();
   return rooms.map((room, i) => {
     const space = spaces[i]!;
-    const rings: Vec2[][] = [];
-    for (const s of usable) {
-      if (s.upperLevelId !== room.levelId) continue;
-      const o = room.transform.y === s.upperY ? s.stairwell : stairwellOpening(s.layout!, room.transform.y, { exclude: s.well?.exclude ?? [] });
-      // Cheap reject before any clipping: skip rooms whose box is more than 10 cm from the opening's box.
-      if (boxesApart(boxOf(o.flat()), roomBox(space))) continue;
-      for (const ring of o) rings.push(ring.map((p) => homeToSpace(space, p) as Vec2));
-    }
+    const rings = stairwellRingsFor(space, room.transform.y, usable);
     if (rings.length === 0) return room;
     const r = space.room;
     let cut;
