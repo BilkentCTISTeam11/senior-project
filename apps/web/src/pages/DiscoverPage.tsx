@@ -14,6 +14,8 @@ import { Chip, ChipRow } from '../components/ui/Chip';
 import { useAvailableCities } from '../geo/location.api';
 import { cityWithStores } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
+import { cn } from '../lib/cn';
+import { useScrollReveal } from '../lib/useScrollReveal';
 
 /**
  * Screen 03 — Discover. First launch lands here as a guest with no login screen (FR-ACC-07);
@@ -47,13 +49,13 @@ export function DiscoverPage() {
       )
     : [];
   const mapCityCount = new Set(
-    (allMapLocations.data ?? []).map((location) =>
-      location.city.trim().toLocaleLowerCase('tr'),
-    ),
+    (allMapLocations.data ?? []).map((location) => location.city.trim().toLocaleLowerCase('tr')),
   ).size;
   const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
   const [category, setCategory] = useState<string | undefined>();
   const section = useRef<HTMLElement>(null);
+  const chipBar = useRef<HTMLDivElement>(null);
+  const chipBarReveal = useScrollReveal(chipBar);
   const categories = useCategoryTree();
   const products = useInfiniteProducts({
     category,
@@ -114,22 +116,32 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {!category && home.data && home.data.length > 0 && (
-        <HomeModules modules={home.data} />
-      )}
+      {!category && home.data && home.data.length > 0 && <HomeModules modules={home.data} />}
 
-      <ChipRow>
-        <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
-          {t('catalog.all')}
-        </Chip>
-        {categories.data
-          ?.filter((c) => c.productCount > 0)
-          .map((c) => (
-            <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
-              {c.name}
-            </Chip>
-          ))}
-      </ChipRow>
+      {/* Category bar sticks under the app header: it slides away while scrolling down and comes back on a small
+          scroll up, so the categories stay one flick away on a long feed. */}
+      <div
+        ref={chipBar}
+        data-category-bar
+        onFocusCapture={chipBarReveal.reveal}
+        className={cn(
+          'sticky top-14 z-10 -mx-4 bg-ink-50/95 px-4 py-2 backdrop-blur transition-[transform,opacity] duration-200 motion-reduce:transition-none md:top-[72px] md:-mx-16 md:px-16',
+          !chipBarReveal.shown && 'pointer-events-none -translate-y-full opacity-0',
+        )}
+      >
+        <ChipRow>
+          <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
+            {t('catalog.all')}
+          </Chip>
+          {categories.data
+            ?.filter((c) => c.productCount > 0)
+            .map((c) => (
+              <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
+                {c.name}
+              </Chip>
+            ))}
+        </ChipRow>
+      </div>
 
       <Link
         to={mapHref}
@@ -174,9 +186,7 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {(products.isPending || cityLoading) && (
-        <p className="text-ink-500">{t('common.loading')}</p>
-      )}
+      {(products.isPending || cityLoading) && <p className="text-ink-500">{t('common.loading')}</p>}
       {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
       {visibleItems &&
         visibleItems.length === 0 &&
