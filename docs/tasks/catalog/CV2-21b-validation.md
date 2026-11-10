@@ -25,7 +25,7 @@ Spec: `CV2-21-layered-curtain-rods.md` rev 5, step 21b (sections 4.1 to 4.3). Br
 - Screenshots in `assets/cv2-21b/` (`<project>-<case>.png`): desktop Chrome, a Chromium phone (Pixel 7) and iPhone 14 WebKit, for a 2- and a 3-layer window on a
   wall rod and on a ceiling korniş, an oblique view and a view from above. Harness: `apps/web/e2e/harness/curtain-layers-harness.html` (real layered geometry, plan
   and engine poses; procedural pleated panels with the measured G3a fold depths 0.10 / 0.13 / 0.06 m stand in for the GLBs). Run:
-  `E2E_BASE_URL=http://localhost:<port> pnpm exec playwright test -c e2e/harness/playwright.curtain-layers.config.ts` (27 tests, 27 passed; vite on port 5391;
+  `CV221B_EVIDENCE=1 E2E_BASE_URL=http://localhost:<port> pnpm exec playwright test -c e2e/harness/playwright.curtain-layers.config.ts` (27 tests, 27 passed; vite on port 5391;
   no API, no database, ports 3000/3100/3101/5173/5273/5274/8081/8082 untouched).
 - No z-fighting: two renders of the same oblique view are byte-identical in all three projects, and the control without the fold compression
   (`<project>-control-no-fold.png`) differs, showing the intersecting folds that the compression removes.

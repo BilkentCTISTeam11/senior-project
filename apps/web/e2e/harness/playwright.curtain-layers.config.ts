@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * CV2-21b: the layered-rail render harness (no API, no database). Run against a Vite dev server of this app on a free port:
- *   E2E_BASE_URL=http://localhost:<port> pnpm exec playwright test -c e2e/harness/playwright.curtain-layers.config.ts
+ *   CV221B_EVIDENCE=1 E2E_BASE_URL=http://localhost:<port> pnpm exec playwright test -c e2e/harness/playwright.curtain-layers.config.ts
+ * (`CV221B_EVIDENCE=1` writes the screenshots and frame-time records into docs/tasks/catalog/assets/cv2-21b; without it they go to test-results/.)
  * Projects: desktop Chrome, a Chromium phone and an iPhone-class WebKit.
  */
 export default defineConfig({

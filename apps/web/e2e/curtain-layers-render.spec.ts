@@ -8,7 +8,10 @@ import type { HarnessConfig } from './harness/curtainLayersHarness';
  * the negative controls (no fold compression, no render order), a no-z-fighting pixel check and the frame-time measurement of
  * spec section 4.3. Needs only the harness page (`e2e/harness/curtain-layers-harness.html`): no API, no database.
  */
-const OUT = fileURLToPath(new URL('../../../docs/tasks/catalog/assets/cv2-21b', import.meta.url));
+// Evidence goes to the docs folder only on request (CV221B_EVIDENCE=1), so an ordinary e2e run never rewrites committed screenshots.
+const OUT = process.env.CV221B_EVIDENCE
+  ? fileURLToPath(new URL('../../../docs/tasks/catalog/assets/cv2-21b', import.meta.url))
+  : fileURLToPath(new URL('../test-results/cv2-21b', import.meta.url));
 mkdirSync(OUT, { recursive: true });
 
 async function open(page: Page) {
