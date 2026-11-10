@@ -75,7 +75,8 @@ Cell `(⌊x/0.05⌋, ⌊z/0.05⌋)` statistics, per surface (up, down):
 - the tap-tick indices of the first and last sample (drift between early and late samples).
 
 Bounds: at most **120 000 cells** (lazy hash map, `Int32` keys); refused samples counted as `cellCapHit`. Size:
-2 × 24 × 2 B reservoir + about 40 B of other fields ≈ 140 B per cell → ≤ 17 MB at the cap.
+measured in LV-1a at the cap with both surfaces about 42 MB (hash table ≈ 15 MB plus two reservoir allocations
+per cell), inside the 150 MB footprint gate.
 
 ### 3.3 Horizontal registration (the first question)
 
@@ -94,7 +95,7 @@ same `CapturedRoom`), with 10 cm margins.
    - fine: points within ±10 cm of that peak; per wall: matched count, matched fraction of the compatible points,
      peak position and MAD of the signed distance (cm), split by time bucket and by angular-speed bucket
      (< 20, 20–60, > 60 deg/s).
-2. **Rigid fit to live walls**, depth → walls: 2D point-to-line ICP (yaw about the room centroid, then X/Z), re-match
+2. **Rigid fit to live walls**, depth → walls: 2D point-to-line ICP (yaw about the mean of the wall midpoints, then X/Z), re-match
    each iteration with the fine window, at most 10 iterations, Huber weights at 5 cm. Conditioning check: if the
    matched normals span less than 30° of directions (for example only parallel walls), the fit is not solved in the
    weak direction and `fitDegenerate: true` is recorded. Record correction (yaw °, translation cm) and the per-wall
@@ -180,7 +181,8 @@ Metro 8083 is theirs). No Release build in the shared worktree.
 
 - Host tests (`swiftc`, like the existing ones in `modules/capabilities/tests/`):
   - a synthetic flat floor 1.5 m below a camera looking down 45°, with 1 cm depth noise, at strides 2, 3 and 4: the
-    up-class share is the same within 5 % (fixed baseline) and the cell median is 0 ± 2 mm;
+    up-class share is the same within 5 % (fixed baseline); the median of the cell medians is 0 ± 2 mm and 95 % of
+    single cells are within 10 mm (one cell of ≤ 24 samples has σ ≈ 2.6 mm);
   - a 30 cm step across a frame: two populations, no cell mixing farther than 5 cm from the edge;
   - a synthetic 4 × 3 m box: walls shifted by 30 cm and rotated by 2° are recovered by coarse + ICP within 0.5 cm and
     0.1°; with only two parallel walls, `fitDegenerate` is set; furniture faces at 0.5 m height are outside the band;
