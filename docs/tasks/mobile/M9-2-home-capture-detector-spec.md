@@ -532,6 +532,15 @@ feed `deriveRoomStructure` (`flow.ts:69-75`), so a detected cabinet could become
   `buildCapturePayload` test (RoomPlan objects first, the 150 cap, no structure derived from a detection); the existing
   `normalizeCapture` tests unchanged (nothing in it changes).
 
+### 4.6 Surface suggestions per room (added 2026-11-10 from M9-1f rev 2)
+In home capture, each room's detector snapshot also yields `surfaceSuggestions`
+(M9-1f §3). They are stored per room in the home-capture sidecar/ledger next to that room's detections, under the room's id. Each item
+keeps its `clusterId`, which must stay stable across the room commit and the processed-id mapping (like `det:<clusterId>` detections).
+They are not posted to the room document. The home review shows the M9-1f "Masa/raf üstü" card per room. Class picks are handed to the
+editor of that room's design through the M9-1f one-shot `placePending` message, and land in the shared pending-placements tray
+(`source: 'home'`). Lane crops follow `HOME_OBJECT_CROPS` + OBJECT_PHOTOS and the M9-1f §4 rules (never uploaded, purged with the
+home's scan). The Q-O1 "visible" rule does not apply to them: they have no box.
+
 ## 5. Contracts
 ### 5.1 API
 - **`CaptureHomeRoomDto`: no change.** Hidden DETECTOR objects are ordinary `CaptureRoomDto` objects.
