@@ -86,3 +86,35 @@ Changes (spike.mjs, build-phone.mjs, phone.html):
 - A context that dies during the initial probe is retried up to twice on a fresh canvas with the offending render-target type skipped; the attempts are listed in the page and the JSON.
 - The budget canvas is fixed at at most 600x1300 CSS px and at most 1170x2532 device px whatever the window size (the iframe run now reports 1170x1755). The helper canvas is a 2x2 px visible element instead of off-screen.
 - Verified: normal run in the sandboxed iframe (all PASS), forced `WEBGL_lose_context` during the budget stage (stages up to warmup valid, budget and stress INVALID, banner shown) and during the oval stage (everything INVALID, banner "lost at oval yaw").
+
+## Real-device results (owner, phone.html v2, inside the claude.ai artifact iframe)
+
+Both runs are valid: no context events, no INVALID stage, all six criteria PASS.
+
+| | Mac Safari 27.2 | iPhone, Safari 27.2 Mobile (iOS 18.7 UA) |
+|---|---|---|
+| GPU, dpr, screen | Apple GPU, dpr 2, 1512x982 | Apple GPU, dpr 3, 402x874 |
+| Texture units / varyings | 16 / 30 | 16 / 31 |
+| Oval axis ratio, axis error | pass | 1.997 to 1.999, 0.0 deg |
+| Wash max weight error | pass | 0.006 (with default `shadow.camera.near` 0.5 the point 0.25 m below the light is unmasked: error 0.956, which confirms the `near = 0.05` fix) |
+| Max K that links | 5 (K = 6: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)") | 5 (same K = 6 error) |
+| Samplers in the heaviest program | K0 = 11 ... K5 = 16 | same |
+| First frame with K = 2 maps (sync compile) | 57 ms | **2695 ms** |
+| Adding a map to an unmapped light (11 -> 14 programs) | 41 ms | **2609 ms** |
+| Budget compile ms | not noted | K1 2642, K4 2666, K5 2663 (K0 68, K2 85, K3 80: cache hits of earlier program sets) |
+| `compileAsync` warm-up, then first frame, then picking OVAL | 23 ms, 3 ms, compiles nothing | 33 ms, 5 ms, compiles nothing |
+| Budget frame time (K 0..5, canvas 1170x1587 Mac / 804x1250 iPhone) | about 1.7 to 1.8 ms | about 2.3 to 3.1 ms |
+| Stress 1170x2532 (6 spots, sun + lamp shadows, 2 area lights, env): K0 / K2 / K3 | 2.67 / 2.83 / 2.83 ms | 9.2 (max 14.3) / 15.0 (max 20.3) / 13.5 (max 14.8) ms |
+
+What this settles:
+
+1. **`COOKIE_SLOTS`: touch 2, desktop 3 is confirmed with headroom.** Every K up to 5 links on a 16-unit Apple GPU and K = 6 fails the same way on desktop and on the phone, so K = 3 keeps the 2 spare units required by 14.3. The unit budget is the same on the iPhone as on the Mac (16 units, same failure message).
+2. **A synchronous shader compile costs about 2.6 to 2.7 s per new program set on the iPhone** (first frame with K = 2 maps 2695 ms, adding a map to an unmapped light 2609 ms, uncached budget sets 2642 to 2666 ms), against 40 to 60 ms on the Mac. Any change of the spot-map count that is not pre-compiled freezes the iPhone for about 2.6 s.
+3. **The async warm-up works on iPhone:** `compileAsync` returned in 33 ms, the next frame took 5 ms, and picking OVAL afterwards compiled nothing. This corrects finding 5 above (written from headless desktop, where `KHR_parallel_shader_compile` was missing): where the extension exists, warm-up does hide the cost; the guard `renderer.extensions.has('KHR_parallel_shader_compile')` stays, with the padded maps mounted from the first frame as the fallback.
+4. **Cookie frame cost on the iPhone at 1170x2532 is visible:** 9.2 ms at K = 0, 15.0 ms at K = 2, 13.5 ms at K = 3 (the K = 2 and K = 3 figures are within the batch noise of each other, so the cost is roughly +4 to +6 ms for the first mapped lights, not per light). Budget the optics for that, and keep a scene with no cookie light at K = 0 (no map, no cost).
+
+Hard 20b acceptance added by these results:
+- **No frame longer than 100 ms on an iPhone when the user chooses an optic** (including the first OVAL or WASH in a room that had none). Implementation routes: mount the K padded maps from the first frame of any scene whose lights can take a cookie, or run `compileAsync` for the padded program set before the first switch; never add a map to an unmapped light at pick time. Verify on a real iPhone with the long-task observer and by timing the render after the pick.
+- `LINK_STATUS` guard and the `near = 0.05` setting stay as listed above.
+
+Still untested: Android (Mali, Adreno), where unit counts, float colour-buffer support and compile times differ. The gate for 20b shipping remains one Android Chrome run of `phone.html` plus the iPhone acceptance above.
