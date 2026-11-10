@@ -25,3 +25,15 @@ const f=Y(rgb('#fff2d6'))/Y(rgb('#ffb16e'));
 console.log('luminance-neutral factor 0.896/Y(#ffb16e) =',f.toFixed(2),'; for 2700 K:',(Y(rgb('#fff2d6'))/Y(rgb('#ffa757'))).toFixed(2));
 // P3 in day: sealed-room floor with ambient only
 console.log('sealed floor day 0.15:',grey(0,'#ffffff',0.15),' day +0.18 -> 0.33:',grey(0,'#ffffff',0.33),' night 0.07:',grey(0,'#ffffff',0.07),' night 0.25:',grey(0,'#ffffff',0.25));
+// Rev 3: ceiling (albedo 0.8) under an ambient-only render and with a ceiling-bounce hemisphere term (ground colour only: lights
+// downward-facing faces, i.e. the ceiling underside; walls get half, the floor none).
+const ceil=(amb)=>Math.round(enc(aces([1,1,1].map(()=>0.8*amb/Math.PI))[0]));
+console.log('ceiling px albedo .8: night amb 0.07 ->',ceil(0.07),' day 0.15 ->',ceil(0.15));
+for (const b of [0.1,0.2,0.35]) console.log('  + bounce',b,': night',ceil(0.07+b),' day',ceil(0.15+b));
+// rough floor-to-ceiling bounce estimate: 6 default spots (Phi = I*2*pi*(1-cos50) ~ 12.1 render-lm each), 20 m2 room, UF 0.5, floor albedo 0.5, F(floor->ceiling) 0.5
+const Phi=5.4*2*Math.PI*(1-Math.cos(50*Math.PI/180)); const Eavg=6*Phi*0.5/20; console.log('Phi/spot',Phi.toFixed(1),'E_avg floor',Eavg.toFixed(2),'ceiling bounce irradiance ~',(Eavg*0.5*0.5).toFixed(2));
+// Rev 3 (owner: "colour too orange"): kelvinToHex gives the saturated colour an UNADAPTED eye would see. A viewer adapts, so a 3000 K room reads
+// "warm white". Partial adaptation: mix the light colour toward white in linear light by w, then keep luminance via the P7 factor.
+const mixHex=(h,w)=>{const c=rgb(h).map(x=>x*(1-w)+w);return c};
+const kel=(K)=>{const t=Math.max(2000,Math.min(6500,K))/100;let r,g,b;if(t<=66){r=255;g=99.4708025861*Math.log(t)-161.1195681661;b=t<=19?0:138.5177312231*Math.log(t-10)-305.0447927307}else{r=329.698727446*Math.pow(t-60,-0.1332047592);g=288.1221695283*Math.pow(t-60,-0.0755148492);b=255}const c=v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0');return '#'+c(r)+c(g)+c(b)};
+for (const K of [2700,3000,4000]) for (const w of [0,0.3,0.5]) { const c=mixHex(kel(K),w); const y=Y(c); const f=0.896/y; const floor=aces(c.map(x=>albedo*(E(5.4*f)*x+0.15)/Math.PI)).map(enc).map(Math.round); console.log(K,'w',w,'linear rgb',c.map(x=>x.toFixed(2)).join(','),'Y',y.toFixed(3),'P7 factor',f.toFixed(2),'floor under default spot (with P7) rgb',floor.join(','));}
