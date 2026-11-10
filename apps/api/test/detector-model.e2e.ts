@@ -213,9 +213,19 @@ describe('detector_models database rules', () => {
       row('zero', { bytes: 0 }),
       row('labels', { labelsCount: 0 }),
       row('key', { storageKey: `models/detector/other.aar` }),
+      row('units', { computeUnits: 'ane' }),
+      row('units-case', { computeUnits: 'cpuandgpu' }),
     ];
     for (const data of bad) await expect(t.prisma.detectorModel.create({ data }), data.version).rejects.toThrow();
     expect(await t.prisma.detectorModel.count({ where: { version: { startsWith: `e2e-${stamp}` } } })).toBe(0);
+  });
+
+  it('M9-1g: compute_units is nullable and limited to the Core ML names', async () => {
+    for (const [label, computeUnits] of [['cu-null', null], ['cu-all', 'all'], ['cu-gpu', 'cpuAndGPU'], ['cu-cpu', 'cpuOnly'], ['cu-ane', 'cpuAndNeuralEngine']] as const) {
+      await t.prisma.detectorModel.create({ data: row(label, { computeUnits }) });
+    }
+    expect((await t.prisma.detectorModel.findUniqueOrThrow({ where: { version: version('cu-null') } })).computeUnits).toBeNull();
+    await t.prisma.detectorModel.deleteMany({ where: { version: { in: ['cu-null', 'cu-all', 'cu-gpu', 'cu-cpu', 'cu-ane'].map(version) } } });
   });
 });
 
@@ -329,6 +339,34 @@ describe.skipIf(!PRIVATE_BUCKET)(`register CLI and the download (private bucket 
     expect(back.out).toContain('already registered with this archive');
     expect(back.out).not.toContain('plan: upload');
     expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(200)).body.version).toBe(version('m1'));
+  });
+
+  it('M9-1g: a model with computeUnits serves it only to a build that sends caps=computeUnits; the rollback by version drops it again', async () => {
+    const gpu = artefact(version('m3'), { computeUnits: 'cpuAndGPU' });
+    const registered = await cli([gpu.archivePath, gpu.sidecarPath, '--activate', '--yes']);
+    expect(registered.code, registered.err).toBe(0);
+    expect(registered.out).toContain('computeUnits cpuAndGPU');
+    expect((await t.prisma.detectorModel.findUniqueOrThrow({ where: { version: version('m3') } })).computeUnits).toBe('cpuAndGPU');
+    // An older build (no `caps=computeUnits`) would run it on the Neural Engine: it gets the "none" answer, never the model or its link.
+    expect((await t.http().get(ROUTE).set(bearer(u.token)).expect(404)).body.code).toBe('DETECTOR_NONE');
+    expect((await t.http().get(ROUTE).query({ caps: 'other' }).set(bearer(u.token)).expect(404)).body.code).toBe('DETECTOR_NONE');
+    expect((await t.http().get(ROUTE).query({ caps: 'x,computeUnits' }).set(bearer(u.token)).expect(200)).body.version).toBe(version('m3'));
+    const served = await t.http().get(ROUTE).query({ caps: 'computeUnits' }).set(bearer(u.token)).expect(200);
+    expect(served.body).toMatchObject({ version: version('m3'), sha256: gpu.sha, computeUnits: 'cpuAndGPU' });
+    expect(Object.keys(served.body).sort()).toEqual(['bytes', 'classOrderSha256', 'computeUnits', 'expiresAt', 'sha256', 'url', 'version']);
+
+    // Rollback with only the version: the stored object is checked, nothing is uploaded; the old model has no field.
+    const dry = await cli(['--activate-version', version('m1')]);
+    expect(dry.code, dry.err).toBe(0);
+    expect(dry.out).toContain('dry run');
+    expect((await t.http().get(ROUTE).query({ caps: 'computeUnits' }).set(bearer(u.token)).expect(200)).body.version).toBe(version('m3'));
+    const back = await cli(['--activate-version', version('m1'), '--yes']);
+    expect(back.code, back.err).toBe(0);
+    const old = await t.http().get(ROUTE).set(bearer(u.token)).expect(200);
+    expect(old.body.version).toBe(version('m1'));
+    expect(old.body).not.toHaveProperty('computeUnits');
+    // A row without computeUnits is served with or without the marker (the old model is unchanged for every build).
+    expect((await t.http().get(ROUTE).query({ caps: 'computeUnits' }).set(bearer(u.token)).expect(200)).body.version).toBe(version('m1'));
   });
 
   it('--expect-database refuses another database', async () => {

@@ -226,7 +226,7 @@ describe('per-class thresholds', () => {
     for (const row of rows) expect(row.threshold).toBe(detectorThreshold(row.cls));
     for (const row of rows) expect(row.threshold).toBeGreaterThanOrEqual(0.5);
     expect(DETECTOR_DEFAULT_THRESHOLD).toBe(0.7);
-    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['microwave', 'mirror', 'painting_frame']);
+    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['ceiling_fan', 'freezer', 'microwave', 'mirror', 'painting_frame']);
     for (const cls of Object.keys(DETECTOR_THRESHOLDS)) {
       const row = rows.find((candidate) => candidate.cls === cls)!;
       expect(row.key).not.toBeNull();

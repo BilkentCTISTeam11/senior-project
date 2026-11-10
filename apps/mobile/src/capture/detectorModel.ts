@@ -13,6 +13,11 @@ export type DetectorMe = Pick<Me, 'entitlements'> & { features?: readonly string
 
 /** An endpoint answer may stand in for a new call this long; a download always asks for a fresh link. */
 export const DETECTOR_ANSWER_REUSE_MS = 10 * 60 * 1000;
+/**
+ * Capability marker (M9-1g): this build applies the registry's `computeUnits`. The server answers DETECTOR_NONE to a build without
+ * it when the active model needs a specific setting; that is the "none" path below (the cache is cleared), same as no model.
+ */
+export const DETECTOR_CAPS = 'computeUnits';
 const OFF: DetectorReadiness = { state: 'off' };
 
 // Both are valid only for the generation they were made in; clearDetectorModel() bumps it.
@@ -21,7 +26,7 @@ let flight: { owner: string; generation: number; promise: Promise<DetectorReadin
 
 async function fetchAnswer(): Promise<DetectorModelAnswer | 'disabled' | 'unavailable'> {
   try {
-    return await unwrap<DetectorModelAnswer>(client.GET('/api/v1/capture/detector-model'));
+    return await unwrap<DetectorModelAnswer>(client.GET('/api/v1/capture/detector-model', { params: { query: { caps: DETECTOR_CAPS } } }));
   } catch (error) {
     if (error instanceof ApiError && error.statusCode === 404 &&
       (error.code === 'DETECTOR_DISABLED' || error.code === 'DETECTOR_NONE')) return 'disabled';
@@ -79,8 +84,8 @@ async function prepare(module: DetectorModelModule, owner: string, run: number):
     if (failure || !fresh) return settle({ state: 'pending', version: known.value.version });
   }
   // With a fresh answer, ensure always runs: on a cache hit native re-checks the pin and pre-warms once per launch.
-  const { version: target, sha256, bytes, classOrderSha256, url }: DetectorModelAnswer = fresh;
-  const ensured = await module.ensureDetectorModel({ version: target, sha256, bytes, classOrderSha256, url })
+  const { version: target, sha256, bytes, classOrderSha256, computeUnits, url }: DetectorModelAnswer = fresh;
+  const ensured = await module.ensureDetectorModel({ version: target, sha256, bytes, classOrderSha256, ...(computeUnits ? { computeUnits } : {}), url })
     .catch((): DetectorModelStatus => ({ state: 'error' }));
   return settle({ state: ensured.state === 'ready' && ensured.version === target ? 'ready' : 'pending', version: target });
 }

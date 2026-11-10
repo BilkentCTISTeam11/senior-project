@@ -22,8 +22,9 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   cabinet: 'storage.cabinet',
   bathtub: 'bathroom.bathtub',
   combi_boiler: 'climate.combi_boiler',
-  // Off until the retrain (fixes C1): false in both 2026-11 home scans (troffers, a chandelier by the door).
-  ceiling_fan: null,
+  // M9-1g: on again with the final 65-class model (yolox-final-2026-11-all60-full-pretrained-v1), which has its own troffer_light and
+  // ceiling_light classes; it was off for the 61-class model (fixes C1: troffers and a chandelier by the door were called fans). M8-20 key.
+  ceiling_fan: 'climate.ceiling_fan',
   heater: 'climate.heater',
   coat_rack: 'entrance.coat_rack',
   small_appliance: 'appliances.small',
@@ -48,8 +49,9 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   shower: 'bathroom.shower_enclosure',
   water_heater: 'climate.water_heater',
   fan: 'climate.fan',
-  // Off until the retrain (fixes C1): every freezer in both 2026-11 home scans was a cabinet or a water dispenser.
-  freezer: null,
+  // M9-1g: on again with the final 65-class model; it was off for the 61-class model (fixes C1: every freezer in both 2026-11 home scans
+  // was a cabinet or a water dispenser). M8-20 key.
+  freezer: 'appliances.freezer',
   room_divider: 'decor.room_divider',
   // Step 0 (M9-1e): the former null classes. Several catalogue targets have no capture key of their own yet, so they use the closest
   // existing parent (see docs/tasks/mobile/M9-1e-class-map-step0.md). SURFACE-first keys (decor, electronics) never become live marks.
@@ -67,8 +69,8 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   air_cooler: 'climate',
   robot_vacuum: 'appliances',
   smoke_detector: 'electronics',
-  // Era 6 (indices 61-64). The model in the field has 61 labels: native resolves a label by NAME (model metadata `labels[index]`
-  // -> this table), so entries the model never outputs are inert and never shift an index.
+  // Era 6 (indices 61-64). Native resolves a label by NAME (model metadata `labels[index]` -> this table), so entries a model never
+  // outputs are inert and never shift an index: the old 61-label model leaves these four unused, the 65-label model (M9-1g) outputs them.
   wall_sconce: 'lighting.wall_sconce',
   linear_light: 'lighting.ceiling',
   troffer_light: 'lighting.ceiling',
@@ -106,7 +108,7 @@ export const DETECTOR_SURFACE_LANE_CLASSES: Readonly<Record<string, number>> = {
 export const DETECTOR_SURFACE_ROW_LIMIT = 12;
 /** Count-only entries of these classes show the row but no number (too noisy). */
 export const DETECTOR_SURFACE_NO_COUNT_CLASSES: readonly string[] = ['decoration', 'box'];
-/** Appended after the 61 classes of the model in the field (indices 61-64); unused until a 65-class model ships. */
+/** Appended after the 61 classes of the old model (indices 61-64); output by the 65-class model (M9-1g), unused by the 61-class one. */
 export const DETECTOR_ERA6_CLASSES: readonly string[] = ['wall_sconce', 'linear_light', 'troffer_light', 'ceiling_light'];
 /** Minimum max-score for a detected cluster to become a suggestion (M9-1a §7). */
 export const DETECTOR_DEFAULT_THRESHOLD = 0.7;
@@ -117,15 +119,18 @@ export function detectorThreshold(cls: string): number {
   return Number.isFinite(value) ? Math.min(DETECTOR_THRESHOLD_RANGE[1], Math.max(DETECTOR_THRESHOLD_RANGE[0], value)) : DETECTOR_DEFAULT_THRESHOLD;
 }
 /**
- * Raised for the classes that misfired in the office field test (M8-01b-field-results §3, §5) and can still
- * qualify (ceiling_fan, once raised for troffers, is now off): screens and boards became microwave; windows, whiteboards
- * and screens became mirror or painting_frame. RoomPlan duplicates and unmapped classes never qualify and are
- * not listed. Every suggestion still needs an explicit "Ekle"; the owner's raw scans set the final values.
+ * Raised for the classes that misfired in the office field test (M8-01b-field-results §3, §5) and can still qualify: screens and
+ * boards became microwave; windows, whiteboards and screens became mirror or painting_frame; troffers became ceiling_fan and cabinets
+ * became freezer (the last two are mapped again by the 65-class model, M9-1g, and stay at 0.85 until the first scans with it).
+ * RoomPlan duplicates and unmapped classes never qualify and are not listed. Every suggestion still needs an explicit "Ekle"; the
+ * owner's raw scans set the final values.
  */
 export const DETECTOR_THRESHOLDS: Readonly<Record<string, number>> = {
   microwave: 0.85,
   mirror: 0.85,
   painting_frame: 0.85,
+  ceiling_fan: 0.85,
+  freezer: 0.85,
 };
 /**
  * Classes that see the room through glass: a hit inside a live door or window is a reflection (A1), not an object.
@@ -143,6 +148,8 @@ export const DETECTOR_KEY_LIMITS: Readonly<Record<string, number>> = {
   'utilities.water_dispenser': 2, 'climate.air_conditioner': 4,
   // M9-1e: keys that now take several classes (vacuums; sinks on a wall; kitchen runs) are capped low until the keys get finer.
   'appliances': 2, 'kitchen.base_cabinet': 3, 'bathroom.basin': 2,
+  // M9-1g: the two keys the 65-class model turns on again.
+  'climate.ceiling_fan': 3, 'appliances.freezer': 2,
 };
 /** Overrides only; native applies the default of 6 to every other key. */
 export function detectorKeyLimitsJSON(): string {

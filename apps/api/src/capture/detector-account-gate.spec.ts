@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Role, UserFeature, UserStatus } from '../generated/prisma/client';
 import { DetectorAccountGate } from './detector-account-gate';
-import { DetectorModelService } from './detector-model.service';
+import { DetectorModelService, hasCapability } from './detector-model.service';
 
 const base = { role: Role.END_USER, status: UserStatus.ACTIVE, suspendedUntil: null, deletedAt: null, features: [UserFeature.ROOM_DETECTOR] };
 function gate(user: unknown, captureEnabled = true, activeConsents = 1, current: Record<string, boolean> = { DETECTOR: true, OBJECT_PHOTOS: true, OBJECT_PHOTOS_GEN: true }) {
@@ -84,5 +84,27 @@ describe('DetectorAccountGate', () => {
       await expect(new DetectorModelService(noConsent.prisma as never, noConsent.gate, { enabled: true } as never).activeFor('u')).rejects.toMatchObject({ status: 403, response: { code: 'DETECTOR_CONSENT_REQUIRED' } });
       expect(noConsent.prisma.detectorModel.findFirst).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('M9-1g capability marker', () => {
+  const row = (computeUnits: string | null) => ({ version: 'v', sha256: 'a'.repeat(64), bytes: 1, classOrderSha256: 'b'.repeat(64), storageKey: 'models/detector/v.aar', computeUnits });
+  const service = (computeUnits: string | null) => {
+    const g = gate(base);
+    g.prisma.detectorModel.findFirst = vi.fn(async () => row(computeUnits)) as never;
+    return new DetectorModelService(g.prisma as never, g.gate, { enabled: true, presignGet: vi.fn(async () => 'https://x.test/v.aar?sig') } as never);
+  };
+  it('parses the marker as a short comma-separated token list', () => {
+    expect(hasCapability('computeUnits', 'computeUnits')).toBe(true);
+    expect(hasCapability('a, computeUnits ,b', 'computeUnits')).toBe(true);
+    for (const caps of [undefined, '', 'compute', 'computeUnitsX', 'computeunits', `${'a,'.repeat(100)}computeUnits`]) expect(hasCapability(caps, 'computeUnits'), String(caps)).toBe(false);
+  });
+  it('a model with computeUnits is DETECTOR_NONE without the marker and served with it; a NULL row is served either way', async () => {
+    await expect(service('cpuAndGPU').activeFor('u')).rejects.toMatchObject({ status: 404, response: { code: 'DETECTOR_NONE' } });
+    await expect(service('cpuAndGPU').activeFor('u', 'other')).rejects.toMatchObject({ response: { code: 'DETECTOR_NONE' } });
+    await expect(service('cpuAndGPU').activeFor('u', 'computeUnits')).resolves.toMatchObject({ version: 'v', computeUnits: 'cpuAndGPU' });
+    const plain = await service(null).activeFor('u');
+    expect(plain).not.toHaveProperty('computeUnits');
+    await expect(service(null).activeFor('u', 'computeUnits')).resolves.toMatchObject({ version: 'v' });
   });
 });

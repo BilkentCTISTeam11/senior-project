@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PrivateObjectExistsError } from '../storage/private-storage.service';
-import { main, parseArgs, sha256Hex, type Deps, type RegistryDb, type RegistryRow, type RegistryStorage } from './detector-register';
+import { isLocalHost, localOnlyProblem, main, parseArgs, sha256Hex, type Deps, type RegistryDb, type RegistryRow, type RegistryStorage } from './detector-register';
 
 /** M9-1a §5 / §10: the register CLI's argument, regex and digest checks, the dry run and the write path, without a database. */
 const dir = mkdtempSync(join(tmpdir(), 'detector-register-'));
@@ -76,8 +76,8 @@ function harness(rows: RegistryRow[] = [], objects: Record<string, { bytes: numb
 
 describe('parseArgs', () => {
   it('accepts the two forms and a leading -- from pnpm', () => {
-    expect(parseArgs(['--', 'm.aar', 'm.json', '--activate', '--yes'])).toEqual({ mode: 'register', archive: 'm.aar', sidecar: 'm.json', activate: true, yes: true, expectDatabase: undefined });
-    expect(parseArgs(['--deactivate', 'm42', '--expect-database', 'keyif'])).toEqual({ mode: 'deactivate', version: 'm42', yes: false, expectDatabase: 'keyif' });
+    expect(parseArgs(['--', 'm.aar', 'm.json', '--activate', '--yes'])).toEqual({ mode: 'register', archive: 'm.aar', sidecar: 'm.json', activate: true, yes: true, expectDatabase: undefined, localOnly: false });
+    expect(parseArgs(['--deactivate', 'm42', '--expect-database', 'keyif'])).toEqual({ mode: 'deactivate', version: 'm42', yes: false, expectDatabase: 'keyif', localOnly: false });
   });
 
   it('refuses bad usage and versions outside ^[a-z0-9][a-z0-9.-]{0,63}$', () => {
@@ -142,7 +142,7 @@ describe('main', () => {
   });
 
   it('a dry run prints the plan and writes nothing', async () => {
-    const h = harness([{ id: '1', version: 'm41', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), active: true }]);
+    const h = harness([{ id: '1', version: 'm41', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), computeUnits: null, active: true }]);
     const [a, s] = artefact('dry');
     expect(await main([a, s, '--activate'], ENV, h.deps)).toBe(0);
     const out = h.lines.join('\n');
@@ -175,6 +175,7 @@ describe('main', () => {
         bytes: ARCHIVE.length,
         storageKey: 'models/detector/m42-test.1.aar',
         classOrderSha256: sha256Hex(JSON.stringify(LABELS)),
+        computeUnits: null,
         labelsCount: 3,
         runId: 'run-42',
         trainingExport: 'exports/m42',
@@ -242,7 +243,7 @@ describe('main', () => {
   });
 
   it('versions are immutable: the same archive is only (re)activated, another archive is refused', async () => {
-    const same = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), active: false };
+    const same = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), computeUnits: null, active: false };
     let h = harness([same], { [KEY]: SAME_OBJECT });
     const [a, s] = artefact('again');
     expect(await main([a, s, '--yes'], ENV, h.deps)).toBe(0);
@@ -257,7 +258,7 @@ describe('main', () => {
   });
 
   it('a rollback refuses when the stored object is gone or differs (finding 6)', async () => {
-    const same = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), active: false };
+    const same = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), computeUnits: null, active: false };
     const [a, s] = artefact('rollback');
     const cases: Record<string, { bytes: number; metadata: Record<string, string> }>[] = [{}, { [KEY]: { bytes: ARCHIVE.length, metadata: { sha256: 'a'.repeat(64) } } }];
     for (const objects of cases) {
@@ -268,8 +269,88 @@ describe('main', () => {
     }
   });
 
+  it('M9-1g: computeUnits is optional, validated, printed, stored and immutable with the version', async () => {
+    for (const bad of ['ane', 'GPU', 7, '']) {
+      const h = harness();
+      const [a, s] = artefact('cu-bad', { computeUnits: bad });
+      expect(await main([a, s, '--yes'], ENV, h.deps)).toBe(1);
+      expect(h.errors.join('\n')).toMatch(/computeUnits/);
+      expect(h.deps.openDb).not.toHaveBeenCalled();
+    }
+    let h = harness();
+    const [a, s] = artefact('cu', { computeUnits: 'cpuAndGPU' });
+    expect(await main([a, s], ENV, h.deps)).toBe(0);
+    expect(h.lines.join('\n')).toContain('computeUnits cpuAndGPU');
+    expect(h.db.insert).not.toHaveBeenCalled();
+    expect(await main([a, s, '--activate', '--yes'], ENV, h.deps)).toBe(0);
+    expect(h.db.insert).toHaveBeenCalledWith(expect.objectContaining({ computeUnits: 'cpuAndGPU' }), true);
+    // A registered row without (or with other) units is another artefact: versions are immutable.
+    const row = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), active: false };
+    for (const computeUnits of [null, 'all']) {
+      h = harness([{ ...row, computeUnits }], { [KEY]: SAME_OBJECT });
+      expect(await main([a, s, '--activate', '--yes'], ENV, h.deps)).toBe(1);
+      expect(h.errors.join()).toContain('versions are immutable');
+    }
+    h = harness([{ ...row, computeUnits: 'cpuAndGPU' }], { [KEY]: SAME_OBJECT });
+    expect(await main([a, s, '--activate', '--yes'], ENV, h.deps)).toBe(0);
+    expect(h.db.activate).toHaveBeenCalledWith('m42-test.1');
+  });
+
+  it('--activate-version is the rollback without the archive on disk: dry run, --yes, and the object check', async () => {
+    const row = { id: '1', version: 'm42-test.1', sha256: sha256Hex(ARCHIVE), bytes: ARCHIVE.length, classOrderSha256: sha256Hex(JSON.stringify(LABELS)), computeUnits: null, active: false };
+    const current = { ...row, id: '2', version: 'm43', active: true };
+    let h = harness([row, current], { [KEY]: SAME_OBJECT });
+    expect(await main(['--activate-version', 'm42-test.1'], ENV, h.deps)).toBe(0);
+    expect(h.lines.join('\n')).toContain('plan: deactivate m43; activate m42-test.1');
+    expect(h.lines.join('\n')).toContain('dry run: nothing written');
+    expect(h.db.activate).not.toHaveBeenCalled();
+    expect(await main(['--activate-version', 'm42-test.1', '--yes'], ENV, h.deps)).toBe(0);
+    expect(h.db.activate).toHaveBeenCalledWith('m42-test.1');
+    expect(h.storage.put).not.toHaveBeenCalled();
+    const badObjects: Record<string, { bytes: number; metadata: Record<string, string> }>[] = [{}, { [KEY]: { bytes: ARCHIVE.length, metadata: { sha256: 'a'.repeat(64) } } }];
+    for (const objects of badObjects) {
+      h = harness([row], objects);
+      expect(await main(['--activate-version', 'm42-test.1', '--yes'], ENV, h.deps)).toBe(1);
+      expect(h.errors.join()).toMatch(/cannot be activated/);
+      expect(h.db.activate).not.toHaveBeenCalled();
+    }
+    h = harness([row]);
+    expect(await main(['--activate-version', 'nope', '--yes'], ENV, h.deps)).toBe(1);
+    expect(h.errors.join()).toContain('nope is not registered');
+    h = harness([{ ...row, active: true }]);
+    expect(await main(['--activate-version', 'm42-test.1', '--yes'], ENV, h.deps)).toBe(0);
+    expect(h.lines.join('\n')).toContain('already active');
+    expect(() => parseArgs(['--activate-version', 'm1', '--deactivate', 'm2'])).toThrow(/exclude/);
+    expect(() => parseArgs(['--activate-version', 'm1', 'a.aar', 'a.json'])).toThrow();
+  });
+
+  it('--local-only refuses a database or storage endpoint that is not this machine, before opening anything', async () => {
+    const [a, s] = artefact('local');
+    let h = harness();
+    expect(await main([a, s, '--local-only'], ENV, h.deps)).toBe(0);
+    expect(await main([a, s, '--local-only'], { ...ENV, DATABASE_URL: 'postgresql://u:p@db.example.com:5432/keyif?schema=public' }, h.deps)).toBe(1);
+    expect(h.errors.join()).toContain('DATABASE_URL host "db.example.com" is not this machine');
+    h = harness();
+    expect(await main([a, s, '--local-only'], { ...ENV, S3_ENDPOINT: 'https://abc.r2.cloudflarestorage.com' }, h.deps)).toBe(1);
+    expect(h.errors.join()).toContain('S3_ENDPOINT host "abc.r2.cloudflarestorage.com" is not this machine');
+    expect(h.deps.openDb).not.toHaveBeenCalled();
+    // Without the flag the CLI keeps working for the live path.
+    expect(await main([a, s], { ...ENV, S3_ENDPOINT: 'https://abc.r2.cloudflarestorage.com' }, harness().deps)).toBe(0);
+  });
+
+  it('isLocalHost: loopback and the machine\'s own name only', () => {
+    for (const host of ['localhost', 'LOCALHOST', '127.0.0.1', '127.1.2.3', '[::1]', 'ulass-macbook-pro.local', 'ulass-macbook-pro']) {
+      expect(isLocalHost(host, 'ulass-macbook-pro.local'), host).toBe(true);
+    }
+    for (const host of ['ai-server.local', '192.168.1.107', '10.0.0.5', '127.0.0.1.evil.com', 'localhost.evil.com', 'r2.example.com', '0.0.0.0']) {
+      expect(isLocalHost(host, 'ulass-macbook-pro.local'), host).toBe(false);
+    }
+    expect(localOnlyProblem('postgresql://u@localhost/x', 'http://127.0.0.1:9000', 'm')).toBeNull();
+    expect(localOnlyProblem('postgresql://u@localhost/x', 'not a url', 'm')).toContain('(unparsable)');
+  });
+
   it('--deactivate: dry run, --yes, unknown and already inactive versions', async () => {
-    const h = harness([{ id: '1', version: 'm42', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), active: true }, { id: '2', version: 'm41', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), active: false }]);
+    const h = harness([{ id: '1', version: 'm42', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), computeUnits: null, active: true }, { id: '2', version: 'm41', sha256: 'f'.repeat(64), bytes: 10, classOrderSha256: 'e'.repeat(64), computeUnits: null, active: false }]);
     expect(await main(['--deactivate', 'm42'], ENV, h.deps)).toBe(0);
     expect(h.db.deactivate).not.toHaveBeenCalled();
     expect(h.lines.join('\n')).toContain('dry run: nothing written');

@@ -16,11 +16,15 @@ export interface DetectorModelStatus {
   version?: string;
   code?: string;
 }
+/** M9-1g: Core ML compute units a registry model may require; native refuses any other value (INVALID_REQUEST). */
+export type DetectorComputeUnits = 'all' | 'cpuAndGPU' | 'cpuOnly' | 'cpuAndNeuralEngine';
 export interface DetectorModelRequest {
   version: string;
   sha256: string;
   bytes: number;
   classOrderSha256: string;
+  /** Present only when the registry row names it; absent = the phone default (older models and older APIs). */
+  computeUnits?: DetectorComputeUnits;
   url: string;
 }
 export interface DetectorModelModule {

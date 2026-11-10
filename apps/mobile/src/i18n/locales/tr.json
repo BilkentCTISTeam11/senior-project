@@ -1616,6 +1616,10 @@
     }
   },
   "credits": {
+    "detectorTitle": "Oda tanıma modeli",
+    "detectorIntro": "Cihaz üzerindeki oda tanıma modeli açık çalışmalara dayanır. Ad, yazar ve lisans:",
+    "detectorYolox": "YOLOX nesne tanıma kodu ve COCO ile eğitilmiş başlangıç ağırlıkları",
+    "detectorCoco": "Başlangıç ağırlıklarının eğitildiği COCO 2017 etiketleri",
     "texture": "Doku",
     "texturesTitle": "Dokular ve malzemeler",
     "textureSources": {

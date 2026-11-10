@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { hostname as osHostname } from 'node:os';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { z } from 'zod';
-import { DETECTOR_MAX_BYTES, DETECTOR_VERSION, SHA256_HEX, detectorStorageKey } from '../capture/detector-registry';
+import { DETECTOR_COMPUTE_UNITS, DETECTOR_MAX_BYTES, DETECTOR_VERSION, SHA256_HEX, detectorStorageKey } from '../capture/detector-registry';
 import { privateBucketCredentials, privateStorageProblems, type PrivateS3Options } from '../config/private-storage.config';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { PrivateObjectExistsError, PrivateStorageService, type PrivateObjectHead } from '../storage/private-storage.service';
@@ -12,6 +13,10 @@ import { PrivateObjectExistsError, PrivateStorageService, type PrivateObjectHead
  *
  *   detector-register <archive.aar> <model.json> [--activate] [--expect-database NAME] [--yes]
  *   detector-register --deactivate <version> [--expect-database NAME] [--yes]
+ *   detector-register --activate-version <version> [--expect-database NAME] [--yes]     (rollback without the archive on disk)
+ *
+ * `--local-only` (M9-1g) refuses unless DATABASE_URL and S3_ENDPOINT point at this machine (loopback or its own hostname); it is
+ * opt-in because the same CLI is the live path (infra/detector-register.sh).
  *
  * Local: `pnpm --filter @keyif/api detector:register -- ...`. Live: only through infra/detector-register.sh (the api image,
  * `node /app/api/dist/scripts/detector-register.js`, archive and sidecar mounted read-only; docs/ops/deploy-ai-server.md).
@@ -23,7 +28,8 @@ import { PrivateObjectExistsError, PrivateStorageService, type PrivateObjectHead
  * - The archive and the sidecar `model.json` come from ml/detector-train/tools/make_model_bundle.py; the sidecar is:
  *     { "version": "m42-2026-10-30", "archiveSha256": "<sha256 of the .aar>", "classOrderSha256": "<sha256 of the compact
  *       JSON label list>", "labels": ["chair", ...], "runId": "...", "trainingExport": "...", "epoch": 42, "contract": {...},
- *       "bytes": 16598384 }
+ *       "bytes": 16598384, "computeUnits": "cpuAndGPU" }
+ *   `computeUnits` is optional (M9-1g): the Core ML compute units the phone must load this model with; absent = the phone default.
  *   The archive's sha256 must equal `archiveSha256` and its size `bytes` (when given); `classOrderSha256` must be the sha256
  *   of JSON.stringify(labels) (the value export_coreml.py writes into the model metadata as `class_order_sha256`).
  * - The object is looked up (HeadObject, read-only) in the dry run too, so a wrong token or bucket shows before `--yes`.
@@ -37,20 +43,25 @@ import { PrivateObjectExistsError, PrivateStorageService, type PrivateObjectHead
  */
 
 export type CliArgs =
-  | { mode: 'register'; archive: string; sidecar: string; activate: boolean; yes: boolean; expectDatabase?: string }
-  | { mode: 'deactivate'; version: string; yes: boolean; expectDatabase?: string };
+  | { mode: 'register'; archive: string; sidecar: string; activate: boolean; yes: boolean; expectDatabase?: string; localOnly: boolean }
+  | { mode: 'deactivate'; version: string; yes: boolean; expectDatabase?: string; localOnly: boolean }
+  | { mode: 'activate'; version: string; yes: boolean; expectDatabase?: string; localOnly: boolean };
 
 export class UsageError extends Error {}
 
 const USAGE =
   'usage: detector-register <archive.aar> <model.json> [--activate] [--expect-database NAME] [--yes]\n' +
-  '       detector-register --deactivate <version> [--expect-database NAME] [--yes]';
+  '       detector-register --deactivate <version> [--expect-database NAME] [--yes]\n' +
+  '       detector-register --activate-version <version> [--expect-database NAME] [--yes]\n' +
+  '       (any form) --local-only: refuse unless the database and the storage endpoint are on this machine';
 
 export function parseArgs(argv: readonly string[]): CliArgs {
   const positional: string[] = [];
   let activate = false;
   let yes = false;
   let deactivate: string | undefined;
+  let activateVersion: string | undefined;
+  let localOnly = false;
   let expectDatabase: string | undefined;
   const args = argv[0] === '--' ? argv.slice(1) : argv;
   const valueOf = (name: string, i: number): string => {
@@ -63,6 +74,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     if (arg === '--help' || arg === '-h') throw new UsageError('help');
     else if (arg === '--activate') activate = true;
     else if (arg === '--yes') yes = true;
+    else if (arg === '--local-only') localOnly = true;
+    else if (arg === '--activate-version') {
+      if (activateVersion !== undefined) throw new UsageError('--activate-version is given twice');
+      activateVersion = valueOf('--activate-version', ++i);
+    }
     else if (arg === '--deactivate') {
       if (deactivate !== undefined) throw new UsageError('--deactivate is given twice');
       deactivate = valueOf('--deactivate', ++i);
@@ -70,16 +86,22 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     else if (arg.startsWith('-')) throw new UsageError(`unknown option ${arg}`);
     else positional.push(arg);
   }
+  if (deactivate !== undefined && activateVersion !== undefined) throw new UsageError('--deactivate and --activate-version exclude each other');
   if (deactivate !== undefined) {
     if (positional.length || activate) throw new UsageError('--deactivate takes no archive, sidecar or --activate');
     if (!DETECTOR_VERSION.test(deactivate)) throw new UsageError(`version must match ${DETECTOR_VERSION.source}`);
-    return { mode: 'deactivate', version: deactivate, yes, expectDatabase };
+    return { mode: 'deactivate', version: deactivate, yes, expectDatabase, localOnly };
+  }
+  if (activateVersion !== undefined) {
+    if (positional.length || activate) throw new UsageError('--activate-version takes no archive, sidecar or --activate');
+    if (!DETECTOR_VERSION.test(activateVersion)) throw new UsageError(`version must match ${DETECTOR_VERSION.source}`);
+    return { mode: 'activate', version: activateVersion, yes, expectDatabase, localOnly };
   }
   if (positional.length !== 2) throw new UsageError('expected <archive.aar> <model.json>');
   const [archive, sidecar] = positional as [string, string];
   if (!archive.endsWith('.aar')) throw new UsageError('the archive must be an Apple Archive (.aar)');
   if (!sidecar.endsWith('.json')) throw new UsageError('the sidecar must be a .json file');
-  return { mode: 'register', archive, sidecar, activate, yes, expectDatabase };
+  return { mode: 'register', archive, sidecar, activate, yes, expectDatabase, localOnly };
 }
 
 /** Printable ASCII, so Python's json.dumps (export_coreml.py) and JSON.stringify give the same bytes. */
@@ -101,6 +123,8 @@ export const sidecarSchema = z.object({
   /** Written by make_model_bundle.py; when present it must equal the archive's size. */
   bytes: z.number().int().positive().optional(),
   epoch: z.number().int().nonnegative(),
+  /** M9-1g: Core ML compute units the phone must use for this model; absent = the phone default. */
+  computeUnits: z.enum(DETECTOR_COMPUTE_UNITS).optional(),
   contract: z.record(z.string(), z.unknown()),
 });
 export type Sidecar = z.infer<typeof sidecarSchema>;
@@ -156,6 +180,7 @@ export interface RegistryRow {
   sha256: string;
   bytes: number;
   classOrderSha256: string;
+  computeUnits: string | null;
   active: boolean;
 }
 
@@ -168,6 +193,7 @@ export interface NewModel {
   labelsCount: number;
   runId: string;
   trainingExport: string;
+  computeUnits: string | null;
 }
 
 /** The database operations the CLI needs (Prisma in production; a fake in the unit tests). */
@@ -193,7 +219,7 @@ export interface Deps {
   err: (line: string) => void;
 }
 
-const ROW_SELECT = { id: true, version: true, sha256: true, bytes: true, classOrderSha256: true, active: true } as const;
+const ROW_SELECT = { id: true, version: true, sha256: true, bytes: true, classOrderSha256: true, computeUnits: true, active: true } as const;
 
 export function prismaRegistryDb(url: string): RegistryDb {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
@@ -240,6 +266,29 @@ function describeDatabase(url: string): string {
   }
 }
 
+/** Hosts that are this machine: loopback, `localhost` and the machine's own hostname (with or without `.local`). */
+export function isLocalHost(host: string, machine: string = osHostname()): boolean {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, '');
+  const own = machine.toLowerCase();
+  return name === 'localhost' || name === '::1' || /^127(\.\d{1,3}){3}$/.test(name) || name === own || `${name}.local` === own || name === `${own}.local`;
+}
+
+/** `--local-only`: a reason to refuse when the database or the storage endpoint is not on this machine. */
+export function localOnlyProblem(url: string, endpoint: string, machine?: string): string | null {
+  const hostOf = (value: string): string | null => {
+    try {
+      return new URL(value).hostname;
+    } catch {
+      return null;
+    }
+  };
+  for (const [what, value] of [['DATABASE_URL', url], ['S3_ENDPOINT', endpoint]] as const) {
+    const host = hostOf(value);
+    if (!host || !isLocalHost(host, machine)) return `--local-only: ${what} host "${host ?? '(unparsable)'}" is not this machine`;
+  }
+  return null;
+}
+
 /** Explicit settings only; returns the private store's options or a reason to refuse. */
 export function resolveTarget(env: NodeJS.ProcessEnv): { url: string; storage: PrivateS3Options } | { refusal: string } {
   const missing = ['DATABASE_URL', 'S3_ENDPOINT', 'S3_PRIVATE_BUCKET'].filter((name) => !env[name]?.trim());
@@ -274,6 +323,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
   if ('refusal' in target) {
     err(`detector-register: refused: ${target.refusal}`);
     return 1;
+  }
+
+  if (args.localOnly) {
+    const problem = localOnlyProblem(target.url, target.storage.endpoint);
+    if (problem) {
+      err(`detector-register: refused: ${problem}`);
+      return 1;
+    }
   }
 
   let artefact: Artefact | undefined;
@@ -317,14 +374,43 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
       return 0;
     }
 
+    if (args.mode === 'activate') {
+      const row = await db.findByVersion(args.version);
+      if (!row) {
+        err(`detector-register: refused: version ${args.version} is not registered`);
+        return 1;
+      }
+      if (row.active) {
+        out(`detector-register: ${args.version} is already active; nothing to do`);
+        return 0;
+      }
+      // Never point phones at an object that is gone or differs (they would loop on downloads): the same check as --activate.
+      const key = detectorStorageKey(row.version);
+      const object = await deps.openStorage(target.storage).head(key);
+      out(`detector-register: object ${key}: ${object ? `present, ${object.bytes} bytes, sha256 metadata ${object.metadata.sha256 ?? '(none)'}` : 'absent'}`);
+      if (!object || object.bytes !== row.bytes || object.metadata.sha256 !== row.sha256) {
+        err(`detector-register: refused: the stored object ${key} is ${object ? 'not this archive' : 'missing'}; ${row.version} cannot be activated`);
+        return 1;
+      }
+      out(`plan: ${active ? `deactivate ${active.version}; ` : ''}activate ${row.version} (computeUnits ${row.computeUnits ?? 'default'})`);
+      if (!args.yes) {
+        out('dry run: nothing written; run again with --yes to apply');
+        return 0;
+      }
+      await db.activate(row.version);
+      out(`done: activated ${row.version}`);
+      return 0;
+    }
+
     const { sidecar, archive, sha256, bytes } = artefact!;
     const key = detectorStorageKey(sidecar.version);
     const existing = await db.findByVersion(sidecar.version);
-    if (existing && (existing.sha256 !== sha256 || existing.bytes !== bytes || existing.classOrderSha256 !== sidecar.classOrderSha256)) {
+    if (existing && (existing.sha256 !== sha256 || existing.bytes !== bytes || existing.classOrderSha256 !== sidecar.classOrderSha256 ||
+        existing.computeUnits !== (sidecar.computeUnits ?? null))) {
       err(`detector-register: refused: version ${sidecar.version} is already registered with another archive (${existing.sha256}); versions are immutable, choose a new version`);
       return 1;
     }
-    out(`model: version ${sidecar.version}, sha256 ${sha256}, ${bytes} bytes, ${sidecar.labels.length} labels, classOrderSha256 ${sidecar.classOrderSha256}`);
+    out(`model: version ${sidecar.version}, sha256 ${sha256}, ${bytes} bytes, ${sidecar.labels.length} labels, classOrderSha256 ${sidecar.classOrderSha256}, computeUnits ${sidecar.computeUnits ?? 'default'}`);
     out(`model: runId ${sidecar.runId}, trainingExport ${sidecar.trainingExport}, epoch ${sidecar.epoch}, licence INTERNAL_TEST_ONLY`);
 
     // Read-only, in the dry run too: proves the private token and the bucket, and finds what an earlier run left behind.
@@ -397,6 +483,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), env:
           bytes,
           storageKey: key,
           classOrderSha256: sidecar.classOrderSha256,
+          computeUnits: sidecar.computeUnits ?? null,
           labelsCount: sidecar.labels.length,
           runId: sidecar.runId,
           trainingExport: sidecar.trainingExport,

@@ -1499,6 +1499,9 @@ model DetectorModel {
   /// Provenance from the sidecar model.json.
   runId            String               @map("run_id")
   trainingExport   String               @map("training_export")
+  /// M9-1g: Core ML compute units the phone must load THIS model with (all | cpuAndGPU | cpuOnly | cpuAndNeuralEngine); null = the
+  /// phone's own default (`all`). Immutable with the version; CHECK in migration 20261110200000.
+  computeUnits     String?              @map("compute_units")
   licenceStatus    DetectorModelLicence @default(INTERNAL_TEST_ONLY) @map("licence_status")
   active           Boolean              @default(false)
   createdAt        DateTime             @default(now()) @map("created_at")

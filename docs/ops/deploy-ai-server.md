@@ -219,8 +219,10 @@ c restart api
      rules; it uploads `models/detector/<version>.aar` with `If-None-Match: *`, reads it back and inserts the row,
      deactivating the previous model. If it fails after the upload it says so; rerunning the same command is safe.
   6. Kill switch: `infra/detector-register.sh --deactivate <version> --yes` (the endpoint then answers `DETECTOR_NONE` and
-     the phones drop their cached model). Rollback: run step 5 with the earlier model's archive and sidecar; nothing is
-     uploaded again, and the CLI refuses when the stored object is missing or differs.
+     the phones drop their cached model). Rollback: `infra/detector-register.sh --activate-version <version> --yes` (M9-1g;
+     no archive needed), or run step 5 with the earlier model's archive and sidecar; nothing is uploaded again, and the CLI
+     refuses when the stored object is missing or differs. A sidecar may carry `computeUnits` (the Core ML compute units the
+     phone must use for that model; `make_model_bundle.py --compute-units`); it is stored with the row and is immutable.
 - **Detector training** shares the machine. Training uses the GPU and the app does not, but do not
   start a training run or a large build during a demo.
 - **Before a demo**: `c ps`, open `renoda.app` in a private window (Access code arrives by mail),

@@ -5917,6 +5917,11 @@ export interface components {
             bytes: number;
             /** @description sha256 of the model's label order; the phone compares it with the model metadata. */
             classOrderSha256: string;
+            /**
+             * @description Core ML compute units this model must be loaded with (M9-1g). Absent: the phone default (`all`). A model that fails parity on the Neural Engine says `cpuAndGPU`.
+             * @enum {string}
+             */
+            computeUnits?: "all" | "cpuAndGPU" | "cpuOnly" | "cpuAndNeuralEngine";
             /** Format: date-time */
             expiresAt: string;
             /** @description sha256 of the archive (lower-case hex); the phone verifies it before unpacking. */
@@ -11780,7 +11785,10 @@ export interface operations {
     };
     DetectorModelController_detectorModel_v1: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description M9-1g capability marker: comma-separated tokens the client understands. `computeUnits` means it applies the model's computeUnits. A model whose row names computeUnits is answered DETECTOR_NONE to a client without this token (older builds would run it on the Neural Engine, where it fails parity). */
+                caps?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11795,7 +11803,7 @@ export interface operations {
                     "application/json": components["schemas"]["DetectorModelResponse"];
                 };
             };
-            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off. */
+            /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model, the private store is off, or the active model needs a capability the client did not announce (`caps`). */
             404: {
                 headers: {
                     [name: string]: unknown;

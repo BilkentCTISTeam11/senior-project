@@ -77,9 +77,9 @@ class BundleTest(unittest.TestCase):
         (self.package / 'Data' / 'com.apple.CoreML' / 'weights' / 'weight.bin').write_bytes(os.urandom(2048))
         (self.package / 'Manifest.json').write_text('{"fileFormatVersion": "1.0.0"}')
 
-    def make(self, version='m42-test.1', training_export='exports/m42', out='out'):
+    def make(self, version='m42-test.1', training_export='exports/m42', out='out', compute_units=None):
         return bundle.make_bundle(self.package, self.model_dir / 'labels.json', self.model_dir / 'parity.json',
-                                  version, training_export, self.tmp / out)
+                                  version, training_export, self.tmp / out, compute_units)
 
     def test_reads_the_user_defined_metadata(self):
         meta = bundle.user_defined_metadata((self.package / bundle.SPEC_PATH).read_bytes())
@@ -169,6 +169,17 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(again['archiveSha256'], on_disk['archiveSha256'])
         with self.assertRaisesRegex(bundle.BundleError, 'exists'):
             self.make()
+
+    @unittest.skipUnless(shutil.which('aa'), 'needs macOS aa')
+    def test_compute_units_is_written_only_when_given_and_only_from_the_allow_list(self):
+        _, _, plain = self.make(out='plain')
+        self.assertNotIn('computeUnits', plain)
+        _, sidecar_path, sidecar = self.make(out='gpu', compute_units='cpuAndGPU')
+        self.assertEqual(sidecar['computeUnits'], 'cpuAndGPU')
+        self.assertEqual(json.loads(sidecar_path.read_text())['computeUnits'], 'cpuAndGPU')
+        with self.assertRaisesRegex(bundle.BundleError, 'compute-units'):
+            self.make(out='bad', compute_units='ane')
+        self.assertFalse((self.tmp / 'bad').exists(), 'nothing is written for a refused value')
 
     @unittest.skipUnless(shutil.which('aa'), 'needs macOS aa')
     def test_main_exit_codes(self):

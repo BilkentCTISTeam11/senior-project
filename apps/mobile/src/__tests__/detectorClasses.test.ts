@@ -1,7 +1,8 @@
+import { createHash } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { CAPTURE_REGISTRY, captureKeyLabel } from '@keyif/scene-schema';
-import { DETECTOR_CLASSES, DETECTOR_ERA6_CLASSES, DETECTOR_KEY_LIMITS, DETECTOR_LABEL_ONLY_KEYS, GLASS_PRONE_CLASSES, ROOM_PLAN_CATEGORIES, detectorClassesJSON, detectorKeyLimitsJSON } from '../capture/detectorClasses';
+import { DETECTOR_CLASSES, DETECTOR_ERA6_CLASSES, DETECTOR_KEY_LIMITS, DETECTOR_LABEL_ONLY_KEYS, DETECTOR_SURFACE_LANE_CLASSES, GLASS_PRONE_CLASSES, ROOM_PLAN_CATEGORIES, detectorClassesJSON, detectorThreshold, detectorKeyLimitsJSON } from '../capture/detectorClasses';
 import { pickableCaptureKey } from '../capture/markDefaults';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScanV2 } from '../capture/sample';
@@ -45,6 +46,7 @@ it('sends per-key caps as overrides in native bounds, with the shared spotlight 
   expect(JSON.parse(detectorKeyLimitsJSON())).toEqual({
   'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
   'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'appliances': 2, 'kitchen.base_cabinet': 3, 'bathroom.basin': 2,
+  'climate.ceiling_fan': 3, 'appliances.freezer': 2,
 });
   for (const [key, cap] of Object.entries(DETECTOR_KEY_LIMITS)) {
     expect(Object.values(DETECTOR_CLASSES)).toContain(key);
@@ -81,10 +83,37 @@ it.each([
   expect(row).toMatchObject({ key, roomPlanDuplicate: false });
   expect(row.anchors).toEqual(CAPTURE_REGISTRY.find((entry) => entry.key === key)!.allowedAnchors);
 });
-it('keeps ceiling_fan and freezer disabled (the only null classes left)', () => {
-  expect(DETECTOR_CLASSES.ceiling_fan).toBeNull();
-  expect(DETECTOR_CLASSES.freezer).toBeNull();
-  expect(Object.entries(DETECTOR_CLASSES).filter(([, key]) => key === null).map(([cls]) => cls).sort()).toEqual(['ceiling_fan', 'freezer']);
+// M9-1g: the 65-class final model (yolox-final-2026-11-all60-full-pretrained-v1) turns the last two null classes on.
+it.each([['ceiling_fan', 'climate.ceiling_fan', ['CEILING']], ['freezer', 'appliances.freezer', ['FLOOR']]] as const)(
+  'maps %s to the M8-20 capture key %s (it was null for the 61-class model)', (cls, key, anchors) => {
+    expect(DETECTOR_CLASSES[cls]).toBe(key);
+    expect(pickableCaptureKey(key)).toBe(true);
+    const row = JSON.parse(detectorClassesJSON('en')).find((entry: { cls: string }) => entry.cls === cls);
+    expect(row).toMatchObject({ key, roomPlanDuplicate: false, anchors });
+    expect(row.anchors).toEqual(CAPTURE_REGISTRY.find((entry) => entry.key === key)!.allowedAnchors);
+    expect(DETECTOR_LABEL_ONLY_KEYS).not.toContain(key);
+    expect(DETECTOR_SURFACE_LANE_CLASSES).not.toHaveProperty(cls);
+    expect(detectorThreshold(cls)).toBe(0.85); // raised until the first scans with the 65-class model
+    expect(DETECTOR_KEY_LIMITS[key]).toBe(cls === 'ceiling_fan' ? 3 : 2);
+  });
+it('has no class left without a capture key', () => {
+  expect(Object.entries(DETECTOR_CLASSES).filter(([, key]) => key === null)).toEqual([]);
+});
+// The labels of the final model, in its own index order (labels.json next to RenodaDetector.mlpackage; class_order_sha256 below).
+const FINAL_MODEL_LABELS = ('refrigerator oven hob range_hood dishwasher microwave washing_machine dryer air_conditioner chandelier pendant_light spotlight '
+  + 'floor_lamp table_lamp painting_frame mirror curtain rug potted_plant tv_unit television glass_door radiator water_dispenser sofa armchair chair table bed '
+  + 'wardrobe shelf cabinet kitchen_units toilet sink bathtub shower combi_boiler water_heater ceiling_fan decoration tv_upper_module skirting_board '
+  + 'surface_spotlight track_light security_camera cushion room_divider trash_can box vacuum_cleaner fan air_cooler stool led_panel robot_vacuum '
+  + 'small_appliance smoke_detector freezer heater coat_rack wall_sconce linear_light troffer_light ceiling_light').split(' ');
+it('resolves every one of the 65 labels of the final model by name, and its class order digest is the one the registry pins', () => {
+  expect(FINAL_MODEL_LABELS).toHaveLength(65);
+  expect(new Set(FINAL_MODEL_LABELS).size).toBe(65);
+  expect(FINAL_MODEL_LABELS.slice(61)).toEqual([...DETECTOR_ERA6_CLASSES]);
+  expect([...FINAL_MODEL_LABELS].sort()).toEqual(Object.keys(DETECTOR_CLASSES).sort());
+  const rows: { cls: string; key: string | null }[] = JSON.parse(detectorClassesJSON('en'));
+  for (const name of FINAL_MODEL_LABELS) expect([name, typeof rows.find((row) => row.cls === name)?.key]).toEqual([name, 'string']);
+  expect(createHash('sha256').update(JSON.stringify(FINAL_MODEL_LABELS)).digest('hex'))
+    .toBe('e04eded2f85a1eefefb616916ce4587a8a5492d6ec030214898a1e72faf42b9e');
 });
 it('never maps a detector class to the stair keys (P3-6l reads RoomPlan objects only)', () => {
   for (const key of Object.values(DETECTOR_CLASSES)) expect(['structure.stairs', 'structure.step']).not.toContain(key);

@@ -13,6 +13,8 @@ struct DetectorModelRequest: Sendable, Equatable {
   let sha256: String
   let bytes: Int64
   let classOrderSha256: String
+  /// M9-1g: the Core ML compute units this model must be loaded with (registry field, `detectorComputeUnits(named:)`); nil = the default.
+  let computeUnits: String?
   let url: URL
 
   /// Validation runs before any path is built from these values (they come from JS).
@@ -25,12 +27,35 @@ struct DetectorModelRequest: Sendable, Equatable {
       number.doubleValue >= 1, number.doubleValue <= Double(Self.maxBytes),
       let link = value["url"] as? String, link.utf8.count <= 8192, let url = URL(string: link),
       detectorDownloadAllowed(url, httpOrigin: httpOrigin) else { return nil }
-    self.version = version; self.sha256 = sha256; self.classOrderSha256 = classOrder
+    // Optional and additive; an unknown value fails closed (INVALID_REQUEST) instead of silently falling back to `.all`.
+    var units: String?
+    if let raw = value["computeUnits"], !(raw is NSNull) {
+      guard let name = raw as? String, detectorComputeUnits(named: name) != nil else { return nil }
+      units = name
+    }
+    self.version = version; self.sha256 = sha256; self.classOrderSha256 = classOrder; self.computeUnits = units
     self.bytes = Int64(number.doubleValue); self.url = url
   }
   /// Every download uses a freshly presigned link, so the link is not part of the model's identity.
   func sameModel(_ other: DetectorModelRequest) -> Bool { identity == other.identity }
-  var identity: String { "\(version)|\(sha256)|\(bytes)|\(classOrderSha256)" }
+  var identity: String { "\(version)|\(sha256)|\(bytes)|\(classOrderSha256)|\(computeUnits ?? "-")" }
+}
+
+/// M9-1g: the registry's compute-unit names (apps/api detector-registry.ts `DETECTOR_COMPUTE_UNITS`); nil for anything else.
+func detectorComputeUnits(named name: String) -> MLComputeUnits? {
+  switch name {
+  case "all": return .all
+  case "cpuAndGPU": return .cpuAndGPU
+  case "cpuOnly": return .cpuOnly
+  case "cpuAndNeuralEngine": return .cpuAndNeuralEngine
+  default: return nil
+  }
+}
+/// The compute units a scan loads a model with. A downloaded model's registry value wins in every build (a model that fails parity on
+/// the Neural Engine must never run there); otherwise today's behaviour: the DEBUG `gpu` switch gives `cpuAndGPU`, everything else `all`.
+func detectorEffectiveComputeUnits(model: String?, mode: RoomDetectorMode) -> (units: MLComputeUnits, name: String, source: String) {
+  if let model, let units = detectorComputeUnits(named: model) { return (units, model, "model") }
+  return mode == .gpu ? (.cpuAndGPU, "cpuAndGPU", "mode") : (.all, "all", "mode")
 }
 
 /// Registry rule `^[a-z0-9][a-z0-9.-]{0,63}$`, checked byte by byte (no regex end-of-line subtleties).
@@ -270,6 +295,8 @@ struct DetectorCachedModel: Sendable {
   let version: String
   let sha256: String
   let classOrderSha256: String
+  /// M9-1g: from the pin file; nil for a model cached before the field existed (= the default).
+  var computeUnits: String? = nil
 }
 
 /// Downloads `request.url` to `destination`; returns nil on success or an error code.
@@ -329,9 +356,10 @@ actor DetectorModelStore {
         let pin = try? JSONSerialization.jsonObject(with: data) as? [String: String],
         let pinnedVersion = pin["version"], detectorVersionValid(pinnedVersion), pin["sha256"] == name,
         let classOrder = pin["classOrderSha256"], detectorSha256Valid(classOrder),
+        pin["computeUnits"].map({ detectorComputeUnits(named: $0) != nil }) ?? true,
         version == nil || version == pinnedVersion else { return nil }
       let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-      return (DetectorCachedModel(url: model, version: pinnedVersion, sha256: name, classOrderSha256: classOrder), created)
+      return (DetectorCachedModel(url: model, version: pinnedVersion, sha256: name, classOrderSha256: classOrder, computeUnits: pin["computeUnits"]), created)
     }
     return models.max { $0.1 < $1.1 }?.0
   }
@@ -370,7 +398,7 @@ actor DetectorModelStore {
       let folder = try root()
       let model: URL
       if let cached = Self.cachedModel(in: folder, version: request.version), cached.sha256 == request.sha256,
-        cached.classOrderSha256 == request.classOrderSha256 {
+        cached.classOrderSha256 == request.classOrderSha256, cached.computeUnits == request.computeUnits {
         model = cached.url
       } else {
         // The same archive under another pin is never trusted: it is rebuilt in staging and checked against the new
@@ -386,16 +414,20 @@ actor DetectorModelStore {
           throw failure
         }
       }
-      // Once per process, from the final path: re-check the pin and pre-warm (the first Neural Engine load ~3 s).
-      if !warmed.contains(request.sha256) {
-        do { try await Self.verify(model, request: request, computeUnits: computeUnits) } catch let failure as DetectorModelFailure {
+      // Once per process, from the final path: re-check the pin and pre-warm (the first Neural Engine load ~3 s) with the units
+      // the scan will use (the registry's, M9-1g, else the store's).
+      let loadUnits = request.computeUnits.flatMap(detectorComputeUnits(named:)) ?? computeUnits
+      // Keyed by sha and units: the same archive pre-warmed with other units is not warm for these.
+      let warmKey = request.sha256 + "|" + (request.computeUnits ?? "-")
+      if !warmed.contains(warmKey) {
+        do { try await Self.verify(model, request: request, computeUnits: loadUnits) } catch let failure as DetectorModelFailure {
           if failure.code == "MODEL_CONTRACT", generation == current,
             !DetectorModelLease.removeIfUnheld(model.deletingLastPathComponent()) {
             throw DetectorModelFailure(code: "IN_USE")
           }
           throw failure
         }
-        if generation == current { warmed.insert(request.sha256) }
+        if generation == current { warmed.insert(warmKey) }
       }
       guard generation == current else { throw DetectorModelFailure(code: "CANCELLED") }
       DetectorModelLease.removeUnheld(in: folder, keep: request.sha256)
@@ -450,7 +482,8 @@ actor DetectorModelStore {
       try manager.removeItem(at: unpacked)
       // Contract and pin before publishing, on the CPU; the Neural Engine warm-up runs later on the final path.
       try await verify(model, request: request, computeUnits: .cpuOnly)
-      let pin = ["version": request.version, "sha256": request.sha256, "classOrderSha256": request.classOrderSha256]
+      var pin = ["version": request.version, "sha256": request.sha256, "classOrderSha256": request.classOrderSha256]
+      if let units = request.computeUnits { pin["computeUnits"] = units }
       try JSONSerialization.data(withJSONObject: pin, options: [.sortedKeys])
         .write(to: version.appendingPathComponent("model.json"), options: .withoutOverwriting)
       return version

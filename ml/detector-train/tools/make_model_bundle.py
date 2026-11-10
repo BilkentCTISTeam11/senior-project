@@ -1,7 +1,7 @@
 """Package a converted detector for the app's model download (M9-1a §5). Mac only, standard library only.
 
   python3 make_model_bundle.py MODEL_DIR/RenodaDetector.mlpackage --version m42-2026-10-30 \
-      --training-export EXPORT_ID --out-dir OUT [--labels labels.json] [--parity parity.json]
+      --training-export EXPORT_ID --out-dir OUT [--labels labels.json] [--parity parity.json] [--compute-units cpuAndGPU]
 
 MODEL_DIR is a folder export_coreml.py wrote: RenodaDetector.mlpackage, labels.json and parity.json (labels and parity default
 to the package's siblings). Never point it at anything under ~/renoda-veri on the Mac; copy the export out with the owner's
@@ -11,7 +11,8 @@ Writes, refusing to overwrite:
   OUT/<version>.aar   Apple Archive of the package (`aa archive`), top-level entry `RenodaDetector.mlpackage`, directories
                       and regular files only, without owners, modes, times or extended attributes
   OUT/model.json      the sidecar apps/api/src/scripts/detector-register.ts reads:
-                      version, archiveSha256, bytes, classOrderSha256, labels, runId, trainingExport, epoch, contract
+                      version, archiveSha256, bytes, classOrderSha256, labels, runId, trainingExport, epoch, contract and, only with
+                      --compute-units (M9-1g), computeUnits: the Core ML compute units the phone must load this model with
 
 The labels, class order digest, run id and epoch come from the model's own metadata (model.mlmodel, user_defined_metadata,
 written by export_coreml.py) and must agree with labels.json and parity.json; nothing is re-derived from the sidecar inputs
@@ -41,6 +42,8 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 128 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 # Only what the phone reads (TYP, PAT, DAT): no owner, mode, flags, times, extended attributes or ACLs.
+# M9-1g: MLComputeUnits names the registry, the API and the phone accept (apps/api/src/capture/detector-registry.ts).
+COMPUTE_UNITS = ('all', 'cpuAndGPU', 'cpuOnly', 'cpuAndNeuralEngine')
 AA_EXCLUDED_FIELDS = 'uid,gid,mod,flg,mtm,btm,ctm,xat,acl'
 
 
@@ -204,11 +207,13 @@ def archive(package, out_path):
         raise BundleError(f'the archive has {len(entries)} entries; the phone accepts at most {MAX_ENTRIES}')
 
 
-def make_bundle(package, labels_path, parity_path, version, training_export, out_dir):
+def make_bundle(package, labels_path, parity_path, version, training_export, out_dir, compute_units=None):
     if not VERSION.fullmatch(version):
         raise BundleError(f'--version must match {VERSION.pattern}')
     if not PRINTABLE.fullmatch(training_export) or len(training_export.strip()) == 0 or len(training_export) > 500:
         raise BundleError('--training-export must be 1-500 printable ASCII characters')
+    if compute_units is not None and compute_units not in COMPUTE_UNITS:
+        raise BundleError(f'--compute-units must be one of {", ".join(COMPUTE_UNITS)}')
     if package.expanduser().is_symlink():
         raise BundleError(f'{package} is a symbolic link; pass the package directory itself')
     package = package.expanduser().resolve()
@@ -241,6 +246,8 @@ def make_bundle(package, labels_path, parity_path, version, training_export, out
         'epoch': inputs['epoch'],
         'contract': inputs['contract'],
     }
+    if compute_units is not None:
+        sidecar['computeUnits'] = compute_units
     try:
         with open(sidecar_path, 'x', encoding='utf-8') as handle:  # exclusive: never overwrites
             handle.write(json.dumps(sidecar, indent=1) + '\n')
@@ -258,11 +265,13 @@ def main(argv=None):
     parser.add_argument('--out-dir', required=True, type=Path)
     parser.add_argument('--labels', type=Path, help='default: labels.json next to the package')
     parser.add_argument('--parity', type=Path, help='default: parity.json next to the package')
+    parser.add_argument('--compute-units', choices=COMPUTE_UNITS,
+                        help='Core ML compute units the phone must use for this model (default: not set, the phone default)')
     args = parser.parse_args(argv)
     try:
         archive_path, sidecar_path, sidecar = make_bundle(
             args.package, args.labels or args.package.parent / 'labels.json', args.parity or args.package.parent / 'parity.json',
-            args.version, args.training_export, args.out_dir)
+            args.version, args.training_export, args.out_dir, args.compute_units)
     except (BundleError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'make_model_bundle: {error}', file=sys.stderr)
         return 1

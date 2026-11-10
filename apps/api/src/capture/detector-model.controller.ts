@@ -1,5 +1,5 @@
-import { Controller, Get, Header } from '@nestjs/common';
-import { ApiBearerAuth, ApiDefaultResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Header, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiDefaultResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -26,12 +26,19 @@ export class DetectorModelController {
   @ApiOperation({
     summary: 'The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only)',
   })
+  @ApiQuery({
+    name: 'caps',
+    required: false,
+    type: String,
+    description:
+      'M9-1g capability marker: comma-separated tokens the client understands. `computeUnits` means it applies the model\'s computeUnits. A model whose row names computeUnits is answered DETECTOR_NONE to a client without this token (older builds would run it on the Neural Engine, where it fails parity).',
+  })
   @ApiOkResponse({ type: DetectorModelResponse })
   @ApiNotFoundResponse({
     type: ApiErrorDto,
-    description: 'DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off.',
+    description: 'DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model, the private store is off, or the active model needs a capability the client did not announce (`caps`).',
   })
-  detectorModel(@CurrentUser() user: AuthUser): Promise<DetectorModelResponse> {
-    return this.detector.activeFor(user.id);
+  detectorModel(@CurrentUser() user: AuthUser, @Query('caps') caps?: string): Promise<DetectorModelResponse> {
+    return this.detector.activeFor(user.id, caps);
   }
 }

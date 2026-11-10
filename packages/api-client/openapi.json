@@ -3452,6 +3452,16 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "computeUnits": {
+            "description": "Core ML compute units this model must be loaded with (M9-1g). Absent: the phone default (`all`). A model that fails parity on the Neural Engine says `cpuAndGPU`.",
+            "enum": [
+              "all",
+              "cpuAndGPU",
+              "cpuOnly",
+              "cpuAndNeuralEngine"
+            ],
+            "type": "string"
+          },
           "expiresAt": {
             "format": "date-time",
             "type": "string"
@@ -17872,7 +17882,17 @@
     "/api/v1/capture/detector-model": {
       "get": {
         "operationId": "DetectorModelController_detectorModel_v1",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "M9-1g capability marker: comma-separated tokens the client understands. `computeUnits` means it applies the model's computeUnits. A model whose row names computeUnits is answered DETECTOR_NONE to a client without this token (older builds would run it on the Neural Engine, where it fails parity).",
+            "in": "query",
+            "name": "caps",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17892,7 +17912,7 @@
                 }
               }
             },
-            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off."
+            "description": "DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model, the private store is off, or the active model needs a capability the client did not announce (`caps`)."
           },
           "default": {
             "content": {

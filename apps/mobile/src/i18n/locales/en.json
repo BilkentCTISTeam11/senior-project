@@ -1622,6 +1622,10 @@
     }
   },
   "credits": {
+    "detectorTitle": "Room detector model",
+    "detectorIntro": "The on-device room detector is built on open work. Its name, author and licence:",
+    "detectorYolox": "YOLOX object detector code and COCO-pretrained starting weights",
+    "detectorCoco": "COCO 2017 annotations the starting weights were trained on",
     "texture": "Texture",
     "texturesTitle": "Textures and materials",
     "textureSources": {

@@ -159,7 +159,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       leased = cached?.sha256
       guard let url = bundled ?? cached?.url else { refuse("MODEL_MISSING"); return }
       do {
-        let config = MLModelConfiguration(); config.computeUnits = mode == .gpu ? .cpuAndGPU : .all
+        // M9-1g: a downloaded model's own units (registry, pinned in its cache entry) win over the DEBUG switch. The DEBUG bundled model
+        // (KEYIF_DETECTOR=1; `cached` is nil then) has no registry row, so its units come from the mode alone, exactly as before.
+        let effective = detectorEffectiveComputeUnits(model: cached?.computeUnits, mode: mode)
+        let config = MLModelConfiguration(); config.computeUnits = effective.units
         let loaded = try MLModel(contentsOf: url, configuration: config)
         let description = loaded.modelDescription
         let meta = description.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
@@ -167,7 +170,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         if let cached, !detectorClassOrderMatches(description, pin: cached.classOrderSha256) { refuse("MODEL_CONTRACT"); return }
         guard active else { return }
         model = loaded; labels = names
-        modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": mode == .gpu ? "cpuAndGPU" : "all",
+        modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": effective.name, "computeUnitsSource": effective.source,
           "source": cached == nil ? "bundled" : "downloaded", "version": cached?.version ?? ""]
         lock.lock(); ready = !stopped; lock.unlock()
       } catch { refuse("LOAD_FAILED") } // Memory pressure or a folder cleared meanwhile; only a mismatch is MODEL_CONTRACT.

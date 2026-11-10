@@ -6,8 +6,10 @@
 #   infra/detector-register.sh /abs/path/model.aar /abs/path/model.json [--activate]         # dry run: prints the plan only
 #   infra/detector-register.sh /abs/path/model.aar /abs/path/model.json [--activate] --yes   # uploads, registers (and activates)
 #   infra/detector-register.sh --deactivate <version> [--yes]                                 # the download answers DETECTOR_NONE
+#   infra/detector-register.sh --activate-version <version> [--yes]                           # rollback by version (M9-1g)
 #
-# Rollback to an earlier model: run it again with that model's archive and sidecar and --activate (nothing is uploaded).
+# Rollback to an earlier model: `--activate-version <version>` (the stored object is checked against its row; nothing is uploaded and
+# no archive is needed), or run it again with that model's archive and sidecar and --activate (nothing is uploaded either).
 #
 # Like infra/catalog-import.sh it derives IMAGE_TAG from the checkout, refuses a dirty tree, a missing image or an image built
 # from another commit, and runs as the operator's uid with a read-only root filesystem. The archive and the sidecar are
@@ -43,7 +45,7 @@ main() {
   [[ $# -gt 0 && "$1" != -h && "$1" != --help ]] || usage
 
   # ---- argument allowlist ----
-  local positional=() activate=0 yes=0 deactivate=""
+  local positional=() activate=0 yes=0 deactivate="" activate_version=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --activate) activate=1; shift ;;
@@ -51,13 +53,22 @@ main() {
       --deactivate)
         [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "--deactivate needs a version"
         deactivate="$2"; shift 2 ;;
+      --activate-version)
+        [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "--activate-version needs a version"
+        activate_version="$2"; shift 2 ;;
       --expect-database) die "--expect-database is fixed to 'keyif' by this script" ;;
       -*) die "unsupported argument '$1'" ;;
       *) positional+=("$1"); shift ;;
     esac
   done
   local args=() mount=()
-  if [[ -n "$deactivate" ]]; then
+  if [[ -n "$deactivate" && -n "$activate_version" ]]; then
+    die "--deactivate and --activate-version exclude each other"
+  elif [[ -n "$activate_version" ]]; then
+    [[ ${#positional[@]} -eq 0 && "$activate" -eq 0 ]] || die "--activate-version takes no archive, sidecar or --activate"
+    [[ "$activate_version" =~ ^[a-z0-9][a-z0-9.-]{0,63}$ ]] || die "the version must match ^[a-z0-9][a-z0-9.-]{0,63}$"
+    args=(--activate-version "$activate_version")
+  elif [[ -n "$deactivate" ]]; then
     [[ ${#positional[@]} -eq 0 && "$activate" -eq 0 ]] || die "--deactivate takes no archive, sidecar or --activate"
     [[ "$deactivate" =~ ^[a-z0-9][a-z0-9.-]{0,63}$ ]] || die "the version must match ^[a-z0-9][a-z0-9.-]{0,63}$"
     args=(--deactivate "$deactivate")

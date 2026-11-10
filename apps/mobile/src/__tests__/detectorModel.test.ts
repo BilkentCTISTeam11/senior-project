@@ -68,11 +68,25 @@ it('downloads with the endpoint answer (no expiresAt) and becomes ready', async 
   GET.mockReturnValue(ok(answer()));
   await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'ready', version: 'm42' });
   expect(GET).toHaveBeenCalledTimes(1);
-  expect(GET).toHaveBeenCalledWith('/api/v1/capture/detector-model');
+  expect(GET).toHaveBeenCalledWith('/api/v1/capture/detector-model', { params: { query: { caps: 'computeUnits' } } });
   const { expiresAt: _expiresAt, ...request } = answer();
   expect(native.ensureDetectorModel).toHaveBeenCalledWith(request);
   expect(native.clearDetectorModel).not.toHaveBeenCalled();
   expect(detectorReadiness()).toEqual({ state: 'ready', version: 'm42' });
+});
+
+it('M9-1g: passes the registry computeUnits to native only when the answer carries it', async () => {
+  GET.mockReturnValue(ok({ ...answer('m9-final'), computeUnits: 'cpuAndGPU' }));
+  await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'ready', version: 'm9-final' });
+  const { expiresAt: _expiresAt, ...request } = answer('m9-final');
+  expect(native.ensureDetectorModel).toHaveBeenCalledWith({ ...request, computeUnits: 'cpuAndGPU' });
+});
+
+it('M9-1g: an answer without computeUnits (older API, older model) sends no key at all', async () => {
+  await clearDetectorModel();
+  GET.mockReturnValue(ok({ ...answer(), computeUnits: undefined }));
+  await syncDetectorModel(flagged);
+  expect(Object.keys(native.ensureDetectorModel.mock.calls[0][0]).sort()).toEqual(['bytes', 'classOrderSha256', 'sha256', 'url', 'version']);
 });
 
 it('with a fresh answer and a ready cache, still calls ensure once (native re-checks the pin and pre-warms)', async () => {

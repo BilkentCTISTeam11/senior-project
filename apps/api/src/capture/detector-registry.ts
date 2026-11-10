@@ -16,3 +16,10 @@ export const DETECTOR_MAX_BYTES = 64 * 1024 * 1024;
 export const DETECTOR_URL_TTL_SECONDS = 300;
 
 export const detectorStorageKey = (version: string): string => `models/detector/${version}.aar`;
+
+/**
+ * M9-1g: the Core ML compute units a model may require of the phone (MLComputeUnits names). Optional per model; absent means the
+ * phone's own default (`all`). Repeated as a CHECK in migration 20261110200000 and as an allow-list in DetectorModelStore.swift.
+ */
+export const DETECTOR_COMPUTE_UNITS = ['all', 'cpuAndGPU', 'cpuOnly', 'cpuAndNeuralEngine'] as const;
+export type DetectorComputeUnits = (typeof DETECTOR_COMPUTE_UNITS)[number];

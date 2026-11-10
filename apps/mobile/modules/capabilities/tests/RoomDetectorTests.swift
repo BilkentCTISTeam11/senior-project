@@ -843,6 +843,34 @@ extension RoomDetectorTests {
     assert(!detectorDownloadAllowed(URL(string: "http://192.168.1.20:9000/x")!, httpOrigin: URL(string: "https://192.168.1.20:9000")!))
     assert(detectorDebugHTTPOrigin() == nil) // No Info.plist origin on the host; Release never reads it.
 
+    // 1b. M9-1g: computeUnits is optional and additive; an unknown or mistyped value fails closed (never a silent `.all`).
+    assert(DetectorModelRequest(valid, httpOrigin: nil)?.computeUnits == nil)
+    assert(DetectorModelRequest(with("computeUnits", NSNull()), httpOrigin: nil)?.computeUnits == nil)
+    for name in ["all", "cpuAndGPU", "cpuOnly", "cpuAndNeuralEngine"] {
+      assert(DetectorModelRequest(with("computeUnits", name), httpOrigin: nil)?.computeUnits == name)
+    }
+    for bad: Any in ["ane", "GPU", "cpuandgpu", "", " all", "all\n", 3, true, ["all"]] {
+      assert(DetectorModelRequest(with("computeUnits", bad), httpOrigin: nil) == nil)
+    }
+    let plainRequest = DetectorModelRequest(valid, httpOrigin: nil)!, gpuRequest0 = DetectorModelRequest(with("computeUnits", "cpuAndGPU"), httpOrigin: nil)!
+    assert(!plainRequest.sameModel(gpuRequest0) && plainRequest.identity != gpuRequest0.identity)
+    assert(detectorComputeUnits(named: "all") == .all && detectorComputeUnits(named: "cpuAndGPU") == .cpuAndGPU
+      && detectorComputeUnits(named: "cpuOnly") == .cpuOnly && detectorComputeUnits(named: "cpuAndNeuralEngine") == .cpuAndNeuralEngine
+      && detectorComputeUnits(named: "ane") == nil && detectorComputeUnits(named: "") == nil)
+    // Today's behaviour without a model value; the registry's value wins in every mode (a model that fails parity on the ANE stays off it).
+    for mode in [RoomDetectorMode.off, .ane] {
+      let none = detectorEffectiveComputeUnits(model: nil, mode: mode)
+      assert(none.units == .all && none.name == "all" && none.source == "mode")
+    }
+    let debugGPU = detectorEffectiveComputeUnits(model: nil, mode: .gpu)
+    assert(debugGPU.units == .cpuAndGPU && debugGPU.name == "cpuAndGPU" && debugGPU.source == "mode")
+    for mode in [RoomDetectorMode.off, .ane, .gpu] {
+      let chosen = detectorEffectiveComputeUnits(model: "cpuAndGPU", mode: mode)
+      assert(chosen.units == .cpuAndGPU && chosen.name == "cpuAndGPU" && chosen.source == "model")
+    }
+    assert(detectorEffectiveComputeUnits(model: "all", mode: .gpu).units == .all && detectorEffectiveComputeUnits(model: "cpuOnly", mode: .gpu).units == .cpuOnly)
+    assert(detectorEffectiveComputeUnits(model: "bogus", mode: .off).source == "mode") // Unreachable from a request or pin; defensive.
+
     // 2. Archive decoding: only D/F entries under the package root, no traversal, caps before reading.
     let defaults = DetectorArchiveLimits()
     assert(defaults.entries == 200 && defaults.totalBytes == 128 * 1024 * 1024 && defaults.fileBytes == 64 * 1024 * 1024)
@@ -1048,6 +1076,23 @@ extension RoomDetectorTests {
     do { _ = try detectorUnpackArchive(readOnlyArchive, into: readOnly); fatalError("unpacked into a read-only folder") }
     catch let failure as DetectorModelFailure { assert(failure.code == "STORAGE_FAILED", failure.code) }
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnly.path)
+    // M9-1g: the pin file carries the units; a cache entry written before the field has none; an unknown value makes the entry unusable.
+    folder = storeRoot()
+    func pinnedEntry(_ digit: String, units: String?) throws {
+      let entry = folder.appendingPathComponent(String(repeating: digit, count: 64), isDirectory: true)
+      try FileManager.default.createDirectory(at: entry.appendingPathComponent("RenodaDetector.mlmodelc"), withIntermediateDirectories: true)
+      var pin = ["version": "u-" + digit, "sha256": entry.lastPathComponent, "classOrderSha256": classOrder]
+      if let units { pin["computeUnits"] = units }
+      try JSONSerialization.data(withJSONObject: pin).write(to: entry.appendingPathComponent("model.json"))
+    }
+    try pinnedEntry("1", units: nil); try pinnedEntry("2", units: "cpuAndGPU"); try pinnedEntry("3", units: "ane"); try pinnedEntry("4", units: "cpuOnly")
+    assert(DetectorModelStore.cachedModel(in: folder, version: "u-1")?.computeUnits == nil && DetectorModelStore.cachedModel(in: folder, version: "u-1") != nil)
+    assert(DetectorModelStore.cachedModel(in: folder, version: "u-2")?.computeUnits == "cpuAndGPU")
+    assert(DetectorModelStore.cachedModel(in: folder, version: "u-4")?.computeUnits == "cpuOnly")
+    assert(DetectorModelStore.cachedModel(in: folder, version: "u-3") == nil)
+    let leasedUnits = DetectorModelLease.acquire(in: folder, version: "u-2")
+    assert(leasedUnits?.computeUnits == "cpuAndGPU") // What RoomDetector.start() reads.
+    DetectorModelLease.release(String(repeating: "2", count: 64))
     print("DetectorModelStore tests passed (validation, archive decoding/caps, sha before unpack, single flight, clear, terminal failures, LOAD_FAILED, staging cleanup, lease-safe replace, STORAGE_FAILED)")
     try downloadDelegateTests(scratch)
 
@@ -1122,6 +1167,23 @@ extension RoomDetectorTests {
     assert(counter.count == fetches)
     status = await subject.ensure(real)
     assert(status.state == .ready)
+    // M9-1g: the registry's compute units are pinned with the model. A copy cached without them is rebuilt when the registry adds
+    // them (and back), never silently kept on the old setting; the same units are a cache hit.
+    let gpuRequest = DetectorModelRequest(["version": real.version, "sha256": real.sha256, "bytes": NSNumber(value: real.bytes),
+      "classOrderSha256": real.classOrderSha256, "computeUnits": "cpuAndGPU", "url": "https://bucket.example.test/x.aar"], httpOrigin: nil)!
+    assert(!gpuRequest.sameModel(real))
+    let beforeUnits = counter.count
+    status = await subject.ensure(gpuRequest)
+    assert(status == DetectorModelStatus(state: .ready, version: real.version) && counter.count == beforeUnits + 1)
+    let gpuCached = DetectorModelStore.cachedModel(in: folder, version: real.version)!
+    assert(gpuCached.computeUnits == "cpuAndGPU" && gpuCached.sha256 == real.sha256)
+    let gpuPin = try JSONSerialization.jsonObject(with: Data(contentsOf: gpuCached.url.deletingLastPathComponent().appendingPathComponent("model.json"))) as! [String: String]
+    assert(gpuPin["computeUnits"] == "cpuAndGPU" && gpuPin["version"] == real.version)
+    status = await subject.ensure(gpuRequest)
+    assert(status.state == .ready && counter.count == beforeUnits + 1)
+    status = await subject.ensure(real) // The registry row without the field again (rollback): rebuilt without units.
+    assert(status.state == .ready && counter.count == beforeUnits + 2)
+    assert(DetectorModelStore.cachedModel(in: folder, version: real.version)?.computeUnits == nil)
     // Fix-review 1: while a scan holds the folder, the same archive under another pin is staged and discarded
     // (IN_USE, not remembered), and a refused pin never removes it; after release the next sync publishes.
     let held = DetectorModelLease.acquire(in: folder, version: real.version)!
