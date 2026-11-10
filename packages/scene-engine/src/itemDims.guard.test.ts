@@ -66,7 +66,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],
   ["apps/web/src/editor/buildPlacedItem.ts", "const size = geometricSize(product);", "a new placement from a catalogue product (no item yet)"],
   ["apps/web/src/editor/capturedAccessibility.tsx", "return item ? s.products[item.productId]?.name : undefined;", "item name"],
-  ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace)", 13],
+  ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace)", 14],
   ["apps/web/src/editor/editor.store.ts", "? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP", "effective products (standOnFloor)", 2],
   ["apps/web/src/editor/editor.store.ts", "geometricSize(product),", "wall guard: a catalogue product (new placement or swap target) or an effective one (setItemAnchor)", 3],
   ["apps/web/src/editor/editor.store.ts", "if (product.id === item.productId || !current.familyId || current.familyId !== product.familyId)", "family swap identity"],

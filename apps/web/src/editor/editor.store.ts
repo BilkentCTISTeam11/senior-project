@@ -20,6 +20,7 @@ import {
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
+  type Vec2,
   type SceneDocument,
   type StructureOpening,
 } from '@keyif/scene-schema';
@@ -40,12 +41,15 @@ import {
   alongWall,
   backFaceMidpoint,
   BASEBOARD_THICKNESS_MAX,
+  blockedWallSpans,
   BUILTIN_FLOOR_KEY,
   BUILTIN_WALL_KEY,
   NEW_ROOM_SURFACE_PRODUCT_IDS,
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
+  clampFootprintClear,
   clampFootprintToPolygon,
+  convexPolygonsOverlap,
   DEFAULT_BASEBOARD_THICKNESS,
   defaultWallMountHeight,
   findFreeOffsetOnWall,
@@ -97,6 +101,8 @@ import {
   type PreviousSurfaceBindings,
   type ProductDims,
   productDimsOf,
+  productKind,
+  structureCorners,
   ensureCounterClockwise,
   isRecessGuest,
   RECESS_MARGIN,
@@ -150,6 +156,7 @@ import {
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
+import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
 import {
   changesRunContent,
@@ -1284,9 +1291,50 @@ function lowestCeilingOver(
 const WALL_RELEASE_STEP = 0.02;
 
 /**
+ * Task 64: the outlines a floor or ceiling footprint must stay clear of: every column and interior wall, built ONCE per call path
+ * (a pointer move). Rugs are exempt exactly as `STRUCTURE_COLLISION` exempts them (kind read from the item's effective dims, which is
+ * what `itemDims` gives validation), so they get none and only the room clamp.
+ */
+function structureObstacles(room: RoomDocument, anchor: PlacedItem['anchor'], product: EditorProduct): Vec2[][] {
+  if (!room.structures?.length || productKind(productDimsOf(product), anchor) === 'rug') return [];
+  return room.structures.map((s) => structureCorners(s));
+}
+
+type FootprintBox = { cx: number; cz: number; width: number; depth: number; rotationY: number };
+
+/** The nearest centre inside the room and clear of `obstacles` (`clampFootprintClear`); `from` keeps the item on the side it came from. */
+function clampClearOfStructures(
+  room: RoomDocument,
+  obstacles: readonly (readonly Vec2[])[],
+  footprint: FootprintBox,
+  from?: { x: number; z: number },
+): { cx: number; cz: number } {
+  return clampFootprintClear(footprint, room.floorPolygon, { obstacles, ...(from ? { from: { cx: from.x, cz: from.z } } : {}) });
+}
+
+/** Whether the footprint overlaps one of `obstacles` the way `STRUCTURE_COLLISION` counts it. */
+function overlapsObstacles(obstacles: readonly (readonly Vec2[])[], footprint: FootprintBox): boolean {
+  if (obstacles.length === 0) return false;
+  const corners = footprintCorners(footprint);
+  return obstacles.some((o) => convexPolygonsOverlap(corners, o));
+}
+
+/** A call that leaves the item where it is (a height edit, a drop without a move) and finds it overlapping a structure: an older design (B5). */
+function staysOnLegacyOverlap(
+  obstacles: readonly (readonly Vec2[])[],
+  footprint: FootprintBox,
+  from: { x: number; z: number } | undefined,
+  target: { x: number; z: number },
+): boolean {
+  if (!from || Math.hypot(from.x - target.x, from.z - target.z) > 1e-9) return false;
+  return overlapsObstacles(obstacles, { ...footprint, cx: from.x, cz: from.z });
+}
+
+/**
  * Where a floor item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
- * snapped to a nearby wall when asked (floor items only), kept inside the room, then set on the
- * local floor — raised areas included, so never a plain `y = 0`.
+ * snapped to a nearby wall when asked (floor items only), kept inside the room and out of columns and interior walls (task 64),
+ * then set on the local floor — raised areas included, so never a plain `y = 0`. `from` (a move, a duplicate) keeps the item on
+ * the side of a structure it came from; wall-to-floor and new items pass none.
  */
 function settleOnFloor(
   room: RoomDocument,
@@ -1294,6 +1342,7 @@ function settleOnFloor(
   product: EditorProduct,
   position: { x: number; y: number; z: number },
   snap: boolean,
+  from?: { x: number; z: number },
 ): { x: number; y: number; z: number } {
   // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
   // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
@@ -1301,6 +1350,10 @@ function settleOnFloor(
   const size = geometricSize(product);
   const rotationY = placedItemRotationY(item, room.floorPolygon);
   let { x, z } = position;
+  const obstacles = structureObstacles(room, item.anchor, product);
+  if (staysOnLegacyOverlap(obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from, position)) {
+    return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
+  }
   if (snap && item.anchor === 'FLOOR') {
     const snapped = snapFootprintToWalls(
       { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
@@ -1313,11 +1366,8 @@ function settleOnFloor(
     x = snapped.cx;
     z = snapped.cz;
   }
-  // Never let a floor item leave the room.
-  const clamped = clampFootprintToPolygon(
-    { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
-    room.floorPolygon,
-  );
+  // Never let a floor item leave the room or rest inside a column or interior wall.
+  const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
   return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
 }
 
@@ -1328,15 +1378,14 @@ function settleOnFloor(
  */
 function wallForNewItem(
   room: RoomDocument,
-  size: { width: number },
+  size: { width: number; depth: number },
   point?: { x: number; z: number },
 ): WallSegment | null {
   const walls = wallsOf(room.floorPolygon);
-  const fits = (wall: WallSegment) => wall.length >= size.width - 1e-6;
+  const usable = (wall: WallSegment) => wallHasRoomFor(wall, room.structures, size);
+  const fits = (wall: WallSegment) => wall.length >= size.width - 1e-6 && usable(wall);
   return (
-    (point
-      ? nearestMountWall(walls, [point.x, point.z], [point.x, point.z], size.width)
-      : null) ??
+    (point ? nearestMountWall(walls, [point.x, point.z], [point.x, point.z], size.width, usable) : null) ??
     walls.find(fits) ??
     null
   );
@@ -1355,9 +1404,11 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
     [cx, cz],
     backFaceMidpoint(cx, cz, item.rotationY, size.depth),
     size.width,
+    (candidate) => wallHasRoomFor(candidate, room.structures, size),
   );
   if (!wall) return null;
-  const { x, z } = wallMountPoint(wall, alongWall(wall, cx, cz), size);
+  // Task 64: a new wall position is moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed).
+  const { x, z } = wallMountPoint(wall, clearAlong(wall, room.structures, size, alongWall(wall, cx, cz)), size);
   const rotationY = normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]));
   const y =
     pinnedHeight(room, { position: { x, y: 0, z }, anchor: 'WALL' }, product) ??
@@ -1683,12 +1734,13 @@ const failGroup = (reason: string, notice: string | null = reason): { ok: false;
 /**
  * One group transform (move, turn, nudge) as ONE commit: `propose` builds the new group record, `relayoutGroup` clamps it into
  * the room and lets `applyCompositionLayout` write the members and the guests on them. `transient` is a mid-drag step
- * (`setDragging(false)` makes the undo entry). A transform that changes nothing commits nothing.
+ * (`setDragging(false)` makes the undo entry). A transform that changes nothing commits nothing. `avoid` (task 64, move and nudge
+ * only; a turn never gets it) stops the group at columns and interior walls.
  */
 function transformGroup(
   target: { itemId: string } | { compositionId: string },
   propose: (comp: Composition, rev: ModularSystemRevPayload) => Composition,
-  options: { transient?: boolean } = {},
+  options: { transient?: boolean; avoid?: boolean } = {},
 ): ModularResult {
   const store = useEditorStore.getState();
   const { scene, room } = store;
@@ -1703,7 +1755,7 @@ function transformGroup(
   let failure: 'layout' | 'outside' | null = null;
   store.commit(
     (s) => {
-      const result = relayoutGroup(s, room, rev, comp, proposed);
+      const result = relayoutGroup(s, room, rev, comp, proposed, options.avoid ? { avoidStructures: 'slide' } : {});
       if (!result.ok) {
         failure = result.reason;
         return s;
@@ -1989,7 +2041,7 @@ export function findDuplicatePlacement(
       const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
       let position: PlacedItem['position'];
       if (item.anchor === 'FLOOR') {
-        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false);
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position);
       } else {
         const clamped = clampFootprintToPolygon(
           { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
@@ -3741,7 +3793,8 @@ const state: EditorState = {
       const along = position
         ? alongWall(wall, position.x, position.z)
         : wall.length / 2 + (scene.items.length % 3) * 0.3;
-      ({ x: cx, z: cz } = wallMountPoint(wall, along, size));
+      // Task 64: moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed), with or without a drop point.
+      ({ x: cx, z: cz } = wallMountPoint(wall, clearAlong(wall, room.structures, size, along), size));
     } else {
       // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
       // so repeated adds do not stack exactly.
@@ -3749,6 +3802,15 @@ const state: EditorState = {
       const zs = room.floorPolygon.map((p) => p[1]);
       cx = position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
       cz = position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+      // Task 64 (B4): a new item dropped on a column or interior wall lands beside it (no `from`: the nearest free position).
+      // Only a drop that overlaps one is moved, so a drop elsewhere keeps exactly the position it always had.
+      const dropped = { cx, cz, width: size.width, depth: size.depth, rotationY: 0 };
+      const obstacles = structureObstacles(room, anchor, product);
+      if (overlapsObstacles(obstacles, dropped)) {
+        const beside = clampClearOfStructures(room, obstacles, dropped);
+        cx = beside.cx;
+        cz = beside.cz;
+      }
     }
     // The local ceiling (task 15's dropped-ceiling areas/whole-room frame, "asma tavan") is read at
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
@@ -4091,7 +4153,7 @@ const state: EditorState = {
       }
       const dx = position.x - member.position.x;
       const dz = position.z - member.position.z;
-      transformGroup({ itemId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { transient: get().dragging });
+      transformGroup({ itemId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { transient: get().dragging, avoid: true });
       return;
     }
     // 57-D review: raised after the commit (which clears the notice), or at the drop mid-drag.
@@ -4116,7 +4178,7 @@ const state: EditorState = {
         }
         if (item && room && item.anchor === 'FLOOR') {
           position = product
-            ? settleOnFloor(room, item, product, position, options?.snap ?? false)
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position)
             : { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // Never let a ceiling item leave the room either (floor/surface items were kept inside by
@@ -4124,23 +4186,47 @@ const state: EditorState = {
         // Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor === 'CEILING') {
           const size = geometricSize(product);
-          const clamped = clampFootprintToPolygon(
-            {
-              cx: position.x,
-              cz: position.z,
-              width: size.width,
-              depth: size.depth,
-              rotationY: placedItemRotationY(item, room.floorPolygon),
-            },
-            room.floorPolygon,
-          );
-          position = { ...position, x: clamped.cx, z: clamped.cz };
+          const footprint = {
+            cx: position.x,
+            cz: position.z,
+            width: size.width,
+            depth: size.depth,
+            rotationY: placedItemRotationY(item, room.floorPolygon),
+          };
+          // Task 64: a ceiling item stops at a column or interior wall too (they reach the ceiling); an older overlap stays put.
+          const obstacles = structureObstacles(room, item.anchor, product);
+          if (!staysOnLegacyOverlap(obstacles, footprint, item.position, position)) {
+            const clamped = clampClearOfStructures(room, obstacles, footprint, item.position);
+            position = { ...position, x: clamped.cx, z: clamped.cz };
+          }
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
         // 54-C: a curtain dragged along a wall snaps onto that wall's nearest curtain rail, in front
         // of the window frame and sill, its top at the rod (`curtainOnRail`).
         const onWall = wallIndex ?? item?.wallIndex;
         const curtainWall = room && onWall !== undefined ? wallsOf(room.floorPolygon)[onWall] : undefined;
+        // Task 64 part B: a wall item slides along its wall but stops at a column or interior wall that touches it (they reach
+        // the floor to the ceiling). It stays on the side it came from; the other side only when the pointer's target is free.
+        // `from` is ignored when the wall changed (the item did not come along this wall). An older overlap stays put.
+        if (room && item && product && item.anchor === 'WALL' && curtainWall && room.structures?.length) {
+          const size = geometricSize(product);
+          const spans = blockedWallSpans(curtainWall, room.structures, size.depth, size.width);
+          if (spans.length) {
+            const sameWall = item.wallIndex === onWall;
+            const fromAlong = sameWall ? alongWall(curtainWall, item.position.x, item.position.z) : undefined;
+            const along = alongWall(curtainWall, position.x, position.z);
+            const min = Math.min(size.width / 2, curtainWall.length / 2);
+            const max = Math.max(curtainWall.length - size.width / 2, curtainWall.length / 2);
+            // An unchanged along position (a height edit, a drop without a move) stays exactly as it is: flush at a face, or an
+            // older overlap (B5). Only a changed position is clamped.
+            const unchanged = fromAlong !== undefined && Math.abs(along - fromAlong) < 1e-9;
+            const clear = unchanged ? null : clampAlongClear(along, spans, min, max, fromAlong);
+            if (clear !== null && Math.abs(clear - along) > 1e-9) {
+              const mount = wallMountPoint(curtainWall, clear, size);
+              position = { ...position, x: mount.x, z: mount.z };
+            }
+          }
+        }
         if (room && item && product && curtainWall && onWall !== undefined && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) {
           const along =
             (position.x - curtainWall.start[0]) * curtainWall.dir[0] +
@@ -5321,6 +5407,7 @@ const state: EditorState = {
       rev,
       comp,
       { ...comp, position: spot.position },
+      { avoidStructures: 'nearest' },
     );
     if (!placed.ok) return failGroup(placed.reason, placed.reason === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
     // Any local catalogue BLOCK refuses BEFORE the quota check (the server does the same, MOD-1a security note).
@@ -5456,7 +5543,7 @@ const state: EditorState = {
   nudgeComposition: (dx, dz, compositionId) => {
     const id = compositionId ?? get().selectedCompositionId;
     if (id === null || !Number.isFinite(dx) || !Number.isFinite(dz)) return { ok: false, reason: 'NOT_FOUND' };
-    return transformGroup({ compositionId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }));
+    return transformGroup({ compositionId: id }, (comp, rev) => moveComposition(comp, rev, { dx, dz }), { avoid: true });
   },
 };
   for (const [name, action] of Object.entries(state)) {

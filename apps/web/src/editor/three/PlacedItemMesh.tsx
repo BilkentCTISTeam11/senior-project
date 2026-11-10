@@ -89,6 +89,7 @@ import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
 import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
+import { wallHasRoomFor } from '../wallSpans';
 
 interface Props {
   item: PlacedItem;
@@ -1611,6 +1612,8 @@ export function Draggable({
           clampPointToPolygon([x, z], room.floorPolygon),
           backFaceMidpoint(x, z, placedItemRotationY(item, room.floorPolygon), size.depth),
           size.width,
+          // Task 64: a wall whose free stretch a column or interior wall blocks completely cannot take the item.
+          (wall) => wallHasRoomFor(wall, room.structures, size),
         ) ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);
       if (!best) return;
       // Exact back-face offset, rounded along the wall only (see the wall-face branch above).
