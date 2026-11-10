@@ -1,7 +1,7 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 4 (2026-11-10). The architect approved rev 2 subject to 14 required changes. Rev 4 applies all 14 and the optional items it adopts; the review
-record is in §12. Rev 4 also reflects CV2-22 rev 3 and 66-A rev 2. §0a is the decision log.
+Status: SPEC rev 5 (2026-11-10). The architect approved rev 2 subject to 14 required changes, which rev 4 applies. Rev 5 applies the rev 4 re-review fixes
+R-a and R-b. The review record is in §12. Rev 4 also reflects CV2-22 rev 3 and 66-A rev 2. §0a is the decision log.
 Docs only. Base `origin/main` c4bd444f, branch `feat/cv2-24-bedding`.
 
 ClickUp: z8tj1hpghk (one tree) and z8tj1hpghp (seed and import). Owner request 2026-11-10 (via the editor window): like IKEA Kreativ, a bed carries separate
@@ -245,7 +245,7 @@ Split of the work:
 - **Receipt assertions** (pytest and the import `recordCheck`, §4.5):
   - the receipt records `mattress {w, l, topY, x0, x1, z0, z1}` (z0 = head end, z1 = foot end, bed-local);
   - `|mattress.topY − 0.45 × H| ≤ 0.01` and `0.6 ≤ H ≤ 1.3`, so H is derived from the mattress top. Example: top 0.52 → H 1.156;
-  - **bed bbox width ≤ mattress W + 0.08** (headboard included), so 66-D's pick by host width selects the right member;
+  - **mattress W ≤ bed bbox width ≤ mattress W + 0.06** (headboard included), so 66-D's pick by host width selects the matching member (§4.2);
   - mattress centred in X (|x0 + x1| ≤ 0.005).
 - **Budgets.** ≤ 25 000 triangles; base colour 2048, ORM and normal 1024; file ≤ 6 MB.
 - **Prices.** Bands in §6.
@@ -257,7 +257,7 @@ Split of the work:
   - Edge: a rolled edge that goes down and under, with seeded ripples.
   - Nothing below the rest plane (min y = 0).
   - **Cover length is fixed at 1.32 m for every member** (pinned in params, asserted per receipt within 1.30-1.35). This leaves room for the pillow zone at the
-    head: 0.50 pillows + 0.08 gap + 1.32 = 1.90 on a 190 bed. On a 200 bed the gap is 0.18.
+    head: 0.02 head margin + 0.50 pillows + a 6 cm gap + 1.32 = 1.90 on a 190 bed. On a 200 bed the gap is 16 cm.
 - **Bedspread** (`yatak-ortusu`).
   - Thickness ≤ 1.2 cm, a full cover of the top with a rolled edge.
   - **Length fixed at 1.90 m for every member** (foot-aligned).
@@ -267,10 +267,15 @@ Split of the work:
   - It lies flat: **0.70 across (X), 0.50 along (Z)**, 12-14 cm high.
 - **Throw** (`battaniye`): a folded slab with soft fold edges, in two members (below).
 - **Footprint assertions** (receipt and `recordCheck`):
-  - **footprint ≤ nominal mattress W + 0.03** (that is, ≤ W + 1.5 cm a side);
+  - **duvet and bedspread outer width: W + 0.02 ≤ outer ≤ W + 0.03**, where W is the nominal mattress width (a 1.0-1.5 cm rolled edge a side);
   - length ≤ the pinned length + 0.015;
   - min y = 0 within 1 mm.
-  - On beds whose frame is ≥ the mattress this is inside the 2 cm overhang. The frame is wider than or equal to the mattress, and its bbox is ≤ W + 0.08.
+  - The bed bbox is between W and W + 0.06, and the 2 cm overhang applies a side. So the matching member always fits, and the next-wider member never does:
+    W + 0.10 + 0.02 > W + 0.06 + 0.04.
+  - **Pure pick test** (catalog-manifest, from the frozen receipts): run `pickFittingMember` (or its shared pure reference) over every B1 bed × every B2
+    duvet/bedspread family and expect exactly the member of the bed's mattress width.
+    - Each fit is checked on **both host axes**, with the `surfaceSupport` footprint rule (width and depth, after placement at the category spot).
+    - Pillow and throw families are checked for fit-down (§5 R1).
 
 **Products** (shared colourways across `yastik` and `yorgan-nevresim`; no brand designs):
 
@@ -355,9 +360,9 @@ defaults sha unchanged).
    - beds:
      - seat plane error ≤ 0.01;
      - 0.6 ≤ H ≤ 1.3;
-     - bbox width ≤ mattress W + 0.08;
+     - mattress W ≤ bbox width ≤ mattress W + 0.06;
    - bedding:
-     - footprint ≤ W + 0.03;
+     - duvet and bedspread outer width in [W + 0.02, W + 0.03];
      - the pinned cover length (1.32) or bedspread length (1.90);
      - min y = 0;
    - all records: triangles and file size within budget.
@@ -400,13 +405,16 @@ Release dependencies:
 
 ## 5. Editor work and questions (66-A / 66-D, editor window)
 **66-D (new task; the orchestrator is asking the editor window to open it)**
-- **R1 Width fit.** A scene-engine function `pickFittingMember(family, host)`:
-  - picks the largest member whose outer width ≤ host bbox width + 0.04;
-  - reads the family's member dimensions;
-  - covers duvet, bedspread, pillow and throw families;
-  - runs **before commit, as one undo step**.
-  - Store hooks call it on drop, bundle placement, replace and bed replacement (`carryGuests`, `surfacePlacement.ts:36`). If no member fits, the item is refused
-    with a notice. Replace checks `hostAcceptsGuest` (66-A fixes this).
+- **R1 Width fit.** A scene-engine function `pickFittingMember(family, host, current)` reads the family's member dimensions and runs **before commit, as one
+  undo step**. A member "fits" when its footprint passes the `surfaceSupport` rule on **both host axes** (width and depth, ≤ 2 cm overhang a side) at its
+  category spot.
+  - **Duvet and bedspread: match the width.** On drop, bundle placement, replace and bed replacement (`carryGuests`, `surfacePlacement.ts:36`), take the
+    largest fitting member. With B1 beds (bbox W..W + 0.06) this is exactly the member of the mattress width; the pure test in §4.2 proves it. When the bed is
+    replaced with a narrower or wider one, the guest swaps to the new matching member.
+  - **Pillow and throw: fit down only.** Keep the chosen member while it fits. Swap to the largest fitting member only when the chosen one does not fit (e.g.
+    a 2'li on a 120 bed, a large throw on a berjer). Never upsize.
+  - No fitting member: the item is refused with a notice.
+  - Replace checks `hostAcceptsGuest` (66-A fixes this).
 - **E4 Category spots.** On a bed:
   - duvet: foot-aligned at the mattress foot end;
   - bedspread: foot-aligned;
@@ -422,7 +430,7 @@ Release dependencies:
 - **E5 (note).** Duvet and bedspread are accepted on `carriesItems` hosts (`softHost.ts:41-45`). 66-D may restrict them to soft hosts.
 - **E7 ABO limitation.**
   - On ABO beds the 0.45 × H plane is approximate.
-  - Their bbox width (headboard included) can exceed mattress + 8 cm, so the pick may choose a wider member than the mattress.
+  - Their bbox width (headboard included) can exceed mattress + 6 cm, so the pick may choose a wider member than the mattress.
   - Beds above 1.3 m take no guests.
   - The audit (§4.5) lists them. The fix (a heightMap seat or a per-product seat and mattress override) is a follow-up.
 - **E8.** The soft-host fields are editor-batch only (`placement.ts:33-41`). The "Üzerindekiler" suggestions use the editor batch or a server-side filter.
@@ -456,8 +464,8 @@ Within a family, the price rises with width.
 | 0 | Rev 4 re-check by the architect; 66-D opened in the editor window | S | APPROVE; 66-D task exists |
 | 1 | Bed audit (read-only) → `bed-audit-cv224.json` + doc | S | every live/seed bed classified; owner sees the not-a-bed list |
 | 2 | **66-B = soft-host v2 only**: frozen file, `genCategorySoftHostV2.ts`, migration `20261110130000`, `softHostRulesMerged()`, tests (§3.2), CV2-22 leaf cross-check, R-CV224 script (§3.3) | M | v1 byte-identical; CI chain S1-S6 green with CV2-22 M2/M3 before it; fail-closed preflight tested; admin edit kept; second deploy no-op; scene-engine tests (§3.2) |
-| 3 | B1 `gen_bed.py` + params + pytest + prototype → owner look | M | determinism, bounds, seat error ≤ 1 cm, bbox ≤ W + 0.08, budgets; owner OK |
-| 4 | B2 `gen_bedding.py` + params + pytest + prototype + fit matrix → owner | M | determinism, footprint ≤ W + 0.03, cover 1.32 / bedspread 1.90, min y 0, 0 glass, budgets; `gen_textile.py`/`gen_common.py` unchanged; owner OK |
+| 3 | B1 `gen_bed.py` + params + pytest + prototype → owner look | M | determinism, bounds, seat error ≤ 1 cm, W ≤ bbox ≤ W + 0.06, budgets; owner OK |
+| 4 | B2 `gen_bedding.py` + params + pytest + prototype + fit matrix → owner | M | determinism, outer width in [W + 0.02, W + 0.03], the bed × family pick test (§4.2), cover 1.32 / bedspread 1.90, min y 0, 0 glass, budgets; `gen_textile.py`/`gen_common.py` unchanged; owner OK |
 | 5 | Path B `object` kind b1/b2 (§4.4 items 1-8) on top of CV2-22 W0a overlays | M | catalog-manifest/worker tests; scratch-DB plan/apply/rollback; g1a/g1b/g2a/g3a byte-identical |
 | 6 | Server double run + Mac freeze + pins (B1, then B2) | S | 0 sha differences; `verify --freeze` admissible, 0 blockers |
 | 7 | B3 `bundle` kind, `bundle-sets-cv224-b3.json`, bundle step, `addBundle` + disjointness tests | S | §4.3 tests; invariants refuse; price = live sum; rollback order enforced |
@@ -465,7 +473,7 @@ Within a family, the price rises with width.
 
 **Order**
 - 0 → (1 ∥ 3) → 4.
-- 2 starts after CV2-22 W0a merges and merges after W0b is live.
+- 2 starts after CV2-22 W0a merges and merges after W0b is live. Its branch stacks on the W0b branch: without M2 the fail-closed preflight (missing guest leaf) stops CI chain S1.
 - 5 starts after CV2-22 W0a.
 - 6 follows 4 and 5; 7 follows 6; 8 comes last.
 
@@ -522,10 +530,13 @@ None open. The 2026-11-10 answers are in §0a. The exact prices come later (Q5).
 | 5 | One duvet cover length 1.32 (1.30-1.35), pinned and asserted | §4.2, §4.4.4 |
 | 6 | No throw in sets with a duvet; disjointness fit test | §4.3 |
 | 7 | Bundle offsets from the measured mattress box, frozen with receipt shas; no `surface-guests` overlap asserted | §4.3 |
-| 8 | Bed bbox ≤ W + 0.08 asserted; ABO limitation for the pick | §4.1, §5 E7 |
+| 8 | Bed bbox W..W + 0.06 asserted (re-review R-a); ABO limitation for the pick | §4.1, §5 E7 |
 | 9 | E3/E4/E6 owned by 66-D; B2 ACTIVE gated on 66-D | §5, §8 |
 | 10 | Quarter-folded throw member; ABO koltuk and berjer in the fit matrix | §4.2, §4.5 |
 | 11 | Pillow 70 across × 50 along; 2'li 1.42 for beds ≥ 140, 1 adet for 90-120; pick covers pillows; axis convention | §4, §4.2, §5 |
 | 12 | Rollback refusal while bundles reference members; API invariants in the bundle step; price = live sum; bundle images through the R2/pin path | §4.3, §4.4.8 |
 | 13 | Path B touch points; byte-identical test over the four sets; `bundle` kind for b3 | §4.4 |
 | 14 | `gen_textile.py` and `gen_common.py` byte-identical; B2 receipts record the `gen_bed.py` and bed params shas | §4.2 |
+| R-a | Outer width of duvet and bedspread in [W + 0.02, W + 0.03]; bed bbox in [W, W + 0.06]; pure bed × family pick test | §4.1, §4.2, §4.4.4 |
+| R-b | Pick semantics: duvet and bedspread match width; pillow and throw fit down only, never upsize; fit checked on both host axes | §5 R1 |
+| optional | Step 2 stacks on W0b; pillow gap "6 cm on a 190 bed" | §7, §4.2 |
