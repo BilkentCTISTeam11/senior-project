@@ -11,6 +11,7 @@ import { useMe } from '../../auth/auth.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
+import { prefetchBeddingFamily, prefetchGuestFamilies } from '../beddingPrefetch';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
@@ -265,6 +266,10 @@ export function CatalogSheet({
         return;
       }
       const [full] = await fetchProductsBatch([productId]);
+      // Task 66-D: a bedding product's size family is read before the store picks the member that fits (a failed read places the chosen one).
+      await prefetchBeddingFamily(full);
+      // …and so are the size families of the bedding on a bed that is being replaced (its guests swap to the new bed's sizes).
+      if (mode === 'replace' && replaceTarget?.kind === 'item') await prefetchGuestFamilies(replaceTarget.id);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
       if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {

@@ -1,18 +1,20 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import {
+  beddingLayersDiffer,
   convexPolygonsOverlap,
   footprintCorners,
   footprintOf,
   hostAcceptsGuest,
+  hostCarriesGuest,
   isRecessGuest,
   itemDims,
   itemSurfaceSupport,
   placedItemRotationY,
   productDimsOf,
-  surfaceGuestBase,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
+import { layeredBase } from './beddingLayers';
 
 /**
  * Task 66-A: the products that sit on a product ("Üzerindekiler"). Pure helpers, no store: the toolbar button, the list
@@ -94,7 +96,8 @@ export function cardAcceptedBy(
 ): boolean {
   if (!hostProduct) return false;
   if (ownCategory !== undefined && card.category.slug === ownCategory) return true;
-  if (hostProduct.carriesItems === true) return true;
+  // 66-D: a bedding card is listed through the soft-host list only, never through `carriesItems` (the engine's `hostCarriesGuest`).
+  if (hostCarriesGuest(hostProduct, { categorySlug: card.category.slug })) return true;
   if (hostProduct.softHostGuests?.includes(card.category.slug)) return true;
   return hostProduct.acceptsRecessed === true && (hostProduct.softHostGuests?.length ?? 0) === 0;
 }
@@ -122,7 +125,10 @@ export function onTopSpot(
 ): { position: PlacedItem['position']; rotationY: number } | null {
   if (isRecessGuest(guestDims)) return null;
   const rotationY = placedItemRotationY(host, polygon);
-  const occupied = siblings.map(({ item, dims }) => footprintCorners(footprintOf(item, dims, polygon)));
+  // 66-D: a sibling of another bedding layer (a duvet under a pillow) is free space: they overlap by design.
+  const occupied = siblings
+    .filter(({ dims }) => !beddingLayersDiffer(guestDims, dims))
+    .map(({ item, dims }) => footprintCorners(footprintOf(item, dims, polygon)));
   const c = Math.cos(rotationY),
     s = Math.sin(rotationY);
   const nx = Math.min(GRID_MAX, Math.max(GRID_MIN, Math.ceil(hostDims.width / PITCH)));
@@ -148,7 +154,7 @@ export function onTopSpot(
     });
     if (occupied.some((other) => convexPolygonsOverlap(corners, other))) continue;
     const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
-    if (result.supported) return { position: { x, y: surfaceGuestBase(result.topY), z }, rotationY };
+    if (result.supported) return { position: { x, y: layeredBase(result, probe, guestDims, siblings, polygon), z }, rotationY };
   }
   return null;
 }

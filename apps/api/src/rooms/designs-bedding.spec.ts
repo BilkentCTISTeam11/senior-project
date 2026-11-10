@@ -21,6 +21,9 @@ const rows: Row[] = [
   { id: 'desk', slug: 'calisma-masasi', w: 2, d: 1.5, h: 0.75, anchor: 'FLOOR', rule: { allowedAnchors: ['FLOOR'], carriesItems: true } },
   { id: 'duvet', slug: 'yorgan-nevresim', w: 1.625, d: 1.32, h: 0.05, anchor: 'SURFACE', rule: { allowedAnchors: ['SURFACE'] } },
   { id: 'duvet2', slug: 'yorgan-nevresim', w: 1.625, d: 1.32, h: 0.05, anchor: 'SURFACE', rule: { allowedAnchors: ['SURFACE'] } },
+  { id: 'cot', slug: 'cocuk-karyolasi', w: 0.8, d: 1.5, h: 0.9, anchor: 'FLOOR', rule: { allowedAnchors: ['FLOOR'], softHostGuests: BEDDING, softHostSeatFraction: 0.45 } },
+  { id: 'throw', slug: 'battaniye', w: 0.65, d: 0.45, h: 0.05, anchor: 'SURFACE', rule: { allowedAnchors: ['SURFACE'] } },
+  { id: 'pillow2', slug: 'yastik', w: 0.7, d: 0.5, h: 0.13, anchor: 'SURFACE', rule: { allowedAnchors: ['SURFACE'] } },
   { id: 'pillow', slug: 'yastik', w: 0.7, d: 0.5, h: 0.13, anchor: 'SURFACE', rule: { allowedAnchors: ['SURFACE'] } },
 ];
 const item = (id: string, productId: string, y: number, z: number, anchor: PlacedItem['anchor'], parentItemId?: string): PlacedItem =>
@@ -74,5 +77,26 @@ describe('server bedding validation parity (66-D)', () => {
         expect.objectContaining({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', details: { reason: 'host-disabled' } }),
       ]);
     expect(await check([item('h', 'bed', 0, 3, 'FLOOR'), item('g', 'pillow', seat, 3, 'SURFACE', 'h')])).toEqual([]);
+  });
+  it('the throw layer sits between duvet and pillow: every pair order overlaps without a warning, the same layer still warns', async () => {
+    const bed = item('h', 'bed', 0, 3, 'FLOOR');
+    const duvet = item('d', 'duvet', seat, 3 + 1.025 - 0.66, 'SURFACE', 'h');
+    const throwOnDuvet = item('t', 'throw', seat + 0.05, 3 + 0.5, 'SURFACE', 'h');
+    const pillowOnThrow = item('p', 'pillow', seat + 0.1, 3 + 0.5, 'SURFACE', 'h');
+    for (const order of [[duvet, throwOnDuvet, pillowOnThrow], [pillowOnThrow, throwOnDuvet, duvet], [throwOnDuvet, pillowOnThrow, duvet]])
+      expect(await check([bed, ...order])).toEqual([]);
+    // two pillows (same layer) overlap-warn whatever the id order
+    const twin = item('p0', 'pillow2', seat, 3 + 0.2, 'SURFACE', 'h');
+    const one = item('p1', 'pillow', seat, 3 + 0.2, 'SURFACE', 'h');
+    for (const pair of [[one, twin], [twin, one]])
+      expect(await check([bed, ...pair])).toEqual([expect.objectContaining({ code: 'ITEM_OVERLAP', severity: 'WARNING' })]);
+  });
+  it('a cocuk-karyolasi-like soft host takes a pillow and a throw layered, like the bed', async () => {
+    const cot = item('h', 'cot', 0, 3, 'FLOOR');
+    const cotSeat = 0.45 * 0.9;
+    const pillow = item('p', 'pillow', cotSeat + 0.05, 3 - 0.3, 'SURFACE', 'h');
+    const throwUnder = item('t', 'throw', cotSeat, 3 - 0.3, 'SURFACE', 'h');
+    expect(await check([cot, pillow, throwUnder])).toEqual([]);
+    expect(await check([cot, throwUnder, pillow])).toEqual([]);
   });
 });

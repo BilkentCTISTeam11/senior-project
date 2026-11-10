@@ -4433,6 +4433,9 @@
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
     },
+    "bedding": {
+      "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin."
+    },
     "guests": {
       "title": "Üzerindekiler",
       "button": "Üzerindekiler",

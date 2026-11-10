@@ -86,7 +86,7 @@ function fitsHost(host: ProductDims, member: ProductDims): boolean {
  * The member of a size family that fits `host` (its dims), or null when none does. Geometry only: whether the host accepts the
  * category at all stays `hostAcceptsGuest`. Members are `ProductDims` (width/depth are the geometric size); `current` is the
  * member the user chose (or null), matched by `productId`.
- * - `match`: the largest fitting member by footprint area (ties: wider, then lower id). `current` is ignored.
+ * - `match`: the largest fitting member by footprint area (ties: `current`, then wider, then lower id).
  * - `fitDown`: `current` while it fits, otherwise the largest fitting member that is not larger than `current`; never upsizes.
  * Fit means the footprint at the category spot has at most `SURFACE_OVERHANG` over the host on each side of both axes.
  */
@@ -100,15 +100,17 @@ export function pickFittingMember<T extends ProductDims>(
   if (mode === 'fitDown' && current && fitsHost(host, own ?? (current as ProductDims))) return own ?? (current as T);
   const cap = mode === 'fitDown' && current ? area(current) + FIT_EPSILON : Infinity;
   let best: T | null = null;
+  const prefers = (a: T, b: T): boolean => {
+    // Equal footprint: the member the user already has, then the wider one, then the lower id (a stable order).
+    if (current) {
+      if (a.productId === current.productId) return true;
+      if (b.productId === current.productId) return false;
+    }
+    return a.width > b.width + FIT_EPSILON || (Math.abs(a.width - b.width) <= FIT_EPSILON && a.productId < b.productId);
+  };
   for (const m of members) {
     if (area(m) > cap || !fitsHost(host, m)) continue;
-    if (
-      !best ||
-      area(m) > area(best) + FIT_EPSILON ||
-      (Math.abs(area(m) - area(best)) <= FIT_EPSILON &&
-        (m.width > best.width + FIT_EPSILON || (Math.abs(m.width - best.width) <= FIT_EPSILON && m.productId < best.productId)))
-    )
-      best = m;
+    if (!best || area(m) > area(best) + FIT_EPSILON || (Math.abs(area(m) - area(best)) <= FIT_EPSILON && prefers(m, best))) best = m;
   }
   return best;
 }

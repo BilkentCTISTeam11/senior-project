@@ -4439,6 +4439,9 @@
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
     },
+    "bedding": {
+      "noSize": "No size of this product fits this bed. Pick another bed or product."
+    },
     "guests": {
       "title": "On top",
       "button": "On top",

@@ -75,9 +75,18 @@ describe('66-D pickFittingMember: duvet and bedspread match the bed width', () =
           expect(picked?.productId).toMatch(new RegExp(`-${w}$`));
         }
       });
-  it('ignores the current member and the member order', () => {
+  it('ignores the member order (the matching member wins whatever the current one is)', () => {
     const shuffled = [...duvets].reverse();
     expect(pickFittingMember(shuffled, bedOf(140), duvets[0]!, 'match')?.productId).toBe('duvet-140');
+  });
+  it('a tied footprint prefers the current member, then the wider one, then the lower id', () => {
+    const tied = [dims('duvet-b', { width: 1.425, depth: 1.32, height: 0.05, categorySlug: 'yorgan-nevresim' }), dims('duvet-a', { width: 1.425, depth: 1.32, height: 0.05, categorySlug: 'yorgan-nevresim' })];
+    expect(pickFittingMember(tied, bedOf(140), tied[0]!, 'match')?.productId).toBe('duvet-b');
+    expect(pickFittingMember(tied, bedOf(140), tied[1]!, 'match')?.productId).toBe('duvet-a');
+    expect(pickFittingMember(tied, bedOf(140), null, 'match')?.productId).toBe('duvet-a');
+    // a bigger member that fits still wins over the tied current one
+    const withLarger = [...tied, dims('duvet-c', { width: 1.5, depth: 1.32, height: 0.05, categorySlug: 'yorgan-nevresim' })];
+    expect(pickFittingMember(withLarger, bedOf(150), tied[0]!, 'match')?.productId).toBe('duvet-c');
   });
   it('both axes: a bed shorter than the bedspread refuses it, the duvet still fits', () => {
     const shortBed = bedOf(160, 0, { depth: 1.8 });

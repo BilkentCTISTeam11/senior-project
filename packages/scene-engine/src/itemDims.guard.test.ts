@@ -195,6 +195,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/layout/solve.ts", "const d = input.products.get(request.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
   ["packages/scene-engine/src/layout/solve.ts", "const fixture = input.fixtures.get(i.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
   ["packages/scene-engine/src/layout/solve.ts", "const itemDims = input.products.get(item.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
+  ["apps/web/src/editor/beddingFit.ts", "return products[guest.productId];", "the catalogue product behind a guest about to be placed or placed: its category and size family; the size comes from itemDims (66-D)"],
+  ["apps/web/src/editor/beddingPrefetch.ts", "const product = products[item.productId];", "the bedding guest's catalogue product: its category and family id to prefetch; no size read (66-D)"],
 ];
 
 function sources(dir: string): string[] {

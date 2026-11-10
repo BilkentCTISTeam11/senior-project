@@ -39,6 +39,12 @@ export function beddingLayerOf(categorySlug: string | undefined | null): number 
   return categorySlug && Object.hasOwn(BEDDING_LAYERS, categorySlug) ? BEDDING_LAYERS[categorySlug]! : null;
 }
 
+/** 66-D: two bedding guests of different layers (duvet under pillow) overlap by design; the same layer, or any non-bedding guest, still warns. The one definition validation and the editor share. */
+export function beddingLayersDiffer(a: Pick<ProductDims, 'categorySlug'>, b: Pick<ProductDims, 'categorySlug'>): boolean {
+  const la = beddingLayerOf(a.categorySlug), lb = beddingLayerOf(b.categorySlug);
+  return la !== null && lb !== null && la !== lb;
+}
+
 /** Bedding guests are accepted on a host only through its soft-host list, never through `carriesItems` (66-D, CV2-24 E5). */
 export function isBeddingGuest(guest: Pick<ProductDims, 'categorySlug'> | undefined): boolean {
   return beddingLayerOf(guest?.categorySlug) !== null;

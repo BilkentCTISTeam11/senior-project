@@ -19,7 +19,7 @@ import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, sli
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
-import { beddingLayerOf, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
+import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isRecessGuest,
@@ -449,12 +449,6 @@ export function footprintOf(
     depth: dims.depth,
     rotationY: placedItemRotationY(item, polygon),
   };
-}
-
-/** 66-D: two bedding guests of different layers (duvet under pillow) overlap by design; the same layer still warns. */
-function beddingLayersDiffer(a: ProductDims, b: ProductDims): boolean {
-  const la = beddingLayerOf(a.categorySlug), lb = beddingLayerOf(b.categorySlug);
-  return la !== null && lb !== null && la !== lb;
 }
 
 /** One resolved item of the per-item checks. */
