@@ -1,7 +1,7 @@
 import { ConflictException, GoneException, NotFoundException } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import type { EntitlementsService } from '../../entitlements/entitlements.service';
+import { QuotaExceededException, type EntitlementsService } from '../../entitlements/entitlements.service';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { RoomsService } from '../../rooms/rooms.service';
@@ -170,6 +170,40 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     const result = await service.captureRoom('user', roomDto());
     expect(result).toMatchObject({ created: false, view: { spaceId: 'space-won' } });
     expect(rooms.enqueueCapture).not.toHaveBeenCalled();
+  });
+
+  describe('a duplicate that waited on the user lock behind the request that saved the room', () => {
+    const won = { id: 'space-won', homeId: 'h', levelId: 'l', room: { id: 'room-won', userId: 'user', deletedAt: null }, home: { userId: 'user', updatedAt: new Date(), deletedAt: null } };
+    const quota = () => new QuotaExceededException('room.create', { used: 2, limit: 1 });
+
+    it('QUOTA_EXCEEDED with a live row under the key answers as a replay', async () => {
+      const { service, prisma, rooms } = setup();
+      rooms.createCaptureInTx.mockRejectedValueOnce(quota());
+      prisma.homeSpace.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(won);
+      await expect(service.captureRoom('user', roomDto())).resolves.toMatchObject({ created: false, view: { spaceId: 'space-won' } });
+      expect(rooms.enqueueCapture).not.toHaveBeenCalled();
+    });
+
+    it('HOME_LIMIT with a live row under the key answers as a replay', async () => {
+      const { service, prisma, tx, rooms } = setup();
+      tx.homeSpace.count.mockResolvedValue(30);
+      prisma.homeSpace.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(won);
+      await expect(service.captureRoom('user', roomDto({ homeId: 'home' }))).resolves.toMatchObject({ created: false, view: { spaceId: 'space-won' } });
+      expect(rooms.enqueueCapture).not.toHaveBeenCalled();
+    });
+
+    it('QUOTA_EXCEEDED with no row under the key is still the error', async () => {
+      const { service, rooms } = setup();
+      rooms.createCaptureInTx.mockRejectedValueOnce(quota());
+      await expect(service.captureRoom('user', roomDto())).rejects.toBeInstanceOf(QuotaExceededException);
+    });
+
+    it('a quota refusal on another user\'s key is a key conflict, not a replay', async () => {
+      const { service, prisma, rooms } = setup();
+      rooms.createCaptureInTx.mockRejectedValueOnce(quota());
+      prisma.homeSpace.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...won, room: { ...won.room, userId: 'other' } });
+      await expect(service.captureRoom('user', roomDto())).rejects.toBeInstanceOf(ConflictException);
+    });
   });
 });
 

@@ -330,7 +330,10 @@ export class SharingService {
           code: 'OWN_DESIGN',
           message: 'You already own this design.',
         });
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      // The same lock mode as EntitlementsService.withUserLock (S-1): FOR NO KEY UPDATE serialises every user locker but,
+      // unlike FOR UPDATE, does not conflict with the FOR KEY SHARE that a home or room insert of this user takes through
+      // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);

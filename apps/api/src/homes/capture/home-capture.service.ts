@@ -1,6 +1,6 @@
-import { BadRequestException, ConflictException, GoneException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { seedStairParams } from '@keyif/scene-engine';
-import { EntitlementsService } from '../../entitlements/entitlements.service';
+import { EntitlementsService, QuotaExceededException } from '../../entitlements/entitlements.service';
 import { ConnectionSource, Prisma, type HomeLevel } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService, type RoomView } from '../../rooms/rooms.service';
@@ -26,6 +26,16 @@ export interface CaptureSkippedView {
 }
 
 export type CaptureLayoutView = HomeDetailView & { skipped: CaptureSkippedView[] };
+
+const isCaptureKeyRace = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/** QUOTA_EXCEEDED (room quota) or HOME_LIMIT (30 rooms): the refusals a saved-meanwhile duplicate can run into. */
+const isQuotaOrLimit = (error: unknown) => {
+  if (error instanceof QuotaExceededException) return true;
+  if (!(error instanceof HttpException)) return false;
+  const body = error.getResponse();
+  return typeof body === 'object' && body !== null && (body as { code?: unknown }).code === 'HOME_LIMIT';
+};
 
 const homeNotFound = () => new NotFoundException({ code: 'HOME_NOT_FOUND', message: 'Home not found.' });
 
@@ -57,7 +67,9 @@ export class HomeCaptureService {
       view = await this.prisma.$transaction((tx) => this.writeRoom(tx, userId, dto));
     } catch (error) {
       // A concurrent duplicate lost the unique race on capture_key; its transaction rolled back. Answer as a replay.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      // So does a duplicate that waited on the user lock behind the request that saved the room: it then counts that
+      // room against the quota (QUOTA_EXCEEDED, or HOME_LIMIT on a full home) although it is a replay, not a new room.
+      if (isCaptureKeyRace(error) || isQuotaOrLimit(error)) {
         const again = await this.replay(userId, dto.captureKey);
         if (again) return { created: false, view: again };
       }

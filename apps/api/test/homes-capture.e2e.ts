@@ -350,6 +350,18 @@ describe('homes capture', () => {
     expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
   });
 
+  it('quota (P3-quota): a retry of the first room with the same captureKey racing the original is a replay, not QUOTA_EXCEEDED (user lock)', async () => {
+    const u = await userWithQuota(1);
+    const b = body();
+    const results = await Promise.all([post(u, b), post(u, b)]);
+    for (const r of results) expect([200, 201]).toContain(r.status);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(results[0]!.body.room.id).toBe(results[1]!.body.room.id);
+    expect(results[0]!.body.spaceId).toBe(results[1]!.body.spaceId);
+    expect(await t.prisma.room.count({ where: { userId: u.id } })).toBe(1);
+    expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
+  });
+
   it('checks plan and consent like POST /rooms/capture', async () => {
     // user_free includes capture since the 2026-10-29 plan change (1f1c9c7b), so the entitlement case uses its own plan.
     const free = await user(null);
