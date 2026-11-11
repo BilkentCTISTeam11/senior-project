@@ -136,3 +136,15 @@ b-owner, b-wide, b-partly-furnished, a-cannot-fit, b-cannot-fit. Living rooms wi
 seat + armchair + coffee table + TV) dominate; they all pass the mandatory checks, so the automatic checks do not yet
 measure what the owner rejects. Note: a-small-bedroom placed nothing but was rated direct-use (result = input).
 Target: 85% direct-use.
+
+## Scoring rules decided by the owner (2026-11-12)
+
+1. A scene whose inventory cannot fit counts as SUCCESS when the system says so clearly (unplaced items and reasons visible,
+   no misleading layout), and is excluded from the target ratio. Applies to `a-cannot-fit` and `b-cannot-fit` (both were rated
+   unusable in the raw ratings; the raw file `AI-28-F0-ratings-owner.json` is kept unchanged). Still to verify: that the
+   proposal UI actually explains "does not fit" (a-cannot-fit currently returns BASELINE_BLOCKED, b-cannot-fit places 1 of 2).
+2. `a-small-bedroom` (nothing placed, result equals input) is re-rated as FAILURE (raw rating was direct-use).
+
+Adjusted baseline: denominator 23 scenes; direct-use 9/23 = 39%; small-fix 6; unusable 8 (+ a-small-bedroom). Target 85%:
+at least 20 of 23 direct-use. Scenes in the denominator that are currently unusable: a-owner, a-wide, a-capture-1, a-balcony,
+b-owner, b-wide, b-partly-furnished, a-small-bedroom.
