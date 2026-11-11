@@ -584,4 +584,33 @@ describe('guest list hooks (66-A)', () => {
     write({ sheet: 'catalog', replaceTarget: { kind: 'captured', id: 'g1' } });
     expect(inspecting()).toBe(false);
   });
+
+  describe('the real guest-list actions (#106)', () => {
+    it('startGuestReplace on a guest keeps the host inspect and the selection on the host; closing the catalogue returns to the list', () => {
+      state().startGuestReplace('g1');
+      expect(state().sheet).toBe('catalog');
+      expect(state().replaceTarget).toEqual({ kind: 'item', id: 'g1' });
+      expect(state().guestListReturn).toEqual({ hostId: 'c0' });
+      expect(state().selectedId).toBe('c0');
+      expect(state().inspect).toMatchObject({ itemId: 'c0', retargetedFrom: null, returnPose: RETURN });
+      state().openSheet(null);
+      expect(state().sheet).toBe('guests');
+      expect(state().guestListReturn).toBeNull();
+      expect(state().inspect).toMatchObject({ itemId: 'c0', retargetedFrom: null });
+    });
+
+    it('a sibling replace after a re-target keeps inspect, and the list return re-selects the host without exiting', () => {
+      pick('g1');
+      expect(state().inspect).toMatchObject({ itemId: 'g1', retargetedFrom: 'c0' });
+      state().startGuestReplace('g2');
+      expect(inspecting()).toBe(true);
+      state().openSheet(null);
+      expect(inspecting()).toBe(true);
+    });
+
+    it('openGuestList on the inspected host keeps inspect', () => {
+      state().openGuestList('c0');
+      expect(inspecting()).toBe(true);
+    });
+  });
 });
