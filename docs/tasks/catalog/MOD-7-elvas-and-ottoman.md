@@ -1,6 +1,6 @@
 # MOD-7 — Elvas series and free modules (ottoman / footrest)
 
-Status: rev 2 (2026-11-11, architect review applied), owner questions open (§5).
+Status: rev 3 (2026-11-11): architect review applied; owner answers in §5a; 7a-1 a5eb598a, 7a-2 89bc18a7 + 0a1f525c.
 Branch: `feature/mod-elvas-ottoman` (local, on top of `fix/mod-findings`; rebased on `origin/main` once PR #117 merges).
 Owner go: roadmap "Bagley live (MOD-5) → Elvas + ottoman → modular storage (shelves / TV units)" accepted 2026-11-11
 (relayed by Dilara).
@@ -119,6 +119,29 @@ guest on the ottoman.
 4. **Q4** Is the footrest (B07SGZNFWT) live? It is in `kanepe`; may it move to `moduler-kanepe` so it can be mapped?
    (catalogue change → catalog-v2 window)
 5. **Q5** Mixed colours are unavoidable for Elvas. Acceptable?
+
+## 5a. Owner answers (Ulaş, 2026-11-11, relayed by Dilara)
+1. **Q1** The grey 70 cm "Alkove Modular Sofa" seat **is** Elvas → module `narrow-seat`, finish `grey`.
+2. **Q2** Presets OK. New question from the owner: some series have **modules used as a coffee table between seats** —
+   will those be in the app? (No Elvas table module exists in the repo's catalogue data; the only Alkove coffee table is
+   the Hayes series. To be checked in the live catalogue. If one exists it is a joined module with LEFT/RIGHT connectors
+   and can be authored as ARMLESS with its own label and price, no engine change.)
+3. **Q3** "Modularity has nothing to do with arms", but an armed module must not sit in the middle — warn about that.
+   → Already impossible: an ARM_LEFT/ARM_RIGHT module has a connector on one side only (`defaultConnectors`), so nothing
+   can join on its arm side and it can only be an end. Open ends of an armless series: `ALLOW` (7a-1).
+4. **Q4** The footrest is live; the owner will move it to `moduler-kanepe` himself, from the details we give him (§6a).
+5. **Q5** Mixed colours are fine. In the editor the modules must **come together** (one group — already the case) and the
+   user may recolour each module freely (per-module finish — already the case: configurator tile colour, editor Kaplama).
+6. **New scope (owner):** the modular products are separate catalogue cards; they must be **shown together** (one series
+   card), and where a product has **variants** the catalogue shows them with a **variant selector**. Calling a modular
+   product into the editor brings the same product (the group). This is MOD-00 D4's "series card collapse", moved from
+   Later into scope → separate spec **MOD-8** (catalogue series card + variant selector), after 7b.
+
+## 6a. What the owner needs to move the footrest (to be filled from the live catalogue)
+- Product: "Alkove Elvas – Grand module repose-pieds …, 93 × 93 cm, Turquoise" (ABO B07SGZNFWT); live id / slug: TBD.
+- Move: category `kanepe` → `moduler-kanepe` (the Elvas system's category subtree, `modular-systems.service.ts:532`).
+- Vendor: must be the **same vendor** as the other Elvas modules (`service.ts:530`); live vendor of both: TBD.
+- Nothing else changes (price, model, variants).
 
 ## 6. Test environment
 Elvas product ids / GLB URLs come from the live public API (Cloudflare Access login in the built-in browser); GLBs are
