@@ -51,3 +51,19 @@ unusable to an owner => stop, ask for written reasons before more code. Timebox:
 Run only: new/changed single test files, the bench runner (`pnpm --filter @keyif/api bench:placement --run-id <new>` and the
 placement-bench vitest config), typecheck of touched packages. No full suites, no lint, no e2e, no sub-agents, no live model
 calls, no server restarts, do not commit. Never touch the uncommitted dictation/AiPanel files.
+
+## Amendments (2026-11-12, Opus review of D3 + owner scoring rules)
+1. The a-owner golden test uses the FEASIBLE variant (wing chair 0.7 m off the window wall); the raw golden fails validateScene.
+2. Keep the coffee-gap and rug terms soft (the owner's own layout has a 1.2 m gap and 0% rug coverage). Add a check: the feasible
+   golden must rank in the generator's top 3 for a-owner. If not, stop and report (cost disagrees with the owner's taste).
+3. Rearrange movement cost: keep the current TV wall unless no feasible candidate exists there (D3 arm2 moved the TV 5 m).
+4. Bench arms to report: (A) HEAD flag off; (B) ghost fix only (flag on, generator disabled); (C) flag on with generator. Step 1's
+   gain is credited to the generator only by C vs B.
+5. Targets on the adjusted 23-scene denominator (cannot-fit scenes excluded, a-small-bedroom = failure): baseline 9 direct-use;
+   step 1 can lift at most the 6 A-flow living scenes (a-owner, a-wide, a-capture-1, a-balcony unusable; a-narrow,
+   a-partly-furnished small-fix). GO to step 2: >= 13/23 (>= 3 of the 4 A-living unusable scenes direct-use, none of today's 9
+   direct-use worse). STOP and ask the owner for written reasons: <= 10/23 or any unexplained regression among the 9.
+   Milestones: step 2 (same group logic in FULL_ROOM) >= 17/23; step 3 (bedroom/office data) >= 20/23.
+6. 'Does not fit' claims (web / step 3, not this step): count only when a cheap geometric argument shows the inventory cannot fit
+   (total footprint + clearances > free area); NO_FIT where a feasible layout is known = failure; every unplaced item needs a
+   reason code and the user must see a clear message; a-cannot-fit must explain instead of BASELINE_BLOCKED.
