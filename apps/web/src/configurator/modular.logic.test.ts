@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chainOrder } from '@keyif/scene-engine';
+import { chainOrder, modularMappingKey } from '@keyif/scene-engine';
 import { COMPOSE_PARAM_MAX, encodeComposeDraft } from '@keyif/scene-schema';
 import { mappingRow, payload, SYSTEM_ID, view } from './modular.fixtures';
 import {
@@ -8,6 +8,7 @@ import {
   chainEnds,
   composeParamOf,
   counterIds,
+  noticeableSkips,
   dimensionsOf,
   draftIssues,
   initialDraft,
@@ -155,5 +156,26 @@ describe('compose round-trip and rebuild', () => {
     const d = data();
     expect(placeProductId(draftOf(d), d)).toBe('p-laf-loveseat-dove');
     expect(mappingRow('a', 'b').product.id).toBe('p-a-b');
+  });
+});
+
+describe('noticeableSkips (MOD-7 7a-2: "N modülde yok")', () => {
+  // Elvas-like: `seat` exists in beige and polka, `chaise` only in lime.
+  const data = {
+    rev: { finishes: [{ key: 'beige' }, { key: 'polka' }, { key: 'lime' }] },
+    mapping: new Map([
+      [modularMappingKey('seat', 'beige'), {}],
+      [modularMappingKey('seat', 'polka'), {}],
+      [modularMappingKey('chaise', 'lime'), {}],
+    ]),
+  } as unknown as Parameters<typeof noticeableSkips>[2];
+  const comp = { modules: [{ itemId: 's1', moduleKey: 'seat' }, { itemId: 'c1', moduleKey: 'chaise' }] } as unknown as Parameters<typeof noticeableSkips>[0];
+
+  it('does not count a module that exists in one finish only', () => {
+    expect(noticeableSkips(comp, ['c1'], data)).toBe(0);
+  });
+
+  it('counts a module that has other finishes but not this one, and ignores unknown ids', () => {
+    expect(noticeableSkips(comp, ['s1', 'c1', 'gone'], data)).toBe(1);
   });
 });

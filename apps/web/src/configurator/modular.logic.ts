@@ -206,6 +206,18 @@ export function candidatesAt(comp: Comp, data: ConfiguratorData, atItemId: strin
  * The first draft: with `from` (a product id) the first preset containing a module that product maps to, in the finish it
  * is mapped in; otherwise the first preset that builds in the first finish. Null when no preset builds.
  */
+/**
+ * MOD-7 7a-2: the skipped modules of a group-finish swap that are worth a "N modülde yok" notice. A module that is mapped
+ * in exactly one finish could never follow any group finish (Elvas: one colour per module type), so it is not counted.
+ */
+export function noticeableSkips(comp: Comp, skipped: readonly string[], data: Pick<ConfiguratorData, 'rev' | 'mapping'>): number {
+  const finishesOf = (moduleKey: string) => data.rev.finishes.filter((f) => data.mapping.has(modularMappingKey(moduleKey, f.key))).length;
+  return skipped.filter((itemId) => {
+    const module = comp.modules.find((m) => m.itemId === itemId);
+    return module !== undefined && finishesOf(module.moduleKey) > 1;
+  }).length;
+}
+
 export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null): Comp | null {
   const hit = from ? [...data.targets.values()].find((row) => row.product.id === from) : undefined;
   const finishes = [...new Set([...(hit ? [hit.finishKey] : []), ...data.rev.finishes.map((f) => f.key)])];

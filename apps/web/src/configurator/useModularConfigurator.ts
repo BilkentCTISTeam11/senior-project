@@ -10,7 +10,7 @@ import {
 import { useState } from 'react';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { counterIds, initialDraft, type ConfiguratorData } from './modular.logic';
+import { counterIds, initialDraft, noticeableSkips, type ConfiguratorData } from './modular.logic';
 
 export const HISTORY_DEPTH = 30;
 
@@ -116,7 +116,8 @@ export function createModularConfiguratorStore(data: ConfiguratorData, init: Con
       setGroupFinish: (finishKey) => {
         const result = swapFinish(get().draft, finishKey, data.mapping);
         if (!result.ok) return refuse(result.reason);
-        apply(result.comp, result.skipped.length ? { notice: { kind: 'partial', count: result.skipped.length } } : {});
+        const count = noticeableSkips(result.comp, result.skipped, data);
+        apply(result.comp, count ? { notice: { kind: 'partial', count } } : {});
       },
       setModuleFinish: (itemId, finishKey) => {
         const result = setModuleFinish(get().draft, itemId, finishKey, data.mapping);
