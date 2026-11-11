@@ -47,7 +47,7 @@ def home_token(code):
     return path.read_text().strip()
 
 
-def make_handler(gw_token, ports, port):
+def make_handler(gw_token, ports, port, fixed_home=None):
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
     class Handler(BaseHTTPRequestHandler):
@@ -90,6 +90,8 @@ def make_handler(gw_token, ports, port):
             return c is not None and secrets.compare_digest(c.value, gw_token)
 
         def current_home(self):
+            if fixed_home is not None:
+                return fixed_home
             c = self.cookies().get('gw_home')
             return c.value if c is not None and c.value in ports else None
 
@@ -188,6 +190,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--inventory', required=True)
     parser.add_argument('--port', type=int, default=8900)
+    parser.add_argument('--per-home-base', type=int, default=0,
+                        help='also listen on BASE+N for every M<N> home; each port is tied to one home')
     args = parser.parse_args()
     ports = load_ports(args.inventory)
     if not ports:
@@ -204,9 +208,18 @@ def main():
         fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w') as f:
             f.write(gw_token)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(gw_token, ports, args.port))
-    print(json.dumps({'gateway': 'listening', 'port': args.port, 'homes': len(ports)}), flush=True)
-    server.serve_forever()
+    import threading
+    servers = [ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(gw_token, ports, args.port))]
+    if args.per_home_base:
+        for code in sorted(ports):
+            if code.startswith('M'):
+                p = args.per_home_base + int(code[1:])
+                servers.append(ThreadingHTTPServer(('127.0.0.1', p), make_handler(gw_token, ports, p, fixed_home=code)))
+    for extra in servers[1:]:
+        threading.Thread(target=extra.serve_forever, daemon=True).start()
+    print(json.dumps({'gateway': 'listening', 'port': args.port, 'per_home_ports': len(servers) - 1,
+                      'homes': len(ports)}), flush=True)
+    servers[0].serve_forever()
 
 
 if __name__ == '__main__':

@@ -59,3 +59,10 @@ Counts and class names only. No pixels, paths or tokens. Evidence for `DETECTOR-
 | radiator | 3 | 2 |
 
 - **Not done.** No frame was marked reviewed or exhaustive under the 85-class scope. M01 is still `finished=false` with 144 suggestions pending.
+
+## 2026-11-11: M01 completed (pilot of the per-object method)
+
+- 36 split-parent objects viewed in 3 contact sheets. Relabelled: 1 cabinet to nightstand, 2 tables to side_table (3 + 12 boxes). Everything uncertain stayed in its parent class.
+- 144 suggestions: 110 duplicated an existing box and were dropped, 34 had no overlap. Of those, 12 boxes (1 object, a tall vase with branches) were accepted. Planters, a vent grille, a sofa tray, shadows and blurry blobs were rejected.
+- The M01 frame whose scope I had cleared was recertified with the rest. Final server state: 59 frames reviewed, 59 with the 85-class scope, 0 suggestions, `finished=true`, revision 3305.
+- **The 85-class scope for M01 rests on object-level review plus triage, not on a full per-frame look.** Teacher recall on unlabelled new-class objects is unmeasured and will be sampled.
