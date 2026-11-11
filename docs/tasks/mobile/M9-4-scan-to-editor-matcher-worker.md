@@ -457,4 +457,6 @@ NIT:
 - **Q3 surface items on the server:** (a) yes for test accounts: room-local positions (no photos) stored with the room.
 - **Q4 auto-apply on a fresh empty design:** (a) yes, with a single "Geri al"; still only after the owner approves the thresholds
   (`ROOM_MATCH_AUTO_PUBLIC` stays off for others).
-- **Q5 glass type options, Q6 radiator question:** not asked yet.
+- **Q5 glass type options:** (a) the six options as listed are enough (Düz ısıcam / Buzlu / Cam balkon katlanır / Cam balkon sürme / Giyotin / Bilmiyorum).
+- **Q6 radiator question:** (c) do not ask; wait for the detector fix (radiators come from the detector/RoomPlan once reliable).
+- **Salon truth (Q1) note:** the video inventory covers what the video shows (it missed ceilings, the upper floor): the owner's own counts win where they differ (2 chandeliers, 16 recessed spots in the salon + 8 in the kitchen, 15 plants).
