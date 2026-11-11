@@ -232,7 +232,7 @@ it('R1: a stair parameter change re-renders the stair only when draft.rev change
   expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1); // R3: the rooms stay memoised on updatedAt
 });
 
-it('P3-3f: a draft stair that moves the stair hall\'s inferred opening cuts the hall again on the next revision, one that does not leaves the rooms memoised', async () => {
+it('E22c: a draft stair never gives the stair hall an invented opening, moved or not; a revision that changes nothing keeps the rooms memoised', async () => {
   const connection = (origin: number[], riserCount = 14) => ({ id: 'c1', kind: 'STAIR', spaceAId: 's-hall', spaceBId: 's-up', openingAId: null, openingBId: null, stale: false, params: { ...params, origin, riserCount } });
   const hall = space('s-hall', 'l1', { kind: 'STAIR_HALL', roomType: null, room: { ...space('s-hall', 'l1').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } });
   const up = space('s-up', 'l2', { room: { ...space('s-up', 'l2').room, floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] } });
@@ -247,19 +247,11 @@ it('P3-3f: a draft stair that moves the stair hall\'s inferred opening cuts the 
   root = createRoot(element);
   await draftRender(draft(connection([1, 1])), { draft: { rev: 0 } });
   expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1);
-  const first = inferred();
-  expect(first).toHaveLength(1);
-  // Same revision, other stair: nothing is re-read.
+  expect(inferred()).toEqual([]);
   await draftRender(draft(connection([1, 2])), { draft: { rev: 0 } });
   expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(1);
-  // The next revision with the stair moved along the wall: the opening moves, so the hall is cut again.
-  await draftRender(draft(connection([1, 2])), { draft: { rev: 1 } });
-  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(2);
-  expect(inferred()).toHaveLength(1);
-  expect(inferred()[0]!.u0).not.toBeCloseTo(first[0]!.u0, 3);
-  // A revision that leaves the opening where it is (a longer run: the top edge moves along x, the arrival on the wall stays) keeps the memoised rooms.
-  await draftRender(draft(connection([1, 2], 15)), { draft: { rev: 2 } });
-  expect(engine.homeDollhouseRooms).toHaveBeenCalledTimes(2);
+  await draftRender(draft(connection([1, 2], 15)), { draft: { rev: 1 } });
+  expect(inferred()).toEqual([]);
 });
 
 it('R2: parameter edits (rev bumps) leave the camera alone; a different focus or a level change re-frames', async () => {
@@ -675,4 +667,22 @@ describe('drag the stair in 3B', () => {
     expect(other).not.toHaveBeenCalled();
     expect(ctl.api!.enabled).not.toBe(false);
   });
+});
+
+it('E22b: every visible room is cut low with a cap on its walls (all-level and single-level modes), and the camera hides no wall', async () => {
+  const caps = () => [...element.querySelectorAll('mesh[name^="wall-cap-"]')].map((m) => m.getAttribute('name'));
+  await render(home(), 'l2');
+  expect(caps()).toEqual(['wall-cap-s-a', 'wall-cap-s-b', 'wall-cap-s-c']);
+  // Orbiting to any side leaves every wall group in place (no camera-angle disappearance in the low-wall view).
+  const before = element.querySelectorAll('group[name^="wall-"]').length;
+  gl.camera.position.set(-20, 5, -20);
+  await act(async () => { (ctl.props.onChange as () => void)?.(); });
+  expect(element.querySelectorAll('group[name^="wall-"]').length).toBe(before);
+  act(() => root!.unmount());
+  element.remove();
+  element = document.createElement('div');
+  document.body.appendChild(element);
+  root = createRoot(element);
+  await act(async () => { root!.render(<HomeDollhouse home={home()} levelId="l2" levelMode="only" selectedSpaceId={null} onSelect={vi.fn()} />); });
+  expect(caps()).toEqual(['wall-cap-s-c']);
 });

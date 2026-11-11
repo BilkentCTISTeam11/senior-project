@@ -27,7 +27,7 @@ function wrapper({ children }: { children: ReactNode }) {
 const square = [[0, 0], [6, 0], [6, 6], [0, 6]];
 const space = (id: string, levelId: string) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true },
+  room: { id: `r-${id}`, name: id, invalid: false, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true },
 });
 const uParams = { version: 1, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
 const homeWith = (params: unknown) => ({

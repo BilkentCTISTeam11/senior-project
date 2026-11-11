@@ -55,7 +55,7 @@ const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const square = (n = 6) => [[0, 0], [n, 0], [n, n], [0, n]];
 const space = (id: string, levelId: string, extra: Record<string, unknown> = {}, poly = square()) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name: id, invalid: false, ceilingHeight: 2.6, floorPolygon: poly, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
+  room: { id: `r-${id}`, name: id, invalid: false, floorPolygon: poly, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
 });
 const uParams = { version: 1, type: 'U', origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27, turn: 'LEFT', flightSplit: 8, landingDepth: 0.9, flightGap: 0.3 };
 const stairRow = (id: string, a: string, b: string, params: unknown = uParams) => ({ id, kind: 'STAIR', openingAId: null, openingBId: null, params, source: 'USER', spaceAId: a, spaceBId: b, stale: false });

@@ -1,4 +1,5 @@
 import {
+  apertureRectanglesOverlap,
   distancePointToSegment,
   ensureCounterClockwise,
   footprintInsidePolygon,
@@ -44,6 +45,9 @@ type OpeningType = DroppedOpening['type'];
 export interface InteriorCandidate {
   /** Where its drop item goes in the `OPENINGS_DROPPED` list (keeps the scan order). */
   slot: number;
+  sourceIndex?: number;
+  /** The scanned bottom lay below the floor and was lifted to it (counted as `SILLS_CLAMPED` when the opening is kept). */
+  sillClamped?: boolean;
   type: OpeningType;
   width: number;
   height: number;
@@ -85,6 +89,7 @@ export interface InteriorWallsInput {
 export interface InteriorWallsResult {
   structures: StructureInput[];
   structureOpenings: StructureOpeningInput[];
+  structureOpeningSources: number[][];
   /** One drop per candidate that was not kept, by its `slot`. */
   drops: Map<number, DroppedOpening>;
   /** Openings merged or shortened by the per-host sweep (`OPENINGS_MERGED`). */
@@ -284,6 +289,7 @@ export function trimOf(dir: Vec2, end: TrimEnd, depth: number): { extra: number;
 interface PlacedOpening {
   candidate: InteriorCandidate;
   opening: StructureOpeningInput;
+  sourceIndices?: number[];
 }
 interface Host {
   key: string;
@@ -806,9 +812,9 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
   // §4.5 short walls, §4.6 placement.
   const place = (host: Host, candidate: InteriorCandidate, at: number, width: number): PlacedOpening => {
     const rawSill = candidate.centreY - candidate.height / 2;
-    const sillHeight = candidate.type === 'WINDOW' ? clamp(rawSill, 0, 3) : 0;
+    const sillHeight = Math.abs(rawSill) <= 0.01 ? 0 : rawSill;
     // Counted at the end, for kept openings only (`SILLS_CLAMPED`).
-    if (candidate.type === 'WINDOW' && sillHeight !== rawSill) sillClamped.add(candidate);
+    if (candidate.sillClamped) sillClamped.add(candidate);
     const confidence = candidate.confidence && OpeningCaptureConfidenceSchema.safeParse(candidate.confidence).success ? candidate.confidence : undefined;
     return { candidate, opening: {
       structureId: host.key, type: candidate.type, width, height: Math.min(candidate.height, ceilingHeight - sillHeight), sillHeight,
@@ -840,10 +846,10 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
 
   // §4.6 per-host sweep and the size floor; re-run after a junction shift (§4.7).
   const sweep = (host: Host) => {
-    const pairs = host.placed.map(({ candidate, opening }) => ({
+    const pairs = host.placed.map(({ candidate, opening, sourceIndices }) => ({
       candidate,
       opening: { type: opening.type, width: opening.width, height: opening.height, sillHeight: opening.sillHeight ?? 0, offset: opening.offset, wallIndex: 0, swing: 'NONE' as const },
-      meta: opening.captureConfidence ? { confidence: opening.captureConfidence } : {},
+      meta: { ...((sourceIndices ?? (candidate.sourceIndex === undefined ? [] : [candidate.sourceIndex])).length ? { sourceIndices: sourceIndices ?? [candidate.sourceIndex!] } : {}), ...(opening.captureConfidence ? { confidence: opening.captureConfidence } : {}) },
     }));
     const resolved = resolveOpeningOverlaps(pairs, [{ index: 0 }]);
     merged += resolved.merged;
@@ -852,7 +858,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
       if (opening.width < MIN_SIZE - EPS || opening.height < MIN_SIZE - EPS) { drop(candidate, 'FIT'); return []; }
       const height = Math.min(opening.height, ceilingHeight - opening.sillHeight);
       if (height < MIN_SIZE - EPS) { drop(candidate, 'FIT'); return []; }
-      return [{ candidate, opening: {
+      return [{ candidate, sourceIndices: meta.sourceIndices, opening: {
         structureId: host.key, type: opening.type, width: opening.width, height, sillHeight: opening.sillHeight, offset: opening.offset, swing: 'NONE' as const,
         ...(meta.confidence ? { captureConfidence: meta.confidence } : {}),
       } }];
@@ -913,7 +919,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const issuesNow = () => validateStructureOpenings({
       ceilingHeight, structures: entries.map((entry) => entry.structure),
       structureOpenings: entries.flatMap((entry) => entry.host.placed.map(({ opening }, i) => withDefaults({ ...opening, structureId: entry.structure.id }, `${entry.structure.id}-${i}`))),
-    });
+    }).filter((issue) => issue.code !== 'STRUCTURE_OPENING_OVERLAP');
     const shifted = new Set<InteriorCandidate>();
     let rejected = false;
     for (let round = 0, issues = issuesNow(); round < 6 && issues.length && !rejected; round++, issues = issuesNow()) {
@@ -921,6 +927,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
       for (const entry of entries) {
         const structuresNow = entries.map((other) => other.structure);
         let moved = false;
+        const overlapsIn = (list: PlacedOpening[]) => list.reduce((count, a, i) => count + list.slice(i + 1).filter((b) => apertureRectanglesOverlap(a.opening, b.opening)).length, 0);
+        const overlapsBefore = overlapsIn(entry.host.placed);
         entry.host.placed = entry.host.placed.filter((placed, i) => {
           const code = failing.get(`${entry.structure.id}-${i}`);
           if (!code) return true;
@@ -938,7 +946,11 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
           failedWith.set(placed.candidate, issueOf(code));
           return false;
         });
-        if (moved) sweep(entry.host);
+        if (moved) {
+          sweep(entry.host);
+          // A shift never creates a conflict between scanned openings of different types: the candidate host is not kept.
+          if (overlapsIn(entry.host.placed) > overlapsBefore) rejected = true;
+        }
       }
     }
     // A later host may not cost an accepted host an opening (a shift re-swept into a cover or under the size floor); a
@@ -968,7 +980,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const structures = [...accepted, ...plainAccepted].map((entry) => entry.structure).concat(structure);
     const issue = validateStructures({ floorPolygon: polygon, ceilingHeight, raisedAreas: [], ceilingAreas: [], openings: outer, structures })
       .some((candidate) => candidate.structureId === structure.id);
-    if (issue || validateStructureOpenings({ ceilingHeight, structures, structureOpenings: hostOpenings() }).length) {
+    if (issue || validateStructureOpenings({ ceilingHeight, structures, structureOpenings: hostOpenings() }).some((entry) => entry.code !== 'STRUCTURE_OPENING_OVERLAP')) {
       if (host.thickeners.size) thinned.push(...host.thickeners);
       else refused.push([...host.sources]);
       return;
@@ -987,15 +999,18 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
   const kept = [...accepted.filter(({ host }) => host.placed.length), ...plainAccepted];
   const structures: StructureInput[] = [];
   const structureOpenings: StructureOpeningInput[] = [];
+  const structureOpeningSources: number[][] = [];
   kept.forEach(({ host, structure }, k) => {
     const id = `w-${k}`;
     structures.push({ ...structure, id });
-    for (const { opening } of [...host.placed].sort((a, b) => a.opening.offset - b.opening.offset))
+    for (const { opening, candidate, sourceIndices } of [...host.placed].sort((a, b) => a.opening.offset - b.opening.offset)) {
       structureOpenings.push({ ...opening, id: `so-${structureOpenings.length}`, structureId: id });
+      structureOpeningSources.push(sourceIndices ?? (candidate.sourceIndex === undefined ? [] : [candidate.sourceIndex]));
+    }
   });
   const sillsClamped = kept.reduce((count, { host }) => count + host.placed.filter(({ candidate }) => sillClamped.has(candidate)).length, 0);
   return {
-    result: { structures, structureOpenings, drops, merged, sillsClamped },
+    result: { structures, structureOpenings, structureOpeningSources, drops, merged, sillsClamped },
     kept: new Set(kept.flatMap(({ host }) => host.placed.map(({ candidate }) => candidate.slot))),
     links, openPlan, refused, discarded, thinned, thickeners,
   };

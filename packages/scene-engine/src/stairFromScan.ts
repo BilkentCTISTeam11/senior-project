@@ -6,7 +6,6 @@ import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
 import { stairLayout } from './stairs';
-import { shrinkStairToFit } from './stairShrinkToFit';
 
 /**
  * P3-6l: a stair suggested from the RoomPlan `structure.stairs` boxes of the lower room (pure, room frame, metres).
@@ -363,10 +362,8 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   // the per-flight evidence (`choice` null) is tried first and wins ties.
   const commonReasons = reasons;
   const commonCap = cap;
-  // `shrink` false: a reading that does not fit is NOT shrunk here and is flagged `shrinkable` (the shrink is the costly part, so
-  // only the best-ranked of those are read again with `shrink` true, below).
-  type Reading = { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence; shrinkable?: boolean; /** The params before any shrink (JSON): readings with the same key are the same stair. */ key?: string };
-  const reading = (choice: readonly (0 | 1)[] | null, shrink: boolean): Reading => {
+  type Reading = { result: StairScanResult; coverage: number; mismatch: number; gatedCap?: StairScanConfidence; rankingCap?: StairScanConfidence };
+  const reading = (choice: readonly (0 | 1)[] | null): Reading => {
   const reasons: StairScanReason[] = [...commonReasons];
   let cap: StairScanConfidence = commonCap;
   const lower = (c: StairScanConfidence) => {
@@ -587,7 +584,7 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   if (params.landing !== undefined || params.well !== undefined || params.railings !== undefined) params = { ...params, version: 2 };
 
   // 8. Placement checks: the boxes' union covered by the footprint, the footprint inside the hall. A stair that does not fit but is
-  // nearly inside at its best placement is shrunk (a little narrower, shorter treads, split / winders moved) and judged again.
+  // Assess the reading without changing its dimensions to fit the hall.
   const parsed = StairParamsSchema.safeParse(params);
   if (!parsed.success) return fail(n, { code: 'LAYOUT_UNRECOGNISED', value: n });
   params = parsed.data;
@@ -625,22 +622,8 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     }
     return { degenerate: false, coverage: share, outside };
   };
-  let a = assess(params);
-  const shrinkable = !a.degenerate && a.outside !== null;
-  if (shrink && !a.degenerate && a.outside !== null) {
-    const shrunk = shrinkStairToFit(params, input.hallPolygon, 0, rise);
-    if (shrunk) {
-      const after = assess(shrunk.params);
-      if (!after.degenerate && after.outside === null) {
-        params = shrunk.params;
-        a = after;
-        if (shrunk.widthReduced) reasons.push({ code: 'WIDTH_REDUCED', value: mm(params.width) });
-        if (shrunk.treadReduced) reasons.push({ code: 'TREAD_REDUCED', value: mm(params.treadDepth) });
-        if (!shrunk.widthReduced && !shrunk.treadReduced) reasons.push({ code: 'LAYOUT_ADJUSTED' });
-        lower('medium');
-      }
-    }
-  }
+  const a = assess(params);
+  let rankingCap: StairScanConfidence = cap;
   if (a.degenerate) {
     reasons.push({ code: 'LAYOUT_UNRECOGNISED', value: n });
     lower('low');
@@ -655,41 +638,29 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
         lower(a.coverage < 0.4 ? 'low' : 'medium');
       }
     }
+    rankingCap = cap;
     if (a.outside !== null) {
       reasons.push({ code: 'OUTSIDE_HALL', value: Math.round(a.outside * 100) / 100 });
       lower(a.outside >= STAIR_SCAN_MIN_INSIDE ? 'medium' : 'low');
     }
   }
-  // 9. Usability gate on the final (shrunk) suggestion: an unbuildable-looking reading is not offered, the next-ranked one may be.
+  // 9. Usability gate on the suggestion: an unbuildable-looking reading is not offered, the next-ranked one may be.
   const tooShort = params.treadDepth < STAIR_SCAN_MIN_TREAD - 1e-9;
   const tooWide = params.width > STAIR_SCAN_MAX_WIDTH + 1e-9 && !ends.every((i) => runs[i]!.across >= STAIR_SCAN_MAX_WIDTH - 1e-9);
   if (tooShort || tooWide) {
     reasons.push(tooShort ? { code: 'TREAD_TOO_SHORT', value: mm(params.treadDepth) } : { code: 'WIDTH_IMPLAUSIBLE', value: mm(params.width) });
     // `gatedCap`: what the reading would have been without the gate; the best refused reading is the one that fits best (it explains).
-    return { result: { params: null, confidence: 'low', reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, gatedCap: cap, shrinkable: !shrink && shrinkable, key: JSON.stringify(params) };
+    return { result: { params: null, confidence: 'low', reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, gatedCap: rankingCap, rankingCap };
   }
-  return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, shrinkable: !shrink && shrinkable, key: JSON.stringify(params) };
+  return { result: { params, confidence: cap, reasons, riseMismatch, flights: n }, coverage, mismatch: goingError, rankingCap };
   };
 
   const choices: (readonly (0 | 1)[] | null)[] = [null];
   if (n <= 3) for (let mask = 0; mask < 1 << n; mask++) choices.push(Array.from({ length: n }, (_, i) => ((mask >> i) & 1) as 0 | 1));
   // A reading with params ranks by confidence; one refused by the usability gate ranks below all of them (by what it would have been).
-  const score = (r: Reading) => (r.result.params ? rank[r.result.confidence] : r.gatedCap ? -0.9 + rank[r.gatedCap] * 0.1 : -1);
+  const score = (r: Reading) => (r.result.params ? rank[r.rankingCap ?? r.result.confidence] : r.gatedCap ? -0.9 + rank[r.gatedCap] * 0.1 : -1);
   const better = (r: Reading, cur: Reading) => (score(r) !== score(cur) ? score(r) > score(cur) : Math.abs(r.mismatch - cur.mismatch) > 1e-6 ? r.mismatch < cur.mismatch : r.coverage > cur.coverage + 1e-6);
-  // Every reading without the shrink first; then only the best-ranked readings that do not fit (at most `STAIR_SCAN_MAX_SHRUNK_READINGS`
-  // different stairs) are read again with it, and the winner is picked among all of them. The shrink itself only goes on when the
-  // reading's best placement is at least `STAIR_SHRINK_MIN_SHARE` (85 %) inside the hall (a reading standing 35 % inside where the
-  // boxes are can still be 90 % inside once moved, so the share at the scanned placement is not a usable filter); its costly part
-  // is that check, so limiting the readings that reach it is what saves the time.
-  const readings: Reading[] = choices.map((choice) => reading(choice, false));
-  // Readings with the same pre-shrink params are one stair (the per-flight reading is often the same as one of the mask readings):
-  // the cap counts stairs, and every twin of a chosen stair is read again (the shrink is cached, so a twin costs nothing).
-  const ranked = readings.map((r, i) => ({ r, i })).filter(({ r }) => r.shrinkable)
-    .sort((x, y) => (better(x.r, y.r) ? -1 : better(y.r, x.r) ? 1 : x.i - y.i));
-  const chosen = new Set<string | undefined>();
-  for (const { r } of ranked) if (chosen.size < STAIR_SCAN_MAX_SHRUNK_READINGS) chosen.add(r.key);
-  const toShrink = ranked.filter(({ r }) => chosen.has(r.key));
-  for (const { i } of toShrink) readings[i] = reading(choices[i]!, true);
+  const readings: Reading[] = choices.map((choice) => reading(choice));
   let best: Reading | null = null;
   for (const r of readings) if (!best || better(r, best)) best = r;
   return best!.result;

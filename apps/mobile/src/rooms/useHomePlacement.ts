@@ -537,6 +537,8 @@ export function useHomePlacement(home: HomeDetail | undefined, viewAngle: number
         if (kind === 'changed') await handleChanged(b, draftNow);
         else if (kind === 'stairOverlap') toast.show(t('homes.placement.stairOverlap'));
         else if (kind === 'stairParams') toast.show(t('homes.placement.stairParams'));
+        else if (kind === 'stairSolid') toast.show(t('homes.placement.stairSolid'));
+        else if (kind === 'stairSolidUnresolved') toast.show(t('homes.placement.stairSolidUnresolved'));
         else if (kind === 'gone') {
           await queryClient.invalidateQueries({ queryKey: homeKey(b.id) });
           toast.show(t('homes.placement.gone'));

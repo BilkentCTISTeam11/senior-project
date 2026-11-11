@@ -380,13 +380,10 @@ it('P3-3f: rooms further apart than 0.30 m get no body', async () => {
   expect(el.querySelector('[data-testid="home-plan-shared-wall"]')).toBeNull();
 });
 
-it('P3-3f: a tall stair hall gets its inferred opening dashed on the stair\'s upper level only', async () => {
+it('E22c: a stair never draws or creates a wall aperture, whatever level the plan shows', async () => {
   const tall = { ...home([stair()]), spaces: [{ ...space('a', 'l0'), room: { ...space('a', 'l0').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } }, { ...space('b', 'l1'), room: { ...space('b', 'l1').room, floorPolygon: [[0, 0], [6, 0], [6, 3], [0, 3]] } }] } as unknown as HomeDetail;
   await render(tall, 'l1');
-  const open = el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')!;
-  expect(open).not.toBeNull();
-  expect(open.querySelectorAll('line')).toHaveLength(2);
-  expect(open.querySelectorAll('line')[1]!.getAttribute('stroke-dasharray')).not.toBeNull();
+  expect(el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')).toBeNull();
   act(() => root?.unmount()); el.remove();
   await render(tall, 'l0');
   expect(el.querySelector('[data-testid="home-plan-inferred-opening-c1"]')).toBeNull();

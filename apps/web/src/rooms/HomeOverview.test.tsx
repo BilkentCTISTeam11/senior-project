@@ -20,7 +20,7 @@ const ctl = vi.hoisted(() => ({
 // A stair with a stairwell guard: `meshUpper` (the engine's split) is the stair mesh again, when a test asks for it.
 const stairs = vi.hoisted(() => ({ withUpper: false }));
 // What the view hands the engine: the rooms it draws (after the stairs) and every bake of the levels with its options and result.
-const seen = vi.hoisted(() => ({ rooms: [] as unknown[], baked: [] as { args: unknown[]; result: unknown }[] }));
+const seen = vi.hoisted(() => ({ options: [] as unknown[], rooms: [] as unknown[], baked: [] as { args: unknown[]; result: unknown }[] }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return {
@@ -28,6 +28,7 @@ vi.mock('@keyif/scene-engine', async (importOriginal) => {
     homeDollhouseStairs: (...a: Parameters<typeof actual.homeDollhouseStairs>) => {
       const d = actual.homeDollhouseStairs(...a);
       seen.rooms.push(d.rooms);
+      seen.options.push(a[2]);
       return stairs.withUpper ? { ...d, stairs: d.stairs.map((x) => ({ ...x, meshUpper: x.mesh })) } : d;
     },
     bakeHomeLevels: (...a: Parameters<typeof actual.bakeHomeLevels>) => {
@@ -100,6 +101,7 @@ beforeEach(() => {
   gl.camera = new PerspectiveCamera();
   onStateChange.mockClear();
   seen.rooms.length = 0;
+  seen.options.length = 0;
   seen.baked.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -453,6 +455,28 @@ it('lays a solid cap on the cut walls of the chosen level\'s rooms only (level a
   expect(names('wall-cap-')).toEqual(['wall-cap-s-c']);
 });
 
+it('E22b: a lower storey\'s wall that the chosen floor\'s band passes through gets its own cap; a wall under the floor does not; none outside or on the chosen level', async () => {
+  const tallRoom = (h: number) => ({ ...space('s-a', 'l1').room, ceilingHeight: h });
+  const tall = home([space('s-a', 'l1', { room: tallRoom(5) }), space('s-c', 'l2')]); // a 5 m hall under a floor 3 m up: its wall reaches into the band
+  const low = home([space('s-a', 'l1'), space('s-c', 'l2')]); // 2.6 m rooms end under the upper floor
+  const ctxNames = () => names('context-cap-');
+  await render({ stage: 'level', levelId: 'l2', spaceId: null }, tall);
+  expect(ctxNames()).toEqual(['context-cap-s-a']);
+  expect((element.querySelector('mesh[name="context-cap-s-a"]') as unknown as { visible: boolean }).visible).toBe(true);
+  act(() => root?.unmount());
+  element.remove();
+  await render({ stage: 'level', levelId: 'l2', spaceId: null }, low);
+  expect(ctxNames()).toEqual([]);
+  act(() => root?.unmount());
+  element.remove();
+  await render({ stage: 'level', levelId: 'l1', spaceId: null }, tall); // the tall room is the chosen one: its own cap, no context cap
+  expect(ctxNames()).toEqual([]);
+  act(() => root?.unmount());
+  element.remove();
+  await render(OUT, tall);
+  expect(ctxNames()).toEqual([]);
+});
+
 it('the cap is lifted to the cut: its y follows the stage\'s wall cut in the room\'s frame (none where the cut is not applied)', () => {
   const t = targetOf(LEVEL1);
   const a = homeDollhouseRooms(home()).rooms.find((r) => r.spaceId === 's-a')!;
@@ -511,16 +535,16 @@ it('the stair\'s upper part (the stairwell guard) is drawn only while its level 
   }
 });
 
-it('the room stage labels only the focused room; the level stage keeps every label', async () => {
+it('the room stage removes centered labels; the level stage keeps every label', async () => {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
   const visibility = () => Object.fromEntries([...element.querySelectorAll<HTMLElement>('[data-testid="overview-label"]')].map((l) => [l.getAttribute('data-space-id'), l.style.visibility]));
   await render(LEVEL1);
   await rerender(LEVEL1); // the labels are placed from the settled camera
   expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'visible' });
   await rerender(ROOM_A);
-  expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'hidden' });
+  expect(visibility()).toEqual({});
   await rerender({ stage: 'room', levelId: 'l1', spaceId: 's-b' });
-  expect(visibility()).toEqual({ 's-a': 'hidden', 's-b': 'visible' });
+  expect(visibility()).toEqual({});
   await rerender(LEVEL1);
   expect(visibility()).toEqual({ 's-a': 'visible', 's-b': 'visible' });
 });
@@ -718,7 +742,7 @@ it('P3-3f: a shared body is cut at the taller of its two rooms\' cuts (the talle
   expect(bodyCutY(undefined, undefined)).toBeUndefined();
 });
 
-it('P3-3f: a stair draft (new connections, same saved version) draws the hall with the new inferred opening, not the stale one', async () => {
+it('a stair draft does not invent a wall opening', async () => {
   const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 };
   const connection = { id: 'c1', kind: 'STAIR', spaceAId: 's-hall', spaceBId: 's-up', openingAId: null, openingBId: null, stale: false, params };
   const hall = { ...space('s-hall', 'l1', { kind: 'STAIR_HALL', roomType: null }), room: { ...space('s-hall', 'l1').room, floorPolygon: [[0, 0], [4.6, 0], [4.6, 3], [0, 3]], ceilingHeight: 5 } };
@@ -729,7 +753,182 @@ it('P3-3f: a stair draft (new connections, same saved version) draws the hall wi
   await render(LEVEL1, saved);
   expect(inferredOf(lastDrawn())).toEqual([]);
   await rerender(LEVEL1, draft);
-  expect(inferredOf(lastDrawn())).toHaveLength(1);
+  expect(inferredOf(lastDrawn())).toEqual([]);
   await rerender(LEVEL1, saved);
   expect(inferredOf(lastDrawn())).toEqual([]);
+});
+
+it('previews the named exterior level from walls, caps and keyboard focus, and clears it', async () => {
+  await render(OUT);
+  const move = async (selector: string) => act(async () => { element.querySelector(selector)!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
+  await move('mesh[name="level-walls-l2"]');
+  expect(element.querySelector('[data-testid="overview-preview"]')?.textContent).toBe('First');
+  expect(element.querySelector('[data-testid="overview-level-l2"]')?.getAttribute('data-preview')).toBe('true');
+  await move('mesh[name="level-cap-l1"]');
+  expect(element.querySelector('[data-testid="overview-preview"]')?.textContent).toBe('Ground');
+  const button = element.querySelector<HTMLButtonElement>('[data-testid="overview-level-l2"]')!;
+  await act(async () => { button.focus(); });
+  expect(element.querySelector('[data-testid="overview-preview"]')?.textContent).toBe('First');
+  await act(async () => { button.blur(); });
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await move('mesh[name="level-walls-l1"]');
+  await rerender(LEVEL1);
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+});
+
+it('composes exterior preview with dim and restores the material look', () => {
+  const material = new MeshStandardMaterial({ color: '#dcdad5' });
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const base = { dim: 0.25, alpha: 1, planes: null, order: 0, closing: 1 };
+  look(mesh, base);
+  const color = material.color.clone(), emissive = material.emissive.clone();
+  look(mesh, { ...base, preview: true });
+  expect(material.color.equals(color)).toBe(true);
+  expect(material.emissive.equals(emissive)).toBe(false);
+  look(mesh, base);
+  expect(material.color.equals(color)).toBe(true);
+  expect(material.emissive.equals(emissive)).toBe(true);
+  mesh.geometry.dispose(); material.dispose();
+});
+
+it('clears the preview on ground, orbit start, and replacement home', async () => {
+  await render(OUT);
+  const move = async (selector: string) => act(async () => { element.querySelector(selector)!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
+  await move('mesh[name="level-walls-l1"]');
+  await move('mesh[name="home-ground"]');
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await move('mesh[name="level-walls-l1"]');
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await move('mesh[name="level-walls-l1"]');
+  await rerender(OUT, home());
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+});
+
+it('does not preview touch movement and still selects a level on tap', async () => {
+  await render(OUT);
+  const wall = element.querySelector('mesh[name="level-walls-l2"]')!;
+  const event = new MouseEvent('pointermove', { bubbles: true });
+  Object.defineProperty(event, 'pointerType', { value: 'touch' });
+  await act(async () => { wall.dispatchEvent(event); });
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await click('mesh[name="level-walls-l2"]');
+  expect(onStateChange).toHaveBeenCalledWith({ stage: 'level', levelId: 'l2', spaceId: null });
+});
+
+it('retains departing and arriving level rooms through an interrupted move', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  const h = home();
+  await render(LEVEL1, h);
+  await rerender({ stage: 'level', levelId: 'l2', spaceId: null }, h);
+  expect(element.querySelector('mesh[name="floor-s-a"]')).not.toBeNull();
+  expect(element.querySelector('mesh[name="floor-s-c"]')).not.toBeNull();
+  await act(async () => { vi.advanceTimersByTime(150); });
+  await rerender(LEVEL1, h);
+  expect(element.querySelector('mesh[name="floor-s-a"]')).not.toBeNull();
+  expect(element.querySelector('mesh[name="floor-s-c"]')).not.toBeNull();
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(element.querySelector('mesh[name="floor-s-a"]')).not.toBeNull();
+  expect(element.querySelector('mesh[name="floor-s-c"]')).toBeNull();
+});
+
+
+it('suppresses exterior preview for the whole orbit gesture', async () => {
+  await render(OUT);
+  const move = async () => act(async () => { element.querySelector('mesh[name="level-walls-l1"]')!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  await move();
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await act(async () => { (ctl.props.onEnd as () => void)(); });
+  await move();
+  expect(element.querySelector('[data-testid="overview-preview"]')?.textContent).toBe('Ground');
+});
+
+// -- E22b: isolated selected level, cross-sections of lower storeys, fades ----------------------------------------------------------
+
+/** True when any triangle of the mesh reaches into the y band (a wall that physically crosses the band). */
+const crossesBand = (m: { positions: ArrayLike<number>; indices: ArrayLike<number> }, lo: number, hi: number): boolean => {
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const ys = [0, 1, 2].map((k) => m.positions[m.indices[i + k]! * 3 + 1]!);
+    if (Math.min(...ys) < hi - 1e-6 && Math.max(...ys) > lo + 1e-6) return true;
+  }
+  return false;
+};
+
+it('E22b: a lower storey is clipped to its cross-section at the chosen floor: a short room vanishes, a tall hall wall stays', () => {
+  const tallHome = (hallHeight: number) => {
+    const h = home([
+      space('lo', 'l1', { x: 0 }, ), space('hall', 'l1', { x: 6 }), space('up', 'l2'),
+    ]);
+    (h.spaces.find((s) => s.id === 'hall')!.room as { ceilingHeight: number }).ceilingHeight = hallHeight;
+    return h;
+  };
+  const probe = (h: HomeDetail) => {
+    const rooms = homeDollhouseRooms(h).rooms;
+    const t = stageTarget('level', overviewHomeFrom(rooms, h.levels), 'l2');
+    const [lo, hi] = t.levels.l1!.clipBand!;
+    const baked = bakeLevels(rooms).find((b) => b.levelId === 'l1')!;
+    return { lo, hi, walls: baked.walls, slabs: baked.slabs };
+  };
+  const short = probe(tallHome(2.6));
+  expect(short.lo).toBeCloseTo(3); // the chosen floor
+  expect(short.hi).toBeCloseTo(3.65);
+  expect(crossesBand(short.walls, short.lo, short.hi)).toBe(false); // nothing of the lower storey reaches the chosen floor
+  expect(crossesBand(short.slabs, short.lo, short.hi)).toBe(false); // its floors are below the band
+  const tall = probe(tallHome(4.97)); // 4.97 m stair hall
+  expect(crossesBand(tall.walls, tall.lo, tall.hi)).toBe(true); // the hall wall physically crosses the chosen floor
+  // ...and the same low cut applies there: the clip planes keep exactly [floor, floor + 0.65] of it.
+  const planes = levelClipPlanes(new Map(), 'l1', [tall.lo, tall.hi], 0);
+  const keep = (y: number) => planes.every((p) => p.distanceToPoint(new Vector3(0, y, 0)) >= 0);
+  expect([keep(2.9), keep(3.0), keep(3.5), keep(3.7), keep(4.9)]).toEqual([false, true, true, false, false]);
+});
+
+it('E22b: outdoor slabs and closing parts follow their own fractions in look()', () => {
+  const closing = meshOf();
+  closing.mesh.userData.closing = true;
+  const outdoor = meshOf();
+  outdoor.mesh.userData.outdoor = true;
+  look(closing.root, { ...opaqueLook, closing: 0, outdoor: 1 });
+  look(outdoor.root, { ...opaqueLook, closing: 0, outdoor: 1 });
+  expect(closing.mesh.visible).toBe(false);
+  expect(outdoor.mesh.visible).toBe(true); // a balcony of the chosen storey stays while the roof shell goes
+  look(outdoor.root, { ...opaqueLook, outdoor: 0.4 });
+  expect(outdoor.material.opacity).toBeCloseTo(0.4);
+  look(outdoor.root, { ...opaqueLook, outdoor: 0 });
+  expect(outdoor.mesh.visible).toBe(false);
+});
+
+it('E22b: shell fractions mix per level and rails; a cap outside the band is not shown', async () => {
+  const { shellLookOf, mixShell, inBand } = await import('./HomeOverview');
+  const out = shellLookOf(targetOf(OUT)), level = shellLookOf(targetOf(LEVEL1));
+  expect(out).toMatchObject({ closing: 1, rails: 1, outdoor: { l1: 1, l2: 1 } });
+  expect(level).toMatchObject({ closing: 0, rails: 0, outdoor: { l1: 1, l2: 0 } });
+  expect(mixShell(out, level, 0.25)).toMatchObject({ closing: 0.75, rails: 0.75, outdoor: { l1: 1, l2: 0.75 } });
+  expect(inBand(3.3, [3, 3.65])).toBe(true);
+  expect(inBand(0.65, [3, 3.65])).toBe(false);
+  expect(inBand(0.65, undefined)).toBe(true);
+});
+
+it('E22b: the exterior preview does not resume while the orbit still coasts (damping tail), and does once the camera is still', async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  await render(OUT);
+  const move = async () => act(async () => { element.querySelector('mesh[name="level-walls-l1"]')!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })); });
+  await act(async () => { (ctl.props.onStart as () => void)(); });
+  await act(async () => { (ctl.props.onEnd as () => void)(); });
+  await act(async () => { vi.advanceTimersByTime(40); (ctl.props.onChange as () => void)(); }); // inertia still emits change
+  await move();
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await act(async () => { vi.advanceTimersByTime(40); (ctl.props.onChange as () => void)(); });
+  await move();
+  expect(element.querySelector('[data-testid="overview-preview"]')).toBeNull();
+  await act(async () => { vi.advanceTimersByTime(300); });
+  await move();
+  expect(element.querySelector('[data-testid="overview-preview"]')?.textContent).toBe('Ground');
+});
+
+it('E22b: the scene asks the engine for separated wall handrails and draws no room of another storey at the level stage', async () => {
+  await render(LEVEL1);
+  expect(seen.options.length).toBeGreaterThan(0);
+  expect(seen.options.every((o) => (o as { separateWallHandrails?: boolean } | undefined)?.separateWallHandrails === true)).toBe(true);
+  expect(element.querySelector('mesh[name="floor-s-c"]')).toBeNull(); // the upper storey's rooms are not drawn (nor pickable)
 });

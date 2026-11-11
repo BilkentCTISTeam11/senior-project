@@ -1,7 +1,8 @@
 import type { StairWell, Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { ensureCounterClockwise } from './polygon';
-import { MeshBuilder } from './meshBuilder';
+import { convexBetweenRings, MeshBuilder } from './meshBuilder';
+import type { ConvexSolid } from './stairConvexSolids';
 import type { StairFlight, StairInput, StairLayout } from './stairs';
 
 /**
@@ -30,6 +31,8 @@ export type StairWellKind = 'OPEN' | 'COLUMN' | 'LOW_WALL' | 'FULL';
 
 export interface StairWellGeometry {
   kind: StairWellKind;
+  /** Unclipped modeled volumes belonging to this stair. */
+  solids: ConvexSolid[];
   /** The well region, counter-clockwise (plan). */
   region: Vec2[];
   /** Gap between the flights, m. */
@@ -114,6 +117,7 @@ function surface(f: StairFlight, u: number, nosing: number): number | null {
 function rampSlab(mb: MeshBuilder, poly: readonly Vec2[], topY: (p: Vec2) => number, bottomY: number): void {
   const T = poly.map((p): [number, number, number] => [p[0], topY(p), p[1]]);
   const B = poly.map((p): [number, number, number] => [p[0], bottomY, p[1]]);
+  mb.solid(convexBetweenRings(B, T));
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
   const cz = poly.reduce((a, p) => a + p[1], 0) / poly.length;
   mb.quad(T[0]!, T[1]!, T[2]!, T[3]!, [0, 1, 0]);
@@ -169,7 +173,7 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
   const region = ensureCounterClockwise(ring);
   const w: StairWell = params.well ?? { mode: 'OPEN' };
   const base: StairWellGeometry = {
-    kind: 'OPEN', region, gap, exclude: [], outline: [], mesh: null, topPaths: [], handrailOnTop: false, column: null, structuralNote: false, guardJoin: null,
+    kind: 'OPEN', solids: [], region, gap, exclude: [], outline: [], mesh: null, topPaths: [], handrailOnTop: false, column: null, structuralNote: false, guardJoin: null,
   };
   if (!Number.isFinite(lowerY) || !Number.isFinite(upperY) || upperY <= lowerY) return base;
 
@@ -212,13 +216,13 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
           })
         : ([[-r, -r], [r, -r], [r, r], [-r, r]] as const).map(([a, b]) => [center[0] + a * e1[0] + b * e2[0], center[1] + a * e1[1] + b * e2[1]] as Vec2);
     const ccw = ensureCounterClockwise(pts);
-    const mb = new MeshBuilder();
+    const mb = new MeshBuilder(base.solids);
     mb.convexSlab(ccw, upperY, upperY - lowerY);
     return { ...base, kind: 'COLUMN', mesh: mb.build(), outline: [ccw], column: { center, shape, size: 2 * r, requested, clamped, rotated }, structuralNote: true };
   }
 
   if (w.mode === 'INFILL' && w.infill?.kind === 'FULL') {
-    const mb = new MeshBuilder();
+    const mb = new MeshBuilder(base.solids);
     // No top face: it would be coplanar with the upper floor (the opening excludes the well, so the floor ends at its edge).
     mb.convexSlab(region, upperY, upperY - lowerY, false);
     return { ...base, kind: 'FULL', mesh: mb.build(), outline: [region], exclude: [region], structuralNote: true };
@@ -226,7 +230,7 @@ export function stairWellGeometry(layout: StairLayout, params: StairInput, lower
 
   if (w.mode === 'INFILL' && w.infill?.kind === 'LOW_WALL') {
     const h = w.infill.height ?? DEFAULT_LOW_WALL;
-    const mb = new MeshBuilder();
+    const mb = new MeshBuilder(base.solids);
     // Breakpoints along the strip, from both flights' steps (in world u along flight 1).
     const cuts = new Set<number>([u0, uL]);
     for (const s of f1.profile) for (const u of [s.u0 - nosing, s.u1]) if (u > u0 + EPS && u < uL - EPS) cuts.add(u);

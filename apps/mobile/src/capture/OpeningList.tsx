@@ -252,7 +252,7 @@ const round1mm = (value: number) => Math.round(value * 1000) / 1000;
 const MIN_PARAPET_SILL = 0.3;
 const MIN_HEIGHT = 0.3;
 const MAX_HEIGHT = 6;
-const MAX_SILL = 3;
+const MAX_SILL = Number.POSITIVE_INFINITY; // E22g: bounded by ceiling − height only; a measured elevated sill is never capped at 3 m
 export type StepField = 'width' | 'offset' | 'height' | 'sill';
 const STEP_LABEL: Record<StepField, string> = {
   width: 'capture.openings.stepWidth', offset: 'capture.openings.stepDistance', height: 'capture.openings.stepHeight', sill: 'capture.openings.stepSill',

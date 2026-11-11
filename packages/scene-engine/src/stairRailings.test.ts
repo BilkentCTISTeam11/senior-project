@@ -20,6 +20,7 @@ import {
 } from './stairRailings';
 import { stairContactWalls, stairWallContact, type StairContactRoom } from './stairWalls';
 import { stairLayout, stairMesh, type StairInput } from './stairs';
+import type { ConvexSolid } from './stairConvexSolids';
 import { stairwellOpening } from './stairwell';
 import { stairWellGeometry } from './stairWellGeometry';
 
@@ -706,8 +707,10 @@ describe('top end (P3-6h h1.3)', () => {
     }
     // two start newels and two end newels
     expect(q.newels).toHaveLength(4);
-    expect(q.newels.filter((n) => Math.abs(n.foot[0] - 3.25) < 1e-6)).toHaveLength(2);
-    q.newels.filter((n) => Math.abs(n.foot[0] - 3.25) < 1e-6).forEach((n) => expect(n.foot[1]).toBeCloseTo(H, 9));
+    // E22d: the end posts stand on the last tread, half the FLAT cap (0.055 m) before the rail end
+    const ends = q.newels.filter((n) => Math.abs(n.foot[0] - (3.25 - 0.055)) < 1e-6);
+    expect(ends).toHaveLength(2);
+    ends.forEach((n) => expect(n.foot[1]).toBeCloseTo(H, 9));
     // newel NONE: no newel anywhere
     expect(build(base({ railings: both({ stairwellGuard: false }) }), { stairwell: true }).newels).toEqual([]);
   });
@@ -822,5 +825,27 @@ describe('TURNED balusters (P3-6h h1.6)', () => {
     const g = stairRailings({ layout, params: spiral, lowerY: 0, upperY: H })!;
     expect(path(g, 'outer').balusterStyle).toBe('TURNED');
     finite(g.mesh!);
+  });
+});
+
+describe('solid emission', () => {
+  it('matches the original mesh vertices for rail styles and turned balusters', async () => {
+    const { railingsMesh } = await import('./stairRailings');
+    const { convexSolidBounds } = await import('./stairConvexSolids');
+    for (const railings of [both(), { inner: { kind: 'GLASS' as const, height: 0.9 } }, { outer: { kind: 'BAR' as const, height: 0.9 } }, { outer: { ...BAL, style: 'TURNED' as const }, newel: { at: 'START' as const, finial: 'BALL' as const } }]) {
+      const g = build(base({ railings }));
+      const solids: ConvexSolid[] = [];
+      const mesh = railingsMesh(g.paths, g.newels, g.brackets, solids)!;
+      expect(mesh.positions).toEqual(g.mesh!.positions);
+      expect(solids.length).toBeGreaterThan(0);
+      for (const solid of solids) {
+        expect(() => convexSolidBounds(solid)).not.toThrow();
+        for (const vertex of solid.vertices) {
+          let found = false;
+          for (let i = 0; i < mesh.positions.length; i += 3) if (Math.hypot(mesh.positions[i]! - vertex[0], mesh.positions[i + 1]! - vertex[1], mesh.positions[i + 2]! - vertex[2]) < 1e-5) { found = true; break; }
+          expect(found).toBe(true);
+        }
+      }
+    }
   });
 });

@@ -358,12 +358,14 @@ export function normalizeCapture(raw: CaptureResult): {
     return parent && !parent.curved && parent.top >= 0.8 * ceilingHeight - 1e-9 ? [parent] : [];
   });
   const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
+  let openingSourceIndex = 0;
   for (const [type, entries] of [
     ['DOOR', raw.doors],
     ['WINDOW', raw.windows],
     ['OPENING', raw.openings],
   ] as const) {
     for (const entry of entries) {
+      const sourceIndex = openingSourceIndex++;
       const width = entry.dimensions.x,
         height = entry.dimensions.y;
       if (![width, height].every((n) => finite(n) && n >= 0.3 && n <= 6)) {
@@ -373,6 +375,19 @@ export function normalizeCapture(raw: CaptureResult): {
       }
       const point = centre(entry),
         [x, z] = project(point);
+      const observedBase = point.y - height / 2 - floorY;
+      // E22g: the measured bottom is kept. Only sub-centimetre floor noise snaps to zero; a bottom further below the floor
+      // keeps its observed top (the opening is shortened, never enlarged) and is counted as SILLS_CLAMPED; a top above the
+      // ceiling is cut at the ceiling. Under the 0.30 m minimum nothing representable is left: dropped with a diagnostic.
+      const belowFloor = observedBase < -0.01;
+      const base = belowFloor || Math.abs(observedBase) <= 0.01 ? 0 : observedBase;
+      const top = Math.min(ceilingHeight, observedBase + height);
+      const openingHeight = Math.min(height, top - base);
+      if (!finite(base) || !finite(openingHeight) || openingHeight < 0.3 - 1e-9) {
+        dropOpening(type, width, 'INVALID_SIZE');
+        continue;
+      }
+      const sillClamped = belowFloor;
       const direction = rotate({ x: entry.transform[0], y: 0, z: entry.transform[2] });
       const magnitude = Math.hypot(...direction);
       const parent = raw.walls.find((w) => w.identifier === entry.parentIdentifier);
@@ -421,7 +436,7 @@ export function normalizeCapture(raw: CaptureResult): {
         const sameStory = keptStory === undefined || (story(entry) === keptStory && !!parent && story(parent) === keptStory);
         const parentInfo = parent && sameStory ? interiorParent(parent) : undefined;
         interiorCandidates.push({
-          slot: droppedOpenings.length, type, width, height, centre: [x, z], centreY: point.y - floorY,
+          slot: droppedOpenings.length, sourceIndex, type, width, height: openingHeight, centre: [x, z], centreY: base + openingHeight / 2, sillClamped,
           ...(raw.version === 2 && 'confidence' in entry ? { confidence: entry.confidence as InteriorCandidate['confidence'] } : {}),
           noWall: { type, width, reason: 'NO_WALL', ...diagnostics },
           ...(parentInfo ? { parent: parentInfo } : {}),
@@ -429,18 +444,18 @@ export function normalizeCapture(raw: CaptureResult): {
         droppedOpenings.push(null);
         continue;
       }
-      const sillHeight = type === 'WINDOW' ? clamp(point.y - height / 2 - floorY, 0, 3) : 0;
-      if (type === 'WINDOW' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
+      const sillHeight = base;
+      if (sillClamped) sillsClamped++;
       openingPairs.push({ opening: {
         type,
         width,
-        height,
+        height: openingHeight,
         sillHeight,
         offset: clamp(match.along - width / 2, 0, match.wall.length - width),
         wallIndex: match.wall.index,
         swing: 'NONE',
       }, meta: raw.version === 2 && 'confidence' in entry
-        ? { confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : {} });
+        ? { sourceIndices: [sourceIndex], confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : { sourceIndices: [sourceIndex] } });
     }
   }
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
@@ -550,7 +565,7 @@ export function normalizeCapture(raw: CaptureResult): {
     }
   }
   sillsClamped += interior.sillsClamped;
-  const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta) };
+  const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta), structureOpeningSources: interior.structureOpeningSources };
   for (const [index, object] of raw.objects.entries()) {
     const { x: width, y: height, z: depth } = object.dimensions;
     if (
@@ -653,5 +668,5 @@ export function normalizeCapture(raw: CaptureResult): {
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
   // P3-2 §4.2: the frame, so a gauged room placement can be expressed against the submitted polygon.
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, frame: { rotation, minX, minZ, floorY } } };
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, structureOpeningSources: meta.structureOpeningSources, frame: { rotation, minX, minZ, floorY } } };
 }

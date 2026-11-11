@@ -1,4 +1,4 @@
-import { ensureCounterClockwise, openingsOverlap, validateStructures, wallsOf } from '@keyif/scene-engine';
+import { ensureCounterClockwise, openingsOverlap, apertureRectanglesOverlap, validateStructures, wallsOf } from '@keyif/scene-engine';
 import type { CapabilityClass, RoomDocument, RoomOpening, RoomStructure, Vec2 } from '@keyif/scene-schema';
 import type { CaptureRoomInput } from '../capture/types';
 
@@ -113,7 +113,7 @@ export function validateOpenings(polygon: Vec2[], openings: RoomOpening[]): stri
   return openings.filter((o) => {
     const wall = walls[o.wallIndex];
     return !wall || !Number.isInteger(o.wallIndex) || ![o.width, o.height, o.offset, o.sillHeight].every(Number.isFinite)
-      || o.width < 0.3 || o.width > 6 || o.height < 0.3 || o.height > 6 || o.sillHeight < 0 || o.sillHeight > 3
+      || o.width < 0.3 || o.width > 6 || o.height < 0.3 || o.height > 6 || o.sillHeight < 0
       || o.offset < 0 || o.offset + o.width > wall.length + 1e-6
       || (o.type === 'DOOR' ? !SWINGS.includes(o.swing as typeof SWINGS[number]) : o.swing !== 'NONE');
   }).map((o) => o.id);
@@ -153,8 +153,7 @@ export function validateCapturedOpenings(
     if (!wall || !Number.isInteger(opening.wallIndex) || wall.length <= 0) add(index, 'WALL');
     if (![opening.width, opening.height, opening.offset, sill].every(Number.isFinite)
       || opening.width < 0.3 || opening.width > 6 || opening.height < 0.3 || opening.height > 6
-      || sill < 0 || sill > 3 || opening.offset < 0 || !['DOOR', 'WINDOW', 'OPENING'].includes(opening.type)
-      || (opening.type === 'OPENING' && sill !== 0)) add(index, 'RANGE');
+      || sill < 0 || opening.offset < 0 || !['DOOR', 'WINDOW', 'OPENING'].includes(opening.type)) add(index, 'RANGE');
     if (wall && opening.offset + opening.width > wall.length + 1e-6) add(index, 'FIT');
     if (opening.type === 'DOOR'
       ? swing !== 'NONE' && !SWINGS.includes(swing as typeof SWINGS[number])
@@ -162,7 +161,7 @@ export function validateCapturedOpenings(
     if (Number.isFinite(sill + opening.height) && sill + opening.height > ceilingHeight) add(index, 'HEIGHT', false);
     openings.slice(0, index).forEach((other, otherIndex) => {
       if (opening.wallIndex !== other.wallIndex || !wall) return;
-      if (openingsOverlap(opening, other)) { add(index, 'OVERLAP'); add(otherIndex, 'OVERLAP'); }
+      if (apertureRectanglesOverlap(opening, other)) { add(index, 'OVERLAP'); add(otherIndex, 'OVERLAP'); }
     });
   });
   return issues;

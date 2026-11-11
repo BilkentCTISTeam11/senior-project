@@ -6,7 +6,8 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { refreshRooms } from '../rooms/rooms.api';
-import { buildCapturePayload, interiorWallRetries, isInteriorWallRejection } from './flow';
+import { buildCapturePayload, CaptureOpeningConflictError, interiorWallRetries, isInteriorWallRejection } from './flow';
+import { describeScanOpenings, excludeScanOpenings, originalOpeningIndex, remainingScanOpenings, sanitizeExcluded, type ScanOpeningDescription } from './openingExclusions';
 import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
 import {
   deleteHomeCapture,
@@ -65,6 +66,16 @@ export interface LedgerRoom {
   openingsDropped?: number;
   /** P3-2f7d: what was dropped and why (at most 20); written and deleted with `openingsDropped`. Read via `droppedItemsOf`. */
   openingsDroppedItems?: DroppedOpening[];
+  /**
+   * E22c: scanned openings that overlap with another type; the room is held back until the user leaves one out
+   * (`excludedOpenings`, raw scan entry numbers) and retries. Local only, never uploaded.
+   */
+  openingConflicts?: ScanOpeningDescription[];
+  /** The conflict named no scanned entry (a manual mark is involved): `openingConflicts` then lists every scanned opening of the room. */
+  openingConflictsAll?: boolean;
+  /** Why the room is held back, `capture.openings.reasons.*` keys; read via `conflictReasonsOf`. */
+  openingConflictReasons?: string[];
+  excludedOpenings?: number[];
   /** "Son odayı sil" after an upload: failed DELETE attempts (non-404 4xx), and the code once given up. */
   deleteAttempts?: number;
   removeFailed?: string;
@@ -268,6 +279,27 @@ export function droppedItemsOf(room: Pick<LedgerRoom, 'openingsDroppedItems'>): 
       ...((HOST_ISSUES as readonly unknown[]).includes(hostIssue) ? { hostIssue: hostIssue as DroppedOpening['hostIssue'] } : {}),
     }];
   }).slice(0, MAX_DROPPED_ITEMS);
+}
+
+/** E22c: a failed room's conflicting scanned openings, sanitised on read (at most 20, finite sizes, known types). */
+export function conflictsOf(room: Pick<LedgerRoom, 'openingConflicts'>): ScanOpeningDescription[] {
+  const items: unknown = room.openingConflicts;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item: unknown): ScanOpeningDescription[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { index, type, width, height } = item as Record<string, unknown>;
+    if (!Number.isInteger(index) || (index as number) < 0 || !(DROPPED_OPENING_TYPES as readonly unknown[]).includes(type)
+      || !inRange(width, 0, 30) || !inRange(height, 0, 30)) return [];
+    return [{ index: index as number, type: type as ScanOpeningDescription['type'], width: width as number, height: height as number }];
+  }).slice(0, MAX_DROPPED_ITEMS);
+}
+
+const CONFLICT_REASONS = ['WALL', 'RANGE', 'FIT', 'SWING', 'COUNT', 'OVERLAP', 'HEIGHT', 'STRUCTURE'] as const;
+/** E22c: the reasons of a failed room's opening conflict, sanitised on read; never empty (the plain overlap is the default). */
+export function conflictReasonsOf(room: Pick<LedgerRoom, 'openingConflictReasons'>): string[] {
+  const items: unknown = room.openingConflictReasons;
+  const known = Array.isArray(items) ? [...new Set(items.filter((item): item is string => (CONFLICT_REASONS as readonly unknown[]).includes(item)))] : [];
+  return known.length ? known : ['OVERLAP'];
 }
 
 /** The ledger's drop count and items (P3-2f6f, 2f7d), or neither when nothing was dropped. */
@@ -692,7 +724,8 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       let body: CaptureHomeRoomBody;
       let wallIds: { hostIds: string[]; plainIds: string[] } = { hostIds: [], plainIds: [] };
       try {
-        const normalized = normalizeCapture(file.scan);
+        const excluded = sanitizeExcluded(file.scan, room.excludedOpenings);
+        const normalized = normalizeCapture(excludeScanOpenings(file.scan, excluded));
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
         const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
@@ -726,6 +759,18 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       } catch (error) {
         room.state = 'failed';
         if (error instanceof CaptureNormalizationError) room.error = error.code;
+        else if (error instanceof CaptureOpeningConflictError) {
+          room.error = 'OPENING_CONFLICT';
+          // The sources number the scan after earlier exclusions; the review works with the original entry numbers.
+          const scan = file.scan;
+          const excluded = scan ? sanitizeExcluded(scan, room.excludedOpenings) : [];
+          const named = scan ? describeScanOpenings(scan, error.sources.map((source) => originalOpeningIndex(source, excluded))) : [];
+          // No scanned entry named (a manual mark or an interior opening is involved): offer every scanned opening of the room instead.
+          const listed = named.length ? named : scan ? remainingScanOpenings(scan, excluded) : [];
+          room.openingConflicts = listed;
+          if (named.length) delete room.openingConflictsAll; else room.openingConflictsAll = true;
+          room.openingConflictReasons = error.reasons;
+        }
         else {
           room.error = 'LOCAL_ERROR';
           console.warn('home capture upload: payload failed', error);

@@ -6,8 +6,6 @@ import type { RoomSharedWalls, SharedOpening, SharedWallBody } from './sharedWal
  * P3-3f: what the home views do with `sharedWalls` (kept apart from the detection so `homeDollhouse` can use it without an import
  * cycle): the skip intervals of a room's own walls, the openings as the views cut them, and a shared body's meshes.
  */
-const overlapLen = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
-
 // ───────────────────────────── consumers ─────────────────────────────
 
 const SKIP_EPS = 1e-6;
@@ -28,21 +26,25 @@ export function sharedRoomOpenings(own: readonly RoomOpening[], room: RoomShared
   // (a taller room's window above the body's top, a door below a body that starts higher) stays as an opening of its own.
   const kept: RoomOpening[] = [];
   for (const o of own) {
-    let pieces: [number, number][] = [[o.sillHeight, o.sillHeight + o.height]];
-    let cut = false;
+    let pieces = [{ u0: o.offset, u1: o.offset + o.width, y0: o.sillHeight, y1: o.sillHeight + o.height }];
     for (const i of room.intervals) {
-      if (i.wallIndex !== o.wallIndex || o.offset < i.u0 - 1e-3 || o.offset + o.width > i.u1 + 1e-3 || !(overlapLen(o.sillHeight, o.sillHeight + o.height, i.y0, i.y1) > SKIP_EPS)) continue;
-      cut = true;
-      pieces = pieces.flatMap(([p0, p1]): [number, number][] => [[p0, Math.min(p1, i.y0)], [Math.max(p0, i.y1), p1]]).filter(([p0, p1]) => p1 - p0 > 0.01);
+      if (i.wallIndex !== o.wallIndex) continue;
+      pieces = pieces.flatMap((p) => {
+        const u0 = Math.max(p.u0, i.u0), u1 = Math.min(p.u1, i.u1);
+        const y0 = Math.max(p.y0, i.y0), y1 = Math.min(p.y1, i.y1);
+        if (u1 - u0 <= SKIP_EPS || y1 - y0 <= SKIP_EPS) return [p];
+        return [
+          { u0: p.u0, u1: u0, y0: p.y0, y1: p.y1 },
+          { u0: u1, u1: p.u1, y0: p.y0, y1: p.y1 },
+          { u0, u1, y0: p.y0, y1: y0 },
+          { u0, u1, y0: y1, y1: p.y1 },
+        ].filter((r) => r.u1 - r.u0 > SKIP_EPS && r.y1 - r.y0 > SKIP_EPS);
+      });
     }
-    if (!cut) {
-      kept.push(o);
-      continue;
-    }
-    pieces.forEach(([p0, p1], n) => kept.push({ ...o, id: n === 0 ? o.id : `${o.id}:part${n}`, sillHeight: p0, height: p1 - p0 }));
+    pieces.forEach((p, n) => kept.push({ ...o, id: n === 0 ? o.id : `${o.id}:part${n}`, offset: p.u0, width: p.u1 - p.u0, sillHeight: p.y0, height: p.y1 - p.y0 }));
   }
   const synth = (id: string, wallIndex: number, o: SharedOpening): RoomOpening => ({
-    id, wallIndex, type: 'OPENING', width: o.u1 - o.u0, height: o.y1 - o.y0, sillHeight: Math.max(0, o.y0), offset: Math.max(0, o.u0), swing: 'NONE',
+    id, wallIndex, type: o.sources?.[0]?.type ?? 'OPENING', kind: o.sources?.[0]?.kind, width: o.u1 - o.u0, height: o.y1 - o.y0, sillHeight: Math.max(0, o.y0), offset: Math.max(0, o.u0), swing: 'NONE',
   });
   const added = room.intervals.flatMap((i) => i.openings.map((o, n) => synth(`shared:${i.bodyId}:${n}`, i.wallIndex, o)));
   const inferred = room.inferred.map((o) => synth(`inferred:${o.connectionId}`, o.wallIndex, { u0: o.u0, u1: o.u1, y0: o.y0, y1: o.y1 }));

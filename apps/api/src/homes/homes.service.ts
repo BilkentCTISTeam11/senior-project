@@ -30,6 +30,7 @@ import {
   type SpaceKind,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
 import {
   CONNECTION_PARAMS_MAX_BYTES,
   connectionShapeError,
@@ -595,6 +596,8 @@ export class HomesService {
       const { rows, draft, writes } = await placementPlan(tx, id, input.spaces);
       if (writes.length === 0) return this.get(userId, id, tx);
       const byId = new Map(rows.map((r) => [r.id, r]));
+      // E22d: the geometry before the move, only read when the home has a stair that could be affected (see assertPlacementSolids).
+      const before = await readHomeSolidInput(tx, id);
       for (const w of writes) {
         await tx.homeSpace.update({
           where: { id: w.spaceId },
@@ -615,6 +618,7 @@ export class HomesService {
         this.logger.warn(`Home ${id}: ${unreadable.length} stair(s) of a moved space have params that do not pass StairParamsSchema and were not re-based: ${unreadable.join(', ')}`);
       for (const r of rewrites) await tx.homeConnection.update({ where: { id: r.connectionId }, data: { params: r.params as Prisma.InputJsonValue } });
       if (rewrites.length > 0) await assertRewrittenStairsDoNotOverlap(tx, id, new Set(rewrites.map((r) => r.connectionId)));
+      await assertPlacementSolids(tx, id, before, new Set(writes.map((w) => w.spaceId)));
       return this.get(userId, id, tx);
     });
   }
@@ -721,6 +725,7 @@ export class HomesService {
         const [a, b] = ordered(spaces, input.spaceAId, input.spaceBId!);
         input = { ...input, spaceAId: a, spaceBId: b, openingAId: input.openingAId, openingBId: input.openingBId };
         await assertStairPlacement(tx, id, null, spaces, a, b, input.params);
+        await assertStairSolids(tx, id, input.params ? [{ id: '__draft__', spaceAId: a, spaceBId: b, params: input.params }] : []);
       }
       const count = await tx.homeConnection.count({ where: { homeId: id } });
       if (count >= HOME_LIMITS.connections) throw limit('connections', HOME_LIMITS.connections);
@@ -790,6 +795,7 @@ export class HomesService {
         throw new ConflictException({ code: 'STAIR_VERSION_DOWNGRADE', message: `The stored stair uses params version ${downgrade.stored}; version ${downgrade.sent} params would drop its newer fields.` });
       const [a, b] = ordered(spaces, next.spaceAId, next.spaceBId!);
       await assertStairPlacement(tx, id, connectionId, spaces, a, b, next.params);
+      await assertStairSolids(tx, id, next.params ? [{ id: connectionId, spaceAId: a, spaceBId: b, params: next.params }] : []);
       await tx.homeConnection.update({
         where: { id: connectionId },
         data: {

@@ -63,6 +63,7 @@ describe('read-only for params this reader cannot parse (P3-6e R4)', () => {
     const params = { ...v1, version: 4, futureField: { a: 1 } };
     const s = open(params);
     expect(s.readOnly).toBe(true);
+    expect(run(s, c, { type: 'fit' })).toBe(s);
     expect(stairEditorReadOnly(s)).toEqual({ reason: 'NEWER_VERSION' });
     expect(s.stored!.params).toBe(params);
     expect(stairEditorDirty(s)).toBe(false);
@@ -327,6 +328,19 @@ describe('reducer: placement', () => {
     const mc = run(base, c, { type: 'moveCentreTo', point: [2, 1] });
     expect(mc.draft.origin).not.toEqual(base.draft.origin);
   });
+  it('fit is one undo and preserves nested dimensions', () => {
+    const room = ctx({ spaces: [sp('a', 'L0', 8, 6), sp('b', 'L1', 8, 6)] as unknown as HomePlanInput['spaces'] });
+    const original = run(fresh(room), room, { type: 'setWidth', value: 0.75 }, { type: 'setRiserCount', value: 14 }, { type: 'setType', value: 'U' }, { type: 'nudge', dx: 1, dz: 1 });
+    original.draft = { ...original.draft, version: 2, steps: Array.from({ length: 14 }, () => ({ rise: 0.2, going: 0.2 })), landing: { kind: 'WINDERS', winderCount: 3 }, railings: { edgeHeight: 1.2 } };
+    const fitted = run(original, room, { type: 'fit' });
+    expect(fitted.fitFailed).toBeUndefined();
+    expect(fitted.draft.origin).not.toEqual(original.draft.origin);
+    const { origin: _o, direction: _d, ...before } = original.draft;
+    const { origin: _fo, direction: _fd, ...after } = fitted.draft;
+    expect(after).toEqual(before);
+    expect(run(fitted, room, { type: 'undo' }).draft).toEqual(original.draft);
+    expect(run(fitted, room, { type: 'fit' }).history).toEqual(fitted.history);
+  });
   it('top edge outside the upper polygon is reported', () => {
     // upper room only 1 m x 1 m: the top edge of a stair fitted in the 3 m hall lies outside
     const c2 = ctx({ spaces: [sp('a', 'L0'), sp('b', 'L1', 1, 1)] as unknown as HomePlanInput['spaces'] });
@@ -337,7 +351,7 @@ describe('reducer: placement', () => {
   });
   it('fit without a polygon is a no-op', () => {
     const s = createStairEditorState(c, { lowerSpaceId: null, upperSpaceId: null });
-    expect(run(s, c, { type: 'fit' })).toBe(s);
+    expect(run(s, c, { type: 'fit' })).toMatchObject({ draft: s.draft, fitFailed: true });
     expect(stairEditorPlacement(s, c).fitsLower).toBeNull();
   });
   it('setSpaces on a new stair re-defaults the riser count for the new rise and refits', () => {

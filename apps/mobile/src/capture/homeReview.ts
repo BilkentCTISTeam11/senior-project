@@ -4,7 +4,8 @@ import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH, WIDTH_MISMATCH } from './homeDoors';
 import { spaceChip, type RoomType } from './homePlacement';
-import { droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
+import type { ScanOpeningDescription } from './openingExclusions';
+import { conflictReasonsOf, conflictsOf, droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
 import { interiorOpeningsToCheck } from './interiorWallEdits';
 import { openingReviewReasons } from './openingReview';
 import type { DroppedOpening } from './types';
@@ -47,6 +48,12 @@ export interface ReviewRoom {
   openingsDropped: number;
   /** P3-2f7d: what was dropped and why (sanitised); empty for an old ledger that only has the count. */
   openingsDroppedItems: DroppedOpening[];
+  /** E22c: scanned openings in conflict that hold the room back until one is left out (home review only). */
+  openingConflicts: ScanOpeningDescription[];
+  /** The conflict named no scanned entry, so `openingConflicts` lists every scanned opening of the room (a manual mark is involved). */
+  openingConflictsAll: boolean;
+  /** Why the room is held back, `capture.openings.reasons.*` keys; empty when there is no opening conflict. */
+  openingConflictReasons: string[];
   /** P3-2f6f: unlinked doors of neighbouring rooms close to one of this room's walls with no opening there. */
   neighbourDoors: number;
   /** P3-2h §3: linked doors measured at different widths from the two rooms. */
@@ -356,7 +363,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       chip: space ? spaceChip(space.kind as SpaceKind, space.roomType as RoomType | null, room.chip) : room.chip ?? null,
       state: removeFailed || room.state === 'failed' ? 'failed' : room.state === 'saved' ? 'saved' : 'pending',
       ...(error ? { error } : {}),
-      canRetry: (removeFailed || room.state === 'failed') && error !== 'CAPTURE_KEY_CONFLICT',
+      canRetry: (removeFailed || room.state === 'failed') && error !== 'CAPTURE_KEY_CONFLICT' && error !== 'OPENING_CONFLICT',
       canDismiss: room.state === 'failed',
       area: mine ? Math.round(mine.area * 10) / 10 : null,
       badges,
@@ -364,6 +371,9 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       openingsToCheck: 0,
       openingsDropped: room.openingsDropped ?? 0,
       openingsDroppedItems: droppedItemsOf(room),
+      openingConflicts: room.state === 'failed' && room.error === 'OPENING_CONFLICT' ? conflictsOf(room) : [],
+      openingConflictsAll: room.state === 'failed' && room.error === 'OPENING_CONFLICT' && room.openingConflictsAll === true,
+      openingConflictReasons: room.state === 'failed' && room.error === 'OPENING_CONFLICT' ? conflictReasonsOf(room) : [],
       neighbourDoors: 0,
       widthMismatches: 0,
       ...(room.roomId ? { roomId: room.roomId } : {}),

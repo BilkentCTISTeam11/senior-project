@@ -4,7 +4,7 @@ import {
   type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
-import { openingsOverlap } from './openings';
+import { apertureRectanglesOverlap } from './openings';
 import { type WallSegment } from './polygon';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 
@@ -198,7 +198,7 @@ export function validateStructureOpenings(
     for (let j = i + 1; j < openings.length; j++) {
       const a = openings[i]!;
       const b = openings[j]!;
-      if (a.structureId === b.structureId && openingsOverlap(a, b))
+      if (a.structureId === b.structureId && apertureRectanglesOverlap(a, b))
         issues.push({
           code: 'STRUCTURE_OPENING_OVERLAP',
           message: 'Two doors or windows in the same interior wall overlap each other.',

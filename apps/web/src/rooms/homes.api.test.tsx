@@ -153,6 +153,8 @@ it('P3-3d: savePlacements is one PUT with the base; errors map to what the panel
   const err = (statusCode: number, code: string) => new ApiError({ statusCode, code, message: 'x' });
   expect(placementErrorKind(err(409, 'HOME_CHANGED'))).toBe('changed');
   expect(placementErrorKind(err(409, 'STAIR_OVERLAP'))).toBe('stairOverlap');
+  expect(placementErrorKind(err(409, 'STAIR_GEOMETRY_CONFLICT'))).toBe('stairSolid');
+  expect(placementErrorKind(err(422, 'STAIR_GEOMETRY_UNRESOLVED'))).toBe('stairSolidUnresolved');
   expect(placementErrorKind(err(422, 'STAIR_PARAMS'))).toBe('stairParams');
   expect(placementErrorKind(err(404, 'NOT_FOUND'))).toBe('gone');
   expect(placementErrorKind(err(500, 'ERROR'))).toBe('other');

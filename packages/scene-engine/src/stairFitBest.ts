@@ -1,91 +1,101 @@
 import { isRadialStairType, type StairParams, type Vec2 } from '@keyif/scene-schema';
-import { fitStair, rotateStair, stairFits, stairFootprintCentre, stairWithCentre, type StairPlacement } from './stairDefaults';
+import { fitStair, stairFits, stairFootprintCentre, stairWithCentre, type StairPlacement } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
 import { polygonArea } from './polygon';
 import { stairLayout } from './stairs';
 
-/**
- * "Alana sığdır" (P3-6k): `fitStair` puts the stair's long axis along the long side of the room's minimum-area rectangle, 0.10 m
- * from one end, centred across. That is the right pose for most stairs, but when it does not fit (a stair that is wider than
- * it is long, a room with a notch, a stair a little longer than the room) it gives up and leaves the stair sticking out.
- *
- * `fitStairBest` keeps that pose when it fits. Otherwise it tries the four headings (the fitted one turned by 0, 90, 180 and
- * 270 degrees) at centres on a grid over the room (nearest to the fitted pose first), and
- *  - returns the nearest pose whose footprint fits the room (`stairFits`), preferring one for which `avoid` is false; else
- *  - the pose with the largest share of its footprint inside the room (`share`), `fits` false.
- * Pure. The grid step grows with the room so the work stays bounded (about 800 candidates).
- */
-export interface StairBestPlacement extends StairPlacement {
-  /** Share (0..1) of the footprint inside the room polygon. */
-  share: number;
-}
+export interface StairBestPlacement extends StairPlacement { share: number }
+/** Upper bound on analytic wall translations; grid fallback has its own bounded budget. */
+export const STAIR_WALL_FIT_MAX_CANDIDATES = 2000;
+const GRID_BUDGET = 800;
 
-const MAX_CANDIDATES = 800;
-const MIN_STEP = 0.1;
-
-function shareInside(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number): number {
-  const fp = stairLayout(params, lowerY, upperY).footprint;
-  const area = Math.abs(polygonArea(fp as Vec2[]));
-  if (!(area > 1e-9)) return 0;
-  return Math.min(1, polygonIntersectionArea(fp, polygon) / area);
-}
-
-export function fitStairBest(
-  params: StairParams,
-  polygon: readonly Vec2[],
-  lowerY: number,
-  upperY: number,
-  avoid?: (candidate: StairParams) => boolean,
-): StairBestPlacement {
-  const primary = fitStair(params, polygon, lowerY, upperY);
-  const primaryParams: StairParams = { ...params, origin: primary.origin, direction: primary.direction };
-  const ok = Number.isFinite(lowerY) && Number.isFinite(upperY) && upperY - lowerY >= 0.1;
+export function fitStairBest(params: StairParams, polygon: readonly Vec2[], lowerY: number, upperY: number, avoid?: (candidate: StairParams) => boolean): StairBestPlacement {
   const result = (p: StairParams, fits: boolean, share: number): StairBestPlacement => ({ origin: p.origin, direction: p.direction, fits, share });
-  if (!ok || polygon.length < 3) return result(primaryParams, primary.fits, primary.fits ? 1 : 0);
-  if (primary.fits && !(avoid && avoid(primaryParams))) return result(primaryParams, true, 1);
-
-  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const [x, z] of polygon) {
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-  }
-  if (![x0, z0, x1, z1].every(Number.isFinite)) return result(primaryParams, primary.fits, 0);
-  const turns = isRadialStairType(params.type) ? [0] : [0, 1, 2, 3];
-  const step = Math.max(MIN_STEP, Math.sqrt(((x1 - x0) * (z1 - z0) * turns.length) / MAX_CANDIDATES));
-  const from = stairFootprintCentre(primaryParams, lowerY, upperY);
-  const poses = turns.map((q) => (q === 0 ? primaryParams : rotateStair(primaryParams, q, lowerY, upperY)));
-  const candidates: { pose: StairParams; x: number; z: number; distance: number }[] = [];
-  for (const pose of poses) {
-    for (let x = x0; x <= x1 + 1e-9; x += step) {
-      for (let z = z0; z <= z1 + 1e-9; z += step) candidates.push({ pose, x, z, distance: Math.hypot(x - from[0], z - from[1]) });
+  if (!Number.isFinite(lowerY) || !Number.isFinite(upperY) || upperY - lowerY < 0.1 || polygon.length < 3) return result(params, false, 0);
+  const share = (p: StairParams) => {
+    const fp = stairLayout(p, lowerY, upperY).footprint;
+    const area = Math.abs(polygonArea(fp));
+    return area > 1e-9 ? Math.min(1, polygonIntersectionArea(fp, polygon) / area) : 0;
+  };
+  const valid = (p: StairParams) => stairFits(p, polygon, lowerY, upperY) && share(p) >= 1 - 1e-7 && !avoid?.(p);
+  const primary = fitStair(params, polygon, lowerY, upperY);
+  const primaryParams = { ...params, origin: primary.origin, direction: primary.direction };
+  if (isRadialStairType(params.type) && valid(primaryParams)) return result(primaryParams, true, 1);
+  const headings = [params.direction];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!, b = polygon[(i + 1) % polygon.length]!;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-8) continue;
+    const angle = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (let q = 0; q < 4; q++) {
+      const h = angle + q * Math.PI / 2;
+      if (!headings.some((v) => Math.abs(Math.atan2(Math.sin(v - h), Math.cos(v - h))) < 1e-7)) headings.push(h);
     }
   }
-  // The fitted pose itself is always a candidate (the grid may not contain its centre): distance 0, so it is tried first.
-  candidates.unshift({ pose: primaryParams, x: from[0], z: from[1], distance: 0 });
-  candidates.sort((a, b) => a.distance - b.distance);
-  const moved = (c: { pose: StairParams; x: number; z: number }) => stairWithCentre(c.pose, [c.x, c.z], lowerY, upperY);
-
-  let fitting: StairParams | null = null;
-  let fittingFree: StairParams | null = null;
-  let best: { pose: StairParams; share: number } | null = null;
-  const fitPoses: StairParams[] = [];
-  for (const c of candidates) {
-    const p = moved(c);
-    if (stairFits(p, polygon, lowerY, upperY)) {
-      fitPoses.push(p);
-      fitting ??= p;
-      if (!avoid || !avoid(p)) { fittingFree = p; break; }
-      if (fitPoses.length >= 40) break; // enough crowded alternatives: keep the nearest fit
+  const originalCentre = stairFootprintCentre(params, lowerY, upperY);
+  let best: { pose: StairParams; distance: number; side: boolean; kept: boolean } | undefined;
+  let count = 0;
+  if (!isRadialStairType(params.type)) for (const heading of headings) {
+    const pose = stairWithCentre({ ...params, direction: heading }, originalCentre, lowerY, upperY);
+    const layout = stairLayout(pose, lowerY, upperY);
+    const fp = layout.footprint;
+    for (let wi = 0; wi < polygon.length && count < STAIR_WALL_FIT_MAX_CANDIDATES; wi++) {
+      const a = polygon[wi]!, b = polygon[(wi + 1) % polygon.length]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-8) continue;
+      const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
+      for (let fi = 0; fi < fp.length && count < STAIR_WALL_FIT_MAX_CANDIDATES; fi++) {
+        const c = fp[fi]!, d = fp[(fi + 1) % fp.length]!;
+        const fl = Math.hypot(d[0] - c[0], d[1] - c[1]);
+        if (fl < 1e-8 || Math.abs((d[0] - c[0]) * uz - (d[1] - c[1]) * ux) > fl * 1e-6) continue;
+        // Only a footprint edge coincident with a flight's lateral side is side seating.
+        // Terminal edges and landing-only edges remain lower-ranked candidates.
+        const side = layout.flights.some((flight) => {
+          if (Math.abs(flight.dir[0] * uz - flight.dir[1] * ux) > 1e-6 || !flight.profile.length) return false;
+          const lateral = (c[0] - flight.start[0]) * flight.perp[0] + (c[1] - flight.start[1]) * flight.perp[1];
+          if (Math.abs(Math.abs(lateral) - params.width / 2) > 1e-6) return false;
+          const project = (point: Vec2) => (point[0] - flight.start[0]) * flight.dir[0] + (point[1] - flight.start[1]) * flight.dir[1];
+          const start = flight.profile[0]!.u0, end = flight.profile[flight.profile.length - 1]!.u1;
+          return Math.min(end, Math.max(project(c), project(d))) - Math.max(start, Math.min(project(c), project(d))) > 0.01;
+        });
+        const normal = (a[0] - c[0]) * -uz + (a[1] - c[1]) * ux;
+        const ac = (a[0] - c[0]) * ux + (a[1] - c[1]) * uz;
+        const ad = (a[0] - d[0]) * ux + (a[1] - d[1]) * uz;
+        const shifts = [0, ac, ad, ac + len, ad + len];
+        for (const along of shifts) {
+          if (++count > STAIR_WALL_FIT_MAX_CANDIDATES) break;
+          const cAlong = -ac + along, dAlong = -ad + along;
+          if (Math.min(len, Math.max(cAlong, dAlong)) - Math.max(0, Math.min(cAlong, dAlong)) < 0.01) continue;
+          const p = { ...pose, origin: [pose.origin[0] - uz * normal + ux * along, pose.origin[1] + ux * normal + uz * along] as Vec2 };
+          if (!valid(p)) continue;
+          const centre = stairFootprintCentre(p, lowerY, upperY);
+          const distance = Math.hypot(centre[0] - originalCentre[0], centre[1] - originalCentre[1]) + Math.abs(Math.atan2(Math.sin(heading - params.direction), Math.cos(heading - params.direction))) * 1e-4;
+          // Order: flight-side contact first, then the heading the stair already has (a valid current heading is retained), then the
+          // smallest move. Mirror/rotated seats of equal rank never beat the owner's heading.
+          const kept = Math.abs(Math.atan2(Math.sin(heading - params.direction), Math.cos(heading - params.direction))) < 1e-7;
+          if (!best || (side && !best.side) || (side === best.side && kept && !best.kept) || (side === best.side && kept === best.kept && distance < best.distance - 1e-8)) best = { pose: p, distance, side, kept };
+        }
+      }
     }
   }
-  const chosen = fittingFree ?? fitting;
-  if (chosen) return result(chosen, true, 1);
-  for (const c of candidates) {
-    const p = moved(c);
-    const share = shareInside(p, polygon, lowerY, upperY);
-    if (!best || share > best.share + 1e-9) best = { pose: p, share };
+  if (best) return result(best.distance < 1e-8 ? params : best.pose, true, 1);
+  if (valid(params)) return result(params, true, 1);
+  if (valid(primaryParams)) return result(primaryParams, true, 1);
+  const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const turns = isRadialStairType(params.type) ? [primaryParams.direction] : headings.slice(0, 4);
+  const step = Math.max(0.1, Math.sqrt(((x1 - x0) * (z1 - z0) * turns.length) / GRID_BUDGET));
+  if (!Number.isFinite(step) || step <= 0) return result(params, false, 0);
+  let nearest: { pose: StairParams; distance: number } | undefined;
+  let partial = { pose: params, share: share(params) };
+  let gridCount = 0;
+  for (const direction of turns) for (let x = x0; x <= x1 + 1e-9; x += step) for (let z = z0; z <= z1 + 1e-9; z += step) {
+    if (++gridCount > GRID_BUDGET * 2) break;
+    const p = stairWithCentre({ ...params, direction }, [x, z], lowerY, upperY);
+    const inside = share(p);
+    if (inside > partial.share) partial = { pose: p, share: inside };
+    if (!stairFits(p, polygon, lowerY, upperY) || inside < 1 - 1e-7 || avoid?.(p)) continue;
+    const distance = Math.hypot(x - originalCentre[0], z - originalCentre[1]);
+    if (!nearest || distance < nearest.distance) nearest = { pose: p, distance };
   }
-  const primaryShare = shareInside(primaryParams, polygon, lowerY, upperY);
-  if (best && best.share > primaryShare + 1e-9) return result(best.pose, false, best.share);
-  return result(primaryParams, primary.fits, primaryShare);
+  return nearest ? result(nearest.pose, true, 1) : result(partial.pose, false, partial.share);
 }

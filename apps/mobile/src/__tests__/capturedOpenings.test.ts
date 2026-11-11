@@ -26,10 +26,15 @@ test('capture accepts unknown door swing and passages while configurator keeps i
 test.each([
   [{ wallIndex: 99 }, 'WALL'], [{ wallIndex: 0.5 }, 'WALL'], [{ width: NaN }, 'RANGE'],
   [{ width: 0.29 }, 'RANGE'], [{ height: 6.01 }, 'RANGE'], [{ offset: -1 }, 'RANGE'],
-  [{ offset: 3 }, 'FIT'], [{ type: 'OPENING', sillHeight: 0.1 }, 'RANGE'],
+  [{ offset: 3 }, 'FIT'], [{ sillHeight: -0.1 }, 'RANGE'],
   [{ swing: 'INWARD_LEFT' }, 'SWING'],
 ] as const)('reports blocking %s / %s', (patch, reason) => {
   expect(issues({ ...window, ...patch })).toContainEqual({ index: 0, reason, blocking: true });
+});
+test('an elevated passage keeps its measured bottom (E22g) and vertically stacked openings do not overlap', () => {
+  expect(issues({ ...window, type: 'OPENING', sillHeight: 1 })).toEqual([]);
+  expect(validateCapturedOpenings(polygon, [{ ...door, sillHeight: 0, height: 2.1 }, { ...door, type: 'OPENING', sillHeight: 2.2, height: 0.4 }], 3)).toEqual([]);
+  expect(validateCapturedOpenings(polygon, [{ ...door, sillHeight: 0, height: 2.1 }, { ...door, sillHeight: 1.5, height: 1 }], 3).filter((issue) => issue.reason === 'OVERLAP')).toHaveLength(2);
 });
 test('all four door directions are valid and unknown directions fail', () => {
   for (const swing of ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const) expect(issues({ ...door, swing })).toEqual([]);

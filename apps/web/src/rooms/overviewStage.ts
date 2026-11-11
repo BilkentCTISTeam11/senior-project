@@ -68,8 +68,16 @@ export interface LevelStageState {
   alpha: number;
   /** False once the level is gone (alpha 0 at the end of the move); stays true while it moves. */
   visible: boolean;
-  /** The level's own height range, so a double-height room does not poke through a ghost level; absent = unclipped. */
+  /**
+   * Home-frame y band (before `offsetY`) that the level's walls and floors are clipped to. Every level has one so it interpolates
+   * without a pop: the whole home's height range when the level is shown in full (outside, the chosen level, levels that slide away),
+   * and in the level and room stages for the levels BELOW the chosen one only the physical cross-section at the chosen floor
+   * (`contextBand`: from the chosen floor datum to the low-wall cut). A lower storey's own floors, short walls and roof lie outside
+   * that band, so they disappear; a tall hall wall that really reaches into the chosen storey stays, cut at the same low height.
+   */
   clipBand?: [number, number];
+  /** True when `clipBand` is the whole home's range (nothing to clip): the renderer then sets no clip planes at all. Kept only when both ends of a move have it. */
+  bandFull?: boolean;
 }
 
 export interface OrbitLimits {
@@ -84,8 +92,13 @@ export interface OrbitLimits {
 
 export interface StairStageState {
   connectionId: string;
-  /** Drawn when either of its levels is shown. */
+  /** Drawn at all (`alpha > 0`). */
   drawn: boolean;
+  /**
+   * 0..1 opacity. Outside every stair is shown; in the level and room stages only the stairs that touch the chosen level are
+   * (the incoming one as non-pickable context through its floor opening, the outgoing one), the others fade out.
+   */
+  alpha: number;
   /** The level of the stair that is not shown while the other one is, whose connected hall is drawn as a ghost. */
   ghostLevelId: string | null;
   /** The hall room on `ghostLevelId` (when the stair names it). */
@@ -237,6 +250,21 @@ function lowCutY(box: OverviewBox): number {
   return floor + lowWallHeight(box.maxY - floor);
 }
 
+/**
+ * Level and room stages: the physical cross-section of a lower storey at the chosen floor. From the chosen level's lowest room floor
+ * (the datum; a stepped room keeps its own floor and cut) up to the highest low-wall cut of the chosen rooms. Nothing below the
+ * datum is drawn, so a lower storey's floors and short walls are absent and only a wall that really reaches the chosen floor shows.
+ */
+export function contextBand(home: OverviewHome, levelId: string): [number, number] {
+  const rooms = home.rooms.filter((r) => r.levelId === levelId);
+  if (rooms.length === 0) {
+    const level = home.levels.find((l) => l.id === levelId);
+    const floor = level?.elevation ?? 0;
+    return [floor, floor + lowWallHeight(FALLBACK_LEVEL_HEIGHT)];
+  }
+  return [Math.min(...rooms.map((r) => r.box.minY + 0.1)), Math.max(...rooms.map((r) => lowCutY(r.box)))];
+}
+
 // -- State ----------------------------------------------------------------------------------------------------------------
 
 const rank: Record<OverviewStage, number> = { out: 0, level: 1, room: 2 };
@@ -333,15 +361,17 @@ export function mergeStageParams(current: URLSearchParams, state: OverviewState)
 
 // -- Targets --------------------------------------------------------------------------------------------------------------
 
-function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>): StairStageState[] {
+function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>, chosen: string | null): StairStageState[] {
   const shown = (id: string) => !!levels[id] && levels[id]!.visible && levels[id]!.alpha > 0;
   return (home.stairs ?? []).map((s) => {
     const lo = shown(s.lowerLevelId), up = shown(s.upperLevelId);
-    const drawn = lo || up;
-    if (!drawn || (lo && up)) return { connectionId: s.connectionId, drawn, ghostLevelId: null, ghostSpaceId: null };
+    const touchesChosen = chosen === null || s.lowerLevelId === chosen || s.upperLevelId === chosen;
+    const drawn = (lo || up) && touchesChosen;
+    const alpha = drawn ? 1 : 0;
+    if (!drawn || (lo && up)) return { connectionId: s.connectionId, drawn, alpha, ghostLevelId: null, ghostSpaceId: null };
     return lo
-      ? { connectionId: s.connectionId, drawn, ghostLevelId: s.upperLevelId, ghostSpaceId: s.upperSpaceId ?? null }
-      : { connectionId: s.connectionId, drawn, ghostLevelId: s.lowerLevelId, ghostSpaceId: s.lowerSpaceId ?? null };
+      ? { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.upperLevelId, ghostSpaceId: s.upperSpaceId ?? null }
+      : { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.lowerLevelId, ghostSpaceId: s.lowerSpaceId ?? null };
   });
 }
 
@@ -362,27 +392,28 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
   const wallCut: Record<string, number> = {};
   for (const r of home.rooms) { roomDim[r.spaceId] = 0; wallCut[r.spaceId] = r.box.maxY; }
 
+  // Every level's full-height band (one metre of slack): the same two numbers on both ends of a move keep the clip from popping.
+  const fullBand: [number, number] = all ? [all.minY - 1, all.maxY + 1] : [-1, FALLBACK_LEVEL_HEIGHT * 4];
+
   if (state.stage === 'out') {
-    for (const l of sorted) levels[l.id] = { offsetY: 0, dim: 0, alpha: 1, visible: true };
+    for (const l of sorted) levels[l.id] = { offsetY: 0, dim: 0, alpha: 1, visible: true, clipBand: fullBand, bandFull: true };
     const frame = frameOfBox(all);
     const pose = orbitPose(frame, OUT_ELEVATION, viewAngle);
     const d = fitDistance(frame);
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: true, wallMode: 'all', wallCut,
       orbit: { minPolar: 20 * DEG, maxPolar: 85 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.4, maxDistance: d * 2.5 },
-      pickable: ['levels'], stairs: stairStates(home, levels),
+      pickable: ['levels'], stairs: stairStates(home, levels, null),
     };
   }
 
   const chosen = state.levelId!;
   const chosenIdx = levelOrder.indexOf(chosen);
   sorted.forEach((l, i) => {
-    if (i === chosenIdx) levels[l.id] = { offsetY: 0, dim: 0, alpha: 1, visible: true };
-    else if (i > chosenIdx) levels[l.id] = { offsetY: slide, dim: 0, alpha: 0, visible: false };
-    else {
-      const box = levelBox(home, l.id)!;
-      levels[l.id] = { offsetY: 0, dim: LOWER_LEVEL_DIM, alpha: 1, visible: true, clipBand: [box.minY, box.maxY] };
-    }
+    if (i === chosenIdx) levels[l.id] = { offsetY: 0, dim: 0, alpha: 1, visible: true, clipBand: fullBand, bandFull: true };
+    else if (i > chosenIdx) levels[l.id] = { offsetY: slide, dim: 0, alpha: 0, visible: false, clipBand: fullBand, bandFull: true };
+    // Below the chosen level: only the cross-section at the chosen floor (see `contextBand`), never the lower storey itself.
+    else levels[l.id] = { offsetY: 0, dim: LOWER_LEVEL_DIM, alpha: 1, visible: true, clipBand: contextBand(home, chosen) };
   });
 
   // The level and room stages: low walls on the chosen level's rooms.
@@ -395,7 +426,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
       orbit: { minPolar: 25 * DEG, maxPolar: 70 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.35, maxDistance: d * 1.8 },
-      pickable: ['rooms'], stairs: stairStates(home, levels),
+      pickable: ['rooms'], stairs: stairStates(home, levels, chosen),
     };
   }
 
@@ -407,7 +438,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
   return {
     state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
     orbit: { minPolar: 20 * DEG, maxPolar: 75 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.3, maxDistance: d * ROOM_ZOOM_OUT },
-    pickable: ['rooms'], stairs: stairStates(home, levels),
+    pickable: ['rooms'], stairs: stairStates(home, levels, chosen),
   };
 }
 
@@ -440,7 +471,7 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     const x = a.levels[id], y = b.levels[id];
     if (!x || !y) { levels[id] = { ...(y ?? x!) }; continue; }
     const band = x.clipBand && y.clipBand ? ([mix(x.clipBand[0], y.clipBand[0], t), mix(x.clipBand[1], y.clipBand[1], t)] as [number, number]) : x.clipBand ?? y.clipBand;
-    levels[id] = { offsetY: mix(x.offsetY, y.offsetY, t), dim: mix(x.dim, y.dim, t), alpha: mix(x.alpha, y.alpha, t), visible: x.visible || y.visible, ...(band ? { clipBand: band } : {}) };
+    levels[id] = { offsetY: mix(x.offsetY, y.offsetY, t), dim: mix(x.dim, y.dim, t), alpha: mix(x.alpha, y.alpha, t), visible: x.visible || y.visible, ...(band ? { clipBand: band } : {}), ...(x.bandFull && y.bandFull ? { bandFull: true } : {}) };
   }
   const roomDim: Record<string, number> = {};
   for (const id of new Set([...Object.keys(a.roomDim), ...Object.keys(b.roomDim)])) roomDim[id] = mix(a.roomDim[id] ?? 0, b.roomDim[id] ?? 0, t);
@@ -452,7 +483,7 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     const x = a.stairs.find((s) => s.connectionId === id), y = b.stairs.find((s) => s.connectionId === id);
     if (!x || !y) { stairs.push({ ...(y ?? x!) }); continue; }
     const ghost = t < 0.5 ? x : y;
-    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
+    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, alpha: mix(x.alpha, y.alpha, t), ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
   }
   return {
     state: b.state,

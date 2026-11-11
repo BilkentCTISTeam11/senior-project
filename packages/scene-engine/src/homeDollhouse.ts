@@ -87,6 +87,8 @@ export interface DollhouseStair {
    * floor. Split from `mesh` by construction, so the two together hold exactly what one merged mesh held. Absent without a guard.
    */
   meshUpper?: MeshData;
+  /** Transient wall-mounted handrails when explicitly separated; host attribution is unresolved. */
+  wallHandrails?: MeshData;
 }
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
@@ -236,7 +238,7 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
  * floor. Each merge has its own try, so a failure there still renders the plain stair. Null when the stair has no
  * layout or params, the stair mesh throws, or it is empty or not finite; a non-finite `meshUpper` is dropped.
  */
-export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshData } | null {
+export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData } | null {
   if (!s.layout || !s.params) return null;
   let mesh: MeshData;
   try {
@@ -248,6 +250,7 @@ export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshDat
   // mesh (one draw, no UI change). Each has its own try, so a failure there still renders the plain stair.
   // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
   let meshUpper: MeshData | undefined;
+  let wallHandrails: MeshData | undefined;
   const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
   if (wellMesh) {
     try {
@@ -260,7 +263,10 @@ export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshDat
     try {
       const guard = s.railings.paths.filter((q) => q.kind === 'guard');
       const rest = s.railings.paths.filter((q) => q.kind !== 'guard');
-      const lowerRail = guard.length === 0 ? s.railings.mesh : railingsMesh(rest, s.railings.newels, s.railings.brackets);
+      const wall = options.separateWallHandrails ? rest.filter((q) => q.kind === 'wall') : [];
+      const remaining = options.separateWallHandrails ? rest.filter((q) => q.kind !== 'wall') : rest;
+      if (wall.length) wallHandrails = railingsMesh(wall, [], s.railings.brackets) ?? undefined;
+      const lowerRail = !options.separateWallHandrails && guard.length === 0 ? s.railings.mesh : railingsMesh(remaining, s.railings.newels, options.separateWallHandrails ? [] : s.railings.brackets);
       if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
       if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
     } catch (e) {
@@ -268,8 +274,9 @@ export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshDat
     }
   }
   if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
+  if (wallHandrails && !wallHandrails.positions.every(finite)) wallHandrails = undefined;
   if (mesh.positions.length === 0 || !mesh.positions.every(finite)) return null;
-  return { mesh, ...(meshUpper ? { meshUpper } : {}) };
+  return { mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) };
 }
 
 /**
@@ -277,18 +284,18 @@ export function stairMeshes(s: HomeStair): { mesh: MeshData; meshUpper?: MeshDat
  * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
  * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
  */
-export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms): Dollhouse {
+export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: { separateWallHandrails?: boolean } = {}): Dollhouse {
   let b = roomsCtx.bounds;
   const stairs: DollhouseStair[] = [];
   const homeStairList = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
   for (const s of homeStairList) {
     if (!s.layout || !s.params) continue;
-    const meshes = stairMeshes(s);
+    const meshes = stairMeshes(s, options);
     if (!meshes) continue;
-    const { mesh, meshUpper } = meshes;
-    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}) });
+    const { mesh, meshUpper, wallHandrails } = meshes;
+    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : [])]) {
+    for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : []), ...(wallHandrails ? [wallHandrails.positions] : [])]) {
       for (let i = 0; i < pos.length; i += 3) {
         minX = Math.min(minX, pos[i]!); maxX = Math.max(maxX, pos[i]!);
         minY = Math.min(minY, pos[i + 1]!); maxY = Math.max(maxY, pos[i + 1]!);

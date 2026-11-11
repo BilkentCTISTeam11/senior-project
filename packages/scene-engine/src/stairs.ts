@@ -1,6 +1,7 @@
 import { isRadialStairType, rotateY, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { MeshBuilder, type V3 } from './meshBuilder';
+import type { ConvexSolid } from './stairConvexSolids';
 import { ensureCounterClockwise } from './polygon';
 import { stairWellGeometry } from './stairWellGeometry';
 import { radialLayout, radialMesh, radialWarnings } from './stairRadial';
@@ -484,9 +485,9 @@ const LANDING_THICKNESS = 0.15;
  * height up to the tread line) and the landings as slabs. Bottom and top landings, and flats, sit on a floor, so they
  * are top faces only; the mid landing of L/U stairs is a 0.15 m slab. Open-riser treads are 0.04 m slabs.
  */
-export function stairMesh(layout: StairLayout, params: Pick<StairInput, 'width' | 'openRisers'>): MeshData {
+export function stairMesh(layout: StairLayout, params: Pick<StairInput, 'width' | 'openRisers'>, solids?: ConvexSolid[]): MeshData {
   if (layout.radial) return radialMesh(layout, params.openRisers === true);
-  const m = new MeshBuilder();
+  const m = new MeshBuilder(solids);
   const hw = params.width / 2;
   const open = params.openRisers === true;
   for (const f of layout.flights) {

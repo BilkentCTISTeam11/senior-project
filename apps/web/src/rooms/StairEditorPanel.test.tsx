@@ -26,7 +26,7 @@ const hall = [[0, 0], [3, 0], [3, 1.64], [0, 1.64]];
 const big = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const space = (id: string, levelId: string, name: string, poly: number[][], extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true,
-  room: { id: `room-${id}`, name, ceilingHeight: 2.6, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [], hasCapturedStairs: true },
+  room: { id: `room-${id}`, name, floorPolygon: poly, invalid: false, openings: [], structureOpenings: [], structures: [], raisedAreas: [], hasCapturedStairs: true },
   ...extra,
 });
 const baseHome = (connections: unknown[] = []) => ({
@@ -176,11 +176,16 @@ it('a plan click moves the draft centre and the buttons nudge, rotate and fit', 
   api.add.mockClear();
   await click(q('stair-rotate'));
   await click(q('stair-save'));
-  expect(api.add.mock.calls[0]![2].params.direction).not.toBeCloseTo(nudged.direction);
+  const rotated = api.add.mock.calls[0]![2].params;
+  expect(rotated.direction).not.toBeCloseTo(nudged.direction);
   api.add.mockClear();
   await click(q('stair-fit'));
   await click(q('stair-save'));
-  expect(api.add.mock.calls[0]![2].params.origin).toEqual(base.origin);
+  // E22e: Fit keeps a heading that is already valid: the quarter turn is already a wall seat, so the draft is left as it is (it does
+  // not jump back to the first heading, base.origin) and nothing but the pose could change.
+  const fitted = api.add.mock.calls[0]![2].params;
+  expect(fitted).toEqual(rotated);
+  expect(fitted.origin).not.toEqual(base.origin);
 });
 
 it('the upper toggle switches the plan to the upper level (dashed opening)', async () => {
@@ -343,7 +348,8 @@ it('spaces at the same floor height are disabled in the other picker; a duplicat
   expect(upperOpts.find((o) => o.textContent === 'Landing')!.disabled).toBe(false);
 });
 
-it('a stair that does not fit warns (not blocking)', async () => {
+// Plan-only fixture (rooms without ceilingHeight): the E22d solid check is not evaluated here. With heights, a stair through a wall is blocked (see the E22d tests below).
+it('a stair that does not fit warns (not blocking) in a plan-only context', async () => {
   await mount(baseHome());
   // the hall is 3 x 1.64 m: a 4.5 m run does not fit
   for (let i = 0; i < 6; i++) await click(stepper('treadDepth', 1));
@@ -351,4 +357,46 @@ it('a stair that does not fit warns (not blocking)', async () => {
   await click(q('stair-right'));
   expect(q('stair-warnings')!.textContent).toContain('homes.stairs.notFit');
   expect(q('stair-save')!.hasAttribute('disabled')).toBe(false);
+});
+
+it('shows a failed Fit without changing the saved draft', async () => {
+  const home = baseHome([row()]);
+  const lower = home.spaces.find((s) => s.id === 's-b')!;
+  lower.room!.floorPolygon = [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]];
+  await mount(home, 'c1');
+  await click(q('stair-fit'));
+  expect(q('stair-fit-failed')?.textContent).toBe('homes.stairs.editor.fitFailed');
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+  expect(api.update).not.toHaveBeenCalled();
+});
+
+// ---- E22d: solid conflicts (rooms carry ceilingHeight, as the API sends them, so the engine evaluates the walls) -----------
+const withHeights = (home: HomeDetail) => { for (const s of home.spaces) (s.room as unknown as { ceilingHeight: number }).ceilingHeight = 2.6; return home; };
+
+it('a stair through a wall or column is an error naming it, Save stays off, and a clear stair saves', async () => {
+  const home = withHeights(baseHome([row()]));
+  const lower = home.spaces.find((s) => s.id === 's-b')!;
+  lower.room!.structures = [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2.5, z: 1.45, width: 0.4, depth: 0.4, rotationY: 0 }] as never;
+  await mount(home, 'c1');
+  expect(q('stair-issue-STAIR_SOLID_CONFLICT')?.textContent).toBe('homes.stairs.editor.issueSolid');
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+  await click(q('stair-save'));
+  expect(api.update).not.toHaveBeenCalled();
+});
+
+it('a stair that runs out of its room through the walls cannot be saved either', async () => {
+  const home = withHeights(baseHome());
+  await mount(home); // the 4 m default stair in the 3 x 1.64 hall
+  expect(q('stair-issue-STAIR_SOLID_CONFLICT')).toBeTruthy();
+  expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+});
+
+it('maps the server 409 STAIR_GEOMETRY_CONFLICT to its own message without a reload', async () => {
+  const home = withHeights(baseHome([row()]));
+  home.spaces.find((s) => s.id === 's-a')!.x = 20; // the fixture rooms overlap at the origin; keep the hall's walls out of the stair
+  await mount(home, 'c1');
+  api.update.mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'STAIR_GEOMETRY_CONFLICT', message: 'x' }));
+  await click(stepper('width', 1));
+  await click(q('stair-save'));
+  expect(q('stair-error')?.textContent).toBe('homes.stairs.editor.errorSolid');
 });

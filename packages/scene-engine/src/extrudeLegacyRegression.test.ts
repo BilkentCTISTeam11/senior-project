@@ -120,6 +120,26 @@ const fixtures: Record<string, { room: Parameters<typeof extrudeRoom>[0]; hash: 
     },
     hash: 'e6231e7f43680e892a32587d3d58dd00e228e11d34310c38c9ca2346b72bfa0e',
   },
+  // E22c/E22g: rooms with openings (none stacked) keep the sequential wall faces; hashes recorded from the HEAD (pre-E22g) implementation.
+  doorOnly: {
+    room: { ...base, openings: [{ id: 'd', wallIndex: 0, type: 'door', offset: 1, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' }] },
+    hash: 'f125b8286d58dd6688a64b30bc03ebaaf5f788ced998f52e10e9cfc9fa6ff976',
+  },
+  windowOnly: {
+    room: { ...base, openings: [{ id: 'w', wallIndex: 1, type: 'window', offset: 1, width: 1.2, height: 1.2, sillHeight: 0.9, swing: 'NONE' }] },
+    hash: '807e896cd1d243bb0b194c0e97f0b11c5db5670c75df711eebdcd2c9724eedee',
+  },
+  doorAndWindow: {
+    room: {
+      ...base,
+      openings: [
+        { id: 'd', wallIndex: 0, type: 'door', offset: 0.5, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' },
+        { id: 'w', wallIndex: 0, type: 'window', offset: 2, width: 1.2, height: 1.2, sillHeight: 0.9, swing: 'NONE' },
+        { id: 'w2', wallIndex: 2, type: 'window', offset: 1, width: 1, height: 1, sillHeight: 1, swing: 'NONE' },
+      ],
+    },
+    hash: '82c47416d23b67707fc392f6e61257e8f31317f75aaf892a9dc359700a4a5cef',
+  },
 };
 
 describe('extrudeRoom without a ceiling transition (LV-5e regression)', () => {

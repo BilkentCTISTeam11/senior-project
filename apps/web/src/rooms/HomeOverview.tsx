@@ -5,11 +5,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, sharedBodyMesh, sharedRoomOpenings, sharedWallSkips,
+  bakeHomeLevels, homeDollhouseStairs, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
-import { toGeometry } from '../lib/meshGeometry';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
@@ -17,10 +16,12 @@ import type { HomeDetail } from './homes.api';
 import { overviewRooms } from './overviewHome';
 import { labelSize, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
-  initialStage, lerpStageTarget, levelsByElevation, lowWallHeight, moveDuration, overviewHomeFrom, stageTarget, stageUp,
+  contextBand, initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
 } from './overviewStage';
-import { bodyCapFor, wallCapFor } from './wallCap';
+import { bodyCutY, buildBodies, buildContextCaps, buildWallCaps, contextCapY, disposeContextCaps, EMPTY_CONTEXT_CAPS, plain, type BodyVisual, type ContextCaps, type WallCapVisual } from './cutWalls';
+
+export { bodyCutY };
 
 /**
  * P3-3e C6: the home overview (outside -> level -> room) as one three.js view. Controlled: `state` says where it is, a tap on a
@@ -35,13 +36,12 @@ const FACADE = '#dcdad5';
 const WINDOW = '#4b5a66';
 const DOOR = '#2b3640';
 const GROUND = '#e4e1d9';
-/** The wall tone (as `HOME_BAKE_COLORS.wall`) and how much darker the cap on a cut wall is, so the cut reads as a wall top. */
-const WALL_TONE = '#dcdad5';
-const CAP_DARKEN = 0.85;
 /** A press that moved less than this many pixels is a tap (the dollhouse's floor pick uses the same). */
 const TAP_DELTA = 4;
 /** The click of a press that stopped a move is ignored when it comes within this many ms. */
 const SETTLE_CLICK_MS = 300;
+/** Exterior hover waits this long after the last camera change (orbit inertia). */
+const HOVER_SETTLE_MS = 150;
 const OPEN_ORBIT: OrbitLimits = { minPolar: 0, maxPolar: Math.PI, baseAzimuth: 0, minDistance: 0, maxDistance: Infinity };
 
 export interface HomeOverviewProps {
@@ -78,7 +78,6 @@ interface Visuals {
 }
 type LevelMaterials = Record<'walls' | 'slabs' | ClosingKind, MeshStandardMaterial>;
 
-const plain = (m: MeshData): BufferGeometry | null => (m.indices.length > 0 ? toGeometry(m) : null);
 
 /** The baked mesh with its vertex colours (sRGB hex values, as `HOME_BAKE_COLORS`) turned into the linear working space. */
 function coloured(m: ColoredMeshData): BufferGeometry | null {
@@ -126,73 +125,13 @@ function buildVisuals(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[],
   return { levels, ground: keep(shell.ground ? plain(shell.ground) : null), unplaced: shell.unplaced, all };
 }
 
-/** The solid top laid on the cut walls of one room: its geometry (built once) and its own material (a room can be dimmed alone). */
-interface WallCapVisual {
-  geo: BufferGeometry;
-  mat: MeshStandardMaterial;
+/** Opacity of a stair material (translucent only while it is not fully shown). */
+function fade(m: MeshStandardMaterial, opacity: number): void {
+  m.opacity = opacity;
+  setTranslucent(m, opacity < 0.999);
 }
 
-/** The wall tone darkened in sRGB (a darkening of the linear value would barely show). */
-function capColor(): Color {
-  const rgb = { r: 0, g: 0, b: 0 };
-  new Color(WALL_TONE).getRGB(rgb, SRGBColorSpace);
-  return new Color().setRGB(rgb.r * CAP_DARKEN, rgb.g * CAP_DARKEN, rgb.b * CAP_DARKEN, SRGBColorSpace);
-}
-
-/**
- * The wall caps of the drawn rooms (P3-3e §9): per room one flat mesh of the wall cross-section at the low cut, built once per room
- * geometry. Rooms with nothing to cap (no band, a full-height room) are left out. The scene moves each mesh to the animated cut.
- */
-function buildWallCaps(home: HomeDetail, rooms: readonly DollhouseRoomGeometry[]): Map<string, WallCapVisual> {
-  const caps = new Map<string, WallCapVisual>();
-  for (const room of rooms) {
-    const doc = home.spaces.find((s) => s.id === room.spaceId)?.room;
-    if (!doc) continue;
-    // P3-3f: the cap gaps follow the openings the room was cut with (a shared wall's union openings, the hall's inferred one).
-    const openings = room.shared ? sharedRoomOpenings(doc.openings, room.shared) : doc.openings;
-    // The part of the band over a replaced interval is the body's cap (`bodyCapFor`), not this room's.
-    const skips = room.shared ? sharedWallSkips(room.shared) : undefined;
-    const mesh = wallCapFor(room, { openings, structures: doc.structures, structureOpenings: doc.structureOpenings, ...(skips ? { skips } : {}) }, lowWallHeight(room.height));
-    const geo = mesh ? plain(mesh) : null;
-    if (!geo) continue;
-    const mat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
-    mat.userData.noClip = true; // it sits on the plane that clips the walls
-    mat.userData.wallCap = true;
-    caps.set(room.spaceId, { geo, mat });
-  }
-  return caps;
-}
-
-/** A shared wall body of the drawn level: its own meshes (top, ends, jambs) and the solid top laid on it where the walls are cut. */
-interface BodyVisual {
-  body: SharedWallBody;
-  geo: BufferGeometry | null;
-  mat: MeshStandardMaterial;
-  cap: WallCapVisual | null;
-}
-
-/**
- * P3-3f: the shared bodies of the drawn level, built once per set of bodies. Each has its own materials (clip plane and dim follow
- * the rooms it stands between: `applyLook`). The baked levels carry their bodies already (`bakeHomeLevels`).
- */
-function buildBodies(bodies: readonly SharedWallBody[]): Map<string, BodyVisual> {
-  const out = new Map<string, BodyVisual>();
-  for (const body of bodies) {
-    const geo = plain(sharedBodyMesh(body));
-    const mat = new MeshStandardMaterial({ color: WALL_TONE, side: DoubleSide });
-    const capMesh = bodyCapFor(body, body.yMin + lowWallHeight(body.yMax - body.yMin));
-    const capGeo = capMesh ? plain(capMesh) : null;
-    let cap: WallCapVisual | null = null;
-    if (capGeo) {
-      const capMat = new MeshStandardMaterial({ color: capColor(), side: DoubleSide });
-      capMat.userData.noClip = true;
-      capMat.userData.wallCap = true;
-      cap = { geo: capGeo, mat: capMat };
-    }
-    out.set(body.id, { body, geo, mat, cap });
-  }
-  return out;
-}
+const stairMaterial = (): MeshStandardMaterial => new MeshStandardMaterial({ color: STAIR, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 
 function levelMaterials(): LevelMaterials {
   const make = (color: string, extra: { vertexColors?: boolean; offset?: boolean; noClip?: boolean } = {}) => {
@@ -223,8 +162,11 @@ export interface Look {
   order: number;
   /** 0..1: how much of the level's closing shell (cap, gap faces, windows, doors) is shown. */
   closing: number;
+  /** 0..1: how much of the level's outdoor slab and parapet (balconies, terraces) is shown; absent = all. */
+  outdoor?: number;
   /** Extra clip planes added to `planes` (the low-wall cut of a room); null or absent: none. */
   cut?: Plane | null;
+  preview?: boolean;
 }
 
 const combineDim = (a: number, b: number) => 1 - (1 - a) * (1 - b);
@@ -256,17 +198,32 @@ export function look(root: Object3D, o: Look): void {
     const m = mesh.material as MeshStandardMaterial | MeshStandardMaterial[];
     if (!m || Array.isArray(m) || !m.color) return;
     const closing = mesh.userData?.closing === true;
+    const outdoor = mesh.userData?.outdoor === true;
     if (closing) mesh.visible = o.closing > 0.001;
-    const alpha = o.alpha * (closing ? o.closing : 1);
+    if (outdoor) mesh.visible = (o.outdoor ?? 1) > 0.001;
+    const alpha = o.alpha * (closing ? o.closing : 1) * (outdoor ? o.outdoor ?? 1 : 1);
     const base = ((m.userData.base as Color | undefined) ?? (m.userData.base = m.color.clone())) as Color;
     m.color.copy(base).multiplyScalar(1 - o.dim);
     m.emissive.set(BACKGROUND).multiplyScalar(o.dim);
+    if (o.preview) m.emissive.add(new Color('#16785b').multiplyScalar(0.18));
     const translucent = alpha < 0.999;
     m.opacity = alpha;
     setTranslucent(m, translucent);
     mesh.renderOrder = translucent ? o.order : 0;
-    m.clippingPlanes = m.userData.noClip ? null : o.cut ? (o.planes ? [...o.planes, o.cut] : [o.cut]) : o.planes;
+    setClipping(m, m.userData.noClip ? null : o.planes, m.userData.noClip ? null : o.cut ?? null);
   });
+}
+
+/**
+ * Sets a material's clip planes without allocating or touching three's state unless the plane set changed. The planes themselves are
+ * mutated in place by the animation (`levelClipPlanes`, `roomCutPlane`), so only a different plane OBJECT (or none) is a change; the
+ * combined array of a level band and a room cut is kept on the material.
+ */
+function setClipping(m: MeshStandardMaterial, planes: readonly Plane[] | null, cut: Plane | null): void {
+  const last = m.userData.clipSet as { planes: readonly Plane[] | null; cut: Plane | null } | undefined;
+  if (last && last.planes === planes && last.cut === cut) return;
+  m.userData.clipSet = { planes, cut };
+  m.clippingPlanes = cut ? (planes ? [...planes, cut] : [cut]) : planes ? [...planes] : null;
 }
 
 /**
@@ -294,25 +251,39 @@ export function roomCutPlane(cache: Map<string, Plane>, id: string, cutY: number
   return plane;
 }
 
+/** True when `y` lies inside the clip band (or there is no band / no y to test). */
+export const inBand = (y: number | undefined, band: readonly [number, number] | undefined): boolean => y === undefined || !band || (y >= band[0] - 1e-3 && y <= band[1] + 1e-3);
+
 /**
- * The cut height (home frame) of a shared body from the cuts of its two rooms: the TALLER one governs. The body's two big faces are
- * the rooms' own inner faces, each as tall as that room's cut, so cutting the body at the lower cut would leave the taller room's
- * inner face standing above it as a hollow sheet. (Clipping per room is not possible: the body is one mesh with one plane.) A room
- * with no cut entry is not on this stage; the other one's cut stands.
+ * The closing shell of a level (roof or terrace cap, gap faces, exterior windows): shown in the whole-house view only. The level and
+ * room stages show the chosen storey's own floors and walls (E22b: no other storey's cap or shell, so no lower storey reads as a
+ * second, unreachable floor).
  */
-export function bodyCutY(cutA: number | undefined, cutB: number | undefined): number | undefined {
-  if (cutA === undefined) return cutB;
-  if (cutB === undefined) return cutA;
-  return Math.max(cutA, cutB);
+function shellShown(tg: StageTarget): number {
+  return tg.capsOn ? 1 : 0;
 }
 
-/** The closing shell of a level: shown for the levels below the chosen one (and everywhere in the out stage), not for it or above. */
-function shellShown(tg: StageTarget, id: string): number {
-  if (tg.capsOn) return 1;
-  const chosen = tg.state.levelId;
-  if (!chosen) return 0;
-  return tg.levelOrder.indexOf(id) < tg.levelOrder.indexOf(chosen) ? 1 : 0;
+/** Balcony and terrace slabs belong to their own storey: shown outside, and for the chosen level. */
+function outdoorShown(tg: StageTarget, id: string): number {
+  return tg.capsOn || tg.state.levelId === id ? 1 : 0;
 }
+
+/** The shell fractions a stage ends on (closing shell, outdoor slabs by level, wall-mounted stair handrails). */
+export interface ShellLook {
+  closing: number;
+  outdoor: Record<string, number>;
+  rails: number;
+}
+
+export function shellLookOf(tg: StageTarget): ShellLook {
+  return { closing: shellShown(tg), outdoor: Object.fromEntries(tg.levelOrder.map((id) => [id, outdoorShown(tg, id)])), rails: tg.capsOn ? 1 : 0 };
+}
+
+export const mixShell = (a: ShellLook, b: ShellLook, e: number): ShellLook => ({
+  closing: mix(a.closing, b.closing, e),
+  outdoor: Object.fromEntries(Object.keys({ ...a.outdoor, ...b.outdoor }).map((id) => [id, mix(a.outdoor[id] ?? b.outdoor[id] ?? 0, b.outdoor[id] ?? a.outdoor[id] ?? 0, e)])),
+  rails: mix(a.rails, b.rails, e),
+});
 
 // -- Scene ------------------------------------------------------------------------------------------------------------------
 
@@ -322,6 +293,11 @@ interface StairVisual {
   upperLevelId: string;
   main: BufferGeometry | null;
   upper: BufferGeometry | null;
+  /** Wall-mounted handrails, split from `main` (E22b2): shown only where the walls are uncut (outside), faded with the cut. */
+  rails: BufferGeometry | null;
+  /** This stair's own materials: its fade and its rails' fade are independent of the other stairs. */
+  mat: MeshStandardMaterial;
+  railMat: MeshStandardMaterial;
 }
 
 interface LabelData {
@@ -342,20 +318,23 @@ interface SceneProps {
   visuals: Visuals;
   mats: Map<string, LevelMaterials>;
   groundMat: MeshStandardMaterial;
-  stairMat: MeshStandardMaterial;
   stairs: StairVisual[];
   /** The level whose rooms are drawn one by one (cut-away walls, floor picking); null: every level is baked. */
-  renderLevel: string | null;
+  renderLevels: readonly string[];
   renderRooms: DollhouseRoomGeometry[];
   geos: Map<string, RoomGeos>;
   /** The wall caps of the drawn rooms, by space id. */
   caps: Map<string, WallCapVisual>;
   /** P3-3f: the shared wall bodies of the drawn level, by body id. */
   bodies: Map<string, BodyVisual>;
+  /** E22b: the caps of the lower storeys' cross-section at the chosen floor (rooms and shared bodies the band top passes through). */
+  contextCaps: ContextCaps;
   labels: LabelData[];
   labelEls: MutableRefObject<Map<string, HTMLElement>>;
   overlayRef: RefObject<HTMLDivElement | null>;
   scaleRef: RefObject<HTMLDivElement | null>;
+  preview: string | null;
+  setPreview: (id: string | null, owner?: object) => void;
   onPickLevel: (levelId: string) => void;
   onPickRoom: (spaceId: string) => void;
   /** The drawn level the camera was held on while leaving for the out stage can be swapped for the baked one now. */
@@ -376,12 +355,15 @@ function Scene(props: SceneProps) {
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
+  const gl = useThree((s) => s.gl);
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const objects = useRef(new Map<string, Object3D>());
   const registry = useRef<Registry>(new Map());
   const previousWalls = useRef(new Map<string, boolean[]>());
   const current = useRef<StageTarget>(props.target);
-  const shellFrom = useRef<{ from: StageTarget; to: StageTarget; e: number }>({ from: props.target, to: props.target, e: 1 });
+  const shellFrom = useRef<{ from: ShellLook; to: ShellLook; e: number }>({ from: shellLookOf(props.target), to: shellLookOf(props.target), e: 1 });
+  // What the shell fractions actually are now (an interrupted move starts its next fade from here, not from a target's end value).
+  const shellNow = useRef<ShellLook>(shellLookOf(props.target));
   const anim = useRef<Anim | null>(null);
   // One pair of clip planes per level, mutated every frame (a slide shifts the band with the level's group).
   const clipPlanes = useRef(new Map<string, [Plane, Plane]>());
@@ -509,7 +491,8 @@ function Scene(props: SceneProps) {
   const applyLook = useCallback((tg: StageTarget) => {
     current.current = tg;
     const l = live.current;
-    const { from, to, e } = shellFrom.current;
+    const shell = mixShell(shellFrom.current.from, shellFrom.current.to, shellFrom.current.e);
+    shellNow.current = shell;
     tg.levelOrder.forEach((id, index) => {
       const s = tg.levels[id];
       if (!s) return;
@@ -521,8 +504,8 @@ function Scene(props: SceneProps) {
       }
       if (!shown) return;
       // Clip planes are world-space and the band is in the level's own frame: it moves with the group's offset.
-      const planes = s.clipBand ? levelClipPlanes(clipPlanes.current, id, s.clipBand, s.offsetY) : null;
-      const base: Look = { dim: s.dim, alpha: s.alpha, planes, order: index + 1, closing: mix(shellShown(from, id), shellShown(to, id), e) };
+      const planes = s.clipBand && !s.bandFull ? levelClipPlanes(clipPlanes.current, id, s.clipBand, s.offsetY) : null;
+      const base: Look = { dim: s.dim, alpha: s.alpha, planes, order: index + 1, closing: shell.closing, outdoor: shell.outdoor[id] ?? 0, preview: l.preview === id && tg.state.stage === 'out' };
       for (const part of ['baked', 'shell']) {
         const o = objects.current.get(`${part}:${id}`);
         if (o) look(o, base);
@@ -537,7 +520,8 @@ function Scene(props: SceneProps) {
         // The cap sits on the cut: shown only while the walls are cut, and at the (animated) cut height in the room's frame.
         const cap = objects.current.get(`cap:${room.spaceId}`);
         if (cap) {
-          cap.visible = cut !== null;
+          // A cap whose cut lies outside the level's band (a storey being clipped away on a move) would hang in the air: hide it.
+          cap.visible = cut !== null && inBand(tg.wallCut[room.spaceId], s.clipBand);
           if (cut !== null && cap.position) cap.position.y = (tg.wallCut[room.spaceId] ?? 0) - room.transform.y;
         }
       }
@@ -553,11 +537,31 @@ function Scene(props: SceneProps) {
         look(o, { ...base, dim: combineDim(s.dim, Math.min(tg.roomDim[b.a.spaceId] ?? 0, tg.roomDim[b.b.spaceId] ?? 0)), cut });
         const cap = objects.current.get(`bodycap:${b.id}`);
         if (cap) {
-          cap.visible = cut !== null;
+          cap.visible = cut !== null && inBand(cutY, s.clipBand);
           if (cut !== null && cap.position && cutY !== undefined) cap.position.y = cutY;
         }
       }
+      // E22b: the cross-section of a lower storey at the chosen floor: a cap on every wall the (animated) band top passes through,
+      // with the level's own dim and fade. A full band (outside, the chosen level) puts its top above every wall: nothing shows.
+      const bandTop = s.bandFull ? undefined : s.clipBand?.[1];
+      for (const { room } of l.contextCaps.rooms) {
+        if (room.levelId !== id) continue;
+        const o = objects.current.get(`ccap:${room.spaceId}`);
+        if (!o) continue;
+        const y = contextCapY(bandTop, room.transform.y, room.transform.y + room.height);
+        o.visible = y !== null;
+        if (y !== null) { look(o, base); if (o.position) o.position.y = y - room.transform.y; }
+      }
+      for (const { body } of l.contextCaps.bodies) {
+        if (body.levelId !== id) continue;
+        const o = objects.current.get(`cbodycap:${body.id}`);
+        if (!o) continue;
+        const y = contextCapY(bandTop, body.yMin, body.yMax);
+        o.visible = y !== null;
+        if (y !== null) { look(o, base); if (o.position) o.position.y = y; }
+      }
     });
+    const lo0 = (target: StageTarget, id: string) => target.levels[id]?.offsetY ?? 0;
     const levelShown = (id: string) => {
       const s = tg.levels[id];
       return !!s && s.visible && s.alpha > 0.001;
@@ -565,8 +569,17 @@ function Scene(props: SceneProps) {
     for (const stair of l.stairs) {
       const st = tg.stairs.find((x) => x.connectionId === stair.id);
       const drawn = !!st?.drawn;
+      const stairAlpha = st?.alpha ?? 0;
+      fade(stair.mat, stairAlpha);
+      // Wall rails are hidden wherever walls are cut: which wall carries a rail is not known, and a rail never hangs where its wall was.
+      fade(stair.railMat, stairAlpha * shell.rails);
       const main = objects.current.get(`stair-main:${stair.id}`);
       const upper = objects.current.get(`stair-upper:${stair.id}`);
+      const rails = objects.current.get(`stair-rails:${stair.id}`);
+      if (rails) {
+        rails.visible = drawn && levelShown(stair.lowerLevelId) && stairAlpha * shell.rails > 0.001;
+        if (rails.position) rails.position.y = lo0(tg, stair.lowerLevelId);
+      }
       // Each part rides its own level: shown only while that level is, and lifted with its slide. The upper part (the stairwell
       // guard) stands on the upper floor, so it also goes as soon as that level has faded half away (no rail hanging in the air).
       const lo = tg.levels[stair.lowerLevelId], up = tg.levels[stair.upperLevelId];
@@ -591,7 +604,7 @@ function Scene(props: SceneProps) {
   /** The end of a stage change (or an instant one): exact values, the stage's orbit limits, labels back. */
   const settle = useCallback((to: StageTarget, camera_?: CameraFrame) => {
     stopMove();
-    shellFrom.current = { from: to, to, e: 1 };
+    shellFrom.current = { from: shellLookOf(to), to: shellLookOf(to), e: 1 };
     // The stage's limits first, then the exact camera write (its update clamps into them), so nothing moves the camera afterwards.
     applyOrbit(to.orbit);
     flushDamping();
@@ -605,13 +618,16 @@ function Scene(props: SceneProps) {
   }, [stopMove, applyCamera, applyLook, applyOrbit, flushDamping, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
 
   const startMove = useCallback((to: StageTarget, dur: number) => {
+    live.current.setPreview(null);
     stopMove();
     const from: StageTarget = { ...current.current, frame: actualFrame() };
     const a: Anim = { from, to, start: null, dur, released: false };
     anim.current = a;
     applyOrbit(OPEN_ORBIT);
     setOverlayOpacity('0');
-    shellFrom.current = { from, to, e: 0 };
+    const shellStart = shellNow.current;
+    const shellEnd = shellLookOf(to);
+    shellFrom.current = { from: shellStart, to: shellEnd, e: 0 };
     applyLook(from);
     const step = (now: number) => {
       if (anim.current !== a) return;
@@ -624,15 +640,11 @@ function Scene(props: SceneProps) {
         return;
       }
       const tg = lerpStageTarget(from, dest, e);
-      shellFrom.current = { from, to: dest, e };
+      shellFrom.current = { from: shellStart, to: shellLookOf(dest), e };
       applyCamera(tg.frame);
       applyLook(tg);
       applyVisibility();
       syncOverlay();
-      if (!a.released && dest.state.stage === 'out' && t >= 0.5) {
-        a.released = true;
-        live.current.onRelease();
-      }
       raf.current = requestAnimationFrame(step);
     };
     raf.current = requestAnimationFrame(step);
@@ -643,7 +655,9 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevel, props.renderRooms, props.caps, props.bodies, props.visuals, props.stairs, props.labels, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.stairs, props.labels, props.preview, applyLook, applyVisibility, syncOverlay]);
+
+  useEffect(() => { syncOverlay(); }, [props.target.state.stage, syncOverlay]);
 
   // The canvas was resized or rotated: the labels and the scale bar are placed from the size, so redo them.
   useLayoutEffect(() => {
@@ -683,7 +697,12 @@ function Scene(props: SceneProps) {
     settledByPress.current = null;
   }, []);
   useEffect(() => clearSettledByPress, [clearSettledByPress]);
+  const orbiting = useRef(false);
+  // Damping keeps the camera drifting (and emitting `change`) for a moment after the press ends: no hover until it has been still.
+  const lastCameraChange = useRef(-Infinity);
   const onStart = useCallback(() => {
+    orbiting.current = true;
+    live.current.setPreview(null);
     const a = anim.current;
     if (!a) return;
     clearSettledByPress();
@@ -697,7 +716,29 @@ function Scene(props: SceneProps) {
     return true;
   }, [clearSettledByPress]);
 
+  // Hover resumes after an orbit without a mouse move: one re-evaluation of the pointer a moment after the last camera change.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = gl?.domElement;
+    const track = (e: PointerEvent) => { if (e.pointerType !== 'touch') lastPointer.current = { x: e.clientX, y: e.clientY }; };
+    el?.addEventListener?.('pointermove', track);
+    return () => {
+      el?.removeEventListener?.('pointermove', track);
+      if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    };
+  }, [gl]);
   const onChange = useCallback(() => {
+    lastCameraChange.current = performance.now();
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = null;
+      // A synthetic move at the last pointer position makes r3f raycast again (hover handlers run with the settle gate now open).
+      const el = gl?.domElement;
+      const at = lastPointer.current;
+      if (el && at && typeof PointerEvent !== 'undefined' && !orbiting.current && !anim.current) el.dispatchEvent(new PointerEvent('pointermove', { clientX: at.x, clientY: at.y, pointerType: 'mouse', bubbles: true }));
+    }, HOVER_SETTLE_MS + 10);
+    if (orbiting.current) live.current.setPreview(null);
     const target = controls.current?.target;
     if (target && !anim.current) {
       const [x, y, z] = clampTarget([target.x, target.y, target.z], live.current.bounds, 1);
@@ -709,7 +750,7 @@ function Scene(props: SceneProps) {
     applyVisibility();
     syncOverlay();
     invalidate();
-  }, [camera, applyVisibility, syncOverlay, invalidate]);
+  }, [camera, gl, applyVisibility, syncOverlay, invalidate]);
 
   // Picks: ignored while a move runs, and only what the stage's target says is pickable.
   const canPick = (kind: 'levels' | 'rooms') => !anim.current && current.current.pickable.includes(kind);
@@ -724,9 +765,22 @@ function Scene(props: SceneProps) {
     e.stopPropagation();
     live.current.onPickLevel(id);
   };
+  // R3F dispatches intersections nearest-first. A clipped intersection must not mask a visible one behind it.
+  const levelHover = (id: string) => (e: { stopPropagation: () => void; point?: Vector3; eventObject?: Object3D; nativeEvent?: { pointerType?: string } }) => {
+    const s = current.current.levels[id];
+    const mesh = e.eventObject as Mesh | undefined;
+    const material = mesh?.material as MeshStandardMaterial | undefined;
+    if (orbiting.current || performance.now() - lastCameraChange.current < HOVER_SETTLE_MS || e.nativeEvent?.pointerType === 'touch' || !canPick('levels') || current.current.state.stage !== 'out' || !s?.visible || s.alpha < 0.999 || mesh?.visible === false || (material && material.opacity < 0.999)) return;
+    if (e.point && material?.clippingPlanes?.some((plane) => plane.distanceToPoint(e.point!) < 0)) { live.current.setPreview(null, e.eventObject); return; }
+    e.stopPropagation();
+    live.current.setPreview(id, e.eventObject);
+  };
+  const levelLeave = (e: { eventObject?: Object3D }) => live.current.setPreview(null, e.eventObject);
   const roomPick = useCallback((spaceId: string) => {
     if (swallowSettleClick()) return;
-    if (!anim.current && current.current.pickable.includes('rooms')) live.current.onPickRoom(spaceId);
+    // Only a room of the chosen storey can be picked; a retained (departing) or context room never is.
+    const room = live.current.renderRooms.find((r) => r.spaceId === spaceId);
+    if (!anim.current && current.current.pickable.includes('rooms') && room?.levelId === current.current.state.levelId) live.current.onPickRoom(spaceId);
   }, [swallowSettleClick]);
 
   const p = props;
@@ -744,28 +798,29 @@ function Scene(props: SceneProps) {
         enableDamping={!p.reduced}
         onChange={onChange}
         onStart={onStart}
+        onEnd={() => { orbiting.current = false; }}
       />
-      {p.visuals.ground && <mesh name="home-ground" geometry={p.visuals.ground} material={p.groundMat} />}
+      {p.visuals.ground && <mesh name="home-ground" geometry={p.visuals.ground} material={p.groundMat} onPointerMove={(e) => { e.stopPropagation(); p.setPreview(null); }} />}
       {p.levelIds.map((id) => {
         const v = p.visuals.levels.get(id);
         const mats = p.mats.get(id);
-        const drawn = p.renderLevel === id;
+        const drawn = p.renderLevels.includes(id);
         if (!mats) return null;
         return (
           <group key={id} name={`level-${id}`} ref={reg(`level:${id}`)}>
             {v && !drawn && (
               <group ref={reg(`baked:${id}`)}>
-                {v.walls && <mesh name={`level-walls-${id}`} geometry={v.walls} material={mats.walls} onClick={levelClick(id)} />}
-                {v.slabs && <mesh name={`level-slabs-${id}`} geometry={v.slabs} material={mats.slabs} onClick={levelClick(id)} />}
+                {v.walls && <mesh name={`level-walls-${id}`} geometry={v.walls} material={mats.walls} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />}
+                {v.slabs && <mesh name={`level-slabs-${id}`} geometry={v.slabs} material={mats.slabs} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />}
               </group>
             )}
             {v && (
               <group ref={reg(`shell:${id}`)}>
-                {v.closing.map((c, i) => <mesh key={i} name={`level-${c.kind}-${id}`} geometry={c.geo} material={mats[c.kind]} userData={{ closing: true }} onClick={levelClick(id)} />)}
-                {v.outdoor && <mesh name={`level-outdoor-${id}`} geometry={v.outdoor} material={mats.cap} onClick={levelClick(id)} />}
+                {v.closing.map((c, i) => <mesh key={i} name={`level-${c.kind}-${id}`} geometry={c.geo} material={mats[c.kind]} userData={{ closing: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />)}
+                {v.outdoor && <mesh name={`level-outdoor-${id}`} geometry={v.outdoor} material={mats.cap} userData={{ outdoor: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />}
               </group>
             )}
-            {drawn && p.renderRooms.map((room) => {
+            {drawn && p.renderRooms.filter((room) => room.levelId === id).map((room) => {
               const g = p.geos.get(room.spaceId);
               const cap = p.caps.get(room.spaceId);
               return g ? (
@@ -779,6 +834,14 @@ function Scene(props: SceneProps) {
                 </group>
               ) : null;
             })}
+            {p.contextCaps.rooms.filter(({ room }) => room.levelId === id).map(({ room, cap }) => (
+              <group key={`ccap-${room.spaceId}`} position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
+                <mesh name={`context-cap-${room.spaceId}`} ref={reg(`ccap:${room.spaceId}`)} geometry={cap.geo} material={cap.mat} visible={false} />
+              </group>
+            ))}
+            {p.contextCaps.bodies.filter(({ body }) => body.levelId === id).map(({ body, cap }) => (
+              <mesh key={`cbodycap-${body.id}`} name={`context-body-cap-${body.id}`} ref={reg(`cbodycap:${body.id}`)} geometry={cap.geo} material={cap.mat} visible={false} />
+            ))}
             {drawn && [...p.bodies.values()].filter((b) => b.body.levelId === id).map((b) => (
               <group key={b.body.id} name={`shared-wall-${b.body.id}`} ref={reg(`body:${b.body.id}`)}>
                 {b.geo && <mesh geometry={b.geo} material={b.mat} />}
@@ -790,8 +853,9 @@ function Scene(props: SceneProps) {
       })}
       {p.stairs.map((s) => (
         <group key={s.id} name={`stair-${s.id}`}>
-          {s.main && <group ref={reg(`stair-main:${s.id}`)}><mesh name={`stair-main-${s.id}`} geometry={s.main} material={p.stairMat} /></group>}
-          {s.upper && <group ref={reg(`stair-upper:${s.id}`)}><mesh name={`stair-upper-${s.id}`} geometry={s.upper} material={p.stairMat} /></group>}
+          {s.main && <group ref={reg(`stair-main:${s.id}`)}><mesh name={`stair-main-${s.id}`} geometry={s.main} material={s.mat} /></group>}
+          {s.rails && <group ref={reg(`stair-rails:${s.id}`)}><mesh name={`stair-rails-${s.id}`} geometry={s.rails} material={s.railMat} /></group>}
+          {s.upper && <group ref={reg(`stair-upper:${s.id}`)}><mesh name={`stair-upper-${s.id}`} geometry={s.upper} material={s.mat} /></group>}
         </group>
       ))}
     </>
@@ -833,6 +897,8 @@ interface OverviewNavProps {
   levelReachable: boolean;
   focusOnChange: boolean;
   onStateChange: (next: OverviewState) => void;
+  preview: string | null;
+  setPreview: (id: string | null, owner?: object) => void;
 }
 
 const navButton = 'inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600';
@@ -843,7 +909,7 @@ const levelChip = 'inline-flex min-h-11 items-center rounded-full border border-
  * buttons), an out button, a one-line hint, the level buttons outside and the neighbour levels in the level stage. It is HTML over the
  * canvas, at its top, so it never covers the room card at the bottom.
  */
-function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachable, focusOnChange, onStateChange }: OverviewNavProps) {
+function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachable, focusOnChange, onStateChange, preview, setPreview }: OverviewNavProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const key = `${state.stage}|${state.levelId}|${state.spaceId}`;
@@ -902,7 +968,7 @@ function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachabl
       {state.stage === 'out' && levels.length > 0 && (
         <div role="group" aria-label={t('homes.overview.levels')} data-testid="overview-levels" className="flex flex-wrap gap-1.5 pt-1">
           {[...levels].reverse().map((l) => (
-            <button key={l.id} type="button" data-testid={`overview-level-${l.id}`} className={levelChip} onClick={() => goLevel(l.id)}>{l.name}</button>
+            <button key={l.id} type="button" data-testid={`overview-level-${l.id}`} className={`${levelChip} ${preview === l.id ? 'ring-2 ring-emerald-600 bg-emerald-50' : ''}`} data-preview={preview === l.id || undefined} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setPreview(l.id, e.currentTarget); }} onPointerLeave={(e) => setPreview(null, e.currentTarget)} onFocus={(e) => setPreview(l.id, e.currentTarget)} onBlur={(e) => setPreview(null, e.currentTarget)} onClick={() => goLevel(l.id)}>{l.name}</button>
           ))}
         </div>
       )}
@@ -930,6 +996,14 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
+  const [preview, setPreviewId] = useState<string | null>(null);
+  const previewOwner = useRef<object | undefined>(undefined);
+  const setPreview = useCallback((id: string | null, owner?: object) => {
+    if (id === null && owner && previewOwner.current !== owner) return;
+    previewOwner.current = id ? owner : undefined;
+    setPreviewId(id);
+  }, []);
+  useLayoutEffect(() => { setPreview(null); }, [home, state.stage, state.levelId, state.spaceId, setPreview]);
   const overlayRef = useRef<HTMLDivElement>(null);
   const scaleRef = useRef<HTMLDivElement>(null);
   const labelEls = useRef(new Map<string, HTMLElement>());
@@ -941,7 +1015,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // Rooms are extruded once per saved version of the home, by the same call the page uses for its model (`overviewRooms`), so the
   // page never offers a room this view does not draw; the stairs (and the floor cuts) follow.
   const roomsCtx = useMemo(() => overviewRooms(home), [home]);
-  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx), [home, roomsCtx]);
+  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true }), [home, roomsCtx]);
 
   const overview = useMemo<OverviewHome>(() => {
     const derived = new Map(homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels)).map((s) => [s.connectionId, s]));
@@ -972,9 +1046,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   useEffect(() => () => { for (const set of mats.values()) for (const m of Object.values(set)) m.dispose(); }, [mats]);
   const fixed = useMemo(() => ({
     ground: new MeshStandardMaterial({ color: GROUND, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-    stair: new MeshStandardMaterial({ color: STAIR, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
   }), []);
-  useEffect(() => () => { fixed.ground.dispose(); fixed.stair.dispose(); }, [fixed]);
+  useEffect(() => () => { fixed.ground.dispose(); }, [fixed]);
 
   const stairVisuals = useMemo(() => {
     const geos: BufferGeometry[] = [];
@@ -985,30 +1058,40 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     };
     // A stair shows only its own mesh (no ghost hall of the other level, rev 3); the "Stairs ->" chip is the way to the other level.
     const list: StairVisual[] = dollhouse.stairs.map((s) => ({
-      id: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: own(s.mesh), upper: own(s.meshUpper),
+      id: s.connectionId, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: own(s.mesh), upper: own(s.meshUpper), rails: own(s.wallHandrails),
+      mat: stairMaterial(), railMat: stairMaterial(),
     }));
     return { list, geos };
   }, [dollhouse]);
-  useEffect(() => () => { for (const g of stairVisuals.geos) g.dispose(); }, [stairVisuals]);
+  useEffect(() => () => { for (const g of stairVisuals.geos) g.dispose(); for (const v of stairVisuals.list) { v.mat.dispose(); v.railMat.dispose(); } }, [stairVisuals]);
 
-  // The drawn level: the chosen one. When the stage goes out, the camera is still on it for the first half of the move.
+  // Retain both ends of a move until it settles. Geometry maps below stay stable as this set changes.
   const levelNow = target.state.levelId;
-  const [seenLevel, setSeenLevel] = useState(levelNow);
-  const [hold, setHold] = useState<string | null>(null);
-  if (levelNow !== seenLevel) {
-    setSeenLevel(levelNow);
-    setHold(levelNow === null && seenLevel !== null && !reduced ? seenLevel : null);
-  }
-  const renderLevel = levelNow ?? hold;
-  const onRelease = useCallback(() => setHold(null), []);
-  const renderRooms = useMemo(() => (renderLevel ? dollhouse.rooms.filter((r) => r.levelId === renderLevel) : []), [dollhouse, renderLevel]);
-  const geos = useMemo(() => new Map(renderRooms.map((r) => [r.spaceId, buildGeos(r)])), [renderRooms]);
+  const [retainedLevels, setRetainedLevels] = useState<string[]>(() => levelNow ? [levelNow] : []);
+  const renderLevels = useMemo(() => levelNow && !retainedLevels.includes(levelNow) ? [...retainedLevels, levelNow] : retainedLevels, [retainedLevels, levelNow]);
+  useEffect(() => {
+    // Keep an interrupted move's arriving geometry until the animation releases it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (levelNow) setRetainedLevels((ids) => ids.includes(levelNow) ? ids : [...ids, levelNow]);
+  }, [levelNow]);
+  const onRelease = useCallback(() => {
+    setRetainedLevels((ids) => levelNow ? (ids.length === 1 && ids[0] === levelNow ? ids : [levelNow]) : (ids.length ? [] : ids));
+  }, [levelNow]);
+  const renderRooms = useMemo(() => dollhouse.rooms.filter((r) => renderLevels.includes(r.levelId)), [dollhouse, renderLevels]);
+  const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse.rooms]);
   useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
-  // The solid tops of the cut walls, one per drawn room (built with the room geometry, freed with it).
-  const caps = useMemo(() => buildWallCaps(home, renderRooms), [home, renderRooms]);
+  const caps = useMemo(() => buildWallCaps(home, dollhouse.rooms), [home, dollhouse.rooms]);
   useEffect(() => () => { for (const c of caps.values()) { c.geo.dispose(); c.mat.dispose(); } }, [caps]);
-  // P3-3f: the shared wall bodies of the drawn level (the other levels' are baked), with their own tops.
-  const renderBodies = useMemo(() => (renderLevel ? (dollhouse.sharedWalls?.bodies ?? []).filter((b) => b.levelId === renderLevel) : []), [dollhouse, renderLevel]);
+  const renderBodies = useMemo(() => dollhouse.sharedWalls?.bodies ?? [], [dollhouse]);
+  // The cross-section caps of the lower storeys (E22b), built for the chosen level's band top. The last chosen level is kept while the
+  // view leaves for the outside, so the caps ride out with the move instead of vanishing.
+  const [capLevel, setCapLevel] = useState<string | null>(levelNow);
+  if (levelNow && levelNow !== capLevel) setCapLevel(levelNow);
+  const contextCaps = useMemo(
+    () => (capLevel && overview.levels.some((l) => l.id === capLevel) ? buildContextCaps(home, dollhouse.rooms, renderBodies, capLevel, contextBand(overview, capLevel)[1]) : EMPTY_CONTEXT_CAPS),
+    [home, dollhouse.rooms, renderBodies, overview, capLevel],
+  );
+  useEffect(() => () => disposeContextCaps(contextCaps), [contextCaps]);
   const bodies = useMemo(() => buildBodies(renderBodies), [renderBodies]);
   useEffect(() => () => { for (const v of bodies.values()) { v.geo?.dispose(); v.mat.dispose(); v.cap?.geo.dispose(); v.cap?.mat.dispose(); } }, [bodies]);
 
@@ -1063,6 +1146,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
         aria-label={t('homes.overview.label')}
         data-testid="home-overview"
         data-stage={stage}
+        onPointerLeave={() => setPreview(null)}
         className={fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
       >
         <WebglBoundary onError={onError}>
@@ -1083,17 +1167,19 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               visuals={visuals}
               mats={mats}
               groundMat={fixed.ground}
-              stairMat={fixed.stair}
               stairs={stairVisuals.list}
-              renderLevel={renderLevel}
+              renderLevels={renderLevels}
               renderRooms={renderRooms}
               geos={geos}
               caps={caps}
+              contextCaps={contextCaps}
               bodies={bodies}
               labels={labels}
               labelEls={labelEls}
               overlayRef={overlayRef}
               scaleRef={scaleRef}
+              preview={preview}
+              setPreview={setPreview}
               onPickLevel={onPickLevel}
               onPickRoom={onPickRoom}
               onRelease={onRelease}
@@ -1101,7 +1187,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
           </Canvas>
         </WebglBoundary>
         <div ref={overlayRef} aria-hidden data-testid="overview-labels" className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150">
-          {labels.map((l) => (
+          {stage === 'level' && labels.map((l) => (
             <OverlayLabel key={l.id} label={l} register={registerLabel} />
           ))}
         </div>
@@ -1115,7 +1201,10 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
             levelReachable={initial !== 'room'}
             focusOnChange={focusNav}
             onStateChange={onStateChange}
+            preview={preview}
+            setPreview={setPreview}
           />
+          {stage === 'out' && preview && <span data-testid="overview-preview" aria-hidden className="pointer-events-none absolute right-3 top-full rounded bg-white/90 px-2 py-1 text-xs font-semibold shadow-sm">{navLevels.find((l) => l.id === preview)?.name}</span>}
           <div className="flex items-start justify-between gap-2 px-1 text-[11px] leading-snug text-ink-700">
             <div className="max-w-[60%] space-y-1">
               {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}

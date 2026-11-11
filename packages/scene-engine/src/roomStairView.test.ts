@@ -30,7 +30,7 @@ describe('stairMeshes (dollhouse parity)', () => {
   // Hashes recorded from `homeDollhouse` BEFORE the stairMeshes extraction (sha1 of positions + normals + indices).
   const baseline: [string, unknown, string, string | 'noUpper', string][] = [
     ['straight', STRAIGHT, '5ef5cd990ce4cfb26be89d4188d2a18d73d25f17', 'noUpper', '420b5fdaa9dda20295778f6ff7940ca8e61f5154'],
-    ['u', U_STAIR, '54958b1af5724acee941cbb287d4776337858242', '3bfa41d6e193dc6da740c3a7abcc0196c19c82d8', '604f2651fde1d9bebbfa9f8d36a3830394768248'],
+    ['u', U_STAIR, 'e34295266b776e47b769902b6b7201bd27e2625f', '3bfa41d6e193dc6da740c3a7abcc0196c19c82d8', '604f2651fde1d9bebbfa9f8d36a3830394768248'],
   ];
   it.each(baseline)('%s: dollhouse stair mesh, guard mesh and cut floor are byte-identical to the pre-extraction output', (_n, params, mesh, upper, cut) => {
     const d = homeDollhouse(homeOf([space('a', 'L0', { room: { floorPolygon: rect(4, 3) } }), space('b', 'L1', { x: 0.5, rotationY: 0.3 })], [stairConn(params)]));

@@ -828,7 +828,7 @@ function OpeningsTab() {
     }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
-    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
+    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : o.sillHeight;
     const problem = validateOpeningResize({
       offset: o.offset,
       width,

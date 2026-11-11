@@ -75,6 +75,8 @@ export * from './stairRoom';
 export * from './stairFromScan';
 export * from './stairFreeSpot';
 export * from './stairFitBest';
+export { createStairSolidChecker, stairSolidCheck, type StairSolidCheck, type StairSolidConnection, type StairSolidIssue } from './stairSolidCheck';
+export type { StairSolidStatus } from './stairSolidConflicts';
 export * from './levelFloor';
 export * from './homeView';
 export * from './sharedWalls';

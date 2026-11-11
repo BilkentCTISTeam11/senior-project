@@ -535,7 +535,8 @@ describe('homes capture', () => {
     const u = await user();
     const { homeId, desired } = await seededStairHome(u);
     const stair = stairOf((await layout(u, homeId, desired()).expect(200)).body);
-    const params = { version: 2, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    // E22d: 2.1 m long, so it stays inside the 2.4 x 4 m hall (a 3.5 m stair there would run through the wall and is refused)
+    const params = { version: 2, type: 'STRAIGHT', origin: [0.1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.15 };
     await t.http().patch(`${api}/homes/${homeId}/connections/${stair.id}`).set(bearer(u.accessToken)).send({ params }).expect(200);
     const again = (await layout(u, homeId, desired(0.5)).expect(200)).body;
     expect(again.skipped).toEqual([{ kind: 'connection', ref: 'connections[0]', code: 'USER_EDITED' }]);

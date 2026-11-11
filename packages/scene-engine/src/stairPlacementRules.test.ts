@@ -83,7 +83,7 @@ describe('editor validation (P3-6k)', () => {
     expect(stairEditorValidation(st, ctx).issues.map((i) => i.code)).toEqual(['STAIR_OVERLAP']);
     expect(stairEditorPlacement(st, ctx)).toMatchObject({ overlapsOther: true, overlapOtherId: 'c1' });
     expect(stairEditorSavePayload(st, ctx)).toBeNull();
-    const moved = stairEditorReducer(st, { type: 'moveCentreTo', point: [6.5, 2] }, ctx);
+    const moved = stairEditorReducer(st, { type: 'moveCentreTo', point: [5.5, 2.5] }, ctx); // E22d: well inside the hall (a centre at 6.5 ran the top of the stair through the east wall)
     expect(stairEditorValidation(moved, ctx)).toEqual({ ok: true, issues: [] });
     expect(stairEditorPlacement(moved, ctx)).toMatchObject({ overlapsOther: false, overlapOtherId: null });
     expect(stairEditorSavePayload(moved, ctx)).not.toBeNull();

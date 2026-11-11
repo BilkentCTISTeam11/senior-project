@@ -1,7 +1,8 @@
 import { captureProbe, levelCaptureProbe } from '../test-utils/captureProbe';
-import { footprintCorners, openingsOverlap, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
+import { apertureRectanglesOverlap, footprintCorners, openingsOverlap, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, effectiveAnchor, type Vec3 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
+import { validateCapturedOpenings } from '../rooms/configurator';
 import * as openingOverlaps from '../capture/openingOverlaps';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { spreadWindows } from '../test-utils/spreadWindows';
@@ -25,7 +26,8 @@ function validate(input: CaptureRoomInput) {
     expect(o.height).toBeGreaterThanOrEqual(0.3);
     expect(o.height).toBeLessThanOrEqual(6);
     expect(o.sillHeight).toBeGreaterThanOrEqual(0);
-    expect(o.sillHeight).toBeLessThanOrEqual(3);
+    // E22g: a measured bottom is kept (up to the ceiling), never clamped to 3 m.
+    expect(o.sillHeight + o.height).toBeLessThanOrEqual(input.ceilingHeight + 1e-6);
     expect(o.offset + o.width).toBeLessThanOrEqual(
       wallsOf(input.floorPolygon)[o.wallIndex]!.length + 1e-6,
     );
@@ -558,14 +560,36 @@ it('keeps opening confidence aligned through drops, area sorting and the 20 cap'
   input.openings.forEach((opening, index) => {
     const rawIndex = 24 - index;
     expect(opening.width).toBeCloseTo(0.3 + rawIndex * 0.005);
-    expect(meta.openings[index]).toEqual({ confidence: rawIndex % 2 ? 'low' : 'high' });
+    // `sourceIndices` (local, never uploaded) trace the scan entry; the 'dropped' window came first.
+    expect(meta.openings[index]).toEqual({ confidence: rawIndex % 2 ? 'low' : 'high', sourceIndices: [rawIndex + 1] });
   });
-  expect(normalizeCapture(sampleScan()).meta.openings).toEqual(normalizeCapture(sampleScan()).input.openings.map(() => ({})));
+  expect(normalizeCapture(sampleScan()).meta.openings).toEqual(normalizeCapture(sampleScan()).input.openings.map(() => ({ sourceIndices: [expect.any(Number)] })));
 });
-it('normalizes a passage to no sill and unknown swing', () => {
+it('normalizes a floor-level passage to no sill and unknown swing', () => {
   const raw = sampleScanV2();
-  raw.openings = [{ ...raw.windows[0]!, identifier: 'passage', transform: captureTransform(1, 1.6, 4) }];
+  raw.openings = [{ ...raw.windows[0]!, identifier: 'passage', transform: captureTransform(1, 1.05, 4), dimensions: { x: 1, y: 2.1, z: 0.1 } }];
   expect(normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')).toMatchObject({ sillHeight: 0, swing: 'NONE' });
+  // Sub-centimetre floor noise snaps to zero.
+  raw.openings = [{ ...raw.openings[0]!, transform: captureTransform(1, 1.055, 4) }];
+  expect(normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')!.sillHeight).toBe(0);
+});
+it('E22g: an elevated passage keeps its measured bottom and height; a bottom below the floor is lifted and counted', () => {
+  const raw = sampleScanV2();
+  raw.openings = [{ ...raw.windows[0]!, identifier: 'high', transform: captureTransform(1, 1.6, 4), dimensions: { x: 1, y: 1.2, z: 0.1 } }];
+  const high = normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')!;
+  expect(high.sillHeight).toBeCloseTo(1);
+  expect(high.height).toBeCloseTo(1.2);
+  const ceiling = normalizeCapture(raw).input.ceilingHeight;
+  raw.openings = [{ ...raw.openings[0]!, identifier: 'tall', transform: captureTransform(1, 2.2, 4), dimensions: { x: 1, y: 2.4, z: 0.1 } }];
+  const tall = normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')!;
+  expect(tall.sillHeight).toBeCloseTo(1);
+  expect(tall.sillHeight + tall.height).toBeLessThanOrEqual(ceiling + 1e-9);
+  raw.openings = [{ ...raw.openings[0]!, identifier: 'sunk', transform: captureTransform(1, 0.95, 4), dimensions: { x: 1, y: 2.1, z: 0.1 } }];
+  const sunk = normalizeCapture(raw);
+  const lifted = sunk.input.openings.find((opening) => opening.type === 'OPENING')!;
+  expect(lifted.sillHeight).toBe(0);
+  expect(lifted.height).toBeCloseTo(2);
+  expect(sunk.warnings).toContainEqual({ code: 'SILLS_CLAMPED', params: { count: 1 } });
 });
 
 it('maps a sanitized swivel chair to office.chair without storing its attributes or derived anchor', () => {
@@ -597,57 +621,65 @@ describe('P3-2f0: same-wall overlaps are resolved before the sort and cut', () =
     expect(meta.openings).toHaveLength(input.openings.length);
     expect(warnings).toEqual([{ code: 'OPENINGS_MERGED', params: { count: 1 } }]);
   });
-  it('a door over a window is trimmed to its outside part; a sliver under 0.30 m is dropped', () => {
+  it('a door and a window of different types that overlap stay whole as a blocking conflict, never trimmed or dropped', () => {
     const raw = sampleScan();
     raw.doors[0]!.transform = captureTransform(1.6, 1.05, 0); // 1.15–2.05 m
     raw.windows.push(southWindow(2.5)); // 1.9–3.1 m
-    const trimmed = normalizeCapture(raw);
-    validate(trimmed.input);
-    noOverlaps(trimmed.input);
-    const door = trimmed.input.openings.find((opening) => opening.type === 'DOOR')!;
-    const window = trimmed.input.openings.find((opening) => opening.type === 'WINDOW' && opening.wallIndex === door.wallIndex)!;
-    expect(door.width).toBeCloseTo(0.75);
+    const kept = normalizeCapture(raw);
+    validate(kept.input);
+    const door = kept.input.openings.find((opening) => opening.type === 'DOOR')!;
+    const window = kept.input.openings.find((opening) => opening.type === 'WINDOW' && opening.wallIndex === door.wallIndex)!;
+    expect(door.width).toBeCloseTo(0.9);
     expect(window.width).toBeCloseTo(1.2);
-    // Touching the window, from whichever side the wall's direction puts it on.
-    expect(Math.min(Math.abs(door.offset + door.width - window.offset), Math.abs(window.offset + window.width - door.offset))).toBeLessThan(1e-9);
-    expect(trimmed.warnings).toEqual([{ code: 'OPENINGS_MERGED', params: { count: 1 } }]);
-    raw.doors[0]!.transform = captureTransform(2.2, 1.05, 0); // 1.75–2.65 m: 0.15 m outside the window
-    const dropped = normalizeCapture(raw);
-    expect(dropped.input.openings.some((opening) => opening.type === 'DOOR')).toBe(false);
-    expect(dropped.meta.openings).toHaveLength(dropped.input.openings.length);
-    expect(dropped.warnings).toEqual([{ code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.9, reason: 'COVERED' }] } }]);
+    expect(apertureRectanglesOverlap(door, window)).toBe(true);
+    expect(validateCapturedOpenings(kept.input.floorPolygon, kept.input.openings, kept.input.ceilingHeight)
+      .filter((issue) => issue.reason === 'OVERLAP' && issue.blocking)).toHaveLength(2);
+    expect(kept.warnings.some((warning) => warning.code === 'OPENINGS_DROPPED' || warning.code === 'OPENINGS_MERGED')).toBe(false);
+    expect(kept.meta.openings).toHaveLength(kept.input.openings.length);
+    // A sliver of the door outside the window is also kept: the original measurements are never reduced silently.
+    raw.doors[0]!.transform = captureTransform(2.2, 1.05, 0); // 1.75–2.65 m
+    const sliver = normalizeCapture(raw);
+    expect(sliver.input.openings.filter((opening) => opening.type === 'DOOR')).toHaveLength(1);
+    expect(sliver.warnings.some((warning) => warning.code === 'OPENINGS_DROPPED')).toBe(false);
+  });
+  it('a door above a same-offset window is vertically stacked, not an overlap', () => {
+    const raw = sampleScan();
+    raw.doors[0]!.transform = captureTransform(2.5, 1.05, 0);
+    raw.doors[0]!.dimensions = { x: 0.9, y: 0.6, z: 0.1 }; // 0.75–1.35 m high
+    raw.windows.push({ ...southWindow(2.5), dimensions: { x: 1.2, y: 0.6, z: 0.1 }, transform: captureTransform(2.5, 1.9, 0) }); // 1.6–2.2 m high
+    const { input } = normalizeCapture(raw);
+    validate(input);
+    expect(validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight).filter((issue) => issue.blocking)).toEqual([]);
   });
   const glassMark = (x: number) => [{ key: 'openings.glass_door', anchor: 'WALL' as const, surface: 'wall' as const,
     position: [x, 1, 0] as [number, number, number], method: 'capturedRoom' as const, reseated: true }];
-  it('a glass-door mark wins over a scanned passage of another type: the passage is trimmed', () => {
+  it('a glass-door mark over a scanned passage of another type stays a conflict with both complete rectangles', () => {
     const raw = sampleScanV2();
     // The passage spans 0.55–1.45 m; a mark at 1.7 m is outside it, so the marks loop adds a 0.9 m door at 1.25–2.15 m.
     raw.openings = [{ ...raw.doors[0]!, identifier: 'passage' }];
     raw.doors = [];
     raw.marks = glassMark(1.7);
-    const { input, meta, warnings } = normalizeCapture(raw);
+    const { input, meta } = normalizeCapture(raw);
     validate(input);
-    noOverlaps(input);
     const manual = input.openings.find((_, i) => meta.openings[i]!.manual)!;
     const passage = input.openings.find((opening) => opening.type === 'OPENING')!;
     expect(manual).toMatchObject({ type: 'DOOR' });
     expect(manual.width).toBeCloseTo(0.9);
-    expect(passage.width).toBeCloseTo(0.7);
-    expect(warnings).toContainEqual({ code: 'OPENINGS_MERGED', params: { count: 1 } });
+    expect(passage.width).toBeCloseTo(0.9);
+    expect(apertureRectanglesOverlap(manual, passage)).toBe(true);
   });
-  it('a glass-door mark on one part of a split sliding door yields one manual door over both parts', () => {
+  it('a glass-door mark on one part of a split sliding door keeps the mark and the scanned parts for review', () => {
     const raw = sampleScanV2();
     // RoomPlan parts 0.55–1.45 m and 0.95–2.35 m; the mark at 1 m converts the first part.
     raw.doors.push({ ...raw.doors[0]!, identifier: 'door-part', transform: captureTransform(1.65, 1.05, 0), dimensions: { x: 1.4, y: 2.1, z: 0.1 } });
     raw.marks = glassMark(1);
-    const { input, meta, warnings } = normalizeCapture(raw);
+    const { input, meta } = normalizeCapture(raw);
     validate(input);
-    noOverlaps(input);
     const doors = input.openings.flatMap((opening, i) => opening.type === 'DOOR' ? [{ opening, meta: meta.openings[i]! }] : []);
-    expect(doors).toHaveLength(1);
-    expect(doors[0]!.opening.width).toBeCloseTo(1.8);
-    expect(doors[0]!.meta).toMatchObject({ manual: true, method: 'capturedRoom', reseated: true });
-    expect(warnings).toContainEqual({ code: 'OPENINGS_MERGED', params: { count: 1 } });
+    expect(doors).toHaveLength(2);
+    expect(doors.find((door) => door.meta.manual)!.meta).toMatchObject({ manual: true, method: 'capturedRoom', reseated: true });
+    expect(doors.map((door) => door.opening.width).sort()).toEqual([expect.closeTo(0.9, 6), expect.closeTo(1.4, 6)]);
+    expect(validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight).some((issue) => issue.reason === 'OVERLAP' && issue.blocking)).toBe(true);
   });
   it('the cut to 20 happens after the merge, so a merged pair frees a place', () => {
     const raw = sampleScanV2();
@@ -705,11 +737,13 @@ describe('P3-2f7d: what was not imported', () => {
     raw.windows.push({ ...raw.windows[1]!, identifier: 'middle', transform: captureTransform(2.5, 1.6, 2) });
     expect(droppedOf(raw)).toEqual({ count: 1, items: [{ type: 'WINDOW', width: 1.4, reason: 'NO_WALL', edgeDistance: 2, angle: 0, onBoundary: null }] });
   });
-  it('a door under a wider window is a covered drop and counted', () => {
+  it('a door under a wider window is no covered drop any more: both stay for review', () => {
     const raw = sampleScan();
     raw.doors[0]!.transform = captureTransform(2.2, 1.05, 0);
     raw.windows.push(south(2.5, 1.2));
-    expect(droppedOf(raw)).toEqual({ count: 1, items: [{ type: 'DOOR', width: 0.9, reason: 'COVERED' }] });
+    expect(droppedOf(raw)).toBeUndefined();
+    const { input } = normalizeCapture(raw);
+    expect(input.openings.filter((opening) => opening.wallIndex === input.openings.find((o) => o.type === 'DOOR')!.wallIndex)).toHaveLength(2);
   });
   it.each([
     ['a window under a door', (raw: CaptureResultV1) => {
@@ -721,13 +755,13 @@ describe('P3-2f7d: what was not imported', () => {
       raw.openings = [{ ...raw.doors[0]!, identifier: 'passage', transform: captureTransform(2.5, 1.05, 0), dimensions: dims(2) }];
       raw.doors[0]!.transform = captureTransform(2.5, 1.05, 0);
     }],
-  ] as const)('%s is no drop: OPENINGS_MERGED + 1', (_name, arrange) => {
+  ] as const)('%s is neither dropped nor merged: both stay as a blocking conflict', (_name, arrange) => {
     const raw = sampleScan();
     arrange(raw);
     const { warnings, input } = normalizeCapture(raw);
     validate(input);
-    expect(warnings.some((warning) => warning.code === 'OPENINGS_DROPPED')).toBe(false);
-    expect(warnings).toContainEqual({ code: 'OPENINGS_MERGED', params: { count: 1 } });
+    expect(warnings.some((warning) => warning.code === 'OPENINGS_DROPPED' || warning.code === 'OPENINGS_MERGED')).toBe(false);
+    expect(validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight).some((issue) => issue.reason === 'OVERLAP' && issue.blocking)).toBe(true);
   });
   it('25 scanned windows: 5 LIMIT items', () => {
     const raw = sampleScan();
@@ -760,5 +794,18 @@ describe('P3-2f7d: what was not imported', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+it('preserves a captured elevated door in the local floor frame after rotation and floor translation', () => {
+  const raw = sampleScan();
+  for (const wall of raw.walls) {
+    wall.dimensions.y = 5;
+    wall.transform[13] = 2.5;
+  }
+  raw.doors[0]!.transform[13] = 3.65;
+  const { input } = normalizeCapture(rotate(raw, 0.37, -1.3));
+  expect(input.openings.find((opening) => opening.type === 'DOOR')).toMatchObject({
+    sillHeight: expect.closeTo(2.6, 6), height: expect.closeTo(2.1, 6),
   });
 });

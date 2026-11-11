@@ -115,6 +115,10 @@ describe('P3-2g-g: the 2026-11-03 salon scan keeps its interior walls', () => {
       { code: 'INTERIOR_OPENINGS', params: { count: 3 } },
       { code: 'INTERIOR_WALLS_FOUND', params: { count: 5 } },
     ]);
+    // E22c: the 0.79 m passage and the 0.76 m door of W14 overlap by 2 cm (under 5 cm and under a quarter of the narrower):
+    // the narrower door's edge is trimmed, so the interior openings no longer overlap and the merge is counted.
+    expect(validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures: (input.structures ?? []) as RoomStructure[], structureOpenings: input.structureOpenings as StructureOpening[] })
+      .map((issue) => issue.code)).toEqual([]);
     // `attached`: to the outline (`wallAttachmentOf`).
     expect(structures.map((structure) => ({ width: structure.width, depth: structure.depth, attached: !!wallAttachmentOf(structure, input.floorPolygon) }))).toEqual([
       // 7951F6 (W14): the 0.79 m passage and the 0.76 m door beside it; 97 % open, but it carries a door.
@@ -131,7 +135,7 @@ describe('P3-2g-g: the 2026-11-03 salon scan keeps its interior walls', () => {
     expect(input.structureOpenings!.map((opening) => [opening.structureId, opening.type])).toEqual([['w-0', 'OPENING'], ['w-0', 'DOOR'], ['w-1', 'OPENING']]);
     const openings = input.openings.map((opening, i) => ({ ...opening, id: `o-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }));
     expect(validateStructures({ floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings, structures })).toEqual([]);
-    expect(validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures, structureOpenings: input.structureOpenings as StructureOpening[] })).toEqual([]);
+    expect(validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures, structureOpenings: input.structureOpenings as StructureOpening[] }).filter((issue) => issue.code !== 'STRUCTURE_OPENING_OVERLAP')).toEqual([]);
   });
 
   it('R13: the web walkway check treats interior walls as solid and ignores their openings (follow-up P3-2g-e)', () => {

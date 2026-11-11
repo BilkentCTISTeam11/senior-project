@@ -8,7 +8,7 @@ export class OpeningProductPatchDto {
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) height!: number;
   @ApiProperty({ description: 'distance from the wall start, metres' }) @IsNumber() @Min(0) offset!: number;
-  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0) @Max(3) sillHeight!: number;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0) sillHeight!: number;
   @ApiPropertyOptional({ enum: SwingDirection }) @IsOptional() @IsEnum(SwingDirection) swing?: SwingDirection;
 }
 

@@ -578,7 +578,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   };
 
   const tool = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:text-ink-300';
-  const errorText = error === 'stairOverlap' ? t('homes.placement.errors.stairOverlap') : error === 'stairParams' ? t('homes.placement.errors.stairParams') : error ? toErrorText(t, error) : null;
+  const stairErrors = ['stairOverlap', 'stairParams', 'stairSolid', 'stairSolidUnresolved'];
+  const errorText = typeof error === 'string' && stairErrors.includes(error) ? t(`homes.placement.errors.${error}`) : error ? toErrorText(t, error) : null;
 
   return (
     <div ref={rootRef} className="space-y-3" data-testid="home-placement" onKeyDown={onKeyDown}>

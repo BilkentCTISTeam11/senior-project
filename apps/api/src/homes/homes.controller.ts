@@ -102,7 +102,10 @@ export class HomesController {
       'captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose ' +
       '(scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based ' +
       'so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only ' +
-      'the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. Sending a space’s ' +
+      'the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. E22d: every STAIR is also ' +
+      'checked against the walls, columns and shared walls of the home on the final state; the write is refused when a stair whose endpoint moved, a ' +
+      'stair that was clear before, or one whose conflict involves a moved room now runs into a solid (an unchanged legacy conflict elsewhere does ' +
+      'not block). Sending a space’s ' +
       'scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and ' +
       'captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, ' +
       'also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.',
@@ -111,8 +114,8 @@ export class HomesController {
   @ApiOkResponse({ type: HomeDetailResponse })
   @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED (body, a space listed twice, missing baseUpdatedAt)' })
   @ApiNotFoundResponse({ type: ErrorResponse, description: 'NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId)' })
-  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED (stale baseUpdatedAt) or STAIR_OVERLAP (details.otherId): nothing is written' })
-  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId)' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED (stale baseUpdatedAt), STAIR_OVERLAP (details.otherId) or STAIR_GEOMETRY_CONFLICT (details.connectionId, total and up to 5 conflicts: spaceId, obstacleId, obstaclePart, stairPart, kind, rounded witness): nothing is written' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId); STAIR_GEOMETRY_UNRESOLVED: the geometry around an affected stair cannot be verified (details.connectionId, spaceIds)' })
   @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })
   updatePlacements(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePlacementsDto) {
     return this.homes.updatePlacements(user.id, id, dto);
@@ -129,6 +132,8 @@ export class HomesController {
   @Post(':id/connections')
   @ApiOperation({ summary: 'Connect two spaces (or one to outside) through openings; each opening at most once' })
   @ApiCreatedResponse({ type: HomeDetailResponse })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts)' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT' })
   addConnection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateConnectionDto) {
     return this.homes.addConnection(user.id, id, dto);
   }
@@ -138,6 +143,8 @@ export class HomesController {
     summary: 'Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED',
   })
   @ApiOkResponse({ type: HomeDetailResponse })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE' })
   updateConnection(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

@@ -273,6 +273,25 @@ const edgesOf = (mp: MultiPoly2): Edge[] => mp.flatMap((poly) => poly.flatMap((r
  * The parts `[s0, s1]` (metres from `a`) of the segment `a`-`b` that lie on the given edges: edges within `tol` of the
  * segment's line at both ends (so parallel within about `tol / length`) and overlapping it. Merged and sorted.
  */
+/** The parts of the sorted, disjoint intervals `a` that no interval of `b` covers. */
+function subtractIntervals(a: readonly [number, number][], b: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [lo, hi] of a) {
+    let at = lo;
+    for (const [c, d] of b) {
+      if (d <= at + 1e-4) continue;
+      if (c >= hi - 1e-4) break;
+      if (c > at + 1e-4) out.push([at, c]);
+      at = Math.max(at, d);
+    }
+    if (hi - at > 1e-4) out.push([at, hi]);
+  }
+  return out;
+}
+
+/** The cap's edge faces sit `SHELL_CAP_LIFT` outside the boundary; compare within a little more than that. */
+const CAP_EDGE_TOL = 0.01;
+
 function boundaryIntervals(a: Vec2, b: Vec2, edges: readonly Edge[], tol: number): [number, number][] {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 1e-6) return [];
@@ -460,6 +479,13 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
       cap.plane(capShape, capTop + SHELL_CAP_LIFT, true);
       sides(cap, capShape, capBottom, capTop + SHELL_CAP_LIFT);
 
+      // E22f: where the next storey stands over the cap (it is subtracted from `capRegion`) the cap draws no edge faces, which left a
+      // slit of the cap's thickness between a lower outer wall and the upper slab whenever the upper room overhangs the outline
+      // (a horizontal view saw straight into the lower storey). Such boundary stretches are closed over the cap's own height.
+      const capEdges = terrace ? edgesOf(growRegion(capRegion, SHELL_CAP_LIFT)) : null;
+      const openOfCap = (p: Vec2, q: Vec2, intervals: [number, number][]): [number, number][] =>
+        capEdges ? subtractIntervals(intervals, boundaryIntervals(p, q, capEdges, CAP_EDGE_TOL)) : [];
+
       // Gaps: side faces only on the edges that lie on the closed boundary.
       for (const poly of w.out.gaps) {
         for (const ring of poly) {
@@ -467,7 +493,9 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
             const p = ring[i]!, q = ring[(i + 1) % ring.length]!;
             if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-6) continue;
             const n = outwardOf(p, q);
-            for (const [s0, s1] of boundaryIntervals(p, q, closedEdges, 1e-3)) gapSides.wall(along(p, q, s0), along(p, q, s1), w.baseY, capBottom, n);
+            const ivs = boundaryIntervals(p, q, closedEdges, 1e-3);
+            for (const [s0, s1] of ivs) gapSides.wall(along(p, q, s0), along(p, q, s1), w.baseY, capBottom, n);
+            for (const [s0, s1] of openOfCap(p, q, ivs)) gapSides.wall(along(p, q, s0), along(p, q, s1), capBottom, capTop + SHELL_CAP_LIFT, n);
           }
         }
       }
@@ -483,6 +511,10 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
           // Wall top-ups: close the slit between this wall's top and the cap bottom.
           if (r.top < capBottom - 1e-3) {
             for (const [s0, s1] of intervals) topUps.wall(along(g0, g1, s0), along(g0, g1, s1), r.top, capBottom, out);
+          }
+          for (const [s0, s1] of openOfCap(g0, g1, intervals)) {
+            const from = Math.max(r.top, capBottom);
+            if (from < capTop + SHELL_CAP_LIFT - 1e-3) topUps.wall(along(g0, g1, s0), along(g0, g1, s1), from, capTop + SHELL_CAP_LIFT, out);
           }
           addOpenings(r, i, g0, g1, out, intervals, windows, doors);
         }

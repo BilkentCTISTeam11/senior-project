@@ -122,8 +122,8 @@ describe('sharedWalls: openings', () => {
   it('a door on one side cuts the body (and shows in both rooms\' interval frames)', () => {
     const s = sharedWalls(home([space('a', { room: { openings: [door(1, 1, 0.9)] } }), space('b', { x: 4.2 })]));
     const b = s.bodies[0]!;
-    expect(b.openings).toEqual([{ u0: 1, u1: 1.9, y0: 0, y1: 2.1 }]);
-    expect(s.byRoom.get('a')!.intervals[0]!.openings).toEqual([{ u0: 1, u1: 1.9, y0: 0, y1: 2.1 }]);
+    expect(b.openings).toEqual([expect.objectContaining({ u0: 1, u1: 1.9, y0: 0, y1: 2.1, sources: [expect.objectContaining({ spaceId: 'a', openingId: 'o-1-1', type: 'DOOR' })] })]);
+    expect(s.byRoom.get('a')!.intervals[0]!.openings).toEqual([expect.objectContaining({ u0: 1, u1: 1.9, y0: 0, y1: 2.1 })]);
     // b's wall 3 runs from z = 3 down to z = 0: a's u = 1..1.9 is b's u = 1.1..2
     const ob = s.byRoom.get('b')!.intervals[0]!.openings[0]!;
     expect(ob.u0).toBeCloseTo(1.1, 6);
@@ -147,6 +147,14 @@ describe('sharedWalls: openings', () => {
     expect(s.bodies[0]!.openings).toHaveLength(1);
     expect(s.bodies[0]!.openings[0]!.u0).toBeCloseTo(1, 6);
     expect(s.bodies[0]!.openings[0]!.u1).toBeCloseTo(1.8, 6);
+  });
+
+  it('keeps vertically disjoint observations as separate apertures', () => {
+    const s = sharedWalls(home([
+      space('a', { room: { ceilingHeight: 5, openings: [door(1, 1, 0.9, 1, 0)] } }),
+      space('b', { x: 4.2, room: { ceilingHeight: 5, openings: [door(3, 1.1, 0.9, 1, 3)] } }),
+    ]));
+    expect(s.bodies[0]!.openings.map(({ y0, y1 }) => [y0, y1])).toEqual([[0, 1], [3, 4]]);
   });
 
   it('two doors that barely overlap stay two cuts', () => {
@@ -233,25 +241,15 @@ describe('sharedWalls: stair hall', () => {
   // An upper room that contains the stair's arrival point (hall wall x = 4.6): 6 m wide, nearest own wall edge 1.4 m away.
   const adjacent: Over = { x: 0, z: 0, room: { floorPolygon: rect(6, 3) } };
 
-  it('infers the stair opening: the stair width plus 0.30 m each side, from the upper floor, a lintel kept; the rest of the wall stays', () => {
+  it('does not infer an aperture from a stair', () => {
     const s = sharedWalls(build(adjacent));
-    expect(s.bodies).toEqual([]);
-    expect(s.inferred).toHaveLength(1);
-    const o = s.inferred[0]!;
-    expect(o).toMatchObject({ spaceId: 'hall', connectionId: 'c1', wallIndex: 1, inferred: true });
-    expect(o.u0).toBeCloseTo(0.2, 6);
-    expect(o.u1).toBeCloseTo(1.8, 6);
-    expect(o.y0).toBeCloseTo(2.8, 6);
-    expect(o.y1).toBeCloseTo(4.9, 6);
-    expect(o.line[0][0]).toBeCloseTo(4.6, 6);
-    expect(s.byRoom.get('hall')!.inferred).toHaveLength(1);
-    // a scan gap, not evidence: the hall has no opening in its document
+    expect(s.inferred).toEqual([]);
     expect(s.emptyStairHalls).toEqual(['hall']);
   });
 
   it('a hall whose top is within 0.5 m of the next floor opens nothing', () => {
     expect(sharedWalls(build(adjacent, { room: { ceilingHeight: 3.2 } })).inferred).toEqual([]);
-    expect(sharedWalls(build(adjacent, { room: { ceilingHeight: 3.4 } })).inferred).toHaveLength(1);
+    expect(sharedWalls(build(adjacent, { room: { ceilingHeight: 3.4 } })).inferred).toEqual([]);
   });
 
   it('a hall that is not a stair hall opens nothing', () => {
@@ -263,7 +261,7 @@ describe('sharedWalls: stair hall', () => {
     expect(sharedWalls(build({ x: 4.6 + 0.6, z: 0 })).inferred).toEqual([]); // its nearest edge is 0.6 m past the arrival
     expect(sharedWalls(home([space('hall', { kind: 'STAIR_HALL', room: hallRoom() })], conn())).inferred).toEqual([]);
     // within 0.5 m of the arrival point still counts: a diamond room whose corner is 0.3 m from it (no parallel wall edge there)
-    expect(sharedWalls(build({ x: 4.9, z: 0, room: { floorPolygon: [[0, 1], [1.5, 0], [3, 1], [1.5, 2]] } })).inferred).toHaveLength(1);
+    expect(sharedWalls(build({ x: 4.9, z: 0, room: { floorPolygon: [[0, 1], [1.5, 0], [3, 1], [1.5, 2]] } })).inferred).toEqual([]);
   });
 
   it('a door of the hall\'s own on that spot keeps it as it is', () => {
@@ -289,7 +287,7 @@ describe('sharedWalls: stair hall', () => {
     expect(solid.bodies).toEqual([]);
     expect(solid.inferred).toEqual([]);
     const withDoor = sharedWalls(build({ x: 4.95, z: 0, room: { openings: [door(3, 0.8, 1, 2.1)] } }));
-    expect(withDoor.inferred).toHaveLength(1);
+    expect(withDoor.inferred).toEqual([]);
   });
 });
 

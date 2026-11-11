@@ -19,7 +19,10 @@ function run(raw: CaptureResultV2 | CaptureResultV1) {
   // The final document always validates: hosts inside, no blocked opening, no structure-opening issue.
   const openings = result.input.openings.map((o, i) => ({ ...o, id: `o-${i}`, sillHeight: o.sillHeight ?? 0, swing: o.swing ?? 'NONE' }));
   expect(validateStructures({ floorPolygon: result.input.floorPolygon, ceilingHeight: result.input.ceilingHeight, raisedAreas: [], ceilingAreas: [], openings, structures })).toEqual([]);
-  expect(validateStructureOpenings({ ceilingHeight: result.input.ceilingHeight, structures, structureOpenings })).toEqual([]);
+  // E22c: overlapping observations are never merged away silently; they stay as a blocking review conflict (`overlaps`).
+  const structureIssues = validateStructureOpenings({ ceilingHeight: result.input.ceilingHeight, structures, structureOpenings });
+  expect(structureIssues.filter((issue) => issue.code !== 'STRUCTURE_OPENING_OVERLAP')).toEqual([]);
+  const overlaps = structureIssues.filter((issue) => issue.code === 'STRUCTURE_OPENING_OVERLAP');
   expect(RoomDocumentSchema.safeParse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', ...result.input, openings,
     capturedObjects: result.input.capturedObjects.map((o, i) => ({ ...o, id: `c-${i}` })) }).success).toBe(true);
   for (const opening of structureOpenings) {
@@ -27,7 +30,7 @@ function run(raw: CaptureResultV2 | CaptureResultV1) {
     expect(opening.offset + opening.width).toBeLessThanOrEqual(host.width + 1e-6);
     expect(Math.min(opening.width, opening.height)).toBeGreaterThanOrEqual(0.3 - 1e-9);
   }
-  return { ...result, structures, structureOpenings, items, warning };
+  return { ...result, structures, structureOpenings, items, warning, overlaps };
 }
 const span = (host: RoomStructure): [Vec2, Vec2] => {
   const axis = interiorWallAxis(host);
@@ -164,14 +167,16 @@ describe('P3-2g §4 interior walls', () => {
     }
   });
 
-  it('two overlapping doors on one host merge; a door under a window is COVERED', () => {
+  it('two overlapping doors on one host merge; a door and a window overlapping stay a conflict', () => {
     const wall = wallFrom('island', [1.5, 2], 0, 3);
     const merged = run(scan([wall], [['doors', on('d1', wall, 1.5)], ['doors', on('d2', wall, 1.8)]]));
     expect(merged.structureOpenings).toEqual([expect.objectContaining({ type: 'DOOR', width: expect.closeTo(1.2, 6), offset: expect.closeTo(1.05, 6) })]);
     expect(merged.warning('OPENINGS_MERGED')).toEqual({ code: 'OPENINGS_MERGED', params: { count: 1 } });
-    const covered = run(scan([wall], [['doors', on('d1', wall, 1.5)], ['windows', on('w1', wall, 1.5, 1.4, 1.2, 1.6)]]));
-    expect(covered.structureOpenings).toEqual([expect.objectContaining({ type: 'WINDOW', sillHeight: expect.closeTo(1, 6) })]);
-    expect(covered.items).toEqual([{ type: 'DOOR', width: 0.9, reason: 'COVERED' }]);
+    // A door and a window of another type that overlap are both kept whole as a blocking conflict, never covered.
+    const conflict = run(scan([wall], [['doors', on('d1', wall, 1.5)], ['windows', on('w1', wall, 1.5, 1.4, 1.2, 1.6)]]));
+    expect(conflict.structureOpenings.map((o) => o.type).sort()).toEqual(['DOOR', 'WINDOW']);
+    expect(conflict.items).toEqual([]);
+    expect(conflict.overlaps).toHaveLength(1);
   });
 
   it('a host whose foot covers an outer door is dropped: BLOCKS_OPENING', () => {
@@ -308,7 +313,8 @@ describe('P3-2g §4 interior walls', () => {
     it.each([[2.41, 'FIT'], [2.4, 'kept']])('a window with its sill at %f m under a 2.7 m ceiling: %s', (sill, outcome) => {
       const wall = wallFrom('tall', [2, 2], 0, 2, 3);
       const result = run(scan([wall], [['windows', on('window', wall, 1, 1, 0.5, sill + 0.25)]]));
-      if (outcome === 'FIT') expect(result.items).toEqual([{ type: 'WINDOW', width: 1, reason: 'INTERIOR_WALL', hostIssue: 'FIT' }]);
+      // E22g: the top is cut at the ceiling at once; under 0.30 m nothing representable is left (INVALID_SIZE).
+      if (outcome === 'FIT') expect(result.items).toEqual([{ type: 'WINDOW', width: 1, reason: 'INVALID_SIZE' }]);
       else expect(result.structureOpenings).toEqual([expect.objectContaining({ height: expect.closeTo(0.3, 6), sillHeight: expect.closeTo(2.4, 6) })]);
     });
   });

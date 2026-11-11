@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  apertureRectanglesOverlap,
   clampOpeningOffset,
   findFreeOffsetOnWall,
   offsetAtPoint,
@@ -21,6 +22,14 @@ describe('openingsOverlap', () => {
     expect(OPENING_OVERLAP_EPSILON).toBe(1e-6);
     expect(openingsOverlap({ offset: 0, width: 1 }, { offset: 1 - 0.5e-6, width: 1 })).toBe(false);
     expect(openingsOverlap({ offset: 0, width: 1 }, { offset: 1 - 2e-6, width: 1 })).toBe(true);
+  });
+});
+
+describe('apertureRectanglesOverlap', () => {
+  it('allows stacked apertures and rejects positive overlap in both axes', () => {
+    const a = { offset: 1, width: 1, sillHeight: 0, height: 1 };
+    expect(apertureRectanglesOverlap(a, { ...a, sillHeight: 1.1 })).toBe(false);
+    expect(apertureRectanglesOverlap(a, { ...a, sillHeight: 0.9 })).toBe(true);
   });
 });
 

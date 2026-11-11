@@ -159,3 +159,27 @@ describe('isDollhouseDrawable', () => {
     expect(isDollhouseDrawable(space('ok'), [{ id: 'other', elevation: 0 }])).toBe(false);
   });
 });
+
+it('separates wall handrails only on request and preserves the complete vertex set', async () => {
+  const { homeOf, space: fixtureSpace, stairConn, STRAIGHT, U_STAIR } = await import('./roomStairTestKit');
+  const { homeStairs } = await import('./homeStairs');
+  const { stairMeshes } = await import('./homeDollhouse');
+  const input = homeOf([fixtureSpace('a', 'L0'), fixtureSpace('b', 'L1')], [stairConn({ ...STRAIGHT, version: 2, railings: { wallHandrail: 'LEFT' } })]);
+  const stair = homeStairs(input)[0]!;
+  const legacy = stairMeshes(stair)!;
+  const split = stairMeshes(stair, { separateWallHandrails: true })!;
+  expect(split.wallHandrails).toBeDefined();
+  const vertices = (meshes: MeshData[]) => meshes.flatMap((m) => {
+    const result: string[] = [];
+    for (let i = 0; i < m.positions.length; i += 3) result.push(m.positions.slice(i, i + 3).join(','));
+    return result;
+  }).sort();
+  expect(vertices([split.mesh, split.wallHandrails!])).toEqual(vertices([legacy.mesh]));
+  expect(legacy.wallHandrails).toBeUndefined();
+  expect(split.mesh.indices.length + split.wallHandrails!.indices.length).toBe(legacy.mesh.indices.length);
+  const guarded = homeStairs(homeOf([fixtureSpace('a', 'L0'), fixtureSpace('b', 'L1')], [stairConn({ ...U_STAIR, railings: { ...U_STAIR.railings, wallHandrail: 'LEFT' } })]))[0]!;
+  const fullGuard = stairMeshes(guarded)!;
+  const splitGuard = stairMeshes(guarded, { separateWallHandrails: true })!;
+  expect(splitGuard.meshUpper?.positions).toEqual(fullGuard.meshUpper?.positions);
+  expect(splitGuard.meshUpper?.indices).toEqual(fullGuard.meshUpper?.indices);
+});

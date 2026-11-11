@@ -1,9 +1,18 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
+import type { ConvexSolid } from './stairConvexSolids';
 
 export type V3 = [number, number, number];
 
+/** An additive solid sink never affects mesh emission. */
+export function convexBetweenRings(bottom: readonly V3[], top: readonly V3[]): ConvexSolid {
+  const n = bottom.length;
+  return { vertices: [...bottom, ...top], faces: [Array.from({ length: n }, (_, i) => i), Array.from({ length: n }, (_, i) => n + i), ...Array.from({ length: n }, (_, i) => [i, (i + 1) % n, n + (i + 1) % n, n + i])] };
+}
 export class MeshBuilder {
+  constructor(private readonly solidSink?: ConvexSolid[]) {}
+  solid(solid: ConvexSolid): void { this.solidSink?.push(solid); }
+
   positions: number[] = [];
   normals: number[] = [];
   uvs: number[] = [];
@@ -38,6 +47,7 @@ export class MeshBuilder {
     if (thickness <= 0) return;
     const yb = y - thickness;
     const bot = poly.map((p): V3 => [p[0], yb, p[1]]);
+    this.solid(convexBetweenRings(bot, top));
     this.quad(bot[0]!, bot[1]!, bot[2]!, bot[3]!, [0, -1, 0]);
     const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
     const cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;
@@ -66,6 +76,7 @@ export class MeshBuilder {
     };
     if (topFace) fan(y, true);
     if (thickness <= 0) return;
+    this.solid(convexBetweenRings(poly.map((p): V3 => [p[0], y - thickness, p[1]]), poly.map((p): V3 => [p[0], y, p[1]])));
     fan(y - thickness, false);
     const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
     const cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;

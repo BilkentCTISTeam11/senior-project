@@ -15,7 +15,7 @@ import { stairFootprintCentre, type HomePlanInput } from '@keyif/scene-engine';
 import { fitProjection } from '../rooms/HomeFloorPlan';
 import { editorFitExtent, stairFootprintOn } from '../capture/stairEditor/fitExtent';
 import { lastGestureWith, resetGestures } from '../test-utils/gestureMocks';
-import { stairWriteError } from '../capture/homeCapture.api';
+import { placementsWriteError, stairWriteError } from '../capture/homeCapture.api';
 import { ApiError } from '@keyif/api-client';
 
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
@@ -41,7 +41,7 @@ const fail = (status: number, code: string, details?: unknown) => ({ error: { st
 const square = [[0, 0], [6, 0], [6, 3], [0, 3]];
 const space = (id: string, levelId: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, levelId, kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, placed: true,
-  room: { id: `r-${id}`, name, invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
+  room: { id: `r-${id}`, name, invalid: false, floorPolygon: square, openings: [], structures: [], structureOpenings: [], hasCapturedStairs: true }, ...extra,
 });
 const stairParams = { version: 1, type: 'STRAIGHT', origin: [0.2, 0.5], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.27 };
 const baseHome = () => ({
@@ -513,6 +513,16 @@ describe('leaving the editor', () => {
     await fireEvent.press(screen.getByTestId('stair-discard-confirm'));
     expect(screen.queryByTestId('stair-editor')).toBeNull();
     expect(client.PATCH).not.toHaveBeenCalled();
+  });
+});
+
+describe('E22d geometry errors', () => {
+  it('map to their own kinds and never to a reload', () => {
+    expect(stairWriteError(new ApiError(409, 'STAIR_GEOMETRY_CONFLICT', 'x'))).toEqual({ kind: 'solid' });
+    expect(stairWriteError(new ApiError(422, 'STAIR_GEOMETRY_UNRESOLVED', 'x'))).toEqual({ kind: 'solidUnresolved' });
+    expect(placementsWriteError(new ApiError(409, 'STAIR_GEOMETRY_CONFLICT', 'x'))).toBe('stairSolid');
+    expect(placementsWriteError(new ApiError(422, 'STAIR_GEOMETRY_UNRESOLVED', 'x'))).toBe('stairSolidUnresolved');
+    expect(placementsWriteError(new ApiError(409, 'HOME_CHANGED', 'x'))).toBe('changed');
   });
 });
 

@@ -37,7 +37,7 @@ import {
   previousOpeningProductsOf,
   reconcileOpeningBindings,
   mintWallIds,
-  openingsOverlap,
+  apertureRectanglesOverlap,
   reanchorStructures,
   reconcileWallIds,
   roomCaptureFingerprint,
@@ -1033,7 +1033,7 @@ export class RoomsService {
       for (let j = i + 1; j < openings.length; j++) {
         const a = openings[i]!,
           b = openings[j]!;
-        if (a.wallIndex === b.wallIndex && openingsOverlap(a, b)) {
+        if (a.wallIndex === b.wallIndex && apertureRectanglesOverlap(a, b)) {
           throw new BadRequestException({
             code: 'OPENING_OVERLAP',
             message: `Two openings on wall ${a.wallIndex + 1} overlap each other.`,
@@ -1212,7 +1212,7 @@ export class RoomsService {
         type: o.type,
         width: o.width,
         height: o.height,
-        sillHeight: o.sillHeight ?? 0,
+        sillHeight: o.sillHeight ?? stored?.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
         ...(kind !== undefined ? { kind } : {}),
@@ -1250,7 +1250,7 @@ export class RoomsService {
         type: o.type,
         width: o.width,
         height: o.height,
-        sillHeight: o.sillHeight ?? 0,
+        sillHeight: o.sillHeight ?? stored?.sillHeight ?? 0,
         offset: o.offset,
         swing: o.swing ?? 'NONE',
         ...(kind !== undefined ? { kind } : {}),

@@ -378,6 +378,42 @@ describe('home-review: review fixes', () => {
     expect(screen.getByTestId('home-review-dismiss-3')).toBeTruthy();
     expect(screen.getByText(i18n.t('capture.home.review.conflictHint'))).toBeTruthy();
   });
+  it('E22c: a room held back by conflicting scanned openings lists them, leaves the chosen one out and retries', async () => {
+    const base = view();
+    base.ledger.rooms[3] = { ...base.ledger.rooms[3]!, error: 'OPENING_CONFLICT',
+      openingConflicts: [{ index: 0, type: 'DOOR', width: 0.9, height: 2.1 }, { index: 2, type: 'WINDOW', width: 1.2, height: 1.2 }] };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: base } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.queryByTestId('home-review-retry-3')).toBeNull();
+    expect(screen.getByTestId('home-review-conflicts-3')).toBeTruthy();
+    expect(screen.getByTestId('home-review-conflict-apply-3').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('home-review-conflict-3-2'));
+    expect(screen.getByTestId('home-review-conflict-3-2').props.accessibilityState.checked).toBe(true);
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-conflict-apply-3')); });
+    const ledger = view().ledger;
+    ledger.rooms[3] = { ...ledger.rooms[3]!, error: 'OPENING_CONFLICT', openingConflicts: [] };
+    jest.mocked(updateHomeLedger).mock.calls[0]![2](ledger);
+    expect(ledger.rooms[3]).toMatchObject({ state: 'pending', excludedOpenings: [2] });
+    expect(ledger.rooms[3]!.error).toBeUndefined();
+    expect(ledger.rooms[3]).not.toHaveProperty('openingConflicts');
+  });
+  it('E22c: a conflict that names no scanned entry lists every scanned opening, shows the reason and can be tried anyway', async () => {
+    const base = view();
+    base.ledger.rooms[3] = { ...base.ledger.rooms[3]!, error: 'OPENING_CONFLICT', openingConflictsAll: true, openingConflictReasons: ['OVERLAP', 'bogus'],
+      openingConflicts: [{ index: 0, type: 'DOOR', width: 0.9, height: 2.1 }, { index: 1, type: 'DOOR', width: 0.8, height: 2 }] };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: base } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-conflict-reasons-3')).toHaveTextContent(i18n.t('capture.openings.reasons.OVERLAP'));
+    expect(screen.getByText(i18n.t('capture.home.review.conflictAllOpenings'))).toBeTruthy();
+    expect(screen.getByTestId('home-review-conflict-3-0')).toBeTruthy();
+    expect(screen.getByTestId('home-review-conflict-3-1')).toBeTruthy();
+    await act(async () => { await fireEvent.press(screen.getByTestId('home-review-conflict-anyway-3')); });
+    const ledger = view().ledger;
+    ledger.rooms[3] = { ...ledger.rooms[3]!, error: 'OPENING_CONFLICT', openingConflictsAll: true, openingConflicts: [] };
+    jest.mocked(updateHomeLedger).mock.calls.at(-1)![2](ledger);
+    expect(ledger.rooms[3]).toMatchObject({ state: 'pending', excludedOpenings: [] });
+    expect(ledger.rooms[3]).not.toHaveProperty('openingConflictsAll');
+  });
   it('a PUT that failed for good at the final revision unlocks edits, shows the error and retries', async () => {
     useHomeCaptureStore.setState({ sessions: { [SESSION]: view({}, { layout: { sentRevision: 3, errorRevision: 4, error: 'HOME_LIMIT', dirty: false } }) } });
     const screen = await wrap(<HomeReview />);

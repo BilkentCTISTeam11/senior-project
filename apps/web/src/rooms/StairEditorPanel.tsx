@@ -437,7 +437,12 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const issueCodes = [...new Set(validation.issues.map((i) => i.code))];
   // P3-6k: both are errors (Save stays off): the lower room has no stairs, or another stair is in the way.
   const notEligible = !readOnly && issueCodes.includes('STAIR_ROOM_NOT_ELIGIBLE');
-  const issueText = (code: (typeof issueCodes)[number]) => (code === 'STAIR_OVERLAP' ? t('homes.stairs.editor.issueOverlap') : code === 'STAIR_ROOM_NOT_ELIGIBLE' ? t('homes.stairs.editor.issueRoomNotEligible') : t(`homes.stairs.issues.${code}`));
+  const solidPart = (part: string) => t(part === 'interior-wall' ? 'homes.stairs.editor.solidPartInterior' : part === 'column' ? 'homes.stairs.editor.solidPartColumn' : part === 'shared-wall' ? 'homes.stairs.editor.solidPartShared' : 'homes.stairs.editor.solidPartWall');
+  const issueText = (issue: (typeof validation.issues)[number]) => (issue.code === 'STAIR_OVERLAP' ? t('homes.stairs.editor.issueOverlap')
+    : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? t('homes.stairs.editor.issueRoomNotEligible')
+    : issue.code === 'STAIR_SOLID_CONFLICT' ? t('homes.stairs.editor.issueSolid', { part: solidPart(issue.conflict?.obstaclePart ?? ''), room: spaceName(issue.conflict?.spaceId ?? null) })
+    : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? t('homes.stairs.editor.issueSolidUnresolved')
+    : t(`homes.stairs.issues.${issue.code}`));
   const noStairRoom = !home.spaces.some((s) => usable(s) && stairRoomEligible(s));
   const paramsField = error?.kind === 'params' ? String(error.path[0] ?? '') : '';
   const invalidField = (key: string) => paramsField === key;
@@ -512,6 +517,8 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                   : error.kind === 'floorHeight' ? t('homes.stairs.errors.STAIR_FLOOR_HEIGHT')
                   : error.kind === 'overlap' ? t('homes.stairs.editor.errorOverlap')
                   : error.kind === 'roomNotEligible' ? t('homes.stairs.editor.errorRoomNotEligible')
+                  : error.kind === 'solid' ? t('homes.stairs.editor.errorSolid')
+                  : error.kind === 'solidUnresolved' ? t('homes.stairs.editor.errorSolidUnresolved')
                   : error.kind === 'invalid' ? t('homes.stairs.errors.CONNECTION_INVALID')
                   : t('common.error')}
               </span>
@@ -676,6 +683,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
               {view === '3d' && canDrag && <p data-testid="stair-drag-hint-3d" className="text-xs text-ink-500">{t('homes.stairs.editor.dragHint3d')}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={tool} data-testid="stair-fit" onClick={() => request({ type: 'fit' })}>{t('homes.stairs.editor.fit')}</button>
+                {state.fitFailed && <p role="alert" data-testid="stair-fit-failed">{t(state.fitBlockedBySolid ? 'homes.stairs.editor.fitBlocked' : 'homes.stairs.editor.fitFailed')}</p>}
                 {hasScan && (
                   <button type="button" className={tool} data-testid="stair-scan-apply" disabled={busy || !scan?.homeParams} onClick={() => { request({ type: 'applyScan' }); setAnnounce(t('homes.stairs.editor.scan.applied')); }}>{t('homes.stairs.editor.scan.button')}</button>
                 )}
@@ -700,7 +708,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <h3 className="text-sm font-semibold">{t('homes.stairs.editor.warningsHeading')}</h3>
                 {issueCodes.length > 0 && (
                   <ul role="alert" data-testid="stair-issues" className="mt-1 space-y-1 text-sm text-danger-700">
-                    {issueCodes.map((code) => <li key={code} data-testid={`stair-issue-${code}`}>{issueText(code)}</li>)}
+                    {validation.issues.filter((i, n, all) => all.findIndex((o) => o.code === i.code && o.conflict?.obstacleId === i.conflict?.obstacleId && o.conflict?.spaceId === i.conflict?.spaceId) === n).map((issue, n) => <li key={`${issue.code}-${n}`} data-testid={`stair-issue-${issue.code}`}>{issueText(issue)}</li>)}
                   </ul>
                 )}
                 <ul role="status" aria-live="polite" data-testid="stair-warnings" className="mt-1 space-y-1 text-sm text-warning-700">

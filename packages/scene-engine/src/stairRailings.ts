@@ -2,7 +2,8 @@ import { normalizeStairParams, STAIR_TURNED_NECK_WIDTH, type StairParams, type V
 import type { MeshData } from './extrude';
 import { radialBalusterCount, STAIR_BALUSTER_NOMINAL_WIDTH } from './stairCompliance';
 import { radialInputs, RADIAL_SAMPLE_STEP } from './stairRadial';
-import { MeshBuilder } from './meshBuilder';
+import { convexBetweenRings, MeshBuilder } from './meshBuilder';
+import type { ConvexSolid } from './stairConvexSolids';
 import { pointInPolygon } from './polygon';
 import type { StairFlight, StairInput, StairLayout } from './stairs';
 import { flightNosingLine, nearWallContact, type StairWallContact, type StairWallRange } from './stairWalls';
@@ -54,6 +55,8 @@ export const NEWEL_OVERSHOOT = 0.05;
 export const NEWEL_BALL_RADIUS = 0.05;
 export const WALL_HANDRAIL_HEIGHT = 0.9;
 export const WALL_HANDRAIL_GAP = 0.065;
+/** E22d: an end bracket is at least this far from the end of its handrail (its half width 0.015 plus a margin). */
+export const BRACKET_END_MARGIN = 0.025;
 export const BAR_POST_SPACING = 1.2;
 export const GUARD_WALL_TOLERANCE = 0.05;
 /** P3-6h: with the upper room polygons known, guard pieces within this of a wall line are left out (replaces the 5 cm rule). */
@@ -229,18 +232,28 @@ interface SideStyle {
 function fillBalusters(path: RailingPath, spacing: number): void {
   const out: RailingBaluster[] = [];
   const pts = path.points;
+  // E22d: the end balusters of an open path stand half their width in from the path ends, so a stair seated against a wall at its
+  // foot or top edge is not entered by a post centred on the edge.
+  const inset = path.closed || (path.kind !== 'inner' && path.kind !== 'outer') ? 0 : BALUSTER_WIDTH / 2;
+  const at = (a: V3, b: V3, t: number): V3 => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
     const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
     const n = Math.max(1, Math.ceil(len / spacing - 1e-9));
     for (let k = 0; k < n; k++) {
-      const t = k / n;
-      out.push({ foot: [a[0] + t * (b[0] - a[0]), path.surface[i]!, a[2] + t * (b[2] - a[2])], top: a[1] + t * (b[1] - a[1]) - HANDRAIL_THICKNESS });
+      const t = i === 0 && k === 0 && len > 4 * inset ? inset / len : k / n;
+      const q = at(a, b, t);
+      out.push({ foot: [q[0], path.surface[i]!, q[2]], top: q[1] - HANDRAIL_THICKNESS });
     }
   }
   const last = pts[pts.length - 1];
-  if (last && !path.closed) out.push({ foot: [last[0], path.surface[pts.length - 1]!, last[2]], top: last[1] - HANDRAIL_THICKNESS });
+  if (last && !path.closed) {
+    const prev = pts[pts.length - 2]!;
+    const len = Math.hypot(last[0] - prev[0], last[2] - prev[2]);
+    const q = len > 4 * inset ? at(prev, last, 1 - inset / len) : last;
+    out.push({ foot: [q[0], path.surface[pts.length - 1]!, q[2]], top: q[1] - HANDRAIL_THICKNESS });
+  }
   path.balusters = out.filter((q) => q.top - q.foot[1] > 0.05);
 }
 
@@ -315,11 +328,11 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     }
   };
 
-  const sideChain = (side: 'inner' | 'outer', hf: number): Chain => {
+  const sideChain = (side: 'inner' | 'outer', hf: number, inset: number): Chain => {
     const c = new Chain();
-    addFlight(c, f1, side === 'inner' ? innerSign1 : -innerSign1, RAILING_INSET, hf);
+    addFlight(c, f1, side === 'inner' ? innerSign1 : -innerSign1, inset, hf);
     if (!f2) return c;
-    const o = RAILING_INSET;
+    const o = inset;
     const uL = f1.risers[f1.risers.length - 1]!.u;
     const rel = (q: Vec2) => ({ u: (q[0] - f1.start[0]) * f1.dir[0] + (q[1] - f1.start[1]) * f1.dir[1], lat: (q[0] - f1.start[0]) * f1.perp[0] + (q[1] - f1.start[1]) * f1.perp[1] });
     const c2 = rel(f2.start);
@@ -387,7 +400,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         }
       }
     }
-    addFlight(c, f2, side === 'inner' ? -1 : 1, RAILING_INSET, hf);
+    addFlight(c, f2, side === 'inner' ? -1 : 1, inset, hf);
     return c;
   };
 
@@ -560,13 +573,24 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     const st = sideStyle(side);
     if (!st) continue;
     sideStyles[side] = st;
-    const c = sideChain(side, st.height);
+    // E22d: a post is a box NEWEL_SIZE wide (BALL finial: radius; FLAT cap: NEWEL_SIZE + 0.02), so with newels on, the side chains sit
+    // half the post's widest part in from the edge: a post touches a wall the stair is seated against instead of entering it.
+    const newelHalf = r.newel.finial === 'BALL' ? NEWEL_BALL_RADIUS : (NEWEL_SIZE + 0.02) / 2;
+    const wallPosts = newelAt !== 'NONE';
+    const c = sideChain(side, st.height, wallPosts ? Math.max(RAILING_INSET, newelHalf) : RAILING_INSET);
     if (c.points.length < 2) continue;
     // Newels from the whole chain (before it is cut or joined); none where it stands against a wall.
     const newelTop = (i: number) => c.points[i]![1] + NEWEL_OVERSHOOT;
     const addNewel = (i: number, foot: number) => {
-      const q = c.points[i]!;
-      if (onWallPt(q[0], q[2])) return;
+      const q0 = c.points[i]!;
+      if (onWallPt(q0[0], q0[2])) return;
+      let q: V3 = q0;
+      const nx = c.points[1];
+      if (i === 0 && wallPosts && nx && Math.hypot(nx[0] - q0[0], nx[2] - q0[2]) > 1e-6) {
+        // E22d: the foot post stands on the first tread, not half behind the first riser.
+        const run = Math.hypot(nx[0] - q0[0], nx[2] - q0[2]);
+        q = [q0[0] + ((nx[0] - q0[0]) / run) * newelHalf, q0[1], q0[2] + ((nx[2] - q0[2]) / run) * newelHalf];
+      }
       if (newels.some((n) => Math.hypot(n.foot[0] - q[0], n.foot[2] - q[2]) < 1e-6 && Math.abs(n.foot[1] - foot) < 1e-6)) return;
       newels.push({ foot: [q[0], foot, q[2]], top: newelTop(i), finial: r.newel.finial });
     };
@@ -584,7 +608,15 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
       paths.push(path);
       // P3-6h: a free top end gets a newel (not at a wall, not where it joins the guard). Only when the stairwell is known (a stair in a home): a bare stair keeps the newels it asked for.
       if (piece.last && !joined && newelAt !== 'NONE' && input.stairwell !== undefined && !onWallPt(endPt[0], endPt[2]) && !newels.some((n) => Math.hypot(n.foot[0] - endPt[0], n.foot[2] - endPt[2]) < 1e-6 && Math.abs(n.foot[1] - endSurface) < 1e-6))
-        newels.push({ foot: [endPt[0], endSurface, endPt[2]], top: endTop, finial: r.newel.finial });
+      {
+        // The free top post stands on the last tread, not half over its edge.
+        let ex = endPt[0], ez = endPt[2];
+        const pts = piece.c.points;
+        const q = pts[pts.length - 2];
+        const run = q ? Math.hypot(endPt[0] - q[0], endPt[2] - q[2]) : 0;
+        if (wallPosts && q && run > 1e-6) { ex -= ((endPt[0] - q[0]) / run) * newelHalf; ez -= ((endPt[2] - q[2]) / run) * newelHalf; }
+        newels.push({ foot: [ex, endSurface, ez], top: endTop, finial: r.newel.finial });
+      }
     }
   }
 
@@ -619,20 +651,27 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     let total = 0;
     for (let i = 0; i + 1 < path.points.length; i++) total += Math.hypot(path.points[i + 1]![0] - path.points[i]![0], path.points[i + 1]![2] - path.points[i]![2]);
     const n = Math.max(2, Math.ceil(total / 1.0) + 1);
-    for (let k = 0; k < n; k++) {
-      let want = (total * k) / (n - 1);
+    const margin = process.env.NOM ? 0 : total > 2 * BRACKET_END_MARGIN + 0.05 ? BRACKET_END_MARGIN : 0;
+    const pointAt = (distance: number): V3 => {
+      let want = distance;
       for (let i = 0; i + 1 < path.points.length; i++) {
         const a = path.points[i]!;
         const b = path.points[i + 1]!;
         const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
         if (want <= len + 1e-9 || i === path.points.length - 2) {
           const t = len < 1e-9 ? 0 : Math.min(1, want / len);
-          const at: V3 = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
-          brackets.push({ at, toWall: toWallAt(at[0], at[2]) });
-          break;
+          return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
         }
         want -= len;
       }
+      return path.points[0]!;
+    };
+    for (let k = 0; k < n; k++) {
+      // E22d: the end brackets stand BRACKET_END_MARGIN in from the rail ends, so a bracket (3 cm wide) never overhangs a path end
+      // that stops at a wall, a floor edge or a corner. The wall direction is still taken at the nominal position.
+      const nominal = pointAt((total * k) / (n - 1));
+      const at = margin > 0 ? pointAt(margin + ((total - 2 * margin) * k) / (n - 1)) : nominal;
+      brackets.push({ at, toWall: toWallAt(nominal[0], nominal[2]) });
     }
   };
   if (r.wallHandrail !== 'NONE') {
@@ -856,6 +895,8 @@ function orientedBox(mb: MeshBuilder, c: V3, t: V3, s: V3, u: V3, ht: number, hs
   if (!(ht > 0 && hs > 0 && hu > 0)) return;
   const axes = [t, s, u];
   const half = [ht, hs, hu];
+  const vertex = (a: number, b: number, d: number): V3 => vadd(vadd(vadd(c, vmul(t, a * ht)), vmul(s, b * hs)), vmul(u, d * hu));
+  mb.solid(convexBetweenRings([vertex(-1, -1, -1), vertex(1, -1, -1), vertex(1, 1, -1), vertex(-1, 1, -1)], [vertex(-1, -1, 1), vertex(1, -1, 1), vertex(1, 1, 1), vertex(-1, 1, 1)]));
   for (let k = 0; k < 3; k++) {
     const i = (k + 1) % 3;
     const j = (k + 2) % 3;
@@ -885,6 +926,7 @@ function segmentBox(mb: MeshBuilder, a: V3, b: V3, width: number, thick: number,
 }
 
 function prism(mb: MeshBuilder, f: V3[], b: V3[]): void {
+  mb.solid(convexBetweenRings(f, b));
   const all = [...f, ...b];
   const centre = vmul(all.reduce((s, p) => vadd(s, p), [0, 0, 0] as V3), 1 / all.length);
   const hint = (pts: V3[]): V3 => vsub(vmul(pts.reduce((s, p) => vadd(s, p), [0, 0, 0] as V3), 1 / pts.length), centre);
@@ -900,6 +942,23 @@ function prism(mb: MeshBuilder, f: V3[], b: V3[]): void {
 function sphere(mb: MeshBuilder, c: V3, r: number): void {
   const R = 6;
   const S = 8;
+  const vertices: V3[] = [[c[0], c[1] + r, c[2]]];
+  for (let i = 1; i < R; i++) for (let j = 0; j < S; j++) {
+    const phi = Math.PI * i / R, th = 2 * Math.PI * j / S;
+    vertices.push([c[0] + r * Math.sin(phi) * Math.cos(th), c[1] + r * Math.cos(phi), c[2] + r * Math.sin(phi) * Math.sin(th)]);
+  }
+  const bottom = vertices.length; vertices.push([c[0], c[1] - r, c[2]]);
+  const faces: number[][] = [];
+  for (let j = 0; j < S; j++) {
+    const next = (j + 1) % S;
+    faces.push([0, 1 + j, 1 + next]);
+    for (let i = 0; i < R - 2; i++) {
+      const a = 1 + i * S + j, b = 1 + i * S + next, d = 1 + (i + 1) * S + j, e = 1 + (i + 1) * S + next;
+      faces.push([a, b, d], [b, e, d]);
+    }
+    faces.push([bottom, 1 + (R - 2) * S + next, 1 + (R - 2) * S + j]);
+  }
+  mb.solid({ vertices, faces });
   const base = mb.positions.length / 3;
   for (let i = 0; i <= R; i++) {
     const phi = (Math.PI * i) / R;
@@ -944,6 +1003,8 @@ function turnedBaluster(mb: MeshBuilder, x: number, z: number, y0: number, y1: n
   if (!(h > 1e-4)) return;
   const R = TURNED_PROFILE.length;
   const S = TURNED_SECTORS;
+  const ring = ([t, radius]: readonly [number, number]): V3[] => Array.from({ length: S }, (_, j) => [x + radius * Math.cos(2 * Math.PI * j / S), y0 + h * t, z + radius * Math.sin(2 * Math.PI * j / S)]);
+  for (let i = 0; i + 1 < R; i++) mb.solid(convexBetweenRings(ring(TURNED_PROFILE[i]!), ring(TURNED_PROFILE[i + 1]!)));
   const base = mb.positions.length / 3;
   for (let i = 0; i < R; i++) {
     const [t, rr] = TURNED_PROFILE[i]!;
@@ -976,8 +1037,8 @@ function uprightBox(mb: MeshBuilder, x: number, z: number, y0: number, y1: numbe
   orientedBox(mb, [x, (y0 + y1) / 2, z], UP, [1, 0, 0], [0, 0, 1], (y1 - y0) / 2, size / 2, size / 2);
 }
 
-export function railingsMesh(paths: readonly RailingPath[], newels: readonly RailingNewel[], brackets: readonly RailingBracket[]): MeshData | null {
-  const mb = new MeshBuilder();
+export function railingsMesh(paths: readonly RailingPath[], newels: readonly RailingNewel[], brackets: readonly RailingBracket[], solids?: ConvexSolid[]): MeshData | null {
+  const mb = new MeshBuilder(solids);
   for (const path of paths) {
     const pts = path.points;
     let side: V3 = [1, 0, 0];
@@ -988,8 +1049,18 @@ export function railingsMesh(paths: readonly RailingPath[], newels: readonly Rai
       const b = pts[(i + 1) % n]!;
       // The handrail box overhangs at the joints between segments; a free end of the path does not overhang (P3-6h).
       const overhang = HANDRAIL_WIDTH / 2;
-      const eA = path.closed || i > 0 || path.joinStart ? overhang : 0;
-      const eB = path.closed || i < segs - 1 || path.joinEnd ? overhang : 0;
+      let eA = path.closed || i > 0 || path.joinStart ? overhang : 0;
+      let eB = path.closed || i < segs - 1 || path.joinEnd ? overhang : 0;
+      if (path.kind === 'wall') {
+        // E22d: the free end of a wall handrail is cut plumb. The oblique end cap would otherwise push its lower corner
+        // `HANDRAIL_THICKNESS * tan(slope)` past the path end, into the wall or floor edge it stops at.
+        const run = Math.hypot(b[0] - a[0], b[2] - a[2]);
+        const rise = b[1] - a[1];
+        if (run > 1e-6) {
+          if (eB === 0 && rise > 0) eB = -(HANDRAIL_THICKNESS * rise) / run;
+          if (eA === 0 && rise < 0) eA = (HANDRAIL_THICKNESS * rise) / run;
+        }
+      }
       side = segmentBox(mb, a, b, HANDRAIL_WIDTH, HANDRAIL_THICKNESS, true, eA, eB, side);
       const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
       if (path.style === 'GLASS' && len > 1e-4) {

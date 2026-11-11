@@ -4,6 +4,9 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { HomesService, homeSpaceView, roomGeometries } from './homes.service';
 
+// E22d: the solid-conflict guards read the whole home; they are covered in homes.solids.spec.ts and the e2e suite.
+vi.mock('./homes.solids', () => ({ readHomeSolidInput: vi.fn(async () => null), assertPlacementSolids: vi.fn(async () => undefined), assertStairSolids: vi.fn(async () => undefined) }));
+
 const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
 
 function setup() {

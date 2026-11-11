@@ -278,6 +278,19 @@ export default function HomeReview() {
                   });
                 } : undefined}
                 onDismiss={room.canDismiss ? () => setConfirm({ kind: 'dismiss', room }) : undefined}
+                onLeaveOut={room.openingConflictReasons.length ? (indices) => {
+                  // E22c: the user decided which scanned openings to leave out; the room is rebuilt from the scan and retried.
+                  void ledgerChange((ledger) => {
+                    const entry = ledger.rooms[room.index];
+                    if (entry?.state !== 'failed') return;
+                    entry.excludedOpenings = [...new Set([...(entry.excludedOpenings ?? []), ...indices])].sort((a, b) => a - b);
+                    delete entry.openingConflicts;
+                    delete entry.openingConflictsAll;
+                    delete entry.openingConflictReasons;
+                    entry.state = 'pending';
+                    delete entry.error;
+                  });
+                } : undefined}
               />
             ))}
           </View>
@@ -429,7 +442,7 @@ function LevelSection({ level, unlocked, editingLevel, onEditLevel, onRenameLeve
 }
 
 interface RoomPatch { name?: string; chip?: HomeCaptureChip; levelId?: string }
-function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, onRetry, onDismiss, onOpenings }: {
+function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, onRetry, onDismiss, onOpenings, onLeaveOut }: {
   room: ReviewRoom;
   unlocked: boolean;
   editing: boolean;
@@ -439,14 +452,17 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   onDelete?: () => void;
   onRetry?: () => void;
   onDismiss?: () => void;
+  /** E22c: leaves the chosen conflicting scanned openings out and retries the room. */
+  onLeaveOut?: (indices: number[]) => void;
   /** Opens the room's "Açıklıklar" sheet (P3-2f §5.4). */
   onOpenings?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [name, setName] = useState(room.name);
   const [chip, setChip] = useState<HomeCaptureChip | null>(room.chip);
   const [levelId, setLevelId] = useState(room.levelId);
   const [saving, setSaving] = useState(false);
+  const [leaveOut, setLeaveOut] = useState<number[]>([]);
   const chipLabel = room.chip ? t(`capture.home.chips.${room.chip}`) : null;
   const stateLabel = t(`capture.home.review.state.${room.state}`);
   const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badge}`, badge === 'openingsDropped' ? { count: room.openingsDropped } : undefined));
@@ -454,7 +470,8 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   const area = room.area !== null ? t('capture.home.review.area', { area: room.area.toLocaleString() }) : null;
   const failedHint = room.state === 'failed'
     ? room.error === 'TOO_COMPLEX' || room.error === 'PAYLOAD_TOO_LARGE' ? t('capture.home.review.failedHint')
-      : room.error === 'CAPTURE_KEY_CONFLICT' ? t('capture.home.review.conflictHint') : null
+      : room.error === 'CAPTURE_KEY_CONFLICT' ? t('capture.home.review.conflictHint')
+        : room.error === 'OPENING_CONFLICT' ? t('capture.home.review.openingConflictHint') : null
     : null;
   const neighbourDoors = room.neighbourDoors > 0 ? t('capture.home.review.neighbourDoors') : null;
   // P3-2h §3: linked doors measured at two widths (a hint; never blocks).
@@ -494,6 +511,35 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
       </View>
       {/* P3-2f7d (F14): outside the grouped summary, so VoiceOver reaches the toggle and the rows. */}
       {room.badges.includes('openingsDropped') && <DroppedDetails room={room} />}
+      {room.state === 'failed' && onLeaveOut && room.openingConflictReasons.length > 0 && (
+        <View testID={`home-review-conflicts-${room.index}`} style={{ gap: spacing[1] }}>
+          <Text testID={`home-review-conflict-reasons-${room.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+            {room.openingConflictReasons.map((reason) => t(`capture.openings.reasons.${reason}`)).join(' ')}
+          </Text>
+          {room.openingConflicts.length > 0 && (
+            <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>
+              {room.openingConflictsAll ? t('capture.home.review.conflictAllOpenings') : t('capture.home.review.conflictOpenings')}
+            </Text>
+          )}
+          {room.openingConflicts.map((conflict) => (
+            <Checkbox key={conflict.index} testID={`home-review-conflict-${room.index}-${conflict.index}`}
+              checked={leaveOut.includes(conflict.index)}
+              onChange={(next) => setLeaveOut((current) => next ? [...current, conflict.index] : current.filter((index) => index !== conflict.index))}
+              label={t('capture.home.review.conflictLeaveOut', { type: t(`configurator.${conflict.type}`), width: formatLength(conflict.width, i18n.language), height: formatLength(conflict.height, i18n.language) })} />
+          ))}
+          <Button testID={`home-review-conflict-apply-${room.index}`} size="sm" variant="secondary" disabled={leaveOut.length === 0}
+            accessibilityLabel={`${t('capture.home.review.conflictApply')}: ${room.name}`} onPress={() => onLeaveOut(leaveOut)}>
+            {t('capture.home.review.conflictApply')}
+          </Button>
+          {room.openingConflictsAll && (
+            // Nothing could be named: the user may send the room as it is (it fails again with the same reason if nothing changed).
+            <Button testID={`home-review-conflict-anyway-${room.index}`} size="sm" variant="ghost"
+              accessibilityLabel={`${t('capture.home.review.conflictTryAnyway')}: ${room.name}`} onPress={() => onLeaveOut([])}>
+              {t('capture.home.review.conflictTryAnyway')}
+            </Button>
+          )}
+        </View>
+      )}
       {room.state === 'failed' && (onRetry || onDismiss) && (
         <View style={{ flexDirection: 'row', gap: spacing[2], flexWrap: 'wrap' }}>
           {onRetry && (

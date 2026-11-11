@@ -601,6 +601,16 @@ describe('re-review fixes', () => {
   });
 });
 
+it('E22c: stored exclusions are sanitised on read (out of range, fractional and non-numeric entries are ignored)', async () => {
+  const scan = sampleScanV2();
+  seed([room(0, { scan })]);
+  await updateHomeLedger(OWNER, SESSION, (draft) => {
+    (draft.rooms[0] as { excludedOpenings?: unknown }).excludedOpenings = [999, -1, 0.5, 'x', null];
+  });
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(ledger().rooms[0]).toMatchObject({ state: 'saved' });
+});
+
 it('P3-2f0: overlapping RoomPlan doors on one wall reach the server as one door, never as an overlapping body', async () => {
   const scan = sampleScanV2();
   // Two parts of one wide door on the same wall: 0.55–1.45 m and 0.95–1.85 m.
@@ -615,6 +625,35 @@ it('P3-2f0: overlapping RoomPlan doors on one wall reach the server as one door,
     if (a.wallIndex === b.wallIndex) expect(openingsOverlap(a, b)).toBe(false);
   }));
   expect(ledger().rooms[0]).toMatchObject({ state: 'saved' });
+});
+
+it('E22c: overlapping scanned openings of different types hold the room back; leaving one out sends the rest', async () => {
+  const scan = sampleScanV2();
+  // A window sitting over the door's span on the same wall: 1.15–2.05 m door against a 1.9–3.1 m window.
+  scan.doors[0]!.transform = captureTransform(1.6, 1.05, 0);
+  scan.windows.push({ ...scan.windows[1]!, identifier: 'over-door', transform: captureTransform(2.5, 1.6, 0), dimensions: { x: 1.2, y: 1.2, z: 0.1 } });
+  seed([room(0, { scan }), room(1)]);
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(ledger().rooms[0]).toMatchObject({ state: 'failed', error: 'OPENING_CONFLICT', openingConflictReasons: ['OVERLAP'] });
+  expect(ledger().rooms[0]).not.toHaveProperty('openingConflictsAll');
+  expect(jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body.captureKey)).toEqual([KEYS[1]]);
+  const conflicts = (ledger().rooms[0] as { openingConflicts?: { index: number; type: string; width: number }[] }).openingConflicts!;
+  expect(conflicts.map((item) => [item.type, item.width])).toEqual(expect.arrayContaining([['DOOR', 0.9], ['WINDOW', 1.2]]));
+  // The user leaves the window out (the scan entry numbers doors first, then windows).
+  const window = conflicts.find((item) => item.type === 'WINDOW')!;
+  await updateHomeLedger(OWNER, SESSION, (draft) => {
+    const entry = draft.rooms[0]!;
+    entry.excludedOpenings = [window.index];
+    delete entry.openingConflicts;
+    entry.state = 'pending';
+    delete entry.error;
+  });
+  await scheduleHomeUpload(OWNER, SESSION);
+  expect(ledger().rooms[0]).toMatchObject({ state: 'saved' });
+  const body = jest.mocked(postCaptureHomeRoom).mock.calls.at(-1)![0];
+  expect(body.captureKey).toBe(KEYS[0]);
+  expect(body.openings.filter((opening) => opening.type === 'DOOR')).toHaveLength(1);
+  expect(body.openings.filter((opening) => opening.type === 'WINDOW')).toHaveLength(2);
 });
 
 it('P3-2f2: a home-capture room carries RoomPlan confidence on each opening, never a kind before review', async () => {

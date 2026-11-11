@@ -206,6 +206,8 @@ export type StairErrorKind =
   | { kind: 'floorHeight' } // 422 STAIR_FLOOR_HEIGHT
   | { kind: 'overlap' } // 409 STAIR_OVERLAP (P3-6k): move the stair; not a reload
   | { kind: 'roomNotEligible' } // 422 STAIR_ROOM_NOT_ELIGIBLE (P3-6k)
+  | { kind: 'solid' } // 409 STAIR_GEOMETRY_CONFLICT (E22d): the stair runs into a wall, column or other solid; not a reload
+  | { kind: 'solidUnresolved' } // 422 STAIR_GEOMETRY_UNRESOLVED (E22d)
   | { kind: 'invalid' } // 400 CONNECTION_INVALID
   | { kind: 'other' };
 
@@ -233,6 +235,8 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
   if (error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
   if (error.code === 'STAIR_OVERLAP') return { kind: 'overlap' };
   if (error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
+  if (error.code === 'STAIR_GEOMETRY_CONFLICT') return { kind: 'solid' };
+  if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return { kind: 'solidUnresolved' };
   if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
   return { kind: 'other' };
 }
@@ -258,7 +262,7 @@ export const savePlacements = (homeId: string, body: { baseUpdatedAt: string; sp
 export const refetchHome = (queryClient: QueryClient, homeId: string): Promise<HomeDetail> =>
   queryClient.fetchQuery({ queryKey: homeKey(homeId), queryFn: () => api<HomeDetail>(`/homes/${homeId}`), staleTime: 0 });
 
-export type PlacementErrorKind = 'changed' | 'stairOverlap' | 'stairParams' | 'gone' | 'other';
+export type PlacementErrorKind = 'changed' | 'stairOverlap' | 'stairParams' | 'stairSolid' | 'stairSolidUnresolved' | 'gone' | 'other';
 
 /** What a failed placement save means for the panel (the caller refetches on `changed`). */
 export function placementErrorKind(error: unknown): PlacementErrorKind {
@@ -266,6 +270,9 @@ export function placementErrorKind(error: unknown): PlacementErrorKind {
   if (error.code === 'HOME_CHANGED') return 'changed';
   if (error.code === 'STAIR_OVERLAP') return 'stairOverlap';
   if (error.code === 'STAIR_PARAMS') return 'stairParams';
+  // E22d: 409 STAIR_GEOMETRY_CONFLICT is not "home changed" (no reload); 422 STAIR_GEOMETRY_UNRESOLVED.
+  if (error.code === 'STAIR_GEOMETRY_CONFLICT') return 'stairSolid';
+  if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return 'stairSolidUnresolved';
   if (error.statusCode === 404) return 'gone';
   return 'other';
 }

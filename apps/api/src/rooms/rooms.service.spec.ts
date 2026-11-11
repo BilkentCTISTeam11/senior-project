@@ -981,3 +981,20 @@ describe('LV-4m-2: raised side in the room document', () => {
     expect(written().ceilingAreas[0].polygon).toBeUndefined();
   });
 });
+
+it('preserves an elevated sill omitted by an older client and accepts vertically separate openings', async () => {
+  const elevated = { id: 'elevated', type: 'DOOR' as const, wallIndex: 0, width: 0.9, height: 1, sillHeight: 1.5, offset: 0.5, swing: 'NONE' as const };
+  tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, openings: [elevated] }) });
+  const { sillHeight: _omitted, ...oldClient } = elevated;
+  await service.update('owner', 'room', { openings: [oldClient, { ...elevated, id: undefined, sillHeight: 0, offset: 0.5 }] });
+  const written = tx.room.updateMany.mock.calls[0]?.[0].data.document.openings as { id: string; sillHeight: number }[];
+  expect(written.find((o) => o.id === elevated.id)?.sillHeight).toBe(1.5);
+  expect(written.find((o) => o.id !== elevated.id)?.sillHeight).toBe(0);
+});
+
+it('rejects partially overlapping aperture rectangles without expanding them', async () => {
+  const door = { type: 'DOOR' as const, wallIndex: 0, width: 1, height: 1, offset: 0.5, sillHeight: 0, swing: 'NONE' as const };
+  await expect(service.update('owner', 'room', { openings: [door, { ...door, offset: 1, sillHeight: 0.5 }] }))
+    .rejects.toMatchObject({ response: { code: 'OPENING_OVERLAP' } });
+  expect(tx.room.updateMany).not.toHaveBeenCalled();
+});

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from '@keyif/scene-engine';
 import { isometricPosition, lerpFrame } from './dollhouseView';
 import {
-  defaultLevelId, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, lowWallHeight, mergeStageParams, moveDuration,
+  contextBand, defaultLevelId, initialStage, initialState, LEVEL_ELEVATION, lerpStageTarget, levelBox, levelsByElevation, lowWallHeight, mergeStageParams, moveDuration,
   normalizeState, orbitPose, overviewHomeFrom, parseStageParams, ROOM_TO_ROOM_MS, roomBoxOf, stageParams, stageTarget, stageUp, STAGE_MS,
   type OverviewBox, type OverviewHome, type OverviewState,
 } from './overviewStage';
@@ -30,7 +30,8 @@ describe('stageTarget out', () => {
   const t = stageTarget('out', home);
   it('shows every level in place, caps on, all walls, free orbit with polar 20-85 degrees', () => {
     expect(t.state).toEqual({ stage: 'out', levelId: null, spaceId: null });
-    for (const id of ['L0', 'L1', 'L2']) expect(t.levels[id]).toEqual({ offsetY: 0, dim: 0, alpha: 1, visible: true });
+    // Every level carries the same full-height band (the whole home plus 1 m), so a move to a cross-section interpolates it.
+    for (const id of ['L0', 'L1', 'L2']) expect(t.levels[id]).toEqual({ offsetY: 0, dim: 0, alpha: 1, visible: true, clipBand: [-1.1, 9.2], bandFull: true });
     expect(t.capsOn).toBe(true);
     expect(t.wallMode).toBe('all');
     // Full walls: every room's cut is its top.
@@ -55,8 +56,8 @@ describe('stageTarget out', () => {
   });
   it('draws every stair without ghosts', () => {
     expect(t.stairs).toEqual([
-      { connectionId: 's01', drawn: true, ghostLevelId: null, ghostSpaceId: null },
-      { connectionId: 's12', drawn: true, ghostLevelId: null, ghostSpaceId: null },
+      { connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: null, ghostSpaceId: null },
+      { connectionId: 's12', drawn: true, alpha: 1, ghostLevelId: null, ghostSpaceId: null },
     ]);
   });
 });
@@ -65,17 +66,28 @@ describe('stageTarget level', () => {
   const t = stageTarget('level', home, 'L1');
   it('keeps the chosen level in place, dims the one below and slides the one above out of sight', () => {
     expect(t.state).toEqual({ stage: 'level', levelId: 'L1', spaceId: null });
-    expect(t.levels.L1).toEqual({ offsetY: 0, dim: 0, alpha: 1, visible: true });
+    expect(t.levels.L1).toEqual({ offsetY: 0, dim: 0, alpha: 1, visible: true, clipBand: [-1.1, 9.2], bandFull: true });
     expect(t.levels.L0!.dim).toBeCloseTo(0.35);
     expect(t.levels.L0!.alpha).toBe(1);
     expect(t.levels.L0!.visible).toBe(true);
     expect(t.levels.L0!.offsetY).toBe(0);
-    expect(t.levels.L0!.clipBand![0]).toBeCloseTo(-0.1);
-    expect(t.levels.L0!.clipBand![1]).toBeCloseTo(2.6);
+    // E22b isolation: the storey below is only its cross-section at the chosen floor (2.8 m) up to the low-wall cut (+0.65 m); its
+    // own floors, short walls and roof lie outside that band.
+    expect(t.levels.L0!.clipBand![0]).toBeCloseTo(2.8);
+    expect(t.levels.L0!.clipBand![1]).toBeCloseTo(2.8 + lowWallHeight(2.6));
     expect(t.levels.L2!.offsetY).toBeCloseTo(1.2 * HOME_H);
     expect(t.levels.L2).toMatchObject({ alpha: 0, visible: false, dim: 0 });
-    expect(t.levels.L2!.clipBand).toBeUndefined();
-    expect(t.levels.L1!.clipBand).toBeUndefined();
+  });
+  it('contextBand starts at the lowest chosen floor, ends at the highest low cut and ignores other levels', () => {
+    const stepped: OverviewHome = { levels, rooms: [...rooms, { spaceId: 'step', levelId: 'L1', box: box(9, 0, 12, 3, 3.0) }], stairs };
+    const [lo, hi] = contextBand(stepped, 'L1');
+    expect(lo).toBeCloseTo(2.8);
+    expect(hi).toBeCloseTo(3.0 + lowWallHeight(2.6));
+    expect(contextBand({ levels, rooms: [] }, 'L2')[0]).toBeCloseTo(5.6);
+  });
+  it('shows a stair only while it touches the chosen level (incoming and outgoing); the others fade out', () => {
+    expect(stageTarget('level', home, 'L2').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 0], ['s12', 1]]);
+    expect(stageTarget('room', home, null, 'a0').stairs.map((s) => [s.connectionId, s.alpha])).toEqual([['s01', 1], ['s12', 0]]);
   });
   it('turns caps off, shows every wall (no cut-away by camera angle) and picks rooms', () => {
     expect(t.capsOn).toBe(false);
@@ -123,16 +135,16 @@ describe('stageTarget level', () => {
   });
   it('draws stairs of the shown levels and ghosts the hall of the hidden level', () => {
     expect(t.stairs).toEqual([
-      { connectionId: 's01', drawn: true, ghostLevelId: null, ghostSpaceId: null },
-      { connectionId: 's12', drawn: true, ghostLevelId: 'L2', ghostSpaceId: 'a2' },
+      { connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: null, ghostSpaceId: null },
+      { connectionId: 's12', drawn: true, alpha: 1, ghostLevelId: 'L2', ghostSpaceId: 'a2' },
     ]);
     const ground = stageTarget('level', home, 'L0');
-    expect(ground.stairs[0]).toEqual({ connectionId: 's01', drawn: true, ghostLevelId: 'L1', ghostSpaceId: 'a1' });
-    expect(ground.stairs[1]).toEqual({ connectionId: 's12', drawn: false, ghostLevelId: null, ghostSpaceId: null });
+    expect(ground.stairs[0]).toEqual({ connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: 'L1', ghostSpaceId: 'a1' });
+    expect(ground.stairs[1]).toEqual({ connectionId: 's12', drawn: false, alpha: 0, ghostLevelId: null, ghostSpaceId: null });
     expect(ground.levels.L1).toMatchObject({ visible: false, alpha: 0 });
     expect(ground.levels.L2).toMatchObject({ visible: false, alpha: 0 });
     const top = stageTarget('level', home, 'L2');
-    expect(top.stairs.every((s) => s.drawn && s.ghostLevelId === null)).toBe(true);
+    expect(top.stairs.map((s) => s.drawn)).toEqual([false, true]); // the stair between the two storeys below is not part of this view
     expect(top.levels.L0!.dim).toBeCloseTo(0.35);
     expect(top.levels.L1!.dim).toBeCloseTo(0.35);
   });
@@ -211,7 +223,9 @@ describe('lerpStageTarget', () => {
     expect(m.levels.L2!.alpha).toBeCloseTo(0.5);
     expect(m.levels.L2!.visible).toBe(true);
     expect(m.levels.L0!.dim).toBeCloseTo(0.175);
-    expect(m.levels.L0!.clipBand).toEqual(level.levels.L0!.clipBand);
+    // The band interpolates from the full-height one to the cross-section: halfway between the two, never a jump.
+    expect(m.levels.L0!.clipBand![0]).toBeCloseTo((out.levels.L0!.clipBand![0] + level.levels.L0!.clipBand![0]) / 2);
+    expect(m.levels.L0!.clipBand![1]).toBeCloseTo((out.levels.L0!.clipBand![1] + level.levels.L0!.clipBand![1]) / 2);
     expect(m.state).toEqual(level.state);
   });
   it('keeps a hiding level visible until the end and a level that appears visible from the start', () => {
@@ -244,13 +258,16 @@ describe('lerpStageTarget', () => {
     expect(m.roomDim.b1).toBe(0);
     const g = stageTarget('level', home, 'L0');
     const up = lerpStageTarget(g, level, 0.25);
-    expect(up.stairs.find((s) => s.connectionId === 's01')).toEqual({ connectionId: 's01', drawn: true, ghostLevelId: 'L1', ghostSpaceId: 'a1' });
+    expect(up.stairs.find((s) => s.connectionId === 's01')).toEqual({ connectionId: 's01', drawn: true, alpha: 1, ghostLevelId: 'L1', ghostSpaceId: 'a1' });
     expect(lerpStageTarget(g, level, 0.75).stairs.find((s) => s.connectionId === 's12')!.drawn).toBe(true);
   });
-  it('clips ghost levels to their band mid-move in either direction', () => {
-    expect(lerpStageTarget(level, out, 0.5).levels.L0!.clipBand).toEqual(level.levels.L0!.clipBand);
-    expect(lerpStageTarget(out, level, 0.5).levels.L0!.clipBand).toEqual(level.levels.L0!.clipBand);
-    expect(lerpStageTarget(level, out, 1).levels.L0!.clipBand).toBeUndefined();
+  it('moves the clip band continuously in either direction (no jump at either end) and fades a stair that leaves the view', () => {
+    const a = lerpStageTarget(level, out, 0.5).levels.L0!.clipBand!, b = lerpStageTarget(out, level, 0.5).levels.L0!.clipBand!;
+    expect(a[0]).toBeCloseTo(b[0]);
+    expect(a[1]).toBeCloseTo(b[1]);
+    expect(lerpStageTarget(level, out, 1).levels.L0!.clipBand).toEqual(out.levels.L0!.clipBand);
+    const top = stageTarget('level', home, 'L2');
+    expect(lerpStageTarget(level, top, 0.5).stairs.find((s) => s.connectionId === 's01')!.alpha).toBeCloseTo(0.5);
   });
 });
 
@@ -376,7 +393,7 @@ describe('boxes from dollhouse rooms', () => {
     const lb = levelBox(h, 'L1')!;
     expect(lb.minY).toBeCloseTo(2.7);
     expect(lb.maxY).toBeCloseTo(5.4);
-    expect(stageTarget('level', h, 'L1').levels.L0!.clipBand![1]).toBeCloseTo(2.6);
+    expect(stageTarget('level', h, 'L1').levels.L0!.clipBand![0]).toBeCloseTo(2.8);
   });
   it('gives a level without rooms a default band and the home extent', () => {
     const empty: OverviewHome = { levels, rooms: [rooms[0]!] };
@@ -387,5 +404,21 @@ describe('boxes from dollhouse rooms', () => {
     expect(lb.maxY).toBeCloseTo(8.2);
     expect(levelBox(empty, 'nope')).toBeNull();
     expect(stageTarget('level', empty, 'L2').state.levelId).toBe('L2');
+  });
+});
+
+describe('bandFull (E22b review): only a band that is the whole home\'s range is flagged, and only while both ends of a move are', () => {
+  it('the outside and the chosen level are full; the context band of a lower storey is not', () => {
+    const out = stageTarget('out', home);
+    for (const id of ['L0', 'L1', 'L2']) expect(out.levels[id]!.bandFull).toBe(true);
+    const lvl = stageTarget('level', home, 'L1');
+    expect(lvl.levels.L1!.bandFull).toBe(true);
+    expect(lvl.levels.L0!.bandFull).toBeUndefined();
+  });
+  it('a move between them keeps the flag only for a level that is full at both ends', () => {
+    const out = stageTarget('out', home), lvl = stageTarget('level', home, 'L1');
+    const mid = lerpStageTarget(out, lvl, 0.5);
+    expect(mid.levels.L1!.bandFull).toBe(true);
+    expect(mid.levels.L0!.bandFull).toBeUndefined();
   });
 });

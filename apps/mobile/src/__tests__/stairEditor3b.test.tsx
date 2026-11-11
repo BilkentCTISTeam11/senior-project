@@ -257,3 +257,27 @@ describe('P3-6g cards, help and examples', () => {
     expect(screen.getByTestId('stair-undo').props.accessibilityState.disabled).toBe(true);
   });
 });
+
+it('shows the no-fit explanation for an impossible hall', async () => {
+  const tiny = { ...home, spaces: home.spaces.map((s) => s.id === 's-a' ? { ...s, room: { ...s.room!, floorPolygon: [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]] } } : s) } as HomeDetail;
+  const screen = await render(<StairEditor home={tiny} connectionId="cs1" onClose={jest.fn()} />, { wrapper });
+  await press(screen, 'stair-fit');
+  expect(screen.getByTestId('stair-fit-failed')).toHaveTextContent('Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.');
+});
+
+describe('E22d solid conflicts', () => {
+  // the 3B fixture's U stair turns left from z = 1 and would leave the 6 x 6 m room; here it starts at z = 3
+  const inside = () => { const h = JSON.parse(JSON.stringify(home)) as { connections: { params: { origin: number[] } }[] }; h.connections[0]!.params.origin = [1, 3]; return h as unknown as HomeDetail; };
+  it('a column through the stair is a visible error naming the room, and Save is off', async () => {
+    const blocked = inside() as unknown as { spaces: { id: string; room: { structures: unknown[] } }[] };
+    blocked.spaces[0]!.room.structures = [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2, z: 3, width: 0.4, depth: 0.4, rotationY: 0 }];
+    const screen = await render(<StairEditor home={blocked as unknown as HomeDetail} connectionId="cs1" onClose={jest.fn()} />, { wrapper });
+    expect(screen.getByTestId('stair-issue-STAIR_SOLID_CONFLICT')).toBeTruthy();
+    expect(screen.getByTestId('stair-save').props.accessibilityState?.disabled).toBe(true);
+  });
+  it('a stair well inside its room has no solid issue', async () => {
+    const screen = await render(<StairEditor home={inside()} connectionId="cs1" onClose={jest.fn()} />, { wrapper });
+    expect(screen.queryByTestId('stair-issue-STAIR_SOLID_CONFLICT')).toBeNull();
+    expect(screen.queryByTestId('stair-issue-STAIR_GEOMETRY_UNRESOLVED')).toBeNull();
+  });
+});

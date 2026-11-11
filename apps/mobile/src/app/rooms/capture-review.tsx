@@ -1,4 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { validateStructureOpenings } from '@keyif/scene-engine';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
 import { Share, Text, View } from 'react-native';
@@ -70,6 +71,10 @@ export default function CaptureReview() {
   const wallsRemoved = removedWallIds.size;
   const wallsRemovedNotice = wallsRemoved > 0 ? t('capture.warnings.INTERIOR_WALLS_REMOVED', { count: wallsRemoved }) : null;
   useAnnouncement(wallsRemovedNotice);
+  const interiorConflicts = input ? validateStructureOpenings({
+    ceilingHeight: input.ceilingHeight, structures: hosts,
+    structureOpenings: (input.structureOpenings ?? []).map((opening, i) => ({ ...opening, id: opening.id ?? `so-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
+  }).filter((issue) => issue.code === 'STRUCTURE_OPENING_OVERLAP') : [];
   const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
@@ -177,6 +182,11 @@ export default function CaptureReview() {
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
         <InteriorOpeningList structures={hosts} structureOpenings={document.structureOpenings} removedIds={removedWallIds}
           selected={selectedInterior} onSelect={selectInterior} />
+        {interiorConflicts.length > 0 && <Text accessibilityRole="alert" testID="capture-interior-overlap">{t('capture.openings.reasons.OVERLAP')}</Text>}
+        {selectedInterior?.kind === 'opening' && interiorConflicts.length > 0 && <Button testID="capture-interior-conflict-remove" variant="dangerOutline" onPress={() => {
+          useCaptureStore.setState({ input: { ...input, structureOpenings: (input.structureOpenings ?? []).filter((opening, i) => (opening.id ?? `so-${i}`) !== selectedInterior.id) } });
+          setSelectedInterior(null);
+        }}>{t('capture.objects.remove')}</Button>}
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -281,7 +291,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || interiorConflicts.length > 0 || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
           onPress={() => {
             void save();
           }}

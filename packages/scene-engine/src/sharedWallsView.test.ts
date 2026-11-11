@@ -165,7 +165,7 @@ describe('homeDollhouse with shared walls', () => {
     const out = sharedRoomOpenings(inp.spaces[0]!.room.openings, sw.byRoom.get('a')!);
     const own = out.filter((o) => o.id.startsWith('o-1-1'));
     expect(own).toHaveLength(1);
-    expect(own[0]).toMatchObject({ sillHeight: expect.closeTo(2.6, 6), height: expect.closeTo(0.3, 6), offset: 1, width: 0.9 });
+    expect(own[0]).toMatchObject({ sillHeight: expect.closeTo(2.6, 6), height: expect.closeTo(0.3, 6), offset: 1, width: expect.closeTo(0.9, 6) });
     expect(out.some((o) => o.id.startsWith('shared:'))).toBe(true);
   });
 
@@ -197,7 +197,7 @@ describe('homeDollhouse with shared walls', () => {
 });
 
 describe('stair hall opening in the dollhouse', () => {
-  it('the inferred opening is cut in the hall\'s own wall (both faces, with its jambs) and nothing else of the hall changes', () => {
+  it('does not cut a stair-derived opening in the hall wall', () => {
     const params = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 1, riserCount: 14, treadDepth: 0.25 };
     const inp: DollhouseInput = {
       levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }, { id: 'L1', sortOrder: 1, elevation: 2.8 }],
@@ -210,11 +210,8 @@ describe('stair hall opening in the dollhouse', () => {
     const plain = homeDollhouse(inp).rooms[0]!;
     const cut = homeDollhouse(inp, { sharedWalls: sharedWalls(inp) }).rooms[0]!;
     const w = (r: typeof plain) => r.parts.walls[1]!;
-    // 1.6 m wide, 2.8 .. 4.9 m high: 1.6 x 2.1 less in both faces, plus two jambs, a sill and a lintel through the 0.1 m wall
-    expect(area(w(plain)) - area(w(cut))).toBeCloseTo(1.6 * 2.1, 4);
-    expect(area(w(plain).outer) - area(w(cut).outer)).toBeCloseTo(1.6 * 2.1, 4);
-    expect(area(w(cut).reveals)).toBeCloseTo(2 * 2.1 * 0.1 + 2 * 1.6 * 0.1, 4);
-    expect(cut.parts.walls[0]!.outer.indices).toEqual(plain.parts.walls[0]!.outer.indices);
-    expect(cut.shared!.inferred).toHaveLength(1);
+    expect(area(w(plain)) - area(w(cut))).toBeCloseTo(0, 4);
+    expect(area(w(plain).outer) - area(w(cut).outer)).toBeCloseTo(0, 4);
+    expect(cut.shared?.inferred ?? []).toEqual([]);
   });
 });

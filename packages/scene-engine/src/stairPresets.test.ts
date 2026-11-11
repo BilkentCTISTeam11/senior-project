@@ -238,9 +238,12 @@ describe('undo history (P3-6g R6)', () => {
 
 describe('preset order independence (P3-6h review: ours-2-3 after kept winders)', () => {
   const c = base();
+  // E22d: presets keep the pose and do not re-seat, so a preset can legitimately push a stair into a wall; solid conflicts are
+  // covered by stairSolidCheck/stairEditorSolid tests, this chain test is about params parsing and the other validation rules.
+  const issues = (s: StairEditorState) => stairEditorValidation(s, c).issues.filter((i) => i.code !== 'STAIR_SOLID_CONFLICT');
   const ok = (s: StairEditorState) => {
     expect(StairParamsSchema.safeParse(s.draft).success).toBe(true);
-    expect(stairEditorValidation(s, c).issues).toEqual([]);
+    expect(issues(s)).toEqual([]);
   };
   it('u-winders-lowwall then ours-2-3 keeps the winders with a valid well gap', () => {
     const s = run(fresh(c), c, { type: 'applyPreset', id: 'u-winders-lowwall' }, { type: 'applyPreset', id: 'ours-2-3' });
@@ -259,7 +262,7 @@ describe('preset order independence (P3-6h review: ours-2-3 after kept winders)'
     for (const first of ids) for (const second of ids) {
       const s = run(fresh(c), c, { type: 'applyPreset', id: first }, { type: 'applyPreset', id: second });
       expect(StairParamsSchema.safeParse(s.draft).success, `${first} > ${second}`).toBe(true);
-      expect(stairEditorValidation(s, c).issues, `${first} > ${second}`).toEqual([]);
+      expect(issues(s), `${first} > ${second}`).toEqual([]);
     }
   });
 });

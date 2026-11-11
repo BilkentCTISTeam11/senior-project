@@ -285,8 +285,8 @@ describe('homes', () => {
 
   it('P3-6 stairs: params, floor-height rules and ordering, PATCH', async () => {
     const u = await premium();
-    const a = await rect(u, 'A');
-    const b = await rect(u, 'B');
+    const a = await rect(u, 'A', { width: 24, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
+    const b = await rect(u, 'B', { width: 24, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
     await move(u, a.homeId, b.id, {}, 200);
     await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
@@ -313,7 +313,7 @@ describe('homes', () => {
     expect((await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, pad: 'y'.repeat(5000) } }).expect(400)).body.code).toBe('CONNECTION_INVALID');
     // 40 steps with full-precision floats fit in 4 kB.
     const steps = Array.from({ length: 40 }, () => ({ rise: 0.1234567890123, going: 0.2345678901234, flatAfter: 1.2345678901234 }));
-    const full = (await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, riserCount: 40, bottomLanding: 2.1234567890123, topLanding: 1.1234567890123, nosing: 0.0123456789, steps } }).expect(201)).body;
+    const full = (await post({ kind: 'STAIR', spaceAId: a.spaceId, spaceBId: b.spaceId, params: { ...params, origin: [1000, 1000] /* E22d: a size test, far from every wall */, riserCount: 40, bottomLanding: 2.1234567890123, topLanding: 1.1234567890123, nosing: 0.0123456789, steps } }).expect(201)).body;
     await t.http().delete(`${api}/homes/${a.homeId}/connections/${full.connections[0].id}`).set(bearer(u.accessToken)).expect(204);
 
     // Ordering: the upper space was passed first; the API stores lower → A, upper → B.
@@ -350,14 +350,14 @@ describe('homes', () => {
 
   it('P3-6e stairs v2: landing, well and railings fields, v1 still accepted, invalid combinations, size', async () => {
     const u = await premium();
-    const a = await rect(u, 'A');
-    const b = await rect(u, 'B');
+    const a = await rect(u, 'A', { width: 12, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
+    const b = await rect(u, 'B', { width: 12, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
     await move(u, a.homeId, b.id, {}, 200);
     await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
       .find((l: { elevation: number }) => l.elevation === 2.8);
     await t.http().patch(`${api}/homes/${a.homeId}/spaces/${b.spaceId}`).set(bearer(u.accessToken)).send({ levelId: level.id }).expect(200);
-    const base = { origin: [1, 1], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 };
+    const base = { origin: [1, 4], direction: 0, width: 0.9, riserCount: 16, treadDepth: 0.25 }; // E22d: well inside the 12 x 8 m hall (a U turning left needs room on both sides)
     const v1 = { ...base, version: 1, type: 'STRAIGHT' };
     const railings = {
       inner: { kind: 'BALUSTER', height: 0.95, spacing: 0.1 },
@@ -438,8 +438,8 @@ describe('homes', () => {
   });
   it('P3-6f radial stairs v3: SPIRAL / HELICAL accepted, invalid combinations 422, downgrade guard 409', async () => {
     const u = await premium();
-    const a = await rect(u, 'A');
-    const b = await rect(u, 'B');
+    const a = await rect(u, 'A', { width: 12, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
+    const b = await rect(u, 'B', { width: 12, depth: 8 }) /* E22d: rooms big enough to hold these stairs */;
     await move(u, a.homeId, b.id, {}, 200);
     await markStairHall(u, a);
     const level = (await t.http().post(`${api}/homes/${a.homeId}/levels`).set(bearer(u.accessToken)).send({ name: '1. kat', elevation: 2.8 }).expect(201)).body.levels
@@ -1098,6 +1098,60 @@ describe('homes', () => {
       // hall 3's stair moved onto them is another pair: 409
       const clash = await put(u, homeId, { baseUpdatedAt: res.updatedAt, spaces: [pose(rooms[2]!.spaceId, 0.5, 0.2)] }).expect(409);
       expect(clash.body.code).toBe('STAIR_OVERLAP');
+    });
+
+    describe('E22d stair solid conflicts', () => {
+      const column = (x: number, z: number) => ({ id: 'col', kind: 'COLUMN', shape: 'RECT', x, z, width: 0.4, depth: 0.4, rotationY: 0 });
+      const setStructures = (roomId: string, structures: unknown[]) =>
+        t.prisma.$executeRaw`UPDATE rooms SET document = jsonb_set(document, '{structures}', ${JSON.stringify(structures)}::jsonb) WHERE id = ${roomId}`;
+
+      it('POST and PATCH of a stair through a column are 409 STAIR_GEOMETRY_CONFLICT with bounded details and nothing is written; clearing it saves', async () => {
+        const u = await premium();
+        const { homeId, rooms, up, stairs } = await halls(u, 1);
+        await setStructures(rooms[0]!.id, [column(1.5, 2.2)]); // beside the first stair (z .15-1.05), in the way of a second one
+        const post = (params: unknown) => t.http().post(`${api}/homes/${homeId}/connections`).set(bearer(u.accessToken)).send({ kind: 'STAIR', spaceAId: rooms[0]!.spaceId, spaceBId: up.spaceId, params });
+        const through = { ...stairs[0]!.params, origin: [0.3, 2.2] };
+        const res = await post(through).expect(409);
+        expect(res.body).toMatchObject({ code: 'STAIR_GEOMETRY_CONFLICT', details: { total: 1, conflicts: [{ spaceId: rooms[0]!.spaceId, obstacleId: 'col', obstaclePart: 'column' }] } });
+        expect(JSON.stringify(res.body)).not.toContain('floorPolygon');
+        expect((await home(u, homeId)).connections).toHaveLength(1);
+        // a clear second stair is accepted
+        const clear = (await post({ ...stairs[0]!.params, origin: [0.3, 1.5] }).expect(201)).body.connections.find((c: { id: string }) => c.id !== stairs[0]!.id);
+        const patch = (id: string, params: unknown, extra: Record<string, unknown> = {}) => t.http().patch(`${api}/homes/${homeId}/connections/${id}`).set(bearer(u.accessToken)).send({ params, ...extra });
+        expect((await patch(clear.id, through).expect(409)).body.code).toBe('STAIR_GEOMETRY_CONFLICT');
+        expect((await home(u, homeId)).connections.find((c: { id: string }) => c.id === clear.id).params.origin).toEqual([0.3, 1.5]);
+        // an existing invalid row stays readable; an unchanged-params save must resolve it, a resolving one is accepted
+        await t.prisma.$executeRaw`UPDATE home_connections SET params = ${JSON.stringify(through)}::jsonb WHERE id = ${clear.id}`;
+        expect((await home(u, homeId)).connections.find((c: { id: string }) => c.id === clear.id).params.origin).toEqual([0.3, 2.2]);
+        expect((await patch(clear.id, through).expect(409)).body.code).toBe('STAIR_GEOMETRY_CONFLICT');
+        await patch(clear.id, { ...through, origin: [0.3, 1.5] }).expect(200);
+        // an unrelated metadata edit of the home is not blocked
+        await t.http().patch(`${api}/homes/${homeId}`).set(bearer(u.accessToken)).send({ name: 'Ev' }).expect(200);
+      });
+
+      it('a placement that moves a neighbouring column into a stair is 409 STAIR_GEOMETRY_CONFLICT and rolls everything back; moving away resolves it; a distant legacy conflict does not block', async () => {
+        const u = await premium();
+        const { homeId, rooms, stairs } = await halls(u, 1);
+        const other = await rect(u, 'Kolon odasi');
+        await move(u, homeId, other.id, { x: 20 }, 200);
+        await setStructures(other.id, [column(1, 1)]);
+        const before = await home(u, homeId);
+        const res = await put(u, homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(other.spaceId, 0.3, -0.5)] }).expect(409);
+        expect(res.body).toMatchObject({ code: 'STAIR_GEOMETRY_CONFLICT', details: { connectionId: stairs[0]!.id } });
+        const after = await home(u, homeId);
+        expect(after.updatedAt).toBe(before.updatedAt);
+        expect(spaceOf(after, other.spaceId).x).toBe(20);
+        // a move to a clear spot is fine
+        const ok = (await put(u, homeId, { baseUpdatedAt: before.updatedAt, spaces: [pose(other.spaceId, 0, -8)] }).expect(200)).body;
+        expect(spaceOf(ok, other.spaceId)).toMatchObject({ x: 0, z: -8 });
+        // legacy: the hall's own column now crosses its stair (written behind the API's back); the stair is unchanged and the move of an unrelated room is allowed
+        await setStructures(rooms[0]!.id, [column(1.5, 0.6)]);
+        const legacy = await home(u, homeId);
+        const far = (await put(u, homeId, { baseUpdatedAt: legacy.updatedAt, spaces: [pose(other.spaceId, 0, -12)] }).expect(200)).body;
+        expect(spaceOf(far, other.spaceId).z).toBe(-12);
+        // moving the stair's own lower room must resolve the conflict
+        expect((await put(u, homeId, { baseUpdatedAt: far.updatedAt, spaces: [pose(rooms[0]!.spaceId, 1, 1)] }).expect(409)).body.code).toBe('STAIR_GEOMETRY_CONFLICT');
+      });
     });
 
     describe('scan pose lifecycle', () => {

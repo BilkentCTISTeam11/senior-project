@@ -121,7 +121,6 @@ export class OpeningInputDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(3)
   sillHeight?: number;
   @ApiProperty({ description: 'distance from the wall start, metres' })
   @IsNumber()
@@ -166,7 +165,6 @@ export class StructureOpeningInputDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(3)
   sillHeight?: number;
   @ApiProperty({ description: "distance from the interior wall's start end (local −X), metres" })
   @IsNumber()

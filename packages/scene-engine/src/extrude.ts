@@ -502,57 +502,96 @@ export function extrudeRoom(
     const innerParts: MeshData[] = [];
     const outerParts: MeshData[] = [];
     const revealParts: MeshData[] = [];
-    let cursor = 0;
+    // The apertures as rectangles (clamped to the wall); degenerate ones are dropped.
+    const holes: { u0: number; u1: number; y0: number; y1: number }[] = [];
     for (const o of wallOpenings) {
-      const u0 = Math.max(cursor, Math.min(w.length, o.offset));
+      const u0 = Math.max(0, Math.min(w.length, o.offset));
       const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
-      if (u1 <= u0) continue; // degenerate/out-of-range; the app validates fit before it gets here
       const y0 = Math.max(0, Math.min(h, o.sillHeight));
       const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
-      if (u0 > cursor + 1e-6) {
-        innerParts.push(innerQuad(cursor, u0, 0, h));
-        outerParts.push(outerQuad(cursor, u0, 0, h));
-      }
-      if (y1 > y0) {
-        if (y0 > 1e-6) {
-          innerParts.push(innerQuad(u0, u1, 0, y0));
-          outerParts.push(outerQuad(u0, u1, 0, y0));
-          if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
-        }
-        if (y1 < h - 1e-6) {
-          innerParts.push(innerQuad(u0, u1, y1, h));
-          outerParts.push(outerQuad(u0, u1, y1, h));
-          if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
-        }
-        if (!bodyHas(u0, u1, y0, y1)) {
-          revealParts.push(
-            sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
-            sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
-          );
-        }
-      } else {
-        // Zero-height opening (sillHeight === offset+height, an invalid/degenerate document):
-        // leave the wall solid there rather than cut nothing-into-nothing.
-        innerParts.push(innerQuad(u0, u1, 0, h));
-        outerParts.push(outerQuad(u0, u1, 0, h));
-      }
-      cursor = u1;
+      if (u1 - u0 > 1e-6 && y1 - y0 > 1e-6) holes.push({ u0, u1, y0, y1 });
     }
-    if (cursor < w.length - 1e-6) {
-      innerParts.push(innerQuad(cursor, w.length, 0, h));
-      outerParts.push(outerQuad(cursor, w.length, 0, h));
+    // E22g: only when two apertures share part of the wall's length (stacked or overlapping) is the 2-D cell grid needed; every other
+    // wall (all of the room editor's) keeps the sequential path below, so its geometry is unchanged.
+    const stacked = holes.some((a, i) => holes.some((b, j) => j > i && Math.min(a.u1, b.u1) - Math.max(a.u0, b.u0) > 1e-6));
+    let inner: MeshData;
+    let outer: MeshData;
+    if (!stacked) {
+      let cursor = 0;
+      for (const o of wallOpenings) {
+        const u0 = Math.max(cursor, Math.min(w.length, o.offset));
+        const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
+        if (u1 <= u0) continue; // degenerate/out-of-range; the app validates fit before it gets here
+        const y0 = Math.max(0, Math.min(h, o.sillHeight));
+        const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
+        if (u0 > cursor + 1e-6) {
+          innerParts.push(innerQuad(cursor, u0, 0, h));
+          outerParts.push(outerQuad(cursor, u0, 0, h));
+        }
+        if (y1 > y0) {
+          if (y0 > 1e-6) {
+            innerParts.push(innerQuad(u0, u1, 0, y0));
+            outerParts.push(outerQuad(u0, u1, 0, y0));
+            if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
+          }
+          if (y1 < h - 1e-6) {
+            innerParts.push(innerQuad(u0, u1, y1, h));
+            outerParts.push(outerQuad(u0, u1, y1, h));
+            if (!bodyHas(u0, u1, y0, y1)) revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
+          }
+          if (!bodyHas(u0, u1, y0, y1)) {
+            revealParts.push(
+              sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
+              sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
+            );
+          }
+        } else {
+          // Zero-height opening (sillHeight === offset+height, an invalid/degenerate document):
+          // leave the wall solid there rather than cut nothing-into-nothing.
+          innerParts.push(innerQuad(u0, u1, 0, h));
+          outerParts.push(outerQuad(u0, u1, 0, h));
+        }
+        cursor = u1;
+      }
+      if (cursor < w.length - 1e-6) {
+        innerParts.push(innerQuad(cursor, w.length, 0, h));
+        outerParts.push(outerQuad(cursor, w.length, 0, h));
+      }
+      const noOpenings = wallOpenings.length === 0;
+      inner = noOpenings ? innerQuad(0, w.length, 0, h) : innerParts.length ? mergeMeshData(innerParts) : EMPTY_MESH;
+      outer = noOpenings ? outerQuad(0, w.length, 0, h) : outerParts.length ? mergeMeshData(outerParts) : EMPTY_MESH;
+    } else {
+      const us = [...new Set([0, w.length, ...holes.flatMap((o) => [o.u0, o.u1])])].sort((a, b) => a - b);
+      const ys = [...new Set([0, h, ...holes.flatMap((o) => [o.y0, o.y1])])].sort((a, b) => a - b);
+      const isHole = (u: number, y: number) => holes.some((o) => u > o.u0 && u < o.u1 && y > o.y0 && y < o.y1);
+      for (let i = 0; i + 1 < us.length; i++) {
+        const u0 = us[i]!, u1 = us[i + 1]!, um = (u0 + u1) / 2;
+        // Solid cells of one column that touch vertically are one quad.
+        let runFrom: number | null = null;
+        const flush = (to: number) => {
+          if (runFrom === null) return;
+          innerParts.push(innerQuad(u0, u1, runFrom, to));
+          outerParts.push(outerQuad(u0, u1, runFrom, to));
+          runFrom = null;
+        };
+        for (let j = 0; j + 1 < ys.length; j++) {
+          const y0 = ys[j]!, y1 = ys[j + 1]!, ym = (y0 + y1) / 2;
+          if (!isHole(um, ym)) {
+            if (runFrom === null) runFrom = y0;
+            continue;
+          }
+          flush(y0);
+          if (bodyHas(u0, u1, y0, y1)) continue;
+          if (u0 > 1e-6 && !isHole((us[i - 1]! + u0) / 2, ym)) revealParts.push(sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]));
+          if (u1 < w.length - 1e-6 && !isHole((u1 + us[i + 2]!) / 2, ym)) revealParts.push(sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]));
+          if (y0 > 1e-6 && !isHole(um, (ys[j - 1]! + y0) / 2)) revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
+          if (y1 < h - 1e-6 && !isHole(um, (y1 + ys[j + 2]!) / 2)) revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
+        }
+        flush(ys[ys.length - 1]!);
+      }
+      inner = innerParts.length ? mergeMeshData(innerParts) : EMPTY_MESH;
+      outer = outerParts.length ? mergeMeshData(outerParts) : EMPTY_MESH;
     }
-    const noOpenings = wallOpenings.length === 0;
-    let inner: MeshData = noOpenings
-      ? innerQuad(0, w.length, 0, h)
-      : innerParts.length
-        ? mergeMeshData(innerParts)
-        : EMPTY_MESH;
-    let outer = noOpenings
-      ? outerQuad(0, w.length, 0, h)
-      : outerParts.length
-        ? mergeMeshData(outerParts)
-        : EMPTY_MESH;
     const reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
     let cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
@@ -563,14 +602,6 @@ export function extrudeRoom(
     if (skips.length > 0) {
       // The outer face is rebuilt as a grid of free rectangles: the openings' holes and the body's rectangles are blocked, whatever
       // they overlap (a door inside a replaced interval is the normal case, which the opening loop above does not allow).
-      const holes: { u0: number; u1: number; y0: number; y1: number }[] = [];
-      for (const o of wallOpenings) {
-        const u0 = Math.max(0, Math.min(w.length, o.offset));
-        const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
-        const y0 = Math.max(0, Math.min(h, o.sillHeight));
-        const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
-        if (u1 - u0 > 1e-6 && y1 - y0 > 1e-6) holes.push({ u0, u1, y0, y1 });
-      }
       /** The wall's face as a grid of the rectangles that are free of `blocked` (they may overlap each other). */
       const freeGrid = (blocked: readonly { u0: number; u1: number; y0: number; y1: number }[], quad: (u0: number, u1: number, y0: number, y1: number) => MeshData): MeshData => {
         const cuts = [...new Set([0, w.length, ...blocked.flatMap((b) => [b.u0, b.u1])])].sort((a, b) => a - b);
@@ -593,8 +624,10 @@ export function extrudeRoom(
       // The inner face stays under the body, with the same grid logic: unioned openings (a body's, the hall's inferred one) may overlap
       // the room's own, which the sequential loop above does not allow.
       if (holes.length > 0) inner = freeGrid(holes, innerQuad);
-      // The cap is left out where a replaced interval reaches the top.
-      const topSkips = skips.filter((k) => k.y1 >= h - 1e-6).map((k) => [k.u0, k.u1] as const).sort((a, b) => a[0] - b[0]);
+    }
+    {
+      // A replaced interval reaching the top removes the wall cap; in the stacked path (E22g) so does an aperture that reaches it.
+      const topSkips = (stacked ? [...skips, ...holes] : skips).filter((k) => k.y1 >= h - 1e-6).map((k) => [k.u0, k.u1] as const).sort((a, b) => a[0] - b[0]);
       if (topSkips.length > 0) {
         const pieces: MeshData[] = [];
         let from = 0;
@@ -901,15 +934,17 @@ export function structureMesh(
           [u + along(s0), y1],
         ]);
       };
-      let cursor = 0;
-      for (const hole of holes) {
-        const t0 = Math.max(cursor, hole.u0);
-        if (t0 > cursor + 1e-6) parts.push(quadAt(cursor, t0, 0, h));
-        if (hole.y0 > 1e-6) parts.push(quadAt(t0, hole.u1, 0, hole.y0));
-        if (hole.y1 < h - 1e-6) parts.push(quadAt(t0, hole.u1, hole.y1, h));
-        cursor = Math.max(cursor, hole.u1);
+      const cuts = [...new Set([0, length, ...holes.flatMap((hole) => [hole.u0, hole.u1])])].sort((a, b) => a - b);
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const left = cuts[k]!, right = cuts[k + 1]!, mid = (left + right) / 2;
+        const spans = holes.filter((hole) => hole.u0 < mid && mid < hole.u1).sort((a, b) => a.y0 - b.y0);
+        let bottom = 0;
+        for (const hole of spans) {
+          if (hole.y0 > bottom + 1e-6) parts.push(quadAt(left, right, bottom, hole.y0));
+          bottom = Math.max(bottom, hole.y1);
+        }
+        if (bottom < h - 1e-6) parts.push(quadAt(left, right, bottom, h));
       }
-      if (cursor < length - 1e-6) parts.push(quadAt(cursor, length, 0, h));
       u += length;
       continue;
     }

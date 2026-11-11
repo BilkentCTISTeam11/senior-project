@@ -126,7 +126,10 @@ export interface CapturedObjectMeta extends ManualMarkMeta {
 }
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
-  openings: (ManualMarkMeta & { confidence?: Confidence })[];
+  /** `edgeTrimmed`: metres cut off its edge where it grazed another scanned type (local diagnostic, never uploaded). */
+  openings: (ManualMarkMeta & { confidence?: Confidence; sourceIndices?: number[]; edgeTrimmed?: number })[];
+  /** Scan indices aligned with local structure openings; never uploaded. */
+  structureOpeningSources?: number[][];
   /** P3-2 §4.2: local = rotateY(p, rotation) − (minX, minZ); floorY is the raw floor height. Memory only. */
   frame?: { rotation: number; minX: number; minZ: number; floorY: number };
 }

@@ -816,6 +816,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         <button type="button" className={btn} aria-label={t('homes.plan.zoomOut')} aria-disabled={camera.scale <= MIN_ZOOM || undefined} onClick={() => camera.scale > MIN_ZOOM && zoomBy(1 / STEP)}><Minus className="size-4" aria-hidden /></button>
         <button type="button" className={cn(btn, 'w-auto gap-1 px-2 text-xs font-semibold')} aria-disabled={!changed || undefined} onClick={() => changed && reset()}><RotateCcw className="size-3.5" aria-hidden />{t('homes.plan.reset')}</button>
       </div>
+      <div className="px-2 py-1 text-xs text-ink-700" tabIndex={0}><p>{t('homes.plan.stairProjectionLegend')}</p><p>{t('homes.plan.stairWellLegend')}</p></div>
       <p id={hintId} className="sr-only">{t('homes.plan.hint')}</p>
     </div>
   );

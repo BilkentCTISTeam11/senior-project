@@ -1,6 +1,6 @@
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { isDollhouseDrawable, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
-import { homeStairs, type HomeStair } from './homeStairs';
+import type { HomeStair } from './homeStairs';
 import { ensureCounterClockwise, signedArea, wallsOf, type WallSegment } from './polygon';
 
 /**
@@ -20,10 +20,6 @@ import { ensureCounterClockwise, signedArea, wallsOf, type WallSegment } from '.
  *   `loadBearingNote`.
  * - Openings: a door, opening or window on either side cuts the whole body. Two openings that overlap by at least half of the
  *   narrower one are one opening (their common span, not the union).
- * - Stair hall (section 5): a STAIR_HALL whose top is above the next floor (0.5 m tolerance) gets an INFERRED opening on the wall
- *   its stair's top edge reaches, only when no body already covers that spot, an upper-level room contains the stair's arrival
- *   point (or lies within 0.5 m of it: an assumed hole is never punched into a facade) and the upper level has no wall edge there
- *   (or one with a door/opening): the stair width plus 0.30 m each side, from the upper floor to 2.10 m above it. Never the whole wall.
  *
  * Frames: everything is derived in the home frame exactly like `homeShell`'s `roomInfo` (`ensureCounterClockwise`, then
  * `spaceToHome`), so wall `i` here is wall `i` of `extrudeRoom` and of `DollhouseRoomGeometry.walls`. Intervals are in the
@@ -41,17 +37,6 @@ export const SHARED_D_VARY_MAX = 0.08;
 export const SHARED_LOAD_BEARING_D = 0.2;
 export const SHARED_MIN_HEIGHT = 0.3;
 export const SHARED_OPENING_MERGE_RATIO = 0.5;
-/** A stair hall counts as reaching into the next level above this many metres past that floor. */
-export const SHARED_HALL_TOLERANCE = 0.5;
-/** The inferred stair opening reaches this far past the stair's width on each side. */
-export const SHARED_STAIR_MARGIN = 0.3;
-/** Height of the inferred stair opening above the upper floor (a lintel stays above). */
-export const SHARED_STAIR_OPENING_HEIGHT = 2.1;
-/** The least solid wall kept above an inferred opening, metres. */
-export const SHARED_STAIR_LINTEL = 0.1;
-/** How far from a hall wall the stair's top edge may sit and still count as reaching it (metres, perpendicular). */
-export const SHARED_TOP_EDGE_REACH = 0.5;
-
 const EPS = 1e-3;
 const SIN_PARALLEL = Math.sin((SHARED_PARALLEL_DEG * Math.PI) / 180);
 const finite = (n: number) => Number.isFinite(n);
@@ -62,6 +47,7 @@ export interface SharedOpening {
   u1: number;
   y0: number;
   y1: number;
+  sources?: { spaceId: string; openingId: string; wallIndex: number; type: DollhouseSpace['room']['openings'][number]['type']; kind?: DollhouseSpace['room']['openings'][number]['kind'] }[];
 }
 
 /** The part of one room's wall that a shared body replaces. `u` and `y` (above the room's floor) are in the room's own wall frame. */
@@ -122,7 +108,7 @@ export interface SharedWallNote {
   thickHint: boolean;
 }
 
-/** An opening in a stair hall's own wall that the scan does not have (derived from the stair, never stored). */
+/** Deprecated compatibility shape; stair-derived wall openings are never produced. */
 export interface InferredOpening {
   spaceId: string;
   connectionId: string;
@@ -140,7 +126,7 @@ export interface InferredOpening {
 export interface RoomSharedWalls {
   /** Disjoint (per wall: not overlapping in both `u` and `y`) intervals this room's own wall pieces skip. */
   intervals: ReplacedInterval[];
-  /** Inferred stair-hall openings on this room's walls. */
+  /** Deprecated; always empty. */
   inferred: InferredOpening[];
 }
 
@@ -149,7 +135,7 @@ export interface SharedWalls {
   notes: SharedWallNote[];
   /** Per room (space id); rooms with nothing to replace are absent. */
   byRoom: Map<string, RoomSharedWalls>;
-  /** Inferred openings, all rooms. */
+  /** Deprecated; always empty. */
   inferred: InferredOpening[];
   /** Space ids of drawable STAIR_HALL rooms with no opening at all in their document (a scan gap, not evidence). */
   emptyStairHalls: string[];
@@ -238,7 +224,7 @@ function wallOpenings(f: Frame, wallIndex: number, lo: number, hi: number): Shar
     if (o.wallIndex !== wallIndex) continue;
     const u0 = Math.max(lo, o.offset), u1 = Math.min(hi, o.offset + o.width);
     if (u1 - u0 < 0.02) continue;
-    out.push({ u0, u1, y0: f.y0 + Math.max(0, o.sillHeight), y1: f.y0 + Math.min(f.space.room.ceilingHeight, o.sillHeight + o.height) });
+    out.push({ u0, u1, y0: f.y0 + Math.max(0, o.sillHeight), y1: f.y0 + Math.min(f.space.room.ceilingHeight, o.sillHeight + o.height), sources: [{ spaceId: f.space.id, openingId: o.id, wallIndex, type: o.type, kind: o.kind }] });
   }
   return out.filter((o) => o.y1 > o.y0);
 }
@@ -248,134 +234,26 @@ function mergeOpenings(fromA: SharedOpening[], fromB: SharedOpening[]): SharedOp
   const rest = [...fromB];
   const out: SharedOpening[] = [];
   for (const o of fromA) {
-    const i = rest.findIndex((p) => overlapLen(o.u0, o.u1, p.u0, p.u1) >= SHARED_OPENING_MERGE_RATIO * Math.min(o.u1 - o.u0, p.u1 - p.u0) - EPS && overlapLen(o.u0, o.u1, p.u0, p.u1) > EPS);
+    const i = rest.findIndex((p) => overlapLen(o.u0, o.u1, p.u0, p.u1) >= SHARED_OPENING_MERGE_RATIO * Math.min(o.u1 - o.u0, p.u1 - p.u0) - EPS && overlapLen(o.u0, o.u1, p.u0, p.u1) > EPS && overlapLen(o.y0, o.y1, p.y0, p.y1) > EPS);
     if (i < 0) {
       out.push(o);
       continue;
     }
     const p = rest.splice(i, 1)[0]!;
     const y0 = Math.max(o.y0, p.y0), y1 = Math.min(o.y1, p.y1);
-    out.push({ u0: Math.max(o.u0, p.u0), u1: Math.min(o.u1, p.u1), y0: y1 > y0 ? y0 : Math.min(o.y0, p.y0), y1: y1 > y0 ? y1 : Math.max(o.y1, p.y1) });
+    out.push({ u0: Math.max(o.u0, p.u0), u1: Math.min(o.u1, p.u1), y0, y1, sources: [...(o.sources ?? []), ...(p.sources ?? [])] });
   }
   return [...out, ...rest].sort((x, y) => x.u0 - y.u0);
-}
-
-/** Distance from `p` to the segment `a`-`b`. */
-function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
-  const ab = sub(b, a);
-  const len2 = dot(ab, ab);
-  const t = len2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / len2)) : 0;
-  return Math.hypot(p[0] - (a[0] + ab[0] * t), p[1] - (a[1] + ab[1] * t));
-}
-
-/** True when `p` is inside the polygon or within `reach` metres of its outline. */
-function insideOrNear(poly: readonly Vec2[], p: Vec2, reach: number): boolean {
-  let inside = false;
-  for (let i = 0, n = poly.length; i < n; i++) {
-    const a = poly[i]!, b = poly[(i + 1) % n]!;
-    if (distToSegment(p, a, b) <= reach) return true;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
 }
 
 const boxesNear = (a: Frame, b: Frame, pad: number) =>
   a.box[0] - pad <= b.box[2] && b.box[0] - pad <= a.box[2] && a.box[1] - pad <= b.box[3] && b.box[1] - pad <= a.box[3];
 
-/** The stair hall rule (section 5). Pure; `stairs` come from `homeStairs`. */
-function inferStairHalls(frames: Frame[], bodies: SharedWallBody[], stairs: readonly HomeStair[]): InferredOpening[] {
-  const out: InferredOpening[] = [];
-  const byId = new Map(frames.map((f) => [f.space.id, f]));
-  for (const st of stairs) {
-    if (!st.layout?.topEdge || st.lowerSpaceId === null || st.upperY === null || st.upperLevelId === null) continue;
-    const hall = byId.get(st.lowerSpaceId);
-    if (!hall || hall.space.kind !== 'STAIR_HALL') continue;
-    const upperY = st.upperY;
-    if (!(hall.top > upperY + SHARED_HALL_TOLERANCE)) continue; // the hall does not reach into the next level
-    const [p, q] = st.layout.topEdge;
-    const mid: Vec2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    const width = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (!(width > 0.1)) continue;
-    const edgeDir: Vec2 = [(q[0] - p[0]) / width, (q[1] - p[1]) / width];
-    // (a) The wall the top edge reaches: parallel to it (within 20 degrees), the mid point within reach and over the wall.
-    let best: { w: WallSegment; dist: number; u: number } | null = null;
-    for (const w of hall.walls) {
-      if (Math.abs(w.dir[0] * edgeDir[1] - w.dir[1] * edgeDir[0]) > Math.sin((20 * Math.PI) / 180)) continue;
-      const u = dot(sub(mid, w.start), w.dir);
-      if (u < 0 || u > w.length) continue;
-      const dist = Math.abs(dot(sub(mid, w.start), w.inwardNormal));
-      if (dist <= SHARED_TOP_EDGE_REACH && (!best || dist < best.dist)) best = { w, dist, u };
-    }
-    if (!best) continue;
-    const { w, u: centre } = best;
-    const half = width / 2 + SHARED_STAIR_MARGIN;
-    const u0 = Math.max(0, centre - half), u1 = Math.min(w.length, centre + half);
-    const y0 = upperY - hall.y0;
-    // A lintel stays above: the opening never reaches the hall's top.
-    const y1 = Math.min(hall.space.room.ceilingHeight - SHARED_STAIR_LINTEL, y0 + SHARED_STAIR_OPENING_HEIGHT);
-    if (u1 - u0 < 0.3 || y1 - y0 < 0.5) continue;
-    // A real opening of the hall's own on that spot keeps things as they are.
-    const ownOpen = hall.space.room.openings.some((o) => o.wallIndex === w.index && overlapLen(u0, u1, o.offset, o.offset + o.width) > 0.1 && o.sillHeight < y1 && o.sillHeight + o.height > y0);
-    if (ownOpen) continue;
-    // A body already covers the spot: its door (or its absence) is what the scan says.
-    const covered = bodies.some((b) => {
-      const mine = b.a.spaceId === hall.space.id ? { wall: b.a.wallIndex, side: 'a' } : b.b.spaceId === hall.space.id ? { wall: b.b.wallIndex, side: 'b' } : null;
-      if (!mine || mine.wall !== w.index) return false;
-      const iv = bodyIntervalOn(b, mine.side as 'a' | 'b');
-      return iv !== null && centre >= iv[0] - EPS && centre <= iv[1] + EPS && b.yMax > upperY && b.yMin < upperY + SHARED_STAIR_OPENING_HEIGHT;
-    });
-    if (covered) continue;
-    // (b) What the upper level has there: a room that contains the arrival point (or lies within 0.5 m of it: otherwise it is a
-    // facade, never opened on an assumption), and no wall edge, or a wall edge with a door/opening. A solid wall keeps it closed.
-    const arrival = at(w.start, w.dir, centre);
-    if (!frames.some((f) => f.space.id !== hall.space.id && f.space.levelId === st.upperLevelId && insideOrNear(f.poly, arrival, SHARED_TOP_EDGE_REACH))) continue;
-    let wallEdge = false;
-    let doorThere = false;
-    for (const f of frames) {
-      if (f.space.id === hall.space.id || f.space.levelId !== st.upperLevelId) continue;
-      for (const uw of f.walls) {
-        if (Math.abs(uw.dir[0] * w.dir[1] - uw.dir[1] * w.dir[0]) > Math.sin((20 * Math.PI) / 180)) continue;
-        const t = dot(sub(arrival, uw.start), uw.dir);
-        if (t < -SHARED_STAIR_MARGIN || t > uw.length + SHARED_STAIR_MARGIN) continue;
-        if (Math.abs(dot(sub(arrival, uw.start), uw.inwardNormal)) > SHARED_D_HINT_MAX) continue;
-        wallEdge = true;
-        // Its openings projected on the hall wall.
-        for (const o of f.space.room.openings) {
-          if (o.wallIndex !== uw.index) continue;
-          const a0 = at(uw.start, uw.dir, o.offset), a1 = at(uw.start, uw.dir, o.offset + o.width);
-          const m0 = dot(sub(a0, w.start), w.dir), m1 = dot(sub(a1, w.start), w.dir);
-          const floor = f.y0;
-          if (overlapLen(u0, u1, Math.min(m0, m1), Math.max(m0, m1)) > 0.1 && floor + o.sillHeight < upperY + SHARED_STAIR_OPENING_HEIGHT && floor + o.sillHeight + o.height > upperY) doorThere = true;
-        }
-      }
-    }
-    if (wallEdge && !doorThere) continue;
-    out.push({
-      spaceId: hall.space.id,
-      connectionId: st.connectionId,
-      wallIndex: w.index,
-      u0,
-      u1,
-      y0,
-      y1,
-      line: [at(w.start, w.dir, u0), at(w.start, w.dir, u1)],
-      inferred: true,
-    });
-  }
-  return out;
-}
-
-/** The interval (in that room's own wall `u`) a body covers on its A or B wall. */
-function bodyIntervalOn(b: SharedWallBody, side: 'a' | 'b'): [number, number] | null {
-  if (side === 'a') return [b.u0, b.u1];
-  return b.bInterval ?? null;
-}
-
 /**
  * The shared walls of a home. `options.stairs` are the home's stairs (`homeStairs(input, isDollhouseDrawable)`); computed on demand
  * (only when a stair hall could be affected) when omitted.
  */
-export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly HomeStair[] } = {}): SharedWalls {
+export function sharedWalls(input: DollhouseInput, _options: { stairs?: readonly HomeStair[] } = {}): SharedWalls {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const frames: Frame[] = [];
   for (const s of input.spaces) {
@@ -434,7 +312,7 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
     const fromBraw = wallOpenings(b, wb.index, bLo, bHi);
     const fromB = fromBraw.map((o): SharedOpening => {
       const m0 = dot(sub(at(wb.start, wb.dir, o.u0), wa.start), wa.dir), m1 = dot(sub(at(wb.start, wb.dir, o.u1), wa.start), wa.dir);
-      return { u0: Math.max(lo, Math.min(m0, m1)), u1: Math.min(hi, Math.max(m0, m1)), y0: o.y0, y1: o.y1 };
+      return { ...o, u0: Math.max(lo, Math.min(m0, m1)), u1: Math.min(hi, Math.max(m0, m1)), y0: o.y0, y1: o.y1 };
     }).filter((o) => o.u1 - o.u0 > 0.02);
     const openings = mergeOpenings(fromA, fromB).map((o) => ({ ...o, y0: Math.max(o.y0, c.yLo), y1: Math.min(o.y1, c.yHi) })).filter((o) => o.y1 > o.y0);
     const flagged = mean < SHARED_D_FLAG_MAX - EPS;
@@ -462,10 +340,10 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
     taken.set(ka, [...(taken.get(ka) ?? []), { u0: lo, u1: hi, y0: ya[0], y1: ya[1] }]);
     taken.set(kb, [...(taken.get(kb) ?? []), { u0: bLo, u1: bHi, y0: yb[0], y1: yb[1] }]);
     // Per-room intervals, with the body's openings in each room's own wall frame.
-    const inA = openings.map((o): SharedOpening => ({ u0: o.u0, u1: o.u1, y0: o.y0 - a.y0, y1: o.y1 - a.y0 }));
+    const inA = openings.map((o): SharedOpening => ({ ...o, u0: o.u0, u1: o.u1, y0: o.y0 - a.y0, y1: o.y1 - a.y0 }));
     const inB = openings.map((o): SharedOpening => {
       const m0 = dot(sub(at(wa.start, wa.dir, o.u0), wb.start), wb.dir), m1 = dot(sub(at(wa.start, wa.dir, o.u1), wb.start), wb.dir);
-      return { u0: Math.max(bLo, Math.min(m0, m1)), u1: Math.min(bHi, Math.max(m0, m1)), y0: o.y0 - b.y0, y1: o.y1 - b.y0 };
+      return { ...o, u0: Math.max(bLo, Math.min(m0, m1)), u1: Math.min(bHi, Math.max(m0, m1)), y0: o.y0 - b.y0, y1: o.y1 - b.y0 };
     });
     room(a.space.id).intervals.push({ wallIndex: wa.index, u0: lo, u1: hi, y0: ya[0], y1: ya[1], bodyId: id, openings: inA });
     room(b.space.id).intervals.push({ wallIndex: wb.index, u0: bLo, u1: bHi, y0: yb[0], y1: yb[1], bodyId: id, openings: inB });
@@ -475,12 +353,7 @@ export function sharedWalls(input: DollhouseInput, options: { stairs?: readonly 
 
   // Stair halls.
   const halls = frames.filter((f) => f.space.kind === 'STAIR_HALL');
-  let inferred: InferredOpening[] = [];
-  if (halls.length > 0) {
-    const stairs = options.stairs ?? homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
-    inferred = inferStairHalls(frames, bodies, stairs);
-    for (const o of inferred) room(o.spaceId).inferred.push(o);
-  }
+  const inferred: InferredOpening[] = [];
   const emptyStairHalls = halls.filter((h) => h.space.room.openings.length === 0).map((h) => h.space.id);
   return { bodies, notes, byRoom, inferred, emptyStairHalls };
 }

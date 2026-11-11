@@ -37,6 +37,7 @@ import { stairLayout, stairWarnings, type StairWarning } from './stairs';
 import { stairRoomEligible } from './stairRoom';
 import { findFreeStairPose } from './stairFreeSpot';
 import { fitStairBest } from './stairFitBest';
+import { createStairSolidChecker, type StairSolidCheck } from './stairSolidCheck';
 import { stairPresetDraft, type StairPresetId } from './stairPresets';
 import { hasStairScanObjects, stairSuggestionForSpace, type StairScanSuggestion } from './stairFromScan';
 
@@ -78,6 +79,10 @@ export interface StairEditorState {
   dragStartDraft?: StairParams;
   /** P3-6l: the draft came from `applyScan` and has not been edited since (the UI shows "Taramadan önerildi, kontrol edin"). Not saved. */
   scanApplied?: true;
+  /** Transient result of the last Fit attempt. */
+  fitFailed?: true;
+  /** With `fitFailed`: at least one pose that fits the room was refused because the stair would run into a wall, column or other solid. */
+  fitBlockedBySolid?: true;
 }
 export type StairEditorReadOnlyReason = 'NEWER_VERSION' | 'INVALID';
 export type StairEditorContext = HomePlanInput;
@@ -250,13 +255,13 @@ function placeDefault(state: StairEditorState, ctx: StairEditorContext): StairEd
   let draft = state.draft;
   const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
   if (rise && validRise(rise) && poly) {
-    const hits = (candidate: StairParams) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null;
+    const hits = (candidate: StairParams) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null || stairEditorSolid({ ...state, draft: candidate }, ctx)?.status === 'CONFIRMED_MODEL_INTERSECTION';
     const f = fitStairBest(draft, poly, rise.lowerY, rise.upperY, hits);
     draft = { ...draft, origin: f.origin, direction: f.direction };
     // P3-6k: a new stair does not start on top of another one: the fitted pose, else the nearest free one that fits the room
     // (none: the fitted pose stays and the editor shows the overlap error).
     if (ctx.connections.some((c) => c.kind === 'STAIR' && c.id !== state.connectionId)) {
-      const free = findFreeStairPose(draft, poly, rise.lowerY, rise.upperY, (candidate) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null);
+      const free = findFreeStairPose(draft, poly, rise.lowerY, rise.upperY, hits);
       if (free) draft = free;
     }
   }
@@ -347,7 +352,8 @@ const clampStep = (s: StairStep): StairStep => {
 
 /** `scanApplied` survives only the actions that do not edit the draft (the scan itself and drags in progress). */
 export function stairEditorReducer(state: StairEditorState, action: StairEditorAction, ctx: StairEditorContext): StairEditorState {
-  const next = reduceStairEditor(state, action, ctx);
+  const base = action.type !== 'fit' && state.fitFailed ? (({ fitFailed: _f, fitBlockedBySolid: _b, ...rest }) => rest)(state) : state;
+  const next = reduceStairEditor(base, action, ctx);
   if (next.scanApplied && next !== state && action.type !== 'applyScan' && action.type !== 'dragStart' && action.type !== 'dragEnd') {
     const { scanApplied: _s, ...rest } = next;
     return rest;
@@ -606,16 +612,29 @@ function reduceStairEditor(state: StairEditorState, action: StairEditorAction, c
     }
     case 'fit': {
       const poly = stairSpacePolygon(ctx, state.lowerSpaceId);
-      if (!poly) return state;
-      // P3-6l: the scan's own placement first, when the lower room has stairs boxes and the stair is of the suggested type and fits there.
+      if (!poly) return { ...state, fitFailed: true };
+      let solidRefused = false;
+      const refuses = (candidate: StairParams): boolean => {
+        if (stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null) return true;
+        const solid = stairEditorSolid({ ...state, draft: candidate }, ctx);
+        if (solid?.status === 'CONFIRMED_MODEL_INTERSECTION') { solidRefused = true; return true; }
+        return false;
+      };
+      // P3-6l: the scan's own placement first, when the lower room has stairs boxes, the stair is of the suggested type, it fits there
+      // and the seated pose is clear of other stairs and of every wall, column and shared wall.
       const scan = stairEditorScan(state, ctx)?.homeParams;
-      if (scan && scan.type === d.type) {
-        const seated: StairParams = { ...d, origin: scan.origin, direction: scan.direction };
-        if (stairFits(seated, poly, lowerY, upperY) && stairEditorOverlapOther({ ...state, draft: seated }, ctx) === null) return withDraft(seated);
+      const scanSeat: StairParams | null = scan && scan.type === d.type ? { ...d, origin: scan.origin, direction: scan.direction } : null;
+      const seatedOnScan = scanSeat !== null && stairFits(scanSeat, poly, lowerY, upperY) && !refuses(scanSeat);
+      if (!seatedOnScan) solidRefused = false;
+      const f = seatedOnScan ? { origin: scanSeat!.origin, direction: scanSeat!.direction, fits: true } : fitStairBest(d, poly, lowerY, upperY, refuses);
+      if (!f.fits) {
+        const { fitBlockedBySolid: _old, ...kept } = state;
+        return { ...kept, fitFailed: true, ...(solidRefused ? { fitBlockedBySolid: true as const } : {}) };
       }
-      // P3-6k: the fitted pose, else the other headings / spots (largest share inside the room); keeps clear of other stairs when it can.
-      const f = fitStairBest(d, poly, lowerY, upperY, (candidate) => stairEditorOverlapOther({ ...state, draft: candidate }, ctx) !== null);
-      return withDraft({ ...d, origin: f.origin, direction: f.direction });
+      const { fitFailed: _failure, fitBlockedBySolid: _blocked, ...rest } = state;
+      const draft = { ...d, origin: f.origin, direction: f.direction };
+      if (JSON.stringify(draft) === JSON.stringify(d)) return rest;
+      return { ...rest, draft, history: [...(state.history ?? []), d].slice(-STAIR_EDITOR_HISTORY_MAX) };
     }
     case 'nudge':
       return withDraft(nudgeStair(d, num(action.dx, 0), num(action.dz, 0)));
@@ -722,9 +741,11 @@ export function stairEditorReadOnly(state: StairEditorState): { reason: StairEdi
  * P3-6k: `STAIR_OVERLAP` (the draft hits another stair of the home) and `STAIR_ROOM_NOT_ELIGIBLE` (the lower space is not a
  * stair room) are errors like the rest: the server answers 409 / 422 with the same codes, and Save stays off.
  */
-export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT' | 'STAIR_OVERLAP' | 'STAIR_ROOM_NOT_ELIGIBLE';
+export type StairEditorErrorCode = 'SCHEMA' | 'SPACES_MISSING' | 'FLOOR_HEIGHT' | 'RISER_LIMIT' | 'STAIR_OVERLAP' | 'STAIR_ROOM_NOT_ELIGIBLE' | 'STAIR_SOLID_CONFLICT' | 'STAIR_GEOMETRY_UNRESOLVED';
 export interface StairEditorIssue {
   code: StairEditorErrorCode;
+  /** STAIR_SOLID_CONFLICT: what the stair runs into (a wall `wall:<i>`, an interior wall or column by structure id, a shared wall `shared:<id>`) and which room holds it. */
+  conflict?: { spaceId: string; obstacleId: string; obstaclePart: string };
   /** Field path into the params for SCHEMA issues (as StairParamsSchema reports it), else []. */
   path: (string | number)[];
   message: string;
@@ -744,8 +765,45 @@ export function stairEditorValidation(state: StairEditorState, ctx: StairEditorC
     const lower = spaceById(ctx, state.lowerSpaceId);
     if (lower && !stairRoomEligible(lower)) issues.push({ code: 'STAIR_ROOM_NOT_ELIGIBLE', path: [], message: 'The lower space is not a stair room' });
     if (parsed.success && r !== null && r.rise >= 0.1 && stairEditorOverlapOther(state, ctx)) issues.push({ code: 'STAIR_OVERLAP', path: [], message: 'The stair overlaps another stair' });
+    // E22d: any confirmed collision of the stair's own solids (steps, rails, well) with a wall, column or shared wall is an error;
+    // geometry that cannot be evaluated also blocks (never silently passes). Context without room heights is not evaluated here.
+    const solid = parsed.success && r !== null && r.rise >= 0.1 ? stairEditorSolid(state, ctx) : null;
+    if (solid?.status === 'CONFIRMED_MODEL_INTERSECTION') {
+      const seen = new Set<string>();
+      for (const c of solid.conflicts) {
+        const key = `${c.spaceId}/${c.obstacleId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (seen.size > 3) break;
+        issues.push({ code: 'STAIR_SOLID_CONFLICT', path: [], message: `The stair runs into a ${c.obstaclePart}`, conflict: { spaceId: c.spaceId, obstacleId: c.obstacleId, obstaclePart: c.obstaclePart } });
+      }
+    } else if (solid?.status === 'UNRESOLVED_EVIDENCE') issues.push({ code: 'STAIR_GEOMETRY_UNRESOLVED', path: [], message: 'The geometry could not be verified' });
   }
   return { ok: issues.length === 0, issues };
+}
+
+const solidCheckers = new WeakMap<object, { levels: unknown; connections: unknown; check: ReturnType<typeof createStairSolidChecker> }>();
+const solidResults = new WeakMap<object, { ctx: StairEditorContext; lower: string; upper: string; id: string; result: StairSolidCheck | null }>();
+/**
+ * E22d: the solid-conflict result of the draft (null: not evaluated: unusable draft/spaces or a context without room heights).
+ * The checker (shared walls, room solids) is cached per context and the result per draft object, so a render is cheap.
+ */
+export function stairEditorSolid(state: StairEditorState, ctx: StairEditorContext): StairSolidCheck | null {
+  if (state.readOnly || state.lowerSpaceId === null || state.upperSpaceId === null) return null;
+  if (!StairParamsSchema.safeParse(state.draft).success) return null;
+  const id = state.connectionId ?? '__draft__';
+  const memo = solidResults.get(state.draft);
+  if (memo && memo.ctx === ctx && memo.lower === state.lowerSpaceId && memo.upper === state.upperSpaceId && memo.id === id) return memo.result;
+  let cached = solidCheckers.get(ctx.spaces);
+  if (!cached || cached.levels !== ctx.levels || cached.connections !== ctx.connections) {
+    cached = { levels: ctx.levels, connections: ctx.connections, check: createStairSolidChecker(ctx) };
+    solidCheckers.set(ctx.spaces, cached);
+  }
+  let result: StairSolidCheck | null;
+  try { result = cached.check({ id, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId, params: state.draft }); }
+  catch { result = { status: 'UNRESOLVED_EVIDENCE', conflicts: [], unresolvedSpaceIds: [] }; }
+  solidResults.set(state.draft, { ctx, lower: state.lowerSpaceId, upper: state.upperSpaceId, id, result });
+  return result;
 }
 
 /** Comfort warnings for the draft (empty while the spaces or the rise are not usable). */

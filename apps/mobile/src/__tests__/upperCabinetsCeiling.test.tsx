@@ -2,7 +2,7 @@ import { ApiError } from '@keyif/api-client';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
-import { buildCapturePayload } from '../capture/flow';
+import { buildCapturePayload, CaptureOpeningConflictError } from '../capture/flow';
 import { fetchReviewRoom, saveRoomOpenings } from '../capture/homeCapture.api';
 import { HomeRoomOpenings, linkedBulkheadObject } from '../capture/HomeRoomOpenings';
 import { normalizeCapture } from '../capture/normalizeCapture';
@@ -50,7 +50,11 @@ describe('P3-2g-h A1: upper kitchen cabinets in the field scans', () => {
     const derived = deriveRoomStructure(input, meta);
     expect(derived.ceilingAreas).toEqual([]);
     expect(derived.candidates).toEqual([]);
+    // E22c: the scanned passage and door of one interior wall overlap by 2 cm; the narrower one's edge is trimmed, so the payload builds.
     expect(buildCapturePayload({ input, meta, level: null, saveColors: false }).payload).not.toHaveProperty('ceilingAreas');
+    // A real conflict (the passage widened by 20 cm over the door) is still refused until the user fixes it.
+    const conflicting = { ...input, structureOpenings: input.structureOpenings!.map((o) => o.id === 'so-0' ? { ...o, width: o.width + 0.2 } : o) };
+    expect(() => buildCapturePayload({ input: conflicting, meta, level: null, saveColors: false })).toThrow(CaptureOpeningConflictError);
   });
   it('2026-10-09 open plan: the same three uppers (17, 23, 32; 17 and 32 were S2) no longer raise POSSIBLE_BULKHEAD', () => {
     const result = classes(openPlan);

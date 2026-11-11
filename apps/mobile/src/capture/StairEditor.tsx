@@ -48,6 +48,8 @@ class PreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNo
   override render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 const DRAFT_DEBOUNCE_MS = 150;
+/** E22d: while a stair is dragged the solid verdict is refreshed at most this often (the exact check runs on drag end). */
+const SOLID_DRAG_THROTTLE_MS = 120;
 const NUDGE_REPEAT_MS = 120;
 const NUDGE_HOLD_DELAY_MS = 350;
 const EMBED_HOME_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -178,6 +180,10 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const dragOffset = useRef<Vec2>([0, 0]);
   /** The centre the stair was last moved to during a drag. */
   const dragLast = useRef<Vec2>([0, 0]);
+  /** E22d: a plan or 3B drag is in progress, and the state the solid check last judged during it (see `judged`). */
+  const [dragging, setDragging] = useState(false);
+  const [throttled, setThrottled] = useState(state);
+  const solidTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // P3-6g: Plan / 3B preview. The WebView mounts on the first 3B tap and stays mounted (R7).
   const [preview, setPreview] = useState<'plan' | '3d'>('plan');
   const [opened3d, setOpened3d] = useState(false);
@@ -310,9 +316,19 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const changed = JSON.stringify([state.draft, state.lowerSpaceId, state.upperSpaceId]) !== initial;
   const requestClose = () => { if (busy) return; if (changed) setConfirmDiscard(true); else onClose(); };
   const rise = stairEditorRise(state, ctx);
-  const latest = useRef({ dispatch, d: state.draft, rise });
-  useEffect(() => { latest.current = { dispatch, d: state.draft, rise }; });
-  const validation = stairEditorValidation(state, ctx);
+  const latest = useRef({ dispatch, d: state.draft, rise, s: state });
+  useEffect(() => { latest.current = { dispatch, d: state.draft, rise, s: state }; });
+  // Trailing throttle of the state the solid check judges while dragging; the pending timer never outlives the drag.
+  useEffect(() => {
+    if (!dragging) { if (solidTimer.current !== null) { clearTimeout(solidTimer.current); solidTimer.current = null; } return; }
+    if (solidTimer.current === null) solidTimer.current = setTimeout(() => { solidTimer.current = null; setThrottled(latest.current.s); }, SOLID_DRAG_THROTTLE_MS);
+  }, [state, dragging]);
+  useEffect(() => () => { if (solidTimer.current !== null) clearTimeout(solidTimer.current); }, []);
+  // E22d: while a stair is dragged the full solid check (walls, columns, rails) judges a copy of the state that is refreshed at most every
+  // SOLID_DRAG_THROTTLE_MS (the last verdict stays in between); the exact check runs on the live state as soon as the finger lifts.
+  const judged = dragging ? throttled : state;
+  const validation = useMemo(() => stairEditorValidation(judged, ctx), [judged, ctx]);
+  const savePayload = useMemo(() => stairEditorSavePayload(judged, ctx), [judged, ctx]);
   const warnings = stairEditorWarnings(state, ctx);
   const readOnly = stairEditorReadOnly(state);
   const canDrag = !readOnly && !!state.lowerSpaceId && !!state.upperSpaceId;
@@ -349,7 +365,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   // The engine's payload is null while nothing changed, so the unedited estimate builds its own (same params, same spaces).
   const storedRow = state.connectionId ? home.connections.find((c) => c.id === state.connectionId && c.kind === 'STAIR') : undefined;
   const estimated = !!storedRow && isEstimatedStair(storedRow) && !readOnly;
-  const payload = stairEditorSavePayload(state, ctx)
+  const payload = savePayload
     ?? (estimated && state.lowerSpaceId && state.upperSpaceId && validation.ok
       ? { params: state.draft, spaceAId: state.lowerSpaceId, spaceBId: state.upperSpaceId }
       : null);
@@ -408,7 +424,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         if (mapped.kind === 'gone') gone();
         else if (mapped.kind === 'conflict') await rebase();
         else if (mapped.kind === 'downgrade') setError(L('errors.downgrade'));
-        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'overlap' ? L('errorOverlap') : mapped.kind === 'roomNotEligible' ? L('errorRoomNotEligible') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
+        else setError(mapped.kind === 'params' ? L('errors.params', { field: field(mapped.path[0]) }) : mapped.kind === 'floorHeight' ? L('errors.floorHeight') : mapped.kind === 'overlap' ? L('errorOverlap') : mapped.kind === 'roomNotEligible' ? L('errorRoomNotEligible') : mapped.kind === 'solid' ? L('errorSolid') : mapped.kind === 'solidUnresolved' ? L('errorSolidUnresolved') : mapped.kind === 'invalid' ? L('errors.invalid') : t('common.error'));
       } catch { if (mounted.current) setError(t('common.error')); }
     } finally {
       if (mounted.current) setBusy(false);
@@ -426,6 +442,8 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   /** P3-6h h3.2: the plan reports the raw finger point; the stair follows it by the offset it was grabbed at. A cancel keeps the last position. */
   const onStairDrag = useCallback((point: Vec2, phase: StairDragPhase) => {
     const { dispatch: run, d: draft, rise: r } = latest.current;
+    if (phase === 'start') { setThrottled(latest.current.s); setDragging(true); }
+    else if (phase === 'end' || phase === 'cancel') setDragging(false);
     if (phase === 'start') {
       run({ type: 'dragStart' });
       const c = r ? stairFootprintCentre(draft, r.lowerY, r.upperY) : point;
@@ -606,6 +624,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('placement.title')}</Text>
           <Text testID="stair-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('placement.help')}</Text>
           <Button testID="stair-fit" variant="secondary" block disabled={!state.lowerSpaceId} onPress={() => dispatch({ type: 'fit' })}>{L('placement.fit')}</Button>
+          {state.fitFailed && <Text testID="stair-fit-failed" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{state.fitBlockedBySolid ? L('fitBlocked') : L('placement.fitFailed')}</Text>}
           {hasScan && <View testID="stair-scan" style={{ gap: spacing[2] }}>
             <Button testID="stair-scan-apply" variant="secondary" block disabled={busy || !scan?.homeParams} onPress={() => { dispatch({ type: 'applyScan' }); say(L('scan.applied')); }}>{L('scan.button')}</Button>
             {scan && !scan.homeParams && <Text testID="stair-scan-none" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('scan.none', { reasons: scanNotes })}</Text>}
@@ -702,7 +721,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
         </StairDisabledContext.Provider>
         {duplicate && <Text testID="stair-duplicate" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950] }}>{L('duplicate')}</Text>}
         {validation.issues.map((issue, n) => <Text key={`${issue.code}-${n}`} testID={`stair-issue-${issue.code}`} accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>
-          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
+          {issue.code === 'STAIR_OVERLAP' ? L('issueOverlap') : issue.code === 'STAIR_ROOM_NOT_ELIGIBLE' ? L('issueRoomNotEligible') : issue.code === 'STAIR_SOLID_CONFLICT' ? L('issueSolid', { part: L(issue.conflict?.obstaclePart === 'interior-wall' ? 'solidPartInterior' : issue.conflict?.obstaclePart === 'column' ? 'solidPartColumn' : issue.conflict?.obstaclePart === 'shared-wall' ? 'solidPartShared' : 'solidPartWall'), room: spaceName(issue.conflict?.spaceId ?? null) }) : issue.code === 'STAIR_GEOMETRY_UNRESOLVED' ? L('issueSolidUnresolved') : L(`issues.${issue.code === 'FLOOR_HEIGHT' || issue.code === 'SPACES_MISSING' || issue.code === 'RISER_LIMIT' ? issue.code : 'SCHEMA'}`, { field: field(issue.path[0]) })}
         </Text>)}
         {!!error && <Text testID="stair-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
 

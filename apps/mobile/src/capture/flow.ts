@@ -1,3 +1,4 @@
+import { apertureRectanglesOverlap, validateStructureOpenings } from '@keyif/scene-engine';
 import { ApiError, type Me } from '@keyif/api-client';
 import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
@@ -44,6 +45,30 @@ export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consen
   if (error.code === 'CAPTURE_CONSENT_OUTDATED') return 'outdated';
   return null;
 }
+/**
+ * E22c: scanned openings that overlap with another type (or a manual mark) are never merged away; the room is not sent
+ * until the user fixes them. `sources` are the raw scan entries (doors, then windows, then openings) involved, so the
+ * home review can offer to leave one out and retry. Local only.
+ */
+export class CaptureOpeningConflictError extends Error {
+  readonly sources: number[];
+  /** The reasons in words (`capture.openings.reasons.*` keys), always at least one. */
+  readonly reasons: string[];
+  constructor(message: string, sources: number[] = [], reasons: string[] = ['OVERLAP']) {
+    super(message);
+    this.sources = sources;
+    this.reasons = reasons.length ? reasons : ['OVERLAP'];
+  }
+}
+/** The interior (structure) openings with the defaults the engine's validators expect (id, sill, swing). */
+export function structureOpeningsWithDefaults(input: Pick<CaptureRoomInput, 'structureOpenings'>) {
+  return (input.structureOpenings ?? []).map((opening, i) => ({ ...opening, id: opening.id ?? `so-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' as const }));
+}
+/** Interior-opening overlaps of a captured room (each is a blocking review issue). */
+export function structureOpeningOverlaps(input: Pick<CaptureRoomInput, 'ceilingHeight' | 'structures' | 'structureOpenings'>) {
+  return validateStructureOpenings({ ceilingHeight: input.ceilingHeight, structures: input.structures ?? [], structureOpenings: structureOpeningsWithDefaults(input) })
+    .filter((issue) => issue.code === 'STRUCTURE_OPENING_OVERLAP');
+}
 export interface CapturePayloadState {
   input: CaptureRoomInput;
   meta: CaptureMeta | null;
@@ -59,6 +84,21 @@ export interface CapturePayloadState {
  * blocked raised-area candidate is dropped (never sent).
  */
 export function buildCapturePayload(state: CapturePayloadState, level = deriveLevel(state.input, state.meta, state.level)) {
+  const outerIssues = validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).filter((issue) => issue.blocking);
+  const structureOpenings = structureOpeningsWithDefaults(state.input);
+  const interiorOverlaps = structureOpeningOverlaps(state.input);
+  if (outerIssues.length || interiorOverlaps.length) {
+    const sources = new Set<number>();
+    for (const issue of outerIssues) for (const source of state.meta?.openings[issue.index]?.sourceIndices ?? []) sources.add(source);
+    // The overlap issue names only the later opening of a pair; both belong to the conflict.
+    structureOpenings.forEach((a, i) => structureOpenings.slice(i + 1).forEach((b, k) => {
+      if (a.structureId !== b.structureId || !apertureRectanglesOverlap(a, b)) return;
+      for (const at of [i, i + 1 + k]) for (const source of state.meta?.structureOpeningSources?.[at] ?? []) sources.add(source);
+    }));
+    const reasons = [...new Set([...outerIssues.map((issue) => issue.reason as string), ...(interiorOverlaps.length ? ['OVERLAP'] : [])])];
+    throw new CaptureOpeningConflictError('Opening conflict requires review', [...sources].sort((a, b) => a - b), reasons);
+  }
+
   // P3-2g §6.1 defence re-check: the scanned interior walls against the current outer openings. The review gate
   // (§6.2) blocks such a save first; anything left out here is returned and recorded, never dropped quietly.
   const interior = recheckInteriorWalls({
@@ -218,9 +258,19 @@ function captureOpeningInput(opening: CaptureRoomInput['openings'][number]): Cap
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
   if (!state.input || state.saving || state.colorStripPending) return null;
-  if (!state.name.trim() || validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).some((issue) => issue.blocking)) return null;
+  if (!state.name.trim()) return null;
+  const blocking = validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).find((issue) => issue.blocking);
+  if (blocking) {
+    toast.show(i18n.t(`capture.openings.reasons.${blocking.reason}`));
+    return null;
+  }
   const level = deriveLevel(state.input, state.meta, state.level);
   if (!state.roomId && level.level?.enabled && level.reason) return null;
+  if (structureOpeningOverlaps(state.input).length) {
+    // The review screen shows the same reason and disables Save; this is the defence when it is reached another way.
+    toast.show(i18n.t('capture.openings.reasons.OVERLAP'));
+    return null;
+  }
   const principalId = useSession.getState().principal?.id;
   useCaptureStore.setState({ saving: true });
   try {

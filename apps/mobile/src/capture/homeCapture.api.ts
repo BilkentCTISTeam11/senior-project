@@ -105,13 +105,16 @@ export async function putHomePlacements(homeId: string, body: PlacementsBody): P
   return home;
 }
 
-export type PlacementsWriteError = 'changed' | 'stairOverlap' | 'stairParams' | 'gone' | 'invalid' | 'other';
+export type PlacementsWriteError = 'changed' | 'stairOverlap' | 'stairParams' | 'stairSolid' | 'stairSolidUnresolved' | 'gone' | 'invalid' | 'other';
 /** `error.code` first: STAIR_OVERLAP and HOME_CHANGED are both 409. 422 STAIR_PARAMS, 404 (home or space gone), 400. */
 export function placementsWriteError(error: unknown): PlacementsWriteError {
   if (!(error instanceof ApiError)) return 'other';
   if (error.code === 'STAIR_OVERLAP') return 'stairOverlap';
   if (error.code === 'HOME_CHANGED') return 'changed';
   if (error.code === 'STAIR_PARAMS') return 'stairParams';
+  // E22d: a stair would run into a wall/column (409) or its geometry cannot be verified (422): not "home changed", no reload loop.
+  if (error.code === 'STAIR_GEOMETRY_CONFLICT') return 'stairSolid';
+  if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return 'stairSolidUnresolved';
   if (error.statusCode === 404) return 'gone';
   if (error.statusCode === 400) return 'invalid';
   if (error.statusCode === 409) return 'changed';
@@ -145,6 +148,9 @@ export type StairWriteError =
   | { kind: 'overlap' }
   /** P3-6k: 422 STAIR_ROOM_NOT_ELIGIBLE. */
   | { kind: 'roomNotEligible' }
+  /** E22d: 409 STAIR_GEOMETRY_CONFLICT (a wall, column or other solid is in the way; not a reload) / 422 STAIR_GEOMETRY_UNRESOLVED. */
+  | { kind: 'solid' }
+  | { kind: 'solidUnresolved' }
   | { kind: 'invalid' }
   | { kind: 'gone' }
   | { kind: 'conflict' }
@@ -162,6 +168,8 @@ export function stairWriteError(error: unknown): StairWriteError {
   if (error.statusCode === 422 && error.code === 'STAIR_FLOOR_HEIGHT') return { kind: 'floorHeight' };
   if (error.statusCode === 422 && error.code === 'STAIR_ROOM_NOT_ELIGIBLE') return { kind: 'roomNotEligible' };
   if (error.statusCode === 409 && error.code === 'STAIR_OVERLAP') return { kind: 'overlap' };
+  if (error.statusCode === 409 && error.code === 'STAIR_GEOMETRY_CONFLICT') return { kind: 'solid' };
+  if (error.statusCode === 422 && error.code === 'STAIR_GEOMETRY_UNRESOLVED') return { kind: 'solidUnresolved' };
   if (error.statusCode === 400) return { kind: 'invalid' };
   if (error.statusCode === 404) return { kind: 'gone' };
   if (error.statusCode === 409 && error.code === 'STAIR_VERSION_DOWNGRADE') return { kind: 'downgrade' };

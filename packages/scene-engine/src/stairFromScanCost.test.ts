@@ -3,7 +3,7 @@ import type { Vec2 } from '@keyif/scene-schema';
 import { defaultStairParams } from './stairDefaults';
 import * as shrink from './stairShrinkToFit';
 import type * as ShrinkModule from './stairShrinkToFit';
-import { stairFromScanObjects, STAIR_SCAN_MAX_SHRUNK_READINGS, type StairScanObject } from './stairFromScan';
+import { stairFromScanObjects, type StairScanObject } from './stairFromScan';
 
 vi.mock('./stairShrinkToFit', async (importOriginal) => {
   const actual = await importOriginal<typeof ShrinkModule>();
@@ -19,11 +19,8 @@ describe('P3-6l cost: the shrink runs for few readings, once per stair and hall,
   it('a scan with several readings that do not fit shrinks at most STAIR_SCAN_MAX_SHRUNK_READINGS different stairs', () => {
     // Two antiparallel flights, 1.0 m and 1.5 m wide in a 3.4 x 3 m hall: four readings stand partly outside the hall.
     const r = stairFromScanObjects({ objects: [box(1.0, 2.2, 1.2, 0.5, 0, 1.1), box(1.5, 2.2, 1.2, 1.95, 1.25, 1.1)], hallPolygon: rect(3.4, 3), rise: 2.45 });
-    expect(r.reasons.map((x) => x.code)).toContain('WIDTH_IMPLAUSIBLE');
-    const stairs = new Set(vi.mocked(shrink.shrinkStairToFit).mock.calls.map((c) => JSON.stringify(c[0])));
-    expect(stairs.size).toBeGreaterThan(0);
-    expect(stairs.size).toBeLessThanOrEqual(STAIR_SCAN_MAX_SHRUNK_READINGS);
-    expect(STAIR_SCAN_MAX_SHRUNK_READINGS).toBe(2);
+    expect(r.params).toBeNull();
+    expect(vi.mocked(shrink.shrinkStairToFit)).not.toHaveBeenCalled();
   });
 
   it('a scan whose readings all fit never calls the shrink', () => {

@@ -6026,6 +6026,8 @@
       "close": "Paneli kapat"
     },
     "plan": {
+      "stairProjectionLegend": "Kesik çizgi: alt kattaki merdivenin izdüşümü.",
+      "stairWellLegend": "Döşeme boşluğu: merdiven modelinden türetilen açıklık; taranmış bir duvar açıklığı değildir.",
       "label": "Kat planı: {{level}}, {{count}} oda",
       "labelOne": "Kat planı: {{level}}, 1 oda",
       "labelNotPlaced": ", {{count}} yerleşmedi",
@@ -6128,7 +6130,9 @@
       },
       "errors": {
         "stairOverlap": "Bu yerleşim bir merdiveni başka bir merdivenle çakıştırıyor; odayı biraz kaydırın.",
-        "stairParams": "Bu yerleşimde merdiven geçerli sınırların dışına çıkıyor; odayı daha az kaydırın."
+        "stairParams": "Bu yerleşimde merdiven geçerli sınırların dışına çıkıyor; odayı daha az kaydırın.",
+        "stairSolid": "Bu yerleşimde bir merdiven duvara, kolona ya da başka bir katı cisme çarpıyor; odayı biraz kaydırın.",
+        "stairSolidUnresolved": "Bu yerleşimde merdivenin çevresindeki geometri doğrulanamadı; hiçbir şey kaydedilmedi."
       }
     },
     "stairs": {
@@ -6211,6 +6215,15 @@
         "issueRoomNotEligible": "Merdiven, merdiveni olmayan bir odada: odayı merdiven odası yapın ya da merdiveni başka bir odaya taşıyın.",
         "errorOverlap": "Merdiven başka bir merdivenle çakışıyor; taşıyıp yeniden kaydedin.",
         "errorRoomNotEligible": "Merdiven yalnızca merdiven odasında başlayabilir; odayı merdiven odası yapın.",
+        "issueSolid": "Merdiven {{room}} odasındaki {{part}} ile çakışıyor: merdiveni taşıyın ya da ölçülerini değiştirin.",
+        "issueSolidUnresolved": "Geometri doğrulanamadı; duvarları ve merdiveni kontrol edin.",
+        "errorSolid": "Merdiven bir duvar, kolon veya başka bir katı ile çakışıyor; taşıyıp yeniden kaydedin.",
+        "errorSolidUnresolved": "Geometri doğrulanamadı; duvarları ve merdiveni kontrol edin.",
+        "fitBlocked": "Bu ölçülerle duvar, kolon veya iç duvara çarpmadan yerleşemedi; ölçüleri ve konumu kontrol edin.",
+        "solidPartWall": "duvar",
+        "solidPartInterior": "iç duvar",
+        "solidPartColumn": "kolon",
+        "solidPartShared": "ortak duvar",
         "typeLabel": "Merdiven tipi",
         "measurements": "Ölçüler",
         "width": "Genişlik",
@@ -6243,6 +6256,7 @@
         "viewUpper": "Üst kat",
         "viewLower": "Alt kat",
         "fit": "Alana sığdır",
+          "fitFailed": "Bu ölçülerle alana sığmadı; ölçüleri ve duvarları kontrol edin.",
         "left": "10 cm sola",
         "right": "10 cm sağa",
         "up": "10 cm yukarı",
