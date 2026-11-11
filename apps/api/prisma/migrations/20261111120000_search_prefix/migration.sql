@@ -52,11 +52,14 @@ BEGIN
   head_text := rtrim(left(folded, length(folded) - length(last_word)));
   -- "kanepe or kolt": the prefix is an alternative to the words before "or", not an extra required word.
   IF head_text ~ '(^|\s)or$' THEN
-    head := websearch_to_tsquery('keyif_turkish', left(head_text, length(head_text) - 2));
-    RETURN base || CASE WHEN numnode(head) = 0 THEN prefix ELSE head || prefix END;
+    head_text := rtrim(left(head_text, length(head_text) - 2));
+    -- An empty text (or an empty tsquery literal) would log a NOTICE on every search, so it is never built: head stays NULL.
+    IF head_text <> '' THEN head := websearch_to_tsquery('keyif_turkish', head_text); END IF;
+    IF head IS NULL OR numnode(head) = 0 THEN RETURN base || prefix; END IF;
+    RETURN base || head || prefix;
   END IF;
-  head := websearch_to_tsquery('keyif_turkish', head_text);
-  IF numnode(head) = 0 THEN
+  IF head_text <> '' THEN head := websearch_to_tsquery('keyif_turkish', head_text); END IF;
+  IF head IS NULL OR numnode(head) = 0 THEN
     RETURN CASE WHEN length(last_word) < 2 THEN base ELSE base || prefix END;
   END IF;
   RETURN base || (head && prefix);
