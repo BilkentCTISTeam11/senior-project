@@ -23,6 +23,9 @@ vi.mock('../editor.api', () => ({ fetchProductsBatch: vi.fn() }));
 vi.mock('../../auth/auth.api', () => ({ useMe: () => ({}) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// The ten-page refill renders 400 cards (~4 s alone). Under a full parallel run it passed the 5 s default, and its
+// unfinished renders then failed the tests after it, so this file gets a longer limit.
+vi.setConfig({ testTimeout: 30_000 });
 
 const node = (slug: string, children: CategoryNode[] = []): CategoryNode => ({
   id: slug, slug, name: slug, nameEn: slug, depth: 0, productCount: 1, children,
