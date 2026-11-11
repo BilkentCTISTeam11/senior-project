@@ -81,3 +81,42 @@ Counts and class names only. No pixels, paths or tokens. Evidence for `DETECTOR-
   - Object identity for kept suggestions is approximate (boxes of one class in one video were often grouped into one object). Red vase in M55 and M59 has two object ids.
   - Uncertain objects stayed in the parent class by rule, so splits are biased toward missing rather than inventing.
 - **Recall sample (orchestrator, 2 frames of M40, small).** No missed new-class object seen. One kept `nightstand` box sits on a reflection in a wardrobe mirror door; other agents dropped reflections, so the rule needs one line: reflections are not labelled. This sample is too small to estimate recall; a larger one (about 30 frames across M39–M46) is still open.
+
+## Pass 2 (2026-11-11): full per-frame reinspection of all 60 homes
+
+Method: one Sonnet agent per home viewed every frame (portrait frames as two halves, frames with 25+ boxes in three bands), checked every multi-box object on a contact sheet, fixed classes inside the split families, removed reflections and duplicates, added missed objects, and raised flags instead of guessing. Rules: `DETECTOR-ERA7-PASS2-RULES.md`. The orchestrator ran `era7_gen_exceptions.py`, `era7_audit2.py` and only then the certify step, sequentially per home.
+
+Quality control: agent call counts were compared with frames plus band views. Homes whose count was lower got a second full independent review: M49, M50, M57 (first), then M06, M08, M11, M13, M22, M29, M39, M59. The second reviews found real misses in M49 (9 boxes), M22 (11 nightstands), M13 (8), M39 (16 sockets plus id merges), M06 (7 sockets) and M59 (2 mis-placed vases); M29, M50, M57 and M11 were confirmed unchanged. Lesson: `assertAllViewed` can be satisfied by a loop; check call counts.
+
+Final audit over all 60 homes (against the pass-1 snapshots, with approved per-box exceptions): bad_deleted, bad_changes, bad_added, box/object mismatch and pending boxes are all 0; every home is finished with exhaustive scope for all 85 classes on every frame. 42,880 boxes in total.
+
+| change vs pass-1 snapshot | boxes |
+|---|---|
+| added socket_switch | 105 |
+| added vase | 49 |
+| added sideboard | 33 |
+| added nightstand | 30 |
+| added side_table | 21 |
+| added printer / speaker / window / desk / office_chair | 16 / 8 / 9 / 3 / 1 |
+| added decoration (pass-2 re-adds of reclassed ornaments) | 12 |
+| deleted vase | 87 |
+| deleted nightstand | 42 |
+| deleted side_table | 21 |
+| deleted office_chair / sideboard / window / socket_switch / cabinet | 8 / 5 / 5 / 2 / 1 |
+| relabelled vase→decoration (candle holders, goblets, lidded or onion ornaments) | 516 |
+| relabelled cabinet→nightstand | 64 |
+| relabelled side_table→table (round coffee/dining/counter rule) | 62 |
+| relabelled table→side_table | 55 |
+| relabelled cabinet→sideboard | 41 |
+| relabelled decoration→vase | 26 |
+| relabelled sideboard→nightstand | 20 |
+| relabelled nightstand→side_table | 21 |
+| relabelled chair→office_chair | 14 |
+| relabelled table→nightstand | 14 |
+| owner answer M11 f26 (nightstand→wardrobe, 3 boxes) | 3 |
+
+Missed-object recall note: the count of added boxes per class is the number of objects pass 1 missed among the 65-class-era labels; compare with the pass-1 totals above.
+
+Owner answers so far: M01 f20 = vase, M01 f43 = nightstand, M11 f26 = wardrobe, M33 f35 = ornaments are decoration, M51 f17 (vanity) = left to the orchestrator; decision: keep `cabinet` (no vanity class; relabelling existing store videos is expensive).
+
+Open: 219 flags (nightstand/cabinet/sideboard 71, vase/decoration 51, table/side_table 33, socket 26, desk/vanity 13, reflection 6, other 19), all with the parent class kept. Also unsolved: TV-screen reflections labelled sofa/table/tv_unit in M13 f74-78 (non-era7 classes).
