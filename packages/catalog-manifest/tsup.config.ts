@@ -21,6 +21,7 @@ export default defineConfig({
   // `opening-g2a` (CV2-16g2a) is the G2a PVC window and balcony door tables, copy, prices, families and sources builder: pure like `opening-g1a`.
   // `opening-g1b` (CV2-16g1b) is the G1b sliding door (barn, pocket, sürme) tables, copy, prices, families and sources builder: pure like `opening-g1a`.
   // `opening-g3a` (CV2-16g3a) is the G3a curtain tables, copy, prices, families and sources builder: pure like `opening-g1a`.
+  // `curtain-types-g3a` (CV2-21 21a0) is the frozen modelKey -> curtain type map of the 33 G3a curtains: pure, its own entry keeps `dist/index.*` under its size cap.
   // `opening-sets` (CV2-16g3a) is the pure set registry (`OPENING_SETS`): g1a doors, g1b sliding doors, g2a PVC windows and balcony doors and g3a curtains; the inspector, importer and wrapper select a set through it.
   // `new-room-defaults` (CV2-19 C) derives the three new-room default product ids; its own entry keeps `dist/index.*` under its size cap.
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
@@ -45,6 +46,7 @@ export default defineConfig({
     'src/opening-g2a.ts',
     'src/opening-g3a.ts',
     'src/opening-sets.ts',
+    'src/curtain-types-g3a.ts',
     'src/new-room-defaults.ts',
   ],
   format: ['esm', 'cjs'],

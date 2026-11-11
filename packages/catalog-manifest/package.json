@@ -97,6 +97,12 @@
       "require": "./dist/opening-g1a.cjs",
       "default": "./dist/opening-g1a.js"
     },
+    "./curtain-types-g3a": {
+      "types": "./dist/curtain-types-g3a.d.ts",
+      "import": "./dist/curtain-types-g3a.js",
+      "require": "./dist/curtain-types-g3a.cjs",
+      "default": "./dist/curtain-types-g3a.js"
+    },
     "./opening-sets": {
       "types": "./dist/opening-sets.d.ts",
       "import": "./dist/opening-sets.js",

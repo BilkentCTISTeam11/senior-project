@@ -179,6 +179,10 @@ jobs:
           CHAIN_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: pnpm --filter @keyif/api test:migration-chain
 
+      - name: Curtain type backfill and 0/33 guard (CV2-21 21a0)
+        # One disposable keyif_cv216_scratch_<8hex> database on the CI server; see apps/api/test/run-curtain-type-backfill.cjs.
+        run: pnpm --filter @keyif/api test:curtain-type-backfill
+
       - name: Apply migrations (Turkish FTS + PostGIS triggers)
         run: pnpm db:deploy
 

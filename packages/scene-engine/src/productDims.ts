@@ -10,6 +10,7 @@ import { paramDimsOfSpec } from './paramQuant';
 import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
 import type { OpeningFitSpec } from './openingProducts';
+import type { CurtainLayerRole } from './curtainLayers';
 import type { ProductDims } from './validation';
 
 /** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
@@ -47,6 +48,11 @@ export interface ProductDimsSource extends ProductWithBounds {
   currentValidatedAsset?: CurrentValidatedSource | null;
   /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
   paramSpec?: ProductParamSpec | null;
+  /**
+   * CV2-21 21a0: the catalogue's curtain type (`product_curtain_specs`; the API already nulls it outside `perde`). Used only when the
+   * product's leaf is `perde` (a stale row on a moved product is ignored, R8); null/absent = untyped (the layer role falls back to the name).
+   */
+  curtain?: { curtainType?: CurtainLayerRole | null } | null;
   /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
   opening?: (Omit<OpeningFitSpec, 'stackHint' | 'slideMode'> & { stackHint?: string | null; slideMode?: string | null; slideDepth?: number | null }) | null;
   /**
@@ -86,6 +92,8 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     ...(source.softHostGuests?.length ? { softHostGuests: source.softHostGuests, softHostSeatFraction: source.softHostSeatFraction ?? null } : {}),
     ...(source.name !== undefined ? { name: source.name } : {}),
     categorySlug: source.categorySlug,
+    // CV2-21 21a0: only a typed `perde` product carries the key (no key otherwise, so old dims stay identical).
+    ...(source.categorySlug === 'perde' && source.curtain?.curtainType ? { curtainType: source.curtain.curtainType } : {}),
     fixtureType: source.fixtureType,
     ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
     heightMap: source.asset?.heightMap as ProductDims['heightMap'] | undefined,

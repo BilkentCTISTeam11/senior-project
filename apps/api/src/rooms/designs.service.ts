@@ -1,3 +1,4 @@
+import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
@@ -949,6 +950,7 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
+            curtain: true,
             paramSpec: true,
             vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -1007,6 +1009,8 @@ export class DesignsService {
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
         paramSpec,
+        // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
+        curtain: curtainSpecOf(p.curtain, p.category.slug),
         // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
