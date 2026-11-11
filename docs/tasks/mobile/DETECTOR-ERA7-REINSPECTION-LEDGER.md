@@ -39,4 +39,23 @@ Counts and class names only. No pixels, paths or tokens. Evidence for `DETECTOR-
   - `office_chair`, `desk`, `worktop` and `sideboard` suggestions are almost all duplicates of objects already labelled `sofa`, `armchair`, `chair` or `tv_unit`.
   - The real decisions are the splits `table`→`side_table`, `decoration`→`vase` and `cabinet`→`nightstand`, plus the few unlabelled objects: vases, sockets, towel radiators.
   - Vases are the main unlabelled-object class: 21 of 25 suggestions overlap no existing box.
+- **Side effect found, advisor-prompted check (2026-11-11).**
+  - Rejecting one pending box cleared that frame's explicit scope: `exhaustive` false, `exhaustive_classes` 65 → 0. `reviewed` stayed true.
+  - Setting `exhaustive=true` through the API makes the server store the full current class list (85), not the old 65. That would certify the 20 new classes without any review.
+  - I set it back to false (revision 3300). The frame is now uncertified, which is the conservative state. No frame claims an 85-class scope. M01 frame `v000-t000000000300` must be recertified during its real review.
+  - **Rule for the reinspection.** Every edit to a frame drops its scope. A frame is certified only after it has been reviewed for all 85 classes. A partial or triage edit must leave the frame uncertified (stale), never re-assert it.
+- **Split parents (counts from labels.json of M01–M60, no pixels).** 17,096 boxes in 2,486 unique objects (instance IDs per home).
+
+| parent | boxes | objects |
+|---|---|---|
+| decoration | 4,829 | 565 |
+| chair | 3,932 | 752 |
+| table | 3,496 | 508 |
+| armchair | 2,181 | 341 |
+| cabinet | 2,153 | 254 |
+| small_appliance | 259 | 23 |
+| television | 138 | 23 |
+| curtain | 105 | 18 |
+| radiator | 3 | 2 |
+
 - **Not done.** No frame was marked reviewed or exhaustive under the 85-class scope. M01 is still `finished=false` with 144 suggestions pending.
