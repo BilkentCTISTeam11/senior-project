@@ -1417,7 +1417,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     await expect(rerun([...t.additionsArgs, ...staleReport], pins4, 'f5')).rejects.toThrow(
       'selection_r4_derivation_mismatch',
     );
-  });
+  }, 60_000); // CLI subprocess-heavy; the 5 s default timed out on the shared self-hosted runner
   it('CV2-05f2d F4: run 2 cites the r3 file at the path the freeze derived from run 1; the same bytes elsewhere fail closed', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const detachedKey = 'sehpa|synthetic detached coffee table';

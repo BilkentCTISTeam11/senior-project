@@ -5700,6 +5700,8 @@ export interface components {
             version: number;
         };
         DesignFeaturesResponse: {
+            /** @description CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED). */
+            curtainLayers: boolean;
             /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
             customFurniture: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
@@ -7316,7 +7318,7 @@ export interface components {
             updatedAt: string;
         };
         /** @enum {string} */
-        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL";
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
         RouteDto: {
             routed: boolean;
         };
@@ -11625,7 +11627,7 @@ export interface operations {
     CategoriesController_tree_v1: {
         parameters: {
             query?: {
-                /** @description CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups. */
+                /** @description CV2-16a / CV2-22: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups. */
                 sparse?: "1";
             };
             header?: never;
@@ -11791,7 +11793,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED) is off in this environment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11987,7 +11989,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12166,7 +12168,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;

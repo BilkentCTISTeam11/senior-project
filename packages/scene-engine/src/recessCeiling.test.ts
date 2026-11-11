@@ -694,6 +694,18 @@ describe('validation: recess-overlap against every other CEILING item and ceilin
       expect(withRail(3.2, 0.22)).toEqual([]); // beyond the rod's end (x = 3) by more than R
       expect(withRail(3.03, 0.25)).toEqual(['recess-overlap']); // within R of the rod's end
     });
+    it('CV2-21 R2: every layer track counts (0.09 m pitch): a spot over a front track is a recess-overlap, over none of them it is not', () => {
+      const layers = (n: number) => rail({ layers: Array.from({ length: n }, () => ({})) });
+      // Tracks at z = 0.22 / 0.31 / 0.40.
+      expect(withRail(2, 0.35, rail())).toEqual([]);
+      expect(withRail(2, 0.35, layers(1))).toEqual([]);
+      expect(withRail(2, 0.35, layers(2))).toEqual(['recess-overlap']);
+      expect(withRail(2, 0.44, layers(2))).toEqual([]);
+      expect(withRail(2, 0.44, layers(3))).toEqual(['recess-overlap']);
+      expect(withRail(2, 0.355, layers(3))).toEqual(['recess-overlap']); // between two tracks: reported once per rail, not per track
+      // Switching a layered rail between mounts: a wall rail has no tracks in the ceiling plane.
+      expect(withRail(2, 0.44, { ...layers(3), mount: 'WALL' })).toEqual([]);
+    });
     it('a wall-mounted rail (or one without mount) is ignored', () => {
       expect(withRail(2, 0.26, rail({ mount: 'WALL' }))).toEqual([]);
       expect(

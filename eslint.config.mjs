@@ -18,6 +18,7 @@ export default tseslint.config(
       'infra/data/**',
       'seed/assets/**',
       'ml/**',
+      'docs/tasks/catalog/CV2-20-scripts/**',
     ],
   },
   eslint.configs.recommended,

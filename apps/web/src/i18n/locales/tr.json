@@ -2738,6 +2738,17 @@
     "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
+    },
+    "filters": {
+      "showMore": "{{count}} seçenek daha",
+      "showLess": "Daha az göster",
+      "open": "Filtrele",
+      "clearAll": "Filtreleri temizle",
+      "remove": "{{label}} filtresini kaldır",
+      "done": "Sonuçları gör",
+      "price": "{{min}} – {{max}} TL",
+      "priceFrom": "{{min}} TL ve üzeri",
+      "priceTo": "{{max}} TL ve altı"
     }
   },
   "catalog": {
@@ -2757,6 +2768,10 @@
     "bundleContents": "Bu takımda {{count}} parça var",
     "mountable": "Montelenebilir",
     "breadcrumb": "Kategori yolu",
+    "categoryMenu": {
+      "open": "Kategoriler",
+      "seeAll": "Tüm {{name}} ürünleri"
+    },
     "equivalents": {
       "source": "Değiştirme listesi",
       "similar": "Benzer ürünler",
@@ -2828,7 +2843,20 @@
     "empty": "Henüz favorilere ürün eklemedin.",
     "browse": "Kataloğa göz at",
     "added": "Favorilere eklendi",
-    "removed": "Favorilerden çıkarıldı"
+    "removed": "Favorilerden çıkarıldı",
+    "count_one": "{{count}} ürün",
+    "count_other": "{{count}} ürün",
+    "searchPlaceholder": "Favorilerimde ara",
+    "clearSearch": "Aramayı temizle",
+    "noMatch": "Favorilerinde “{{q}}” ile eşleşen ürün yok.",
+    "noMatchCategory": "Bu kategoride favori ürünün yok.",
+    "showAll": "Tüm favorileri göster",
+    "sorts": {
+      "recent": "Son eklenen",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "name": "İsim: A–Z"
+    }
   },
   "search": {
     "filter": "Filtre",
@@ -2859,7 +2887,12 @@
     "sortBy": "Sırala: {{sort}}",
     "apply": "Uygula",
     "history": "Geçmiş aramalar",
-    "popular": "Popüler aramalar"
+    "popular": "Popüler aramalar",
+    "resultsFor": "“{{q}}” için sonuçlar",
+    "searchFor": "“{{q}}” için ara",
+    "productsTitle": "Ürünler",
+    "didYouMeanShort": "Bunu mu demek istediniz:",
+    "noResults": "Sonuç bulunamadı."
   },
   "map": {
     "title": "Mağazalar",
@@ -3250,10 +3283,12 @@
     "brightness": "Parlaklık",
     "brightnessFor": "{{name}} parlaklığı",
     "colorTemperature": "Renk sıcaklığı",
-    "presetColor": "Ön ayar",
+    "presetColor": "Sahneye göre",
     "warm": "Sıcak 2700 K",
     "neutral": "Nötr 4000 K",
     "cool": "Soğuk 5500 K",
+    "cct3000": "3000 K",
+    "cct6500": "Soğuk 6500 K",
     "lightingNote": "Işık, dış ışık ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
@@ -3302,7 +3337,23 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
-    "spotAngle": "Spot koni açısı (derece)",
+    "beamAngle": "Işın açısı (derece)",
+    "beamCaption": "Işın açısı",
+    "beamNarrow": "Dar {{deg}}°",
+    "beamMedium": "Orta {{deg}}°",
+    "beamWide": "Geniş {{deg}}°",
+    "beamPlain": "{{deg}}°",
+    "opticLabel": "Optik",
+    "optic": {
+      "none": "Yok",
+      "OPAL": "Opal / yumuşak",
+      "SPREAD": "Yayıcı lens",
+      "HONEYCOMB": "Petek",
+      "OVAL": "Oval lens",
+      "WASH": "Duvar yıkayıcı"
+    },
+    "opticWashFar": "Duvar yıkayıcı için duvara en fazla 90 cm olmalı",
+    "opticNotAccepted": "Önceki ışın açısı/optik bu üründe kullanılamıyor; kaldırıldı.",
     "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
     "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",
@@ -3667,6 +3718,10 @@
       "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
       "CURTAIN_NOT_ON_RAIL": "Perde yalnızca korniş (tavan) ya da raile (duvar) takılabilir. Önce pencerenin kartından birini ekleyin.",
+      "CURTAIN_LAYER_DUPLICATE": "Aynı perde iki katmana birden takılı.",
+      "CURTAIN_LAYER_STALE": "Bu katmandaki perde bulunamadı; katman boş sayıldı.",
+      "CURTAIN_LAYER_UNASSIGNED": "Bu perde bir katmana takılı değil.",
+      "CURTAIN_LAYER_TIGHT": "Bu katmanlardaki perdeler çok kalın; birbirine değiyor olabilir.",
       "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
       "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da tavanı yükseltin.",
       "CEILING_ITEM_LOW": "Bu tavan ürünü yerden {{bottomCm}} cm yüksekte, {{minCm}} cm'den alçak; başa çarpabilir. Seçim çubuğundaki 'Sarkma' alanından ya da tutamağı sürükleyerek kısaltın.",
@@ -3892,7 +3947,46 @@
       "confirm": "Kaldır",
       "has": "Bu pencerenin kornişi ya da raili var.",
       "needRail": "Perde yalnızca korniş ya da raile takılabilir. Önce pencerenin kartından korniş (tavan) ya da rail (duvar) ekleyin.",
-      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz."
+      "only": "Perde yalnızca korniş ya da raile takılabilir; zemine, tavana ya da başka bir yere konamaz.",
+      "layers": {
+        "open": "Açık",
+        "closed": "Kapalı",
+        "toggleOpen": "Perdeyi aç / kapat",
+        "single": "Katman",
+        "confirmRemove": "Perdeleri kaldır",
+        "recessBlockedMount": "Korniş katmanlarının rayları tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın.",
+        "title": "Katmanlar",
+        "count": "Katman sayısı",
+        "one": "Tek",
+        "two": "Çift",
+        "three": "Üç",
+        "front": "Ön katman (odaya yakın)",
+        "middle": "Orta katman",
+        "back": "Arka katman (pencereye yakın)",
+        "frontShort": "Ön",
+        "middleShort": "Orta",
+        "backShort": "Arka",
+        "empty": "Boş",
+        "add": "Perde ekle",
+        "change": "Değiştir",
+        "remove": "Kaldır",
+        "forward": "Öne al",
+        "backward": "Arkaya al",
+        "pickTitle": "{{layer}} için perde seç",
+        "orderHint": "Tül arka katmanda, fon ön katmanda en iyi görünür.",
+        "full": "Bu kornişin tüm katmanları dolu. Katman ekleyin ya da bir perdeyi değiştirin.",
+        "shrinkConfirm_one": "Kaldırılan katmandaki perde de silinecek.",
+        "shrinkConfirm_other": "Kaldırılan katmanlardaki {{count}} perde de silinecek.",
+        "legacyStack_one": "Bu kornişte üst üste {{count}} perde var.",
+        "legacyStack_other": "Bu kornişte üst üste {{count}} perde var.",
+        "split": "Katmanlara ayır",
+        "stackBack": "Fon perde açıkken camı kapatmasın diye kornişi her yandan 20–25 cm uzun tutabilirsiniz.",
+        "recessBlocked": "Yeni katmanın rayı tavandaki bir spotun üzerinden geçiyor. Önce spotu taşıyın.",
+        "rodLowered": "Ön katmanın rayı daha alçak bir tavanın altına denk geliyor; korniş {{cm}} cm aşağı indi.",
+        "disabled": "Katmanlı korniş bu ortamda henüz açık değil.",
+        "layerOf": "{{layer}}: {{name}}",
+        "chips": "Perdenin katmanı"
+      }
     },
     "slideSide": {
       "title": "Toplanma yönü",
@@ -4432,6 +4526,25 @@
       "announce_other": "{{count}} yeni sorun: {{list}}",
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
+    },
+    "guests": {
+      "title": "Üzerindekiler",
+      "button": "Üzerindekiler",
+      "buttonCount_one": "Üzerindekiler, {{count}} ürün",
+      "buttonCount_other": "Üzerindekiler, {{count}} ürün",
+      "onHost": "{{name}} üzerinde",
+      "empty": "Üzerinde henüz ürün yok.",
+      "add": "Üstüne ekle",
+      "select": "{{name}} ürününü seç",
+      "replaceRow": "{{name}} ürününü değiştir",
+      "removeRow": "{{name}} ürününü kaldır",
+      "carrier": "Taşıyıcı",
+      "carrierOf": "Taşıyıcı: {{name}}",
+      "justAdded": "Yeni eklendi",
+      "noSpot": "Bu ürünün üstünde yeni ürün için boş yer yok. Önce biraz yer aç.",
+      "notAccepted": "Bu ürün, seçili ürünün üstüne konamaz.",
+      "notFound": "Seçili ürün artık tasarımda değil.",
+      "limitUnknown": "Plan bilgisi henüz yüklenmedi, birazdan tekrar dene."
     }
   },
   "messages": {
@@ -5725,7 +5838,12 @@
     "LAUNDRY": "Çamaşır odası",
     "OUTDOOR": "Balkon/bahçe",
     "OFFICE": "Ofis",
-    "RETAIL": "Mağaza"
+    "RETAIL": "Mağaza",
+    "HOSPITALITY": "Kafe/Restoran",
+    "GYM": "Spor salonu",
+    "CLINIC": "Klinik/Bakım",
+    "SCHOOL": "Okul",
+    "WAREHOUSE": "Depo"
   },
   "reviews": {
     "title": {

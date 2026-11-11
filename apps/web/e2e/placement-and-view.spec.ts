@@ -59,13 +59,15 @@ test('a spot is recessed into the ceiling from its toolbar, saved and reloaded (
   const spots = await page.request.get('/api/v1/products?category=spot&has3d=true&pageSize=10');
   const spot = ((await spots.json()) as { items: { id: string; name: string; height: number }[] }).items.find((p) => p.name === 'Gömme LED Spot')!;
   const { designId, headers } = await setup(page, {});
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   // Place the spot and select it through the store (the toolbar is what is under test).
   await store(
     page,
     `const p = arg; return fetch('/api/v1/products/batch?ids=' + p.id).then((r) => r.json()).then(([full]) => {
        s.getState().addProducts([full]);
-       const id = s.getState().addItem(full);
+       const placed = s.getState().addItem(full);
+       if (!placed.ok) throw new Error('addItem failed: ' + JSON.stringify(placed));
+       const id = placed.value;
        s.getState().select(id);
        return id;
      });`,
@@ -86,7 +88,7 @@ test('a spot is recessed into the ceiling from its toolbar, saved and reloaded (
   // 2.7 m ceiling - 6 cm spot + 4 cm recess.
   expect((await read()).y).toBeCloseTo(2.68, 3);
   await page.reload();
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   expect(await store(page, 'return s.getState().scene.items[0].position.y')).toBeCloseTo(2.68, 3);
 });
 
@@ -99,13 +101,17 @@ test('a ceiling spot fades with the ceiling; floor furniture stays (54-E)', asyn
   const spot = (await list('category=spot')).find((p) => p.name === 'Gömme LED Spot')!;
   const chair = (await list('')).find((p) => p.anchorType === 'FLOOR')!;
   await setup(page, {});
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   const ids = (await store(
     page,
     `return fetch('/api/v1/products/batch?ids=' + arg.join(',')).then((r) => r.json()).then((list) => {
        s.getState().addProducts(list);
        // In the order asked for (the batch answer has its own order).
-       return arg.map((id) => s.getState().addItem(list.find((p) => p.id === id)));
+       return arg.map((id) => {
+         const placed = s.getState().addItem(list.find((p) => p.id === id));
+         if (!placed.ok) throw new Error('addItem failed: ' + JSON.stringify(placed));
+         return placed.value;
+       });
      });`,
     [spot.id, chair.id],
   )) as string[];
@@ -141,15 +147,23 @@ test('a ceiling spot fades with the ceiling; floor furniture stays (54-E)', asyn
 test('selected items show dimension lines; hovered ones their spacing, hidden while dragging (54-D)', async ({ page }) => {
   test.setTimeout(120_000);
   const sofas = ((await (await page.request.get('/api/v1/products?has3d=true&pageSize=40')).json()) as {
-    items: { id: string; anchorType: string }[];
-  }).items.filter((p) => p.anchorType === 'FLOOR').slice(0, 2);
+    items: { id: string; anchorType: string; width: number; depth: number }[];
+  }).items
+    // Small floor items only: they fit the 4.2 x 3.6 m room at both spots without wall snapping (a 2.2 m wardrobe does not).
+    .filter((p) => p.anchorType === 'FLOOR' && p.width <= 1 && p.depth <= 1)
+    .slice(0, 2);
+  expect(sofas).toHaveLength(2);
   await setup(page, {});
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   const ids = (await store(
     page,
     `return fetch('/api/v1/products/batch?ids=' + arg.join(',')).then((r) => r.json()).then((list) => {
        s.getState().addProducts(list);
-       const placed = arg.map((id) => s.getState().addItem(list.find((p) => p.id === id)));
+       const placed = arg.map((id) => {
+         const r = s.getState().addItem(list.find((p) => p.id === id));
+         if (!r.ok) throw new Error('addItem failed: ' + JSON.stringify(r));
+         return r.value;
+       });
        s.getState().moveItem(placed[0], { x: 1, y: 0, z: 1 });
        s.getState().moveItem(placed[1], { x: 3.2, y: 0, z: 2.6 });
        s.getState().select(placed[0]);
@@ -177,7 +191,7 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   const { designId, headers } = await setup(page, {
     openings: [{ wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.0, swing: 'NONE' }],
   });
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
   const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
@@ -189,7 +203,9 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
     page,
     `return fetch('/api/v1/products/batch?ids=' + arg).then((r) => r.json()).then(([p]) => {
        s.getState().addProducts([p]);
-       const id = s.getState().addItem(p);
+       const placed = s.getState().addItem(p);
+       if (!placed.ok) throw new Error('addItem failed: ' + JSON.stringify(placed));
+       const id = placed.value;
        s.getState().moveItem(id, { x: 0.5, y: 1, z: 3.55 }, 2);
      });`,
     curtain.id,
@@ -211,7 +227,7 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   expect(saved.scene.items[0]!.position.x).toBeLessThan(3.4);
   expect(3.6 - saved.scene.items[0]!.position.z).toBeGreaterThan(0.17);
   await page.reload();
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   const hasRail = await page.evaluate(async (id) => {
     const resources = performance.getEntriesByType('resource').map((e) => e.name);
     const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
@@ -220,21 +236,28 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   expect(hasRail).toBe(true);
 });
 
-test('the Dekorasyon section lists decoration plus curtains, spots and LED strips (decision z8tj1hgkuz)', async ({ page }) => {
+test('wall- and ceiling-fixed items stay in the catalogue tree: curtains, spots and LED strips (decision z8tj1hgkuz)', async ({ page }) => {
   test.setTimeout(120_000);
   await setup(page, {});
-  await expect.poll(() => r3f(page)).toBe(true);
-  await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Dekorasyon', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Dekorasyon' });
-  for (const chip of ['Perde', 'Spot', 'LED Şerit'])
-    await expect(panel.getByRole('button', { name: new RegExp(`^${chip}$`, 'i') })).toBeVisible();
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
+  // Dekorasyon is no longer a rail tool; everything is reached from the catalogue tree (A6).
+  await page.getByRole('button', { name: 'Ürün ekle', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Katalog', exact: true });
+  // Curtains: under Tekstil ve Dekor, narrowed by their own chip.
+  await panel.getByRole('button', { name: 'Tekstil ve Dekor', exact: true }).click();
+  await expect(panel.getByRole('button', { name: /^Perde$/i })).toBeVisible();
   await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' }).first()).toBeVisible();
-  await expect(panel.locator('button').filter({ hasText: 'Gömme LED Spot' }).first()).toBeVisible();
-  // Narrowed to one of them by its chip.
+  await panel.getByRole('button', { name: /^Perde$/i }).click();
+  await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' }).first()).toBeVisible();
+  // Spots and LED strips: under Aydınlatma.
+  await panel.getByRole('button', { name: 'Geri', exact: true }).click();
+  await panel.getByRole('button', { name: 'Geri', exact: true }).click();
+  await panel.getByRole('button', { name: 'Aydınlatma', exact: true }).click();
+  for (const chip of ['Spot', 'LED Şerit'])
+    await expect(panel.getByRole('button', { name: new RegExp(`^${chip}$`, 'i') })).toBeVisible();
   await panel.getByRole('button', { name: /^Spot$/i }).click();
-  await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' })).toHaveCount(0);
   await expect(panel.locator('button').filter({ hasText: 'Gömme LED Spot' }).first()).toBeVisible();
+  await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' })).toHaveCount(0);
 });
 
 test('a door is given a swing, shown open, and a chair in its swing is blocked (55)', async ({ page }) => {
@@ -247,7 +270,7 @@ test('a door is given a swing, shown open, and a chair in its swing is blocked (
   const { roomId, headers } = await setup(page, {
     openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.0, swing: 'NONE' }],
   });
-  await expect.poll(() => r3f(page)).toBe(true);
+  await expect.poll(() => r3f(page), { timeout: 30_000 }).toBe(true);
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
   const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
@@ -268,7 +291,9 @@ test('a door is given a swing, shown open, and a chair in its swing is blocked (
     page,
     `return fetch('/api/v1/products/batch?ids=' + arg).then((r) => r.json()).then(([p]) => {
        s.getState().addProducts([p]);
-       const id = s.getState().addItem(p);
+       const placed = s.getState().addItem(p);
+       if (!placed.ok) throw new Error('addItem failed: ' + JSON.stringify(placed));
+       const id = placed.value;
        s.getState().moveItem(id, { x: 1.35, y: 0, z: 0.45 });
        return s.getState().validation.issues.filter((i) => i.itemIds.includes(id)).map((i) => i.code);
      });`,

@@ -151,6 +151,16 @@ describe('duplicateItem (58-A)', () => {
     expect(state().scene!.lighting.fixtures!.find((f) => f.itemId === copy.id)?.recess).toBe(0.03);
   });
 
+  it('copies a spot\'s CV2-20 beam and optic with its entry', () => {
+    load({
+      ...emptyScene('r'),
+      items: [placed('s', 'spot', { x: 3, y: 2.64, z: 2.5 }, { anchor: 'CEILING' })],
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 's', on: true, intensity: 1, beam: 36, optic: 'HONEYCOMB' }] },
+    });
+    const copy = itemOf(duplicated('s'));
+    expect(state().scene!.lighting.fixtures!.find((f) => f.itemId === copy.id)).toMatchObject({ beam: 36, optic: 'HONEYCOMB' });
+  });
+
   it('puts a wall item beside itself on the same wall, at the same height', () => {
     load({
       ...emptyScene('r'),

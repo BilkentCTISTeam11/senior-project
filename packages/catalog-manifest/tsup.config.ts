@@ -7,6 +7,8 @@ export default defineConfig({
   // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
   // `cv216-overlays` is the CV2-16a overlay entry (the API categories controller loads it): it embeds only the overlays and the base role
   // tables (`cv216-data.ts`), never `seed-data.ts`.
+  // `cv222-overlays` and `catalog-gated` (CV2-22): the CV2-22 overlay entry and the one gate list (CV2-16a 15 + CV2-22 28) the categories controller loads;
+  // they embed the three CV2-22 files (`cv222-data.ts`) and the `cv216-overlays` entry, never `seed-data.ts`.
   // `surface-spec` (CV2-16b1a) is the shared surface rule set: the API loads it, so it embeds nothing but zod.
   // `surface-import` is the CV2-16b1a surface record schema, frozen set and planner: importer-only (it embeds the paint palette, the
   // frozen set and the CV2-16 overlays).
@@ -30,6 +32,8 @@ export default defineConfig({
     'src/bulk-import.ts',
     'src/r4-freeze.ts',
     'src/cv216-overlays.ts',
+    'src/cv222-overlays.ts',
+    'src/catalog-gated.ts',
     'src/surface-spec.ts',
     'src/surface-import.ts',
     'src/object-import.ts',

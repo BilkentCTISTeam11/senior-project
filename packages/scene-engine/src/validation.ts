@@ -7,8 +7,8 @@ import {
   effectiveAnchor,
   toCaptureKey,
   type CapturedObject,
-  type CurtainRail,
   type AnchorType,
+  type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
@@ -31,7 +31,7 @@ import {
 } from './recessPlacement';
 import type { RecessPlacementReason } from './recessMetadata';
 import { ceilingRecessIssues, ceilingRecessShapeMismatch } from './recessCeiling';
-import { effectiveCeilingRecess } from './mountRules';
+import { CURTAIN_CATEGORIES, effectiveCeilingRecess } from './mountRules';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -56,7 +56,8 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CURTAIN_RAIL_STANDOFF, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
+import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt, railLayerStandoff } from './curtainRails';
+import { curtainLayerIssues, type CurtainLayerRole } from './curtainLayers';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
@@ -101,6 +102,8 @@ export interface ProductDims {
   softHostSeatFraction?: number | null;
   /** Task 63: the product name, only so issue details can name the items (`ITEM_OVERLAP`). */
   name?: string;
+  /** CV2-21 §3.5: the catalogue's curtain type of a `perde` product (null/absent = untyped: the layer role falls back to the name). */
+  curtainType?: CurtainLayerRole | null;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   /**
@@ -158,24 +161,23 @@ export type ProductKind = 'rug' | 'table' | 'chair' | 'solid';
 const RUG_CATEGORIES = new Set(['hali', 'kilim', 'paspas']);
 const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masasi', 'yan-sehpa']);
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
-/** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
- *  purely decorative curtain elsewhere is a legitimate choice. */
-export const CURTAIN_CATEGORIES = new Set(['perde']);
 
 /**
  * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at
- * `along`) is centred on the rod, `CURTAIN_RAIL_STANDOFF` off the wall (`curtainOnRail`); every other wall item has its back
- * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver.
+ * `along`) is centred on the rod: `CURTAIN_RAIL_STANDOFF` off the wall for the legacy line, and CV2-21 `railLayerStandoff` of the slot
+ * the curtain's rail gives it (`layerOfCurtain`; an unassigned curtain hangs at layer 0). Every other wall item has its back
+ * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver; a caller must hand
+ * it the scene (and the item) so a front-layer curtain is never pulled back to the legacy line.
  */
 export function wallCentreDistance(
   dims: Pick<ProductDims, 'depth' | 'categorySlug'>,
-  rails: readonly CurtainRail[] | undefined,
-  wallIndex: number | undefined,
+  scene: Pick<SceneDocument, 'curtainRails'>,
+  item: Pick<PlacedItem, 'id' | 'wallIndex'>,
   along: number,
 ): number {
-  return CURTAIN_CATEGORIES.has(dims.categorySlug ?? '') && railAt(rails, wallIndex, along) !== null
-    ? CURTAIN_RAIL_STANDOFF
-    : dims.depth / 2;
+  if (!CURTAIN_CATEGORIES.has(dims.categorySlug ?? '')) return dims.depth / 2;
+  const rail = railAt(scene.curtainRails, item.wallIndex, along);
+  return rail === null ? dims.depth / 2 : railLayerStandoff(rail, layerOfCurtain(scene, rail.id, item.id) ?? 0);
 }
 const CURTAIN_NOT_ON_RAIL_MESSAGE =
   'A curtain can only hang from a ceiling korniş or a wall rail. Add one over the window first.';
@@ -246,6 +248,11 @@ export type IssueCode =
   | 'WALL_ITEM_DETACHED'
   | 'WALL_TOO_SHORT'
   | 'CURTAIN_NOT_ON_RAIL'
+  // CV2-21 layered curtain rails (curtainLayers.ts `curtainLayerIssues`)
+  | 'CURTAIN_LAYER_DUPLICATE'
+  | 'CURTAIN_LAYER_STALE'
+  | 'CURTAIN_LAYER_UNASSIGNED'
+  | 'CURTAIN_LAYER_TIGHT'
   // CV2-16d0c opening products (openingProductIssues)
   | 'OPENING_PRODUCT_MISFIT'
   | 'OPENING_PRODUCT_TYPE_MISMATCH'
@@ -705,7 +712,7 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
       const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
       // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
       // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
-      const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+      const expected = wallCentreDistance(p.dims, scene, p.item, projectAlongWall(p.fp.cx, p.fp.cz, wall));
       if (d - p.dims.depth / 2 < -ctx.wallTolerance) {
         issues.push({
           code: 'WALL_PENETRATION',
@@ -1400,6 +1407,16 @@ export function validateScene(
     (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id))));
 
   issues.push(...itemParamIssues(scene));
+  // CV2-21: layered curtain rails (nothing to check, and no cost, without `layers`).
+  if (scene.curtainRails?.some((rail) => rail.layers))
+    issues.push(
+      ...curtainLayerIssues(
+        room,
+        scene,
+        new Map(placed.map((p) => [p.id, { id: p.id, dims: p.dims, item: p.item }] as const)),
+        (slug) => CURTAIN_CATEGORIES.has(slug ?? ''),
+      ),
+    );
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.

@@ -1,0 +1,1236 @@
+{
+  "mapped-under-budget/desktop": {
+    "lights": [
+      {
+        "itemId": "m05",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          1.8,
+          2.66,
+          1.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 2.16,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.8,
+          0,
+          1.4
+        ]
+      },
+      {
+        "itemId": "m02",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          3.1,
+          2.66,
+          0.5
+        ],
+        "color": "#fffefa",
+        "intensity": 3.024,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 1.5707963267948966,
+        "target": [
+          3.1,
+          0,
+          0.5
+        ]
+      },
+      {
+        "itemId": "m01",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          1.8,
+          2.66,
+          0.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 8.100000000000001,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.5235987755982988,
+        "target": [
+          1.8,
+          0,
+          0.5
+        ]
+      },
+      {
+        "itemId": "m04",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          0.5,
+          2.66,
+          1.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 48.60000000000001,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.17453292519943295,
+        "target": [
+          0.5,
+          0,
+          1.4
+        ]
+      },
+      {
+        "itemId": "m00",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          0.5,
+          2.66,
+          0.5
+        ],
+        "color": "#ffa757",
+        "intensity": 3.78,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          0.5,
+          0,
+          0.5
+        ]
+      }
+    ],
+    "lit": [
+      "m00",
+      "m01",
+      "m02",
+      "m04",
+      "m05"
+    ]
+  },
+  "mapped-under-budget/touch": {
+    "lights": [
+      {
+        "itemId": "m05",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          1.8,
+          2.66,
+          1.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 2.16,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.8,
+          0,
+          1.4
+        ]
+      },
+      {
+        "itemId": "m02",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          3.1,
+          2.66,
+          0.5
+        ],
+        "color": "#fffefa",
+        "intensity": 3.024,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.5707963267948966,
+        "target": [
+          3.1,
+          0,
+          0.5
+        ]
+      },
+      {
+        "itemId": "m01",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          1.8,
+          2.66,
+          0.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 8.100000000000001,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.5235987755982988,
+        "target": [
+          1.8,
+          0,
+          0.5
+        ]
+      },
+      {
+        "itemId": "m04",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          0.5,
+          2.66,
+          1.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 48.60000000000001,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.17453292519943295,
+        "target": [
+          0.5,
+          0,
+          1.4
+        ]
+      },
+      {
+        "itemId": "m00",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          0.5,
+          2.66,
+          0.5
+        ],
+        "color": "#ffa757",
+        "intensity": 3.78,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          0.5,
+          0,
+          0.5
+        ]
+      }
+    ],
+    "lit": [
+      "m00",
+      "m01",
+      "m02",
+      "m04",
+      "m05"
+    ]
+  },
+  "over-budget-merge/desktop": {
+    "lights": [
+      {
+        "itemId": "g15",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          2.6500000000000004,
+          2.66,
+          1.6
+        ],
+        "color": "#fffefa",
+        "intensity": 7.83,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6500000000000004,
+          0,
+          1.6
+        ],
+        "members": [
+          "g15",
+          "g09",
+          "g14",
+          "g08"
+        ]
+      },
+      {
+        "itemId": "g16",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          4.45,
+          2.66,
+          1.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 11.88,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.45,
+          0,
+          1.6
+        ],
+        "members": [
+          "g16",
+          "g10",
+          "g17",
+          "g11"
+        ]
+      },
+      {
+        "itemId": "g13",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          0.85,
+          2.66,
+          1.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 17.28,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.85,
+          0,
+          1.6
+        ],
+        "members": [
+          "g13",
+          "g07",
+          "g12",
+          "g06"
+        ]
+      },
+      {
+        "itemId": "g03",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          2.6500000000000004,
+          2.66,
+          0.4
+        ],
+        "color": "#fffefa",
+        "intensity": 12.982480502585013,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6500000000000004,
+          0,
+          0.4
+        ],
+        "members": [
+          "g03",
+          "g02"
+        ]
+      },
+      {
+        "itemId": "g04",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          4.45,
+          2.66,
+          0.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 12.982480502585016,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.45,
+          0,
+          0.4
+        ],
+        "members": [
+          "g04",
+          "g05"
+        ]
+      },
+      {
+        "itemId": "g01",
+        "slot": 5,
+        "fixtureType": "SPOT",
+        "position": [
+          0.8500000000000001,
+          2.66,
+          0.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 6.491240251292506,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.8500000000000001,
+          0,
+          0.4
+        ],
+        "members": [
+          "g01",
+          "g00"
+        ]
+      }
+    ],
+    "lit": [
+      "g00",
+      "g01",
+      "g02",
+      "g03",
+      "g04",
+      "g05",
+      "g06",
+      "g07",
+      "g08",
+      "g09",
+      "g10",
+      "g11",
+      "g12",
+      "g13",
+      "g14",
+      "g15",
+      "g16",
+      "g17"
+    ]
+  },
+  "over-budget-merge/touch": {
+    "lights": [
+      {
+        "itemId": "g15",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          2.6500000000000004,
+          2.66,
+          1.6
+        ],
+        "color": "#fffefa",
+        "intensity": 7.83,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6500000000000004,
+          0,
+          1.6
+        ],
+        "members": [
+          "g15",
+          "g09",
+          "g14",
+          "g08"
+        ]
+      },
+      {
+        "itemId": "g16",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          4.45,
+          2.66,
+          1.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 11.88,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.45,
+          0,
+          1.6
+        ],
+        "members": [
+          "g16",
+          "g10",
+          "g17",
+          "g11"
+        ]
+      },
+      {
+        "itemId": "g13",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          0.85,
+          2.66,
+          1.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 17.28,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.85,
+          0,
+          1.6
+        ],
+        "members": [
+          "g13",
+          "g07",
+          "g12",
+          "g06"
+        ]
+      },
+      {
+        "itemId": "g03",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          2.6500000000000004,
+          2.66,
+          0.4
+        ],
+        "color": "#fffefa",
+        "intensity": 12.982480502585013,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6500000000000004,
+          0,
+          0.4
+        ],
+        "members": [
+          "g03",
+          "g02"
+        ]
+      },
+      {
+        "itemId": "g04",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          4.45,
+          2.66,
+          0.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 12.982480502585016,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.45,
+          0,
+          0.4
+        ],
+        "members": [
+          "g04",
+          "g05"
+        ]
+      },
+      {
+        "itemId": "g01",
+        "slot": 5,
+        "fixtureType": "SPOT",
+        "position": [
+          0.8500000000000001,
+          2.66,
+          0.4
+        ],
+        "color": "#fff2d6",
+        "intensity": 6.491240251292506,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.8500000000000001,
+          0,
+          0.4
+        ],
+        "members": [
+          "g01",
+          "g00"
+        ]
+      }
+    ],
+    "lit": [
+      "g00",
+      "g01",
+      "g02",
+      "g03",
+      "g04",
+      "g05",
+      "g06",
+      "g07",
+      "g08",
+      "g09",
+      "g10",
+      "g11",
+      "g12",
+      "g13",
+      "g14",
+      "g15",
+      "g16",
+      "g17"
+    ]
+  },
+  "over-budget-far-groups/desktop": {
+    "lights": [
+      {
+        "itemId": "f2",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          1.3,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.3,
+          0,
+          0.6
+        ]
+      },
+      {
+        "itemId": "f4",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          1.9000000000000001,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 7.636753236814714,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 1.0471975511965976,
+        "target": [
+          1.9000000000000001,
+          0,
+          0.6
+        ],
+        "members": [
+          "f4",
+          "f3"
+        ]
+      },
+      {
+        "itemId": "f5",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          5,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          5,
+          0,
+          4.5
+        ]
+      },
+      {
+        "itemId": "f1",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          0.7,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 11.455129855222072,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.7,
+          0,
+          0.6
+        ],
+        "members": [
+          "f1",
+          "f0"
+        ]
+      },
+      {
+        "itemId": "f6",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          5.6,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 7.636753236814714,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          5.6,
+          0,
+          4.5
+        ],
+        "members": [
+          "f6",
+          "f7"
+        ]
+      },
+      {
+        "itemId": "f8",
+        "slot": 5,
+        "fixtureType": "SPOT",
+        "position": [
+          6.2,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          6.2,
+          0,
+          4.5
+        ]
+      }
+    ],
+    "lit": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "f8"
+    ]
+  },
+  "over-budget-far-groups/touch": {
+    "lights": [
+      {
+        "itemId": "f2",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          1.3,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.3,
+          0,
+          0.6
+        ]
+      },
+      {
+        "itemId": "f4",
+        "slot": 1,
+        "fixtureType": "SPOT",
+        "position": [
+          1.9000000000000001,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 7.636753236814714,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          1.9000000000000001,
+          0,
+          0.6
+        ],
+        "members": [
+          "f4",
+          "f3"
+        ]
+      },
+      {
+        "itemId": "f5",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          5,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          5,
+          0,
+          4.5
+        ]
+      },
+      {
+        "itemId": "f1",
+        "slot": 3,
+        "fixtureType": "SPOT",
+        "position": [
+          0.7,
+          2.68,
+          0.6
+        ],
+        "color": "#fff2d6",
+        "intensity": 11.455129855222072,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          0.7,
+          0,
+          0.6
+        ],
+        "members": [
+          "f1",
+          "f0"
+        ]
+      },
+      {
+        "itemId": "f6",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          5.6,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 7.636753236814714,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          5.6,
+          0,
+          4.5
+        ],
+        "members": [
+          "f6",
+          "f7"
+        ]
+      },
+      {
+        "itemId": "f8",
+        "slot": 5,
+        "fixtureType": "SPOT",
+        "position": [
+          6.2,
+          2.68,
+          4.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          6.2,
+          0,
+          4.5
+        ]
+      }
+    ],
+    "lit": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "f8"
+    ]
+  },
+  "mixed-types/desktop": {
+    "lights": [
+      {
+        "itemId": "p1",
+        "slot": 0,
+        "fixtureType": "PENDANT",
+        "position": [
+          4,
+          1.95,
+          1
+        ],
+        "color": "#fff2d6",
+        "intensity": 4.800000000000001,
+        "distance": 8,
+        "decay": 2,
+        "castShadow": true
+      },
+      {
+        "itemId": "c1",
+        "slot": 1,
+        "fixtureType": "CHANDELIER",
+        "position": [
+          2,
+          1.94,
+          1.5
+        ],
+        "color": "#ffa757",
+        "intensity": 7.199999999999999,
+        "distance": 10,
+        "decay": 2,
+        "castShadow": true
+      },
+      {
+        "itemId": "s2",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          2.2,
+          2.66,
+          3.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 2.16,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          2.2,
+          0,
+          3.5
+        ]
+      },
+      {
+        "itemId": "pa",
+        "slot": 3,
+        "fixtureType": "PANEL",
+        "position": [
+          4.5,
+          2.64,
+          2
+        ],
+        "color": "#fff2d6",
+        "intensity": 4.800000000000001,
+        "distance": 7,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.5,
+          0,
+          2
+        ],
+        "penumbra": 0.6,
+        "area": {
+          "width": 0.6,
+          "height": 0.6,
+          "rotationY": 0,
+          "facing": "down"
+        }
+      },
+      {
+        "itemId": "s1",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          1.5,
+          2.66,
+          1.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.5,
+          0,
+          1.5
+        ]
+      },
+      {
+        "itemId": "li",
+        "slot": 5,
+        "fixtureType": "LINEAR",
+        "position": [
+          2.6285989732906447,
+          2.64,
+          4.254089113027766
+        ],
+        "color": "#fff2d6",
+        "intensity": 1.44,
+        "distance": 5,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6285989732906447,
+          0,
+          4.254089113027766
+        ],
+        "penumbra": 0.6,
+        "area": {
+          "width": 0.9,
+          "height": 0.05,
+          "rotationY": 0.6,
+          "facing": "down"
+        }
+      }
+    ],
+    "lit": [
+      "c1",
+      "li",
+      "p1",
+      "pa",
+      "s1",
+      "s2"
+    ]
+  },
+  "mixed-types/touch": {
+    "lights": [
+      {
+        "itemId": "p1",
+        "slot": 0,
+        "fixtureType": "PENDANT",
+        "position": [
+          4,
+          1.95,
+          1
+        ],
+        "color": "#fff2d6",
+        "intensity": 4.800000000000001,
+        "distance": 8,
+        "decay": 2,
+        "castShadow": true
+      },
+      {
+        "itemId": "c1",
+        "slot": 1,
+        "fixtureType": "CHANDELIER",
+        "position": [
+          2,
+          1.94,
+          1.5
+        ],
+        "color": "#ffa757",
+        "intensity": 7.199999999999999,
+        "distance": 10,
+        "decay": 2,
+        "castShadow": false
+      },
+      {
+        "itemId": "s2",
+        "slot": 2,
+        "fixtureType": "SPOT",
+        "position": [
+          2.2,
+          2.66,
+          3.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 2.16,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          2.2,
+          0,
+          3.5
+        ]
+      },
+      {
+        "itemId": "pa",
+        "slot": 3,
+        "fixtureType": "PANEL",
+        "position": [
+          4.5,
+          2.64,
+          2
+        ],
+        "color": "#fff2d6",
+        "intensity": 4.800000000000001,
+        "distance": 7,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          4.5,
+          0,
+          2
+        ],
+        "penumbra": 0.6,
+        "area": {
+          "width": 0.6,
+          "height": 0.6,
+          "rotationY": 0,
+          "facing": "down"
+        }
+      },
+      {
+        "itemId": "s1",
+        "slot": 4,
+        "fixtureType": "SPOT",
+        "position": [
+          1.5,
+          2.66,
+          1.5
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 0.8726646259971648,
+        "target": [
+          1.5,
+          0,
+          1.5
+        ]
+      },
+      {
+        "itemId": "li",
+        "slot": 5,
+        "fixtureType": "LINEAR",
+        "position": [
+          2.6285989732906447,
+          2.64,
+          4.254089113027766
+        ],
+        "color": "#fff2d6",
+        "intensity": 1.44,
+        "distance": 5,
+        "decay": 2,
+        "castShadow": false,
+        "angle": 1.0471975511965976,
+        "target": [
+          2.6285989732906447,
+          0,
+          4.254089113027766
+        ],
+        "penumbra": 0.6,
+        "area": {
+          "width": 0.9,
+          "height": 0.05,
+          "rotationY": 0.6,
+          "facing": "down"
+        }
+      }
+    ],
+    "lit": [
+      "c1",
+      "li",
+      "p1",
+      "pa",
+      "s1",
+      "s2"
+    ]
+  },
+  "default-spots-switch-off/desktop": {
+    "lights": [
+      {
+        "itemId": "x0",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          3,
+          2.68,
+          1
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          3,
+          0,
+          1
+        ]
+      }
+    ],
+    "lit": [
+      "x0"
+    ]
+  },
+  "default-spots-switch-off/touch": {
+    "lights": [
+      {
+        "itemId": "x0",
+        "slot": 0,
+        "fixtureType": "SPOT",
+        "position": [
+          3,
+          2.68,
+          1
+        ],
+        "color": "#fff2d6",
+        "intensity": 5.4,
+        "distance": 6,
+        "decay": 2,
+        "castShadow": true,
+        "angle": 0.8726646259971648,
+        "target": [
+          3,
+          0,
+          1
+        ]
+      }
+    ],
+    "lit": [
+      "x0"
+    ]
+  }
+}
