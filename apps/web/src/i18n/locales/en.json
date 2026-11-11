@@ -2622,6 +2622,11 @@
         "rules": "Rules",
         "maxModules": "Max modules (1–8)",
         "openEnd": "Open end",
+        "openEndOptions": {
+          "WARN": "Warn",
+          "BLOCK": "Block",
+          "ALLOW": "Allow (armless series)"
+        },
         "history": "Revision history",
         "noRevisions": "No revisions yet.",
         "revisionUnavailable": "This revision could not be read.",

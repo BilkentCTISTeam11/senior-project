@@ -2621,6 +2621,11 @@
         "rules": "Kurallar",
         "maxModules": "En çok modül (1–8)",
         "openEnd": "Açık uç",
+        "openEndOptions": {
+          "WARN": "Uyar",
+          "BLOCK": "Engelle",
+          "ALLOW": "Uyarma (kolsuz seri)"
+        },
         "history": "Revizyon geçmişi",
         "noRevisions": "Henüz revizyon yok.",
         "revisionUnavailable": "Bu revizyon okunamadı.",

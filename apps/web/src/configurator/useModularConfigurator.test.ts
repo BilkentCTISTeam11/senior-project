@@ -86,6 +86,19 @@ describe('finishes', () => {
     expect(effectiveFinish(draft, corner)).not.toBe('linen');
   });
 
+  it('MOD-7 7a-2: a module that exists in one finish only is recoloured silently (no "N modülde yok")', () => {
+    // Elvas-like: the corner is mapped in Dove alone, so it can never follow Linen.
+    const single = view();
+    const elvasLike = buildConfiguratorData({ ...single, mapping: single.mapping.filter((r) => r.moduleKey !== 'corner' || r.finishKey === 'dove') })!;
+    const store = createModularConfiguratorStore(elvasLike, {}, counterIds());
+    store.getState().requestPreset('l-right');
+    store.getState().setGroupFinish('linen');
+    const { draft, notice } = store.getState();
+    expect(draft.finishKey).toBe('linen');
+    expect(notice).toBeNull();
+    expect(effectiveFinish(draft, draft.modules.find((m) => m.moduleKey === 'corner')!)).toBe('dove');
+  });
+
   it('a full group finish clears overrides; a module override and "same as group" round-trip', () => {
     const store = create();
     const chair = idOf(store, 'armless-chair');
