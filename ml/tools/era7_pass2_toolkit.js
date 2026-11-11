@@ -5,7 +5,10 @@
   const meta = k => manifest.frames.find(f => f.id === k);
   const overlay = () => { let el = document.getElementById('__ov'); if (!el) { el = document.createElement('canvas'); el.id = '__ov'; el.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#000;'; document.body.append(el); } return el; };
   const flags = []; let view = null;
-  const viewed = new Set(); const COMPLEX = 25;
+  const viewed = new Set(); const COMPLEX = 25; const detailed = new Set();
+  const SK = 'e7p2_' + location.port;
+  try { const p = JSON.parse(sessionStorage.getItem(SK) || '{}'); (p.v || []).forEach(x => viewed.add(x)); (p.d || []).forEach(x => detailed.add(x)); } catch (e) {}
+  const save = () => { try { sessionStorage.setItem(SK, JSON.stringify({ v: [...viewed], d: [...detailed] })); } catch (e) {} };
 
   // One frame, as large as the window allows. A portrait frame is shown as two halves side by side (top half left,
   // bottom half right, 12 px overlap) so details are about 1.5x larger. Magenta = new-class boxes (label + number),
@@ -34,6 +37,7 @@
     g.fillStyle = '#fff'; g.font = 'bold 12px system-ui'; g.fillText('#' + i + '/' + manifest.keyframes.length + ' port ' + location.port, 4, c.height - 4);
     view = { i, k, parts, w: m.width, h: m.height };
     if (!region) viewed.add(i);
+    save();
     const nb = f.boxes.filter(b => !b.ignore).length;
     return { complex: nb >= COMPLEX, nonIgnoreBoxes: nb, frame: i, imageSize: [m.width, m.height], parts: parts.length, boxes: f.boxes.filter(b => !b.ignore).map((b, j) => f.boxes.indexOf(b) + ':' + b.class + (b.instance_id ? '(' + b.instance_id + ')' : '')) };
   }
@@ -46,12 +50,11 @@
 
   // Complex frame (complexFrame true / many boxes / cluttered): view it in 3 horizontal bands, each enlarged about 1.8x.
   // Call bands(i, 0), bands(i, 1), bands(i, 2), one screenshot each. A frame counts as fully viewed only after its bands.
-  const detailed = new Set();
   async function bands(i, n) {
     const m = meta(manifest.keyframes[i]); const horizontal = m.width >= m.height; const t = horizontal ? m.width : m.height, a = horizontal ? m.height : m.width;
     const lo = Math.max(0, n * t / 3 - 20), hi = Math.min(t, (n + 1) * t / 3 + 20);
     const r = horizontal ? [lo, 0, hi, a] : [0, lo, a, hi];
-    const out = await frameView(i, r); detailed.add(i + ':' + n); return out;
+    const out = await frameView(i, r); detailed.add(i + ':' + n); save(); return out;
   }
   // Certify gate: every frame viewed, and every complex frame viewed in all 3 bands.
   function assertAllViewed() {
@@ -60,7 +63,6 @@
     if (missing.length || needBands.length) throw new Error('not all frames viewed: missing frames ' + JSON.stringify(missing) + ' missing bands ' + JSON.stringify(needBands.slice(0, 30)));
     return { frames: manifest.keyframes.length, viewed: viewed.size, complexFrames: manifest.keyframes.filter(k => state.frames[k].boxes.filter(b => !b.ignore).length >= COMPLEX).length };
   }
-  try { const prev = JSON.parse(sessionStorage.getItem('e7viewed_' + location.port) || '[]'); } catch (e) {}
 
   // Object consistency check: objects whose class is a split child (vase, side_table, nightstand, sideboard, desk, office_chair...)
   // and have 2 or more boxes. One sheet per object shows up to 12 of its boxes spread across frames: they must all be ONE physical object.
