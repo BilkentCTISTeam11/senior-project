@@ -148,3 +148,6 @@ Target: 85% direct-use.
 Adjusted baseline: denominator 23 scenes; direct-use 9/23 = 39%; small-fix 6; unusable 8 (+ a-small-bedroom). Target 85%:
 at least 20 of 23 direct-use. Scenes in the denominator that are currently unusable: a-owner, a-wide, a-capture-1, a-balcony,
 b-owner, b-wide, b-partly-furnished, a-small-bedroom.
+3. (2026-11-12) A partial layout plus a clear 'does not fit' message for the unplaced item counts as SUCCESS (`b-cannot-fit`: 1 of 2
+   placed, NO_FIT reason). Conditions as in rule 1: the geometric argument shows the rest truly cannot fit, every unplaced item has a
+   reason code and the user sees the message, whatever is placed passes the validators.
