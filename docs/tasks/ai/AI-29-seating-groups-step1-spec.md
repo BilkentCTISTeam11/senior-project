@@ -67,3 +67,23 @@ calls, no server restarts, do not commit. Never touch the uncommitted dictation/
 6. 'Does not fit' claims (web / step 3, not this step): count only when a cheap geometric argument shows the inventory cannot fit
    (total footprint + clearances > free area); NO_FIT where a feasible layout is known = failure; every unplaced item needs a
    reason code and the user must see a clear message; a-cannot-fit must explain instead of BASELINE_BLOCKED.
+
+## Amendment B (2026-11-12, owner decision: 'it depends on the room; how would an interior designer place these products in this room?')
+This REPLACES amendment 2 (golden top-3 gate) and splits step 1 in two dispatches. This dispatch (1b) is the generator only;
+wiring, the flag, DTO/tool intent and the bench arms (original scope items 2, 4, 5 and amendments 3-5) come in 1c after the owner
+has reviewed the sketch sheet.
+- No fixed compactness. The candidate family must cover compact AND wide placements: seat-to-table gap 0.35-1.2 m, seats tight to
+  the table or near the walls (>= 0.1 m air gap), group centred on the focal axis or shifted toward the door/window side, plus
+  U, U-open, L, facing, single. The guideline cost decides per room; nothing is hard-coded to 'compact' or 'wide'.
+- Room-dependent cost terms (rulebook 2.4, 2.6, 2.7, 3.1): distance between facing seats ideal 2.1-3.0 m, soft to about 3.6 m,
+  large penalty beyond; group width relative to the free width (avoid dead floor, never stretch one group past the conversation
+  distance: when the free width is far larger, report reason NEEDS_SECOND_ZONE instead of stretching); TV distance and angle band
+  by TV diagonal; coffee gap ideal 0.35-0.5 m, soft up to 0.9 m when facing seats are > 3 m apart; rug covers the front legs of
+  facing seats; path >= 0.9 m (0.6 hard); door swing clear; symmetry/balance about the focal axis; float-vs-against-wall rule;
+  movement cost (keep the current TV wall unless no feasible candidate).
+- Replace the golden top-3 gate by: the feasible owner variant of a-owner (wing chair 0.7 m off the window wall) must be inside
+  the candidate family (every item within 0.3 m / 15 deg); report its rank and cost breakdown, no rank requirement.
+- Fix the currently failing generator test (entrance-path blocking). Generator test file must stay < 5 s.
+- Deliverable: sketch sheet `out/sketch/seating.html` with, for each of a-owner, a-wide, a-narrow, a-balcony, a-partly-furnished,
+  a-capture-1: top 3 candidates with per-term cost breakdown, fallback/NEEDS_SECOND_ZONE reasons, and for a-owner the owner
+  variant drawn next to them. No wiring, no flag, no API/DTO change, no bench arms in this dispatch.
