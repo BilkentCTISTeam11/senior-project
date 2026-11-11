@@ -47,3 +47,19 @@ Owner footage may show family members. Frames stay on the GPU box under the exis
 ## 5. Next step
 
 Owner records the footage and tells the detector window. Until then the era7 85-class trial cannot include TV-on hard cases.
+
+## 6. Public-data expansion for ALL classes (plan, recorded 2026-11-11)
+
+Source: owner request relayed by the M9 window (not yet confirmed to this window in chat). The detector window is the labelling window. Nothing below has been started; it is a plan, and no numbers exist yet.
+
+Goal: raise the dataset and the score above the current 0.451 for every class (65 + era7 additions), not only TV.
+
+Rules:
+
+1. **Licence-clean only.** Add or verify an explicit per-image licence filter: Open Images `license` field, LVIS/COCO per-image Flickr licences; reject unknown, NC and ND. Write the decision per image into `ATTRIBUTION.csv`. No web scraping. Status today: the export records licence, author and URL per image but no code path was found that rejects images by licence, so the filter is new work.
+2. **COCO/LVIS switch.** COCO/LVIS image rights are an open legal item (lawyer pack, M9-1g CLEARED gate). Build the mix with and without COCO/LVIS-derived images so the owner can decide later.
+3. **Product-matched evaluation.** Report per-class AP on the owner-home held-out folds (the test homes) and on the public val set separately. A public-domain gain can be a domain gap.
+4. **Coverage report first.** For every class: boxes in current data versus public candidates after the licence filter. Prioritise by owner-visible importance times gap: television/tv_unit, radiator/heater, skirting_board, ceiling lights, cushion vs rug, air_conditioner vs range_hood, then the rest.
+5. **Pseudo-labels with review.** OWLv2 / Grounding DINO (Apache-2.0) suggest boxes, a human reviews every box, as in era7; extend from the 20 new classes to old classes with few boxes.
+
+Order of work: (a) licence filter plus coverage report (counts only, no training), (b) owner decision on the COCO/LVIS switch and priorities, (c) pseudo-label review rounds per priority class, (d) retrain and per-class AP on both sets. The era7 pass-2 completion, re-export and retrain come first; this runs after, using the same review gateway.
