@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import data, folds, public_meta
+from .fuse_teachers import iou
 from .privacy import offline, pipeline_lock
 
 CLASSES_PATH = Path(__file__).with_name('classes.json')
@@ -528,6 +529,76 @@ def clamp(bounds, width, height):
     return result if result[2] > result[0] and result[3] > result[1] else None
 
 
+class InvalidPass2Doubts(ValueError):
+    """The pass2_doubts sidecar is malformed or names an unknown code, frame or class."""
+
+
+DOUBT_POSITIVE_IOU = 0.3
+
+
+def load_pass2_doubts(private, path, classes, known_codes):
+    """Strictly parse the sidecar: {code: [{frame_id, bbox, classes}]}; returns (doubts, sha256)."""
+    raw = private.path(path).read_bytes()
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise InvalidPass2Doubts('InvalidPass2Doubts') from None
+    if not isinstance(value, dict):
+        raise InvalidPass2Doubts('InvalidPass2Doubts')
+    result = {}
+    for code, entries in value.items():
+        if code not in known_codes:
+            raise InvalidPass2Doubts('UnknownDoubtCode')
+        if not isinstance(entries, list):
+            raise InvalidPass2Doubts('InvalidPass2Doubts')
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) != {'frame_id', 'bbox', 'classes'}:
+                raise InvalidPass2Doubts('InvalidPass2Doubts')
+            bbox, names = entry['bbox'], entry['classes']
+            if (not isinstance(entry['frame_id'], str) or not isinstance(bbox, list) or len(bbox) != 4
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in bbox)
+                    or bbox[2] <= bbox[0] or bbox[3] <= bbox[1]):
+                raise InvalidPass2Doubts('InvalidDoubtBounds')
+            if not isinstance(names, list) or not names or any(not isinstance(n, str) for n in names):
+                raise InvalidPass2Doubts('InvalidDoubtClasses')
+            if not set(names) <= set(classes):
+                raise InvalidPass2Doubts('UnknownDoubtClass')
+        # Identical (frame, bbox, class) triples collapse; classes are sorted for determinism.
+        merged = {}
+        for entry in entries:
+            merged.setdefault((entry['frame_id'], tuple(entry['bbox'])), set()).update(entry['classes'])
+        result[code] = [dict(frame_id=frame, bbox=list(bbox), classes=sorted(names))
+                        for (frame, bbox), names in merged.items()]
+    return result, hashlib.sha256(raw).hexdigest()
+
+
+def apply_pass2_doubts(image, annotations, entries, classes):
+    """Add ignore regions for doubted classes unless that class is already positive there.
+
+    Regions are class-specific for the classification loss but, as with the existing stale-parent
+    regions, objectness/background negatives are dropped for all classes inside the region
+    (head.py any_ignore); foreground cells always win.
+    """
+    applied = skipped = outside = 0
+    for entry in entries:
+        bounds = clamp(entry['bbox'], image['width'], image['height'])
+        if not bounds:
+            outside += len(entry['classes'])
+            continue
+        for name in entry['classes']:
+            category = classes[name]
+            if any(a['category_id'] == category and iou(
+                    bounds, [a['bbox'][0], a['bbox'][1], a['bbox'][0] + a['bbox'][2], a['bbox'][1] + a['bbox'][3]]
+                    ) >= DOUBT_POSITIVE_IOU for a in annotations):
+                skipped += 1
+                continue
+            image['ignore_regions'].append(dict(bbox=bounds, category_id=category))
+            applied += 1
+    if applied:
+        image['ignore_regions'].sort(key=lambda r: (r['bbox'], r['category_id'] or 0))
+    return applied, skipped, outside
+
+
 def explicit_scope_enabled():
     """Frame-level certification applies once the served latest era has the 65-class set."""
     era = CLASS_ERAS[-1]
@@ -571,6 +642,12 @@ def snapshot_owner(private, config, test=False, fold=None):
     if not all(re.fullmatch(r'M\d{2,3}', c) for c in val_codes):
         raise ValueError('StoreValidationCodesRequired')
     records, snapshots, metadata = [], {}, {}
+    doubts = doubts_sha = None
+    if config.get('pass2_doubts'):
+        if test:
+            raise InvalidPass2Doubts('DoubtsNotAllowedForTest')
+        doubts, doubts_sha = load_pass2_doubts(
+            private, config['pass2_doubts'], classes, {m['code'] for m in data.all_meta(private)})
     for meta in data.all_meta(private):
         code, role = meta['code'], meta['role']
         if requested != 'all-finished' and code not in requested:
@@ -627,9 +704,19 @@ def snapshot_owner(private, config, test=False, fold=None):
             'val' if test or role == 'calibration' or code in val_codes else 'train')
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
         stale_frames = rescoped_frames = 0
+        doubt_frames = {}
+        doubt_stats = dict(sha256=doubts_sha, applied=0, skipped_positive=0, skipped_outside=0,
+                         skipped_unreviewed=0)
+        if doubts is not None:
+            if not {e['frame_id'] for e in doubts.get(code, [])} <= set(labels['frames']):
+                raise InvalidPass2Doubts('UnknownDoubtFrame')
+            for entry in doubts.get(code, []):
+                doubt_frames.setdefault(entry['frame_id'], []).append(entry)
+            decision['pass2_doubts'] = doubt_stats
         for frame_id, frame in labels['frames'].items():
             explicit = explicit_scope(frame, all_classes) if era6 else None
             if frame['reviewed'] is not True:
+                doubt_stats['skipped_unreviewed'] += sum(len(e['classes']) for e in doubt_frames.get(frame_id, []))
                 continue
             stale = False
             if split_era:
@@ -686,6 +773,11 @@ def snapshot_owner(private, config, test=False, fold=None):
                 annotations.append(dict(category_id=category, bbox=[x1, y1, x2-x1, y2-y1],
                                         area=(x2-x1)*(y2-y1), iscrowd=0, origin=box['origin'],
                                         background=instance.startswith('arka_'), instance_id=instance))
+            if frame_id in doubt_frames:
+                applied, skipped, outside = apply_pass2_doubts(image, annotations, doubt_frames[frame_id], classes)
+                doubt_stats['applied'] += applied
+                doubt_stats['skipped_positive'] += skipped
+                doubt_stats['skipped_outside'] += outside
             records.append(dict(key=(code, frame_id), split=split, image=image, annotations=annotations,
                                 video_sha256=fm['video_sha256']))
         if split_era:

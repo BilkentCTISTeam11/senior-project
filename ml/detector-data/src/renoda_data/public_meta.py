@@ -85,7 +85,8 @@ def load_export_config(path):
         config = yaml.safe_load(Path(path).expanduser().read_text())
         if not isinstance(config, dict):
             raise ValueError
-        if set(config) - {'classes', 'owner', 'public', 'exclude_origins', 'min_box_px', 'strict_scope'}:
+        if set(config) - {'classes', 'owner', 'public', 'exclude_origins', 'min_box_px', 'strict_scope',
+                              'pass2_doubts'}:
             raise ValueError
         classes = config['classes']
         known = _json(Path(__file__).with_name('classes.json'))['classes']
@@ -135,6 +136,9 @@ def load_export_config(path):
             raise ValueError
         config.setdefault('strict_scope', False)
         if type(config['strict_scope']) is not bool:
+            raise ValueError
+        if 'pass2_doubts' in config and (not isinstance(config['pass2_doubts'], str)
+                                         or not config['pass2_doubts']):
             raise ValueError
         config.setdefault('min_box_px', 4)
         if (type(config['min_box_px']) not in (int, float) or
