@@ -88,3 +88,9 @@ classes against the current 61-label model) are never visited, and nothing in JS
 - **catalog-v2 (2026-11-10, owner decision relayed):** kitchen.* and small decor (sculpture, candle) get slugs for M9
   suggestions only; editor replace stays off for them. kitchen.bar_counter → tezgah for matching. CV2-22 ships in two
   waves (W0a room types + code, W0b categories); remap after W0b.
+- **CV2-22 W0b is live on main (355f69a7ea4c, 2026-11-11):** 28 categories, 20 placement rules; bedding leaves under
+  dekorasyon (yastik, yorgan-nevresim, yatak-ortusu, battaniye), bilgisayar-yazici +FLOOR, lavabo +WALL. The class map
+  remap to the CV2-22 keys (decor.box, decor.waste_bin, appliances.vacuum, appliances.robot_vacuum, security.camera,
+  security.smoke_detector, kitchen.base_cabinet) needs main merged into the M9 branch first (`merge/m9-main` plan);
+  planned after the scan round. Open: whether detector `cushion` should target `kirlent` or the new `yastik` leaf —
+  ask catalog-v2 when the remap is done.
