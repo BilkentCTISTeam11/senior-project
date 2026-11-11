@@ -66,3 +66,17 @@ Counts and class names only. No pixels, paths or tokens. Evidence for `DETECTOR-
 - 144 suggestions: 110 duplicated an existing box and were dropped, 34 had no overlap. Of those, 12 boxes (1 object, a tall vase with branches) were accepted. Planters, a vent grille, a sofa tray, shadows and blurry blobs were rejected.
 - The M01 frame whose scope I had cleared was recertified with the rest. Final server state: 59 frames reviewed, 59 with the 85-class scope, 0 suggestions, `finished=true`, revision 3305.
 - **The 85-class scope for M01 rests on object-level review plus triage, not on a full per-frame look.** Teacher recall on unlabelled new-class objects is unmeasured and will be sampled.
+
+## 2026-11-11: all 60 videos reviewed (per-object split review plus suggestion triage)
+
+- **Process.** M01 and M02 by the orchestrator; M03–M60 by 6 Sonnet agents, one video at a time, each on its own gateway port (9000+N). M02 pilot: agent and orchestrator agreed on 15 of 17 objects, the 2 differences were conservative keeps. Each video was audited server-side (counts only) before and after `certifyAndFinish`.
+- **Final audit (`ml/tools/era7_audit.py`, all 60 homes).**
+  - 60 of 60 `finished=true`; 4,090 of 4,090 frames carry the 85-class scope; 0 suggestions pending.
+  - 0 deleted boxes, 0 class changes outside the allowed pairs, 0 box/object class mismatches. Accepted-box count rose from 42,388 to 42,764.
+- **Relabelled boxes by pair.** decoration→vase 1,530; cabinet→sideboard 717; table→side_table 542; cabinet→nightstand 389; table→desk 96; chair→office_chair 91; table→nightstand 59.
+- **New boxes accepted from suggestions.** vase 144; side_table 64; socket_switch 63; nightstand 62; sideboard 17; office_chair 9; printer 7; window 7; desk 2; worktop 1.
+- **Known limits.**
+  - The 85-class scope rests on object-level review plus suggestion triage, not on a full per-frame look. Teacher recall for unlabelled new-class objects is only sampled.
+  - In M39–M46 the agent dropped speaker, worktop, desk, office_chair, monitor, faucet, window and filing_cabinet suggestions without viewing them. M47–M50 agent viewed every class.
+  - Object identity for kept suggestions is approximate (boxes of one class in one video were often grouped into one object). Red vase in M55 and M59 has two object ids.
+  - Uncertain objects stayed in the parent class by rule, so splits are biased toward missing rather than inventing.
