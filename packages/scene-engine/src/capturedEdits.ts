@@ -22,7 +22,7 @@ export function capturedEditFor(scene: SceneDocument, id: string): CapturedEdit 
 
 /** O(n+m); unchanged objects retain their references. Translation uses the world frame. */
 export function effectiveCapturedObjects(
-  room: RoomDocument,
+  room: Pick<RoomDocument, 'capturedObjects'>,
   scene: Pick<SceneDocument, 'capturedEdits' | 'items'>,
 ): CapturedObject[] {
   if (!scene.capturedEdits?.length) return room.capturedObjects;

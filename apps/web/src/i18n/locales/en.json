@@ -92,7 +92,7 @@
     "SCENE_ITEM_LIMIT": "A design can hold at most 400 items.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
-    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
     "CAPTURED_NOT_FOUND": "This scanned item could not be found."
   },
   "planNames": {
@@ -1120,6 +1120,7 @@
         "user_warn": "User warned",
         "user_suspend": "User suspended",
         "user_unsuspend": "Suspension lifted",
+        "user_features": "Features changed",
         "message_report_view": "Message report viewed",
         "message_report_no_violation": "Message report: no violation",
         "message_report_warn": "Message report: warning",
@@ -3303,6 +3304,10 @@
     "defaultSpotsCount_one": "{{count}} ceiling spot",
     "defaultSpotsCount_other": "{{count}} ceiling spots",
     "defaultSpotsOnOff": "Switch default spots on/off",
+    "capturedLights": "Scanned lights",
+    "capturedLightsCount_one": "{{count}} scanned light",
+    "capturedLightsCount_other": "{{count}} scanned lights",
+    "capturedLightsOnOff": "Switch scanned lights on/off",
     "defaultSpotsRemove": "Remove default spots",
     "defaultSpotsAdded_one": "{{count}} ceiling spot added",
     "defaultSpotsAdded_other": "{{count}} ceiling spots added",
@@ -3852,6 +3857,8 @@
       "ITEM_OVERLAP_WALL_FLOOR": "“{{a}}” runs into “{{b}}”; mount it higher or move the furniture.",
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
+      "CAPTURED_PAIR_OVERLAP": "Two scanned boxes overlap: {{nameEnA}} and {{nameEnB}}. One of them may be wrong.",
+      "CAPTURED_PAIR_DUPLICATE": "{{nameEnA}} and {{nameEnB}} sit in the same place in the scan. One may be a duplicate.",
       "WALL_PENETRATION": "This item goes through the wall.",
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
@@ -3944,6 +3951,22 @@
       "DOOR_POCKET_RUN_ITEM": "This item hangs where the pocket door slides into the wall; nothing can be fixed to that wall. Move the item."
     },
     "addLightingProduct": "Add lighting product",
+    "pending": {
+      "title": "To place",
+      "place": "Place",
+      "placeLabel": "Place {{name}}",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}} from the list",
+      "unknown": "Product",
+      "unavailable": "This product is no longer available.",
+      "failed": "Could not place it. Try again.",
+      "needHost": "Add a table or shelf first",
+      "count_one": "{{count}} product is waiting for a spot",
+      "count_other": "{{count}} products are waiting for a spot",
+      "skipped_one": "{{count}} product could not be added (no 3D model, unavailable or plan limit).",
+      "skipped_other": "{{count}} products could not be added (no 3D model, unavailable or plan limit).",
+      "dismissSkipped": "Dismiss"
+    },
     "surface": {
       "hoverHost": "Choose a highlighted surface",
       "noHost": "No supporting surface — add a table, nightstand or cabinet first",
@@ -4773,7 +4796,20 @@
     "passwordIncorrect": "Current password is incorrect.",
     "passwordUnchanged": "Choose a different password.",
     "deleteAccount": "Delete account",
-    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+    "delete": {
+      "title": "Delete account",
+      "intro": "If you delete your account, your rooms, designs, object photos linked to your rooms and generated 3D models, favourites and share links are deleted. Your account closes immediately and all your sessions end; the remaining records are erased for good within 30 days. This cannot be undone.",
+      "evidenceNote": "For legal obligations only a consent record that cannot be linked to you is kept; it contains no e-mail, name or other personal data.",
+      "password": "Enter your password to confirm",
+      "confirm": "I understand that my account and data will be deleted permanently.",
+      "submit": "Delete my account",
+      "cancel": "Cancel",
+      "wrongPassword": "The password is incorrect.",
+      "unsupported": "This account type cannot be deleted here. Contact support.",
+      "doneTitle": "Your account was deleted",
+      "doneBody": "You were signed out. Your data will be erased for good within 30 days. You can open a new account with the same e-mail address if you wish.",
+      "toHome": "Back to home"
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -6921,6 +6957,19 @@
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
       "compose-unavailable": "This layout cannot be carried to a room."
+    }
+  },
+  "legal": {
+    "privacy": {
+      "draftBanner": "Draft — awaiting lawyer approval",
+      "version": "Version {{version}}",
+      "effective": "Effective: {{date}}",
+      "effectivePending": "Effective: [EFFECTIVE DATE]",
+      "versions": "Versions",
+      "onlyTurkish": "This text is currently published in Turkish only.",
+      "notFoundTitle": "This version was not found",
+      "notFoundBody": "The privacy notice version you asked for does not exist.",
+      "currentLink": "Open the current privacy notice"
     }
   }
 }

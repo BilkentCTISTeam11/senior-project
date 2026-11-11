@@ -93,6 +93,7 @@ export * from './placementSnap';
 export * from './placementAlign';
 export * from './ceilingSurface';
 
+export * from './capturedPairs';
 export * from './layout';
 export * from './openingCasters';
 
@@ -112,4 +113,5 @@ export * from './openingsBelowRaisedFloor';
 export * from './roomStairwell';
 export * from './roomStairView';
 export * from './stairSeed';
+export * from './kitchenFromScan';
 export * from './cookies';

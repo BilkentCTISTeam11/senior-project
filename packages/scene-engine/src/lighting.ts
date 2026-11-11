@@ -1,6 +1,13 @@
-import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import {
+  type AnchorType,
+  type CapturedObject,
+  type RoomDocument,
+  type SceneDocument,
+  toCaptureKey,
+} from '@keyif/scene-schema';
 import type { CurtainLayerRole } from './curtainLayers';
 import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
+import { effectiveCapturedObjects } from './capturedEdits';
 import { fixtureOn, isDefaultSpot, lumenScale } from './defaultSpotProduct';
 import {
   effectiveLook,
@@ -341,7 +348,7 @@ export interface RoomBounds {
   radius: number;
 }
 
-export function roomBounds(room: RoomDocument): RoomBounds {
+export function roomBounds(room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'>): RoomBounds {
   const xs = room.floorPolygon.map((point) => point[0]);
   const zs = room.floorPolygon.map((point) => point[1]);
   const minX = Math.min(...xs);
@@ -364,6 +371,8 @@ export function roomBounds(room: RoomDocument): RoomBounds {
 
 export interface ResolvedFixtureLight {
   itemId: string;
+  /** M9-1c2-c: true on a light from a captured object (never casts a shadow, never in a shadow slot); absent on every item light. */
+  captured?: true;
   slot: number;
   fixtureType: FixtureType;
   position: [number, number, number];
@@ -412,6 +421,8 @@ interface LightDraft {
   penumbra?: number;
   members?: string[];
   area?: ResolvedFixtureLight['area'];
+  /** M9-1c2-c: the light comes from a captured object (`itemId` is `cap:<objectId>`). */
+  captured?: true;
   cookie?: 'oval' | 'wash';
   cookieWash?: ResolvedFixtureLight['cookieWash'];
   /** CV2-20: what the SPOT's stored fields say (merge key, optic); never part of the resolved output. */
@@ -435,12 +446,142 @@ const below = (position: readonly [number, number, number]): [number, number, nu
   position[2],
 ];
 
+/** M9-1c2-c: resolved-light / override-map id prefix of a light that comes from a captured object (`cap:<objectId>`). */
+export const CAPTURED_LIGHT_PREFIX = 'cap:';
+/** At most this many captured lights, nearest the room centre first. */
+export const MAX_CAPTURED_LIGHTS = 6;
+// (A hard cap only: the slots left after the shadow slots (4 on desktop, 5 on touch) are reached first.)
+/** A captured spot within this XZ distance of an enabled default spot is skipped (same light twice). */
+export const CAPTURED_SPOT_DEDUPE_XZ = 0.3;
+/** Tolerance (ARKit box noise) when comparing a scanned box top with the ceiling height. */
+const CAPTURED_CEILING_TOLERANCE = 0.15;
+
+/** Capture keys whose objects emit light, and the fixture profile each one uses. Never the RECESS_ENABLED path. */
+const CAPTURED_LIGHT_TYPES: Readonly<Record<string, FixtureType>> = {
+  'lighting.chandelier': 'CHANDELIER',
+  'lighting.pendant': 'PENDANT',
+  'lighting.spotlight': 'SPOT',
+  'lighting.wall_sconce': 'SCONCE',
+  'lighting.floor_lamp': 'FLOOR_LAMP',
+  'lighting.table_lamp': 'TABLE_LAMP',
+};
+
+export const capturedLightId = (objectId: string): string => `${CAPTURED_LIGHT_PREFIX}${objectId}`;
+
+/** The fixture type a captured object lights as, or undefined when it is not a light we emit from. */
+export function capturedLightType(object: Pick<CapturedObject, 'category' | 'rawCategory'>): FixtureType | undefined {
+  const key = toCaptureKey(object.category, undefined, object.rawCategory);
+  return CAPTURED_LIGHT_TYPES[key];
+}
+
+/**
+ * Whether a captured light shines now: the design-wide `capturedLightsOn` (absent = on) and the object's own override
+ * (`lighting.fixtures[]` entry keyed `cap:<objectId>`, absent = on). The default-spots switch never reads here.
+ */
+export function capturedFixtureOn(scene: Pick<SceneDocument, 'lighting'>, objectId: string): boolean {
+  if (scene.lighting.capturedLightsOn === false) return false;
+  const id = capturedLightId(objectId);
+  return scene.lighting.fixtures?.find((fixture) => fixture.itemId === id)?.on !== false;
+}
+
+/**
+ * Roomplan beam guard: a ceiling light is valid only when its top is at or below `ceilingHeight - drop`; never emit from inside a
+ * hanging wall (beam). TODO(M9-roomplan): this branch has no WALL `drop` data yet, so callers pass 0 and only the ceiling height
+ * is checked. When the field lands, pass `drop` only for a beam whose footprint contains the object (not the room's largest drop).
+ */
+export function capturedLightInsideBeam(room: Pick<RoomDocument, 'ceilingHeight'>, object: CapturedObject, drop = 0): boolean {
+  return object.position.y + object.height > room.ceilingHeight - drop + CAPTURED_CEILING_TOLERANCE;
+}
+
+type CapturedLightRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'capturedObjects'>;
+type CapturedLightScene = Pick<SceneDocument, 'items' | 'lighting' | 'capturedEdits'>;
+
+/**
+ * The captured lights that really emit (beam guard, de-dupe and the cap applied) and the fixture type each lights as: for the UI
+ * count (switches ignored, so the control stays visible when off) and the illuminance estimate (`respectSwitches`). `freeSlots` is
+ * the room left after the item lights and the shadow slots; omitted = the hard cap.
+ */
+export function emittingCapturedLights(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene },
+  options: { freeSlots?: number; respectSwitches?: boolean } = {},
+): { id: string; fixtureType: FixtureType }[] {
+  return capturedLightDrafts(
+    input,
+    roomBounds(input.room),
+    options.freeSlots ?? MAX_CAPTURED_LIGHTS,
+    options.respectSwitches !== true,
+  ).map((draft) => ({ id: draft.itemId, fixtureType: draft.fixtureType }));
+}
+
+/** `emittingCapturedLights` ids with the real free slots of a budget (items resolved without captured lights). */
+export function emittingCapturedLightIds(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+  budget: LightBudget;
+}): string[] {
+  const items = resolveFixtureLights({ ...input, capturedLights: false }).length;
+  const freeSlots = input.budget.interiorSlots - Math.max(items, input.budget.interiorShadows);
+  return emittingCapturedLights(input, { freeSlots }).map((light) => light.id);
+}
+
+function capturedLightDrafts(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene; defaults?: { color?: string; intensity?: number } },
+  bounds: RoomBounds,
+  freeSlots: number,
+  ignoreSwitches = false,
+): LightDraft[] {
+  const limit = Math.min(MAX_CAPTURED_LIGHTS, freeSlots);
+  if (limit <= 0 || (!ignoreSwitches && input.scene.lighting.capturedLightsOn === false)) return [];
+  const objects = effectiveCapturedObjects(input.room, input.scene);
+  if (!objects.length) return [];
+  const overrides = new Map(input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
+  // Enabled default spots are placed items (not captured): a scanned spot at the same place is the same light.
+  const defaultSpots = input.scene.items.filter((item) => isDefaultSpot(input.scene, item) && fixtureOn(input.scene, item));
+  const drafts: LightDraft[] = [];
+  for (const object of objects) {
+    const type = object.visible === false ? undefined : capturedLightType(object);
+    if (!type || (!ignoreSwitches && !capturedFixtureOn(input.scene, object.id))) continue;
+    if ((type === 'CHANDELIER' || type === 'PENDANT' || type === 'SPOT') && capturedLightInsideBeam(input.room, object)) continue;
+    const profile = FIXTURE_PROFILES[type];
+    const { x, y, z } = object.position;
+    // Chandelier / pendant emit from the box bottom centre (the measured box, not the ceiling anchor point). A spot emits from the
+    // box TOP (= the ceiling), unlike the item SPOT profile, which sits `offsetY` below its item's origin.
+    const position: [number, number, number] = [
+      x,
+      type === 'SPOT' ? y + object.height : y + object.height * profile.heightFactor + profile.offsetY,
+      z,
+    ];
+    if (type === 'SPOT' && defaultSpots.some((spot) => Math.hypot(spot.position.x - x, spot.position.z - z) <= CAPTURED_SPOT_DEDUPE_XZ))
+      continue;
+    const override = overrides.get(capturedLightId(object.id));
+    const draft: LightDraft = {
+      itemId: capturedLightId(object.id),
+      fixtureType: type,
+      position,
+      color: override?.colorTemp === undefined ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR) : kelvinToHex(override.colorTemp),
+      intensity: (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) * profile.gain * (override?.intensity ?? 1),
+      distance: profile.distance,
+      captured: true,
+    };
+    drafts.push(
+      type === 'SPOT'
+        ? { ...draft, angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)), target: below(position) }
+        : draft,
+    );
+  }
+  const d2 = (draft: LightDraft) => (draft.position[0] - bounds.cx) ** 2 + (draft.position[2] - bounds.cz) ** 2;
+  return drafts.sort((a, b) => d2(a) - d2(b) || a.itemId.localeCompare(b.itemId)).slice(0, limit);
+}
+
 export function resolveFixtureLights(input: {
   room: RoomDocument;
   scene: SceneDocument;
   fixtures: ReadonlyMap<string, FixtureDims>;
   defaults?: { color?: string; intensity?: number };
   budget: LightBudget;
+  /** M9-1c2-c: false leaves the lights of captured objects out (layout and default-spot simulations); default true. */
+  capturedLights?: boolean;
   /**
    * CV2-20 20b: resolve a stored OVAL / WASH into its cookie light (aim, cone, gain, `cookie`). Off (the default) keeps the 20a behaviour:
    * they draw as the bare spot. The editor turns it on once its renderer can draw cookies (`renderCapabilities.cookieOptics`).
@@ -618,8 +759,24 @@ export function resolveFixtureLights(input: {
     };
     return [half(-1), half(1)];
   });
-  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts;
-  return lights.slice(0, input.budget.interiorSlots).map((light, slot) => ({
+  const itemLights = (
+    drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts
+  ).slice(0, input.budget.interiorSlots);
+  // M9-1c2-c: captured lights sort after every item light and start at slot max(items, interiorShadows), so they never occupy a
+  // shadow slot (the shadow-caster set, hence the shader programs, is the same with captured lights on or off). `slot` is explicit;
+  // the array may therefore skip slot numbers, and consumers look a slot up by its `slot` field.
+  const capturedStart = Math.max(itemLights.length, input.budget.interiorShadows);
+  const lights = [
+    ...itemLights.map((light, slot) => ({ light, slot })),
+    ...(input.capturedLights === false
+      ? []
+      : capturedLightDrafts(input, bounds, Math.max(0, input.budget.interiorSlots - capturedStart))
+    ).map((light, n) => ({
+      light,
+      slot: capturedStart + n,
+    })),
+  ];
+  return lights.map(({ light, slot }) => ({
     itemId: light.itemId,
     slot,
     fixtureType: light.fixtureType,
@@ -628,11 +785,12 @@ export function resolveFixtureLights(input: {
     intensity: light.intensity,
     distance: light.distance,
     decay: POINT_DECAY,
-    castShadow: slot < input.budget.interiorShadows,
+    castShadow: light.captured !== true && slot < input.budget.interiorShadows,
     ...(light.angle !== undefined ? { angle: light.angle, target: light.target! } : {}),
     ...(light.penumbra !== undefined ? { penumbra: light.penumbra } : {}),
     ...(light.members ? { members: light.members } : {}),
     ...(light.area ? { area: light.area } : {}),
+    ...(light.captured ? { captured: true as const } : {}),
     ...(light.cookie ? { cookie: light.cookie } : {}),
     ...(light.cookieWash ? { cookieWash: light.cookieWash } : {}),
   }));

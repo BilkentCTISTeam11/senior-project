@@ -35,7 +35,7 @@ import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
-import { drawnAsArea, useResolvedLights } from './fixtureLights';
+import { drawnAsArea, lightAtSlot, useResolvedLights } from './fixtureLights';
 import { sceneCanWearCookie } from '../lightOptics';
 import { flagMaterialsForUpdate } from './flagMaterials';
 import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
@@ -157,7 +157,7 @@ function AreaLights({
   return (
     <>
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => {
-        const light = resolved[slot];
+        const light = lightAtSlot(resolved, slot);
         const area = light?.area;
         const size = area ? area.width * area.height : 0;
         return (

@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
+import { PrivacyPage } from './pages/legal/PrivacyPage';
 import { InvitePage } from './pages/InvitePage';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
@@ -61,6 +62,7 @@ import { VendorPage } from './pages/VendorPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
+import { AccountDeletedPage, DeleteAccountPage } from './pages/auth/DeleteAccountPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -102,6 +104,9 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  */
 export const router = createBrowserRouter([
   { path: '/share/:token', Component: SharePage },
+  // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
+  { path: '/privacy', Component: PrivacyPage },
+  { path: '/privacy/v/:version', Component: PrivacyPage },
   {
     path: '/embed/product/:slug',
     lazy: async () => ({
@@ -226,6 +231,15 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: 'settings/delete-account',
+        element: (
+          <RequireAuth feature="profile">
+            <DeleteAccountPage />
+          </RequireAuth>
+        ),
+      },
+      { path: 'account-deleted', element: <AccountDeletedPage /> },
+      {
         path: 'notifications',
         element: (
           <RequireAuth feature="profile">
@@ -233,7 +247,6 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
-      { path: 'privacy', element: <PlaceholderPage titleKey="profile.privacy" /> },
       { path: 'support', element: <PlaceholderPage titleKey="profile.help" /> },
       { path: '*', Component: NotFoundPage },
     ],
