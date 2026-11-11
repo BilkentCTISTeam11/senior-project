@@ -116,7 +116,8 @@ export const ModularSystemRevPayloadSchema = z
     rules: z
       .object({
         maxModules: z.number().int().min(1).max(MODULAR_LIMITS.maxModules),
-        openEnd: z.enum(['WARN', 'BLOCK']),
+        /** MOD-7 7a-1: `ALLOW` = an intentionally armless series (e.g. Elvas); open ends raise no issue at all. */
+        openEnd: z.enum(['WARN', 'BLOCK', 'ALLOW']),
       })
       .strict(),
   })

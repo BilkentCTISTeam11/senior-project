@@ -506,9 +506,10 @@ function FormView({ draft, onChange, forRow }: { draft: RevDraft; onChange: (d: 
               />
             </Labeled>
             <Labeled label={t('admin.modular.modules.openEnd')}>
-              <select className={cn(adminControl, small, 'w-[120px]')} aria-label={t('admin.modular.modules.openEnd')} value={draft.rules.openEnd} onChange={(e) => onChange({ ...draft, rules: { ...draft.rules, openEnd: e.target.value as 'WARN' | 'BLOCK' } })}>
+              <select className={cn(adminControl, small, 'w-[120px]')} aria-label={t('admin.modular.modules.openEnd')} value={draft.rules.openEnd} onChange={(e) => onChange({ ...draft, rules: { ...draft.rules, openEnd: e.target.value as RevDraft['rules']['openEnd'] } })}>
                 <option value="WARN">WARN</option>
                 <option value="BLOCK">BLOCK</option>
+                <option value="ALLOW">ALLOW</option>
               </select>
             </Labeled>
           </div>

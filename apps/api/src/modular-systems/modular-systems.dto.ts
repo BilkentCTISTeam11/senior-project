@@ -32,7 +32,7 @@ const KEY = /^[a-z0-9_-]{1,40}$/;
 export const MAPPING_WRITE_MAX = 800;
 
 const PAYLOAD_DOC =
-  'Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB.';
+  'Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB.';
 
 export class ModularSystemListQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })

@@ -1,5 +1,5 @@
 import { defaultConnectors, modularMappingKey, validateModularRevPayload } from '@keyif/scene-engine';
-import type { ModularConnector, ModularFinish, ModularModule, ModularModuleType, ModularPreset } from '@keyif/scene-schema';
+import type { ModularConnector, ModularFinish, ModularModule, ModularModuleType, ModularPreset, ModularSystemRevPayload } from '@keyif/scene-schema';
 import type { ModularMappingRow, PutModularMappingBody } from './modular.api';
 
 /**
@@ -12,7 +12,7 @@ export interface RevDraft {
   modules: ModularModule[];
   finishes: ModularFinish[];
   presets: ModularPreset[];
-  rules: { maxModules: number; openEnd: 'WARN' | 'BLOCK' };
+  rules: { maxModules: number; openEnd: ModularSystemRevPayload['rules']['openEnd'] };
 }
 
 export const MODULE_TYPES: ModularModuleType[] = ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'OTTOMAN'];

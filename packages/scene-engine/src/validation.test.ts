@@ -1433,6 +1433,9 @@ describe('MOD-1a validateScene: COMPOSITION_* codes', () => {
     expect(both(open)).toEqual({ fresh: ['COMPOSITION_OPEN_END:WARNING'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
     const strict = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'BLOCK' } } });
     expect(both(open, { catalog: strict })).toEqual({ fresh: ['COMPOSITION_OPEN_END:BLOCK'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    // MOD-7 7a-1: an armless series (openEnd ALLOW) raises no open-end issue at all, new or unchanged.
+    const armless = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'ALLOW' } } });
+    expect(both(open, { catalog: armless })).toEqual({ fresh: [], unchanged: [] });
     const stepped: RoomDocument = { ...big, raisedAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 10, elevation: 0.1 }] };
     const result = validateScene(stepped, valid, dims, { skipWalkway: true, modular: catalog });
     expect(result.issues.filter((i) => i.code.startsWith('COMPOSITION_')).map((i) => `${i.code}:${i.severity}`)).toEqual(['COMPOSITION_UNEVEN_FLOOR:WARNING']);

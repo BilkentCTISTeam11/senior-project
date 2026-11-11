@@ -1076,7 +1076,8 @@ function catalogueRaw(
       open.push(m.itemId);
       openCount += free;
     }
-    if (openCount) push('open-end', 'COMPOSITION_OPEN_END', open, { count: openCount });
+    // MOD-7 7a-1: an armless series (rules.openEnd ALLOW) has open ends by design: no issue.
+    if (openCount && rev.rules.openEnd !== 'ALLOW') push('open-end', 'COMPOSITION_OPEN_END', open, { count: openCount });
 
     const room = context.room;
     if (room?.raisedAreas.length) {
@@ -1147,7 +1148,7 @@ function transformsWith(comp: Composition, byId: ReadonlyMap<string, Item[]>): s
 
 function rawIssues(scene: Scene, catalog: ModularCatalog | null, context: CompositionContext) {
   const state = structuralState(scene);
-  if (!catalog) return { state, raw: structuralRaw(state), clean: new Set<string>(), openEnd: new Map<string, 'WARN' | 'BLOCK'>() };
+  if (!catalog) return { state, raw: structuralRaw(state), clean: new Set<string>(), openEnd: new Map<string, ModularSystemRevPayload['rules']['openEnd']>() };
   const catalogue = catalogueRaw(scene, catalog, state, context);
   // The shape part of `COMPOSITION_INVALID` is merged into the catalogue one (one issue per composition).
   return { state, raw: [...state.raw, ...catalogue.raw], clean: catalogue.clean, openEnd: catalogue.openEnd };
