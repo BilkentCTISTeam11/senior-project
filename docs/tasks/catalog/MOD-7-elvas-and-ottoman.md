@@ -137,11 +137,30 @@ guest on the ottoman.
    product into the editor brings the same product (the group). This is MOD-00 D4's "series card collapse", moved from
    Later into scope → separate spec **MOD-8** (catalogue series card + variant selector), after 7b.
 
-## 6a. What the owner needs to move the footrest (to be filled from the live catalogue)
-- Product: "Alkove Elvas – Grand module repose-pieds …, 93 × 93 cm, Turquoise" (ABO B07SGZNFWT); live id / slug: TBD.
-- Move: category `kanepe` → `moduler-kanepe` (the Elvas system's category subtree, `modular-systems.service.ts:532`).
-- Vendor: must be the **same vendor** as the other Elvas modules (`service.ts:530`); live vendor of both: TBD.
-- Nothing else changes (price, model, variants).
+## 6a. Live Elvas inventory and what the owner moves (read from renoda.app public API, 2026-11-11)
+All ten are vendor `renoda-acik-katalog`, have a mobile GLB and **no variants** (each colour is its own product).
+
+| Id (prefix) | Slug (end) | Module | W×D×H m | Colour | Price | Category now |
+|---|---|---|---|---|---|---|
+| 2d9259dc | …-489b095f | seat | 0.93×1.00×0.83 | beige | 34 200 | moduler-kanepe |
+| 8db09453 | …-51a924f1 | seat | 0.93×1.00×0.83 | polka (de lunares) | 35 950 | moduler-kanepe |
+| af02e7b8 | …-16edf368 | chaise | 0.93×1.45×0.82 | lime | 24 500 | moduler-kanepe |
+| 77a42f5a | (Alkove Modular Sofa) | narrow-seat | 0.70×1.00×0.82 | grey | 29 250 | moduler-kanepe |
+| a47d5ef5 | …-3c95659a | narrow-seat | 0.70×1.00×0.82 | polka (à pois) | 19 800 | **kanepe** |
+| 00b096a8 | …-790102b9 | chaise (méridienne) | **1.45×1.00**×0.82 | polka (à pois) | 27 600 | **kanepe** |
+| 9c185f3a | …-71ce5e13 | **corner** | 1.00×1.00×0.82 | navy (bleu marine) | 26 650 | **kanepe** |
+| 3390fc20 | …-0ef97cd3 | footrest (grand) | 0.93×0.93×0.33 | turquoise | 13 950 | **kanepe** |
+| 9b8ae1f6 | …-53deaad5 | high footrest | 0.93×0.48×0.47 | beige | 22 800 | **kanepe** |
+| 7a36285b | …-cf4d0f10 | high footrest | 0.93×0.48×0.47 | navy (bleu marine) | 38 700 | **kanepe** |
+
+- **Owner action:** move the six `kanepe` rows to `moduler-kanepe` (vendor already matches, `service.ts:530`).
+- **Consequences for 7a:** a **corner** module exists → L presets become possible (corner only in navy). The polka
+  méridienne is listed 1.45 **wide** × 1.00 deep, unlike the lime chaise (0.93 × 1.45): its model orientation must be
+  checked in the admin Doğrula preview before mapping (a MOD-0-style render check), it may need its own module key.
+- **Q6 (new):** are the two "high footrest" 40×93 cm modules what the owner means by "modules used as a coffee table
+  between seats"? If they sit **between** seats they are joined modules (LEFT/RIGHT connectors); if they stand in front
+  they are free modules (7b).
+- The "Elvas Hand-Crafted Leather Sofa" products are a different, non-modular line.
 
 ## 6. Test environment
 Elvas product ids / GLB URLs come from the live public API (Cloudflare Access login in the built-in browser); GLBs are
