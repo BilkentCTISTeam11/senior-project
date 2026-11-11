@@ -48,9 +48,9 @@ export function levelArea(input: CaptureRoomInput, level: LevelState): RaisedAre
 
 /** Largest low step/stairs only. Survey gaps may snap to the nearest wall;
  * no second floor, guessed higher side or free-standing platform. */
-export function deriveLevelCandidate(input: CaptureRoomInput, _meta: CaptureMeta | null) {
+export function deriveLevelCandidate(input: CaptureRoomInput, meta: CaptureMeta | null) {
   const steps = input.capturedObjects.map((object, index) => ({ object, index }))
-    .filter(({ object }) => object.visible && isLevelObject(object) && object.height < hintThresholds.stairsLevelChangeMaxHeight
+    .filter(({ object, index }) => object.visible && !meta?.objects[index]?.suggested && isLevelObject(object) && object.height < hintThresholds.stairsLevelChangeMaxHeight
       && object.position.y + object.height > hintThresholds.stairsBelowFloorMaxTop)
     .sort((a, b) => b.object.width * b.object.depth - a.object.width * a.object.depth || a.index - b.index);
   const step = steps[0];

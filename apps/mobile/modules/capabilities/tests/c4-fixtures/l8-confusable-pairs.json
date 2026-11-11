@@ -1,0 +1,678 @@
+{
+ "name": "l8-confusable-pairs",
+ "note": "rev 2.6 L8: second-choice classes (alt = {cls,key,n,meanScore}; meanScore = the cluster mean top score) that form a confusable pair become a \"Hangisi?\" group; default = the top unless alt mean >= 0.85 x top mean; hood needs a RoomPlan stove/oven within 1.2 m else the AC is the default for a wall box > 1.6 m above the floor (H1 = a high wall hood far from any stove); an overlapping RoomPlan television makes the TV the default (T3). N*: no group (alt share < 40%, alt below ratio 0.5 or floor 0.2, not a pair, no alt)",
+ "room": {
+  "floor": -1.65,
+  "ceiling": 1.048,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": -0.302,
+    "z": -6,
+    "yaw": 0,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000B",
+    "x": 6,
+    "y": -0.302,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000C",
+    "x": 0,
+    "y": -0.302,
+    "z": 6,
+    "yaw": 0,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000D",
+    "x": -6,
+    "y": -0.302,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 12,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": [
+   {
+    "id": "stove1",
+    "category": "stove",
+    "center": [
+     -1.6,
+     -0.4,
+     3.4
+    ],
+    "size": [
+     0.6,
+     0.8,
+     0.6
+    ],
+    "yaw": 0
+   },
+   {
+    "id": "oven1",
+    "category": "oven",
+    "center": [
+     -1.6,
+     -1.04,
+     3.4
+    ],
+    "size": [
+     0.6,
+     0.8,
+     0.6
+    ],
+    "yaw": 0
+   },
+   {
+    "id": "stove2",
+    "category": "stove",
+    "center": [
+     -3.0,
+     -0.4,
+     5.8
+    ],
+    "size": [
+     0.6,
+     0.8,
+     0.6
+    ],
+    "yaw": 0
+   },
+   {
+    "id": "tv1",
+    "category": "television",
+    "center": [
+     2.0,
+     -0.2,
+     -5.95
+    ],
+    "size": [
+     1.2,
+     0.7,
+     0.1
+    ],
+    "yaw": 0
+   }
+  ]
+ },
+ "classes": {
+  "range_hood": {
+   "key": "appliances.range_hood",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "cushion": {
+   "key": "textiles.cushion",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "rug": {
+   "key": "textiles.rug",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "radiator": {
+   "key": "climate.radiator",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "sink": {
+   "key": "bathroom.basin",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "H1",
+   "cls": "range_hood",
+   "surface": "wall",
+   "position": [
+    3.8,
+    0.7,
+    6.1
+   ],
+   "size": [
+    0.98,
+    0.52
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "air_conditioner",
+     "key": "climate.air_conditioner",
+     "n": 12,
+     "meanScore": 0.56
+    }
+   ],
+   "wall": 2
+  },
+  {
+   "id": "H2",
+   "cls": "range_hood",
+   "surface": "wall",
+   "position": [
+    -3.0,
+    0.7,
+    6.0
+   ],
+   "size": [
+    0.9,
+    0.5
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "air_conditioner",
+     "key": "climate.air_conditioner",
+     "n": 12,
+     "meanScore": 0.56
+    }
+   ],
+   "wall": 2
+  },
+  {
+   "id": "H3",
+   "cls": "range_hood",
+   "surface": "wall",
+   "position": [
+    1.0,
+    -0.5,
+    6.0
+   ],
+   "size": [
+    0.9,
+    0.5
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "air_conditioner",
+     "key": "climate.air_conditioner",
+     "n": 12,
+     "meanScore": 0.56
+    }
+   ],
+   "wall": 2
+  },
+  {
+   "id": "A1",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    -5.0,
+    0.7,
+    6.0
+   ],
+   "size": [
+    1.0,
+    0.3
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "range_hood",
+     "key": "appliances.range_hood",
+     "n": 10,
+     "meanScore": 0.7
+    }
+   ],
+   "wall": 2
+  },
+  {
+   "id": "T1",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -4.0,
+    -0.2,
+    -6.0
+   ],
+   "size": [
+    0.8,
+    1.2
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "television",
+     "key": "electronics.television",
+     "n": 8,
+     "meanScore": 0.5
+    }
+   ],
+   "wall": 0
+  },
+  {
+   "id": "T2",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    -2.0,
+    -0.2,
+    -6.0
+   ],
+   "size": [
+    0.8,
+    1.2
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "television",
+     "key": "electronics.television",
+     "n": 8,
+     "meanScore": 0.72
+    }
+   ],
+   "wall": 0
+  },
+  {
+   "id": "T3",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    2.0,
+    -0.2,
+    -6.0
+   ],
+   "size": [
+    1.2,
+    0.7
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "television",
+     "key": "electronics.television",
+     "n": 8,
+     "meanScore": 0.45
+    }
+   ],
+   "wall": 0
+  },
+  {
+   "id": "P1",
+   "cls": "mirror",
+   "surface": "wall",
+   "position": [
+    0.0,
+    -0.2,
+    -6.0
+   ],
+   "size": [
+    0.6,
+    0.8
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "painting_frame",
+     "key": "decor.wall_art",
+     "n": 9,
+     "meanScore": 0.7
+    }
+   ],
+   "wall": 0
+  },
+  {
+   "id": "U1",
+   "cls": "cushion",
+   "surface": "floor",
+   "position": [
+    -3.0,
+    -1.65,
+    -3.0
+   ],
+   "size": [
+    0.5,
+    0.2
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.7,
+   "alt": [
+    {
+     "cls": "rug",
+     "key": "textiles.rug",
+     "n": 4,
+     "meanScore": 0.5
+    }
+   ]
+  },
+  {
+   "id": "U2",
+   "cls": "cushion",
+   "surface": "floor",
+   "position": [
+    3.0,
+    -1.65,
+    -3.0
+   ],
+   "size": [
+    0.5,
+    0.2
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.7,
+   "alt": [
+    {
+     "cls": "rug",
+     "key": "textiles.rug",
+     "n": 3,
+     "meanScore": 0.5
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "cls": "radiator",
+   "surface": "wall",
+   "position": [
+    5.9,
+    -1.0,
+    -2.0
+   ],
+   "size": [
+    0.8,
+    0.5
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "heater",
+     "key": "climate.heater",
+     "n": 6,
+     "meanScore": 0.15
+    }
+   ],
+   "wall": 1
+  },
+  {
+   "id": "S1",
+   "cls": "sink",
+   "surface": "wall",
+   "position": [
+    5.9,
+    -0.8,
+    2.0
+   ],
+   "size": [
+    0.6,
+    0.2
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "bathtub",
+     "key": "bathroom.bathtub",
+     "n": 6,
+     "meanScore": 0.3
+    }
+   ],
+   "wall": 1
+  },
+  {
+   "id": "L1",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -2.0,
+    1.0,
+    -1.0
+   ],
+   "size": [
+    0.7,
+    0.7
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "pendant_light",
+     "key": "lighting.pendant",
+     "n": 10,
+     "meanScore": 0.6
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    2.0,
+    1.0,
+    -1.0
+   ],
+   "size": [
+    0.1,
+    0.1
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "track_light",
+     "key": "lighting.track",
+     "n": 4,
+     "meanScore": 0.6
+    }
+   ]
+  },
+  {
+   "id": "N1",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -4.0,
+    1.0,
+    3.0
+   ],
+   "size": [
+    0.7,
+    0.7
+   ],
+   "n": 20,
+   "maxScore": 0.95,
+   "meanScore": 0.8,
+   "alt": [
+    {
+     "cls": "vase",
+     "key": "decor.vase",
+     "n": 10,
+     "meanScore": 0.6
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    4.0,
+    1.0,
+    3.0
+   ],
+   "size": [
+    0.1,
+    0.1
+   ],
+   "n": 10,
+   "maxScore": 0.95,
+   "meanScore": 0.8
+  }
+ ],
+ "altConflicts": [
+  {
+   "id": "H1",
+   "default": false,
+   "defaultCls": "air_conditioner",
+   "decidedBy": "hoodNoCooktop"
+  },
+  {
+   "id": "H2",
+   "default": true,
+   "defaultCls": "range_hood",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "H3",
+   "default": true,
+   "defaultCls": "range_hood",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "A1",
+   "default": true,
+   "defaultCls": "air_conditioner",
+   "decidedBy": "hoodNoCooktop"
+  },
+  {
+   "id": "T1",
+   "default": true,
+   "defaultCls": "mirror",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "T2",
+   "default": false,
+   "defaultCls": "television",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "T3",
+   "default": false,
+   "defaultCls": "television",
+   "decidedBy": "tvOverlap"
+  },
+  {
+   "id": "P1",
+   "default": false,
+   "defaultCls": "painting_frame",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "U1",
+   "default": true,
+   "defaultCls": "cushion",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "L1",
+   "default": true,
+   "defaultCls": "chandelier",
+   "decidedBy": "ratio"
+  },
+  {
+   "id": "L2",
+   "default": true,
+   "defaultCls": "spotlight",
+   "decidedBy": "ratio"
+  }
+ ],
+ "noAltConflict": [
+  "U2",
+  "R1",
+  "S1",
+  "N1",
+  "N2"
+ ],
+ "expect": {
+  "H1": {
+   "gates": {
+    "L8": "conflict"
+   },
+   "conflictDefault": false
+  }
+ }
+}

@@ -1,0 +1,171 @@
+{
+ "name": "ac-a3-painting-conflict",
+ "note": "A3 (rev 2.4): a plain picture frame on the same wall within 0.5 m with at least as many observations still conflicts the AC (unchanged)",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "AC",
+   "cls": "air_conditioner",
+   "surface": "wall",
+   "position": [
+    1.0,
+    2.3,
+    0.0
+   ],
+   "size": [
+    0.9,
+    0.3
+   ],
+   "n": 7,
+   "maxScore": 0.95,
+   "wall": 0
+  },
+  {
+   "id": "P",
+   "cls": "painting_frame",
+   "surface": "wall",
+   "position": [
+    1.0,
+    1.7,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.6
+   ],
+   "n": 9,
+   "maxScore": 0.95,
+   "wall": 0,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "invalid": 0,
+    "roiSamples": 80,
+    "roiBehind": 40,
+    "roiImage": 30,
+    "nearPts": 0,
+    "front": 0,
+    "views": [
+     {
+      "cam": [
+       0,
+       1.5,
+       3
+      ],
+      "ray": [
+       0.31607,
+       -0.03161,
+       -0.94821
+      ]
+     },
+     {
+      "cam": [
+       1.5,
+       1.5,
+       3.5
+      ],
+      "ray": [
+       -0.14136,
+       -0.02827,
+       -0.98955
+      ]
+     },
+     {
+      "cam": [
+       2.5,
+       1.5,
+       3
+      ],
+      "ray": [
+       -0.44701,
+       -0.0298,
+       -0.89403
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "AC": {
+   "reject": "glassConflict",
+   "gates": {
+    "A3": "fail"
+   }
+  }
+ }
+}
