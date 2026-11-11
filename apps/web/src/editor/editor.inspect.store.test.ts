@@ -463,8 +463,7 @@ describe('opening the configurator from inspect (3.4a, R3 option b)', () => {
 });
 
 /**
- * 66-A hooks. The guest list (feature/editor-guest-list: sheet `guests`, the host is `selectedId`) is not on main yet:
- * its sheet is written as plain state here. A row pick is `select(guestId)` then `openSheet(null)`; a replace from a row
+ * 66-A hooks (#106, on main): sheet `guests`, the host is `selectedId`. A row pick is `select(guestId)` then `openSheet(null)`; a replace from a row
  * is `replaceTarget` on the guest with the catalogue open (`startGuestReplace`); `guestListReturn` ends in
  * `select(host)`, `openSheet('guests')`. Guests are items whose `parentItemId` is the host.
  */
@@ -472,7 +471,7 @@ describe('guest list hooks (66-A)', () => {
   const guest = (id: string, hostId: string): PlacedItem => ({
     id, productId: 'chair', variantId: null, assetVersion: 1, position: { x: 1, y: 0.5, z: 4 }, rotationY: 0, anchor: 'SURFACE', origin: 'MANUAL', parentItemId: hostId,
   });
-  const openGuests = () => write({ sheet: 'guests' } as never);
+  const openGuests = () => write({ sheet: 'guests' });
   /** A row pick: select the guest, then close the list. */
   const pick = (id: string) => {
     state().select(id);

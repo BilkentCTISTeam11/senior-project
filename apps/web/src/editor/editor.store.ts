@@ -3179,8 +3179,8 @@ export function inspectExitReason(
   const sheetAllowed =
     s.sheet === null ||
     s.sheet === 'variant' ||
-    // 66-A: the guest list sheet is not on main yet (it lives on feature/editor-guest-list), so it is matched by name.
-    (s.sheet as string | null) === 'guests' ||
+    // 66-A (#106): the guest list sheet; the host is `selectedId`.
+    s.sheet === 'guests' ||
     // A replace of the inspected item, or of one of its guests from a guest list row (`startGuestReplace`): host inspect stays.
     (s.sheet === 'catalog' &&
       s.replaceTarget?.kind === 'item' &&
@@ -3195,7 +3195,7 @@ export function inspectExitReason(
 }
 
 /**
- * 66-A (the guest list, `feature/editor-guest-list`: sheet `guests`, the host is `selectedId`): `itemId` is a guest of the
+ * 66-A (the guest list, #106: sheet `guests`, the host is `selectedId`): `itemId` is a guest of the
  * inspected host: it hangs from or stands on it (`parentItemId`), which is what the list shows. A replace from a list row
  * (`startGuestReplace`) targets such a guest and keeps the host inspect; after a re-target the host is `retargetedFrom`,
  * so a sibling's replace keeps it too.
@@ -3268,16 +3268,29 @@ function inspectClearPatch(
 export function installInspectReconciler(
   store: Pick<typeof useEditorStore, 'subscribe' | 'setState' | 'getState'>,
 ): () => void {
+  // The scene as of the last time the target was consistent. A retarget needs "was this id already in the scene?", and the
+  // notification's `previous` is not reliable for that: a nested write by another subscriber (the guest list closing)
+  // hands this one the intermediate state, which already holds a duplicate's copy.
+  let baseline: SceneDocument | null = null;
   return store.subscribe((_notified, previous) => {
     // The latest state, not the one this notification carries: a nested write by another subscriber may have moved on.
     const state = store.getState();
     const inspect = state.inspect;
-    if (!inspect) return;
+    if (!inspect) {
+      baseline = null;
+      return;
+    }
+    baseline ??= previous.scene;
     const reason = inspectExitReason(state, inspect);
-    if (reason === null) return;
-    const retarget = reason === 'selection' ? inspectRetarget(state, previous, inspect) : null;
-    if (retarget) store.setState({ inspect: retarget });
-    else store.setState(inspectClearPatch(state, inspect));
+    if (reason === null) {
+      baseline = state.scene;
+      return;
+    }
+    const retarget = reason === 'selection' ? inspectRetarget(state, { scene: baseline }, inspect) : null;
+    if (retarget) {
+      baseline = state.scene;
+      store.setState({ inspect: retarget });
+    } else store.setState(inspectClearPatch(state, inspect));
   });
 }
 
