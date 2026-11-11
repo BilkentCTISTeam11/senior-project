@@ -16,12 +16,13 @@ def load(p):
     d = json.load(open(p)); return d.get('labels', d)
 FAM = [{'table', 'side_table', 'desk', 'nightstand'}, {'cabinet', 'nightstand', 'sideboard', 'filing_cabinet'}, {'decoration', 'vase'}, {'chair', 'armchair', 'office_chair'},
        {'television', 'monitor'}, {'small_appliance', 'printer', 'speaker'}, {'curtain', 'roller_blind'}, {'radiator', 'towel_radiator'}]
-exc = set(); excbox = {}; excdel = set()
+exc = set(); excbox = {}; excdel = set(); excadd = set()
 for ep in (D + '/exceptions.json', D + '/exceptions/%s.json' % code):
     if os.path.exists(ep):
         for e in json.load(open(ep)):
             if e.get('code', code) != code: continue
-            if 'delete_box_id' in e: excdel.add(e['delete_box_id'])
+            if 'add_box_id' in e: excadd.add(e['add_box_id'])
+            elif 'delete_box_id' in e: excdel.add(e['delete_box_id'])
             elif 'box_id' in e: excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
             else: exc.add((e['instance_id'], e['from'], e['to']))
 a, b = load(B), load(N)
@@ -48,7 +49,7 @@ added = collections.Counter(); badadd = 0
 for i, (k, y) in new.items():
     if i not in old:
         added[y['class']] += 1
-        if y['class'] not in NEW or not y.get('accepted') or not y.get('instance_id') or y.get('origin') != 'owner': badadd += 1
+        if i not in excadd and (y['class'] not in NEW or not y.get('accepted') or not y.get('instance_id') or y.get('origin') != 'owner'): badadd += 1
 oa = {o['id']: o['class'] for o in a.get('objects', [])}; ob = {o['id']: o['class'] for o in b.get('objects', [])}
 mismatch = sum(1 for i, (k, y) in new.items() if y.get('instance_id') and not y.get('ignore') and ob.get(y['instance_id']) != y['class'])
 dels = collections.Counter(old[i][1]['class'] for i in deleted)
