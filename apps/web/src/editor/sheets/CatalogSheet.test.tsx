@@ -373,6 +373,7 @@ it('a search with no hit names the term and offers to clear it instead of the 3D
   expect(host.textContent).not.toContain('catalog.emptyNo3d');
   click('catalog.clearSearch');
   expect(host.querySelector('input')!.value).toBe('');
+  expect(document.activeElement).toBe(host.querySelector('input'));
   expect(mocks.products.mock.lastCall?.[0].q).toBeUndefined();
   expect(host.querySelector('[data-testid="catalog-search-empty"]')).toBeNull();
   expect(host.textContent).toContain('catalog.emptyNo3d');
