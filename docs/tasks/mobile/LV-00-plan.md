@@ -92,6 +92,21 @@ window. All LV commits are local; nothing is pushed.
    - the manual test of LV-5e on web and in the phone WebView, with the owner's tape values;
    - API and web deploy together; the change is forward-only (an older API strips `polygon`, `split`, `transition`).
 
+### Release symbol check (2026-11-11, HEAD d4574866)
+
+Done at object level, outside the shared worktree builds (no xcodebuild, no Pods, nothing written in the repo): the 16
+Swift files of the room-capture module (`RoomCaptureHost`, `RoomFrameProbe`, `RoomFrameTap`, `LevelGridMath`,
+`LevelProbeMath`, `CaptureUtilities`, `SurfacePlacement`, `RoomColor*`, `RoomDetector*`, `RoomMarkPicker`,
+`RoomScanStore`, `RoomCaptureSerializer`, `MultiRoomProbeMath`) compiled with `xcrun --sdk iphoneos swiftc
+-emit-object -wmo -O -target arm64-apple-ios17.0` once without and once with `-D DEBUG`.
+- Release object: 0 symbols matching the LV-0b/LV-1 probe and grid names (`LevelGrid`, `WallStore`, `ProbeConsumer`,
+  `RoomProbeSetup`, `DepthAccumulator`, `copyDepth`, `buildLevel`, `levelBridgeCopy`, …) and 0 strings
+  (`probe.level`, `level2/3/4`, `normalBaselinePx`, `gridDropped`, `upMedianMm`); 687 KB.
+- Debug object (sanity): 456 matching symbols; 1.33 MB.
+- Limits: this is the module's own code, not the linked app binary (`CapabilitiesModule.swift` needs ExpoModulesCore and
+  is unchanged by LV-1; the source-level release guards cover it). A final check of the shipped Release binary belongs
+  to the release build.
+
 ### Decisions still open (§9)
 
 - 1 (does LV absorb M8-11b and M8-15) — open; nothing depends on it yet.
