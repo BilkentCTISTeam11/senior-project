@@ -448,3 +448,13 @@ NIT:
 11. `cropSetHash` defined for both passes.
 12. The memory limit is measured.
 13. Placed items get origin `'MATCH'`.
+
+### Owner answers recorded 2026-11-11 (M9 window)
+- **Q1 salon truth list:** built from the owner's own salon video (IMG_0943.MOV, 2:55): one frame every 3 s, inspected like labelling by a sub-agent,
+  frames deleted afterwards; inventory in `~/m9-match-data/truth/salon-video-inventory-2026-11-11.md` (outside the repo); uncertain items go to
+  the owner for confirmation.
+- **Q2 below the threshold:** (a) the nearest-size catalogue product, marked "yaklaşık", one tap to change; no coloured box.
+- **Q3 surface items on the server:** (a) yes for test accounts: room-local positions (no photos) stored with the room.
+- **Q4 auto-apply on a fresh empty design:** (a) yes, with a single "Geri al"; still only after the owner approves the thresholds
+  (`ROOM_MATCH_AUTO_PUBLIC` stays off for others).
+- **Q5 glass type options, Q6 radiator question:** not asked yet.
