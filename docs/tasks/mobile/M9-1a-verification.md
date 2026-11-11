@@ -200,7 +200,7 @@ xcrun devicectl device install app --device 00008150-000648593EE3C01C \
 xcrun devicectl device process launch --device 00008150-000648593EE3C01C \
   --payload-url 'keyif://expo-development-client/?url=http%3A%2F%2Fulass-macbook-pro.local%3A8085' com.keyif.app
 ```
-- `C47AB9ULR5` is the team id (OU) of the Mac's only signing identity, "Apple Development: ulascete12@…". Free
+- `C47AB9ULR5` is the team id (OU) of the Mac's only signing identity, "Apple Development: <owner account>". Free
   provisioning expires after 7 days, and the first launch needs Settings → General → VPN & Device Management → Trust.
 - Instead of the launch command, the owner can open the app and enter `http://ulass-macbook-pro.local:8085` in the
   dev launcher, or scan Metro's QR code.
