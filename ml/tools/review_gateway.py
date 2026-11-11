@@ -162,7 +162,7 @@ textarea{width:100%;min-height:64px;font:inherit;padding:8px;border-radius:8px;b
 nav{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}nav button{font:inherit;padding:12px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 #save{background:var(--ac);color:var(--acfg);border-color:var(--ac);flex:1 1 auto}#st{min-height:1.4em}.done{color:var(--ok)}
 </style></head><body>
-<header><strong id="cnt">...</strong><span id="state"></span></header>
+<header><strong id="cnt">...</strong><select id="homes" aria-label="Ev seç"></select><span id="state"></span></header>
 <div id="views"><div><canvas id="crop"></canvas></div><div><canvas id="wide"></canvas></div></div>
 <h2 id="q"></h2><p id="ctx"></p><div id="opts"></div>
 <textarea id="note" maxlength="1000" placeholder="Not (isteğe bağlı)"></textarea>
@@ -238,6 +238,10 @@ $('save').onclick=async function(){
     (m.keyframes||[]).forEach(function(k,i){files[i]=byId[k]});
     var d=await (await fetch('/gw/qdata')).json();
     qs=d.questions||[];ans=d.answers||{};
+    var sel=document.getElementById('homes');(d.homes||[]).forEach(function(h){
+      if(!/^http:\/\/localhost:\d+\/gw\/q$/.test(h.link||''))return;
+      var o=document.createElement('option');o.value=h.link;o.textContent=h.code+' ('+h.answered+'/'+h.total+')';if(h.code===d.code)o.selected=true;sel.appendChild(o)});
+    sel.onchange=function(){if(sel.value)location.href=sel.value};
   }catch(e){status('Veri yüklenemedi.',true);return}
   if(!qs.length){status('Soru yok.');return}
   var first=qs.findIndex(function(x){return !ans[x.id]});idx=first<0?0:first;show();
@@ -279,9 +283,7 @@ def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_D
 
         def gw_get(self, path):
             """Questionnaire GET routes; caller has verified the login."""
-            if path == '/gw/qindex':
-                if fixed_home is not None:
-                    return self.plain(404)
+            def home_rows():
                 rows = []
                 for code in sorted(ports):
                     questions = load_questions(era7_dir, code)
@@ -292,7 +294,11 @@ def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_D
                     link = (f'http://localhost:{per_home_base + int(code[1:])}/gw/q'
                             if per_home_base and code.startswith('M') else '')
                     rows.append((code, len(questions), answered, link))
-                return self.page(200, index_page(rows), 'text/html; charset=utf-8')
+                return rows
+            if path == '/gw/qindex':
+                if fixed_home is not None:
+                    return self.plain(404)
+                return self.page(200, index_page(home_rows()), 'text/html; charset=utf-8')
             if fixed_home is None:
                 return self.plain(404)
             if path == '/gw/q':
@@ -300,7 +306,8 @@ def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_D
             questions = load_questions(era7_dir, fixed_home)
             if questions is None:
                 return self.plain(404)
-            return self.page(200, json.dumps({'code': fixed_home, 'questions': questions,
+            homes = [{'code': c, 'total': t, 'answered': a, 'link': l} for c, t, a, l in home_rows()]
+            return self.page(200, json.dumps({'code': fixed_home, 'questions': questions, 'homes': homes,
                                               'answers': load_answers(era7_dir, fixed_home)}), 'application/json')
 
         def gw_answer(self):
