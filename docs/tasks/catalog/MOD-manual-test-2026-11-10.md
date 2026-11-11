@@ -86,3 +86,14 @@ Notes:
 - The test design's room has no window or lamp → "Aydınlatma yetersiz (≈0 lx)", the scene is almost black. A window
   was added to the test design (Duvar 4) to see anything. Re-running `modular-testenv.mjs` resets the design.
 - The test design now holds two compositions (v15) from E5–E10.
+
+## Dilara's manual run on `fix/mod-findings` (2026-11-11)
+Owner's test page, local env (192.168.1.155:5474), after MOD-FIX-01 A–E.
+- 23/25 marked: all pass after one fix. N1/N2 (app) skipped: no mobile dev build.
+- E3 found a new issue: after clicking Döndür ±15° with the mouse the arrow keys did not move the group (a mouse-focused
+  toolbar button blocked the nudge). Fixed in 580aacbd (MOD-FIX-01 F); re-tested OK.
+- E4: the step's wording ("yükseklik / ürün değiştirme") does not match the UI — the group toolbar offers neither. What can be
+  checked: Kaplama lists only that module's finishes, Cmd+D gives "Grubu yapılandır". Re-tested OK. Update the step text on the
+  owner's test page.
+- Note: a Bagley product added with "Tek ürün ekle" is an ordinary item (Değiştir/Çoğalt toolbar, no group behaviour) — test
+  E2–E10 on a sofa placed through the configurator.
