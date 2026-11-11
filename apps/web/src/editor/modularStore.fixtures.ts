@@ -11,7 +11,7 @@ import { mod } from '../admin/modular.fixtures';
 import { buildConfiguratorData, counterIds } from '../configurator/modular.logic';
 import { SYSTEM_ID, mappingRow, payload, view as baseView } from '../configurator/modular.fixtures';
 import type { EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { resetRotationBase, useEditorStore } from './editor.store';
 import { product, room as baseRoom } from './recessTestKit';
 
 export { SYSTEM_ID };
@@ -80,6 +80,8 @@ export interface LoadOptions {
 }
 
 export function loadGroup(scene: SceneDocument, options: LoadOptions = {}): void {
+  // MOD-FIX-01 D: no rotation series carries over from an earlier test.
+  resetRotationBase();
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null, modularSheet: null, placementNotice: null });
   useEditorStore.getState().load({
     designId: 'd', roomId: 'r', name: 'D', version: 1, room: options.room ?? baseRoom, scene, products: allProducts,

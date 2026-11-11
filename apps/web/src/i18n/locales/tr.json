@@ -113,6 +113,9 @@
   },
   "placement": {
     "choose": "{{name}} için bir oda seç",
+    "chooseComposition": "{{name}} ({{count}} modül) için bir oda seç",
+    "systemSofa": "{{system}} kanepe",
+    "sofa": "Modüler kanepe",
     "product": "bu ürün",
     "here": "Buraya yerleştir",
     "viewPlans": "Planları gör",

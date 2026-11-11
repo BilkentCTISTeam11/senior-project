@@ -1940,12 +1940,13 @@ const failGroup = (reason: string, notice: string | null = reason): { ok: false;
  * One group transform (move, turn, nudge) as ONE commit: `propose` builds the new group record, `relayoutGroup` clamps it into
  * the room and lets `applyCompositionLayout` write the members and the guests on them. `transient` is a mid-drag step
  * (`setDragging(false)` makes the undo entry). A transform that changes nothing commits nothing. `avoid` (task 64, move and nudge
- * only; a turn never gets it) stops the group at columns and interior walls.
+ * only; a turn never gets it) stops the group at columns and interior walls. `snap` (default `true`, MOD-FIX-01 C) is the wall
+ * snap of the clamp: move, nudge and drag keep it; a turn passes `false` (see {@link rotateGroup}).
  */
 function transformGroup(
   target: { itemId: string } | { compositionId: string },
   propose: (comp: Composition, rev: ModularSystemRevPayload) => Composition,
-  options: { transient?: boolean; avoid?: boolean } = {},
+  options: { transient?: boolean; avoid?: boolean; snap?: boolean } = {},
 ): ModularResult {
   const store = useEditorStore.getState();
   const { scene, room } = store;
@@ -1960,7 +1961,10 @@ function transformGroup(
   let failure: 'layout' | 'outside' | null = null;
   store.commit(
     (s) => {
-      const result = relayoutGroup(s, room, rev, comp, proposed, options.avoid ? { avoidStructures: 'slide' } : {});
+      const result = relayoutGroup(s, room, rev, comp, proposed, {
+        ...(options.avoid ? { avoidStructures: 'slide' as const } : {}),
+        snap: options.snap ?? true,
+      });
       if (!result.ok) {
         failure = result.reason;
         return s;
@@ -1971,6 +1975,49 @@ function transformGroup(
   );
   if (failure) return failGroup(failure, failure === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
   return { ok: true, value: undefined };
+}
+
+/**
+ * MOD-FIX-01 D: the start of the current run of rotations of one group, so turning back undoes the inward clamp a turn near a
+ * wall needed. Module-level and NOT reactive (nothing renders from it). It is valid only while the scene is the very object the
+ * last successful rotation committed: any other scene (another commit, undo, a load, `cancelDrag`) ends the series; redo back to
+ * that exact scene resumes it, which is correct because it derives from the same base. `markSaved` and `setDragging` keep the
+ * scene. A commit refused as RUN_LOCKED leaves the scene and the group unchanged, so storing the base against it is harmless.
+ */
+let rotationBase: { compositionId: string; base: Composition; scene: SceneDocument } | null = null;
+
+/** Test helper: forget the rotation series (fixtures call it so one test's rotations never leak into the next). */
+export function resetRotationBase(): void {
+  rotationBase = null;
+}
+
+/**
+ * MOD-FIX-01 C/D: the one group rotation behind `rotateCompositionBy` (GroupToolbar ±15°) and `setRotation`'s group branch
+ * (`rotateItem`, R key, numeric input, rotation drag). The target angle is the group's current `rotationY` + `turn`; within a
+ * series (see `rotationBase`) the group is rotated from the series' base to that angle, otherwise from where it is now. The clamp
+ * never wall-snaps (`snap: false`), so a turn only moves the group as far as needed to stay inside the room, and turning back
+ * returns it exactly. The base is stored only after a successful commit (read after it: `commit` replaces the scene); a refused
+ * turn leaves it as it was. Mid-drag steps (`transient`) take part like any other: each is a rotation from the same base, so
+ * dragging into a wall and back restores the group; `setDragging(false)` keeps the scene, so the series continues after the
+ * drop, and `cancelDrag` restores the start scene, which ends it.
+ */
+function rotateGroup(target: { itemId: string } | { compositionId: string }, turn: number, options: { transient?: boolean } = {}): ModularResult {
+  // A holder, not a `let`: TypeScript does not see the assignment inside the callback and would narrow it to `null`.
+  const used: { series: { compositionId: string; base: Composition } | null } = { series: null };
+  const result = transformGroup(
+    target,
+    (comp, rev) => {
+      const series = rotationBase;
+      const base =
+        series && series.compositionId === comp.id && series.scene === useEditorStore.getState().scene ? series.base : comp;
+      used.series = { compositionId: comp.id, base };
+      return rotateComposition(base, rev, normaliseAngle(comp.rotationY + turn - base.rotationY));
+    },
+    { ...options, snap: false },
+  );
+  const scene = useEditorStore.getState().scene;
+  if (result.ok && used.series && scene) rotationBase = { ...used.series, scene };
+  return result;
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
@@ -4882,7 +4929,7 @@ const state: EditorState = {
       if (!Number.isFinite(radians) || surfacePick) return;
       const turn = normaliseAngle(radians - item.rotationY);
       if (!compositionOfItem(scene, id)) notifyGroup(CONFIGURE_GROUP);
-      else if (Math.abs(turn) > 1e-9) transformGroup({ itemId: id }, (comp, rev) => rotateComposition(comp, rev, turn), { transient: get().dragging });
+      else if (Math.abs(turn) > 1e-9) rotateGroup({ itemId: id }, turn, { transient: get().dragging });
       return;
     }
     if (!item || !room || item.anchor === 'WALL' || surfacePick || !Number.isFinite(radians))
@@ -6128,7 +6175,10 @@ const state: EditorState = {
     let failure: 'layout' | 'outside' | null = null;
     const before = scene;
     get().commit((s) => {
-      const result = relayoutGroup(withComposition(withoutItems(s, removed), edited.comp), room, rev, group.comp!, edited.comp);
+      // MOD-FIX-01 C: the survivors stay where they are (MOD-00 §4), so no wall snap; the clamp only keeps them inside.
+      const result = relayoutGroup(withComposition(withoutItems(s, removed), edited.comp), room, rev, group.comp!, edited.comp, {
+        snap: false,
+      });
       if (!result.ok) {
         failure = result.reason;
         return s;
@@ -6148,7 +6198,7 @@ const state: EditorState = {
     const id = compositionId ?? get().selectedCompositionId;
     if (id === null || !Number.isFinite(degrees)) return { ok: false, reason: 'NOT_FOUND' };
     const radians = (degrees * Math.PI) / 180;
-    return transformGroup({ compositionId: id }, (comp, rev) => rotateComposition(comp, rev, radians));
+    return rotateGroup({ compositionId: id }, radians);
   },
   nudgeComposition: (dx, dz, compositionId) => {
     const id = compositionId ?? get().selectedCompositionId;
