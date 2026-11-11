@@ -78,12 +78,16 @@
   // May be called several times (one call per new object and class); other suggestions are left for clearPending().
   function applyCandidates(keep, objectId, cls) {
     let moved = 0;
+    for (const key of keep) {  // validate everything first, so a bad id changes nothing
+      const k = key.split('#')[0], pid = candPid[key]; if (!pid) throw new Error('unknown candidate ' + key);
+      const p = (state.frames[k].pending_boxes || []).find(x => x.id === pid);
+      if (!p) throw new Error('suggestion already used ' + key);
+      if (p.class !== cls) throw new Error('class mismatch ' + key);
+    }
     if (keep.length && !state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
     for (const key of keep) {
-      const k = key.split('#')[0], pid = candPid[key]; if (!pid) throw new Error('unknown candidate ' + key);
-      const f = state.frames[k], idx = (f.pending_boxes || []).findIndex(p => p.id === pid);
-      if (idx < 0) throw new Error('suggestion already used ' + key);
-      const p = f.pending_boxes[idx]; if (p.class !== cls) throw new Error('class mismatch ' + key);
+      const k = key.split('#')[0], pid = candPid[key], f = state.frames[k];
+      const idx = f.pending_boxes.findIndex(p => p.id === pid), p = f.pending_boxes[idx];
       p.instance_id = objectId; p.accepted = true; f.boxes.push(p); f.pending_boxes.splice(idx, 1); moved++;
     }
     return { moved };
