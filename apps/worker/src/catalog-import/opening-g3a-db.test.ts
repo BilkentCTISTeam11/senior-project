@@ -8,6 +8,7 @@ import {
   OPENING_SETS,
   loadOpeningDefaults,
 } from '@keyif/catalog-manifest/opening-delta';
+import { CURTAIN_TYPES_G3A } from '@keyif/catalog-manifest';
 import { planSeedImport, planSourceOf, type PlanInput } from '@keyif/catalog-manifest/seed-import';
 import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
 import { apply, type ApplyInput } from './apply.js';
@@ -113,6 +114,13 @@ describe.skipIf(!enabled)('CV2-16g3a curtain delta on a scratch database', () =>
     expect(await scalar("SELECT count(*)::int c FROM products WHERE status='INACTIVE'")).toBe(1);
     // a curtain has NO opening spec row, and the canary completes no family
     expect(await scalar('SELECT count(*)::int c FROM product_opening_specs')).toBe(0);
+    // CV2-21 21a0: but it has a curtain type (from the shared constant map), and the import's content touch is absorbed (not queued for review)
+    expect(await scalar('SELECT count(*)::int c FROM product_curtain_specs')).toBe(1);
+    expect(
+      await scalar(
+        "SELECT count(*)::int c FROM product_curtain_specs s JOIN products p ON p.id=s.product_id WHERE s.curtain_type='SHEER' AND p.moderated_version = p.content_version",
+      ),
+    ).toBe(1);
     expect(await scalar('SELECT count(*)::int c FROM product_families')).toBe(0);
     expect(await scalar('SELECT count(*)::int c FROM catalog_source_families')).toBe(0);
     const row = (
@@ -147,6 +155,19 @@ describe.skipIf(!enabled)('CV2-16g3a curtain delta on a scratch database', () =>
     expect(await scalar('SELECT count(*)::int c FROM products')).toBe(33);
     expect(await scalar("SELECT count(*)::int c FROM products WHERE status='ACTIVE'")).toBe(0);
     expect(await scalar('SELECT count(*)::int c FROM product_opening_specs')).toBe(0);
+    // CV2-21 21a0 (R7): all 33 typed from the map (15 SHEER / 18 DRAPE), none queued for review
+    const typed = (
+      await q(
+        `SELECT m.model_key, s.curtain_type::text t, (p.moderated_version = p.content_version) AS current
+           FROM product_curtain_specs s JOIN products p ON p.id=s.product_id JOIN catalog_source_models m ON m.product_id=p.id`,
+      )
+    ).rows as { model_key: string; t: string; current: boolean }[];
+    expect(typed).toHaveLength(33);
+    for (const r of typed) {
+      expect(r.t, r.model_key).toBe(CURTAIN_TYPES_G3A[r.model_key]);
+      expect(r.current, r.model_key).toBe(true);
+    }
+    expect([typed.filter((r) => r.t === 'SHEER').length, typed.filter((r) => r.t === 'DRAPE').length]).toEqual([15, 18]);
     expect(await scalar('SELECT count(*)::int c FROM product_images')).toBe(66);
     expect(await scalar('SELECT count(*)::int c FROM assets_3d')).toBe(33);
 
@@ -194,6 +215,8 @@ describe.skipIf(!enabled)('CV2-16g3a curtain delta on a scratch database', () =>
     expect(last.retained).toEqual([]);
     expect(await scalar('SELECT count(*)::int c FROM products')).toBe(0);
     expect(await scalar('SELECT count(*)::int c FROM catalog_source_models')).toBe(0);
+    // CV2-21 21a0: the rollback removed the typed curtains and their spec rows (cascade)
+    expect(await scalar('SELECT count(*)::int c FROM product_curtain_specs')).toBe(0);
     expect((await planNow()).counts.CREATE).toBe(33);
   }, 240_000);
 

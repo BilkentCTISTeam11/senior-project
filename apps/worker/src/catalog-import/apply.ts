@@ -2,7 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
 import type { OpeningDeltaFamily } from '@keyif/catalog-manifest/opening-delta';
-import { openingSpecOf, sha256, stableJson } from '@keyif/catalog-manifest';
+import {
+  curtainTypeOfModelKey,
+  isTextileSetRecord,
+  openingSpecOf,
+  sha256,
+  stableJson,
+} from '@keyif/catalog-manifest';
 import {
   HeightMapSchema,
   planSeedImport,
@@ -275,6 +281,8 @@ export const KIND_INSERT_COLUMNS = {
     'stack_hint',
     'slide_mode',
   ],
+  // CV2-21 21a0: the curtain type of a G3a textile record, from the shared constant map (never from the record, so no pinned digest moves).
+  'product_curtain_specs:seed': ['product_id', 'curtain_type'],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
@@ -288,6 +296,7 @@ export type ImportTable =
   | 'catalog_source_families'
   | 'catalog_source_images'
   | 'product_opening_specs'
+  | 'product_curtain_specs'
   | 'product_variants';
 /** The table a per-kind contract key writes (`<table>:<kind>`). */
 const tableOfContract = (key: KindContract) => key.slice(0, key.indexOf(':')) as ImportTable;
@@ -714,6 +723,19 @@ export async function insertRecord(
       },
       'product_opening_specs:seed',
     );
+  // CV2-21 21a0 (R7): a G3a textile record gets its curtain type from the shared constant map, written BEFORE the final
+  // `moderated_version = content_version` stamp below so the content touch of this insert is absorbed (the product is not queued for
+  // review). A textile record whose key is missing from the map is an import error; other `perde` records stay untyped (name fallback).
+  if (isTextileSetRecord(m)) {
+    const curtainType = curtainTypeOfModelKey(m.modelKey);
+    if (!curtainType) throw new Error('curtain_type_missing');
+    await insert(
+      client,
+      'product_curtain_specs',
+      { product_id: m.ids.productId, curtain_type: curtainType },
+      'product_curtain_specs:seed',
+    );
+  }
   await insert(client, 'assets_3d', {
     id: m.ids.assetId,
     product_id: m.ids.productId,
