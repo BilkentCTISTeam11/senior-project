@@ -1,4 +1,4 @@
-import { itemDims, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { itemDims, itemWallSegment, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CameraMode, InspectState } from '../editor.store';
 import { compositionOfItem } from '../modularEditing';
@@ -55,7 +55,7 @@ export function inspectSubject(
     footprints.push(itemFootprint(placed));
   }
   if (boxes.length === 0) return null;
-  const wall = target.anchor === 'WALL' && target.wallIndex !== undefined ? walls[target.wallIndex] : undefined;
+  const wall = target.anchor === 'WALL' ? (itemWallSegment(target, room, null, walls) ?? undefined) : undefined;
   return {
     box: unionBox(boxes),
     anchor: target.anchor,
