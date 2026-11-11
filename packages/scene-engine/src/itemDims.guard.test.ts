@@ -130,7 +130,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/three/DropInput.tsx", "const rangeMax = dropCm(dropRange(room, item, geometricSize(product)).max);", "effective product (the item toolbar passes one in)"],
   ["apps/web/src/editor/three/DropInput.tsx", "dropCm(dropOf(room, item, geometricSize(product)));", "effective product (the item toolbar passes one in)"],
   ["apps/web/src/editor/three/Lights.tsx", "curtains.set(item.id, geometricSize(product).width);", "effective product (57-A curtain width)"],
-  ["apps/web/src/editor/three/PlacedItemMesh.tsx", "<ItemOutline size={geometricSize(props.product)} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],
+  ["apps/web/src/editor/three/PlacedItemMesh.tsx", "{outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "localCeiling={localCeilingOver(room, props.item, geometricSize(props.product))}", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],
   ["apps/api/src/ai/propose/existing-suggestions.ts", "const assetOf = (productId: string) => assets.get(productId) ?? 1;", "asset version of a catalogue product (AI-20a), not a size"],
   ["apps/api/src/ai/propose/pipeline.ts", "const d = baseCatalog.dims.get(productId);", "curtain width of a catalogue product picked for a slot; no item yet (AI-07)"],

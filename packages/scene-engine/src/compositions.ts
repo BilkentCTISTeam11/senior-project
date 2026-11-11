@@ -1311,12 +1311,18 @@ export interface CompositionAvoid {
  * group whose current bounding rectangle already overlaps an obstacle (an older design, or an L-shaped group around a column)
  * gets no avoidance: it stays as it is when it does not move, and otherwise only the plain snap and room clamp, so it never jumps.
  * Without `avoid` nothing changes: rotate, resize, edit and `reclampGroups` never get it.
+ *
+ * MOD-FIX-01 C: `options.snap` (default `true`) is the wall snap above. `snap: false` skips `snapFootprintToWalls` and only
+ * clamps the rectangle into the room (and past `avoid` obstacles when given), so a fitting group near a wall stays exactly
+ * where it is. Rotate and remove-module pass it: snapping is for placement-style moves only (MOD-00 §4: removing an end
+ * module keeps the survivors in place).
  */
 export function clampComposition<T extends Composition | CompositionDraft>(
   comp: T,
   rev: ModularSystemRevPayload,
   room: GroupRoom,
   avoid?: CompositionAvoid,
+  options?: { snap?: boolean },
 ): CompositionClamp<T> {
   const bounds = compositionBounds(comp, rev);
   if (!bounds) return { ok: false, reason: 'layout' };
@@ -1343,7 +1349,10 @@ export function clampComposition<T extends Composition | CompositionDraft>(
       obstacles = undefined;
     }
   }
-  const snapped = snapFootprintToWalls(rect, room.floorPolygon, undefined, undefined, structureFaces(room.structures ?? []));
+  const snapped =
+    options?.snap === false
+      ? rect
+      : snapFootprintToWalls(rect, room.floorPolygon, undefined, undefined, structureFaces(room.structures ?? []));
   const target = { ...rect, cx: snapped.cx, cz: snapped.cz };
   const clamped = obstacles
     ? clampFootprintClear(target, room.floorPolygon, { obstacles, ...(from ? { from } : {}) })
