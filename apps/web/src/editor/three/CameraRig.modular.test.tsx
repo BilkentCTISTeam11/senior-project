@@ -7,6 +7,7 @@ import { rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
 import { useEditorStore, type PendingCameraPose } from '../editor.store';
 import { loadGroup, storedGroup } from '../modularStore.fixtures';
 import { CameraRig } from './CameraRig';
+import { requestInspect } from './inspectEntry';
 
 /** MOD-3 §3.4: the camera pose is saved when the configurator sheet opens (the Viewport is unmounted) and restored when it mounts again. */
 const mocks = vi.hoisted(() => ({ camera: null as unknown, controls: null as unknown }));
@@ -28,7 +29,14 @@ const room: RoomDocument = {
 };
 let root: Root;
 let host: HTMLDivElement;
-const mount = () => act(() => root.render(<CameraRig room={room} mode="ORBIT" />));
+/** The Viewport's own wiring: the rig gets the store's camera mode (an inspect enter switches it to ORBIT). */
+function Harness() {
+  const mode = useEditorStore((s) => s.cameraMode);
+  // The configurator sheet replaces the Viewport (MOD-3 §3.4), in the same commit that carries the pending pose.
+  const configuring = useEditorStore((s) => s.modularSheet !== null);
+  return configuring ? null : <CameraRig room={room} mode={mode} />;
+}
+const mount = () => act(() => root.render(<Harness />));
 const pose = () => {
   const camera = mocks.camera as PerspectiveCamera;
   const controls = mocks.controls as { target: Vector3 };
@@ -90,18 +98,17 @@ describe('camera pose across the configurator sheet', () => {
 
 describe('camera pose when the configurator opens from inspect (INS-00 §3.4a, the real rig)', () => {
   const RETURN: PendingCameraPose = { position: [4, 3, 5], target: [1, 0.5, 1], fov: 50 };
-  const INSPECT_POSE = { position: [2, 1.2, 2.4], target: [2.2, 0.4, 2] } as const;
 
-  /** An inspect of the group's member `m1`, entered from `mode`, with the pose it left recorded (null: not recorded yet). */
-  function inspectFrom(mode: 'DOLLHOUSE' | 'ORBIT', returnPose: PendingCameraPose | null) {
+  /** An inspect of the group's member `m1`, entered from `mode` with the camera at `from`: the rig records that pose itself. */
+  function inspectFrom(mode: 'DOLLHOUSE' | 'ORBIT', from: PendingCameraPose) {
     loadGroup(storedGroup().scene);
     useEditorStore.setState({ modularEnabled: true, cameraMode: mode });
     useEditorStore.getState().select('m1');
-    expect(useEditorStore.getState().enterInspect('m1')).toBe(true);
-    useEditorStore.getState().setInspectReturnPose(returnPose);
     mount();
-    (mocks.camera as PerspectiveCamera).position.set(...INSPECT_POSE.position);
-    (mocks.controls as { target: Vector3 }).target.set(...INSPECT_POSE.target);
+    (mocks.camera as PerspectiveCamera).position.set(...from.position);
+    (mocks.controls as { target: Vector3 }).target.set(...from.target);
+    act(() => void expect(requestInspect('m1')).toBe(true));
+    expect(useEditorStore.getState().inspect?.returnPose).toEqual(from);
   }
   afterEach(() => {
     useEditorStore.setState({ inspect: null, modularSheet: null, pendingCameraPose: null, cameraMode: 'ORBIT' });
@@ -124,10 +131,10 @@ describe('camera pose when the configurator opens from inspect (INS-00 §3.4a, t
     expect(useEditorStore.getState().cameraMode).toBe('DOLLHOUSE');
   });
 
-  it('saves the live pose, fov included, when no return pose was recorded', () => {
-    inspectFrom('ORBIT', null);
+  it('opens the configurator from an ORBIT inspect: the pose saved is the one before inspect, the rig recorded it', () => {
+    inspectFrom('ORBIT', RETURN);
     act(() => void useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: 'bagley' }));
-    const saved = useEditorStore.getState().pendingCameraPose;
-    expect(saved).toEqual({ position: [...INSPECT_POSE.position], target: [...INSPECT_POSE.target], fov: 50 });
+    expect(useEditorStore.getState().pendingCameraPose).toEqual(RETURN);
+    expect(useEditorStore.getState().cameraMode).toBe('ORBIT');
   });
 });
