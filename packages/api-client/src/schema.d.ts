@@ -2943,7 +2943,7 @@ export interface paths {
         get?: never;
         /**
          * Place several rooms by hand: one atomic write of their poses in the home frame
-         * @description P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. Sending a space’s scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.
+         * @description P3-3d. Body: { baseUpdatedAt (required), spaces: [{ id, x, z, rotationY }] } (1 to 200 live spaces of this home, each at most once). The server compares each pose with the stored one (never trusts a client delta): a pose equal within 1e-6 is not a move and keeps captureManaged; every moved space becomes placed and captureManaged false, and a placed, capture-managed one records its scan pose (scanPose) the first time. A STAIR whose lower space moved (placed before or not: it was authored against the stored pose) is re-based so it keeps its place in the room (origin and direction only; the source stays); a moved upper space does not move the stair. Only the stair overlap rule is checked, only for the re-written stairs and not between two stairs of one lower space. E22d: every STAIR is also checked against the walls, columns and shared walls of the home on the final state; the write is refused when a stair whose endpoint moved, a stair that was clear before, or one whose conflict involves a moved room now runs into a solid (an unchanged legacy conflict elsewhere does not block). Sending a space’s scanPose back (within 1e-6; rotations compared as angles) restores it: the space gets exactly that pose, scanPose null and captureManaged true again. A write that moves nothing answers the current home without taking the lock or bumping updatedAt, also with a stale baseUpdatedAt (a retry after a lost response succeeds). Answers the home detail.
          */
         put: operations["HomesController_updatePlacements_v1"];
         post?: never;
@@ -13671,6 +13671,24 @@ export interface operations {
                     "application/json": components["schemas"]["HomeDetailResponse"];
                 };
             };
+            /** @description STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the stair runs into a wall, column or shared wall of the home (details: total and up to 5 conflicts) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED: the geometry around the stair cannot be verified (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE, STAIR_FLOOR_HEIGHT */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     HomesController_removeConnection_v1: {
@@ -13715,6 +13733,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description HOME_CHANGED, STAIR_OVERLAP, or E22d STAIR_GEOMETRY_CONFLICT: the saved stair (also with unchanged params) runs into a wall, column or shared wall; an existing invalid row stays readable but must resolve the conflict to be saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -13831,7 +13867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description HOME_CHANGED (stale baseUpdatedAt) or STAIR_OVERLAP (details.otherId): nothing is written */
+            /** @description HOME_CHANGED (stale baseUpdatedAt), STAIR_OVERLAP (details.otherId) or STAIR_GEOMETRY_CONFLICT (details.connectionId, total and up to 5 conflicts: spaceId, obstacleId, obstaclePart, stairPart, kind, rounded witness): nothing is written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13840,7 +13876,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId) */
+            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame (details.connectionId); STAIR_GEOMETRY_UNRESOLVED: the geometry around an affected stair cannot be verified (details.connectionId, spaceIds) */
             422: {
                 headers: {
                     [name: string]: unknown;
