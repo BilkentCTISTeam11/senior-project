@@ -1,0 +1,126 @@
+# MOD-7 — Elvas series and free modules (ottoman / footrest)
+
+Status: rev 2 (2026-11-11, architect review applied), owner questions open (§5).
+Branch: `feature/mod-elvas-ottoman` (local, on top of `fix/mod-findings`; rebased on `origin/main` once PR #117 merges).
+Owner go: roadmap "Bagley live (MOD-5) → Elvas + ottoman → modular storage (shelves / TV units)" accepted 2026-11-11
+(relayed by Dilara).
+
+## 0. Facts
+- **Elvas in the live catalogue (MOD-0 survey):** 4 `moduler-kanepe` products, all armless, **one colour per module type**:
+  `seat` beige 93×100, `seat` polka-dot 93×100 (Δ 0.5 cm, inside the 1 cm tolerance), `chaise` lime 93×145 (open both
+  sides), `narrow-seat` grey 70×100 (membership unconfirmed). MOD-0 test G joins them cleanly; there is no arm unit.
+- **Elvas footrest:** "Alkove Elvas – Grand module repose-pieds …, 93 × 93 cm, Turquoise" (ABO B07SGZNFWT, ext
+  0.93 × 0.33 × 0.93 m), approved in the owner's catalogue review under category **`kanepe`**. Live status unverified.
+  Mapping requires the product to be in the system's category subtree (`modular-systems.service.ts:532`), so in `kanepe`
+  it cannot be mapped (Q4).
+- **Bagley has no ottoman** (the Stone & Beam ottomans are other series).
+- **Already in the code:** `moduleType 'OTTOMAN'` + `free: true` (schema; admin sets `free` for OTTOMAN,
+  `admin/modular.logic.ts:217`); `defaultConnectors('OTTOMAN')` = `[]` (`compositions.ts:50`); the configurator picker
+  skips free modules (`configurator/modular.logic.ts:191`); presets with a free module fail `preset-layout`; group swatches
+  with no mapped module in the draft are already disabled (`swatchEnabled`, `ModularConfigurator.tsx:188-191`); the finish
+  fallback (group finish, else the module's first mapped one) exists (`finishFor`). Nothing outside test kits is
+  Bagley-specific; by-product / by-slug / public view work for any ACTIVE system.
+
+## 1. Scope
+- **7a — Elvas** as a second ACTIVE system: one rule change + local authoring. Live authoring is the catalog-v2 window's job
+  after MOD-5.
+- **7b — free modules:** an OTTOMAN member placed by a pose, travelling, pricing and counting with its group.
+- **Out:** U shapes, reorder in the middle, mirror, series card collapse, Bagley ottomans, modular storage.
+
+## 2. Part 7a — Elvas
+### 2.1 7a-1 `rules.openEnd: 'ALLOW'` (code)
+The open-end issue is raised only in `catalogueRaw` (`compositions.ts:1070-1079`) with its severity set in
+`compositionReport` (`:1218`); API (`assertCompositions` / `evaluate`) and web share it.
+- Schema enum `modular.ts:119`: `'WARN' | 'BLOCK' | 'ALLOW'`; default unchanged. No `payloadVersion` bump (old rows parse).
+- Engine: skip the push at `:1079` when ALLOW; widen the map type at `:1150`.
+- Admin: type `admin/modular.logic.ts:15`, Kurallar select `ModulesTab.tsx:509` (+ tr/en "Uyarma (kolsuz seri)").
+- API DTO text `modular-systems.dto.ts:35`, regenerate OpenAPI / api-client.
+- **Rollback note:** an older API drops an ALLOW revision via `modularCatalogOf`'s `onDropped`; its compositions become
+  `SYSTEM_UNKNOWN`. Do not author ALLOW on live before this ships.
+- Tests: ALLOW → no issue; WARN/BLOCK unchanged; admin select round-trip.
+
+### 2.2 7a-2 the partial-finish notice (UX, small)
+For Elvas every group-finish swap reports "N modülde yok", because each module exists in one colour only. Change: do not
+count a skipped module whose definition has exactly **one** mapped finish (it never could follow the group); the notice
+stays for modules that have other finishes but not this one. Applies to every system. Tests in the configurator.
+
+### 2.3 7a-3 Elvas authoring on the local test env (data, no code)
+- Modules: `seat` (ARMLESS 93×100), `chaise` (CHAISE, both sides open, 93×145), `narrow-seat` (Q1), `footrest`
+  (OTTOMAN, free, 93×93; after 7b and Q4).
+- Finishes (first = default): `beige`, `polka` ("Puantiyeli"), `lime`, `grey` (Q1), `turquoise` (Q4).
+- Mapping: each product in its only colour. Presets (Q2): `uclu` seat·seat·seat; `sezlonglu` seat·seat·chaise; `genis`
+  seat·chaise·seat. All STRAIGHT. Presets never contain a free module.
+- Rules: `maxModules` 6, `openEnd` ALLOW (Q3).
+- Smoke: a Playwright pass of one Elvas preset (configurator → place → save).
+
+## 3. Part 7b — free modules (OTTOMAN)
+### 3.1 Data model (scene-schema)
+- `CompositionModule.pose?: { x: number; z: number; rotationY: number }` — required `rotationY`; x, z bounded to ±6 m and
+  rounded to 1 mm; **in the anchor's local frame** (+Z = front, `modular.ts:8`).
+- Structural (catalogue-free, `chainShape` `compositions.ts:305`): a posed member has no `attach`, is not the anchor,
+  is not `modules[0]` (the BFS starts there), at least one member is joined, at most **2** posed members. Violations →
+  `COMPOSITION_INVALID` reason `chain`. Catalogue level: `def.free ⇔ pose`, else `COMPOSITION_INVALID` reason `free`.
+- Counts: a free module counts toward `rules.maxModules` and the 8-member cap. Payload: ~80 B per pose; worst case
+  4 compositions × 2 ottomans ≈ 0.7 kB, within the 3,223 B headroom (`MOD-1a-validation.md:28`); add the case to
+  `payload.test.ts`.
+- **Capability `modular-v2`** (pattern of `custom-furniture-v2`): `capabilities.ts` (`SCENE_CAPABILITIES`,
+  `SCENE_CAPABILITY_FLAGS` → `MODULAR_ENABLED`, `requiredSceneCapabilities` adds v2 when any module has a pose);
+  `designs.service.ts:128` `SCENE_FEATURE_CHECKS`; `sharing.service.ts:212`; web `SUPPORTED_SCENE_CAPABILITIES`
+  (`editor.api.ts:258`). Old web builds open such designs read-only; `CompositionModuleSchema` is `.strict()`, so stale
+  clients fail to parse rather than drop the pose. Mobile does not parse compositions.
+
+### 3.2 Engine (`compositions.ts`)
+- **One branch in `layoutComposition` (`:359`)**: a posed member is placed at anchor transform ∘ pose. Bounds,
+  `LAYOUT_MISMATCH`, `selfOverlaps`, the rotation pivot, clamp, `findCompositionSpot` and guest carry inherit it.
+- Overlap of an ottoman with a joined member: the existing `selfOverlaps` BLOCK (no new WARN).
+- Pose in `transformsWith` (`:1138`), not `identityWith` (`:1106`): dragging an ottoman is a transform change (no
+  FEATURE_DISABLED); "has a pose" is part of identity.
+- `addFreeModule(comp, rev, moduleKey, mapping, ids)` — default pose centred in front (+Z) of the anchor's run with a
+  0.25 m gap; `moveFreeModule(comp, itemId, pose)`; `removeModule` of a free member does not re-chain.
+- **Re-base poses** whenever the anchor or its transform changes: `removeModule` of the anchor (`:711-716`),
+  `diffForReconfigure`, and rebuilds from a chain / `?compose=`. `compositionToChain` must carry free members (today it
+  drops them, which would delete the ottoman on reconfigure).
+- `compositionDimensions` (`:767`) stays the sofa's W×D (ottoman excluded); bounds include it.
+
+### 3.3 Configurator (MOD-3a)
+- "Puf ekle" when the revision has a free module; the ottoman is a strip tile with × and its own finish.
+- v1 placement on phones: **left / front / right** buttons plus arrow nudge on the selected ottoman tile; pointer drag on
+  desktop is optional (decide after 7b-2 review).
+- Codec: optional `o: [[key, x, z, finish?]]` (≤ 2, bounded, cm-rounded) beside `m`; old links decode unchanged, no
+  version field.
+
+### 3.4 Editor (MOD-3b guard rows to change)
+- `PlacedItemMesh` drag on a free member → pose move (transient commit, `setDragging`, `cancelDrag`).
+- `removeModule` for a free member; reconfigure keeps free members; guest carry on an ottoman.
+- Arrow nudge and rotate stay group-wide. A pose commit is a new scene, so it ends a rotation series (MOD-FIX-01 D).
+- Dağıt and quota: unchanged.
+
+## 4. Parts and order
+1. **7a-1** openEnd ALLOW. 2. **7a-2** notice. 3. **7a-3** local Elvas + smoke.
+4. **7b-1** schema + capability + engine + web capability declaration **together**, including anchor re-base and
+   reconfigure keeping free members (so the editor never loses an ottoman).
+5. **7b-2** configurator (Puf ekle, placement buttons, codec). 6. **7b-3** editor (pose drag, guard rows).
+Each part: implementation → independent review → checks one at a time → commit.
+
+Highest risks: pose re-basing on anchor change / reconfigure; phone placement UX; the AABB clamp growing by the gap in
+front of the sofa (conservative near columns).
+
+### Tests (beyond the per-part ones above)
+Structural invalids (posed anchor / head / with attach / all posed / 3 posed); pose survives anchor removal, reconfigure,
+`compositionToChain` round-trip; pose change is transform not identity; bounds and clamp include the ottoman; four quarter
+turns with an ottoman are invertible; payload worst case; codec old links + `o` bounds; `requiredSceneCapabilities` v1/v2,
+API 409 without v2, web read-only fallback; one editor test per changed guard row incl. `cancelDrag` of a pose drag and a
+guest on the ottoman.
+
+## 5. Open owner questions
+1. **Q1** Is the grey 70 cm "Alkove Modular Sofa" seat part of Elvas? If unsure, leave it out.
+2. **Q2** Presets `uclu`, `sezlonglu`, `genis` OK? Should the polka-dot seat appear in one?
+3. **Q3** Open ends for Elvas: `ALLOW` (no notice) or keep the WARN notice?
+4. **Q4** Is the footrest (B07SGZNFWT) live? It is in `kanepe`; may it move to `moduler-kanepe` so it can be mapped?
+   (catalogue change → catalog-v2 window)
+5. **Q5** Mixed colours are unavoidable for Elvas. Acceptable?
+
+## 6. Test environment
+Elvas product ids / GLB URLs come from the live public API (Cloudflare Access login in the built-in browser); GLBs are
+downloaded read-only from `assets.renoda.app` into the session scratchpad with the user's OK and loaded by an extension
+of `modular-testenv.mjs` (series parameter) into `keyif_mod_e2e`.
