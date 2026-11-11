@@ -634,9 +634,23 @@ export function CatalogSheet({
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              <p className="text-ink-500">
-                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-              </p>
+              q.trim() ? (
+                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+                <div data-testid="catalog-search-empty" className="text-ink-500">
+                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+                  <button
+                    type="button"
+                    onClick={() => setNavigation({ ...navigation, q: '' })}
+                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  >
+                    {t('catalog.clearSearch')}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-ink-500">
+                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+                </p>
+              )
             )}
             <p role="status" className="sr-only">
               {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
