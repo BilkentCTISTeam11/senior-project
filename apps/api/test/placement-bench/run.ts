@@ -7,10 +7,10 @@ import { serialiseLayoutInput } from '../../src/ai/propose/layout-capture-serial
 import { measure } from './metrics';
 import { briefAnswer, catalogue, relationsAnswer, selectionAnswer, worldFor, type BenchScene } from './scenes';
 
-export async function runScene(scene: BenchScene, traceEnabled = true) {
+export async function runScene(scene: BenchScene, traceEnabled = true, relationResponder?: Responder) {
   const { world, working } = worldFor(scene), usage = new FakeUsage();
   const recorded = (feature: string, fallback: Responder): Responder => (request, index) => scene.scriptedReplies?.[feature]?.[index] ?? fallback(request, index);
-  const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: recorded('relations', relationsAnswer),
+  const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: recorded('relations', relationResponder ?? relationsAnswer),
     'layout-repair': recorded('layout-repair', () => ({ relations: [] })) });
   const stages: StageTrace[] = [], events: ProposalTrace[] = [];
   let layout: LayoutCapture | undefined;
