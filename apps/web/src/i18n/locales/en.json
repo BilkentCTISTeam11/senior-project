@@ -2502,6 +2502,7 @@
         "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
+        "CONSOLE": "Console / table",
         "OTTOMAN": "Ottoman"
       },
       "sides": {

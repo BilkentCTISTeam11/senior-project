@@ -54,8 +54,10 @@ export function defaultConnectors(type: ModularModuleType, footprint: { w: numbe
   switch (type) {
     case 'ARM_LEFT': return [right];
     case 'ARM_RIGHT': return [left];
+    // MOD-7 7c: a console / table module joins on both sides like an armless seat (mid-run or at an end).
     case 'ARMLESS':
-    case 'CHAISE': return [left, right];
+    case 'CHAISE':
+    case 'CONSOLE': return [left, right];
     case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];

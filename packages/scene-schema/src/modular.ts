@@ -40,6 +40,8 @@ export const ModularModuleTypeSchema = z.enum([
   'CORNER_SOFA_LEFT',
   'CORNER_SOFA_RIGHT',
   'CHAISE',
+  /** MOD-7 7c: a joined non-seat block (table top / storage / console) that sits between two seats or at an end. */
+  'CONSOLE',
   'OTTOMAN',
 ]);
 export type ModularModuleType = z.infer<typeof ModularModuleTypeSchema>;

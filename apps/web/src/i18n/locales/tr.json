@@ -2501,6 +2501,7 @@
         "CORNER_SOFA_LEFT": "Köşe kanepe (sol kol)",
         "CORNER_SOFA_RIGHT": "Köşe kanepe (sağ kol)",
         "CHAISE": "Şezlong",
+        "CONSOLE": "Ara sehpa (konsol)",
         "OTTOMAN": "Puf"
       },
       "sides": {
