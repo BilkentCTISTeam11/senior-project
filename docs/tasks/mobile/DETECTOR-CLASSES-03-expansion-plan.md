@@ -216,3 +216,7 @@ grows. Accuracy is limited by boxes per class, not by the number of classes.
 3. Approve ceiling phase C1 (classifier) as a separate track.
 4. Approve the merges in section 3.4. Should shampoo basin and minibar stay merged?
 5. Step 0 M9 mapping: relay it to the M9 window now?
+
+## Data need: TV-on footage (2026-11-11)
+
+See `DETECTOR-DATA-NEEDS-TV-ON.md`: television is under-represented (138 boxes vs mirror 2327) and TV-on screens read as mirror in the field. Owner footage is needed before the era7 trial can cover it.
