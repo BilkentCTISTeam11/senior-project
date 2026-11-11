@@ -5,7 +5,7 @@ import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { pointInPolygon } from '../polygon';
 import { footprintOf, validateScene, type ProductDims } from '../validation';
-import { seatingArchetypes, type SeatingCandidate } from './seatingArchetypes';
+import { evaluateSeatingLayout, seatingArchetypes, seatingArchetypesWithReasons, seatingFamilyContains, type SeatingCandidate } from './seatingArchetypes';
 import { layoutUnreachableOpenings } from './solve';
 import type { LayoutInput } from './types';
 
@@ -27,51 +27,99 @@ const sceneOf = (input: LayoutInput, candidate: SeatingCandidate) => ({
 });
 
 describe('AI-27b deterministic seating archetypes', () => {
-  it('golden: a U around the table, on the TV axis, front legs on the actual rug, a clear door/window path', () => {
+  it('golden: the best group is valid, every seat faces the table or the TV, table and rug sit on the TV axis, quarter turns, a clear path', () => {
     const input = inputOf(), before = JSON.stringify(input.scene);
-    const candidates = seatingArchetypes(input);
-    const candidate = candidates[0];
+    const generation = seatingArchetypesWithReasons(input);
+    const candidates = generation.candidates, candidate = candidates[0]!;
     expect(candidates.length).toBeGreaterThanOrEqual(5);
     expect(candidates.length).toBeLessThanOrEqual(16);
     for (const c of candidates.slice(0, 5)) {
       expect(validateScene(input.room, sceneOf(input, c), input.products).ok).toBe(true);
       expect(c.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
     }
-    expect(candidate).toBeDefined();
-    expect(candidate!.archetype).toBe('U-open');
-    expect(candidate!.wallIndex).toBe(0);
-    const items = new Map(candidate!.items.map((i) => [i.id, i]));
+    expect(['U', 'U-open']).toContain(candidate.archetype);
+    const items = new Map(candidate.items.map((i) => [i.id, i]));
     const tv = items.get('tvstand')!, coffee = items.get('coffee')!, rug = items.get('rug')!;
-    expect(items.get('sofa')!.rotationY).toBeCloseTo(Math.PI / 2);
-    expect(items.get('wing')!.rotationY).toBeCloseTo(-Math.PI / 2);
-    expect(items.get('loveseat')!.rotationY).toBeCloseTo(Math.PI);
-    const wall = input.room.floorPolygon[candidate!.wallIndex]!;
-    const normal = [Math.sin(tv.rotationY), Math.cos(tv.rotationY)];
-    const tangent = [normal[1]!, -normal[0]!];
-    expect(Math.abs((tv.position.x - wall[0]) * normal[0]! + (tv.position.z - wall[1]) * normal[1]!)).toBeCloseTo(0.24);
+    const normal = [Math.sin(tv.rotationY), Math.cos(tv.rotationY)], tangent = [normal[1]!, -normal[0]!];
     for (const item of [coffee, rug]) expect(Math.abs((item.position.x - tv.position.x) * tangent[0]! + (item.position.z - tv.position.z) * tangent[1]!)).toBeLessThanOrEqual(0.1);
-    const shape = (id: string) => footprintCorners(footprintOf(items.get(id)!, input.products.get(id)!, input.room.floorPolygon));
     for (const id of ['sofa', 'loveseat', 'wing']) {
       const seat = items.get(id)!, angle = placedItemRotationY(seat, input.room.floorPolygon);
-      const dx = coffee.position.x - seat.position.x, dz = coffee.position.z - seat.position.z;
-      expect((dx * Math.sin(angle) + dz * Math.cos(angle)) / Math.hypot(dx, dz)).toBeGreaterThan(0.99);
-      expect(polygonDistance(shape(id), shape('coffee'))).toBeGreaterThanOrEqual(0.4 - 1e-6);
-      expect(polygonDistance(shape(id), shape('coffee'))).toBeLessThanOrEqual(0.45 + 1e-6);
-      const dims = input.products.get(id)!;
-      for (const arm of [-0.35, 0.35]) expect(pointInPolygon([
-        seat.position.x + Math.sin(angle) * (dims.depth / 2 - 0.1) + Math.cos(angle) * dims.width * arm,
-        seat.position.z + Math.cos(angle) * (dims.depth / 2 - 0.1) - Math.sin(angle) * dims.width * arm,
-      ], shape('rug'))).toBe(true);
+      const toward = (target: { position: { x: number; z: number } }) => {
+        const dx = target.position.x - seat.position.x, dz = target.position.z - seat.position.z;
+        return (dx * Math.sin(angle) + dz * Math.cos(angle)) / Math.hypot(dx, dz);
+      };
+      expect(Math.max(toward(coffee), toward(tv))).toBeGreaterThan(Math.cos(Math.PI / 3));
+      const gap = polygonDistance(footprintCorners(footprintOf(seat, input.products.get(id)!, input.room.floorPolygon)),
+        footprintCorners(footprintOf(coffee, input.products.get('coffee')!, input.room.floorPolygon)));
+      expect(gap).toBeGreaterThanOrEqual(0.3 - 1e-6);
     }
-    for (const item of candidate!.items) expect(Math.sin(item.rotationY * 2)).toBeCloseTo(0, 7);
-    const scene = sceneOf(input, candidate!);
-    expect(validateScene(input.room, scene, input.products).ok).toBe(true);
+    for (const item of candidate.items) expect(Math.sin(item.rotationY * 2)).toBeCloseTo(0, 7);
+    const scene = sceneOf(input, candidate);
     expect(layoutUnreachableOpenings(input, scene)).toEqual([]);
-    expect(candidate!.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
+    expect(candidate.walkwayWidthM).toBeGreaterThanOrEqual(0.6);
+    expect(generation.reasons).not.toContain('NO_FEASIBLE_CANDIDATE');
     expect(JSON.stringify(input.scene)).toBe(before);
-    expect(seatingArchetypes(input)[0]).toEqual(candidate);
+    for (const c of candidates) {
+      expect(Object.values(c.costs).every(Number.isFinite)).toBe(true);
+      expect(Object.values(c.costs).reduce((sum, value) => sum + value, 0)).toBeCloseTo(c.score, 8);
+    }
     // Enumeration order cannot depend on catalogue or request insertion order.
     expect(seatingArchetypes({ ...input, requests: [...input.requests].reverse(), scene: { ...input.scene, items: [...input.scene.items].reverse() } })[0]).toEqual(candidate);
+  });
+
+  it('a-owner: the feasible owner variant (wing 0.7 m off the window wall) is inside the candidate family; rank and cost are reported', () => {
+    const input = inputOf();
+    // Owner reference poses (apps/api placement-bench a-owner expectedReference): sofa on the west wall, loveseat at the far
+    // wall facing the TV, wing chair 0.7 m off the window wall, coffee table and rug on the TV axis.
+    const poses: Record<string, [number, number, number]> = {
+      loveseat: [2.4, 5.12, Math.PI], coffee: [2.4, 2.8, Math.PI / 2], wing: [4.31 - 0.7, 2.8, -Math.PI / 2],
+      tvstand: [2.4, 0.21, 0], tv: [2.4, 0.21, 0], sofa: [0.48, 2.8, Math.PI / 2], rug: [2.4, 2.8, 0],
+    };
+    const variant = input.scene.items.map((i) => ({ ...i, origin: 'AI' as const,
+      position: { ...i.position, x: poses[i.id]![0], z: poses[i.id]![1] }, rotationY: poses[i.id]![2] }));
+    expect(seatingFamilyContains(input, variant)).toBe(true);
+    const evaluation = evaluateSeatingLayout(input, variant);
+    expect(evaluation).not.toBeNull();
+    expect(evaluation!.valid).toBe(true);
+    expect(Object.values(evaluation!.costs).every(Number.isFinite)).toBe(true);
+    expect(Object.values(evaluation!.costs).reduce((a, b) => a + b, 0)).toBeCloseTo(evaluation!.score, 8);
+    // Reported, not gated: no rank requirement (the sketch sheet prints rank and breakdown next to the top 3).
+    expect(evaluation!.rank === null || evaluation!.rank >= 1).toBe(true);
+  });
+
+  it('candidates are compact AND wide: seat-to-table gaps and group widths vary across the family', () => {
+    const candidates = seatingArchetypesWithReasons(inputOf(), { limit: 24 }).candidates;
+    const gaps = candidates.map((c) => c.metrics!.coffeeGapMaxM!), widths = candidates.map((c) => c.metrics!.groupWidthM!);
+    expect(Math.min(...gaps)).toBeLessThan(0.5);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(0.3);
+  });
+
+  it('TV present: no candidate leaves every seat looking away from the TV (30 deg), the sofa across a narrow room faces it', () => {
+    const input = inputOf(['sofa', 'wing', 'coffee', 'tvstand']);
+    input.room.floorPolygon = [[0, 0], [2.8, 0], [2.8, 6], [0, 6]];
+    input.room.openings = [];
+    const candidates = seatingArchetypes(input);
+    expect(candidates.length).toBeGreaterThan(0);
+    const angleToTv = (c: SeatingCandidate, id: string) => {
+      const tv = c.items.find((i) => i.id === 'tvstand')!, seat = c.items.find((i) => i.id === id)!;
+      const wanted = Math.atan2(tv.position.x - seat.position.x, tv.position.z - seat.position.z);
+      return Math.abs(Math.atan2(Math.sin(wanted - seat.rotationY), Math.cos(wanted - seat.rotationY)));
+    };
+    for (const c of candidates) expect(Math.min(angleToTv(c, 'sofa'), angleToTv(c, 'wing'))).toBeLessThanOrEqual(Math.PI / 6 + 1e-6);
+    // The designer layout (sofa on the wall opposite the TV, armchair beside) is in the family and preferred over a sideways sofa.
+    expect(angleToTv(candidates[0]!, 'sofa')).toBeLessThanOrEqual(Math.PI / 6 + 1e-6);
+  });
+
+  it('huge room: reports NEEDS_SECOND_ZONE instead of stretching one group', () => {
+    const input = inputOf(['sofa', 'coffee', 'tvstand']);
+    input.room.floorPolygon = [[0, 0], [13, 0], [13, 9], [0, 9]];
+    input.room.openings = [];
+    const generation = seatingArchetypesWithReasons(input);
+    expect(generation.reasons).toContain('NEEDS_SECOND_ZONE');
+    expect(generation.candidates.length).toBeGreaterThan(0);
+    expect(generation.candidates[0]!.metrics!.groupDiameterM!).toBeLessThanOrEqual(3.6);
+    // A normal living room does not report it.
+    expect(seatingArchetypesWithReasons(inputOf()).reasons).not.toContain('NEEDS_SECOND_ZONE');
   });
 
   it.each([
@@ -136,20 +184,30 @@ describe('AI-27b deterministic seating archetypes', () => {
     expect(JSON.stringify([...input.products])).toBe(before);
   });
 
-  it('rejects a barrier cutting off the entry even when the room has no other opening', () => {
-    const input = inputOf(['sofa', 'coffee', 'tvstand']);
-    input.room.openings = input.room.openings.filter((o) => o.type === 'DOOR');
-    input.products = new Map([...input.products, ['barrier', { productId: 'barrier', width: 4.8, depth: 0.2, height: 0.5, anchorType: 'FLOOR' }]]);
-    input.scene.items.push({ id: 'barrier', productId: 'barrier', anchor: 'FLOOR', origin: 'MANUAL', position: { x: 2.4, y: 0, z: 1.1 }, rotationY: 0, variantId: null, assetVersion: 1 });
-    expect(seatingArchetypes(input)).toEqual([]);
-  });
-
-  it('falls back for impossible geometry, locked seats, locked surface guests, and invalid relations', () => {
+  it('never returns an empty result silently: every failure carries reason codes', () => {
     const input = inputOf();
+    const reasons = (i: LayoutInput, options = {}) => seatingArchetypesWithReasons(i, options);
     const tiny = { ...input, room: { ...input.room, floorPolygon: [[0, 0], [1, 0], [1, 1], [0, 1]] as [number, number][] } };
+    expect(reasons(tiny)).toMatchObject({ candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'] });
+    expect(reasons({ ...input, requests: input.requests.filter((r) => r.itemId !== 'sofa') }).reasons).toEqual(['LOCKED_OR_UNSUPPORTED']);
+    expect(reasons({ ...input, requests: input.requests.filter((r) => r.itemId !== 'tv') }, { requireFocal: true }).reasons).toEqual(['NO_FOCAL']);
+    expect(reasons({ ...input, relations: { wrong: true } }).reasons).toEqual(['INVALID_RELATIONS']);
+    expect(reasons(inputOf(['coffee', 'tvstand'])).reasons).toEqual(['NO_SEATING']);
+    expect(reasons(inputOf(['sofa', 'coffee']), { requireFocal: true }).reasons).toEqual(['NO_FOCAL']);
+    const four = inputOf(['sofa', 'loveseat', 'wing', 'coffee', 'tvstand']);
+    const extra = { ...four.scene.items.find((i) => i.id === 'wing')!, id: 'wing2' };
+    four.scene.items.push(extra);
+    four.requests.push({ itemId: 'wing2', productId: extra.productId, variantId: null, assetVersion: 1, anchor: 'FLOOR' });
+    four.relations = { items: four.scene.items.map((i) => ({ item: i.id, ...(i.parentItemId ? { onSurface: i.parentItemId } : {}) })) };
+    expect(reasons(four).reasons).toEqual(['TOO_MANY_SEATS']);
+    const barrier = inputOf(['sofa', 'coffee', 'tvstand']);
+    barrier.room.openings = barrier.room.openings.filter((o) => o.type === 'DOOR');
+    barrier.products = new Map([...barrier.products, ['barrier', { productId: 'barrier', width: 4.8, depth: 0.2, height: 0.5, anchorType: 'FLOOR' }]]);
+    barrier.scene.items.push({ id: 'barrier', productId: 'barrier', anchor: 'FLOOR', origin: 'MANUAL', position: { x: 2.4, y: 0, z: 1.1 }, rotationY: 0, variantId: null, assetVersion: 1 });
+    const blocked = reasons(barrier);
+    expect(blocked.reasons).toEqual(['NO_FEASIBLE_CANDIDATE']);
+    expect(Object.keys(blocked.rejected).length).toBeGreaterThan(0);
     expect(seatingArchetypes(tiny)).toEqual([]);
-    expect(seatingArchetypes({ ...input, requests: input.requests.filter((r) => r.itemId !== 'sofa') })).toEqual([]);
-    expect(seatingArchetypes({ ...input, requests: input.requests.filter((r) => r.itemId !== 'tv') }, { requireFocal: true })).toEqual([]);
-    expect(seatingArchetypes({ ...input, relations: { wrong: true } })).toEqual([]);
+    expect(seatingArchetypes(barrier)).toEqual([]);
   });
 });

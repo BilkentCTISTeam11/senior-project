@@ -1,91 +1,62 @@
-/** Offline, deterministic sketch. Use the existing API-package tsx installation (no dependency install):
- * cd apps/api && node --import tsx ../../packages/scene-engine/scripts/sketch-seating.ts
- */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+/** Offline sketch using the recorded F0 bench inputs; run from apps/api with node --import tsx. */
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type Vec2 } from '@keyif/scene-schema';
-import { aabbOf, doorSwingPolygon, footprintCorners, placedItemRotationY, polygonDistance } from '../src/geometry';
-import { wallsOf } from '../src/polygon';
-import { footprintOf, type ProductDims } from '../src/validation';
-import { seatingArchetypes, type SeatingCandidate } from '../src/layout/seatingArchetypes';
-import type { LayoutInput } from '../src/layout/types';
-
-const fixture = JSON.parse(await readFile(new URL('../src/layout/__fixtures__/ai-rearrange-living.json', import.meta.url), 'utf8'));
-const scene = SceneDocumentSchema.parse(fixture.scene);
-const input: LayoutInput = {
-  room: RoomDocumentSchema.parse(fixture.room), scene,
-  products: new Map((fixture.products as ProductDims[]).map((p) => [p.productId, p])),
-  fixtures: new Map(),
-  requests: scene.items.map((item) => ({ itemId: item.id, productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion, anchor: item.anchor })),
-  relations: { items: scene.items.map((item) => ({ item: item.id, ...(item.parentItemId ? { onSurface: item.parentItemId } : {}) })) },
-  allowMoveManual: true,
-};
-const started = performance.now();
-const candidates = seatingArchetypes(input).slice(0, 5);
-const elapsedMs = performance.now() - started;
-if (candidates.length < 5) throw new Error(`Expected five admissible candidates, received ${candidates.length}`);
-
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const points = (polygon: Vec2[]) => polygon.map((p) => p.join(',')).join(' ');
-const fmt = (n: number) => Number(n.toFixed(3));
-const walls = wallsOf(input.room.floorPolygon);
-const box = aabbOf(input.room.floorPolygon);
-const seatCategories = new Set(['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk']);
-const degrees = (item: PlacedItem) => fmt(((placedItemRotationY(item, input.room.floorPolygon) * 180 / Math.PI) % 360 + 360) % 360);
-
-function sketch(candidate: SeatingCandidate, index: number): string {
-  const id = `arrow-${index}`;
-  const items = [...candidate.items].sort((a, b) => Number(input.products.get(b.productId)?.categorySlug === 'hali') - Number(input.products.get(a.productId)?.categorySlug === 'hali'));
-  const furniture = items.map((item) => {
-    const dims = input.products.get(item.productId)!;
-    const category = dims.categorySlug ?? 'unknown';
-    const rug = category === 'hali', seat = seatCategories.has(category);
-    const angle = placedItemRotationY(item, input.room.floorPolygon);
-    const x = item.position.x, z = item.position.z;
-    const fill = rug ? '#d3a66b' : seat ? '#63836b' : category === 'sehpa' ? '#b98152' : '#6c8497';
-    const arrowLength = Math.min(0.36, dims.depth * 0.4);
-    const front: Vec2 = [Math.sin(angle), Math.cos(angle)];
-    // Labels remain upright even when the SKU footprint is rotated.
-    const labelZ = rug ? z + Math.min(dims.width, dims.depth) / 2 - 0.08 : category === 'tv-unitesi' ? z + 0.13 : z - 0.065;
-    return `<g><title>${escape(item.id)} · ${escape(category)} · ${dims.width} × ${dims.depth} m · ${degrees(item)}°</title>
-      <polygon points="${points(footprintCorners(footprintOf(item, dims, input.room.floorPolygon)))}" fill="${fill}" fill-opacity="${rug ? 0.26 : item.anchor === 'SURFACE' ? 0.35 : 0.9}" stroke="${fill}" stroke-width="0.018" ${rug ? 'stroke-dasharray="0.06 0.04"' : ''}/>
-      <text x="${x}" y="${labelZ}" text-anchor="middle" font-size="0.095" fill="#15251e">${escape(category)}</text>
-      ${item.parentItemId ? '' : `<text x="${x}" y="${labelZ + 0.12}" text-anchor="middle" font-size="0.085" fill="#15251e">${escape(item.id)}</text>`}
-      ${seat ? `<line x1="${x + front[0] * 0.12}" y1="${z + front[1] * 0.12}" x2="${x + front[0] * arrowLength}" y2="${z + front[1] * arrowLength}" stroke="#193e2b" stroke-width="0.023" marker-end="url(#${id})"/>` : ''}</g>`;
-  }).join('\n');
-  const openings = input.room.openings.map((opening) => {
-    const wall = walls[opening.wallIndex]!;
-    const point = (offset: number): Vec2 => [wall.start[0] + wall.dir[0] * offset, wall.start[1] + wall.dir[1] * offset];
-    const a = point(opening.offset), b = point(opening.offset + opening.width);
-    const line = (colour: string, width: number) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${colour}" stroke-width="${width}"/>`;
-    if (opening.type === 'WINDOW') return `${line('#faf8f3', 0.12)}${line('#4bafc6', 0.055)}`;
-    const swing = doorSwingPolygon(input.room.floorPolygon, opening, 24);
-    return `${line('#faf8f3', 0.13)}${swing ? `<polygon points="${points(swing)}" fill="#f3b54b" fill-opacity="0.18" stroke="#c28b30" stroke-width="0.018" stroke-dasharray="0.05 0.035"/>` : ''}${line('#c28b30', 0.025)}`;
-  }).join('\n');
-  const normal = walls[candidate.wallIndex]!.inwardNormal;
-  const axisEnd: Vec2 = [candidate.focal[0] + normal[0] * 6, candidate.focal[1] + normal[1] * 6];
-  return `<article><h2>${index + 1}. ${escape(candidate.archetype)}</h2><p>Score ${candidate.score.toFixed(3)} · path ≥ ${candidate.walkwayWidthM.toFixed(2)} m · wall ${candidate.wallIndex}</p>
-    <svg role="img" aria-label="Candidate ${index + 1}, ${escape(candidate.archetype)}, top-down seating plan" viewBox="${box.minX - 0.25} ${box.minZ - 0.25} ${box.maxX - box.minX + 0.5} ${box.maxZ - box.minZ + 0.5}">
-      <defs><marker id="${id}" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0,0 L5,2.5 L0,5" fill="#193e2b"/></marker>
-      <clipPath id="room-${index}"><polygon points="${points(input.room.floorPolygon)}"/></clipPath></defs>
-      <polygon points="${points(input.room.floorPolygon)}" fill="#faf8f3" stroke="#393b37" stroke-width="0.075"/>
-      <line x1="${candidate.focal[0]}" y1="${candidate.focal[1]}" x2="${axisEnd[0]}" y2="${axisEnd[1]}" stroke="#b6b1a7" stroke-dasharray="0.07 0.07" stroke-width="0.012" clip-path="url(#room-${index})"/>
-      ${openings}${furniture}
-    </svg></article>`;
+import { evaluateSeatingLayout, seatingArchetypesWithReasons, seatingFamilyContains, type SeatingCandidate } from '../src/layout/seatingArchetypes';
+import { deserialiseLayoutInput } from '../../../apps/api/src/ai/propose/layout-capture-serialise';
+import { svg } from '../../../apps/api/test/placement-bench/render';
+import type { BenchResult } from '../../../apps/api/test/placement-bench/run';
+const root = new URL('../../../', import.meta.url);
+const baseline = JSON.parse(await readFile(new URL('out/placement-bench/f0-baseline-20261110/results.json', root), 'utf8')) as { results: BenchResult[] };
+const ids = ['a-owner', 'a-wide', 'a-narrow', 'a-balcony', 'a-partly-furnished', 'a-capture-1', 'a-huge (synthetic)'];
+const escape = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+const COST_ORDER = ['facing', 'deadFloor', 'tvDistance', 'tvAngle', 'tvGap', 'coffee', 'axis', 'balance', 'rug', 'placement', 'focalWall', 'formation', 'doorBack', 'window', 'path'];
+const f = (n: number | undefined) => n === undefined ? '-' : n.toFixed(2);
+const table = (costs: Record<string, number>, metrics: Record<string, number> | undefined) =>
+  `<table><tr><th>term</th><th>points</th></tr>${COST_ORDER.map(k => `<tr class="${(costs[k] ?? 0) > 0.005 ? 'hit' : ''}"><td>${k}</td><td>${f(costs[k])}</td></tr>`).join('')}</table>` +
+  `<p class="m">${Object.entries(metrics ?? {}).map(([k, v]) => `${k.replace(/M$|Deg$/, '')} ${f(v)}${k.endsWith('Deg') ? '°' : k.endsWith('M') ? ' m' : ''}`).join(' · ')}</p>`;
+const sections: string[] = [], summary: unknown[] = [];
+for (const id of ids) {
+  const synthetic = id.startsWith('a-huge');
+  const row = baseline.results.find(r => r.id === (synthetic ? 'a-wide' : id));
+  if (!row?.trace.solverInput) { summary.push({ id, error: 'missing baseline input' }); continue; }
+  const input = deserialiseLayoutInput(row.trace.solverInput);
+  let shown = row;
+  if (synthetic) {
+    // The a-wide inventory in a 13 x 9 m hall: one group must not stretch to fill it.
+    input.room = { ...input.room, floorPolygon: [[0, 0], [13, 0], [13, 9], [0, 9]], openings: input.room.openings.filter(o => o.wallIndex < 2) };
+    shown = { ...row, id, room: input.room } as BenchResult;
+  }
+  const started = performance.now();
+  const { candidates, reasons, rejected, proposals } = seatingArchetypesWithReasons(input);
+  const ms = Math.round(performance.now() - started);
+  const sceneOf = (c: SeatingCandidate) => ({ ...input.scene, items: [...input.scene.items.filter(item => !input.requests.some(r => r.itemId === item.id)), ...c.items] });
+  const panels = candidates.slice(0, 3).map((candidate, i) => `<article><h3>#${i + 1} ${candidate.archetype} — ${candidate.score.toFixed(2)} pts</h3>${svg(shown, sceneOf(candidate), `${id}-${i}`)}
+    <p class="m">TV wall ${candidate.wallIndex} · path ${candidate.walkwayWidthM} m · movement tie ${f(candidate.movementTie)}</p>${table(candidate.costs, candidate.metrics)}</article>`);
+  let ownerSummary: unknown = null;
+  const owner = row.reference?.scene;
+  if (id === 'a-owner' && owner) {
+    const feasible = { ...owner, items: owner.items.map(item => item.id === 'wing' ? { ...item, position: { ...item.position, x: item.position.x - 0.7 } } : item) };
+    const moving = feasible.items.filter(item => input.requests.some(r => r.itemId === item.id));
+    const inFamily = seatingFamilyContains(input, moving);
+    const wide = seatingArchetypesWithReasons(input, { limit: 150 }).candidates;
+    const evaluation = evaluateSeatingLayout(input, moving, {}, wide);
+    ownerSummary = { inFamily, rank: evaluation?.rank ?? null, of: evaluation?.distinctCandidates, score: evaluation?.score, valid: evaluation?.valid, costs: evaluation?.costs };
+    panels.push(`<article class="owner"><h3>Owner variant (wing 0.7 m off the window wall) — ${f(evaluation?.score)} pts</h3>${svg(shown, feasible, `${id}-owner`)}
+      <p class="m">in candidate family: <b>${inFamily ? 'yes' : 'NO'}</b> · valid: ${evaluation?.valid} · rank among ${evaluation?.distinctCandidates} distinct candidates: <b>${evaluation?.rank ?? `worse than all ${evaluation?.distinctCandidates}`}</b> (best ${f(candidates[0]?.score)}, #${wide.length} ${f(wide[wide.length - 1]?.score)}) · path ${f(evaluation?.walkwayWidthM)} m</p>${evaluation ? table(evaluation.costs, evaluation.metrics) : ''}</article>`);
+  }
+  const reasonText = reasons.length ? reasons.map(r => `<b class="reason">${r}</b>`).join(' ') : 'none';
+  sections.push(`<h2>${id}</h2><p>Reason codes: ${reasonText} · ${candidates.length} distinct candidates, ${proposals} geometrically plausible proposals, ${ms} ms · rejected: ${escape(JSON.stringify(rejected))}</p>
+    ${reasons.includes('NEEDS_SECOND_ZONE') ? `<p class="zone">NEEDS_SECOND_ZONE: ${f(candidates[0]?.metrics?.unusedWidthM)} m of free width and ${f(candidates[0]?.metrics?.unusedDepthM)} m of free depth stay unused beside/behind the best single group (threshold 4.5 m = one 3.6 m conversation diameter + 0.9 m path). A second seating zone is needed; the group is not stretched.</p>` : ''}
+    <section>${panels.join('') || '<p>No candidate: see the reason codes and rejection counts above.</p>'}</section>`);
+  summary.push({ id, reasons, count: candidates.length, ms, archetype: candidates[0]?.archetype ?? null, wall: candidates[0]?.wallIndex, cost: candidates[0]?.score ?? null,
+    top3: candidates.slice(0, 3).map(c => `${c.archetype}@w${c.wallIndex} ${c.score.toFixed(2)}`), rejected, owner: ownerSummary });
 }
-const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI-27b seating sketches</title>
-<style>body{margin:0;padding:28px;font:15px system-ui,sans-serif;color:#25372c;background:#eeeee8}h1{margin:0 0 8px;font-size:26px}header{max-width:1000px;margin-bottom:24px}p{color:#5c655d;margin:6px 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}article{background:white;border:1px solid #d5d9d1;border-radius:16px;padding:20px}h2{margin:0;font-size:19px}svg{display:block;width:100%;max-height:620px}footer{margin-top:24px;color:#5c655d}</style>
-<header><h1>Seating archetypes · top 5</h1><p>Actual fixture SKUs · 4.8 × 5.6 m · no resizing · deterministic offline generation (${elapsedMs.toFixed(1)} ms)</p><p>Green: seats and facing arrows · amber sector: door swing · blue: window · translucent tan: rug · dashed line: focal axis. Coordinates are metres; +Z points down.</p></header>
-<main class="grid">${candidates.map(sketch).join('\n')}</main><footer>Source: src/layout/__fixtures__/ai-rearrange-living.json. Lower scores are better. Hover a footprint for SKU dimensions.</footer></html>`;
-const output = new URL('../../../out/sketch/seating.html', import.meta.url);
+const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Seating generator sketches</title><style>body{font:14px system-ui;background:#efefe9;margin:2em;max-width:1500px}section{display:flex;flex-wrap:wrap;gap:1em}article{flex:1 1 320px;background:white;padding:1em;min-width:0;max-width:480px}article.owner{outline:3px solid #bd7e27}svg{width:100%;height:340px}table{border-collapse:collapse;font-size:12px}td,th{padding:1px 8px;text-align:left}tr.hit{background:#fdf0d5;font-weight:600}.m{font-size:12px;color:#444}.reason{color:#a8272e}.zone{background:#fff3cd;padding:8px}</style>
+<h1>Seating generator — step 1b sketch sheet</h1>
+<p>Offline F0 bench inputs. Lower cost is better; every term is in points (1 = mild defect, 5+ = serious). Highlighted rows are non-zero. Arrows show seat facing; the TV unit stands on the TV wall.</p>
+<p><b>Terms (units):</b> facing = seat-to-seat conversation distance (facing pairs front-to-front ideal 2.1-3.0 m, soft to 3.6 m; group diameter &lt;= 3.6 m) · deadFloor = free width beside the group beyond 1.5 m (0.5 pt per m, cap 2) · tvDistance = main seat to TV, ideal 1.5-2.5 x diagonal (diagonal = TV width / 0.87) · tvAngle = best seat beyond 10 deg, the intended viewing seat beyond 15 deg (heavy beyond 45), backs to the TV · tvGap = path between TV unit and table under 0.6 m · coffee = seat-to-table gap, ideal 0.35-0.5 m, soft to 0.9 m when facing seats are more than 3 m apart · axis = table off the TV axis · balance = weight centroid off the axis · rug = uncovered front legs / table off rug / oversize · placement = float-vs-wall (sofa 0.2-0.9 m off a wall) · focalWall = TV on a window/door wall · formation = taste nudge for the far seat · doorBack = seat back to the entrance within 1.5 m or door-swing touched · window = item in the window opening zone (sofa up to sill + 5 cm is nearly free) · path = (0.9 m - walkway width) x 10. Movement (keep the TV wall) is only a tie-break and is not in the score. Metrics lines are metres or degrees.</p>
+${sections.join('')}</html>`;
+const output = new URL('out/sketch/seating.html', root);
 await mkdir(new URL('.', output), { recursive: true });
 await writeFile(output, html);
-console.log(JSON.stringify({ output: fileURLToPath(output), candidates: candidates.length, elapsedMs: fmt(elapsedMs), best: {
-  archetype: candidates[0]!.archetype, score: fmt(candidates[0]!.score), wallIndex: candidates[0]!.wallIndex, walkwayWidthM: candidates[0]!.walkwayWidthM,
-  coffeeGapsM: Object.fromEntries(candidates[0]!.items.filter((item) => seatCategories.has(input.products.get(item.productId)!.categorySlug ?? '')).map((seat) => {
-    const coffee = candidates[0]!.items.find((item) => item.id === 'coffee')!;
-    const shape = (item: PlacedItem) => footprintCorners(footprintOf(item, input.products.get(item.productId)!, input.room.floorPolygon));
-    return [seat.id, fmt(polygonDistance(shape(seat), shape(coffee)))];
-  })),
-  poses: candidates[0]!.items.map((item) => ({ id: item.id, category: input.products.get(item.productId)!.categorySlug, x: fmt(item.position.x), y: fmt(item.position.y), z: fmt(item.position.z), degrees: degrees(item) })),
-} }, null, 2));
+console.log(JSON.stringify({ output: fileURLToPath(output), scenes: summary }, null, 2));
