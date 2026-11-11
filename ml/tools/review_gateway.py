@@ -347,7 +347,7 @@ def make_handler(gw_token, ports, port, fixed_home=None, era7_dir=DEFAULT_ERA7_D
             # for the entry pages, which change nothing but the selected home.
             path = urlsplit(self.path).path
             return (self.command == 'GET' and self.headers.get('Sec-Fetch-Mode') == 'navigate'
-                    and (path in ('/', '/gw/whoami') or path.startswith('/use/')))
+                    and (path in ('/', '/gw/whoami', '/gw/qindex', '/gw/q') or path.startswith('/use/')))
 
         def logged_in(self):
             c = self.cookies().get('renoda_gw')
