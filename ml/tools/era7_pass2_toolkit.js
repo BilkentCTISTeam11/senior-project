@@ -1,0 +1,71 @@
+// Era7 pass 2 (frame-level recall and cross-check). Inject AFTER era7_review_toolkit.js into the review page
+// (per-home gateway port). Screenshots stay in the browser and in the transcript: never save_to_disk, never a GIF.
+(() => {
+  const NEW = new Set(['window', 'roller_blind', 'desk', 'office_chair', 'monitor', 'computer_case', 'printer', 'whiteboard', 'filing_cabinet', 'nightstand', 'side_table', 'sideboard', 'worktop', 'faucet', 'towel_radiator', 'socket_switch', 'vase', 'piano', 'musical_instrument', 'speaker']);
+  const meta = k => manifest.frames.find(f => f.id === k);
+  const overlay = () => { let el = document.getElementById('__ov'); if (!el) { el = document.createElement('canvas'); el.id = '__ov'; el.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#000;'; document.body.append(el); } return el; };
+  const flags = []; let view = null;
+
+  // One frame, as large as the window allows. Magenta = new-class boxes (label + box number), green = every other box
+  // (thin, numbered). The footer shows the frame number and the port. Returns the box list as text.
+  async function frameView(i, region) {
+    const k = manifest.keyframes[i], m = meta(k), f = state.frames[k], img = new Image(); img.src = '/frames/' + m.file; await img.decode();
+    const c = overlay(), W = window.innerWidth, H = window.innerHeight - 16; c.width = W; c.height = window.innerHeight; c.style.display = 'block';
+    const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    const r = region || [0, 0, m.width, m.height]; const rw = r[2] - r[0], rh = r[3] - r[1], s = Math.min(W / rw, H / rh);
+    g.drawImage(img, r[0], r[1], rw, rh, 0, 0, rw * s, rh * s);
+    const txt = [];
+    f.boxes.forEach((b, j) => {
+      if (b.ignore) return; const nw = NEW.has(b.class);
+      g.strokeStyle = nw ? '#ff2bd6' : '#00e08a'; g.lineWidth = nw ? 2.5 : 1;
+      g.strokeRect((b.box[0] - r[0]) * s, (b.box[1] - r[1]) * s, (b.box[2] - b.box[0]) * s, (b.box[3] - b.box[1]) * s);
+      if (nw || region) { g.font = 'bold 11px system-ui'; g.fillStyle = nw ? '#ff2bd6' : '#00e08a'; g.fillText(j + ':' + b.class, (b.box[0] - r[0]) * s + 2, (b.box[1] - r[1]) * s + 11); }
+      txt.push(j + ':' + b.class + (b.instance_id ? '(' + b.instance_id + ')' : ''));
+    });
+    g.fillStyle = '#fff'; g.font = 'bold 12px system-ui'; g.fillText('#' + i + '/' + manifest.keyframes.length + ' port ' + location.port, 4, c.height - 4);
+    view = { i, k, s, r, w: m.width, h: m.height };
+    return { frame: i, imageSize: [m.width, m.height], scale: +s.toFixed(4), boxes: txt };
+  }
+  // Screenshot (x, y) in CSS pixels -> image pixel, for the frame currently shown by frameView.
+  const toImg = (x, y) => { if (!view) throw new Error('no view'); return [Math.round(view.r[0] + x / view.s), Math.round(view.r[1] + y / view.s)]; };
+
+  // Add a missed object as an accepted owner box. `px` = [x1,y1,x2,y2] in screenshot pixels of the current view.
+  function addBox(px, cls, objectId) {
+    if (!NEW.has(cls)) throw new Error('only new classes may be added: ' + cls);
+    const a = toImg(px[0], px[1]), b = toImg(px[2], px[3]); const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    if (box[2] - box[0] < 4 || box[3] - box[1] < 4) throw new Error('box too small');
+    if (box[0] < 0 || box[1] < 0 || box[2] > view.w || box[3] > view.h) throw new Error('box outside frame');
+    if (!state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
+    else if (state.objects.find(o => o.id === objectId).class !== cls) throw new Error('object id used by another class');
+    state.frames[view.k].boxes.push({ id: crypto.randomUUID(), class: cls, box, instance_id: objectId, ignore: false, accepted: true, origin: 'owner', provenance: [] });
+    return { frame: view.i, box, cls, objectId };
+  }
+  // Remove boxes by index in the CURRENT frame; only pass-1 additions (id contains '-era7-' or origin teacher with a new class) or owner boxes added in pass 2.
+  function removeBoxes(indices) {
+    const f = state.frames[view.k], out = [];
+    for (const j of [...indices].sort((a, b) => b - a)) {
+      const b = f.boxes[j]; if (!b) throw new Error('no box ' + j);
+      if (!NEW.has(b.class)) throw new Error('only new-class boxes can be removed here: ' + j + ':' + b.class);
+      f.boxes.splice(j, 1); out.push(b.class + '#' + j);
+    }
+    return out;
+  }
+  // Class change back to the parent, or between new classes (pass-2 correction). Uses the object id, like relabel().
+  function reclass(objectId, to) {
+    const o = state.objects.find(x => x.id === objectId); if (!o) throw new Error('unknown object');
+    let n = 0; for (const f of Object.values(state.frames)) for (const b of f.boxes) if (b.instance_id === objectId) { b.class = to; n++; }
+    o.class = to; return n;
+  }
+  // Anything you are not sure about: do NOT change the labels for it. Pixel box in the current view, plus the question.
+  function flag(px, question) {
+    const a = toImg(px[0], px[1]), b = toImg(px[2], px[3]);
+    flags.push({ port: location.port, frame: view.i, k: view.k, box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], q: String(question).slice(0, 200) });
+    return flags.length;
+  }
+  // Counts only; this is the text that leaves the page.
+  const flagsJson = () => JSON.stringify(flags);
+  const hide = () => { const c = document.getElementById('__ov'); if (c) c.style.display = 'none'; };
+
+  window.__E7p2 = { frameView, toImg, addBox, removeBoxes, reclass, flag, flagsJson, hide, NEW };
+  return Object.keys(window.__E7p2);
+})();

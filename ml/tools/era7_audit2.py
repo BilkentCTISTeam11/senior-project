@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Counts-only audit of a pass-2 edited home against the pass-1 snapshot. Usage: era7_audit2.py M02
+Base: <era7 dir>/homes/<code>/labels.pass1.json. Optional exceptions file: <era7 dir>/exceptions.json,
+a list of {"code","instance_id","from","to"} approved cross-class fixes (applied by the orchestrator only)."""
+import json, sys, collections, os
+code = sys.argv[1]
+D = '/home/ulas/renoda-veri/.tmp/era7-20261110T105001Z'
+B = '%s/homes/%s/labels.pass1.json' % (D, code)
+N = '/home/ulas/renoda-veri/homes/%s/labels.json' % code
+NEW = {'window', 'roller_blind', 'desk', 'office_chair', 'monitor', 'computer_case', 'printer', 'whiteboard', 'filing_cabinet', 'nightstand', 'side_table', 'sideboard', 'worktop', 'faucet', 'towel_radiator', 'socket_switch', 'vase', 'piano', 'musical_instrument', 'speaker'}
+PARENT = {'decoration', 'table', 'cabinet', 'chair', 'armchair', 'television', 'small_appliance', 'curtain', 'radiator'}
+CHILD_OF = {'decoration': {'vase'}, 'table': {'side_table', 'desk', 'nightstand'}, 'cabinet': {'nightstand', 'sideboard', 'filing_cabinet'},
+            'chair': {'office_chair'}, 'armchair': {'office_chair'}, 'television': {'monitor'}, 'small_appliance': {'printer', 'speaker'},
+            'curtain': {'roller_blind'}, 'radiator': {'towel_radiator'}}
+def load(p):
+    d = json.load(open(p)); return d.get('labels', d)
+exc = set()
+ep = D + '/exceptions.json'
+if os.path.exists(ep):
+    for e in json.load(open(ep)):
+        if e['code'] == code: exc.add((e['instance_id'], e['from'], e['to']))
+a, b = load(B), load(N)
+old = {x['id']: (k, x) for k, f in a['frames'].items() for x in f['boxes']}
+new = {x['id']: (k, x) for k, f in b['frames'].items() for x in f['boxes']}
+deleted = [i for i in old if i not in new]
+bad_deleted = sum(1 for i in deleted if old[i][1]['class'] not in NEW)
+changed = collections.Counter(); bad = 0
+for i, (k, x) in old.items():
+    if i not in new: continue
+    y = new[i][1]
+    if y['class'] != x['class']:
+        changed[x['class'] + '->' + y['class']] += 1
+        ok = ((x['class'] in PARENT and y['class'] in CHILD_OF.get(x['class'], set())) or (x['class'] in NEW and y['class'] in NEW)
+              or (x['class'] in NEW and y['class'] in PARENT and x['class'] in set().union(*CHILD_OF.values()) and any(x['class'] in CHILD_OF[p] and p == y['class'] for p in CHILD_OF))
+              or (x.get('instance_id'), x['class'], y['class']) in exc)
+        if not ok: bad += 1
+    if y['box'] != x['box'] or y['accepted'] != x['accepted'] or y.get('ignore') != x.get('ignore') or y.get('instance_id') != x.get('instance_id'):
+        bad += 1
+added = collections.Counter(); badadd = 0
+for i, (k, y) in new.items():
+    if i not in old:
+        added[y['class']] += 1
+        if y['class'] not in NEW or not y.get('accepted') or not y.get('instance_id') or y.get('origin') != 'owner': badadd += 1
+oa = {o['id']: o['class'] for o in a.get('objects', [])}; ob = {o['id']: o['class'] for o in b.get('objects', [])}
+mismatch = sum(1 for i, (k, y) in new.items() if y.get('instance_id') and not y.get('ignore') and ob.get(y['instance_id']) != y['class'])
+dels = collections.Counter(old[i][1]['class'] for i in deleted)
+print(json.dumps({'code': code, 'revision': json.load(open(N)).get('revision'), 'boxes_before': len(old), 'boxes_after': len(new),
+    'deleted_by_class': dict(dels), 'bad_deleted': bad_deleted, 'class_changes': dict(changed), 'bad_changes': bad,
+    'added_by_class': dict(added), 'bad_added': badadd, 'box_vs_object_class_mismatch': mismatch,
+    'pending_left': sum(len(f.get('pending_boxes', [])) for f in b['frames'].values()), 'frames': len(b['frames']),
+    'exhaustive85': sum(1 for f in b['frames'].values() if f.get('exhaustive') and len(f.get('exhaustive_classes', [])) == 85), 'finished': b.get('finished')}))
