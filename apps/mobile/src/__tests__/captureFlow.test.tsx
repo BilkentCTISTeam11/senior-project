@@ -1584,7 +1584,7 @@ describe('P3-2f3 add and merge in the single-room review', () => {
 it('distinguishes active and current consent, with fixed legacy v2 and older API fallback', () => {
   expect(captureConsentRequiredVersion(undefined)).toBe(CAPTURE_CONSENT_TEXT_VERSION);
   expect(captureConsentRequiredVersion({})).toBe(CAPTURE_CONSENT_TEXT_VERSION);
-  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 5 } })).toBe(5);
+  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 5, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 } })).toBe(5);
   expect(hasActiveCaptureConsent(undefined)).toBe(false);
   expect(hasCurrentCaptureConsent(undefined, 2)).toBe(false);
   expect(hasCurrentCaptureConsent([consent], 2)).toBe(true);
@@ -1889,7 +1889,7 @@ it('routes supported OUTDATED to consent and retains review geometry for the v3 
   expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'], refetchType: 'all' });
 });
 it('requires v4 locally with a v2 API and shows the approved change once', async () => {
-  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 2 } })).toBe(4);
+  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 2, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 } })).toBe(4);
   (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, textVersion: 3 }]));
   const screen = await renderScreen(Capture);
   expect(screen.getByTestId('capture-reconsent')).toBeTruthy();

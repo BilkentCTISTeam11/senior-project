@@ -1,0 +1,2 @@
+# Legal texts are hashed byte for byte (packages/legal); never normalise their line endings.
+packages/legal/documents/** -text

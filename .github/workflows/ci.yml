@@ -44,6 +44,7 @@ env:
     S3_SECRET_ACCESS_KEY=keyifsecret
     S3_FORCE_PATH_STYLE=true
     ASSET_PUBLIC_URL=http://127.0.0.1:59000/keyif
+    S3_PRIVATE_BUCKET=keyif-private
     MAIL_PROVIDER=noop
     MAIL_FROM=Keyif <no-reply@keyif.local>
     MAPTILER_API_KEY=

@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
+import { CaptureModule } from '../capture/capture.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { AdminAssetsController } from './admin-assets.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
@@ -31,7 +32,7 @@ import { AdminVendorsController } from './admin-vendors.controller';
 
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule],
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule],
   controllers: [
     AdminVendorsController,
     AdminAssetsController,

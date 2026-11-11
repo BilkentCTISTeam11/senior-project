@@ -38,6 +38,11 @@ services:
     env_file: ${ENV_FILE:-.env.production}
     working_dir: /app/api
     command: ['npx', 'prisma', 'migrate', 'deploy']
+    environment:
+      # M9-1a §4: blanked, the private bucket token is the api's only (defence in depth, not a boundary: see the worker note).
+      S3_PRIVATE_BUCKET: ''
+      S3_PRIVATE_ACCESS_KEY_ID: ''
+      S3_PRIVATE_SECRET_ACCESS_KEY: ''
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,6 +87,42 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  detector-register:
+    # M9-1a §5: one-off registration of an on-device detector model (private bucket + detector_models). Profile `ops`, so
+    # `up` never starts it; run it only through infra/detector-register.sh, which derives IMAGE_TAG from the checkout,
+    # checks the image revision, mounts the archive and the sidecar read-only and runs as the operator's uid. It gets exactly
+    # what the CLI reads: the database, the private bucket and its own token, and the asset bucket name and key id (never
+    # the asset secret) so the CLI can refuse them. No JWT, mail or tunnel secrets, no writable filesystem.
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    profiles: ['ops']
+    entrypoint: ['node', '/app/api/dist/scripts/detector-register.js']
+    command: ['--help']
+    working_dir: /app/api
+    environment:
+      NODE_ENV: production
+      HOME: /tmp
+      DATABASE_URL: ${DATABASE_URL:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:-}
+      S3_PRIVATE_ACCESS_KEY_ID: ${S3_PRIVATE_ACCESS_KEY_ID:-}
+      S3_PRIVATE_SECRET_ACCESS_KEY: ${S3_PRIVATE_SECRET_ACCESS_KEY:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
   api:
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
     env_file: ${ENV_FILE:-.env.production}
@@ -104,6 +145,11 @@ services:
     env_file: ${ENV_FILE:-.env.production}
     environment:
       NODE_ENV: production
+      # M9-1a §4: the private bucket token is the api's only; the worker never reads private objects. Defence in depth, not a
+      # boundary: the worker mounts the Docker socket, so it could read the api container's environment.
+      S3_PRIVATE_BUCKET: ''
+      S3_PRIVATE_ACCESS_KEY_ID: ''
+      S3_PRIVATE_SECRET_ACCESS_KEY: ''
       BLENDER_MODE: docker
       BLENDER_DOCKER_IMAGE: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:latest
       WORKER_TMP_DIR: /work
@@ -142,6 +188,11 @@ services:
       - ${ENV_FILE:-.env.production}
       - path: ${BACKUP_ENV_FILE:-.env.backup}
         required: false
+    environment:
+      # M9-1a §4: blanked, the private bucket token is the api's only (defence in depth, not a boundary: see the worker note).
+      S3_PRIVATE_BUCKET: ''
+      S3_PRIVATE_ACCESS_KEY_ID: ''
+      S3_PRIVATE_SECRET_ACCESS_KEY: ''
     init: true
     entrypoint: ['/bin/sh', '-c']
     command:

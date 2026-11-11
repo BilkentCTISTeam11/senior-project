@@ -337,6 +337,12 @@ export class AuthService {
     }
 
     const row = await this.prisma.refreshToken.findUnique({ where: { id: payload.jti } });
+    // M9-3D: the holder of a genuine refresh token of a deleted account gets an explicit answer (the phone wipes its local copies
+    // only on this code; any other expiry keeps them). Only `deleted_at` produces it: a revoked or expired token does not.
+    if (row && row.tokenHash === sha256(refreshToken)) {
+      const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { deletedAt: true } });
+      if (owner?.deletedAt) throw new UnauthorizedException({ code: 'ACCOUNT_DELETED', message: 'This account was deleted.' });
+    }
     if (!row || row.revokedAt || row.expiresAt < new Date() || row.tokenHash !== sha256(refreshToken)) {
       // Reuse of a revoked token means theft: revoke the whole family for this user.
       if (row?.revokedAt) {

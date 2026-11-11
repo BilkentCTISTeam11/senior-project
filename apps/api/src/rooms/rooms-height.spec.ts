@@ -4,12 +4,14 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type ProductDims } from '@keyif/scene-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomsService } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 
 /** Task 61-H: a room edit that puts anything above the ceiling is refused (doors/windows, every design's products). */
@@ -98,8 +100,10 @@ beforeEach(async () => {
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: { isCurrent: vi.fn(async () => true), required: vi.fn(() => 1) } },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: { add: vi.fn() } },
       { provide: DesignsService, useValue: { catalogFor } },
+      { provide: ObjectCropsService, useValue: { purgeRoomBestEffort: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);

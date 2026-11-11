@@ -1,5 +1,6 @@
 /** No ambient configuration loading. Resolve and validate before creating any connection. */
-export type ImportProfile = 'e2e' | 'local-catalog' | 'live' | 'live-rehearsal' | 'scratch';
+export type ImportProfile =
+  'e2e' | 'local-catalog' | 'live' | 'live-rehearsal' | 'scratch' | 'm9-catalog';
 /**
  * CV2-16b1a §6: the `scratch` profile is a throw-away local database that a reviewed runner creates and drops. Its name comes from
  * `CATALOG_IMPORT_SCRATCH_DB` and must match this pattern, which never accepts a named database (`keyif`, `keyif_catalog`,
@@ -21,6 +22,8 @@ export interface ImportTarget {
   port: number;
   bucket: string;
   publicUrl: string;
+  /** m9-catalog only: the local Postgres container's bridge address (M9_CATALOG_SERVER_ADDR), see assertLocalServer. */
+  serverAddr?: string;
 }
 export interface ProfileOptions {
   /**
@@ -186,4 +189,72 @@ export function assertRehearsalInvocation(
     [...flags].some((flag) => refused.has(flag))
   )
     throw new Error('unexpected_target');
+}
+
+/**
+ * M9-1b: the local copy of the live catalogue (`live-mirror.ts`). It never goes through `resolveProfile` (which reads `DATABASE_URL`):
+ * the connection URL is built here from constants, so no ambient environment can retarget it. Allowlist: `keyif_m9_catalog`;
+ * `keyif_m9` only when the caller also passes `allowRoomDb: 'keyif_m9'` (the explicit second step). Loopback host, port 5432,
+ * never `NODE_ENV=production`. `M9_CATALOG_DATABASE_URL` is optional; when set it may only carry the local credentials and must
+ * name the same database on a loopback host (a mismatch is refused, not followed). `bucket`/`publicUrl` are inert: no object store
+ * client is ever created for this profile.
+ */
+export const M9_CATALOG_DATABASE = 'keyif_m9_catalog';
+export const M9_ROOM_DATABASE = 'keyif_m9';
+export const M9_CATALOG_ALLOWED_DATABASES: readonly string[] = Object.freeze([M9_CATALOG_DATABASE]);
+const M9_LOCAL_CREDENTIALS = { user: 'keyif', password: 'keyif' };
+export interface M9CatalogOptions {
+  /** Defaults to `keyif_m9_catalog`. */
+  database?: string;
+  /** The second-step switch; must be exactly `keyif_m9` to target `keyif_m9`. */
+  allowRoomDb?: string;
+}
+export function resolveM9CatalogTarget(
+  env: Record<string, string | undefined>,
+  options: M9CatalogOptions = {},
+): ImportTarget {
+  const fail = () => {
+    throw new Error('unexpected_target');
+  };
+  const database = options.database ?? M9_CATALOG_DATABASE;
+  // PGOPTIONS could inject session settings (search_path, default_transaction_read_only) into the connection.
+  if (env.NODE_ENV === 'production' || env.PGOPTIONS !== undefined) return fail();
+  if (database === M9_ROOM_DATABASE) {
+    if (options.allowRoomDb !== M9_ROOM_DATABASE) return fail();
+  } else if (options.allowRoomDb !== undefined || !M9_CATALOG_ALLOWED_DATABASES.includes(database))
+    return fail();
+  let user = M9_LOCAL_CREDENTIALS.user;
+  let password = M9_LOCAL_CREDENTIALS.password;
+  if (env.M9_CATALOG_DATABASE_URL !== undefined) {
+    let url: URL;
+    try {
+      url = new URL(env.M9_CATALOG_DATABASE_URL);
+    } catch {
+      return fail();
+    }
+    if (
+      !['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      (url.port || '5432') !== '5432' ||
+      url.pathname !== `/${database}` ||
+      url.hash ||
+      [...url.searchParams].some(([k, v]) => k !== 'schema' || v !== 'public') ||
+      !url.username
+    )
+      return fail();
+    user = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
+  }
+  const built = new URL(`postgresql://localhost:5432/${database}`);
+  built.username = user;
+  built.password = password;
+  return {
+    profile: 'm9-catalog',
+    databaseUrl: built.href,
+    database,
+    port: 5432,
+    bucket: '',
+    publicUrl: '',
+    ...(env.M9_CATALOG_SERVER_ADDR ? { serverAddr: env.M9_CATALOG_SERVER_ADDR } : {}),
+  };
 }

@@ -270,6 +270,7 @@ describe('normalized room capture', () => {
   });
   it.each(['MANUAL', 'DETECTOR'])('validates and lowercases %s keys without rawCategory', async (source) => {
     const user = await premium();
+    await t.prisma.userConsent.create({ data: { userId: user.id, type: 'DETECTOR', textVersion: 1 } }); // M9-3b tripwire
     const object = { ...input().capturedObjects[0]!, category: ' Lighting.Chandelier ', source, anchor: 'CEILING' };
     const result = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [object] }).expect(201);
     expect(result.body.document.capturedObjects[0]).toMatchObject({ category: 'lighting.chandelier', source, anchor: 'CEILING' });
@@ -603,7 +604,7 @@ describe('normalized room capture', () => {
     await capture(user.accessToken, { ...input(), consent: true, consentVersion: 1 }).expect(201);
     expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(2);
     const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
-    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    expect(me.body.consentRequirements).toMatchObject({ CAPTURE: 2 });
     expect(me.body.consents).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'CAPTURE', textVersion: null, withdrawnAt: null }),
       expect.objectContaining({ type: 'CAPTURE', textVersion: 1, withdrawnAt: null }),
@@ -622,7 +623,7 @@ describe('normalized room capture', () => {
     await capture(user.accessToken, { ...input(), consent: true, consentVersion: 2 }).expect(201);
     expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
     const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
-    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    expect(me.body.consentRequirements).toMatchObject({ CAPTURE: 2 });
     const consents = me.body.consents.filter((row: { type: string }) => row.type === 'CAPTURE');
     expect(consents.map((row: { textVersion: number }) => row.textVersion)).toEqual([2, 1]);
     expect(consents.every((row: { withdrawnAt: string | null }) => row.withdrawnAt === null)).toBe(true);
@@ -677,6 +678,6 @@ describe('higher capture consent requirement via DI override', () => {
     await capture({}).expect(201);
     expect(await t.prisma.userConsent.count({ where: { userId: account.id, type: 'CAPTURE' } })).toBe(2);
     expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
-    expect((await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200)).body.consentRequirements).toEqual({ CAPTURE: 3 });
+    expect((await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200)).body.consentRequirements).toMatchObject({ CAPTURE: 3 });
   });
 });
