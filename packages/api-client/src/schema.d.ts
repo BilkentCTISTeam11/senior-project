@@ -1192,6 +1192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/products/{id}/curtain-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** CV2-21: set or remove the curtain type (Tül / Fon / Karartma) of a perde product (audited, admin only). Keeps the moderation state: a product that was reviewed stays reviewed, one that was pending stays pending. */
+        patch: operations["AdminProductsController_updateCurtainType_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/products/{id}/family-member": {
         parameters: {
             query?: never;
@@ -5502,6 +5519,8 @@ export interface components {
              *     ]
              */
             colours?: string[];
+            /** @description CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED). */
+            curtain?: components["schemas"]["CurtainSpecDto"] | null;
             /**
              * @description metres
              * @example 0.9
@@ -5660,6 +5679,15 @@ export interface components {
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
+        CurtainSpecDto: {
+            /** @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category. */
+            curtainType: components["schemas"]["CurtainType"];
+        };
+        /**
+         * @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category.
+         * @enum {string}
+         */
+        CurtainType: "SHEER" | "DRAPE" | "BLACKOUT";
         DecideDto: {
             /** @enum {string} */
             decision: "NO_VIOLATION" | "WARN" | "RESTRICT";
@@ -6758,6 +6786,8 @@ export interface components {
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
+            /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             familyAxis: components["schemas"]["FamilyAxis"] | null;
             /** @description Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it. */
@@ -6924,6 +6954,8 @@ export interface components {
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
+            /** @description CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name). */
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
             depth: number;
             description: string;
             externalUrl: string | null;
@@ -7571,6 +7603,9 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
+        UpdateCurtainTypeDto: {
+            curtain: components["schemas"]["CurtainSpecDto"] | null;
+        };
         UpdateDraftDto: {
             rules?: components["schemas"]["RuleDto"][];
             summary?: string;
@@ -7661,6 +7696,8 @@ export interface components {
              *     ]
              */
             colours?: string[];
+            /** @description CV2-21: the curtain type of a perde listing; null removes it. Only for OBJECT listings in the perde category (400 CURTAIN_TYPE_INVALID otherwise); required at activation (CURTAIN_TYPE_REQUIRED). */
+            curtain?: components["schemas"]["CurtainSpecDto"] | null;
             /**
              * @description metres
              * @example 0.9
@@ -9961,6 +9998,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminProductsController_updateCurtainType_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCurtainTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        curtain: components["schemas"]["CurtainSpecDto"] | null;
+                        id: string;
+                    };
+                };
             };
         };
     };

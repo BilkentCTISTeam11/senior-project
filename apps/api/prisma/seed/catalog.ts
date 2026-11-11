@@ -87,6 +87,8 @@ interface ProductSeed {
   variants: VariantSeed[];
   asset: { file: string } | null;
   images: Array<{ file: string }>;
+  /** CV2-21 21a0: the curtain type of a demo `perde` product (written to `product_curtain_specs`; absent = untyped). */
+  curtainType?: 'SHEER' | 'DRAPE' | 'BLACKOUT';
   /** task 19: this product is a set of other seed products, placed together with one click. */
   isBundle?: boolean;
   bundleMembers?: BundleMemberSeed[];
@@ -561,6 +563,14 @@ async function seedProducts(
       create: { slug: item.slug, ...data },
       update: data,
     });
+
+    // CV2-21 21a0: a fresh database gets the demo curtains typed; on live they stay untyped unless an admin edits them (spec 3.5).
+    if (item.curtainType)
+      await prisma.productCurtainSpec.upsert({
+        where: { productId: product.id },
+        create: { productId: product.id, curtainType: item.curtainType },
+        update: { curtainType: item.curtainType },
+      });
 
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
     if (item.variants.length > 0) {
