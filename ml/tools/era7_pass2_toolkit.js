@@ -6,33 +6,46 @@
   const overlay = () => { let el = document.getElementById('__ov'); if (!el) { el = document.createElement('canvas'); el.id = '__ov'; el.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#000;'; document.body.append(el); } return el; };
   const flags = []; let view = null;
 
-  // One frame, as large as the window allows. Magenta = new-class boxes (label + box number), green = every other box
-  // (thin, numbered). The footer shows the frame number and the port. Returns the box list as text.
+  // One frame, as large as the window allows. A portrait frame is shown as two halves side by side (top half left,
+  // bottom half right, 12 px overlap) so details are about 1.5x larger. Magenta = new-class boxes (label + number),
+  // green = every other box (thin). Footer: frame number and port. `region` shows only that image region, enlarged.
   async function frameView(i, region) {
     const k = manifest.keyframes[i], m = meta(k), f = state.frames[k], img = new Image(); img.src = '/frames/' + m.file; await img.decode();
     const c = overlay(), W = window.innerWidth, H = window.innerHeight - 16; c.width = W; c.height = window.innerHeight; c.style.display = 'block';
     const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-    const r = region || [0, 0, m.width, m.height]; const rw = r[2] - r[0], rh = r[3] - r[1], s = Math.min(W / rw, H / rh);
-    g.drawImage(img, r[0], r[1], rw, rh, 0, 0, rw * s, rh * s);
-    const txt = [];
-    f.boxes.forEach((b, j) => {
-      if (b.ignore) return; const nw = NEW.has(b.class);
-      g.strokeStyle = nw ? '#ff2bd6' : '#00e08a'; g.lineWidth = nw ? 2.5 : 1;
-      g.strokeRect((b.box[0] - r[0]) * s, (b.box[1] - r[1]) * s, (b.box[2] - b.box[0]) * s, (b.box[3] - b.box[1]) * s);
-      if (nw || region) { g.font = 'bold 11px system-ui'; g.fillStyle = nw ? '#ff2bd6' : '#00e08a'; g.fillText(j + ':' + b.class, (b.box[0] - r[0]) * s + 2, (b.box[1] - r[1]) * s + 11); }
-      txt.push(j + ':' + b.class + (b.instance_id ? '(' + b.instance_id + ')' : ''));
+    let regions;
+    if (region) regions = [region];
+    else if (m.height > m.width * 1.1) regions = [[0, 0, m.width, m.height / 2 + 12], [0, m.height / 2 - 12, m.width, m.height]];
+    else regions = [[0, 0, m.width, m.height]];
+    const cw = W / regions.length, parts = [];
+    regions.forEach((r, q) => {
+      const rw = r[2] - r[0], rh = r[3] - r[1], s = Math.min((cw - 4) / rw, H / rh), ox = q * cw;
+      g.drawImage(img, r[0], r[1], rw, rh, ox, 0, rw * s, rh * s); parts.push({ r, s, ox, w: rw * s, h: rh * s });
+      g.save(); g.beginPath(); g.rect(ox, 0, rw * s, rh * s); g.clip();
+      f.boxes.forEach((b, j) => {
+        if (b.ignore) return; const nw = NEW.has(b.class);
+        g.strokeStyle = nw ? '#ff2bd6' : '#00e08a'; g.lineWidth = nw ? 2.5 : 1;
+        g.strokeRect(ox + (b.box[0] - r[0]) * s, (b.box[1] - r[1]) * s, (b.box[2] - b.box[0]) * s, (b.box[3] - b.box[1]) * s);
+        if (nw || region) { g.font = 'bold 11px system-ui'; g.fillStyle = nw ? '#ff2bd6' : '#00e08a'; g.fillText(j + ':' + b.class, ox + (b.box[0] - r[0]) * s + 2, (b.box[1] - r[1]) * s + 11); }
+      });
+      g.restore();
     });
     g.fillStyle = '#fff'; g.font = 'bold 12px system-ui'; g.fillText('#' + i + '/' + manifest.keyframes.length + ' port ' + location.port, 4, c.height - 4);
-    view = { i, k, s, r, w: m.width, h: m.height };
-    return { frame: i, imageSize: [m.width, m.height], scale: +s.toFixed(4), boxes: txt };
+    view = { i, k, parts, w: m.width, h: m.height };
+    return { frame: i, imageSize: [m.width, m.height], parts: parts.length, boxes: f.boxes.filter(b => !b.ignore).map((b, j) => f.boxes.indexOf(b) + ':' + b.class + (b.instance_id ? '(' + b.instance_id + ')' : '')) };
   }
-  // Screenshot (x, y) in CSS pixels -> image pixel, for the frame currently shown by frameView.
-  const toImg = (x, y) => { if (!view) throw new Error('no view'); return [Math.round(view.r[0] + x / view.s), Math.round(view.r[1] + y / view.s)]; };
+  // Screenshot (x, y) in CSS pixels -> image pixel, for the frame currently shown by frameView (picks the half under x).
+  const toImg = (x, y) => {
+    if (!view) throw new Error('no view');
+    const p = view.parts.find(q => x >= q.ox && x <= q.ox + q.w) || view.parts[view.parts.length - 1];
+    return [Math.round(p.r[0] + (x - p.ox) / p.s), Math.round(p.r[1] + y / p.s)];
+  };
 
   // Add a missed object as an accepted owner box. `px` = [x1,y1,x2,y2] in screenshot pixels of the current view.
   function addBox(px, cls, objectId) {
     if (!NEW.has(cls)) throw new Error('only new classes may be added: ' + cls);
     const a = toImg(px[0], px[1]), b = toImg(px[2], px[3]); const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    if (view.parts.length > 1 && !view.parts.some(q => px[0] >= q.ox && px[2] <= q.ox + q.w)) throw new Error('draw the box inside one half');
     if (box[2] - box[0] < 4 || box[3] - box[1] < 4) throw new Error('box too small');
     if (box[0] < 0 || box[1] < 0 || box[2] > view.w || box[3] > view.h) throw new Error('box outside frame');
     if (!state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
