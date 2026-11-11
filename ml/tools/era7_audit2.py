@@ -16,14 +16,16 @@ def load(p):
     d = json.load(open(p)); return d.get('labels', d)
 FAM = [{'table', 'side_table', 'desk', 'nightstand'}, {'cabinet', 'nightstand', 'sideboard', 'filing_cabinet'}, {'decoration', 'vase'}, {'chair', 'armchair', 'office_chair'},
        {'television', 'monitor'}, {'small_appliance', 'printer', 'speaker'}, {'curtain', 'roller_blind'}, {'radiator', 'towel_radiator'}]
-exc = set(); excbox = {}; excdel = set(); excadd = set()
+ownerbox = set(); exc = set(); excbox = {}; excdel = set(); excadd = set()
 for ep in (D + '/exceptions.json', D + '/exceptions/%s.json' % code):
     if os.path.exists(ep):
         for e in json.load(open(ep)):
             if e.get('code', code) != code: continue
             if 'add_box_id' in e: excadd.add(e['add_box_id'])
             elif 'delete_box_id' in e: excdel.add(e['delete_box_id'])
-            elif 'box_id' in e: excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
+            elif 'box_id' in e:
+                excbox[e['box_id']] = (e['to_class'], e['to_instance_id'])
+                if e.get('owner_answer'): ownerbox.add(e['box_id'])
             else: exc.add((e['instance_id'], e['from'], e['to']))
 a, b = load(B), load(N)
 old = {x['id']: (k, x) for k, f in a['frames'].items() for x in f['boxes']}
@@ -34,7 +36,7 @@ changed = collections.Counter(); bad = 0
 for i, (k, x) in old.items():
     if i not in new: continue
     y = new[i][1]
-    if i in excbox and (y['class'], y.get('instance_id')) == excbox[i] and (y['class'] == x['class'] or any(x['class'] in f and y['class'] in f for f in FAM)) and y['box'] == x['box'] and y['accepted'] == x['accepted'] and y.get('ignore') == x.get('ignore'):
+    if i in excbox and (y['class'], y.get('instance_id')) == excbox[i] and (i in ownerbox or y['class'] == x['class'] or any(x['class'] in f and y['class'] in f for f in FAM)) and y['box'] == x['box'] and y['accepted'] == x['accepted'] and y.get('ignore') == x.get('ignore'):
         changed['exception ' + x['class'] + '->' + y['class']] += 1
         continue
     if y['class'] != x['class']:
