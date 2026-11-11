@@ -1,7 +1,5 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
-  clampFootprintToPolygon,
-  ceilingElevationAt,
   clampFootprintClear,
   floorElevationAt,
   geometricSize,

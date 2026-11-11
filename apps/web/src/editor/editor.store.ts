@@ -94,7 +94,6 @@ import {
   CURTAIN_CATEGORIES,
   normaliseCurtainRails,
   railAt,
-  openingOfRail,
   openingTakesCurtainRail,
   railForOpening,
   railHeight,
