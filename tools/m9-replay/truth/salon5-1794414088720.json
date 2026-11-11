@@ -1,0 +1,8 @@
+{
+  "scan": "salon5-1794414088720",
+  "source": "owner answers 2026-11-11 (counts); cluster ids are prefixes of the clusterId in the raw scan",
+  "counts": {"lighting.chandelier": 2, "climate.air_conditioner": 1, "decor.mirror": 1, "lighting.spotlight": 24, "climate.ceiling_fan": 0},
+  "clusters": {"lighting.chandelier": ["2d6b47f7"]},
+  "notes": "spotlight 24 = 16 in the salon + 8 in the kitchen. Only one chandelier cluster is identifiable in the scan (2d6b47f7, n=46; the ceiling_fan 0feb5074 n=44 sits at the same spot and is the same object read twice); the second chandelier, the mirror and the air conditioner could not be tied to a cluster with confidence (mirror candidates 1bc34a97/95742a9a/21361033, AC candidates among c3c832a6, 0f7e36b8, 9218e3ab, b98d3033, and a57d2456/3da2b385 which the old rules dropped as `opening`), so they are counted but not listed. No ceiling fan and no robot vacuum in the home; the vacuum_cleaner cluster 6a8730de (0.76 x 2.04 m) is not a vacuum.",
+  "deferred": ["lighting.spotlight (12 px at scan distance)"]
+}

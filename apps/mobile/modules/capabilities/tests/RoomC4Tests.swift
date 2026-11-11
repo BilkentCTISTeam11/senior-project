@@ -21,7 +21,7 @@ struct Fixture {
 }
 
 /// The exact number of golden fixtures; `tools/m9-replay/test_replay.py` asserts the same number, so a fixture added to one side only fails both.
-let expectedFixtureCount = 35
+let expectedFixtureCount = 40
 
 func loadFixtures(directory: String = "c4-fixtures", count: Int? = expectedFixtureCount, only: String? = nil) -> [Fixture] {
   let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(directory)
@@ -90,10 +90,31 @@ struct RoomC4Tests {
         guard let v = plan.c4[index] else { check(false, "\(fx.name)/\(id): no verdict (old reason \(plan.reasons[index]))"); continue }
         if want.keys.contains("reject") { check((want["reject"] as? String) == v.reject, "\(fx.name)/\(id): reject \(v.reject ?? "nil") != \(want["reject"] ?? "nil")") }
         if let tiers = want["tierReasons"] as? [String] { check(Set(tiers) == Set(v.tierReasons), "\(fx.name)/\(id): tierReasons \(v.tierReasons) != \(tiers)") }
+        if want.keys.contains("conflictDefault") { check((want["conflictDefault"] as? Bool) == v.conflictDefault, "\(fx.name)/\(id): conflictDefault \(String(describing: v.conflictDefault))") }
         if want.keys.contains("relabel") { check((want["relabel"] as? String) == v.relabel, "\(fx.name)/\(id): relabel \(v.relabel ?? "nil")") }
         if want.keys.contains("l4") { check((want["l4"] as? String) == v.l4, "\(fx.name)/\(id): l4 \(v.l4 ?? "nil")") }
         for (gate, state) in want["gates"] as? [String: String] ?? [:] { check(v.gates[gate] == state, "\(fx.name)/\(id): gate \(gate) \(v.gates[gate] ?? "nil") != \(state)"); asserted += 1 }
         asserted += 1
+      }
+      if let groups = fx.json["conflictGroups"] as? [[String: Any]] {
+        // Rev 2.5: the groups (plants included, which have no verdict) as the enabled plan attaches them to the clusters.
+        var ctx = fx.ctx; ctx.enabled = true
+        let on = detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: ctx.openings, c4: ctx)
+        var got: [String: (rule: String, members: Set<String>, preferred: Set<String>)] = [:]
+        for (i, c) in on.clusters.enumerated() {
+          guard let conflict = c.conflict else { continue }
+          var g = got[conflict.group] ?? (conflict.rule, [], [])
+          g.members.insert(fx.ids[i]); if conflict.preferred { g.preferred.insert(fx.ids[i]) }
+          got[conflict.group] = g
+          let want = "cg-" + ([c.clusterId] + conflict.alternatives.map(\.clusterId)).map { String($0.prefix(8)) }.sorted().joined(separator: "-")
+          check(conflict.group == want, "\(fx.name): group id \(conflict.group) != \(want)")
+        }
+        func canon(_ rule: String, _ m: Set<String>, _ d: Set<String>) -> String { rule + "|" + m.sorted().joined(separator: ",") + "|" + d.sorted().joined(separator: ",") }
+        let have = got.values.map { canon($0.rule, $0.members, $0.preferred) }.sorted()
+        let wantGroups = groups.map { canon($0["rule"] as! String, Set($0["members"] as! [String]), Set($0["default"] as! [String])) }.sorted()
+        check(have == wantGroups, "\(fx.name): conflict groups \(have) != \(wantGroups)")
+        check(on.reasons.enumerated().allSatisfy { $0.element == "eligible" || on.clusters[$0.offset].conflict == nil }, "\(fx.name): a conflict member was dropped")
+        asserted += groups.count
       }
       for pair in fx.json["merge"] as? [[String: Any]] ?? [] {
         let a = fx.clusters[fx.ids.firstIndex(of: pair["a"] as! String)!], b = fx.clusters[fx.ids.firstIndex(of: pair["b"] as! String)!]
@@ -191,7 +212,37 @@ struct RoomC4Tests {
       }
       check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls).reasons.contains("merged"), "the old rules merge the two track lights")
       check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls, c4: l2Ctx).reasons.contains("merged"), "enabled: an undecidable L2 gate does not block another ceiling class")
-      check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls, c4: l2Ctx).c4.allSatisfy { $0 == nil }, "lighting.track gets no C4 verdict (not a C4 key)")
+      check(detectorMarkPlan(tracks, manual: [], liveWalls: l2.walls, c4: l2Ctx).c4.compactMap { $0 }.allSatisfy { $0.gates.keys.allSatisfy { $0 == "L6" } && $0.reject == nil }, "rev 2.5: lighting.track has an L6 verdict only (never L1-L4), undecidable without evidence")
+    }
+    // 3b. Rev 2.5 enabled behaviour: L6 rejects as `reflection`, L7 demotes, L5 / L7b reject nothing and ship `conflict` in the mark JSON.
+    do {
+      func enabled(_ name: String) -> (Fixture, DetectorMarkPlan) {
+        let fx = fixtures.first { $0.name == name }!
+        var ctx = fx.ctx; ctx.enabled = true
+        return (fx, detectorMarkPlan(fx.clusters, manual: [], liveWalls: fx.walls, liveOpenings: ctx.openings, c4: ctx))
+      }
+      let (l6, l6On) = enabled("l6-reflection")
+      let l6Off = detectorMarkPlan(l6.clusters, manual: [], liveWalls: l6.walls, c4: l6.ctx)
+      let reflected = Set(["S_out", "C_out", "T_out", "L_out"])
+      for (i, id) in l6.ids.enumerated() {
+        check((l6On.reasons[i] == "reflection") == reflected.contains(id), "enabled L6: \(id) -> \(l6On.reasons[i])")
+        check(l6Off.reasons[i] != "reflection", "disabled L6 changes nothing: \(id)")
+      }
+      let (l7, l7On) = enabled("l7-vacuum-plant")
+      let v1 = l7.ids.firstIndex(of: "V1")!, v2 = l7.ids.firstIndex(of: "V2")!, p1 = l7.ids.firstIndex(of: "P1")!
+      check(l7On.reasons[v1] == "eligible" && l7On.clusters[v1].tier == "low" && l7On.clusters[v2].tier == nil, "enabled L7: tall vacuum is tier low, never rejected")
+      check(l7On.clusters[v1].conflict?.preferred == false && l7On.clusters[p1].conflict?.preferred == true && l7On.reasons[p1] == "eligible", "L7b: both stay, the plant is the default")
+      let (l5, l5On) = enabled("l5-conflict-groups")
+      let l5Off = detectorMarkPlan(l5.clusters, manual: [], liveWalls: l5.walls, c4: l5.ctx)
+      check(l5Off.clusters.allSatisfy { $0.conflict == nil }, "disabled: no conflict field on any cluster")
+      let a = l5.ids.firstIndex(of: "AC")!, f = l5.ids.firstIndex(of: "AF")!
+      let mark = detectorRoomMark(l5On.clusters[f], liveWalls: l5.walls)!.json
+      let conflict = mark["conflict"] as? [String: Any]
+      check(l5On.reasons[a] == "eligible" && l5On.reasons[f] == "eligible" && conflict?["rule"] as? String == "fanChandelierTwin" && conflict?["default"] as? Bool == false
+        && (conflict?["group"] as? String)?.hasPrefix("cg-") == true && (conflict?["alternatives"] as? [[String: Any]])?.first?["key"] as? String == "lighting.chandelier", "conflict JSON shape: \(mark)")
+      check(detectorRoomMark(l5Off.clusters[f], liveWalls: l5.walls)!.json["conflict"] == nil, "disabled mark has no conflict")
+      let rows = detectorClusterRows(l5.clusters, marked: l5On.clusters, reasons: l5On.reasons, ranked: detectorRankOrder(l5On.clusters), c4: l5On.c4)
+      check(rows.filter { $0["conflict"] != nil }.count == 6, "cluster rows carry the conflict")
     }
     // 4. Evidence: counters, vetoed observations, view admission, caps, merge, summary, serialisation size.
     do {

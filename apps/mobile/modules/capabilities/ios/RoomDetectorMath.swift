@@ -282,6 +282,8 @@ struct DetectorCluster {
   /// A1c, set at snapshot only: `roomPlan` (point inside a live RoomPlan box) or `roomPlanEdge` (within 0.15 m of one), with tier `low`.
   var overlap: String?
   var tier: String?
+  /// M9-1d C4 rev 2.5 (set at snapshot only, C4 enabled only): the "Hangisi?" conflict group of this cluster; both members stay candidate marks.
+  var conflict: RoomMarkConflict?
   /// M9-1d C4: depth counters of this cluster's observations (summed on every merge); read by `detectorC4Verdict`, logged beside the old reasons.
   var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
@@ -663,7 +665,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
           reason = "tiny"
         } else {
           var verdict: DetectorC4Verdict?
-          if let c4, DetectorC4.keys.contains(key) {
+          if let c4, DetectorC4.keys.contains(key) || DetectorC4.sizeClasses.contains(cluster.cls) {
             var v = detectorC4Verdict(index: index, clusters: clusters, excluded: absorbed, hit: hit, ctx: c4, keptMirrors: c4KeptMirrors, rejectedMirrors: c4RejectedMirrors)
             detectorC4MirrorRules(&v, key: key, cluster: cluster, hit: hit, box: box, mirrors: &c4Mirrors)
             // `box != nil` (a finite size) is Swift-only: the Python port takes finite sizes for granted, so this is not a parity gap.
@@ -713,6 +715,12 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
     for i in spots {
       if spots.count >= 3 { verdicts[i]?.l4 = "high" } else if spots.count == 1 { verdicts[i]?.l4 = "low"; verdicts[i]?.tierReasons.append("loneSpot") }
     }
+    // Rev 2.5: the "Hangisi?" conflict groups among the marks that stay eligible; logged always, applied to the clusters (and so the marks) only when enabled.
+    for (i, conflict) in detectorC4Conflicts(clusters, eligible: reasons.indices.filter { reasons[$0] == "eligible" }) {
+      let gate = conflict.rule == "fanChandelierTwin" ? "L5" : "L7b"
+      verdicts[i]?.gates[gate] = "conflict"; verdicts[i]?.conflict = conflict.rule; verdicts[i]?.conflictDefault = conflict.preferred
+      if c4On { clusters[i].conflict = conflict }
+    }
     if c4On {
       for i in clusters.indices where reasons[i] == "eligible" && verdicts[i]?.tierLow == true { clusters[i].tier = "low" }
     }
@@ -730,6 +738,7 @@ func detectorClusterRows(_ clusters: [DetectorCluster], marked: [DetectorCluster
     row["clusterId"] = c.clusterId
     if let overlap = c.overlap { row["overlap"] = overlap }
     if let tier = c.tier { row["tier"] = tier }
+    if let conflict = c.conflict { row["conflict"] = conflict.json }
     if let c4Row = detectorC4Row(c, verdict: index < c4.count ? c4[index] : nil) { row["c4"] = c4Row }
     if c.merged {
       row["mergedFrom"] = c.mergedFrom
@@ -771,7 +780,7 @@ func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot])
     let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: cluster.position, liveWalls: liveWalls) else { return nil }
   let mark = RoomMark(key: key, hit: hit, position: hit.worldPoint, arDeltaCm: nil, origin: .detected,
     size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view, clusterId: cluster.clusterId,
-    tier: cluster.tier, overlap: cluster.overlap)
+    tier: cluster.tier, overlap: cluster.overlap, conflict: cluster.conflict)
   return mark.isFinite ? mark : nil
 }
 /// Returns the index of the cluster the detection joined or started (M9-1d C4 links its depth evidence to it); nil when nothing was fused.
@@ -950,7 +959,13 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
 
 enum DetectorC4 {
   /// Keys whose clusters collect evidence and get a verdict.
-  static let keys: Set<String> = ["decor.mirror", "climate.air_conditioner", "lighting.chandelier", "lighting.spotlight", "lighting.ceiling"]
+  /// Rev 2.5: `climate.ceiling_fan` (L5 twin rule) and `lighting.track` (L6 only) join; neither is a `lightKeys` member, so L1-L4 and the L2 merge gate never apply to them.
+  static let keys: Set<String> = ["decor.mirror", "climate.air_conditioner", "lighting.chandelier", "lighting.spotlight", "lighting.ceiling", fanKey, trackKey]
+  static let fanKey = "climate.ceiling_fan", trackKey = "lighting.track"
+  /// Rev 2.5 (L7): floor classes (not the whole `appliances` key) that get a size sanity verdict.
+  static let sizeClasses: Set<String> = ["vacuum_cleaner", "robot_vacuum"]
+  /// Keys whose clusters can be rejected for being a reflection (L6): ceiling lights, track lights included.
+  static let reflectionKeys: Set<String> = lightKeys.union([trackKey])
   static let lightKeys: Set<String> = ["lighting.chandelier", "lighting.spotlight", "lighting.ceiling"]
   /// Tier reasons that are recorded only (they never demote, enabled or not): `flushReading` (a flush chandelier stays a chandelier), `loneSpot`
   /// (L4 is logged only until relabel is applied) and `unlocated` (a light without 3 depth-valid observations is not evidence against it).
@@ -977,6 +992,12 @@ enum DetectorC4 {
   static let nearWallM: Float = 0.5, fixtureReachM: Float = 1.2, fixtureTopM: Float = 0.35
   static let chandelierMinN = 5, tooLowBelowCeilingM: Float = 1.6, plantReachM: Float = 0.6
   static let mergeMeetM: Float = 0.35, mergeAngleDeg: Float = 15, mergeApartM: Float = 0.6, mergeAboveFloorM: Float = 1.2
+  /// Rev 2.5 [1-scan] placeholders. L5: a chandelier and a ceiling fan overlap (footprint IoU or centre distance on the ceiling) and only one stays: the
+  /// chandelier unless the fan has `fanDominance` times its observations. L6: a located light whose depth point lies this far outside a closed footprint (>= 3 walls or a
+  /// floor polygon) is a reflection (the margin is the depth shadow's CEILING one). L7: a vacuum taller than `vacuumMaxHeightM`, or a robot wider than `robotMaxWidthM`.
+  static let twinIoU: Float = 0.5, twinCentreM: Float = 0.4, fanDominance = 2, plantReachConflictM: Float = 0.8
+  static let reflectionMarginM: Float = 0.05, footprintMinWalls = 3
+  static let vacuumMaxHeightM: Float = 1.4, robotMaxWidthM: Float = 0.6
   // A1-A4
   static let acMinN = 5, acMinViews = 3, acSpreadDeg: Float = 20, acMountM: Float = 1.6
   static let acResidualBase: Float = 0.15, acResidualShare: Float = 0.05
@@ -990,7 +1011,10 @@ enum DetectorC4 {
      "light": ["flushGapM": flushGapM, "spotSizeM": spotSizeM, "nearWallM": nearWallM, "fixtureReachM": fixtureReachM, "fixtureTopM": fixtureTopM,
        "chandelierMinN": chandelierMinN, "tooLowBelowCeilingM": tooLowBelowCeilingM, "plantReachM": plantReachM,
        "merge": ["meetM": mergeMeetM, "angleDeg": mergeAngleDeg, "apartM": mergeApartM, "aboveFloorM": mergeAboveFloorM]],
-     "ac": ["minN": acMinN, "minViews": acMinViews, "spreadDeg": acSpreadDeg, "mountM": acMountM]]
+     "ac": ["minN": acMinN, "minViews": acMinViews, "spreadDeg": acSpreadDeg, "mountM": acMountM],
+     "l5": ["iou": twinIoU, "centreM": twinCentreM, "dominance": fanDominance, "plantReachM": plantReachConflictM],
+     "l6": ["marginM": reflectionMarginM, "minWalls": footprintMinWalls],
+     "l7": ["maxHeightM": vacuumMaxHeightM, "robotMaxWidthM": robotMaxWidthM, "classes": sizeClasses.sorted()]]
   }
 }
 
@@ -1110,6 +1134,9 @@ struct DetectorC4Verdict {
   var relabel: String?
   var l2: String?
   var l4: String?
+  /// Rev 2.5: the conflict rule (`fanChandelierTwin`, `vacuumPlant`) this cluster is part of and whether it is the default preselection (logged beside the gates `L5` / `L7b`).
+  var conflict: String?
+  var conflictDefault: Bool?
   var tierLow: Bool { tierReasons.contains { !DetectorC4.informational.contains($0) } }
   var json: [String: Any] {
     var j: [String: Any] = ["reason": reject ?? "eligible", "gates": gates]
@@ -1118,6 +1145,7 @@ struct DetectorC4Verdict {
     if let relabel { j["relabel"] = relabel }
     if let l2 { j["l2"] = l2 }
     if let l4 { j["l4"] = l4 }
+    if let conflict, let conflictDefault { j["conflict"] = ["rule": conflict, "default": conflictDefault] as [String: Any] }
     return j
   }
 }
@@ -1279,6 +1307,7 @@ func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<In
       v.gates["L3plant"] = plant ? "fail" : "pass"
       if plant { demote("plantConflict") }
     } else { v.gates["L3tooLow"] = "undecidable"; v.gates["L3plant"] = "undecidable" }
+    detectorC4ReflectionRule(&v, summary: s, ctx: ctx)
     // Relabel by the ceiling gap (logged only).
     if s.depthOk >= DetectorC4.gapMinObs, let top = s.topY {
       let gap = ceilingLocal - top, extent = s.size ?? max(size.x, size.y)
@@ -1290,6 +1319,14 @@ func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<In
       } else { v.relabel = "lighting.chandelier" }
       if v.relabel == key { v.relabel = nil }
     } else { v.gates["L4gap"] = "undecidable"; demote("unlocated") }
+  } else if key == DetectorC4.trackKey, cluster.surface == "ceiling" {
+    // Rev 2.5: a track light has L6 only (no L1-L4: the track is a long fixture, not a point light).
+    detectorC4ReflectionRule(&v, summary: s, ctx: ctx)
+  } else if DetectorC4.sizeClasses.contains(cluster.cls), cluster.surface == "floor" {
+    // Rev 2.5 L7: a vacuum cleaner or robot of an impossible size is a mislabelled object; tier low (hidden by default), never a reject.
+    let bad = size.y > DetectorC4.vacuumMaxHeightM || (cluster.cls == "robot_vacuum" && size.x > DetectorC4.robotMaxWidthM)
+    v.gates["L7"] = bad ? "fail" : "pass"
+    if bad { demote("implausibleSize") }
   } else if key == "climate.air_conditioner", cluster.surface == "wall", hit.kind == .wall {
     v.gates["A1"] = cluster.n >= DetectorC4.acMinN ? "pass" : "fail"
     if cluster.n < DetectorC4.acMinN { demote("fewObservations") }
@@ -1332,12 +1369,75 @@ func detectorC4Verdict(index: Int, clusters: [DetectorCluster], excluded: Set<In
   return v
 }
 
+/// The footprint the L6 test uses: the live floor polygon when the context has one, else the wall centre lines when at least 3 usable walls close a room (a single
+/// wall or an open pair is no footprint: every point would be "outside").
+func detectorC4Footprint(_ ctx: DetectorC4Context) -> [PlacementEdge]? {
+  if !ctx.footprint.isEmpty { return ctx.footprint }
+  let usable = ctx.walls.filter { $0.isFinite && $0.width > 0 && $0.height > 0 }
+  guard usable.count >= DetectorC4.footprintMinWalls else { return nil }
+  return PlacementRoom(walls: usable).edges
+}
+/// Rev 2.5 L6 (spotlight reflections in glass and mirrors): LiDAR returns the glass, so most reflections still land inside the room; the ones whose depth point lies
+/// outside the footprint (the depth shadow logs them as `outside` / `beyondWall`; both are one reject here) are the reflection of a light that is not in this room.
+/// `undecidable` without a located point (>= 3 observations) or a closed footprint. Horizontal only: the point is tested in x and z.
+func detectorC4ReflectionRule(_ v: inout DetectorC4Verdict, summary s: DetectorC4Summary, ctx: DetectorC4Context) {
+  guard let point = s.point, s.obs >= DetectorC4.minObs, let edges = detectorC4Footprint(ctx) else { v.gates["L6"] = "undecidable"; return }
+  let xz = SIMD2(point.x, point.z)
+  let outside = !placementPolygonContains(xz, edges: edges) && placementPolygonEdgeDistance(xz, edges: edges) > DetectorC4.reflectionMarginM
+  v.gates["L6"] = outside ? "fail" : "pass"
+  if outside, v.reject == nil { v.reject = "reflection" }
+}
+
 /// `clusters[].c4`: the evidence summary and the would-be verdict of a cluster with n >= 3 and a C4 key; nil otherwise.
 func detectorC4Row(_ cluster: DetectorCluster, verdict: DetectorC4Verdict?) -> [String: Any]? {
-  guard cluster.n >= 3, let key = cluster.entry.key, DetectorC4.keys.contains(key) else { return nil }
+  guard cluster.n >= 3, let key = cluster.entry.key, DetectorC4.keys.contains(key) || DetectorC4.sizeClasses.contains(cluster.cls) else { return nil }
   var row: [String: Any] = [:]
   let ev = cluster.c4.summary
   if ev.obs + ev.vetoed > 0 { row["ev"] = ev.json }
   if let verdict { row["would"] = verdict.json }
   return row.isEmpty ? nil : row
+}
+
+/// Rev 2.5 "Hangisi?" groups. Pairs among the `eligible` clusters (the marks that stay): L5, a ceiling chandelier and a ceiling fan (each n >= 3) whose footprints overlap
+/// (IoU >= 0.5) or whose centres lie within 0.4 m; the chandelier is the default unless the fan has at least twice its observations. L7b, a `vacuum_cleaner` / `robot_vacuum`
+/// floor box that L7 finds implausibly tall and a `decor.plant` floor cluster (n >= 3) whose centre lies within 0.8 m or whose footprint overlaps; the plant is the default.
+/// Pairs join into groups (connected components); the group id is `cg-` and the sorted first 8 characters of the members' cluster ids. A member is `preferred` when it wins
+/// every pair it is in. Nothing is rejected: all members keep their reason and tier.
+func detectorC4Conflicts(_ clusters: [DetectorCluster], eligible: [Int]) -> [Int: RoomMarkConflict] {
+  func rect(_ c: DetectorCluster) -> CGRect {
+    let f = detectorFootprint(c)
+    return CGRect(x: CGFloat(c.position.x - f.x / 2), y: CGFloat(c.position.z - f.y / 2), width: CGFloat(f.x), height: CGFloat(f.y))
+  }
+  var pairs: [(a: Int, b: Int, rule: String, winner: Int)] = []   // winner: the default of the pair
+  for a in eligible { for b in eligible where a < b {
+    let ca = clusters[a], cb = clusters[b]
+    let centre = hypot(ca.position.x - cb.position.x, ca.position.z - cb.position.z)
+    for (x, y) in [(a, b), (b, a)] {
+      let cx = clusters[x], cy = clusters[y]
+      if cx.entry.key == "lighting.chandelier", cy.entry.key == DetectorC4.fanKey, cx.surface == "ceiling", cy.surface == "ceiling", cx.n >= 3, cy.n >= 3,
+        centre <= DetectorC4.twinCentreM || detectorIoU(rect(cx), rect(cy)) >= CGFloat(DetectorC4.twinIoU) {
+        pairs.append((a, b, "fanChandelierTwin", cy.n >= DetectorC4.fanDominance * cx.n ? y : x))
+      }
+      if DetectorC4.sizeClasses.contains(cx.cls), cy.entry.key == "decor.plant", cx.surface == "floor", cy.surface == "floor", cy.n >= 3, cx.size.y > DetectorC4.vacuumMaxHeightM,
+        centre <= DetectorC4.plantReachConflictM || detectorIoU(rect(cx), rect(cy)) > 0 {
+        pairs.append((a, b, "vacuumPlant", y))
+      }
+    }
+  } }
+  var parent: [Int: Int] = [:]
+  func root(_ i: Int) -> Int { var i = i; while let p = parent[i], p != i { i = p }; return i }
+  for p in pairs { parent[p.a] = parent[p.a] ?? p.a; parent[p.b] = parent[p.b] ?? p.b; parent[root(p.b)] = root(p.a) }
+  var result: [Int: RoomMarkConflict] = [:]
+  let members = Dictionary(grouping: parent.keys, by: { root($0) })
+  for (_, group) in members {
+    let id = "cg-" + group.map { String(clusters[$0].clusterId.prefix(8)) }.sorted().joined(separator: "-")
+    for i in group {
+      let mine = pairs.filter { $0.a == i || $0.b == i }
+      let alternatives = group.filter { $0 != i }.sorted().map { j in
+        RoomMarkConflict.Alternative(key: clusters[j].entry.key ?? "", cls: clusters[j].cls, clusterId: clusters[j].clusterId, n: clusters[j].n)
+      }
+      result[i] = RoomMarkConflict(rule: mine[0].rule, group: id, preferred: mine.allSatisfy { $0.winner == i }, alternatives: alternatives)
+    }
+  }
+  return result
 }

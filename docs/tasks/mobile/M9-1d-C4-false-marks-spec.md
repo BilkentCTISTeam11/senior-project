@@ -1,6 +1,6 @@
-# M9-1d C4: false mirror / chandelier / air-conditioner marks (spec, rev 2.3, 2026-11-10)
+# M9-1d C4: false mirror / chandelier / air-conditioner marks (spec, rev 2.5, 2026-11-11)
 
-Status: rev 2.3 (code review follow-ups, section 11); rev 2.2 (replay on the owner scan, live frame: L1 and A3 as written lost 622c and 06d9; rejects only on physical evidence, single-scan geometry demotes: L1 and A3 below, tier-low marks do not use the C4 key limits); rev 2.1 (architect re-review fixes: M6, L3 plantConflict, n >= 5 boundary); rev 2 after the architect review (3 BLOCK, 6 SHOULD, 3 NIT) and the owner's answers. Scope: on-device mark rules in
+Status: rev 2.5 (section 13: chandelier/fan and vacuum/plant "Hangisi?" conflict groups, spotlight reflections L6, vacuum size L7); rev 2.3 (code review follow-ups, section 11); rev 2.2 (replay on the owner scan, live frame: L1 and A3 as written lost 622c and 06d9; rejects only on physical evidence, single-scan geometry demotes: L1 and A3 below, tier-low marks do not use the C4 key limits); rev 2.1 (architect re-review fixes: M6, L3 plantConflict, n >= 5 boundary); rev 2 after the architect review (3 BLOCK, 6 SHOULD, 3 NIT) and the owner's answers. Scope: on-device mark rules in
 `apps/mobile/modules/capabilities/ios/` plus the replay tool. No model change; training notes are in section 9.
 
 **Delivery decision (architect SHOULD 4):** C4 ships **logged only** first. Every new reason is computed next to the old one and
@@ -401,3 +401,56 @@ Fixture: `m-no-wall`. Fixtures are now 29 (Swift and Python assert the same coun
 Fixtures are now 35: `m3-tv-far` (TV 0.61 m from the wall plane does not reject), `m3-tv-touch` (rectangle gap 0: shared edge and a 0.15 m overlap both reject), `ac-a3-painting-offset`
 (IoU 0.18 with the rejected mirror still conflicts), `ac-a3-painting-dup-twin` (twin of an M5 duplicate still conflicts), `ac-a3-painting-other-wall` (rejected mirror on another wall still conflicts),
 `m-no-live-wall` (wall hit whose identifier is not a UUID, so no live wall: tier low `noWall`; the Python port applies the same UUID test, and the scan-evaluation tests now use UUID wall ids).
+
+## 13. Rev 2.5 (2026-11-11): salon5 findings (chandelier read as a fan, reflected spots, a 2 m "vacuum")
+
+Still logged only (`c4Enabled` false). Swift (`DetectorC4`, `detectorC4Verdict`, `detectorC4Conflicts`, `detectorC4ReflectionRule`) and Python (`tools/m9-replay/c4.py`) change together; all values are [1-scan] placeholders.
+New keys in `DetectorC4.keys` / `C4_KEYS`: `climate.ceiling_fan` (L5 only) and `lighting.track` (L6 only); neither is a `lightKeys` member, so L1-L4 and the L2 merge gate never apply. L7 is gated by class (`vacuum_cleaner`, `robot_vacuum`), not by the whole `appliances` key.
+
+### 13.1 L5 / L7b: "Hangisi?" conflict groups (owner decision 2026-11-11: never silently drop one)
+
+Two candidates of different classes at the same spot stay **both** candidate marks. Nothing is rejected, no tier changes. Computed after the mark loop among clusters whose final reason is `eligible`.
+- **L5 `fanChandelierTwin`**: a `lighting.chandelier` and a `climate.ceiling_fan` ceiling cluster (n >= 3 each) whose footprints (`detectorFootprint`, size.x squared) have IoU >= 0.5 **or** whose centres are within 0.4 m.
+  Default preselection: the chandelier, unless the fan has >= 2x its observations (`fanDominance`). Rationale: a fan is rarer than a chandelier in the owner's homes, and the same object is detected as both; only a clearly stronger fan reading overrides.
+- **L7b `vacuumPlant`**: a `vacuum_cleaner` / `robot_vacuum` floor cluster that L7 finds implausibly tall (height > 1.4 m) and a `decor.plant` floor cluster (n >= 3) whose centre is within 0.8 m or whose footprints overlap. Default: the plant. A plausible-height vacuum next to a plant is no conflict.
+- Pairs join into groups (connected components). A member is `preferred` when it wins every pair it is in. Group id: `cg-` + the members' first 8 `clusterId` characters, sorted, joined by `-` (stable for a scan).
+- **Output (additive, optional; only when `c4Enabled`)**: the same object on the detected mark (`RoomMark.json`, native mark output) and on the `clusters[]` row of the raw-scan block:
+
+```json
+"conflict": {
+  "rule": "fanChandelierTwin",
+  "group": "cg-0feb5074-2d6b47f7",
+  "default": true,
+  "alternatives": [ { "key": "climate.ceiling_fan", "cls": "ceiling_fan", "clusterId": "0feb5074-...", "n": 44 } ]
+}
+```
+  `rule` is `fanChandelierTwin` or `vacuumPlant`; `default` is true on the preselected member; `alternatives` lists the other members of the group (key, cls, clusterId, n), at least one. The review UI (another step, no `apps/mobile/src` change here) asks "Hangisi?" with the member and its alternatives and keeps the group together until answered. When logged only, the verdict row `clusters[].c4.would.conflict` = `{rule, default}` and gate `L5` / `L7b` = `conflict`; marks carry no field.
+- Python: `c4.conflicts()`; scan mode takes only old `eligible` clusters as members (Swift: the final reason). A key-limited chandelier (C4 limit 3) is no member, in both ports.
+- Fixtures `l5-conflict-groups`, `l5-boundary-apart` (>= 2x boundary, IoU branch with centres 0.6 m apart, 1.2 m apart = no group, lone fan) and `l7-vacuum-plant` (group and non-group cases); `expect.conflictDefault` and `conflictGroups` are asserted by Swift and Python.
+
+### 13.2 L6 spotlight / light reflections
+
+A ceiling light (`lighting.spotlight`, `lighting.chandelier`, `lighting.ceiling` = linear / troffer / led panel / ceiling light, and `lighting.track`) with a located depth point (`summary.point`, >= 3 observations) lying more than 0.05 m outside the **closed** footprint is rejected as `reflection` (gate `L6`).
+The depth shadow's verdicts `outside` and `beyondWall` are both "point outside the footprint"; `beyondWall` only adds the camera ray, which the summary does not carry, so they are one reject here. Horizontal (x, z) test only.
+Footprint: the live floor polygon (`DetectorC4Context.footprint`) on the device; the wall centre lines when >= 3 usable walls exist (the replay, and the device fallback); fewer is `undecidable` (an open segment would call every point outside). Without a point or with < 3 observations: `undecidable`, nothing changes.
+Fixtures `l6-reflection` (spot, chandelier, track, linear outside; 0.03 m outside stays; no evidence / 2 observations undecidable) and `l6-open-room`.
+**Not effective on salon5**: LiDAR returns the glass surface, so most reflected spots have an in-room depth point; the logged `outside` / `beyondWall` tracks are either sub-tracks of a cluster whose main track is inside (`0991b7a9`: 22-point track inside, 10-point track beyond the wall) or belong to clusters the old rules already dropped (`e0dfc3ac` tiny, `4ad292e8` observations). The rule is not tuned to make it fire.
+`stats.reflectionRejected` counts the new rejects too (same reason string).
+
+### 13.3 L7 implausible vacuum size
+
+`vacuum_cleaner` / `robot_vacuum` floor clusters: height (`size.y`) > 1.4 m, or a robot wider than 0.6 m, gets tier reason `implausibleSize` (tier low, hidden by default, never a reject; gate `L7`). salon5 `6a8730de` (0.76 x 2.04 m) is the case. The catalogue has 0 products for `supurge`, so no suggestion follows from a vacuum mark anyway; L7 only keeps a bogus appliance out of the default list.
+
+### 13.4 Three-scan numbers (replay, C4 would-mark, marks after the rules; truth: owner counts)
+
+| scan | chandelier before -> after (truth) | AC | mirror | spot | ceiling fan | vacuum | conflict groups |
+|---|---|---|---|---|---|---|---|
+| salon2 | 6 -> 7 (2), real `622c` `7c12` kept | 3 -> 1 (1) | 3 -> 5 (1) | 0 -> 0 (16) | 0 | 0 | 0 |
+| salon3 | 5 -> 5 (2), real `4c82` `40d9` kept | 0 -> 0 (1) | 3 -> 4 (1) | 2 -> 1 (16) | 0 | 0 | 0 |
+| salon5 | 1 -> 1 (2), `2d6b47f7` kept | 4 -> 2 (1) | 3 -> 4 (1) | 5 -> 5 (24) | 1 -> 1 (0) | 1 -> 1, tier low | 1 (`2d6b47f7` default / `0feb5074`) |
+
+Rows differ from rev 2.4 only by L6 (salon3: spot `45ffca9f`, n=3, tier low, depth point 0.58 m outside the wall polygon: rejected `reflection`; salon2 and salon5: L6 `pass` or `undecidable`, 0 rejects), L5 (salon5: one group, nothing rejected) and L7 (salon5 vacuum tier low `implausibleSize`).
+All real chandeliers, ACs and mirrors of the three scans keep their rev 2.4 verdicts. Spot clusters rejected by L6: salon2 0, salon3 1, salon5 0.
+**salon5 vacuum / plant**: the replay finds no `decor.plant` cluster within 0.8 m of `6a8730de` (the nearest plant cluster rows are 2.4 m away, `08c19ae6`), so no `vacuumPlant` group forms in this scan; the owner's very large plant is not a cluster row near the vacuum in this file. The rule is covered by fixture `l7-vacuum-plant` only; re-check on the device scan.
+Truth file: `tools/m9-replay/truth/salon5-1794414088720.json` (chandelier `2d6b47f7` identified; the second chandelier, mirror and AC could not be tied to clusters with confidence and are counted only).
+Fixtures are now 40 (Swift and Python assert the same count). `settings.c4` gains `l5` / `l6` / `l7`.

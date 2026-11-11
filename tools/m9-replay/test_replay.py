@@ -259,7 +259,7 @@ class DepthShadow(unittest.TestCase):
             self.assertIn('depthShadow', json.loads((out / 'report.json').read_text()))
 
 
-EXPECTED_FIXTURES = 35
+EXPECTED_FIXTURES = 40
 
 
 class C4Port(unittest.TestCase):
@@ -282,7 +282,23 @@ class C4Port(unittest.TestCase):
         lone = c4.run_fixture(fx['spot-lone'])['verdicts']['S1']
         self.assertEqual((lone.relabel, lone.l4, lone.tier_reasons, lone.tier_low), ('lighting.spotlight', 'low', ['loneSpot'], False))
         self.assertEqual(c4.INFORMATIONAL, {'flushReading', 'loneSpot', 'unlocated'})
-        self.assertNotIn('lighting.track', c4.C4_KEYS)   # no verdict branch exists for it
+        self.assertIn('lighting.track', c4.C4_KEYS)      # rev 2.5: L6 only, never L1-L4 / the L2 merge gate
+        self.assertNotIn('lighting.track', c4.LIGHT_KEYS)
+        self.assertNotIn('climate.ceiling_fan', c4.LIGHT_KEYS)
+
+    def test_rev25_conflict_groups_reject_nothing(self):
+        """Rev 2.5: L5 / L7b never reject; a scan-mode candidate that the old rules made a duplicate, or that C4 rejected, is no group member."""
+        fx = {f['file']: f for f in c4.load_fixtures()}['l5-conflict-groups']
+        ctx = c4.fixture_context(fx)
+        clusters = c4.fixture_clusters(fx, ctx)
+        ids = [c.id for c in clusters]
+        out = c4.plan(clusters, ctx)
+        self.assertTrue(all(v.reject is None for v in out.values()))
+        self.assertEqual(len(out.conflicts), 6)
+        dup = c4.plan(clusters, ctx, old_reasons={i: ('duplicate' if i == 'AF' else 'eligible') for i in ids})
+        self.assertNotIn('AC', dup.conflicts)
+        self.assertNotIn('AF', dup.conflicts)
+        self.assertEqual(len(dup.conflicts), 4)
 
     def test_l4_counts_only_eligible_spots_like_swift(self):
         """Swift: `verdicts[i].relabel == spotlight && reasons[i] == "eligible"`. A relabelled spot whose old reason is `duplicate` or `keyLimit` is not a spot."""

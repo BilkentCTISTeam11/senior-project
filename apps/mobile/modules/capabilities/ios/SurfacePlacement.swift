@@ -268,6 +268,20 @@ struct RoomMarkKey: Decodable { let key: String; let name: String; let anchors: 
 
 /// Payloads without `origin` are manual (M8-19 raw scans).
 enum RoomMarkOrigin: String { case manual, detected }
+/// M9-1d C4 rev 2.5: two candidates of different classes read the same object (a chandelier and a ceiling fan; a "vacuum cleaner" box and a plant). Neither is dropped:
+/// both stay candidate marks and share `group`; `preferred` marks the default preselection and `alternatives` lists the other members, so the review can ask "Hangisi?".
+struct RoomMarkConflict: Equatable {
+  struct Alternative: Equatable { let key: String; let cls: String; let clusterId: String; let n: Int }
+  let rule: String
+  let group: String
+  let preferred: Bool
+  let alternatives: [Alternative]
+  var json: [String: Any] {
+    ["rule": rule, "group": group, "default": preferred,
+     "alternatives": alternatives.map { ["key": $0.key, "cls": $0.cls, "clusterId": $0.clusterId, "n": $0.n] as [String: Any] }]
+  }
+}
+
 struct RoomMark {
   let id = UUID()
   var colorHex: String? = nil
@@ -288,6 +302,8 @@ struct RoomMark {
   /// Detected only (M9-1d A1c): `low` with `overlap` = `roomPlan` / `roomPlanEdge` when the point lies inside / within 0.15 m of a live RoomPlan box.
   var tier: String? = nil
   var overlap: String? = nil
+  /// Detected only (rev 2.5, C4 enabled only): the "Hangisi?" group this mark belongs to.
+  var conflict: RoomMarkConflict? = nil
   var isFinite: Bool {
     let numbers = position.array + hit.worldPoint.array + hit.normal.array
       + [hit.local.x, hit.local.y, hit.distance] + (arDeltaCm.map { [$0] } ?? [])
@@ -309,6 +325,7 @@ struct RoomMark {
       if let clusterId, UUID(uuidString: clusterId) != nil { value["clusterId"] = clusterId }
       if tier == "low" { value["tier"] = "low" }
       if let overlap, overlap == "roomPlan" || overlap == "roomPlanEdge" { value["overlap"] = overlap }
+      if let conflict { value["conflict"] = conflict.json }
     }
     return value
   }

@@ -821,7 +821,10 @@ def c4_markdown(c: dict | None) -> list:
                      f"{','.join(e.get('falsePositive', [])) or '-'} | {','.join(e.get('lostReal', [])) or '-'} | {rej} |")
     lines += ['', '### Gates (pass / fail / undecidable over the clusters that reach the C4 rules)', '']
     for gate, n in c['gates'].items():
-        lines.append(f"- {gate}: {n['pass']} / {n['fail']} / {n['undecidable']}")
+        lines.append(f"- {gate}: {n['pass']} / {n['fail']} / {n['undecidable']}" + (f" (+ {n['conflict']} in a conflict group)" if n.get('conflict') else ''))
+    lines += ['', f"### \"Hangisi?\" conflict groups (rev 2.5; nothing is rejected): {len(c.get('conflictGroups', []))}", '']
+    for g in c.get('conflictGroups', []):
+        lines.append(f"- `{g['group']}` {g['rule']}: " + ', '.join(f"{m['key']} {m['id']} n={m['n']}{' [default]' if m['default'] else ''}" for m in g['members']))
     lines += ['', '### Per cluster (old reason -> C4 would-reason)', '']
     for row in c['rows']:
         if row['old'] not in ('eligible', 'keyLimit', 'limit') and not row['truth']:

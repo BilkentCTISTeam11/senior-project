@@ -16,8 +16,12 @@ import math
 import uuid
 from pathlib import Path
 
-C4_KEYS = {'decor.mirror', 'climate.air_conditioner', 'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling'}
+FAN_KEY, TRACK_KEY = 'climate.ceiling_fan', 'lighting.track'
+# Rev 2.5: the fan (L5 twin rule) and the track light (L6 only) join the C4 keys; neither is a LIGHT_KEYS member, so L1-L4 / the L2 merge gate never apply to them.
+C4_KEYS = {'decor.mirror', 'climate.air_conditioner', 'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling', FAN_KEY, TRACK_KEY}
 LIGHT_KEYS = {'lighting.chandelier', 'lighting.spotlight', 'lighting.ceiling'}
+SIZE_CLASSES = {'vacuum_cleaner', 'robot_vacuum'}  # rev 2.5 L7: floor classes (by cls, not the whole `appliances` key) with a size sanity verdict
+FLAT_KEYS = {'textiles.rug', 'lighting.ceiling', 'lighting.spotlight', 'lighting.track'}  # `detectorFlatKeys`
 # Recorded only, never demote (rev 2.3): a flush chandelier stays a chandelier, L4 is logged until relabel is applied, an unlocated light is no evidence.
 INFORMATIONAL = {'flushReading', 'loneSpot', 'unlocated'}
 MIRROR_KEY = 'decor.mirror'
@@ -40,6 +44,11 @@ CHANDELIER_MIN_N, TOO_LOW_BELOW_CEILING, PLANT_REACH = 5, 1.6, 0.6
 MERGE_MEET, MERGE_ANGLE, MERGE_APART, MERGE_ABOVE_FLOOR = 0.35, 15.0, 0.6, 1.2
 AC_MIN_N, AC_MIN_VIEWS, AC_SPREAD, AC_MOUNT = 5, 3, 20.0, 1.6
 AC_RESIDUAL_BASE, AC_RESIDUAL_SHARE = 0.15, 0.05
+# Rev 2.5 [1-scan] placeholders: L5 (a chandelier and a fan that overlap are one object; the chandelier stays unless the fan has FAN_DOMINANCE x its observations),
+# L6 (a located light whose depth point is this far outside a closed footprint is a reflection), L7 (a vacuum taller than VACUUM_MAX_HEIGHT or a robot wider than ROBOT_MAX_WIDTH).
+TWIN_IOU, TWIN_CENTRE, FAN_DOMINANCE, PLANT_CONFLICT_REACH = 0.5, 0.4, 2, 0.8
+REFLECTION_MARGIN, FOOTPRINT_MIN_WALLS = 0.05, 3
+VACUUM_MAX_HEIGHT, ROBOT_MAX_WIDTH = 1.4, 0.6
 KEY_LIMITS = {'decor.mirror': 2, 'lighting.chandelier': 3, 'climate.air_conditioner': 2}
 DEFAULT_MIN_SIZE = (0.10, 0.10)
 MIN_SIZES = {'textiles.curtain': (0.3, 0.5), 'decor.plant': (0.15, 0.2), 'lighting.ceiling': (0.05, 0.05),
@@ -205,6 +214,60 @@ def nearest_wall(p, ctx: Ctx):
     return best if best else (math.inf, ctx.ceiling)
 
 
+def wall_edges(ctx: Ctx):
+    """`detectorC4Footprint`: the wall centre lines of the usable walls when >= FOOTPRINT_MIN_WALLS of them close a room (the floor polygon is not in a raw scan; the
+    device uses it when it has one), else None: one wall or an open pair is no footprint."""
+    usable = [w for w in ctx.walls if w.finite()]
+    if len(usable) < FOOTPRINT_MIN_WALLS:
+        return None
+    edges = []
+    for w in usable:
+        c, a = (w.centre[0], w.centre[2]), (w.axis[0] * w.width / 2, w.axis[2] * w.width / 2)
+        edges.append(((c[0] - a[0], c[1] - a[1]), (c[0] + a[0], c[1] + a[1])))
+    return edges
+
+
+def polygon_contains(point, edges) -> bool:
+    inside = False
+    for a, b in edges:
+        if (a[1] > point[1]) != (b[1] > point[1]) and point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]:
+            inside = not inside
+    return inside
+
+
+def polygon_edge_distance(point, edges) -> float:
+    best = math.inf
+    for a, b in edges:
+        d = (b[0] - a[0], b[1] - a[1])
+        sq = d[0] * d[0] + d[1] * d[1]
+        t = min(1.0, max(0.0, ((point[0] - a[0]) * d[0] + (point[1] - a[1]) * d[1]) / sq)) if sq > 0 else 0.0
+        best = min(best, math.hypot(point[0] - (a[0] + t * d[0]), point[1] - (a[1] + t * d[1])))
+    return best
+
+
+def reflection_rule(v, s: dict, ctx: Ctx):
+    """`detectorC4ReflectionRule` (L6): a light whose depth point lies outside the closed footprint (the depth shadow's `outside` / `beyondWall`) is a reflection."""
+    edges = wall_edges(ctx)
+    if s['point'] is None or s['obs'] < MIN_OBS or edges is None:
+        v.gates['L6'] = 'undecidable'
+        return
+    xz = (s['point'][0], s['point'][2])
+    outside = not polygon_contains(xz, edges) and polygon_edge_distance(xz, edges) > REFLECTION_MARGIN
+    v.gates['L6'] = 'fail' if outside else 'pass'
+    if outside and v.reject is None:
+        v.reject = 'reflection'
+
+
+def footprint(c: 'C4Cluster'):
+    """`detectorFootprint`: size x size for an upright key, width x depth for a flat one."""
+    return (c.size[0], c.size[1]) if c.key in FLAT_KEYS else (c.size[0], c.size[0])
+
+
+def footprint_rect(c: 'C4Cluster'):
+    f = footprint(c)
+    return (c.position[0] - f[0] / 2, c.position[2] - f[1] / 2, c.position[0] + f[0] / 2, c.position[2] + f[1] / 2)
+
+
 # ---------------------------------------------------------------- evidence summary
 
 def summarize(raw: dict) -> dict:
@@ -349,6 +412,8 @@ class Verdict:
         self.relabel = None
         self.l2 = None
         self.l4 = None
+        self.conflict = None          # rev 2.5: the conflict rule (fanChandelierTwin / vacuumPlant) and whether this cluster is the default preselection
+        self.conflict_default = None
 
     @property
     def tier_low(self):
@@ -366,6 +431,8 @@ class Verdict:
             j['l2'] = self.l2
         if self.l4:
             j['l4'] = self.l4
+        if self.conflict:
+            j['conflict'] = {'rule': self.conflict, 'default': self.conflict_default}
         return j
 
 
@@ -460,6 +527,7 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
         else:
             v.gates['L3tooLow'] = 'undecidable'
             v.gates['L3plant'] = 'undecidable'
+        reflection_rule(v, s, ctx)
         if s['depthOk'] >= GAP_MIN_OBS and s['topY'] is not None:
             gap = ceiling_local - s['topY']
             extent = s['size'] if s['size'] is not None else max(size)
@@ -479,6 +547,13 @@ def verdict(index: int, clusters: list, excluded: set, hit, ctx: Ctx, kept_mirro
             v.gates['L4gap'] = 'undecidable'
             if ctx.counters:
                 demote('unlocated')
+    elif key == TRACK_KEY and c.surface == 'ceiling':
+        reflection_rule(v, s, ctx)   # rev 2.5: a track light has L6 only
+    elif c.cls in SIZE_CLASSES and c.surface == 'floor':
+        bad = size[1] > VACUUM_MAX_HEIGHT or (c.cls == 'robot_vacuum' and size[0] > ROBOT_MAX_WIDTH)
+        v.gates['L7'] = 'fail' if bad else 'pass'   # rev 2.5: tier low, never a reject
+        if bad:
+            demote('implausibleSize')
     elif key == AC_KEY and c.surface == 'wall' and kind == 'wall':
         v.gates['A1'] = 'pass' if c.n >= AC_MIN_N else 'fail'
         if c.n < AC_MIN_N:
@@ -584,6 +659,54 @@ def ceiling_merge(a: C4Cluster, b: C4Cluster, ctx: Ctx):
     return 'deny'
 
 
+class Plan(dict):
+    """{cluster id: Verdict}, plus `conflicts` {cluster id: conflict info} (a plant has a conflict but no verdict)."""
+
+    def __init__(self):
+        super().__init__()
+        self.conflicts = {}
+
+
+def conflicts(clusters: list, eligible: list) -> dict:
+    """`detectorC4Conflicts` (rev 2.5, "Hangisi?" groups): {index: {'rule', 'group', 'default', 'with': [indices]}} among the `eligible` clusters.
+    L5: a ceiling chandelier and fan (n >= 3 each) with footprint IoU >= TWIN_IOU or centres within TWIN_CENTRE; the chandelier is the default unless the fan has
+    FAN_DOMINANCE x its observations. L7b: an implausibly tall vacuum / robot floor box and a `decor.plant` floor cluster (n >= 3) within PLANT_CONFLICT_REACH or with
+    overlapping footprints; the plant is the default. Pairs join into groups; a member is the default when it wins every pair it is in. Nothing is rejected."""
+    pairs = []
+    for ai, a in enumerate(eligible):
+        for b in eligible[ai + 1:]:
+            ca, cb = clusters[a], clusters[b]
+            centre = math.hypot(ca.position[0] - cb.position[0], ca.position[2] - cb.position[2])
+            for x, y in ((a, b), (b, a)):
+                cx, cy = clusters[x], clusters[y]
+                if cx.key == 'lighting.chandelier' and cy.key == FAN_KEY and cx.surface == 'ceiling' and cy.surface == 'ceiling' and cx.n >= 3 and cy.n >= 3 \
+                        and (centre <= TWIN_CENTRE or rect_iou(footprint_rect(cx), footprint_rect(cy)) >= TWIN_IOU):
+                    pairs.append((a, b, 'fanChandelierTwin', y if cy.n >= FAN_DOMINANCE * cx.n else x))
+                if cx.cls in SIZE_CLASSES and cy.key == 'decor.plant' and cx.surface == 'floor' and cy.surface == 'floor' and cy.n >= 3 and cx.size[1] > VACUUM_MAX_HEIGHT \
+                        and (centre <= PLANT_CONFLICT_REACH or rect_iou(footprint_rect(cx), footprint_rect(cy)) > 0):
+                    pairs.append((a, b, 'vacuumPlant', y))
+    parent: dict = {}
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    for a, b, _, _ in pairs:
+        parent.setdefault(a, a)
+        parent.setdefault(b, b)
+        parent[root(b)] = root(a)
+    groups: dict = {}
+    for i in parent:
+        groups.setdefault(root(i), []).append(i)
+    out = {}
+    for members in groups.values():
+        gid = 'cg-' + '-'.join(sorted(clusters[i].id[:8] for i in members))
+        for i in members:
+            mine = [p for p in pairs if i in (p[0], p[1])]
+            out[i] = {'rule': mine[0][2], 'group': gid, 'default': all(p[3] == i for p in mine), 'with': sorted(j for j in members if j != i)}
+    return out
+
+
 def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids: set | None = None) -> dict:
     """The verdicts of the clusters that reach the C4 rules, in the order of `detectorMarkPlan` (mirrors first, then rank).
 
@@ -592,13 +715,25 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
     excluded = {i for i, c in enumerate(clusters) if excluded_ids and c.id in excluded_ids}
     order = sorted(range(len(clusters)), key=lambda i: (-clusters[i].rank, i))
     order = [i for i in order if clusters[i].key == MIRROR_KEY] + [i for i in order if clusters[i].key != MIRROR_KEY]
-    verdicts: dict = {}
+    def reaches(i):
+        """Whether cluster i gets as far as the C4 rules (the old rules' gates before them)."""
+        c = clusters[i]
+        hit = surface_hit(c, ctx)
+        if hit is None:
+            return False
+        if old_reasons is not None:
+            return old_reasons.get(c.id) in ('eligible', 'duplicate', 'keyLimit', 'limit')
+        if c.n < 3 or c.max_score < c.threshold or (c.surface.upper() not in c.anchors) or is_tiny(c):
+            return False
+        return not (c.glass_prone and hit[0] == 'wall' and in_opening(hit[2], hit[1], ctx.openings))
+
+    verdicts = Plan()
     mirrors: list = []
     kept_mirrors: set = set()
     rejected_mirrors: set = set()
     for i in order:
         c = clusters[i]
-        if i in excluded or c.key not in C4_KEYS:
+        if i in excluded or (c.key not in C4_KEYS and c.cls not in SIZE_CLASSES):
             continue
         hit = surface_hit(c, ctx)
         if old_reasons is not None:
@@ -626,6 +761,15 @@ def plan(clusters: list, ctx: Ctx, old_reasons: dict | None = None, excluded_ids
         elif len(spots) == 1:
             verdicts[cid].l4 = 'low'
             verdicts[cid].tier_reasons.append('loneSpot')
+    # Rev 2.5: conflict groups among the clusters that reach the rules and are not C4-rejected; scan mode: only old `eligible` ones (Swift: the final `eligible` reason).
+    candidates = [i for i, c in enumerate(clusters) if i not in excluded and reaches(i) and (c.id not in verdicts or verdicts[c.id].reject is None)
+                  and (old_reasons is None or old_reasons.get(c.id) == 'eligible')]
+    for i, info in conflicts(clusters, candidates).items():
+        v = verdicts.get(clusters[i].id)
+        if v is not None:
+            v.gates['L5' if info['rule'] == 'fanChandelierTwin' else 'L7b'] = 'conflict'
+            v.conflict, v.conflict_default = info['rule'], info['default']
+        verdicts.conflicts[clusters[i].id] = info
     return verdicts
 
 
@@ -676,12 +820,25 @@ def check_fixture(fx: dict) -> list:
             problems.append(f"{fx['file']}/{cid}: reject {v.reject} != {want['reject']}")
         if 'tierReasons' in want and set(want['tierReasons']) != set(v.tier_reasons):
             problems.append(f"{fx['file']}/{cid}: tierReasons {v.tier_reasons} != {want['tierReasons']}")
+        if 'conflictDefault' in want and want['conflictDefault'] != v.conflict_default:
+            problems.append(f"{fx['file']}/{cid}: conflictDefault {v.conflict_default} != {want['conflictDefault']}")
         for k in ('relabel', 'l4'):
             if k in want and want[k] != getattr(v, k):
                 problems.append(f"{fx['file']}/{cid}: {k} {getattr(v, k)} != {want[k]}")
         for gate, state in want.get('gates', {}).items():
             if v.gates.get(gate) != state:
                 problems.append(f"{fx['file']}/{cid}: gate {gate} {v.gates.get(gate)} != {state}")
+    if 'conflictGroups' in fx:
+        got: dict = {}
+        for cid, info in out['verdicts'].conflicts.items():
+            g = got.setdefault(info['group'], {'rule': info['rule'], 'members': set(), 'default': set()})
+            g['members'].add(cid)
+            if info['default']:
+                g['default'].add(cid)
+        have = sorted((g['rule'], tuple(sorted(g['members'])), tuple(sorted(g['default']))) for g in got.values())
+        want_groups = sorted((g['rule'], tuple(sorted(g['members'])), tuple(sorted(g['default']))) for g in fx['conflictGroups'])
+        if have != want_groups:
+            problems.append(f"{fx['file']}: conflict groups {have} != {want_groups}")
     for m, state in zip(fx.get('merge', []), out['merge']):
         if state != m['state']:
             problems.append(f"{fx['file']}: merge {m['a']}/{m['b']} {state} != {m['state']}")
@@ -852,11 +1009,13 @@ def evaluate_scan(scan: dict, truth: dict | None = None) -> dict:
                'would': v.json(), 'truth': bool(truth_key(c))}
         if c.id in estimates:
             row['obsEstimate'] = estimates[c.id]
+        if c.id in verdicts.conflicts:
+            row['conflict'] = {k: v for k, v in verdicts.conflicts[c.id].items() if k != 'with'}
         result_rows.append(row)
     by_key: dict = {}
-    for key in sorted(C4_KEYS):
+    for key in sorted(C4_KEYS | {'appliances'}):
         members = sorted([c for c in clusters if c.key == key and c.id in verdicts], key=lambda c: (-c.rank, clusters.index(c)))
-        before = [c for c in clusters if c.key == key and old_reasons[c.id] == 'eligible']
+        before = [c for c in clusters if c.key == key and old_reasons[c.id] == 'eligible' and (key != 'appliances' or c.id in verdicts)]
         cap = min(key_limits.get(key, default_limit), KEY_LIMITS.get(key, 10 ** 6))
         # After: the rejects leave; a `keyLimit` / `limit` cluster may take a freed slot, `duplicate` stays a duplicate; the C4 cap applies in rank order.
         pool = [c for c in members if verdicts[c.id].reject is None and old_reasons[c.id] in ('eligible', 'keyLimit', 'limit')]
@@ -879,13 +1038,19 @@ def evaluate_scan(scan: dict, truth: dict | None = None) -> dict:
                 entry['beforeFalsePositive'] = [c.id[:4] for c in before if not any(c.id.startswith(i) for i in ids)]
         if before or after or entry['rejected'] or (truth and key in (truth.get('counts') or {})):
             by_key[key] = entry
+    index_of = {c.id: i for i, c in enumerate(clusters)}
+    groups: dict = {}
+    for cid, info in verdicts.conflicts.items():
+        groups.setdefault(info['group'], {'rule': info['rule'], 'members': []})['members'].append(
+            {'id': cid[:8], 'key': clusters[index_of[cid]].key, 'cls': clusters[index_of[cid]].cls, 'n': clusters[index_of[cid]].n, 'default': info['default']})
+    conflict_groups = [dict(group=g, **v) for g, v in sorted(groups.items())]
     gate_counts: dict = {}
     for v in verdicts.values():
         for g, state in v.gates.items():
-            gate_counts.setdefault(g, {'pass': 0, 'fail': 0, 'undecidable': 0})[state] += 1
+            gate_counts.setdefault(g, {'pass': 0, 'fail': 0, 'undecidable': 0, 'conflict': 0})[state] += 1
     return {'available': True, 'frame': 'live', 'counters': counters, 'floor': round(floor, 3), 'ceiling': round(ceiling, 3), 'liveObjects': len(objects),
             'openings': len(openings), 'openingsUnparented': unparented, 'clusters': len(result_rows), 'byKey': by_key, 'gates': dict(sorted(gate_counts.items())),
-            'rows': result_rows,
+            'conflictGroups': conflict_groups, 'rows': result_rows,
             'notes': ['evidence column: c4 = device counters, track = B-shadow depth track matched by old.clusterId (views, spread, residual, depth point), none = geometry only',
                       'M1 / M2 front / the ceiling gap need device counters: undecidable in a scan from before C4 (obsEstimate is a sample, informational only)',
                       'after = clusters without a C4 reject, in rank order: the visible ones within min(scan key limit, C4 key limit), tier-low ones within the scan key limit; relabel and L2 are logged, never applied']}
