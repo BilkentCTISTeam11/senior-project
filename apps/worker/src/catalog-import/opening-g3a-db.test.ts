@@ -8,7 +8,7 @@ import {
   OPENING_SETS,
   loadOpeningDefaults,
 } from '@keyif/catalog-manifest/opening-delta';
-import { CURTAIN_TYPES_G3A } from '@keyif/catalog-manifest';
+import { CURTAIN_TYPES_G3A } from '@keyif/catalog-manifest/curtain-types-g3a';
 import { planSeedImport, planSourceOf, type PlanInput } from '@keyif/catalog-manifest/seed-import';
 import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
 import { apply, type ApplyInput } from './apply.js';

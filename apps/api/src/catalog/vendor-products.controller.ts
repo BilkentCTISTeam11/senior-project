@@ -118,7 +118,7 @@ export class VendorProductsController {
         kind: p.kind,
         surface: p.surface,
         opening: p.opening,
-        curtain: curtainSpecOf(p.curtain, p.category.slug),
+        curtain: curtainSpecOf(p.curtain, p.category?.slug),
         id: p.id,
         slug: p.slug,
         name: p.name,

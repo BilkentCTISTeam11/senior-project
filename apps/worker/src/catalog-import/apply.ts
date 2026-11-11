@@ -3,12 +3,12 @@ import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
 import type { OpeningDeltaFamily } from '@keyif/catalog-manifest/opening-delta';
 import {
-  curtainTypeOfModelKey,
   isTextileSetRecord,
   openingSpecOf,
   sha256,
   stableJson,
 } from '@keyif/catalog-manifest';
+import { curtainTypeOfModelKey } from '@keyif/catalog-manifest/curtain-types-g3a';
 import {
   HeightMapSchema,
   planSeedImport,

@@ -67,6 +67,17 @@ interface VariantSeed {
   available: boolean;
 }
 
+/**
+ * CV2-21 21a0: the curtain type of the three lal-ev demo curtains, written to `product_curtain_specs` for fresh databases. Kept here, not in
+ * `seed/catalog.json`: that file is pinned by the catalogue manifest (canonical leaves, variant labels, frozen revisions). On live the demo
+ * curtains stay untyped (name fallback) unless an admin edits them (spec 3.5).
+ */
+const DEMO_CURTAIN_TYPES: Readonly<Record<string, 'SHEER' | 'DRAPE' | 'BLACKOUT'>> = {
+  'tul-perde': 'SHEER',
+  'desenli-perde': 'DRAPE',
+  'blackout-perde': 'BLACKOUT',
+};
+
 interface ProductSeed {
   vendorSlug: string;
   categorySlug: string;
@@ -87,8 +98,6 @@ interface ProductSeed {
   variants: VariantSeed[];
   asset: { file: string } | null;
   images: Array<{ file: string }>;
-  /** CV2-21 21a0: the curtain type of a demo `perde` product (written to `product_curtain_specs`; absent = untyped). */
-  curtainType?: 'SHEER' | 'DRAPE' | 'BLACKOUT';
   /** task 19: this product is a set of other seed products, placed together with one click. */
   isBundle?: boolean;
   bundleMembers?: BundleMemberSeed[];
@@ -565,11 +574,12 @@ async function seedProducts(
     });
 
     // CV2-21 21a0: a fresh database gets the demo curtains typed; on live they stay untyped unless an admin edits them (spec 3.5).
-    if (item.curtainType)
+    const curtainType = DEMO_CURTAIN_TYPES[item.slug];
+    if (curtainType)
       await prisma.productCurtainSpec.upsert({
         where: { productId: product.id },
-        create: { productId: product.id, curtainType: item.curtainType },
-        update: { curtainType: item.curtainType },
+        create: { productId: product.id, curtainType },
+        update: { curtainType },
       });
 
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });

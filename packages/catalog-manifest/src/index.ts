@@ -9,7 +9,6 @@ export * from './fixture-policy';
 export * from './opening';
 export * from './opening-g1a-core';
 export * from './opening-g3a-core';
-export * from './curtain-types-g3a';
 export * from './reference-dimensions';
 export * from './a09-final';
 export * from './a09-adapter';

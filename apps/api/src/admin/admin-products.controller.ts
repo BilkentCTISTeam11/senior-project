@@ -212,7 +212,7 @@ export class AdminProductsController {
     return {
       ...rest,
       // CV2-21 (R8): the type only while the leaf is `perde`.
-      curtain: curtainSpecOf(curtainRow, product.category.slug),
+      curtain: curtainSpecOf(curtainRow, product.category?.slug),
       price: Number(product.price),
       averageScore: Number(product.averageScore),
       model,

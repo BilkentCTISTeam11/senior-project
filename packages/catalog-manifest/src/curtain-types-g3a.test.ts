@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CURTAIN_TYPES_G3A, curtainTypeOfModelKey, G3A_ASSET_IDS, G3A_LOOK_FACTS } from './index';
+import { CURTAIN_TYPES_G3A, curtainTypeOfModelKey } from './curtain-types-g3a';
+import { G3A_ASSET_IDS, G3A_LOOK_FACTS } from './index';
 
 const bytes = readFileSync(new URL('../data/selection-r2-sources/opening-sources-g3a.json', import.meta.url));
 const rows = JSON.parse(bytes.toString()) as { name: string; params: { look: string } }[];
