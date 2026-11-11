@@ -190,7 +190,7 @@ struct DetectorSurfaceItem {
   let score: Float
   let observations: Int
   let size: SIMD2<Float>
-  /// Internal only (the crop box); never serialised.
+  /// The crop box and, as the internal `world` x/z of `json`, the input of `detectorSurfaceRoomLocal`; never in the scan result.
   let centre: SIMD3<Float>
   let rank: Float
 }
@@ -201,10 +201,74 @@ struct DetectorSurfaceSuggestion {
   let approx: Bool
   let score: Float
   let items: [DetectorSurfaceItem]
-  /// The scan result member: keys and numbers only, no position of any kind.
+  /// The snapshot row. Each item carries an INTERNAL session-frame `world` [x, z] that never reaches the scan result: the host passes every
+  /// row through `detectorSurfaceRoomLocal`, which strips it and (when the room frame is known) adds the room-local `at`.
   var json: [String: Any] {
     var row: [String: Any] = ["cls": cls, "key": key, "count": count, "approx": approx, "score": score]
-    row["items"] = items.map { ["id": $0.id, "score": $0.score, "observations": $0.observations, "size": [$0.size.x, $0.size.y]] as [String: Any] }
+    row["items"] = items.map { ["id": $0.id, "score": $0.score, "observations": $0.observations, "size": [$0.size.x, $0.size.y], "world": [$0.centre.x, $0.centre.z]] as [String: Any] }
+    return row
+  }
+}
+
+// MARK: - Room-local position (M9-1f rev 3)
+
+/// The room frame `normalizeCapture` (JS) builds from the scan: the largest floor polygon, rotated by its longest undirected edge
+/// (ties: the smaller angle) and shifted so the polygon's minimum is the origin. Mirrored exactly so a lane item lands where the review plan
+/// draws it; `RoomLocalFrameTests` in RoomSurfaceLaneTests and `captureSurfaceLane.test.ts` pin the same numbers.
+struct DetectorRoomFrame {
+  let cos: Double, sin: Double, minX: Double, minZ: Double
+  private static func number(_ value: Any?) -> Double? { (value as? NSNumber).map { $0.doubleValue }.flatMap { $0.isFinite ? $0 : nil } }
+  init?(floors: Any?) {
+    guard let floors = floors as? [[String: Any]] else { return nil }
+    var best: (corners: [(x: Double, z: Double)], area: Double)?
+    for floor in floors {
+      guard let m = (floor["transform"] as? [Any])?.map({ Self.number($0) }), m.count == 16, m.allSatisfy({ $0 != nil }),
+        let corners = floor["polygonCorners"] as? [[String: Any]] else { return nil }
+      let m16 = m.map { $0! }
+      var points: [(x: Double, z: Double)] = []
+      for corner in corners {
+        guard let x = Self.number(corner["x"]), let y = Self.number(corner["y"]), let z = Self.number(corner["z"]) else { return nil }
+        points.append((m16[0] * x + m16[4] * y + m16[8] * z + m16[12], m16[2] * x + m16[6] * y + m16[10] * z + m16[14]))
+      }
+      var twice = 0.0
+      for i in points.indices { let a = points[i], b = points[(i + 1) % points.count]; twice += a.x * b.z - b.x * a.z }
+      let area = abs(twice) / 2
+      if best == nil || area > best!.area { best = (points, area) }
+    }
+    guard let corners = best?.corners, corners.count >= 3 else { return nil }
+    var edges: [(length: Double, angle: Double)] = []
+    for i in corners.indices {
+      let p = corners[i], q = corners[(i + 1) % corners.count]
+      var dx = q.x - p.x, dz = q.z - p.z
+      if dx < 0 || (abs(dx) < 1e-12 && dz < 0) { dx = -dx; dz = -dz }
+      edges.append((hypot(dx, dz), atan2(dz, dx)))
+    }
+    edges.sort { $0.length != $1.length ? $0.length > $1.length : $0.angle < $1.angle }
+    let rotation = edges[0].angle
+    let c = Foundation.cos(rotation), s = Foundation.sin(rotation)
+    let rotated = corners.map { (x: $0.x * c + $0.z * s, z: -$0.x * s + $0.z * c) }
+    cos = c; sin = s; minX = rotated.map(\.x).min()!; minZ = rotated.map(\.z).min()!
+  }
+  func local(x: Double, z: Double) -> (x: Double, z: Double) { (x * cos + z * sin - minX, -x * sin + z * cos - minZ) }
+}
+
+/// The scan-result form of the lane rows: the internal session-frame `world` of every item is removed and, when `floors` give a room frame,
+/// replaced by `at` [x, z] in room-local metres rounded to the centimetre (the review plan's frame; no height, no session or absolute
+/// coordinate). An item without a usable position simply has no `at` (the row stays).
+func detectorSurfaceRoomLocal(_ rows: [[String: Any]], floors: Any?) -> [[String: Any]] {
+  let frame = DetectorRoomFrame(floors: floors)
+  return rows.map { row in
+    var row = row
+    row["items"] = (row["items"] as? [[String: Any]])?.map { item in
+      var item = item
+      let world = (item.removeValue(forKey: "world") as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+      if let frame, let world, world.count == 2, world.allSatisfy(\.isFinite) {
+        let p = frame.local(x: world[0], z: world[1])
+        let cm = { (v: Double) in (v * 100).rounded() / 100 }
+        if p.x.isFinite, p.z.isFinite, abs(p.x) < 1000, abs(p.z) < 1000 { item["at"] = [cm(p.x), cm(p.z)] }
+      }
+      return item
+    }
     return row
   }
 }

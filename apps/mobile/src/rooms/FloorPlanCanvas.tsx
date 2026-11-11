@@ -33,6 +33,8 @@ type PlanProps = {
   structures?: RoomDocument['structures'];
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
+  /** M9-1f rev 3: numbered dots for the "Masa/raf üstü" row in focus (room-local metres, the plan's own frame). */
+  surfaceMarkers?: readonly { n: number; x: number; z: number }[];
 };
 
 function planWalls(points: Vec2[], closed: boolean) {
@@ -172,7 +174,7 @@ const PlanGrid = memo(function PlanGrid({ scale, ox, oz, fromX, toX, fromZ, toZ 
   </G>;
 });
 
-const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, highlightCorner, highlightOpeningId, highlightObjectId, highlightOtherObjectId, highlightStructureId, highlightCeilingAreaId, objects = [], suggestedObjectIds = [], structures = [], ceilingAreas = [], raisedAreas = [] }: Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed'> & {
+const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, highlightCorner, highlightOpeningId, highlightObjectId, highlightOtherObjectId, highlightStructureId, highlightCeilingAreaId, objects = [], suggestedObjectIds = [], structures = [], ceilingAreas = [], raisedAreas = [], surfaceMarkers = [] }: Omit<PlanProps, 'onPoint' | 'onWall' | 'freeform' | 'closed'> & {
   closed: boolean; scale: number; ox: number; oz: number; labelFontSize: number;
 }) {
   const { t } = useTranslation();
@@ -196,6 +198,13 @@ const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges =
                 fill={o.visible && !suggested ? colors.ink[500] : 'none'} fillOpacity={0.4}
                 stroke={highlighted(o.id) || suggested ? colors.copper[600] : colors.ink[700]}
                 strokeWidth={highlighted(o.id) ? 4 : suggested ? 2 : 1} strokeDasharray={suggested ? '4 3' : !o.visible ? '6 4' : undefined} />;
+            })}
+            {surfaceMarkers.map((marker) => {
+              const [cx, cy] = project([marker.x, marker.z]);
+              return <G key={`surface-marker-${marker.n}`} testID={`plan-surface-marker-${marker.n}`}>
+                <Circle cx={cx} cy={cy} r={11} fill={colors.copper[600]} stroke={colors.white} strokeWidth={2} />
+                <SvgText x={cx} y={cy + labelFontSize * 0.35} textAnchor="middle" fill={colors.white} fontSize={labelFontSize} fontWeight="bold">{marker.n}</SvgText>
+              </G>;
             })}
             {/* A wall item's footprint is too thin to see: the selected one also gets a 6 px segment along its width. */}
             {objects.filter((o) => highlighted(o.id) && o.anchor === 'WALL').map((o) => {

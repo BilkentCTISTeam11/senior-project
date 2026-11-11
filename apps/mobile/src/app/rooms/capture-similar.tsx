@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { flattenProductPages, useProductsInfinite } from '../../catalog/catalog';
 import { ProductCard } from '../../catalog/ProductCard';
 import { setSurfacePick, useCaptureStore } from '../../capture/store';
-import { surfaceRowSlug } from '../../capture/surfaceLane';
+import { surfaceRowSlugFor } from '../../capture/surfaceLane';
 import { spacing } from '../../theme';
 import { announce } from '../../ui/announce';
 import { AppBar, Button, EmptyState, Screen, Spinner, toast } from '../../ui';
@@ -45,7 +45,9 @@ export default function CaptureSimilar() {
   const { cls } = useLocalSearchParams<{ cls?: string }>();
   // The row is memory-only: after a discard, an unknown class or a removed row there is nothing to pick for.
   const row = useCaptureStore((state) => state.meta?.surfaceSuggestions?.find((r) => r.cls === cls && !state.surfaceDismissed.includes(r.cls)));
-  const slug = row ? surfaceRowSlug(row) : undefined;
+  const objects = useCaptureStore((state) => state.input?.capturedObjects);
+  // Cushions that all stood on a bed list pillows (once that catalogue slug exists); everything else keeps the class's own slug.
+  const slug = row ? surfaceRowSlugFor(row, objects ?? []) : undefined;
   if (!row || !slug) return <Redirect href="/rooms/capture-review" />;
   return <SimilarList cls={row.cls} slug={slug} />;
 }

@@ -106,7 +106,9 @@ keys and numbers only:
 ]
 ```
 
-- **No world point is exported.** JS must never treat it as a placement.
+- **Positions (rev 3 amends this).** Each item may carry `at: [x, z]`: room-local metres rounded to the centimetre, in the same frame the
+  review plan draws (the host converts the lane's session-frame centre with the floor-polygon frame `normalizeCapture` uses, and strips
+  the internal `world` member). No height, no session or absolute coordinate. JS must never treat it as a placement; see "Rev 3".
 - **Logging.** Centres, merges and reasons are logged under `detector.surfaceClusters` (reasons
   `observations|score|classLimit|rowLimit|merged|eligible`) for `tools/m9-replay` and B1 tuning.
 
@@ -214,7 +216,7 @@ re-placement, the same one-shot fix is applied to it as a separate commit.
 - **Swift (`RoomDetectorTests.swift`):** allowlist, and duplicate-class detections never enter the lane; box-centre point and 0.20 m
   fuse; gates (n, score, the 5-frame count-only rule, no "≈" count for decor and box); the 0.30 m merge keeps the best member's clusterId
   (deterministic across input orders); class limits and `detectorSurfaceRowLimit`; thermal skip; lane JSON bounded, finite, with **no
-  world point**; `:238-239` unchanged; lane box builder and the 96 px `thumbOnly` flag; recorder consent: OBJECT_PHOTOS only → lane
+  world-frame coordinate (only the room-local `at`)**; `:238-239` unchanged; lane box builder and the 96 px `thumbOnly` flag; recorder consent: OBJECT_PHOTOS only → lane
   crops and no GEN, no consent → no lane crops, GEN on with the lane off → unchanged.
 - **Replay (`tools/m9-replay`):** golden run on the 2026-11-08 home scan with `marks` and `clusters` **byte-identical with the lane on
   and off**; lane counts match native; allowlist mirror check.
@@ -230,7 +232,9 @@ re-placement, the same one-shot fix is applied to it as a separate commit.
 
 - **Crops.** Lane crops are tabletop photos: documents, screens and photos may be visible. They require OBJECT_PHOTOS, are MATCH size,
   are never uploaded in B2, and are purged with the raw scan or on withdrawal. No GEN.
-- **Raw scan and the rest.** Class names and numbers only, with no world point in the result. No fal.ai or paid endpoint, and no API,
+- **Raw scan and the rest.** Class names and numbers plus a room-local x/z per item (rev 3), with no world-frame or absolute coordinate in
+  the result; the x/z lives only in the phone review state and the raw scan (which already holds the session-frame centres under
+  `detector.surfaceClusters`) and is never stored on the server. No fal.ai or paid endpoint, and no API,
   schema or consent-text change.
 
 ## 11. Owner answers (2026-11-10)
@@ -270,3 +274,26 @@ camera and smoke detector are listed until CV2-22.
   handled hand-off ids and timestamps (pruned after 30 days) and `storage`-event sync between tabs.
 - **`?place=` replay:** the WebView source keeps its query, so the app drops `place` for any WebView mount after the page was ready with it
   (`useOneShotPlace`); the page itself still places whenever the URL carries `place`.
+
+## Rev 3 (2026-11-11): where and what the items are (owner feedback after a real scan)
+
+Owner: rows like "Kirlent ×6" did not say what or where the items were. Changes:
+- **Position export.** `DetectorSurfaceSuggestion.json` carries an internal session-frame `world` [x, z] per item; `RoomCaptureHost`
+  passes every row through `detectorSurfaceRoomLocal` (RoomSurfaceLane.swift), which removes `world` and adds `at` [x, z] (cm, room-local)
+  from `DetectorRoomFrame`, a mirror of the `normalizeCapture` frame (largest floor, longest undirected edge, ties to the smaller angle,
+  minimum shifted to the origin). No usable floors: no `at`, `world` still removed. Marks, the 60 limit and `detector.surfaceClusters` are unchanged.
+- **JS.** `normalizeSurfaceSuggestions` keeps a finite `at` (|v| <= 200, rounded to cm), else the item stays without it; old scans normalise as before.
+- **Plan.** Tapping a row's text or its "Planda göster" button (only when an item has a position) sets `surfaceFocus`; the review plan draws
+  numbered copper dots at `at` (`FloorPlanCanvas.surfaceMarkers`) and the row says "Plan üzerinde işaretli". One focused row at a time;
+  removing the row clears it; "Plana git" appears while the plan is off screen.
+- **Where.** Each item gets a numbered line from the RoomPlan objects (`surfaceItemPlaces`): on an object (footprint, 10 cm tolerance),
+  beside one (<= 60 cm) or "odada, eşyalardan uzakta"; object phrases per RoomPlan category in tr/en ("kanepenin üstünde",
+  "masanın yanında"). No position, and count-only rows: "konumu bulunamadı"; a count-only class still lists its row.
+- **Photo.** The row thumbnail is unchanged (OBJECT_PHOTOS path, no consent change). Without a crop, a reason line ("fotoğraf kapalı",
+  "sayım, fotoğraf yok", "fotoğraf yok") shows in dev builds only.
+- **Cushion carrier.** A cushion only looks at beds, sofas and chairs within 30 cm: "yatakta" or "koltuk/kanepede". When every item of
+  the row is on a bed the slug is `CUSHION_BED_SLUG` (pillows), otherwise the class slug. **TODO:** `yastik` (under dekorasyon, CV2-22 W0b)
+  is not in this branch's catalogue data, so `CUSHION_BED_SLUG` is `null` and cushions keep `kirlent`; set it when the slug ships.
+- **Tests.** Jest: normalisation of `at`, places, slug choice, row lines, focus/hide/dismiss, no-position and count-only rows, dev-only photo
+  reason, cushion carrier, plan dots. Host Swift: room-local conversion with known numbers, no `world`/absolute key in the result, no-frame
+  and count-only rows.

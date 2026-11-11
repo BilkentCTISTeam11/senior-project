@@ -8,13 +8,18 @@ import { router } from 'expo-router';
 import { client } from '../api/client';
 import { readSurfaceCrop } from '../capture/objectCrops';
 import { sampleScanV2 } from '../capture/sample';
-import { clearSurfacePick, discardCapture, reviewCapture, setSurfacePick, useCaptureStore } from '../capture/store';
+import { clearSurfacePick, discardCapture, dismissSurfaceRow, reviewCapture, setSurfacePick, useCaptureStore } from '../capture/store';
 import { SurfaceSuggestions } from '../capture/SurfaceSuggestions';
 import CaptureSimilar from '../app/rooms/capture-similar';
 import type { SurfaceSuggestion } from '../capture/types';
 import i18n from '../i18n';
 
 const mockParams: { cls?: string } = {};
+let mockCushionSlug = false;
+jest.mock('@keyif/scene-schema', () => {
+  const actual = jest.requireActual('@keyif/scene-schema');
+  return { ...actual, catalogCategoryForCaptureKey: (key: string) => mockCushionSlug && key === 'textiles.cushion' ? 'kirlent' : actual.catalogCategoryForCaptureKey(key) };
+});
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn() },
   usePathname: () => '/rooms/capture-review',
@@ -72,6 +77,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   delete mockParams.cls;
+  mockCushionSlug = false;
 });
 
 describe('SurfaceSuggestions card', () => {
@@ -79,7 +85,7 @@ describe('SurfaceSuggestions card', () => {
     const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
     await waitFor(() => expect(screen.getByTestId('capture-surface')).toBeTruthy());
     expect(screen.getByText('Masa/raf üstü')).toBeTruthy();
-    expect(screen.getByText('Konumları bilinmiyor; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.')).toBeTruthy();
+    expect(screen.getByText('Satıra dokununca bulunduğu yerleri planda görürsün; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.')).toBeTruthy();
     expect(screen.getByTestId('capture-surface-row-table_lamp')).toBeTruthy();
     expect(screen.getByTestId('capture-surface-row-hob')).toBeTruthy();
     expect(screen.getByTestId('capture-surface-row-microwave')).toBeTruthy();
@@ -247,5 +253,99 @@ describe('capture-similar screen', () => {
     PRODUCTS['masa-lambasi'] = [product('x', 'x', 'No model', false)];
     const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
     await waitFor(() => expect(screen.getByText('Bu kategoride 3B modeli olan ürün yok.')).toBeTruthy());
+  });
+});
+
+describe('where the items stood (rev 3)', () => {
+  const obj = (rawCategory: string, x: number, z: number, width: number, depth: number) => ({
+    id: `o-${rawCategory}`, category: `x.${rawCategory}`, rawCategory, source: 'ROOMPLAN' as const, width, depth, height: 0.8, position: { x, y: 0, z }, rotationY: 0, visible: true, userCorrected: false,
+  });
+  const at = (n: number, pos?: [number, number]) => ({ id: ID(n), score: 0.8, observations: 5, size: [0.4, 0.4] as [number, number], ...(pos ? { at: pos } : {}) });
+  const setScene = async (rows: SurfaceSuggestion[]) => {
+    await act(async () => {
+      const state = useCaptureStore.getState();
+      useCaptureStore.setState({
+        input: { ...state.input!, capturedObjects: [obj('table', 2, 2, 1.2, 0.8), obj('sofa', 5, 2, 2, 0.9), obj('bed', 8, 2, 2, 1.6)] },
+        meta: { ...state.meta!, surfaceSuggestions: rows }, surfaceFocus: null,
+      });
+    });
+  };
+  beforeEach(() => { PRODUCTS['masa-lambasi'] = [product('p-lamp-1', 'lamp-one', 'Lamp One')]; PRODUCTS.mikrodalga = [product('p-mw-1', 'mw-one', 'Microwave One')]; });
+  const lamp = (items: ReturnType<typeof at>[], extra: Partial<SurfaceSuggestion> = {}) => lane('table_lamp', 'lighting.table_lamp', 1, { count: items.length, items, ...extra });
+  it('lists each item with the nearest RoomPlan object, numbered', async () => {
+    await setScene([lamp([at(1, [2.2, 2.1]), at(2, [5, 2.9]), at(3, [20, 20])])]);
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-table_lamp')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-where-table_lamp-1').props.children).toBe('1. masanın üstünde');
+    expect(screen.getByTestId('capture-surface-where-table_lamp-2').props.children).toBe('2. kanepenin yanında');
+    expect(screen.getByTestId('capture-surface-where-table_lamp-3').props.children).toBe('3. odada, eşyalardan uzakta');
+  });
+  it('highlights the items on the plan when the row is tapped, and again hides them', async () => {
+    await setScene([lamp([at(1, [2.2, 2.1]), at(2)])]);
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-show-table_lamp')).toBeTruthy());
+    expect(screen.queryByText('Plan üzerinde işaretli')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-surface-text-table_lamp'));
+    expect(useCaptureStore.getState().surfaceFocus).toBe('table_lamp');
+    expect(screen.getByTestId('capture-surface-marked-table_lamp').props.children).toBe('Plan üzerinde işaretli');
+    expect(screen.getByTestId('capture-surface-show-table_lamp').props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    await fireEvent.press(screen.getByTestId('capture-surface-show-table_lamp'));
+    expect(useCaptureStore.getState().surfaceFocus).toBeNull();
+    expect(screen.queryByTestId('capture-surface-marked-table_lamp')).toBeNull();
+    // Removing a focused row drops the highlight with it.
+    await fireEvent.press(screen.getByTestId('capture-surface-show-table_lamp'));
+    expect(useCaptureStore.getState().surfaceFocus).toBe('table_lamp');
+    await act(async () => { dismissSurfaceRow('table_lamp'); });
+    expect(useCaptureStore.getState().surfaceFocus).toBeNull();
+  });
+  it('says so when no item has a position, and keeps the class listed when it was only counted', async () => {
+    await setScene([lamp([at(1), at(2)]), lane('microwave', 'appliances.microwave', 4, { count: 3, approx: true, items: [] })]);
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-microwave')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-where-table_lamp-1').props.children).toBe('1. konumu bulunamadı');
+    expect(screen.getByTestId('capture-surface-where-microwave-none').props.children).toBe('konumu bulunamadı');
+    expect(screen.getByText('Mikrodalga fırın ≈3')).toBeTruthy();
+    // Nothing to show on the plan: no button, and a tap on the text focuses nothing.
+    expect(screen.queryByTestId('capture-surface-show-table_lamp')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-surface-text-table_lamp'));
+    expect(useCaptureStore.getState().surfaceFocus).toBeNull();
+  });
+  it('shows why there is no photo only in dev builds, and nothing when a crop exists', async () => {
+    await setScene([lamp([at(1, [2, 2])]), lane('microwave', 'appliances.microwave', 4, { count: 3, approx: true, items: [] })]);
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-microwave')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-photo-reason-table_lamp').props.children).toBe('fotoğraf kapalı');
+    expect(screen.getByTestId('capture-surface-photo-reason-microwave').props.children).toBe('sayım, fotoğraf yok');
+    await screen.unmount();
+    // OBJECT_PHOTOS granted but no crop found (yet): a different reason.
+    const granted = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} photos />, { wrapper: wrapper() });
+    await waitFor(() => expect(granted.getByTestId('capture-surface-photo-reason-table_lamp')).toBeTruthy());
+    expect(granted.getByTestId('capture-surface-photo-reason-table_lamp').props.children).toBe('fotoğraf yok');
+    await granted.unmount();
+    const dev = (globalThis as { __DEV__?: boolean }).__DEV__;
+    (globalThis as { __DEV__?: boolean }).__DEV__ = false;
+    try {
+      const prod = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+      await waitFor(() => expect(prod.getByTestId('capture-surface-row-microwave')).toBeTruthy());
+      expect(prod.queryByTestId('capture-surface-photo-reason-table_lamp')).toBeNull();
+      expect(prod.queryByTestId('capture-surface-photo-reason-microwave')).toBeNull();
+      await prod.unmount();
+    } finally { (globalThis as { __DEV__?: boolean }).__DEV__ = dev; }
+    (readSurfaceCrop as jest.Mock).mockResolvedValue('data:image/jpeg;base64,AAAA');
+    const withCrop = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(withCrop.getByTestId('capture-surface-thumb-table_lamp')).toBeTruthy());
+    expect(withCrop.queryByTestId('capture-surface-photo-reason-table_lamp')).toBeNull();
+  });
+  it('names the cushion carrier and keeps the class slug for the similar list', async () => {
+    mockCushionSlug = true;
+    PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
+    await setScene([lane('cushion', 'textiles.cushion', 2, { count: 3, items: [at(1, [8, 2]), at(2, [5.2, 2]), at(3, [2, 2])] })]);
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-cushion')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-where-cushion-1').props.children).toBe('1. yatakta');
+    expect(screen.getByTestId('capture-surface-where-cushion-2').props.children).toBe('2. koltuk/kanepede');
+    expect(screen.getByTestId('capture-surface-where-cushion-3').props.children).toBe('3. odada, eşyalardan uzakta'); // a table is not a cushion carrier
+    await fireEvent.press(screen.getByTestId('capture-surface-find-cushion'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/rooms/capture-similar', params: { cls: 'cushion' } });
   });
 });

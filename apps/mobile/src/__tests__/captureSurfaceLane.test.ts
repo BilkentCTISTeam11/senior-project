@@ -11,7 +11,7 @@ import { sampleScanV2 } from '../capture/sample';
 import {
   applyOpeningCorrection, clearSurfacePick, discardCapture, dismissSurfaceRow, removeObject, removeOpening, reviewCapture, setSurfacePick, splitOpening, useCaptureStore,
 } from '../capture/store';
-import { normalizeSurfaceSuggestions, objectPhotosGranted, surfacePickList, surfaceRowSlug, SURFACE_PICK_MAX } from '../capture/surfaceLane';
+import { normalizeSurfaceSuggestions, objectPhotosGranted, surfaceItemPlaces, surfaceMarkers, surfacePickList, surfaceRowSlug, surfaceRowSlugFor, SURFACE_PICK_MAX, type SurfaceObject } from '../capture/surfaceLane';
 import { startCapture } from '../capture/capture';
 import { setDetectorReadiness } from '../capture/detectorState';
 import { queryClient } from '../api/queryClient';
@@ -294,5 +294,94 @@ describe('OBJECT_PHOTOS gate for the lane crops', () => {
       setDetectorReadiness({ state: 'off' });
       expect(await options()).not.toHaveProperty('surfaceCrops');
     });
+  });
+});
+
+describe('M9-1f rev 3: room-local item positions', () => {
+  it('keeps a finite `at` rounded to the centimetre, and drops a malformed one without dropping the item', () => {
+    const rows = normalizeSurfaceSuggestions([row('cushion', [item(1, { at: [1.2345, 0.5] }), item(2, { at: [1, 2, 3] }), item(3, { at: [Number.NaN, 1] }), item(4, { at: [1e6, 1] }), item(5, { at: 'x' }), item(6)])]);
+    const items = rows[0]!.items;
+    expect(items.map((i) => i.at)).toEqual([[1.23, 0.5], undefined, undefined, undefined, undefined, undefined]);
+    expect(items).toHaveLength(6);
+    expect(Object.keys(items[1]!)).not.toContain('at');
+  });
+  it('an old scan without positions still normalises, and a leaked world member is never kept', () => {
+    const rows = normalizeSurfaceSuggestions([row('cushion', [item(1), item(2, { world: [12.5, -3.25], position: [1, 2, 3] })])]);
+    expect(rows[0]!.items.map((i) => Object.keys(i).sort())).toEqual([['id', 'observations', 'score', 'size'], ['id', 'observations', 'score', 'size']]);
+    expect(JSON.stringify(rows)).not.toMatch(/world|12\.5|position/);
+    expect(surfaceMarkers(rows[0])).toEqual([]);
+  });
+  it('the result form has no world-frame coordinates and leaves the marks and objects untouched', () => {
+    const marks: CaptureMark[] = [{ key: 'decor.plant', anchor: 'FLOOR', surface: 'floor', position: [2, 0, 2], method: 'capturedRoom', reseated: true } as CaptureMark];
+    const plain = normalizeCapture({ ...sampleScanV2(), marks });
+    const lane = normalizeCapture(withRows([row('cushion', [item(1, { at: [1.5, 2.25] })])], marks));
+    expect(lane.input).toEqual(plain.input);
+    expect(lane.meta.objects).toEqual(plain.meta.objects);
+    expect(lane.meta.surfaceSuggestions![0]!.items[0]!.at).toEqual([1.5, 2.25]);
+    expect(JSON.stringify(lane.input)).not.toContain('2.25');
+  });
+  it('the room frame inverts a rigid world placement, as the native converter assumes (same fixture idea as RoomSurfaceLaneTests)', () => {
+    // Move the whole sample room by a yaw and a translation; the frame must map a world point back to its room point.
+    const yaw = Math.PI / 6, c = Math.cos(yaw), s = Math.sin(yaw);
+    const base = sampleScanV2();
+    const move = (m: number[]): number[] => {
+      // new = R(yaw) * T(7, 3) applied on the left of m (column-major 4x4).
+      const left = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 7, 0, 3, 1];
+      return Array.from({ length: 16 }, (_, i) => { const col = Math.floor(i / 4), r = i % 4; return [0, 1, 2, 3].reduce((sum, k) => sum + left[k * 4 + r]! * m[col * 4 + k]!, 0); });
+    };
+    const mv = <T extends { transform: number[] }>(e: T): T => ({ ...e, transform: move(e.transform) });
+    const raw = { ...base, floors: base.floors.map(mv), walls: base.walls.map(mv), doors: base.doors.map(mv), windows: base.windows.map(mv), openings: base.openings.map(mv), objects: base.objects.map(mv) } as CaptureResultV2;
+    const { input, meta } = normalizeCapture(raw);
+    const f = meta.frame!;
+    const local = (x: number, z: number) => { const rx = x * Math.cos(f.rotation) + z * Math.sin(f.rotation), rz = -x * Math.sin(f.rotation) + z * Math.cos(f.rotation); return [rx - f.minX, rz - f.minZ]; };
+    // Sample-room point (1, 1) in the moved world: x_w = c*x + s*z + 7, z_w = -s*x + c*z + 3.
+    const [lx, lz] = local(c + s + 7, -s + c + 3);
+    const sample = normalizeCapture(base).input;
+    // The moved room has the same polygon as the unmoved one, so the same point lands at the same room-local place.
+    expect(input.floorPolygon).toEqual(sample.floorPolygon);
+    const [ux, uz] = (() => { const g = normalizeCapture(base).meta.frame!; return [1 * Math.cos(g.rotation) + 1 * Math.sin(g.rotation) - g.minX, -1 * Math.sin(g.rotation) + 1 * Math.cos(g.rotation) - g.minZ]; })();
+    expect(lx).toBeCloseTo(ux, 6);
+    expect(lz).toBeCloseTo(uz, 6);
+  });
+});
+
+describe('M9-1f rev 3: where an item stood', () => {
+  const obj = (rawCategory: string, x: number, z: number, width: number, depth: number, rotationY = 0, visible = true): SurfaceObject => ({ rawCategory, position: { x, y: 0, z }, width, depth, rotationY, visible });
+  const place = (cls: string, ats: ([number, number] | undefined)[]) => ({ cls, items: ats.map((at, i) => ({ id: ID(i + 1), score: 0.8, observations: 5, size: [0.3, 0.3] as [number, number], ...(at ? { at } : {}) })) });
+  it('names the object under an item, the one beside it, or just the room; a missing position is unknown', () => {
+    const objects = [obj('table', 2, 2, 1.2, 0.8), obj('sofa', 5, 2, 2, 0.9), obj('storage', 0.5, 0.2, 1, 0.4)];
+    const places = surfaceItemPlaces(place('table_lamp', [[2.3, 2.1], [5, 2.9], [9, 9], undefined]), objects);
+    expect(places.map((p) => [p.n, p.relation, p.object])).toEqual([[1, 'on', 'table'], [2, 'beside', 'sofa'], [3, 'room', undefined], [4, 'unknown', undefined]]);
+    expect(places[3]).not.toHaveProperty('at');
+  });
+  it('honours the object rotation (a table turned a quarter, items on the long axis)', () => {
+    const turned = [obj('table', 2, 2, 2, 0.5, Math.PI / 2)];
+    // footprintCorners: local x runs along world -z for rotationY = pi/2, so (2, 2.8) is on the table and (2.8, 2) is not.
+    expect(surfaceItemPlaces(place('table_lamp', [[2, 2.8]]), turned)[0]!.relation).toBe('on');
+    expect(surfaceItemPlaces(place('table_lamp', [[2.8, 2]]), turned)[0]!.relation).not.toBe('on');
+  });
+  it('ignores hidden objects and prefers the smaller of two overlapping objects', () => {
+    expect(surfaceItemPlaces(place('table_lamp', [[1, 1]]), [obj('table', 1, 1, 1, 1, 0, false)])[0]!.relation).toBe('room');
+    const places = surfaceItemPlaces(place('table_lamp', [[1, 1]]), [obj('sofa', 1, 1, 3, 3), obj('table', 1, 1, 1, 1)]);
+    expect(places[0]!.object).toBe('table');
+  });
+  it('cushions look only at beds, sofas and chairs and name the carrier', () => {
+    const objects = [obj('table', 1, 1, 1, 1), obj('bed', 4, 1, 2, 1.6), obj('sofa', 8, 1, 2, 0.9), obj('chair', 11, 1, 0.5, 0.5)];
+    const places = surfaceItemPlaces(place('cushion', [[1, 1], [4.2, 1], [8, 1.2], [11.1, 1], [8, 2.5]]), objects);
+    expect(places.map((p) => [p.relation, p.carrier])).toEqual([['room', undefined], ['on', 'bed'], ['on', 'seat'], ['on', 'seat'], ['room', undefined]]);
+  });
+  it('a cushion row whose items all stand on a bed uses the pillow slug when it exists, else keeps its own', () => {
+    const objects = [obj('bed', 4, 1, 2, 1.6), obj('sofa', 8, 1, 2, 0.9)];
+    const onBed = { key: 'textiles.cushion', count: 2, approx: false, score: 0.8, ...place('cushion', [[4, 1], [4.3, 1.1]]) };
+    const mixed = { ...onBed, ...place('cushion', [[4, 1], [8, 1]]) };
+    expect(surfaceRowSlugFor(onBed, objects, 'yastik')).toBe('yastik');
+    expect(surfaceRowSlugFor(mixed, objects, 'yastik')).toBe(surfaceRowSlug(onBed)); // the sofa keeps the class slug
+    // This branch's catalogue has no pillow slug: the constant is null, so the class slug stands.
+    expect(surfaceRowSlugFor(onBed, objects)).toBe(surfaceRowSlug(onBed));
+    expect(surfaceRowSlugFor({ ...onBed, cls: 'table_lamp', key: 'lighting.table_lamp' }, objects, 'yastik')).toBe('masa-lambasi');
+  });
+  it('the dots are numbered like the lines and skip items without a position', () => {
+    expect(surfaceMarkers(place('cushion', [[1, 2], undefined, [3, 4]]))).toEqual([{ n: 1, x: 1, z: 2 }, { n: 3, x: 3, z: 4 }]);
+    expect(surfaceMarkers(undefined)).toEqual([]);
   });
 });

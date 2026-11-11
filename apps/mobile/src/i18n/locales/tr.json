@@ -1181,7 +1181,7 @@
     },
     "surface": {
       "title": "Masa/raf üstü",
-      "help": "Konumları bilinmiyor; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.",
+      "help": "Satıra dokununca bulunduğu yerleri planda görürsün; seçtiğin ürünü odaya ekleyip sen yerleştirirsin.",
       "cls": {
         "decoration": "Dekor objesi", "cushion": "Kırlent", "table_lamp": "Masa lambası", "small_appliance": "Küçük ev aleti",
         "microwave": "Mikrodalga fırın", "hob": "Ocak", "trash_can": "Çöp kovası", "box": "Kutu",
@@ -1205,7 +1205,27 @@
       "addLabel": "Ekle: {{product}}",
       "selected": "Seçildi",
       "pickedAnnounce": "{{name}} için {{product}} seçildi",
-      "pickLimit": "En fazla 8 ürün seçebilirsin."
+      "pickLimit": "En fazla 8 ürün seçebilirsin.",
+      "object": {
+        "table": { "on": "masanın üstünde", "beside": "masanın yanında" },
+        "sofa": { "on": "kanepenin üstünde", "beside": "kanepenin yanında" },
+        "bed": { "on": "yatağın üstünde", "beside": "yatağın yanında" },
+        "chair": { "on": "sandalyenin üstünde", "beside": "sandalyenin yanında" },
+        "storage": { "on": "dolabın üstünde", "beside": "dolabın yanında" },
+        "television": { "on": "televizyonun üstünde", "beside": "televizyonun yanında" },
+        "refrigerator": { "on": "buzdolabının üstünde", "beside": "buzdolabının yanında" },
+        "stove": { "on": "ocağın üstünde", "beside": "ocağın yanında" },
+        "oven": { "on": "fırının üstünde", "beside": "fırının yanında" },
+        "dishwasher": { "on": "bulaşık makinesinin üstünde", "beside": "bulaşık makinesinin yanında" },
+        "washerDryer": { "on": "çamaşır makinesinin üstünde", "beside": "çamaşır makinesinin yanında" },
+        "sink": { "on": "lavabonun üstünde", "beside": "lavabonun yanında" },
+        "fireplace": { "on": "şöminenin üstünde", "beside": "şöminenin yanında" },
+        "bathtub": { "on": "küvetin üstünde", "beside": "küvetin yanında" },
+        "toilet": { "on": "klozetin üstünde", "beside": "klozetin yanında" }
+      },
+      "where": { "unknown": "konumu bulunamadı", "room": "odada, eşyalardan uzakta", "object": { "on": "bir eşyanın üstünde", "beside": "bir eşyanın yanında" }, "cushion": { "bed": "yatakta", "seat": "koltuk/kanepede" } },
+      "plan": { "marked": "Plan üzerinde işaretli", "show": "Planda göster", "hide": "Planı gizle", "showLabel": "Planda göster: {{name}}", "hideLabel": "Planda gizle: {{name}}", "jump": "Plana git" },
+      "photo": { "off": "fotoğraf kapalı", "countOnly": "sayım, fotoğraf yok", "none": "fotoğraf yok" }
     },
     "errors": {
       "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",

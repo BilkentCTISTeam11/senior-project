@@ -1184,7 +1184,7 @@
     },
     "surface": {
       "title": "On tables and shelves",
-      "help": "Their positions are unknown; you add the product you pick to the room and place it yourself.",
+      "help": "Tap a row to see where its items were on the plan; you add the product you pick to the room and place it yourself.",
       "cls": {
         "decoration": "Decor item", "cushion": "Cushion", "table_lamp": "Table lamp", "small_appliance": "Small appliance",
         "microwave": "Microwave", "hob": "Hob", "trash_can": "Trash can", "box": "Box",
@@ -1208,7 +1208,27 @@
       "addLabel": "Add: {{product}}",
       "selected": "Selected",
       "pickedAnnounce": "{{product}} picked for {{name}}",
-      "pickLimit": "You can pick at most 8 products."
+      "pickLimit": "You can pick at most 8 products.",
+      "object": {
+        "table": { "on": "on the table", "beside": "next to the table" },
+        "sofa": { "on": "on the sofa", "beside": "next to the sofa" },
+        "bed": { "on": "on the bed", "beside": "next to the bed" },
+        "chair": { "on": "on the chair", "beside": "next to the chair" },
+        "storage": { "on": "on the cabinet", "beside": "next to the cabinet" },
+        "television": { "on": "on the TV", "beside": "next to the TV" },
+        "refrigerator": { "on": "on the fridge", "beside": "next to the fridge" },
+        "stove": { "on": "on the stove", "beside": "next to the stove" },
+        "oven": { "on": "on the oven", "beside": "next to the oven" },
+        "dishwasher": { "on": "on the dishwasher", "beside": "next to the dishwasher" },
+        "washerDryer": { "on": "on the washer", "beside": "next to the washer" },
+        "sink": { "on": "on the sink", "beside": "next to the sink" },
+        "fireplace": { "on": "on the fireplace", "beside": "next to the fireplace" },
+        "bathtub": { "on": "on the bathtub", "beside": "next to the bathtub" },
+        "toilet": { "on": "on the toilet", "beside": "next to the toilet" }
+      },
+      "where": { "unknown": "position not found", "room": "in the room, away from furniture", "object": { "on": "on a piece of furniture", "beside": "next to a piece of furniture" }, "cushion": { "bed": "on the bed", "seat": "on the sofa/chair" } },
+      "plan": { "marked": "Marked on the plan", "show": "Show on plan", "hide": "Hide from plan", "showLabel": "Show on plan: {{name}}", "hideLabel": "Hide from plan: {{name}}", "jump": "Go to the plan" },
+      "photo": { "off": "photos off", "countOnly": "count only, no photo", "none": "no photo" }
     },
     "errors": {
       "NO_FLOOR": "The scan did not produce a floor. Try again.",

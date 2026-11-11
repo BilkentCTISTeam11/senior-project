@@ -126,7 +126,7 @@ export interface CaptureResultV2 {
   session: CaptureSession;
   marks?: CaptureMark[];
   surfaceColors?: { floor?: string; ceiling?: string };
-  /** M9-1f: raw "Masa/raf üstü" rows from the detector's surface lane (keys, counts, sizes; never a position). Validated by `normalizeSurfaceSuggestions`. */
+  /** M9-1f: raw "Masa/raf üstü" rows from the detector's surface lane (keys, counts, sizes and a room-local x/z per item; never a world or session coordinate). Validated by `normalizeSurfaceSuggestions`. */
   surfaceSuggestions?: unknown;
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
@@ -157,12 +157,17 @@ export interface CaptureFrame {
   minZ: number;
   floorY: number;
 }
-/** One item of a surface-lane row: a cluster id (a UUID), its best score, observations and upright size in metres. No position. */
+/**
+ * One item of a surface-lane row: a cluster id (a UUID), its best score, observations and upright size in metres, and, when depth gave a
+ * point, `at`: its x/z in the review plan's room-local frame (metres, whole centimetres; no height, never a session or absolute coordinate).
+ * Memory and the raw scan only; never on the server.
+ */
 export interface SurfaceSuggestionItem {
   id: string;
   score: number;
   observations: number;
   size: [number, number];
+  at?: [number, number];
 }
 /** One "Masa/raf üstü" row: a class with a count (exact, or approximate when depth was missing) and its items. Memory only. */
 export interface SurfaceSuggestion {

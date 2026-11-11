@@ -130,3 +130,13 @@ test('a highlighted wall item also gets a 6 px segment along its width; floor it
   expect(screen.queryByTestId('captured-wall-highlight-wall-item')).toBeNull();
   expect(screen.queryByTestId('captured-wall-highlight-floor-item')).toBeNull();
 });
+
+test('draws numbered dots for the focused surface-lane row at their room-local positions', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const screen = await render(<FloorPlanCanvas document={document} surfaceMarkers={[{ n: 1, x: 1, z: 1 }, { n: 3, x: 2, z: 2 }]} />);
+  expect(screen.getByTestId('plan-surface-marker-1')).toBeTruthy();
+  expect(screen.getByTestId('plan-surface-marker-3')).toBeTruthy();
+  expect(screen.queryByTestId('plan-surface-marker-2')).toBeNull();
+  await screen.rerender(<FloorPlanCanvas document={document} />);
+  expect(screen.queryByTestId('plan-surface-marker-1')).toBeNull();
+});

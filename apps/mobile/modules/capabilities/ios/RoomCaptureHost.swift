@@ -495,8 +495,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let droppedMarks = marks.count - finiteMarks.count
     if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
     result["marks"] = finiteMarks.map { $0.json }
-    // Keys, counts and sizes only (never a position); a block that is not valid JSON is dropped, never the scan.
-    if !surfaceSuggestions.isEmpty, JSONSerialization.isValidJSONObject(surfaceSuggestions) { result["surfaceSuggestions"] = surfaceSuggestions }
+    // Keys, counts, sizes and a room-local x/z per item (cm; the review plan's frame, never a session or absolute point; M9-1f rev 3). A block
+    // that is not valid JSON is dropped, never the scan.
+    let laneRows = detectorSurfaceRoomLocal(surfaceSuggestions, floors: result["floors"])
+    if !laneRows.isEmpty, JSONSerialization.isValidJSONObject(laneRows) { result["surfaceSuggestions"] = laneRows }
     // Numbers and class names only (< 1 MB); never pixels. A bad block is dropped, never the scan.
     if var detectorResult {
       let matches = matchRoomWalls(live: liveWalls, processed: PlacementRoom(room).walls)

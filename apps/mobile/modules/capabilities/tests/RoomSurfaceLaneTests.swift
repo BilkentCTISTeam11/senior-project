@@ -44,6 +44,16 @@ func cluster(_ id: String, _ e: RoomDetectorClass, at p: SIMD3<Float>, n: Int, s
   for _ in 0..<n { c.add(point: p, size: SIMD2(0.4, 0.4), score: score) }
   return c
 }
+/// A 4 x 3 floor whose edges run at 30 degrees in the session frame (world = rotate(+30 deg) of the room frame, then moved by (5, 2)); the polygon
+/// is a decoy-free single floor plus a smaller second floor that must not win.
+func roomFrameFloors() -> [[String: Any]] {
+  let a = 30.0 * Double.pi / 180, c = Float(cos(a)), s = Float(sin(a))
+  func corner(_ x: Float, _ z: Float) -> [String: Any] { ["x": x * c - z * s + 5, "y": Float(0.1), "z": x * s + z * c + 2] }
+  let identity: [Float] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let big: [String: Any] = ["transform": identity, "polygonCorners": [corner(0, 0), corner(4, 0), corner(4, 3), corner(0, 3)]]
+  let small: [String: Any] = ["transform": identity, "polygonCorners": [corner(10, 10), corner(11, 10), corner(11, 11)]]
+  return [small, big]
+}
 func containsKey(_ value: Any, _ names: Set<String>) -> Bool {
   if let dict = value as? [String: Any] { return dict.contains { names.contains($0.key) || containsKey($0.value, names) } }
   if let array = value as? [Any] { return array.contains { containsKey($0, names) } }
@@ -190,9 +200,34 @@ struct RoomSurfaceLaneTests {
     check(!rows.isEmpty && JSONSerialization.isValidJSONObject(rows), "valid JSON")
     for row in rows {
       check(Set(row.keys) == ["cls", "key", "count", "approx", "score", "items"], "suggestion keys \(row.keys)")
-      for item in row["items"] as! [[String: Any]] { check(Set(item.keys) == ["id", "score", "observations", "size"] && (item["size"] as! [Double]).count == 2, "item keys \(item.keys)") }
+      for item in row["items"] as! [[String: Any]] { check(Set(item.keys) == ["id", "score", "observations", "size", "world"] && (item["size"] as! [Double]).count == 2, "item keys \(item.keys)") }
     }
-    check(!containsKey(rows, ["position", "centre", "center", "point", "x", "y", "z", "positions"]), "no world point in the result")
+    check(!containsKey(rows, ["position", "centre", "center", "point", "x", "y", "z", "positions"]), "no named position in the snapshot rows")
+    // Rev 3: the scan result form. The internal session-frame `world` is always stripped; `at` is a room-local x/z in whole centimetres.
+    // Floors: a 4 x 3 room whose longest edge runs along a rotated world direction; the same numbers are pinned in captureSurfaceLane.test.ts.
+    let floors = roomFrameFloors()
+    let frame = DetectorRoomFrame(floors: floors)
+    check(frame != nil, "a room frame from the floors")
+    let local = detectorSurfaceRoomLocal(rows, floors: floors)
+    check(!containsKey(local, ["world", "position", "centre", "center", "point", "x", "y", "z", "positions"]), "no world-frame coordinate in the result")
+    for row in local { for item in row["items"] as! [[String: Any]] {
+      let at = item["at"] as? [Double]
+      check(at?.count == 2 && at!.allSatisfy { $0.isFinite && abs($0 * 100 - ($0 * 100).rounded()) < 1e-6 }, "at is a finite x/z in cm \(String(describing: at))")
+      check(Set(item.keys) == ["id", "score", "observations", "size", "at"], "result item keys \(item.keys)")
+    } }
+    check(JSONSerialization.isValidJSONObject(local), "the result form is valid JSON")
+    // Known numbers: room point (1, 1) of that floor is world (5.366, 3.366).
+    let known = detectorSurfaceRoomLocal([["cls": "cushion", "items": [["id": "a", "world": [Float(5.366), Float(3.366)]]]]], floors: floors)
+    let knownAt = ((known[0]["items"] as! [[String: Any]])[0]["at"] as! [Double])
+    check(knownAt == [1.0, 1.0], "room-local position of a known world point: \(knownAt)")
+    // No usable floors: the row stays, the item has no position and no world either.
+    for bad in [nil, [] as [[String: Any]], [["transform": [1.0], "polygonCorners": []]] as [[String: Any]]] as [Any?] {
+      let none = detectorSurfaceRoomLocal(rows, floors: bad)
+      check(none.count == rows.count && !containsKey(none, ["world", "at"]), "no frame: positionless items, no leak")
+    }
+    // A count-only row (no items) passes through untouched.
+    let countOnly = detectorSurfaceRoomLocal([["cls": "decoration", "key": "decor", "count": 0, "approx": true, "score": 0.6, "items": [] as [[String: Any]]]], floors: floors)
+    check((countOnly[0]["items"] as! [[String: Any]]).isEmpty && countOnly[0]["approx"] as? Bool == true, "a count-only row is unchanged")
     let poisoned = [DetectorSurfaceSuggestion(cls: "cushion", key: "textiles.cushion", count: 1, approx: false, score: .nan,
       items: [DetectorSurfaceItem(id: "x", score: .infinity, observations: 3, size: SIMD2(.nan, 1), centre: .zero, rank: 1)])]
     let cleaned = detectorJSONValue(poisoned.map(\.json)) as! [[String: Any]]

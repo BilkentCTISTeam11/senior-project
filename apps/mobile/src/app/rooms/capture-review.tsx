@@ -13,7 +13,7 @@ import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, suggestedObjectIndices, useCaptureStore } from '../../capture/store';
-import { surfacePickList } from '../../capture/surfaceLane';
+import { objectPhotosGranted, surfaceMarkers, surfacePickList } from '../../capture/surfaceLane';
 import { pendingProductIds, setPendingPlacements } from '../../editor/pendingPlacements';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
@@ -67,6 +67,9 @@ export default function CaptureReview() {
   };
   const selectOpening = (index: number | null) => { setSelectedObject(null); setFocusedSuggestion(null); setSelectedOpening(index); };
   const selectObject = (index: number | null) => { setSelectedOpening(null); setFocusedSuggestion(null); setSelectedObject(index); };
+  // M9-1f rev 3: the focused "Masa/raf üstü" row's items as numbered dots (room-local metres, the plan's own frame).
+  const surfaceFocus = useCaptureStore((state) => state.surfaceFocus);
+  const surfaceDots = useMemo(() => surfaceMarkers(meta?.surfaceSuggestions?.find((row) => row.cls === surfaceFocus)), [meta, surfaceFocus]);
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
@@ -166,7 +169,8 @@ export default function CaptureReview() {
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={focusedIndex !== undefined ? `object-${focusedIndex}` : selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
-          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
+          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
+          surfaceMarkers={surfaceDots} /></View>
         {/* A key for the plan's outlines; the plan itself is hidden from screen readers, which use the lists. */}
         {suggestedIds.length > 0 && <Text testID="capture-plan-legend" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
           maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.suggestions.legend')}</Text>}
@@ -253,7 +257,7 @@ export default function CaptureReview() {
         </View>
         <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader}
           focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={planOffscreen ? showPlan : undefined} />
-        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} />
+        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} photos={objectPhotosGranted(me.data)} onShowPlan={planOffscreen ? showPlan : undefined} />
         <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}

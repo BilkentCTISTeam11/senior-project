@@ -40,6 +40,8 @@ interface CaptureState {
   surfacePicks: Record<string, SurfacePick>;
   /** M9-1f: classes the user removed from the card. */
   surfaceDismissed: string[];
+  /** M9-1f rev 3: the class whose items the review plan shows as numbered dots (one at a time). Memory only. */
+  surfaceFocus: string | null;
 }
 const empty: CaptureState = {
   level: null,
@@ -62,6 +64,7 @@ const empty: CaptureState = {
   saving: false,
   surfacePicks: {},
   surfaceDismissed: [],
+  surfaceFocus: null,
 };
 /** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
 const keepSurface = (meta: CaptureMeta | null | undefined) => meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {};
@@ -297,6 +300,13 @@ export function dismissSurfaceRow(cls: string): boolean {
   const state = useCaptureStore.getState();
   if (state.roomId || state.saving || state.surfaceDismissed.includes(cls) || !state.meta?.surfaceSuggestions?.some((row) => row.cls === cls)) return false;
   const { [cls]: _removed, ...rest } = state.surfacePicks;
-  useCaptureStore.setState({ surfaceDismissed: [...state.surfaceDismissed, cls], surfacePicks: rest });
+  useCaptureStore.setState({ surfaceDismissed: [...state.surfaceDismissed, cls], surfacePicks: rest, ...(state.surfaceFocus === cls ? { surfaceFocus: null } : {}) });
   return true;
+}
+
+/** M9-1f rev 3: show (or, with the same class again, hide) a row's items on the review plan. */
+export function setSurfaceFocus(cls: string | null): void {
+  const state = useCaptureStore.getState();
+  const next = cls && state.meta?.surfaceSuggestions?.some((row) => row.cls === cls && !state.surfaceDismissed.includes(cls)) && state.surfaceFocus !== cls ? cls : null;
+  if (next !== state.surfaceFocus) useCaptureStore.setState({ surfaceFocus: next });
 }
