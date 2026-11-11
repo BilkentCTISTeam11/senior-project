@@ -579,7 +579,7 @@ async function seedProducts(
       await prisma.productCurtainSpec.upsert({
         where: { productId: product.id },
         create: { productId: product.id, curtainType },
-        update: { curtainType },
+        update: {}, // the seed only creates: it never overwrites a type an admin has set
       });
 
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
